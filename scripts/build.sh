@@ -76,8 +76,10 @@ run() {
 # booted simulator a failed lookup means the app is not installed, so there is nothing to clear.
 clear_app_settings() {
     local data
-    data="$(xcrun simctl get_app_container "$device" de.iphoneblog.matrix.preview data 2>/dev/null)" || return 0
-    rm -f "${data:?}/Library/Preferences/de.iphoneblog.matrix.preview.plist"
+    local id
+    id="$(sed -n 's/^BUNDLE_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$here/brand.env")"
+    data="$(xcrun simctl get_app_container "$device" "$id" data 2>/dev/null)" || return 0
+    rm -f "${data:?}/Library/Preferences/$id.plist"
 }
 
 # A simulator without the last run's state. A session from an earlier test server survives in
