@@ -11,6 +11,32 @@ final class OneEpisodesTests: XCTestCase {
         return try JSONDecoder().decode(Episode.self, from: Data(json.utf8))
     }
 
+    /// Every way the route can come back empty says so in the hub (Thorsten 2026-11-28: "#one
+    /// shows only Räume"); while loading, and with episodes, no notice.
+    func testEmptyOrFailedListHasANotice() async {
+        for (error, words) in [(EpisodesError.notMember, "#one-Mitglieder"), (.signedOut, "Anmeldung"),
+                               (.unavailable, "nicht erreichbar"), (.failed, "nicht laden")] {
+            let model = EpisodesModel(source: FailingEpisodesSource(error: error))
+            XCTAssertNil(model.notice, "a notice before loading")
+            await model.load()
+            XCTAssertTrue(model.notice?.contains(words) == true, "\(error): \(model.notice ?? "nil")")
+        }
+        let fixture = EpisodesModel(source: FixtureEpisodesSource(localVideo: false))
+        await fixture.load()
+        XCTAssertNil(fixture.notice)
+    }
+
+    /// WordPress's own reason replaces the generic words, so a screenshot names the check
+    /// that refused (beta answered 403 to every member, builds 220 to 352).
+    func testWordPressReasonIsShown() async {
+        let model = EpisodesModel(source: FailingEpisodesSource(error: .notMember, message: "Zu diesem Chat-Namen gibt es kein Konto."))
+        await model.load()
+        XCTAssertEqual(model.notice, "Zu diesem Chat-Namen gibt es kein Konto.")
+        XCTAssertEqual(EpisodesRefusal.message(in: Data(#"{"code":"one_episodes_member","message":"Die Folgen gibt es für #one-Mitglieder.","data":{"status":403}}"#.utf8)),
+                       "Die Folgen gibt es für #one-Mitglieder.")
+        XCTAssertNil(EpisodesRefusal.message(in: Data("<html>".utf8)))
+    }
+
     func testFixtureDecodes() async throws {
         let page = try await FixtureEpisodesSource().page(before: nil)
         XCTAssertEqual(page.total, 525)
