@@ -232,9 +232,11 @@ final class SiteSearchTests: XCTestCase {
     func testTypingSendsOneRequestAfterThePause() async {
         let transport = Transport()
         let model = model(transport)
+        // Keystrokes in quick succession: a yield, not a 30 ms sleep, which a loaded runner
+        // stretched past the 120 ms pause (main, 2026-11-28: "ak" went out as well).
         for prefix in ["a", "ak", "akk", "akku"] {
             model.query = prefix
-            try? await Task.sleep(for: .milliseconds(30))
+            await Task.yield()
         }
         await wait { model.state == .done }
         XCTAssertEqual(transport.queries, ["akku"])
