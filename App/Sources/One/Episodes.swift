@@ -112,6 +112,19 @@ struct EpisodesPage: Decodable, Equatable {
     let episodes: [Episode]
 }
 
+/// A refusal with WordPress's message, when its answer carries one (`{"code","message"}`).
+struct EpisodesRefusal: Error, Equatable {
+    let kind: EpisodesError
+    let message: String?
+
+    static func message(in data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let text = json["message"] as? String else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed.count > 200 ? nil : trimmed
+    }
+}
+
 enum EpisodesError: Error, Equatable {
     /// 401: the token was refused.
     case signedOut
@@ -189,15 +202,18 @@ struct LiveEpisodesSource: EpisodesSource {
             request.setValue(value, forHTTPHeaderField: field)
         }
         let (data, response) = try await Self.session.data(for: request)
-        switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
-        case 200: return try JSONDecoder().decode(EpisodesPage.self, from: data)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 200 { return try JSONDecoder().decode(EpisodesPage.self, from: data) }
+        let kind: EpisodesError
+        switch status {
         // The gate, without a session: no episodes, and no sign-in started from here.
-        case 300..<400: throw EpisodesError.unavailable
-        case 401: throw EpisodesError.signedOut
-        case 403: throw EpisodesError.notMember
-        case 404: throw EpisodesError.unavailable
-        default: throw EpisodesError.failed
+        case 300..<400: kind = .unavailable
+        case 401: kind = .signedOut
+        case 403: kind = .notMember
+        case 404: kind = .unavailable
+        default: kind = .failed
         }
+        throw EpisodesRefusal(kind: kind, message: EpisodesRefusal.message(in: data))
     }
 }
 
@@ -238,6 +254,9 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var total = 0
     @Published private(set) var error: EpisodesError?
     @Published private(set) var hasLoaded = false
+    /// WordPress's own words for a refusal ("Zu diesem Chat-Namen gibt es kein Konto."): the
+    /// notice shows them, so a screenshot names the check that refused.
+    @Published private(set) var serverMessage: String?
     private var next: String?
     private var loadingMore = false
     let source: EpisodesSource
@@ -251,6 +270,11 @@ final class EpisodesModel: ObservableObject {
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
             return FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1")
         }
+        // A route that refuses, as beta's did for every member (IPHONEBLOG_EPISODES_FAIL=403).
+        if let status = env["IPHONEBLOG_EPISODES_FAIL"] {
+            return FailingEpisodesSource(error: status == "403" ? .notMember : status == "401" ? .signedOut : .unavailable,
+                                         message: env["IPHONEBLOG_EPISODES_FAIL_MESSAGE"])
+        }
         #endif
         return LiveEpisodesSource(token: token)
     }
@@ -262,12 +286,31 @@ final class EpisodesModel: ObservableObject {
             total = page.total
             next = page.next
             error = nil
+        } catch let refusal as EpisodesRefusal {
+            error = refusal.kind
+            serverMessage = refusal.message
         } catch let failure as EpisodesError {
             error = failure
+            serverMessage = nil
         } catch {
             self.error = .failed
         }
         hasLoaded = true
+    }
+
+    /// What the hub says where the cover flow would be, once the list came back empty: never an
+    /// empty space (Thorsten, 2026-11-28: "#one shows only Räume"). Nil while loading or with
+    /// episodes.
+    var notice: String? {
+        guard hasLoaded, episodes.isEmpty else { return nil }
+        if let serverMessage, error != nil, error != .failed { return serverMessage }
+        switch error {
+        case .notMember?: return "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."
+        case .signedOut?: return "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an."
+        case .unavailable?: return "Die Videos sind gerade nicht erreichbar."
+        case .failed?: return "Die Videos ließen sich nicht laden."
+        case nil: return "Noch keine Videos."
+        }
     }
 
     /// The next page, when the list reaches its end.
@@ -293,3 +336,12 @@ final class NetworkKind: @unchecked Sendable {
         monitor.start(queue: DispatchQueue(label: "network-kind"))
     }
 }
+
+#if DEBUG
+/// A route that answers with an error, for the hub's notice in UI tests.
+struct FailingEpisodesSource: EpisodesSource {
+    let error: EpisodesError
+    var message: String?
+    func page(before: String?) async throws -> EpisodesPage { throw EpisodesRefusal(kind: error, message: message) }
+}
+#endif
