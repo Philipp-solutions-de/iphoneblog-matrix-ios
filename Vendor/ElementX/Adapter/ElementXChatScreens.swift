@@ -28,6 +28,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         guard sessionUserID != host.userID || session == nil else { return }
         ChatPostingNotice.shared.privacyURL = URL(string: Brand.oauthPolicyURI)
         session = try ChatKitSession(client: host.client, roomListService: host.roomListService)
+        await session?.startPendingReplies()
         sessionUserID = host.userID
         hosts = [:]
         ChatKitContacts.share = { [weak host] userID in host?.shareContact(userID: userID) }

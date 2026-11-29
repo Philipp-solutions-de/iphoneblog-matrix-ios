@@ -154,6 +154,11 @@ public final class ChatKitSession {
         AnyView(ChatThreadsEntryRow(model: self.threadsModel, open: open))
     }
 
+    /// Thread replies show while they are sent (ChatPendingReplies); call once after init.
+    public func startPendingReplies() async {
+        await ChatPendingReplies.shared.start(client: clientProxy.client)
+    }
+
     private lazy var threadsModel = ChatThreadsListModel(client: self.clientProxy.client, ownUserID: self.clientProxy.userID)
 
     /// The threads you take part in, newest activity first, for the app's own lists ("Für dich").

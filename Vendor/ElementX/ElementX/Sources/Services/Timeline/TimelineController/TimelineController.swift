@@ -299,6 +299,8 @@ class TimelineController: TimelineControllerProtocol {
     }
     
     func pendingSendTarget(for itemID: TimelineItemIdentifier) -> SendTarget? {
+        // iphoneblog: a thread reply ChatKit shows itself (ChatPendingReplies).
+        if Self.pendingTransactionID(itemID) != nil { return .event }
         for timelineItemProxy in activeTimelineItemProvider.itemProxies {
             switch timelineItemProxy {
             case .event(let item):
@@ -314,6 +316,10 @@ class TimelineController: TimelineControllerProtocol {
     }
     
     func retrySend(_ itemID: TimelineItemIdentifier, target: SendTarget) async {
+        if let transactionID = Self.pendingTransactionID(itemID) {
+            await ChatPendingReplies.shared.retry(transactionID: transactionID)
+            return
+        }
         guard let eventOrTransactionID = itemID.eventOrTransactionID else {
             MXLog.error("Cannot retry sending on \(itemID).")
             return
@@ -330,6 +336,10 @@ class TimelineController: TimelineControllerProtocol {
     }
     
     func abortSend(_ itemID: TimelineItemIdentifier, target: SendTarget) async {
+        if let transactionID = Self.pendingTransactionID(itemID) {
+            await ChatPendingReplies.shared.abort(transactionID: transactionID)
+            return
+        }
         guard let eventOrTransactionID = itemID.eventOrTransactionID else {
             MXLog.error("Cannot abort sending on \(itemID).")
             return
@@ -361,6 +371,13 @@ class TimelineController: TimelineControllerProtocol {
                      intentionalMentions: IntentionalMentions) async {
         MXLog.info("Send message in \(roomID)")
         
+        // iphoneblog: a reply in a thread shows at once (Shim/ChatPendingReplies): the SDK's
+        // thread timeline has no local echo.
+        var pendingID: String?
+        if case .thread(let rootEventID) = timelineKind {
+            pendingID = ChatPendingReplies.shared.add(roomID: roomID, threadRootID: rootEventID, body: message, html: html)
+        }
+        
         switch await activeTimeline.sendMessage(message,
                                                 html: html,
                                                 inReplyToEventID: inReplyToEventID,
@@ -371,6 +388,7 @@ class TimelineController: TimelineControllerProtocol {
             await donateSendMessageIntent()
         case .failure(let error):
             MXLog.error("Failed sending message with error: \(error)")
+            if let pendingID { ChatPendingReplies.shared.discard(id: pendingID) }
         }
     }
     
@@ -538,6 +556,13 @@ class TimelineController: TimelineControllerProtocol {
             }
             
             return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
+        }, ChatPendingReplies.shared.changes.filter { [roomID] in $0 == roomID }.compactMap { [weak self] _ in
+            // iphoneblog: a thread reply changed state (sending, sent, failed): rebuild the rows.
+            guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
+                return nil
+            }
+            
+            return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
         })
         
         updateTimelineItemsCancellable = Task { [weak self] in
@@ -547,6 +572,43 @@ class TimelineController: TimelineControllerProtocol {
         }.asCancellable()
     }
     
+    /// iphoneblog: the thread's replies still on their way, as the room's local echo would show
+    /// them (Shim/ChatPendingReplies). Each one leaves the book in the rebuild that brings its
+    /// event, so it is never shown twice and the real row takes its place at the end.
+    private func appendPendingReplies(into items: inout [RoomTimelineItemProtocol]) {
+        guard case .thread(let rootEventID) = timelineKind else { return }
+        let eventIDs = Set(items.compactMap { ($0 as? EventBasedTimelineItemProtocol)?.id.eventID })
+        let replies = ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID, timelineEventIDs: eventIDs)
+        guard !replies.isEmpty else { return }
+        let ownID = roomProxy.ownUserID
+        // The writer as their own rows show them (name, picture), else by ID.
+        let sender = items.lazy.compactMap { ($0 as? EventBasedTimelineItemProtocol)?.sender }.last { $0.id == ownID }
+            ?? TimelineItemSender(id: ownID)
+        for reply in replies {
+            var properties = RoomTimelineItemProperties()
+            properties.isThreaded = true
+            switch reply.state {
+            case .sending: properties.deliveryStatus = .sending
+            case .sent: properties.deliveryStatus = .sent
+            case .failed: properties.deliveryStatus = .sendingFailed(.unknown(reason: nil))
+            }
+            let id = TimelineItemIdentifier.event(uniqueID: .init(Self.pendingPrefix + reply.id),
+                                                  eventOrTransactionID: .transactionID(reply.transactionID ?? reply.id))
+            items.append(TextRoomTimelineItem(id: id, timestamp: reply.createdAt, isOutgoing: true, isEditable: false,
+                                              canBeRepliedTo: false, sender: sender,
+                                              content: .init(body: reply.body), properties: properties))
+        }
+    }
+
+    private static let pendingPrefix = "iphoneblog-pending-"
+
+    /// The transaction behind a row ChatKit drew for a pending thread reply, once the send queue
+    /// named it.
+    private static func pendingTransactionID(_ itemID: TimelineItemIdentifier) -> String? {
+        guard itemID.uniqueID.value.hasPrefix(pendingPrefix), let transactionID = itemID.transactionID else { return nil }
+        return ChatPendingReplies.shared.reply(transactionID: transactionID) == nil ? nil : transactionID
+    }
+
     /// iphoneblog: the Neu divider when the SDK placed none. The SDK draws its read marker only
     /// when `m.fully_read` came with the room's first events; with more unread than that first
     /// batch, or a room the app had cached before opening, it drew nothing (architecture.md,
@@ -613,6 +675,7 @@ class TimelineController: TimelineControllerProtocol {
         }.value
         
         insertReadMarkerIfMissing(into: &newTimelineItems)
+        appendPendingReplies(into: &newTimelineItems)
         
         // Check if we need to add anything to the top of the timeline.
         switch paginationState.backward {

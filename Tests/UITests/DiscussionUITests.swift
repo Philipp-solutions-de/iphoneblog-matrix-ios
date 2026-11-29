@@ -175,7 +175,9 @@ final class DiscussionUITests: XCTestCase {
         composer.typeText("Meine \(marker)")
         app.buttons["room-send_button"].tap()
         let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
-        XCTAssertTrue(reply.waitForExistence(timeout: 20), "the reply does not show after sending")
+        // At once, as the room's local echo: ChatKit shows a thread reply while it is sent
+        // (ChatPendingReplies). Before, it came only with the server's echo, 20 s on a busy server.
+        XCTAssertTrue(reply.waitForExistence(timeout: 5), "the reply does not show at once after sending")
         attach(app, "member-reply-sent")
 
         swipeBackFromLeftEdge(app)
