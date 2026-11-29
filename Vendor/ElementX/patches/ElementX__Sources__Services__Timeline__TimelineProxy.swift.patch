@@ -125,7 +125,20 @@
          if let inReplyToEventID {
              MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
          } else {
-@@ -636,8 +652,12 @@
+@@ -475,7 +491,11 @@
+                 _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
+                 MXLog.info("Finished sending reply to eventID: \(inReplyToEventID)")
+             } else {
+-                _ = try await timeline.send(msg: messageContent)
++                let handle = try await timeline.send(msg: messageContent)
++                // iphoneblog: the handle for Erneut senden on a thread reply ChatKit shows itself.
++                if case .thread(let rootEventID) = kind {
++                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
++                }
+                 MXLog.info("Finished sending message")
+             }
+         } catch {
+@@ -636,8 +656,12 @@
              }
              content = buildEmoteMessageContentFor(emoteMessage, html: emoteHtml)
          } else {

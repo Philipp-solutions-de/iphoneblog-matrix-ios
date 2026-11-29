@@ -95,6 +95,12 @@ fresh_simulator() {
         xcrun simctl erase "$device"
     fi
     xcrun simctl bootstatus "$device" -b >/dev/null
+    # **No keyboard tip over the keyboard.** A freshly erased simulator shows "Speed up your
+    # typing by sliding your finger" with Continue on the first keyboard; it stays until tapped
+    # and swallows every test's typing (CI 2026-11-29: posting notice, message menu, contacts and
+    # discussion reply tests, both attempts). Marked as seen, and sliding to type off.
+    xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+    xcrun simctl spawn "$device" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
     xcrun simctl keychain "$device" reset
     clear_app_settings
 }
