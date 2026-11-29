@@ -288,6 +288,22 @@ final class OneHubUITests: XCTestCase {
         save(app, "backswipe-hub")
     }
 
+    /// A member whose episode route refuses (beta's WordPress did for every member, 403, builds
+    /// 220 to 352) sees WordPress's reason in the Videos section, never an empty space above
+    /// "Räume".
+    func testRefusedEpisodesShowANotice() throws {
+        let reason = "Zu diesem Chat-Namen gibt es kein Konto."
+        let app = try launch(["IPHONEBLOG_EPISODES_FIXTURE": "0", "IPHONEBLOG_EPISODES_FAIL": "403",
+                              "IPHONEBLOG_EPISODES_FAIL_MESSAGE": reason])
+        XCTAssertTrue(app.staticTexts["Räume"].waitForExistence(timeout: 120), "the hub did not open")
+        let notice = app.descendants(matching: .any)["one.videos.notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 30), "no notice where the cover flow would be")
+        XCTAssertTrue(app.staticTexts["Videos"].exists, "no Videos heading above the notice")
+        XCTAssertTrue(app.staticTexts[reason].exists, "WordPress's reason is not shown")
+        XCTAssertFalse(app.buttons.matching(identifier: "one.episode").firstMatch.exists)
+        save(app, "one-videos-refused")
+    }
+
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
         let app = XCUIApplication()

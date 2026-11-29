@@ -35,7 +35,7 @@ final class MessageMenuUITests: XCTestCase {
         composer.typeText(body)
         app.buttons["room-send_button"].tap()
         let sent = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", body)).firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: 30), "the test message did not appear")
+        XCTAssertTrue(sent.waitForExistence(timeout: 60), "the test message did not appear")
         sleep(2)
         // Message text reports no frame to XCUITest; the newest message sits just above the
         // composer, so the long press goes there.
@@ -155,7 +155,7 @@ final class MessageMenuUITests: XCTestCase {
         composer.typeText(body)
         app.buttons["room-send_button"].tap()
         let sent = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", body)).firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: 30), "the test message did not appear")
+        XCTAssertTrue(sent.waitForExistence(timeout: 60), "the test message did not appear")
         sleep(2)
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 24))

@@ -45,6 +45,25 @@ struct OneHubView: View {
                     EpisodeCoverFlow(episodes: Array(episodes.episodes.prefix(8)), progress: progress) { episode in
                         router.chatPath.append(.episode(episode))
                     }
+                } else if let notice = episodes.notice {
+                    // Never an empty space where the videos belong: say why, and offer a retry.
+                    HubSection("Videos")
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(notice)
+                            .font(Theme.Font.body)
+                            .foregroundStyle(Theme.ink3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if episodes.error != .notMember {
+                            Button("Nochmal versuchen") { Task { await episodes.load() } }
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Theme.teal)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.vertical, 12)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("one.videos.notice")
                 } else if !episodes.hasLoaded {
                     HubSection("Videos")
                     RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
