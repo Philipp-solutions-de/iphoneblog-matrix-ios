@@ -47,11 +47,10 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot abort sending on \(itemID).")
              return
-@@ -339,6 +356,14 @@
-     }
+@@ -340,11 +357,26 @@
      
      // MARK: - Sending
-+    
+     
 +    /// iphoneblog: sends content made elsewhere (a GIF from the library, by its mxc) on the
 +    /// timeline in front, so a thread's message goes into the thread.
 +    func sendMessageEventContent(_ content: RoomMessageEventContentWithoutRelation) async -> Result<Void, TimelineProxyError> {
@@ -59,23 +58,22 @@
 +        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
 +        return await activeTimeline.sendMessageEventContent(content)
 +    }
-     
++    
      func sendMessage(_ message: String,
                       html: String?,
-@@ -346,6 +371,13 @@
+                      inReplyToEventID: String?,
                       intentionalMentions: IntentionalMentions) async {
          MXLog.info("Send message in \(roomID)")
-         
++        
 +        // iphoneblog: a reply in a thread shows at once (Shim/ChatPendingReplies): the SDK's
 +        // thread timeline has no local echo.
 +        var pendingID: String?
 +        if case .thread(let rootEventID) = timelineKind {
 +            pendingID = ChatPendingReplies.shared.add(roomID: roomID, threadRootID: rootEventID, body: message, html: html)
 +        }
-+        
+         
          switch await activeTimeline.sendMessage(message,
                                                  html: html,
-                                                 inReplyToEventID: inReplyToEventID,
 @@ -356,6 +388,7 @@
              await donateSendMessageIntent()
          case .failure(let error):
@@ -84,7 +82,15 @@
          }
      }
      
-@@ -516,6 +549,20 @@
+@@ -495,6 +528,7 @@
+     
+     /// The cancellable used to update the timeline items.
+     private var updateTimelineItemsCancellable: AnyCancellable?
++    private var pendingRepliesCancellable: AnyCancellable?
+     /// The controller is switching the `activeTimelineItemProvider`.
+     private var isSwitchingTimelines = false
+     
+@@ -516,14 +550,103 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -95,20 +101,26 @@
 +            }
 +            
 +            return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
-+        }, ChatPendingReplies.shared.changes.filter { [roomID] in $0 == roomID }.compactMap { [weak self] _ in
-+            // iphoneblog: a thread reply changed state (sending, sent, failed): rebuild the rows.
-+            guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
-+                return nil
-+            }
-+            
-+            return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
          })
          
++        // iphoneblog: a thread's pending replies changed (sending, sent, failed): only a thread's
++        // timeline listens, and it refreshes those rows on the items it already built. Fed into
++        // the update stream above, each change carried an item snapshot from its own moment and
++        // could put an older list back over a newer one: sent messages vanished (#88's CI).
++        pendingRepliesCancellable = nil
++        if case .thread = activeTimelineItemProvider.kind {
++            pendingRepliesCancellable = ChatPendingReplies.shared.changes
++                .filter { [roomID] in $0 == roomID }
++                .sink { [weak self] _ in self?.refreshPendingReplies() }
++        }
++        
          updateTimelineItemsCancellable = Task { [weak self] in
-@@ -525,6 +572,63 @@
+             for await (items, paginationState) in timelineUpdates.values {
+                 await self?.updateTimelineItems(itemProxies: items, paginationState: paginationState)
+             }
          }.asCancellable()
-     }
-     
++    }
++    
 +    /// iphoneblog: the thread's replies still on their way, as the room's local echo would show
 +    /// them (Shim/ChatPendingReplies). Each one leaves the book in the rebuild that brings its
 +    /// event, so it is never shown twice and the real row takes its place at the end.
@@ -135,9 +147,23 @@
 +                                              canBeRepliedTo: false, sender: sender,
 +                                              content: .init(body: reply.body), properties: properties))
 +        }
-+    }
+     }
 +
 +    private static let pendingPrefix = "iphoneblog-pending-"
++
++    /// The pending rows again, on the list as last built: the rest stays exactly as it is.
++    private func refreshPendingReplies() {
++        var items = timelineItems.filter { !$0.id.uniqueID.value.hasPrefix(Self.pendingPrefix) }
++        var indicator: RoomTimelineItemProtocol?
++        if let last = items.last as? PaginationIndicatorRoomTimelineItem,
++           last.id.uniqueID.value == PaginationIndicatorRoomTimelineItem.Position.end.id {
++            indicator = items.removeLast()
++        }
++        appendPendingReplies(into: &items)
++        if let indicator { items.append(indicator) }
++        timelineItems = items
++        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
++    }
 +
 +    /// The transaction behind a row ChatKit drew for a pending thread reply, once the send queue
 +    /// named it.
@@ -165,11 +191,10 @@
 +        guard later.contains(where: { ($0 as? EventBasedTimelineItemProtocol)?.isOutgoing == false }) else { return }
 +        items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index + 1)
 +    }
-+    
+     
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
-         isSwitchingTimelines = false
-@@ -570,6 +674,9 @@
+@@ -570,6 +693,9 @@
              return newTimelineItems
          }.value
          

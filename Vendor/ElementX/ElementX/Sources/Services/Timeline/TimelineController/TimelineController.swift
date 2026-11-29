@@ -528,6 +528,7 @@ class TimelineController: TimelineControllerProtocol {
     
     /// The cancellable used to update the timeline items.
     private var updateTimelineItemsCancellable: AnyCancellable?
+    private var pendingRepliesCancellable: AnyCancellable?
     /// The controller is switching the `activeTimelineItemProvider`.
     private var isSwitchingTimelines = false
     
@@ -556,14 +557,18 @@ class TimelineController: TimelineControllerProtocol {
             }
             
             return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
-        }, ChatPendingReplies.shared.changes.filter { [roomID] in $0 == roomID }.compactMap { [weak self] _ in
-            // iphoneblog: a thread reply changed state (sending, sent, failed): rebuild the rows.
-            guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
-                return nil
-            }
-            
-            return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
         })
+        
+        // iphoneblog: a thread's pending replies changed (sending, sent, failed): only a thread's
+        // timeline listens, and it refreshes those rows on the items it already built. Fed into
+        // the update stream above, each change carried an item snapshot from its own moment and
+        // could put an older list back over a newer one: sent messages vanished (#88's CI).
+        pendingRepliesCancellable = nil
+        if case .thread = activeTimelineItemProvider.kind {
+            pendingRepliesCancellable = ChatPendingReplies.shared.changes
+                .filter { [roomID] in $0 == roomID }
+                .sink { [weak self] _ in self?.refreshPendingReplies() }
+        }
         
         updateTimelineItemsCancellable = Task { [weak self] in
             for await (items, paginationState) in timelineUpdates.values {
@@ -601,6 +606,20 @@ class TimelineController: TimelineControllerProtocol {
     }
 
     private static let pendingPrefix = "iphoneblog-pending-"
+
+    /// The pending rows again, on the list as last built: the rest stays exactly as it is.
+    private func refreshPendingReplies() {
+        var items = timelineItems.filter { !$0.id.uniqueID.value.hasPrefix(Self.pendingPrefix) }
+        var indicator: RoomTimelineItemProtocol?
+        if let last = items.last as? PaginationIndicatorRoomTimelineItem,
+           last.id.uniqueID.value == PaginationIndicatorRoomTimelineItem.Position.end.id {
+            indicator = items.removeLast()
+        }
+        appendPendingReplies(into: &items)
+        if let indicator { items.append(indicator) }
+        timelineItems = items
+        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
+    }
 
     /// The transaction behind a row ChatKit drew for a pending thread reply, once the send queue
     /// named it.
