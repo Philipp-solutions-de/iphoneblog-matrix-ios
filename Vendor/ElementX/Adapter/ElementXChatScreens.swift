@@ -27,9 +27,12 @@ final class ElementXChatScreens: ChatScreenProviding {
     func start(host: ChatHost) async throws {
         guard sessionUserID != host.userID || session == nil else { return }
         ChatPostingNotice.shared.privacyURL = URL(string: Brand.oauthPolicyURI)
-        session = try ChatKitSession(client: host.client, roomListService: host.roomListService)
-        await session?.startPendingReplies()
+        let newSession = try ChatKitSession(client: host.client, roomListService: host.roomListService)
+        session = newSession
         sessionUserID = host.userID
+        // Beside start, not inside it: an await here let a second start() through the guard
+        // above before sessionUserID was set, and two sessions broke sending (#88's CI).
+        Task { await newSession.startPendingReplies() }
         hosts = [:]
         ChatKitContacts.share = { [weak host] userID in host?.shareContact(userID: userID) }
         ChatKitReads.isOnScreen = { [weak host] roomID, threadRoot in
