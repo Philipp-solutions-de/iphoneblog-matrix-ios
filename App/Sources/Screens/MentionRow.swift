@@ -140,7 +140,9 @@ enum MentionPill {
     static let trailing: CGFloat = 6
 
     /// The highlighted message as one Text, each mention a run of its own between two fixed-width
-    /// spaces about as wide as the padding (U+2005, a quarter em, before; U+2004, a third, after).
+    /// spaces a little wider than the padding (U+2004, a third em, about 5 pt, before; U+2002,
+    /// half an em, about 8 pt, after). phlp, 2026-11-30: "Bei @mentions zum nächsten Wort ist es
+    /// zu eng"; a quarter and a third em left the capsule over all but 1 pt of them.
     /// The renderer draws the capsule over them: the name sits in the room's padding, and the
     /// words beside it keep their distance. Padding inside the run moved the name but not the
     /// capsule, which follows the glyphs, and SwiftUI drops kerning on a lone zero-width
@@ -150,7 +152,7 @@ enum MentionPill {
         for run in string.runs {
             let part = AttributedString(string[run.range])
             if let isMe = run[Key.self] {
-                result = Text("\(result)\u{2005}\(Text(part).customAttribute(Attribute(isMe: isMe)))\u{2004}")
+                result = Text("\(result)\u{2004}\(Text(part).customAttribute(Attribute(isMe: isMe)))\u{2002}")
             } else {
                 result = Text("\(result)\(Text(part))")
             }

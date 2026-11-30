@@ -14,3 +14,13 @@
      }
      
      var body: some View {
+@@ -44,5 +44,9 @@
+         .padding(.trailing, 6)
+         .padding(.vertical, 1)
+         .background(backgroundColor, in: .capsule)
++        // iphoneblog: room after the pill, outside the capsule; the attachment is as wide as
++        // this view, so the next word sat one word space from the capsule (phlp, 2026-11-30:
++        // "Bei @mentions zum nächsten Wort ist es zu eng").
++        .padding(.trailing, 4)
+     }
+ }

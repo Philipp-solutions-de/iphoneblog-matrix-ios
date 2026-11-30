@@ -17,9 +17,9 @@ struct DiscussionView: View {
     @State private var fullPicture: FullPicture?
 
     /// `signInToStart`: an article without a thread, and a reader without an account to have
-    /// one made (the server makes threads only for signed-in calls). `signInToRead`: signed out,
-    /// the discussion is not shown at all (Thorsten, 2026-11-30: signed out, no blog).
-    enum LoadState { case loading, ready, signInToStart, signInToRead, unavailable }
+    /// one made (the server makes threads only for signed-in calls). Signed out, the discussion
+    /// is read-only: the Blog files are public (Thorsten, 2026-11-30, evening).
+    enum LoadState { case loading, ready, signInToStart, unavailable }
 
     /// The router's copy of #one membership: this view observes the router, not the session, so
     /// a discussion opened before membership is known (a cold launch, a link right after sign-in)
@@ -100,17 +100,6 @@ struct DiscussionView: View {
         switch state {
         case .loading:
             ProgressView().frame(maxHeight: .infinity)
-        case .signInToRead:
-            ContentUnavailableView {
-                Label("Diskussion", systemImage: "bubble.left.and.bubble.right")
-            } description: {
-                Text("Melde dich an, um die Diskussion zu lesen.")
-            } actions: {
-                Button("Anmelden") { router.showSignIn = true }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.coralButton)
-            }
-            .accessibilityIdentifier("discussion.signInToRead")
         case .signInToStart:
             if session == nil {
                 ContentUnavailableView {
@@ -176,12 +165,6 @@ struct DiscussionView: View {
     // MARK: Loading
 
     private func load() async {
-        // The Blog files answer only with an account's token.
-        guard session != nil else {
-            page = nil
-            state = .signInToRead
-            return
-        }
         state = .loading
         let store = DiscussionStore.shared
         switch route {
@@ -229,8 +212,11 @@ struct ReplyPicture: View {
     var body: some View {
         Button(action: action) {
             // Not AsyncImage: the picture needs the account's token.
-            BlogImage(url: media.thumbnailUrl ?? media.url) { $0.resizable().scaledToFill() }
-            .aspectRatio(ratio, contentMode: .fit)
+            // Over a shape of the picture's ratio, so a picture of another ratio cannot widen
+            // the row (EpisodePoster).
+            Theme.surface
+                .aspectRatio(ratio, contentMode: .fit)
+                .overlay { BlogImage(url: media.thumbnailUrl ?? media.url) { $0.resizable().scaledToFill() } }
             .frame(maxWidth: Theme.Chat.mediaWidth, alignment: .leading)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner, style: .continuous))
         }

@@ -53,6 +53,9 @@ public enum ChatKitTheme {
         colors.override(\.bgAccentHovered, with: c.accent)
         colors.override(\.bgAccentPressed, with: c.accent)
         colors.override(\.bgActionPrimaryRest, with: c.accent)
+        // The Neu divider's lines (ReadMarkerRoomTimelineView): Compound's own green otherwise,
+        // which showed as teal inside #one (OneHubUITests, 2026-11-30).
+        colors.override(\.borderAccentPrimary, with: c.accent)
         // Reactions: yours on soft teal with a teal edge, others' on the raised surface.
         colors.override(\.bgSubtlePrimary, with: c.accentSoft)
         colors.override(\.borderInteractivePrimary, with: c.accent)

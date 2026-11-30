@@ -45,7 +45,9 @@ private struct VideoRow: View {
     let status: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        // 16 between picture and text (phlp, 2026-11-30: "viel zu nah"; the poster also spilled
+        // past its frame then, EpisodePoster).
+        HStack(alignment: .top, spacing: 16) {
             EpisodePoster(episode: episode, entry: entry, showsNew: false, corner: 8)
                 .frame(width: 132)
                 .overlay(alignment: .topTrailing) {

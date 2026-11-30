@@ -155,10 +155,6 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/20"):
             calls.setdefault("article_loads", []).append(self.path)
             return self.send(200, article(path), "text/html; charset=utf-8")
-        # The Blog files answer only with a Matrix token, as the server does since 2026-11-30.
-        if path.startswith("/api/") and not self.headers.get("Authorization", "").startswith("Bearer "):
-            calls["blog_files_refused"] = calls.get("blog_files_refused", 0) + 1
-            return self.send(401, {"errcode": "M_MISSING_TOKEN"})
         if path == "/api/links.json":
             return self.send(200, {"generated_ts": 0, "links": {**EXISTING, **made}})
         if path.startswith("/api/threads/") and path.endswith(".json"):

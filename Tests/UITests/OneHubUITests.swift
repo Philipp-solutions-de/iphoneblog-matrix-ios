@@ -208,6 +208,28 @@ final class OneHubUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["episode.title"].label, "Live vom Apple-Event")
     }
 
+    /// An episode whose poster is not 16:9 opens at the screen's width (Thorsten, 2026-11-30:
+    /// Folge 525 from the cover flow was wider than the screen, title and controls cut off).
+    func testEpisodeWithTallPosterFitsTheScreen() throws {
+        let app = try launch(["IPHONEBLOG_EPISODES_TALL_POSTER": "1"])
+        let first = app.buttons.matching(identifier: "one.episode").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 120))
+        first.tap()
+        let title = app.staticTexts["episode.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "no episode page")
+        let screen = app.windows.firstMatch.frame
+        let play = app.buttons["episode.play"]
+        // The poster loads after the page: give it time to widen the page, as it did.
+        _ = app.buttons["player.forward"].waitForExistence(timeout: 5)
+        sleep(2)
+        for (name, element) in [("title", title), ("poster", play), ("forward", app.buttons["player.forward"]),
+                                ("back", app.buttons["player.back"])] {
+            XCTAssertGreaterThanOrEqual(element.frame.minX, screen.minX - 1, "\(name) starts left of the screen")
+            XCTAssertLessThanOrEqual(element.frame.maxX, screen.maxX + 1, "\(name) ends right of the screen")
+        }
+        save(app, "episode-tall-poster")
+    }
+
     /// The page: title, notes, the poster with play; playing shows the drawn captions; leaving
     /// and coming back after a relaunch reads "Weiter ab".
     func testEpisodePagePlaysWithCaptionsAndKeepsProgress() throws {
