@@ -48,3 +48,21 @@ final class AlleRuleTests: XCTestCase {
                        "/_matrix/client/v3/pushrules/global/underride/de.iphoneblog.alle.%21a%3Ab.de")
     }
 }
+
+/// A choice the server just took counts over a read that does not show it yet (Alex, 2026-11-30:
+/// the row jumped back to "Nur Erwähnungen").
+final class RoomModeMergeTests: XCTestCase {
+    func testAChoiceCountsOverAStaleRead() {
+        let read: [String: NotificationPrefs.ChannelMode] = ["!a": .mentions, "!b": .mute]
+        let shown = NotificationPrefs.merge(read: read, confirmed: ["!a": .all])
+        XCTAssertEqual(shown, ["!a": .all, "!b": .mute])
+    }
+
+    func testAChoiceForARoomNotReadStillShows() {
+        XCTAssertEqual(NotificationPrefs.merge(read: [:], confirmed: ["!a": .all]), ["!a": .all])
+    }
+
+    func testWithoutChoicesTheReadCounts() {
+        XCTAssertEqual(NotificationPrefs.merge(read: ["!a": .all], confirmed: [:]), ["!a": .all])
+    }
+}
