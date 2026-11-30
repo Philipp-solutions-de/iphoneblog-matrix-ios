@@ -101,9 +101,7 @@ struct PostingNoticeView: View {
             Text("Bevor du schreibst")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(style.colors.ink)
-            // Since 2026-11-30 the article discussions are read only with an account (signed out: the
-            // reply count); before, they were public.
-            Text("Deine Beiträge sind für #one-Mitglieder sichtbar. Beiträge in Artikel-Diskussionen stehen auch auf iphoneblog.de: Alle mit einem iPhoneBlog-Konto können sie lesen.")
+            Text("Deine Beiträge sind für #one-Mitglieder sichtbar, Beiträge in Artikel-Diskussionen auch öffentlich auf iphoneblog.de.")
                 .font(.system(size: 17))
                 .foregroundStyle(style.colors.ink2)
                 .fixedSize(horizontal: false, vertical: true)
