@@ -1,7 +1,9 @@
 import Foundation
+import UIKit
 
-/// The public JSON the article bot writes on the Matrix host, read without an account
-/// (2026-11-14_interfaces.md, "Matrix Blog feed" and "Matrix at chat.iphoneblog.de").
+/// The JSON the article bot writes on the Matrix host (2026-11-14_interfaces.md, "Matrix Blog
+/// feed" and "Matrix at chat.iphoneblog.de"). Read with the account's Matrix token since
+/// 2026-11-30; signed out there is no blog.
 enum GuestAPI {
     static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
@@ -94,6 +96,9 @@ final class DiscussionStore {
 
     private var byPath: [String: String] = [:]
     private var loadedAt: Date?
+    /// The account's Matrix token, nil while signed out. The server answers the Blog files
+    /// (links.json, threads/, media/) only with one (Thorsten, 2026-11-30: signed out, no blog).
+    var token: () -> String? = { nil }
     private let base: URL
     private let session: URLSession
 
@@ -194,11 +199,29 @@ final class DiscussionStore {
     }
 
     private func loadLinks() async throws {
-        let (data, response) = try await session.data(from: base.appending(path: "links.json"))
+        let (data, response) = try await session.data(for: authorized(base.appending(path: "links.json")))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         let links = try GuestAPI.decoder.decode(GuestAPI.Links.self, from: data)
         byPath = Self.index(links)
         loadedAt = Date()
+    }
+
+    /// A request for a Blog file (or a reply's picture), with the token when there is one.
+    func authorized(_ url: URL) -> URLRequest {
+        Self.request(url, token: token())
+    }
+
+    nonisolated static func request(_ url: URL, token: String?) -> URLRequest {
+        var request = URLRequest(url: url)
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return request
+    }
+
+    /// A reply's picture from the Blog files, with the token.
+    func image(_ url: URL) async -> UIImage? {
+        guard let (data, response) = try? await session.data(for: authorized(url)),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return UIImage(data: data)
     }
 
     /// links.json → path key → root event.
@@ -214,7 +237,7 @@ final class DiscussionStore {
     func thread(_ rootEventID: String) async throws -> GuestAPI.ThreadPage {
         // appending(path:) encodes the event ID's "$" as %24.
         let url = base.appending(path: "threads").appending(path: "\(rootEventID).json")
-        let (data, response) = try await session.data(from: url)
+        let (data, response) = try await session.data(for: authorized(url))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.fileDoesNotExist) }
         return try GuestAPI.decoder.decode(GuestAPI.ThreadPage.self, from: data)
     }
