@@ -536,7 +536,9 @@ final class ChatSession: ObservableObject, ChatHost {
     func loadBots() async {
         #if DEBUG
         if let list = ProcessInfo.processInfo.environment["IPHONEBLOG_BOTS"], !list.isEmpty {
-            ChatScreens.provider.setBots(Set(list.split(separator: ",").map(String.init)))
+            let bots = Set(list.split(separator: ",").map(String.init))
+            ChatScreens.provider.setBots(bots)
+            SharedStorage.bots = bots
             return
         }
         #endif
@@ -547,6 +549,7 @@ final class ChatSession: ObservableObject, ChatHost {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let bots = json["bots"] as? [String] else { return }
         ChatScreens.provider.setBots(Set(bots))
+        SharedStorage.bots = Set(bots)
     }
 
     // MARK: - Push

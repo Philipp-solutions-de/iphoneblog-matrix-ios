@@ -11,6 +11,12 @@ enum PushText {
         return inThread ? "\(channel) · Thread" : channel
     }
 
+    /// A bot's text without the "@room" it starts with: the blog bot wrote "@room „Title“" to ping
+    /// the room, and the push showed it (Thorsten, 2026-11-30: "@room ist Quatsch").
+    static func withoutRoomPing(_ text: String) -> String {
+        text.replacingOccurrences(of: #"^[@＠]room[:,]?\s+"#, with: "", options: .regularExpression)
+    }
+
     /// `formatted_body` (HTML) when there is one, otherwise `body` (markdown), as plain text.
     static func plain(body: String, formattedBody: String? = nil) -> String {
         let text = formattedBody.map(fromHTML) ?? fromMarkdown(withoutReplyFallback(body))

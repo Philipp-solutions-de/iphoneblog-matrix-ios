@@ -35,4 +35,13 @@ final class PushTextTests: XCTestCase {
         XCTAssertEqual(PushText.plain(body: body), "@Kyrios Wir könnten das so machen")
         XCTAssertEqual(PushText.plain(body: body, formattedBody: html), "@Kyrios Wir könnten das so machen")
     }
+
+    /// The blog bot's article push (Thorsten, 2026-11-30: "@room ist Quatsch"): the title alone.
+    func testBotTextWithoutRoomPing() {
+        XCTAssertEqual(PushText.withoutRoomPing("@room „Apple partners with news organisations“"), "„Apple partners with news organisations“")
+        XCTAssertEqual(PushText.withoutRoomPing("＠room: Neuer Artikel"), "Neuer Artikel")
+        XCTAssertEqual(PushText.withoutRoomPing("„Titel“"), "„Titel“")
+        XCTAssertEqual(PushText.withoutRoomPing("Ein @room mittendrin"), "Ein @room mittendrin")
+        XCTAssertEqual(PushText.withoutRoomPing("@roomie hallo"), "@roomie hallo")
+    }
 }
