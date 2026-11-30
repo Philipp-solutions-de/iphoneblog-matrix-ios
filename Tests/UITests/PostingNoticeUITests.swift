@@ -31,7 +31,7 @@ final class PostingNoticeUITests: XCTestCase {
         app.buttons["room-send_button"].tap()
         let ok = app.buttons["posting-notice.ok"]
         XCTAssertTrue(ok.waitForExistence(timeout: 20), "no notice before the first post")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'öffentlich auf iphoneblog.de'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Alle mit einem iPhoneBlog-Konto können sie lesen.'")).firstMatch.exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "posting-notice"
         shot.lifetime = .keepAlways
