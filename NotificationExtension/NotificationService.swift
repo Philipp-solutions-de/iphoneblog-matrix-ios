@@ -53,21 +53,24 @@ final class NotificationService: UNNotificationServiceExtension {
             try await client.restoreSessionWith(session: stored.sdkSession, roomLoadSettings: .one(roomId: roomID))
             let notifications = try await client.notificationClient(processSetup: .multipleProcesses)
             guard case .event(let item) = try await notifications.getNotification(roomId: roomID, eventId: eventID) else { return }
-            Self.apply(item, to: content)
+            Self.apply(item, to: content, bots: SharedStorage.bots)
         } catch {
             // Keep the plain "Neue Nachricht": better than no push.
         }
     }
 
-    static func apply(_ item: NotificationItem, to content: UNMutableNotificationContent) {
+    static func apply(_ item: NotificationItem, to content: UNMutableNotificationContent, bots: Set<String> = []) {
         let sender = item.senderInfo.displayName ?? "Jemand"
         let room = item.roomInfo.displayName
+        let fromBot: Bool
+        if case .timeline(let event) = item.event { fromBot = bots.contains(event.senderId()) } else { fromBot = false }
         if item.roomInfo.isDirect {
             content.title = sender
         } else {
             // One "#" ("#one-Chat" carries its own), and "· Thread" for a thread reply (PushText).
             content.title = PushText.title(room: room, inThread: item.threadId != nil)
-            content.subtitle = sender
+            // A bot (the blog's article posts): no sender line, "#Blog" and then the title.
+            if !fromBot { content.subtitle = sender }
         }
         if let threadID = item.threadId {
             content.userInfo["thread_root"] = threadID
@@ -76,7 +79,7 @@ final class NotificationService: UNNotificationServiceExtension {
         guard case .timeline(let event) = item.event,
               case .messageLike(let messageLike) = try? event.content(),
               case .roomMessage(let type, _) = messageLike else { return }
-        content.body = Self.text(of: type)
+        content.body = fromBot ? PushText.withoutRoomPing(Self.text(of: type)) : Self.text(of: type)
     }
 
     static func text(of type: MessageType) -> String {

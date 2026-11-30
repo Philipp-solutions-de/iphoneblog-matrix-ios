@@ -16,4 +16,12 @@ enum SharedStorage {
               !prefix.isEmpty, !prefix.hasPrefix("$") else { return nil }
         return prefix + Brand.bundleID
     }
+
+    /// The accounts the chat server lists as bots, as the app last fetched them. The extension
+    /// reads them to write a bot's push without a sender line (Thorsten, 2026-11-30: a blog push
+    /// showed "#Blog", "iPhoneBlog" and "@room …", too much above the title).
+    static var bots: Set<String> {
+        get { Set(UserDefaults(suiteName: Brand.appGroupID)?.stringArray(forKey: "bots") ?? []) }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue.sorted(), forKey: "bots") }
+    }
 }
