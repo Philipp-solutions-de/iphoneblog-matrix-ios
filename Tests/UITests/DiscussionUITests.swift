@@ -84,8 +84,9 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["card.video.player"].waitForExistence(timeout: 10), "no player in the card")
     }
 
-    /// Signed out: the discussion of an article that has a thread opens read-only, without
-    /// "Artikel lesen", and a swipe from the left edge returns to the blog where it was.
+    /// Signed out: the discussion of an article that has a thread loads and opens read-only,
+    /// without a sign-in screen and without "Artikel lesen", and a swipe from the left edge
+    /// returns to the blog where it was.
     func testReaderOpensDiscussionAndSwipesBack() throws {
         let app = try launch(member: false)
         let web = app.webViews.firstMatch
@@ -103,6 +104,10 @@ final class DiscussionUITests: XCTestCase {
         link.tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45), "discussion did not open")
         XCTAssertTrue(app.staticTexts["Guter Punkt."].waitForExistence(timeout: 45), "replies not shown")
+        // Signed out the discussion loads; no sign-in screen in its place (Thorsten, 2026-11-30
+        // evening: discussions stay public; the fixture answers without a token, as the server).
+        XCTAssertFalse(app.staticTexts["Melde dich an, um die Diskussion zu lesen."].exists, "sign-in screen instead of the discussion")
+        XCTAssertFalse(app.otherElements["discussion.signInToRead"].exists, "sign-in screen instead of the discussion")
         XCTAssertFalse(app.buttons["Artikel lesen"].exists, "\"Artikel lesen\" is still there")
         attach(app, "reader-thread")
 
