@@ -13,10 +13,13 @@ struct DiscussionView: View {
     @State private var rootEventID: String?
     @State private var page: GuestAPI.ThreadPage?
     @State private var state: LoadState = .loading
+    /// A reply's picture, full size.
+    @State private var fullPicture: FullPicture?
 
     /// `signInToStart`: an article without a thread, and a reader without an account to have
-    /// one made (the server makes threads only for signed-in calls).
-    enum LoadState { case loading, ready, signInToStart, unavailable }
+    /// one made (the server makes threads only for signed-in calls). `signInToRead`: signed out,
+    /// the discussion is not shown at all (Thorsten, 2026-11-30: signed out, no blog).
+    enum LoadState { case loading, ready, signInToStart, signInToRead, unavailable }
 
     /// The router's copy of #one membership: this view observes the router, not the session, so
     /// a discussion opened before membership is known (a cold launch, a link right after sign-in)
@@ -36,6 +39,9 @@ struct DiscussionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Theme.background, for: .navigationBar)
         .task(id: route) { await load() }
+        .sheet(item: $fullPicture) { picture in
+            FullPictureView(url: picture.url)
+        }
     }
 
     // MARK: Header
@@ -94,6 +100,17 @@ struct DiscussionView: View {
         switch state {
         case .loading:
             ProgressView().frame(maxHeight: .infinity)
+        case .signInToRead:
+            ContentUnavailableView {
+                Label("Diskussion", systemImage: "bubble.left.and.bubble.right")
+            } description: {
+                Text("Melde dich an, um die Diskussion zu lesen.")
+            } actions: {
+                Button("Anmelden") { router.showSignIn = true }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.coralButton)
+            }
+            .accessibilityIdentifier("discussion.signInToRead")
         case .signInToStart:
             if session == nil {
                 ContentUnavailableView {
@@ -133,7 +150,7 @@ struct DiscussionView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(page?.replies ?? [], id: \.eventId) { reply in
                     ReplyRow(name: reply.senderName, date: Date(milliseconds: reply.ts), text: reply.body, html: reply.formattedBody,
-                             media: reply.media) { router.presentedURL = $0 }
+                             media: reply.media) { fullPicture = FullPicture(url: $0) }
                 }
                 if page?.replies.isEmpty ?? true {
                     Text("Noch keine Antworten.")
@@ -159,6 +176,12 @@ struct DiscussionView: View {
     // MARK: Loading
 
     private func load() async {
+        // The Blog files answer only with an account's token.
+        guard session != nil else {
+            page = nil
+            state = .signInToRead
+            return
+        }
         state = .loading
         let store = DiscussionStore.shared
         switch route {
@@ -205,13 +228,8 @@ struct ReplyPicture: View {
 
     var body: some View {
         Button(action: action) {
-            AsyncImage(url: media.thumbnailUrl ?? media.url) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Theme.surface
-                }
-            }
+            // Not AsyncImage: the picture needs the account's token.
+            BlogImage(url: media.thumbnailUrl ?? media.url) { $0.resizable().scaledToFill() }
             .aspectRatio(ratio, contentMode: .fit)
             .frame(maxWidth: Theme.Chat.mediaWidth, alignment: .leading)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner, style: .continuous))
@@ -303,5 +321,49 @@ struct OutlineButton: ButtonStyle {
             .foregroundStyle(text)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(stroke, lineWidth: 1.5))
             .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// A picture from the Blog files, loaded with the account's token (DiscussionStore.image).
+struct BlogImage<Content: View>: View {
+    let url: URL
+    @ViewBuilder let content: (Image) -> Content
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                content(Image(uiImage: image))
+            } else {
+                Theme.surface
+            }
+        }
+        .task(id: url) { image = await DiscussionStore.shared.image(url) }
+    }
+}
+
+struct FullPicture: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// A reply's picture, full size; the in-app browser cannot send the token.
+struct FullPictureView: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            BlogImage(url: url) { $0.resizable().scaledToFit() }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fertig") { dismiss() }
+                    }
+                }
+                .toolbarBackground(.visible, for: .navigationBar)
+        }
+        .accessibilityIdentifier("discussion.fullPicture")
     }
 }

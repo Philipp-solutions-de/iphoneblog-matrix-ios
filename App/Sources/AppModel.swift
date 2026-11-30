@@ -13,7 +13,16 @@ final class AppModel: ObservableObject {
     }
 
     @Published private(set) var state: State = .starting {
-        didSet { openPendingLink() }
+        didSet {
+            // The Blog files need the account's Matrix token (Thorsten, 2026-11-30: signed out,
+            // no blog). Read at each call, so a refreshed token counts.
+            if case .signedIn(let session) = state {
+                DiscussionStore.shared.token = { [weak session] in try? session?.client.session().accessToken }
+            } else {
+                DiscussionStore.shared.token = { nil }
+            }
+            openPendingLink()
+        }
     }
     /// Navigation lives here, not in the session: the Blog tab exists signed out too.
     let router = Router()

@@ -47,7 +47,8 @@ final class DiscussionUITests: XCTestCase {
     /// brauchen einen toggle"). A tap on the title, outside the player, still opens the
     /// article in the Blog tab.
     func testCardVideoPlaysInTheCard() throws {
-        var app = try launch(member: false, extra: ["IPHONEBLOG_PLAYBACK_RESET": "1"])
+        // Signed in: signed out there is no discussion (Thorsten, 2026-11-30).
+        var app = try launch(member: true, extra: ["IPHONEBLOG_PLAYBACK_RESET": "1"])
         try playCardVideo(app)
         let caption = app.staticTexts["player.caption"]
         let toggle = app.buttons["player.captions"]
@@ -61,7 +62,7 @@ final class DiscussionUITests: XCTestCase {
 
         // The choice is kept: the next launch plays with captions.
         app.terminate()
-        app = try launch(member: false)
+        app = try launch(member: true)
         try playCardVideo(app)
         XCTAssertEqual(app.buttons["player.captions"].label, "Untertitel aus", "the captions choice was not kept")
         XCTAssertTrue(app.staticTexts["player.caption"].waitForExistence(timeout: 20), "no captions after turning them on before")
@@ -84,8 +85,9 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["card.video.player"].waitForExistence(timeout: 10), "no player in the card")
     }
 
-    /// Signed out: the discussion of an article that has a thread opens read-only, without
-    /// "Artikel lesen", and a swipe from the left edge returns to the blog where it was.
+    /// Signed out: the discussion of an article that has a thread shows no replies, only the
+    /// way to sign in (Thorsten, 2026-11-30: signed out, no blog), without "Artikel lesen";
+    /// a swipe from the left edge returns to the blog where it was.
     func testReaderOpensDiscussionAndSwipesBack() throws {
         let app = try launch(member: false)
         let web = app.webViews.firstMatch
@@ -102,7 +104,8 @@ final class DiscussionUITests: XCTestCase {
 
         link.tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45), "discussion did not open")
-        XCTAssertTrue(app.staticTexts["Guter Punkt."].waitForExistence(timeout: 45), "replies not shown")
+        XCTAssertTrue(app.staticTexts["Melde dich an, um die Diskussion zu lesen."].waitForExistence(timeout: 20), "no sign-in offer")
+        XCTAssertFalse(app.staticTexts["Guter Punkt."].exists, "replies shown signed out")
         XCTAssertFalse(app.buttons["Artikel lesen"].exists, "\"Artikel lesen\" is still there")
         attach(app, "reader-thread")
 
@@ -114,13 +117,14 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "reader-after-swipe-back")
     }
 
-    /// Signed out, an article without a thread: no empty screen, an offer to sign in.
+    /// Signed out, an article without a thread: no empty screen, an offer to sign in, and no
+    /// call for the Blog files.
     func testReaderWithoutThreadIsOfferedSignIn() throws {
         let app = try launch(member: false)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.links["Diskussion 3"].waitForExistence(timeout: 20))
         web.links["Diskussion 3"].tap()
-        XCTAssertTrue(app.staticTexts["Noch keine Antworten"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["Melde dich an, um die Diskussion zu lesen."].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Anmelden"].exists)
         attach(app, "reader-no-thread")
     }
