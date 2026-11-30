@@ -328,6 +328,11 @@ final class NotificationPrefs: ObservableObject {
 
     private weak var session: ChatSession?
     private let log = Logger(subsystem: Brand.bundleID, category: "push-rules")
+    /// The modes chosen here, from the choice until a minute after the server took them. A read of the rules right after
+    /// a change can still miss it (Alex, 2026-11-30: the server answered the PUT with 200, the
+    /// next read had no such rule, and the row jumped back to "Nur Erwähnungen"); for a while
+    /// the choice counts over what is read.
+    private var confirmed: [String: (mode: ChannelMode, at: Date)] = [:]
 
     func attach(to session: ChatSession) {
         self.session = session
@@ -374,7 +379,11 @@ final class NotificationPrefs: ObservableObject {
         mentions = (try? await settings.isUserMentionEnabled()) ?? true
         if let data = try? await session.api("GET", "/_matrix/client/v3/pushrules/"),
            let rules = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["global"] as? [String: Any] {
-            let read = Self.modes(rules: rules, rooms: Array(session.rooms.channelIDs))
+            // The rooms the rows show (the #one list), and the channels the space gave: the
+            // list and the space come from different calls, and a row whose room was not read
+            // showed "Nur Erwähnungen" whatever its rule.
+            let rooms = Set(session.rooms.channelIDs).union(session.oneRooms.map(\.id))
+            let read = Self.modes(rules: rules, rooms: Array(rooms))
             // The old form of "Alle", a room rule that counts every event: the underride first,
             // then the room rule goes (alle-notify-rule.md, "Migration").
             for roomID in read.legacy {
@@ -385,9 +394,18 @@ final class NotificationPrefs: ObservableObject {
                     log.error("Alle migration failed: \(error.localizedDescription, privacy: .public)")
                 }
             }
-            roomModes = read.modes
+            confirmed = confirmed.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
+            roomModes = Self.merge(read: read.modes, confirmed: confirmed.mapValues(\.mode))
         }
         hasLoaded = true
+    }
+
+    /// How long a choice the server took counts over the rules read back.
+    nonisolated static let confirmedFor: TimeInterval = 60
+
+    /// The modes to show: what was read, and over it the choices the server just took.
+    nonisolated static func merge(read: [String: ChannelMode], confirmed: [String: ChannelMode]) -> [String: ChannelMode] {
+        read.merging(confirmed) { _, chosen in chosen }
     }
 
     /// "Alle" for a #one room: an underride for its messages. It runs after the server's own
@@ -458,6 +476,8 @@ final class NotificationPrefs: ObservableObject {
     func setMode(_ mode: ChannelMode, roomID: String) {
         guard let session else { return }
         roomModes[roomID] = mode
+        // Counts from now: a load while the rules are written reads the old mode.
+        confirmed[roomID] = (mode, .now)
         Task {
             do {
                 switch mode {
@@ -475,9 +495,11 @@ final class NotificationPrefs: ObservableObject {
                     await delete("underride", Self.alleRuleID(roomID), session: session)
                     await delete("room", roomID, session: session)
                 }
+                confirmed[roomID] = (mode, .now)
                 await load()
             } catch {
                 log.error("room mode failed: \(error.localizedDescription, privacy: .public)")
+                confirmed[roomID] = nil
                 await load()
             }
         }
