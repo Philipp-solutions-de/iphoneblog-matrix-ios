@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import UIKit
 import WebKit
 
 /// One #one video episode, as the WordPress route answers it (spec-ios.md "Data",
@@ -228,9 +229,11 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate, @unchecke
 /// The bundled fixture (one-tab-design/episodes-fixture.json), for UI tests and while the
 /// route is not on the live site (IPHONEBLOG_EPISODES_FIXTURE=1, debug builds). With
 /// IPHONEBLOG_EPISODES_LOCAL_VIDEO=1 every file and caption points at the bundled sample, so
-/// a test can play.
+/// a test can play. With IPHONEBLOG_EPISODES_TALL_POSTER=1 the first episode's poster is a
+/// portrait picture, not 16:9 (Thorsten, 2026-11-30: such a poster made the page too wide).
 struct FixtureEpisodesSource: EpisodesSource {
     var localVideo = false
+    var tallPoster = false
 
     func page(before: String?) async throws -> EpisodesPage {
         guard let url = Bundle.main.url(forResource: "episodes-fixture", withExtension: "json") else { throw EpisodesError.unavailable }
@@ -242,6 +245,15 @@ struct FixtureEpisodesSource: EpisodesSource {
                 for file in episode.files { text = text.replacingOccurrences(of: file.url.absoluteString, with: video.absoluteString) }
                 for caption in episode.captions { text = text.replacingOccurrences(of: caption.url.absoluteString, with: captions.absoluteString) }
             }
+        }
+        if tallPoster, let poster = try JSONDecoder().decode(EpisodesPage.self, from: Data(text.utf8)).episodes.first?.poster {
+            let file = FileManager.default.temporaryDirectory.appending(path: "tall-poster.png")
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 900)).image { context in
+                UIColor.systemOrange.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
+            }
+            try image.pngData()?.write(to: file)
+            text = text.replacingOccurrences(of: poster.absoluteString, with: file.absoluteString)
         }
         return try JSONDecoder().decode(EpisodesPage.self, from: Data(text.utf8))
     }
@@ -268,7 +280,8 @@ final class EpisodesModel: ObservableObject {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
-            return FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1")
+            return FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1",
+                                         tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1")
         }
         // A route that refuses, as beta's did for every member (IPHONEBLOG_EPISODES_FAIL=403).
         if let status = env["IPHONEBLOG_EPISODES_FAIL"] {

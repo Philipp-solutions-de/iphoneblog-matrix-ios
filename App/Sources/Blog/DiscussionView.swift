@@ -229,8 +229,11 @@ struct ReplyPicture: View {
     var body: some View {
         Button(action: action) {
             // Not AsyncImage: the picture needs the account's token.
-            BlogImage(url: media.thumbnailUrl ?? media.url) { $0.resizable().scaledToFill() }
-            .aspectRatio(ratio, contentMode: .fit)
+            // Over a shape of the picture's ratio, so a picture of another ratio cannot widen
+            // the row (EpisodePoster).
+            Theme.surface
+                .aspectRatio(ratio, contentMode: .fit)
+                .overlay { BlogImage(url: media.thumbnailUrl ?? media.url) { $0.resizable().scaledToFill() } }
             .frame(maxWidth: Theme.Chat.mediaWidth, alignment: .leading)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner, style: .continuous))
         }

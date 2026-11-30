@@ -190,16 +190,22 @@ struct EpisodePoster: View {
     var corner: CGFloat = Theme.Size.corner
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(Theme.tealSoft)
-            Image(systemName: "play.rectangle.fill").font(.system(size: 34)).foregroundStyle(Theme.teal.opacity(0.5))
-            if let poster = episode.poster {
-                AsyncImage(url: poster) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() }
+        // The picture lies over a 16:9 shape and cannot size it: in a ZStack a poster of another
+        // ratio, filled, made the episode page wider than the screen (Thorsten, 2026-11-30,
+        // Folge 525).
+        Rectangle().fill(Theme.tealSoft)
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .overlay {
+                Image(systemName: "play.rectangle.fill").font(.system(size: 34)).foregroundStyle(Theme.teal.opacity(0.5))
+            }
+            .overlay {
+                if let poster = episode.poster {
+                    AsyncImage(url: poster) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() }
+                    }
                 }
             }
-        }
-        .aspectRatio(16 / 9, contentMode: .fit)
+            .clipped()
         .overlay(alignment: .bottomTrailing) {
             if let seconds = entry?.duration ?? episode.durationS.map(Double.init), seconds > 0 {
                 Text(Episode.duration(seconds))

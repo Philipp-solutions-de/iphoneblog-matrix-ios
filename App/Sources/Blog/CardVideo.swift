@@ -81,12 +81,17 @@ struct CardVideoView: View {
             } else {
                 Button(action: start) {
                     ZStack {
+                        // Over the shape, not beside it: a poster of another ratio, filled, made
+                        // the page wider than the screen (EpisodePoster).
                         Rectangle().fill(Theme.surface)
-                        if let poster = video.posterUrl ?? fallbackPoster {
-                            AsyncImage(url: poster) { phase in
-                                if let image = phase.image { image.resizable().scaledToFill() }
+                            .overlay {
+                                if let poster = video.posterUrl ?? fallbackPoster {
+                                    AsyncImage(url: poster) { phase in
+                                        if let image = phase.image { image.resizable().scaledToFill() }
+                                    }
+                                }
                             }
-                        }
+                            .clipped()
                         Image(systemName: "play.fill")
                             .font(.system(size: 26, weight: .bold))
                             .foregroundStyle(.white)
