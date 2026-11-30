@@ -3,6 +3,7 @@ import XCTest
 
 /// The Threads list's previews (phlp, #bugs 2026-11-30 22:15): mentions as names, never a bare
 /// Matrix ID, and marked so the row draws them as pills.
+@MainActor
 final class ChatPreviewTextTests: XCTestCase {
     private let me = "@alex:iphoneblog.de"
 
