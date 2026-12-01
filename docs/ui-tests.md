@@ -12,7 +12,7 @@ the first sync. In December 2026 a run launched the app 129 times for 108 tests,
 
 So every test launches through `SharedApp.launch(app)`. When the app already runs with the
 same launch environment and arguments, apart from the start place, the test does not launch it
-again: `SharedApp` opens a start link, `de.iphoneblog.chat://test-start?tab=chat&room=…`, and
+again: `SharedApp` opens a start link, `de.iphoneblog.chat://iphoneblog-ui-test-start?tab=chat&room=…`, and
 the app moves there (`TestStart`, `Router.applyStart`, debug builds only). The link first closes
 every screen and sheet the last test left open, so the test starts where a launch would have
 put it. Each test stays its own test method: a failure names it, the retry reruns only it, and

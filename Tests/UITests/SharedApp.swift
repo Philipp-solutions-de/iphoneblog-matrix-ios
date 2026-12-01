@@ -5,7 +5,7 @@ import XCTest
 /// A launch costs about 10 s: terminate, launch, the automation session, the session restore
 /// and the first sync. Most tests launch only to reach a start place (IPHONEBLOG_START_TAB,
 /// _ROOM, _THREAD …), so `SharedApp.launch(app)` keeps the app that runs and moves it there
-/// with a start link (`<scheme>://test-start?…`, the app's TestStart, debug builds only), which
+/// with a start link (`<scheme>://iphoneblog-ui-test-start?…`, the app's TestStart, debug builds only), which
 /// first clears what the last test left open.
 ///
 /// It launches afresh, as `app.launch()` did, when
@@ -72,7 +72,7 @@ enum SharedApp {
     private static func link(_ start: [String: String]) -> URL? {
         var link = URLComponents()
         link.scheme = scheme
-        link.host = "test-start"
+        link.host = "iphoneblog-ui-test-start"
         link.queryItems = start.sorted { $0.key < $1.key }
             .map { URLQueryItem(name: String($0.key.dropFirst(startPrefix.count)).lowercased(), value: $0.value) }
         // An empty query still resets to the Blog tab, as a launch without a start place does.

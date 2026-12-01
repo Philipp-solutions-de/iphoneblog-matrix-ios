@@ -101,7 +101,7 @@ final class RouterTests: XCTestCase {
 
     /// A UI test's start link names the same start place as the launch environment.
     func testStartLinkReadsAsTheLaunchEnvironment() throws {
-        var link = URLComponents(string: "de.iphoneblog.chat://test-start")!
+        var link = URLComponents(string: "de.iphoneblog.chat://iphoneblog-ui-test-start")!
         link.queryItems = [.init(name: "tab", value: "chat"), .init(name: "thread", value: "!r:x|$root")]
         XCTAssertEqual(TestStart.environment(try XCTUnwrap(link.url)),
                        ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "!r:x|$root"])
