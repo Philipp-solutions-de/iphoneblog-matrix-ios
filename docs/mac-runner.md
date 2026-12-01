@@ -55,11 +55,15 @@ bundles. Four jobs "Tests (n/4)" then test those products without building
 sign-in tests.
 
 `scripts/ui-shards.py` splits the UI tests: it takes every test the built products hold
-(`build.sh enumerate-ui`), gives each its time from `scripts/ui-test-times.json` (seconds per
-test, measured on the Mac Studio; a new test counts as the median), and deals them out longest
-first to the shard with the least time. Every shard computes the same split, and the script
-fails unless the four together hold every test exactly once. Refresh the times file from a green
-run's `ui.log` when the split drifts.
+(`build.sh enumerate-ui`, which reads the test bundle's `@objc test…()` methods with `nm` in a
+fraction of a second; `xcodebuild -enumerate-tests` booted the simulator for 1 to 2 minutes a
+shard), gives each its time from `scripts/ui-test-times.json` (mean seconds per test on the CI
+Macs; a new test counts as the median), and deals them out longest first to the shard with the
+least time. Every shard computes the same split, and the script fails unless the four together
+hold every test exactly once. When the split drifts, download the `logs-n` artifacts of a few
+green runs and run `scripts/ui-shards.py --refresh <dir>/*/logs-*/ui.log`. The UI step stamps
+each phase of its setup (`build.sh: HH:MM:SS erased`, `booted`, `photos imported`, `xcodebuild
+starts`) into the job log.
 
 **How many jobs at once** (Thorsten, 2026-11-25): two on the MacBook Pro (`mbp`, `mbp-2`), one
 on the Mac Studio (`mac-studio`); LaunchDaemons `de.iphoneblog.ci-runner` and `-2`. Four
