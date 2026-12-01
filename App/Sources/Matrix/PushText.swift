@@ -91,6 +91,39 @@ enum PushText {
         return text
     }
 
+    /// A raw `m.room.message` event's content as a push's text, for the extension's fallback that
+    /// reads the event straight from the homeserver: the same words as the SDK path.
+    static func body(ofContent content: [String: Any]) -> String {
+        let body = content["body"] as? String ?? ""
+        let html = (content["format"] as? String) == "org.matrix.custom.html" ? content["formatted_body"] as? String : nil
+        switch content["msgtype"] as? String {
+        case "m.text", "m.notice": return plain(body: body, formattedBody: html)
+        case "m.emote": return "* " + plain(body: body, formattedBody: html)
+        case "m.image":
+            // A caption is a body beside a filename; a bare image's body is its filename.
+            if let file = content["filename"] as? String, file != body, !body.isEmpty { return body }
+            return "Bild"
+        case "m.video": return "Video"
+        case "m.audio": return "Audio"
+        case "m.file": return content["filename"] as? String ?? body
+        case "m.location": return "Standort"
+        default: return body.isEmpty ? "Neue Nachricht" : body
+        }
+    }
+
+    /// "anna" for "@anna:iphoneblog.de": a sender whose display name is not to be had.
+    static func localPart(_ userID: String) -> String {
+        let id = userID.hasPrefix("@") ? String(userID.dropFirst()) : userID
+        return String(id.split(separator: ":").first ?? Substring(id))
+    }
+
+    /// The thread a raw event's content answers in, if any.
+    static func threadRoot(ofContent content: [String: Any]) -> String? {
+        guard let relation = content["m.relates_to"] as? [String: Any],
+              relation["rel_type"] as? String == "m.thread" else { return nil }
+        return relation["event_id"] as? String
+    }
+
     /// Drops the "> <@sender> …" quote a client puts before a reply's own text.
     static func withoutReplyFallback(_ body: String) -> String {
         guard body.hasPrefix("> <") else { return body }
