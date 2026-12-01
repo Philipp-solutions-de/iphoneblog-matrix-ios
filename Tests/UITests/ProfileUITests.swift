@@ -34,7 +34,7 @@ final class ProfileUITests: XCTestCase {
                 "IPHONEBLOG_OPEN_URL": link,
             ].merging(start) { _, new in new }
             app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-            app.launch()
+            SharedApp.launch(app)
             XCTAssertTrue(app.buttons["profile.block"].waitForExistence(timeout: 120),
                           "the person's link opened no profile from the \(place)")
             XCTAssertFalse(app.webViews.firstMatch.exists, "the link opened a web page from the \(place)")
@@ -63,7 +63,7 @@ final class ProfileUITests: XCTestCase {
         ]
         // English on purpose: the label Thorsten saw was English.
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        SharedApp.launch(app)
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 120), "channel did not open")
         let message = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Profiltest \(stamp)")).firstMatch

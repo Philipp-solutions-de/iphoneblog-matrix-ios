@@ -23,7 +23,7 @@ final class MessageMenuUITests: XCTestCase {
         ]
         // English on purpose: Alex's iPhone is English, and the menu must still be German.
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        SharedApp.launch(app)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
         sleep(3)
 
@@ -140,7 +140,7 @@ final class MessageMenuUITests: XCTestCase {
         if !startInRoom { app.launchEnvironment["IPHONEBLOG_START_ROOM"] = nil; app.launchEnvironment["IPHONEBLOG_START_TAB"] = "blog" }
         if let openURL { app.launchEnvironment["IPHONEBLOG_OPEN_URL"] = openURL }
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        SharedApp.launch(app)
         guard startInRoom else { return app }
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
         sleep(3)

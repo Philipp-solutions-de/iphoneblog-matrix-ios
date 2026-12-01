@@ -99,7 +99,29 @@ final class Router: ObservableObject {
     /// (IPHONEBLOG_START_ROOM=<room>) or a thread (IPHONEBLOG_START_THREAD=<room>|<root event>).
     init() {
         #if DEBUG
-        let env = ProcessInfo.processInfo.environment
+        applyStart(ProcessInfo.processInfo.environment, atLaunch: true)
+        #endif
+    }
+
+    #if DEBUG
+    /// The start place of a debug run, from the launch environment or, in a running app, from a
+    /// UI test's start link (`TestStart`): the tab, then a discussion, a profile, a room or a
+    /// thread. A link first clears every screen and sheet the last test left open, so a UI test
+    /// that shares a running app starts where a fresh launch would (docs/ui-tests.md).
+    func applyStart(_ env: [String: String], atLaunch: Bool = false) {
+        if !atLaunch {
+            presentedURL = nil
+            showSiteSearch = false
+            blogPageRequest = nil
+            profile = nil
+            moderation = nil
+            gifPick = nil
+            notice = nil
+            showSignIn = false
+            blogPath = []
+            chatPath = []
+            tab = Router.tab(named: env["IPHONEBLOG_START_TAB"])
+        }
         if let root = env["IPHONEBLOG_START_DISCUSSION"], !root.isEmpty {
             blogPath = [.thread(rootEventID: root)]
         }
@@ -118,18 +140,22 @@ final class Router: ObservableObject {
             currentRoomID = String(parts[0])
             chatPath = [.chat, .thread(ThreadRoute(roomID: String(parts[0]), rootEventID: String(parts[1])))]
         }
-        #endif
     }
 
-    /// Blog, except in debug screenshot runs (IPHONEBLOG_START_TAB=blog|chat|foryou|me).
-    private static var startTab: Tab {
-        #if DEBUG
-        switch ProcessInfo.processInfo.environment["IPHONEBLOG_START_TAB"] {
+    static func tab(named name: String?) -> Tab {
+        switch name {
         case "chat": return .chat
         case "mentions", "foryou": return .forYou
         case "me": return .me
         default: return .blog
         }
+    }
+    #endif
+
+    /// Blog, except in debug screenshot runs (IPHONEBLOG_START_TAB=blog|chat|foryou|me).
+    private static var startTab: Tab {
+        #if DEBUG
+        return tab(named: ProcessInfo.processInfo.environment["IPHONEBLOG_START_TAB"])
         #else
         return .blog
         #endif

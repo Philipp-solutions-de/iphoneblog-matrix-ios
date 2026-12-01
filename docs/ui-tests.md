@@ -1,0 +1,38 @@
+# UI tests
+
+`Tests/UITests/` drive the app in the simulator against a throwaway Synapse and the blog
+fixture (README, "Build it"). CI runs them in shards (docs/mac-runner.md, "Test shards").
+
+## One running app, not a launch per test
+
+A launch costs about 10 s: terminate, launch, the automation session, the session restore and
+the first sync. In December 2026 a run launched the app 129 times for 108 tests, about 20 of its
+54 test minutes. Most tests launch only to reach a start place (the launch environment's
+`IPHONEBLOG_START_TAB`, `_ROOM`, `_THREAD`, `_DISCUSSION`, `_PROFILE`, `_HUB`).
+
+So every test launches through `SharedApp.launch(app)`. When the app already runs with the
+same launch environment and arguments, apart from the start place, the test does not launch it
+again: `SharedApp` opens a start link, `de.iphoneblog.chat://test-start?tab=chat&room=…`, and
+the app moves there (`TestStart`, `Router.applyStart`, debug builds only). The link first closes
+every screen and sheet the last test left open, so the test starts where a launch would have
+put it. Each test stays its own test method: a failure names it, the retry reruns only it, and
+the shards still split test by test.
+
+`SharedApp` launches afresh when:
+
+| Case | Why |
+|---|---|
+| A test's second launch | It checks what survives a launch (a read state, a read position, a thread's start as in #99) |
+| Another launch environment or arguments | Another user, signed out, a fixture or failure switch, an appearance |
+| `IPHONEBLOG_PLAYBACK_RESET` or `_SEED` | The app acts on them only while it starts |
+| The app is not in front | Terminated, sent home (SyncResumeUITests), crashed |
+| The last test failed | Its state may be anything |
+| `fresh: true` | The posting notice and the push primer belong to the first moments after a launch |
+| `SharedApp.drop()` | SessionUITests leaves the account signed out |
+
+A new test that changes something the app keeps only in memory and that a later test with the
+same environment would see, calls `SharedApp.drop()` at its end. State on the server or on disk
+(drafts, read markers, push rules) was shared between launches before and still is.
+
+At the end of the run the log says how many launches there were and how many tests reused the
+running app (`SharedApp: … launches, … tests reused`).

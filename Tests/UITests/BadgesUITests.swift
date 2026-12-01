@@ -26,7 +26,7 @@ final class BadgesUITests: XCTestCase {
             "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ]
-        app.launch()
+        SharedApp.launch(app)
 
         // iOS 26's tab bar draws badges but does not expose them to accessibility, so the count
         // itself is checked in the sign-in test (Router.forYouBadge, chatBadge); here the
@@ -63,7 +63,7 @@ final class BadgesUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         let button = app.buttons["foryou.markAllRead"]
         XCTAssertTrue(button.waitForExistence(timeout: 120), "no Alle als gelesen with an unread mention")
         button.tap()

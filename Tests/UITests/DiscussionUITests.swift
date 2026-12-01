@@ -37,7 +37,7 @@ final class DiscussionUITests: XCTestCase {
         // German, as the app's users read it: CI's simulator runs in English, and Element X's
         // labels ("Datei", "Bildunterschrift hinzufügen") follow the system language.
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         return app
     }
 
