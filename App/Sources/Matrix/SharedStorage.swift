@@ -24,4 +24,12 @@ enum SharedStorage {
         get { Set(UserDefaults(suiteName: Brand.appGroupID)?.stringArray(forKey: "bots") ?? []) }
         set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue.sorted(), forKey: "bots") }
     }
+
+    /// Why the extension's last push fell back, with the time: "sdk: …" when the SDK path failed
+    /// and the direct read stood in, "direct: …" when that failed too. Read it from a tester's
+    /// device (Thorsten, 2026-12-01: "Neue Nachricht" with no text on the lock screen).
+    static var lastPushProblem: String? {
+        get { UserDefaults(suiteName: Brand.appGroupID)?.string(forKey: "lastPushProblem") }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue, forKey: "lastPushProblem") }
+    }
 }
