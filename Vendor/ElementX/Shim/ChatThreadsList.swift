@@ -98,10 +98,12 @@ struct ChatThreadEntry: Identifiable, Equatable {
     let isDirect: Bool
     let rootEventID: String
     let rootSender: TimelineItemSender
-    let rootText: String
+    let root: ChatPreviewText
+    var rootText: String { root.text }
     let replies: Int
     let latestSender: TimelineItemSender?
-    let latestText: String?
+    let latest: ChatPreviewText?
+    var latestText: String? { latest?.text }
     let latestIsOwn: Bool
     /// The newest message in the thread, root or reply.
     let lastActivity: Date
@@ -214,10 +216,10 @@ final class ChatThreadsListModel: ObservableObject {
                                               isDirect: info.isDirect,
                                               rootEventID: root.eventId,
                                               rootSender: person(root, roomID: roomID),
-                                              rootText: title ?? Self.text(root.content),
+                                              root: title.map { ChatPreviewText(text: $0, mentions: []) } ?? preview(root.content, roomID: roomID),
                                               replies: Int(item.numReplies),
                                               latestSender: latest.map { person($0, roomID: roomID) },
-                                              latestText: latest.map { Self.text($0.content) },
+                                              latest: latest.map { preview($0.content, roomID: roomID) },
                                               latestIsOwn: latest?.isOwn ?? root.isOwn,
                                               lastActivity: Self.date(latest?.timestamp ?? root.timestamp)))
             }
@@ -341,12 +343,12 @@ final class ChatThreadsListModel: ObservableObject {
         TimelineItemSender(senderID: event.sender, senderProfile: event.senderProfile)
     }
 
-    private static func text(_ content: TimelineItemContent?) -> String {
-        guard case let .msgLike(content)? = content else { return "" }
+    /// The message as the list shows it: formatted_body first, mentions as "@Name" (a client may
+    /// write the bare Matrix ID in `body`; phlp, 2026-11-30), names looked up like senders'.
+    private func preview(_ content: TimelineItemContent?, roomID: String) -> ChatPreviewText {
+        guard case let .msgLike(content)? = content else { return ChatPreviewText(text: "", mentions: []) }
         switch content.kind {
         case .message(let message):
-            // Another client's body may hold "[Name](https://matrix.to/#/@…)"; the app's preview
-            // reads formatted_body first (ChatKitText).
             var html: String?
             switch message.msgType {
             case .text(let text): html = text.formatted?.body
@@ -354,10 +356,14 @@ final class ChatThreadsListModel: ObservableObject {
             case .emote(let emote): html = emote.formatted?.body
             default: break
             }
-            return ChatKitText.preview?(message.body, html) ?? message.body
-        case .sticker(let body, _, _): return body
-        case .poll(let question, _, _, _, _, _, _): return question
-        default: return ""
+            return ChatPreviewText.make(body: message.body, html: html, ownUserID: ownUserID) { userID in
+                if let name = people[userID]?.displayName { return name }
+                lookUpPerson(userID, roomID: roomID)
+                return nil
+            }
+        case .sticker(let body, _, _): return ChatPreviewText(text: body, mentions: [])
+        case .poll(let question, _, _, _, _, _, _): return ChatPreviewText(text: question, mentions: [])
+        default: return ChatPreviewText(text: "", mentions: [])
         }
     }
 
@@ -518,7 +524,8 @@ struct ChatThreadRow: View {
                 Text(entry.rootSender.displayName ?? entry.rootSender.id)
                     .font(style.fonts.senderName)
                     .foregroundStyle(style.colors.ink)
-                Text(entry.rootText)
+                entry.root.pillText(font: .body)
+                    .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
                     .foregroundStyle(style.colors.ink)
                     .fontWeight(isUnread ? .semibold : .regular)
                     .lineLimit(2)
@@ -526,8 +533,9 @@ struct ChatThreadRow: View {
                     Text(ChatKitStrings.replies(replies))
                         .font(style.fonts.threadSummary)
                         .foregroundStyle(style.colors.accent)
-                    if let latest = entry.latestSender, let text = entry.latestText {
-                        Text("· \(latest.displayName ?? latest.id): \(text)")
+                    if let latest = entry.latestSender, let text = entry.latest {
+                        Text("· \(latest.displayName ?? latest.id): \(text.pillText(font: style.fonts.threadPreview))")
+                            .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
                             .font(style.fonts.threadPreview)
                             .foregroundStyle(style.colors.ink3)
                             .lineLimit(1)

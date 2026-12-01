@@ -56,7 +56,10 @@ final class ThreadsListPreviewUITests: XCTestCase {
         let pillRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pilltest \(stamp)")).firstMatch
         XCTAssertTrue(pillRow.waitForExistence(timeout: 30), "the pill thread is not listed")
         XCTAssertFalse(pillRow.label.contains("matrix.to"), "the root shows the raw link: \(pillRow.label)")
-        XCTAssertTrue(pillRow.label.contains("@Tester"), "the mention does not read @Tester: \(pillRow.label)")
+        // The person's display name, as the timeline's pill shows it ("tester" on the test server),
+        // never the Matrix ID (phlp, #bugs 2026-11-30).
+        XCTAssertTrue(pillRow.label.localizedCaseInsensitiveContains("@Tester"), "the mention does not read @Tester: \(pillRow.label)")
+        XCTAssertFalse(pillRow.label.contains(me.userID), "the mention shows the Matrix ID: \(pillRow.label)")
         let name = NSPredicate(format: "label CONTAINS %@ AND NOT (label CONTAINS %@)", "Anna K.", "@anna:")
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: name, evaluatedWith: pillRow)], timeout: 15), .completed,
                        "the sender shows as an ID: \(pillRow.label)")
