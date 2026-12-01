@@ -24,7 +24,7 @@ the shards still split test by test.
 |---|---|
 | A test's second launch | It checks what survives a launch (a read state, a read position, a thread's start as in #99) |
 | Another launch environment or arguments | Another user, signed out, a fixture or failure switch, an appearance |
-| `IPHONEBLOG_PLAYBACK_RESET` or `_SEED` | The app acts on them only while it starts |
+| `IPHONEBLOG_PLAYBACK_RESET`, `_SEED` or `IPHONEBLOG_OPEN_URL` | The app acts on them only while it starts |
 | The app is not in front | Terminated, sent home (SyncResumeUITests), crashed |
 | The last test failed | Its state may be anything |
 | `fresh: true` | The posting notice and the push primer belong to the first moments after a launch |
@@ -34,5 +34,5 @@ A new test that changes something the app keeps only in memory and that a later 
 same environment would see, calls `SharedApp.drop()` at its end. State on the server or on disk
 (drafts, read markers, push rules) was shared between launches before and still is.
 
-At the end of the run the log says how many launches there were and how many tests reused the
+Each launch logs its reason (`SharedApp: launch, another environment: …`, key names only, never values). At the end of the run the log says how many launches there were and how many tests reused the
 running app (`SharedApp: … launches, … tests reused`).

@@ -31,7 +31,8 @@ enum SharedApp {
     private static let startPrefix = "IPHONEBLOG_START_"
     private static let scheme = "de.iphoneblog.chat"
     /// Launch environment entries the app acts on only while it starts.
-    private static let launchActions: Set<String> = ["IPHONEBLOG_PLAYBACK_RESET", "IPHONEBLOG_PLAYBACK_SEED"]
+    /// IPHONEBLOG_OPEN_URL is read once in AppModel's start, so a reused app would ignore it.
+    private static let launchActions: Set<String> = ["IPHONEBLOG_PLAYBACK_RESET", "IPHONEBLOG_PLAYBACK_SEED", "IPHONEBLOG_OPEN_URL"]
 
     /// Launches `app` with its launchEnvironment and launchArguments, or moves the running app
     /// to the same start place. Use the returned app.
@@ -49,6 +50,7 @@ enum SharedApp {
             reused += 1
             return running
         }
+        print("SharedApp: launch, \(reason(fresh: fresh, atLaunch: atLaunch, key: key))")
         app.launch()
         launched += 1
         running = app
@@ -62,6 +64,21 @@ enum SharedApp {
         running?.terminate()
         running = nil
         runningKey = nil
+    }
+
+    /// Why this test launches instead of reusing the running app, for the log: the figures at the
+    /// end of a run say how many launches there were, this line says which ones could go.
+    private static func reason(fresh: Bool, atLaunch: Bool, key: String) -> String {
+        if fresh { return "fresh: true" }
+        if atLaunch { return "a launch-only switch" }
+        if launchesInTest > 1 { return "the test's second launch" }
+        guard let running, let runningKey else { return "no app running" }
+        if runningKey != key {
+            let was = Set(runningKey.split(separator: "\n")), now = Set(key.split(separator: "\n"))
+            let names = now.symmetricDifference(was).map { $0.split(separator: "=").first.map(String.init) ?? "" }
+            return "another environment: " + Set(names).sorted().joined(separator: " ")
+        }
+        return "the app is not in front (\(running.state.rawValue))"
     }
 
     private static func key(_ app: XCUIApplication) -> String {
