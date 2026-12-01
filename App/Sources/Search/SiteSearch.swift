@@ -295,7 +295,7 @@ extension SiteSearchPage {
         switch kind {
         case .chat:
             if let name = hit.sender_name, !name.isEmpty { parts.append(name) }
-            if let room = hit.room_name, !room.isEmpty { parts.append("# " + room) }
+            if let room = hit.room_name, !room.isEmpty { parts.append("#" + room) }
         case .discussion:
             if let name = hit.sender_name, !name.isEmpty { parts.append(name) }
         case .link:
