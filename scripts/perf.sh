@@ -4,7 +4,8 @@
 # the gate that compares the numbers with scripts/perf-baseline.json.
 #
 #   scripts/perf.sh               build, run, gate
-#   scripts/perf.sh run           run and gate without building again
+#   scripts/perf.sh run           run and gate without building again; a regressed test is
+#                                 measured twice more and judged by the median (gate_run)
 #   scripts/perf.sh gate          gate the last result (build/perf.xcresult)
 #   scripts/perf.sh baseline      run, then write the medians into scripts/perf-baseline.json
 #   PERF_ONLY=testScrollOneChat scripts/perf.sh run     one test
@@ -152,19 +153,27 @@ run() {
         # A device keeps its keychain across a reinstall too; testLaunch runs first and signs
         # out, which deletes the stored session before the signed-in tests start.
         unset TEST_RUNNER_IPHONEBLOG_PERF_STATS
-    else
-    # **A clean app every run.** The session the last run left in the simulator's keychain names
-    # a server this run rebuilt, and the app signs in by itself only when nothing is stored.
-    bundle_id="$(. ./brand.env; echo "$BUNDLE_ID")"
-    xcrun simctl boot "$device" 2>/dev/null || true
-    xcrun simctl uninstall "$device" "$bundle_id" 2>/dev/null || true
-    # The keychain outlives the app; without this the app restores a token of the last run's
-    # server, is refused with 401, and shows #one-Chat locked.
-    if [[ -z "${PERF_DEVICE:-}" ]]; then xcrun simctl keychain "$device" reset; fi
     fi
     only=()
     [[ -n "${PERF_ONLY:-}" ]] && only=(-only-testing "PerfTests/PerformanceTests/$PERF_ONLY")
-    rm -rf "$result"
+    measure build/perf.log "$result" ${only[@]+"${only[@]}"}
+}
+
+# measure <log> <result bundle> [xcodebuild args]: one run of the tests on a clean app.
+measure() {
+    local log="$1" bundle="$2"
+    shift 2
+    if [[ -z "$lan" ]]; then
+        # **A clean app every run.** The session the last run left in the simulator's keychain names
+        # a server this run rebuilt, and the app signs in by itself only when nothing is stored.
+        bundle_id="$(. ./brand.env; echo "$BUNDLE_ID")"
+        xcrun simctl boot "$device" 2>/dev/null || true
+        xcrun simctl uninstall "$device" "$bundle_id" 2>/dev/null || true
+        # The keychain outlives the app; without this the app restores a token of the last run's
+        # server, is refused with 401, and shows #one-Chat locked.
+        if [[ -z "${PERF_DEVICE:-}" ]]; then xcrun simctl keychain "$device" reset; fi
+    fi
+    rm -rf "$bundle"
     set +e
     # One retry for a failed test: a loaded CI runner's XCUITest times out reading the screen now
     # and then. perf-gate.py takes the last numbers a test printed, which are the retry's.
@@ -172,18 +181,36 @@ run() {
     # not the app (scripts/low-priority.sh). Said, so nobody wonders why the Mac is busy.
     lower_stop
     echo "perf.sh: measuring at normal CPU priority" >&2
-    xcodebuild "${common[@]}" -resultBundlePath "$result" ${only[@]+"${only[@]}"} \
+    xcodebuild "${common[@]}" -resultBundlePath "$bundle" "$@" \
         -retry-tests-on-failure -test-iterations 2 test-without-building 2>&1 \
-        | tee build/perf.log | grep -E 'error:|Test Case .*(passed|failed|skipped)|measured \[|\*\* TEST '
+        | tee "$log" | grep -E 'error:|Test Case .*(passed|failed|skipped)|measured \[|\*\* TEST '
     set -e
 }
 
+# **A regression is measured three times** (docs/performance.md, "The gate"). On the shared
+# runner the Blog's hitch ratio came out between 0 and 70 ms/s for changes that never touched the
+# Blog (30 runs up to 2026-12-01), so one run over the line is not yet a regression. The tests the gate found regressed run twice more,
+# with the servers still up, and the gate judges each metric by the median of the three bests.
+# A test that did not run fails at once: running it again measures nothing new.
+gate_run() {
+    python3 scripts/perf-gate.py "$result" && return 0
+    local tests=() t
+    while read -r t; do [[ -n "$t" ]] && tests+=(-only-testing "PerfTests/PerformanceTests/$t"); done \
+        < build/perf-regressed.txt
+    [[ ${#tests[@]} -gt 0 ]] || return 1
+    if grep -q "did not run\| missing |" build/perf-report.md; then return 1; fi
+    echo "perf.sh: over the line; measuring $(( ${#tests[@]} / 2 )) test(s) twice more" >&2
+    measure build/perf-rerun-1.log build/perf-rerun-1.xcresult "${tests[@]}"
+    measure build/perf-rerun-2.log build/perf-rerun-2.xcresult "${tests[@]}"
+    python3 scripts/perf-gate.py --median build/perf.log build/perf-rerun-1.log build/perf-rerun-2.log
+}
+
 case "$action" in
-    all)      build; run; python3 scripts/perf-gate.py "$result" ;;
+    all)      build; run; gate_run ;;
     device)   [[ -n "${PERF_DEVICE_UDID:-}" ]] || { echo "perf.sh: set PERF_DEVICE_UDID" >&2; exit 2; }
               build; run ;;
     build)    build ;;
-    run)      run; python3 scripts/perf-gate.py "$result" ;;
+    run)      run; gate_run ;;
     gate)     python3 scripts/perf-gate.py "$result" ;;
     *) echo "usage: scripts/perf.sh [all|build|run|gate|device]" >&2; exit 2 ;;
 esac

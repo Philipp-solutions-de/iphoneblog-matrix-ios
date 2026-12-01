@@ -77,6 +77,16 @@ fails when that best is more than twice its baseline in `scripts/perf-baseline.j
 metric it did not report, a log without numbers and a file without baselines fail too. The file
 can hold hard budgets per test; it holds none, because the simulator's hitches are its own.
 
+**A regression is measured three times.** A test the gate finds regressed or over budget is not
+failed yet: `scripts/perf.sh` runs that test twice more, with the servers still up, and the gate
+judges each of its metrics by the median of the three per-run bests (`perf-gate.py --median`).
+One noisy run no longer fails the gate; a real regression, which shows in every run, still does.
+The reason: on 2026-12-01 main failed twice on the Blog's hitch ratio (39.6 and 59.5 ms/s,
+baseline 18.7) after changes that never touch the Blog, while branches with the same code
+measured 0 to 25; over 30 runs the same test spread from 0.9 to 70.4. A test that did not run
+or a metric that is missing fails at once, without re-runs. The report shows the three bests
+next to the verdict, and the re-runs' logs are in the `perf` artifact (`perf-rerun-*.log`).
+
 **Why no finer gate on CI.** The `xcode-27` runner is about four times slower than a Mac Studio
 and far noisier. Measured on 2026-11-17 over ten runs of the same app, best after the warm-up:
 the Blog's hitch ratio 4 to 34 ms/s from run to run (plain medians 15 to 90), the chat 137 to
