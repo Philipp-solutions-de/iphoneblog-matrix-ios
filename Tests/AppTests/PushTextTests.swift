@@ -44,4 +44,19 @@ final class PushTextTests: XCTestCase {
         XCTAssertEqual(PushText.withoutRoomPing("Ein @room mittendrin"), "Ein @room mittendrin")
         XCTAssertEqual(PushText.withoutRoomPing("@roomie hallo"), "@roomie hallo")
     }
+
+    /// The extension's direct read (2026-12-01): a raw event's content gives the same words as the SDK path.
+    func testRawEventContent() {
+        let mention: [String: Any] = ["msgtype": "m.text", "body": "[Anna](https://matrix.to/#/@anna:iphoneblog.de) schau mal",
+                                      "format": "org.matrix.custom.html",
+                                      "formatted_body": "<a href=\"https://matrix.to/#/@anna:iphoneblog.de\">Anna</a> schau mal"]
+        XCTAssertEqual(PushText.body(ofContent: mention), "@Anna schau mal")
+        XCTAssertEqual(PushText.body(ofContent: ["msgtype": "m.emote", "body": "winkt"]), "* winkt")
+        XCTAssertEqual(PushText.body(ofContent: ["msgtype": "m.image", "body": "IMG_1.jpg"]), "Bild")
+        XCTAssertEqual(PushText.body(ofContent: ["msgtype": "m.image", "body": "Mein Hund", "filename": "IMG_1.jpg"]), "Mein Hund")
+        XCTAssertEqual(PushText.body(ofContent: ["msgtype": "m.file", "body": "x", "filename": "dokument.pdf"]), "dokument.pdf")
+        XCTAssertNil(PushText.threadRoot(ofContent: mention))
+        XCTAssertEqual(PushText.threadRoot(ofContent: ["m.relates_to": ["rel_type": "m.thread", "event_id": "$root"]]), "$root")
+        XCTAssertEqual(PushText.localPart("@anna:iphoneblog.de"), "anna")
+    }
 }
