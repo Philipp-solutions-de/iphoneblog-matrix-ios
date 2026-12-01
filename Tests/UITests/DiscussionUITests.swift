@@ -137,7 +137,7 @@ final class DiscussionUITests: XCTestCase {
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
         // The sign-in runs in the background; the thread needs the session.
-        sleep(8)
+        waitForSession(app)
         web.links["Diskussion 1"].tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45))
         // The chat views expose senders, not message text: the bot's root by the test writer, and
@@ -170,7 +170,7 @@ final class DiscussionUITests: XCTestCase {
         let app = try launch(member: true)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
-        sleep(8)
+        waitForSession(app)
         web.links["Diskussion 1"].tap()
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer")
@@ -207,7 +207,7 @@ final class DiscussionUITests: XCTestCase {
         let app = try launch(member: true)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
-        sleep(8) // the sign-in runs in the background; the thread needs the session
+        waitForSession(app)
         web.links["Diskussion 1"].tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45))
         let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
@@ -227,7 +227,7 @@ final class DiscussionUITests: XCTestCase {
         let app = try launch(member: true)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
-        sleep(8)
+        waitForSession(app)
         web.links["Diskussion 1"].tap()
         let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Antworten|1 Antwort'")).firstMatch
         for _ in 0..<8 where !count.isHittable { app.swipeDown(velocity: .fast) }
@@ -267,7 +267,7 @@ final class DiscussionUITests: XCTestCase {
         let app = try launch(member: true)
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.links["Diskussion 4"].waitForExistence(timeout: 30))
-        sleep(8) // the sign-in runs in the background; the thread needs the session
+        waitForSession(app)
         web.links["Diskussion 4"].tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45), "the discussion did not open")
         let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Alte Antwort \(stamp)")).firstMatch
@@ -322,6 +322,12 @@ final class DiscussionUITests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// The sign-in runs in the background and the thread needs the session: the member tabs
+    /// appear once it is there (a fixed 8 s sleep before).
+    private func waitForSession(_ app: XCUIApplication) {
+        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 60), "not signed in as a member")
+    }
 
     private func swipeBackFromLeftEdge(_ app: XCUIApplication) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))

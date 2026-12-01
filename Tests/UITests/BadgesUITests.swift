@@ -33,14 +33,15 @@ final class BadgesUITests: XCTestCase {
         // screenshot keeps the badges, and Für dich must list the mention as unread.
         let mentionsTab = app.tabBars.buttons["Für dich"]
         XCTAssertTrue(mentionsTab.waitForExistence(timeout: 120), "not signed in")
-        sleep(15) // membership, the room list and Für dich load
+        mentionsTab.tap()
+        let unread = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'ungelesen'")).firstMatch
+        XCTAssertTrue(unread.waitForExistence(timeout: 30), "the mention is not listed as unread")
+        // Once the unread mention is listed, membership, the room list and Für dich have loaded,
+        // so the tab bar carries its badges (a fixed 15 s sleep before).
         let badges = XCTAttachment(screenshot: app.screenshot())
         badges.name = "badges"
         badges.lifetime = .keepAlways
         add(badges)
-        mentionsTab.tap()
-        let unread = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'ungelesen'")).firstMatch
-        XCTAssertTrue(unread.waitForExistence(timeout: 20), "the mention is not listed as unread")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "mentions"
         shot.lifetime = .keepAlways
