@@ -1,6 +1,18 @@
 --- a/ElementX/Sources/Services/Timeline/TimelineProxy.swift
 +++ b/ElementX/Sources/Services/Timeline/TimelineProxy.swift
-@@ -132,10 +132,12 @@
+@@ -25,6 +25,11 @@
+     
+     private let kind: TimelineKind
+     
++    /// iphoneblog: how often a thread's "start reached" was taken back because its root was
++    /// missing (`isFalseThreadStart`); a few times at most, so a thread whose root never comes
++    /// does not page forever.
++    private var falseThreadStarts = 0
++    
+     private var innerTimelineItemProvider: TimelineItemProviderProtocol!
+     var timelineItemProvider: TimelineItemProviderProtocol {
+         innerTimelineItemProvider
+@@ -132,10 +137,12 @@
      /// Paginate backwards using the subscription from Rust to drive the pagination state.
      private func paginateBackwardsOnLive(requestSize: UInt16) async -> Result<Void, TimelineProxyError> {
          MXLog.info("Paginating backwards")
@@ -13,7 +25,47 @@
              
              return .success(())
          } catch {
-@@ -276,13 +278,15 @@
+@@ -167,6 +174,12 @@
+             }
+             MXLog.info("Finished paginating \(direction.rawValue)")
+             
++            if timelineEndReached, direction == .backwards, isFalseThreadStart() {
++                // iphoneblog: not the start yet; the next page asks the server (isFalseThreadStart).
++                MXLog.warning("Thread start reached without its root; paginating again")
++                subject.send(.idle)
++                return .success(())
++            }
+             subject.send(timelineEndReached ? .endReached : .idle)
+             return .success(())
+         } catch {
+@@ -174,6 +187,26 @@
+             subject.send(.idle)
+             return .failure(.sdkError(error))
+         }
++    }
++    
++    /// iphoneblog: a thread starts with its root, so "start reached" without the root is wrong.
++    /// The SDK says so when a page back loads an older chunk of the thread from its disk cache
++    /// and that chunk has no chunk before it (matrix-rust-sdk 139b466,
++    /// event_cache/caches/thread/pagination.rs, `reached_start = new_first_chunk.previous.is_none()`),
++    /// though the chunk holds only replies that came by sync. It happens after a few launches,
++    /// once the cache has several such chunks: the Diskussion then showed its newest one or two
++    /// replies and never more (RichMessagesUITests.testDiscussionShowsRichMessages on CI,
++    /// 2026-11-28 to 12-01). Taken back as idle, the next page finds nothing older on disk, sees
++    /// no root and asks the server from the thread's end, which brings the rest.
++    private func isFalseThreadStart() -> Bool {
++        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5 else { return false }
++        let hasRoot = innerTimelineItemProvider?.itemProxies.contains { item in
++            if case .event(let event) = item { return event.id.eventID == rootEventID }
++            return false
++        } ?? false
++        if hasRoot { return false }
++        falseThreadStarts += 1
++        return true
+     }
+     
+     func retryDecryption(sessionIDs: [String]?) {
+@@ -276,13 +309,15 @@
                     audioInfo: AudioInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -32,7 +84,7 @@
                                                                inReplyTo: nil),
                                                  audioInfo: audioInfo)
              
-@@ -302,13 +306,15 @@
+@@ -302,13 +337,15 @@
                    fileInfo: FileInfo,
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -51,7 +103,7 @@
                                                               inReplyTo: nil),
                                                 fileInfo: fileInfo)
              
-@@ -329,13 +335,15 @@
+@@ -329,13 +366,15 @@
                     imageInfo: ImageInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -70,7 +122,7 @@
                                                                inReplyTo: nil),
                                                  thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)),
                                                  imageInfo: imageInfo)
-@@ -381,13 +389,15 @@
+@@ -381,13 +420,15 @@
                     videoInfo: VideoInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -89,7 +141,7 @@
                                                                inReplyTo: nil),
                                                  thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)),
                                                  videoInfo: videoInfo)
-@@ -407,12 +417,14 @@
+@@ -407,12 +448,14 @@
      func sendGallery(itemInfos: [GalleryItemInfo],
                       caption: String?,
                       inReplyToEventID: String?) async -> Result<Void, TimelineProxyError> {
@@ -107,7 +159,7 @@
                                                                  inReplyTo: inReplyToEventID),
                                                    itemInfos: itemInfos)
              try await handle.join()
-@@ -430,6 +442,8 @@
+@@ -430,6 +473,8 @@
                            waveform: [Float],
                            inReplyToEventID: String?,
                            requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -116,7 +168,7 @@
          MXLog.info("Sending voice message")
          
          do {
-@@ -460,6 +474,8 @@
+@@ -460,6 +505,8 @@
                       html: String?,
                       inReplyToEventID: String? = nil,
                       intentionalMentions: IntentionalMentions) async -> Result<Void, TimelineProxyError> {
@@ -125,7 +177,7 @@
          if let inReplyToEventID {
              MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
          } else {
-@@ -475,7 +491,11 @@
+@@ -475,7 +522,11 @@
                  _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
                  MXLog.info("Finished sending reply to eventID: \(inReplyToEventID)")
              } else {
@@ -138,7 +190,7 @@
                  MXLog.info("Finished sending message")
              }
          } catch {
-@@ -636,8 +656,12 @@
+@@ -636,8 +687,12 @@
              }
              content = buildEmoteMessageContentFor(emoteMessage, html: emoteHtml)
          } else {

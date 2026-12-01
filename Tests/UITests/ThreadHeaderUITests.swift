@@ -1,7 +1,7 @@
 import XCTest
 
 /// The header of a #one thread (Philip, 2026-11-18, option 2): the starter's picture,
-/// "Thread von <Name>", "# <Raum>"; a tap opens the room at the thread's root.
+/// "Thread von <Name>", "#<Raum>"; a tap opens the room at the thread's root.
 final class ThreadHeaderUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var room: String { env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "" }
@@ -20,14 +20,14 @@ final class ThreadHeaderUITests: XCTestCase {
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
         let header = app.descendants(matching: .any)["thread.header"]
         XCTAssertTrue(header.waitForExistence(timeout: 120), "no thread header")
-        let named = NSPredicate(format: "label CONTAINS 'Thread von Anna K.' AND label CONTAINS '# Allgemein'")
+        let named = NSPredicate(format: "label CONTAINS 'Thread von Anna K.' AND label CONTAINS '#Allgemein'")
         XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: named, evaluatedWith: header)], timeout: 20) == .completed,
                       "header reads \"\(header.label)\"")
         sleep(2) // the starter's picture loads
         save(app, "thread-header")
 
         header.tap()
-        XCTAssertTrue(app.textViews["Nachricht an # Allgemein"].waitForExistence(timeout: 30), "the tap did not open the room")
+        XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 30), "the tap did not open the room")
         XCTAssertFalse(app.descendants(matching: .any)["thread.header"].exists, "still in the thread")
     }
 
@@ -126,7 +126,7 @@ final class ThreadHeaderUITests: XCTestCase {
 
         // In the room, the right swipe still answers in the thread.
         app.navigationBars.buttons.firstMatch.tap()
-        let roomComposer = app.textViews["Nachricht an # Allgemein"]
+        let roomComposer = app.textViews["Nachricht an #Allgemein"]
         XCTAssertTrue(roomComposer.waitForExistence(timeout: 30), "not back in the room")
         sleep(2)
         let mid = app.frame.height * 0.5

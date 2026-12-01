@@ -190,7 +190,7 @@ struct ChatSearchView: View {
         HStack(spacing: 8) {
             chip("Alle Räume", selected: !model.onlyCurrentRoom) { model.onlyCurrentRoom = false }
                 .accessibilityIdentifier("search.scope.all")
-            chip("# " + (roomName ?? "Dieser Raum"), selected: model.onlyCurrentRoom) { model.onlyCurrentRoom = true }
+            chip("#" + (roomName ?? "Dieser Raum"), selected: model.onlyCurrentRoom) { model.onlyCurrentRoom = true }
                 .accessibilityIdentifier("search.scope.room")
             Spacer()
         }

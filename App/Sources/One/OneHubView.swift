@@ -88,7 +88,7 @@ struct OneHubView: View {
                     ForEach(session.oneRooms) { room in
                         let found = summary(room.id)
                         Button { router.openChat(roomID: room.id) } label: {
-                            OneRow(icon: .room, title: "# \(room.name)",
+                            OneRow(icon: .room, title: "#\(room.name)",
                                    time: found?.lastActivity.map { OneRow.time(Date(timeIntervalSince1970: Double($0) / 1000)) },
                                    sender: found?.lastSender, line: found?.lastLine,
                                    badge: found?.unreadMessages ?? 0, mention: (found?.unreadMentions ?? 0) > 0)
