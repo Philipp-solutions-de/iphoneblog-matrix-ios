@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fails when an App Store build carries the simulator-only test-gate path (BlogTab.swift,
-# testGateCookie) or the UI tests' start link (TestStart, docs/ui-tests.md): their marker strings
-# must not be anywhere in the app. Fails too when the
+# Fails when an App Store build carries debug-only code: the simulator-only test gate
+# (TestGate.swift, BlogTab.swift) or the UI tests' start link (TestStart, docs/ui-tests.md). The
+# markers are in scripts/debug-only-markers.txt. Fails too when the
 # TestFlight-only gate for speed reports (MetricsReporter, "rum-gate-v1") is missing. fastlane's beta lane
 # runs this between archive and upload.
 #   scripts/check-release-clean.sh <path to .ipa or .app>
@@ -18,12 +18,19 @@ fi
 # Every file in the bundle: a Debug build keeps the app's code in iphoneblog.debug.dylib, and
 # frameworks carry their own binaries.
 found=0
-for marker in SIMULATOR_HOST_HOME test-gate-beta test_gate iphoneblog-ui-test-start; do
+markers="$(dirname "$0")/debug-only-markers.txt"
+while IFS= read -r marker; do
+    [[ -z "$marker" || "$marker" == \#* ]] && continue
+    if (( ${#marker} < 16 )); then
+        echo "check-release-clean: marker '$marker' is under 16 bytes; Swift keeps it inside the code, where grep can't see it" >&2
+        found=1
+        continue
+    fi
     if hits="$(grep -r -a -l "$marker" "$app")"; then
         echo "check-release-clean: '$marker' found in: ${hits//$app\//}; a debug-only path must not ship" >&2
         found=1
     fi
-done
+done < "$markers"
 # The speed reports may only leave TestFlight builds (GDPR): the gate in MetricsReporter must be
 # compiled in, or an App Store copy of this binary would report.
 if ! grep -r -a -q "rum-gate-v1" "$app"; then
