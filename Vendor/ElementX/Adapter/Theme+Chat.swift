@@ -16,7 +16,7 @@ extension Theme {
         /// "5 Antworten" and the last reply after it.
         static let threadSummary = SwiftUI.Font.system(size: 14, weight: .bold)
         static let threadPreview = SwiftUI.Font.system(size: 13)
-        /// "# allgemein" and "148 Mitglieder" in the navigation bar.
+        /// "#allgemein" and "148 Mitglieder" in the navigation bar.
         static let roomTitle = SwiftUI.Font.system(size: 17, weight: .bold)
         static let roomSubtitle = SwiftUI.Font.system(size: 13)
         /// "Heute" and "5 Antworten" above a thread's replies.

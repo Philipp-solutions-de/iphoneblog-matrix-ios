@@ -107,7 +107,7 @@ struct ThreadNewsRow: View {
                          size: Theme.Size.chatAvatar)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text("# \(thread.roomName) · Thread")
+                    Text("#\(thread.roomName) · Thread")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.teal)
                         .lineLimit(1)

@@ -62,7 +62,7 @@ final class OneHubUITests: XCTestCase {
             let room = app.buttons["one.room.Allgemein"]
             XCTAssertTrue(room.waitForExistence(timeout: 10))
             room.tap()
-            XCTAssertTrue(app.textViews["Nachricht an # Allgemein"].waitForExistence(timeout: 60), "no room")
+            XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
             sleep(2)
             check(app, "one-\(name)-room")
             let summary = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Antwort'")).firstMatch
@@ -178,7 +178,7 @@ final class OneHubUITests: XCTestCase {
         while !row.label.contains(text), Date() < deadline { sleep(1) }
         XCTAssertTrue(row.label.contains(text), "the row does not show the newest message: \(row.label)")
         row.tap()
-        XCTAssertTrue(app.textViews["Nachricht an # Allgemein"].waitForExistence(timeout: 60), "the row does not open Allgemein")
+        XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "the row does not open Allgemein")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10), "back does not return to #one")
 

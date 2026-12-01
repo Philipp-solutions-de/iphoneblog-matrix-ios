@@ -19,13 +19,13 @@ final class FourTabsUITests: XCTestCase {
         XCTAssertTrue(chips.element(boundBy: 1).waitForExistence(timeout: 120), "fewer than two rooms in the bar")
         let raum2 = chips.matching(NSPredicate(format: "label CONTAINS 'Raum 2'")).firstMatch
         raum2.tap()
-        XCTAssertTrue(app.textViews["Nachricht an # Raum 2"].waitForExistence(timeout: 60), "Raum 2 did not open")
+        XCTAssertTrue(app.textViews["Nachricht an #Raum 2"].waitForExistence(timeout: 60), "Raum 2 did not open")
         XCTAssertTrue(raum2.isSelected, "the chip of the open room is not marked")
         save(app, "room-bar")
         // The tab opens the last room read.
         app.terminate()
         let again = launch(tab: "chat")
-        XCTAssertTrue(again.textViews["Nachricht an # Raum 2"].waitForExistence(timeout: 120), "the tab did not open the last room read")
+        XCTAssertTrue(again.textViews["Nachricht an #Raum 2"].waitForExistence(timeout: 120), "the tab did not open the last room read")
     }
 
     /// The open room has nothing new, another one has: no "Weiter" bar over the room (Thorsten,
@@ -44,7 +44,7 @@ final class FourTabsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["one.next"].exists, "the Weiter bar is back")
         save(app, "room-bar-news")
         news.tap()
-        XCTAssertTrue(app.textViews["Nachricht an # Raum 2"].waitForExistence(timeout: 60), "the room bar did not open Raum 2")
+        XCTAssertTrue(app.textViews["Nachricht an #Raum 2"].waitForExistence(timeout: 60), "the room bar did not open Raum 2")
     }
 
     /// A read-only room (#releases): only the team posts. No composer, one quiet line in its
