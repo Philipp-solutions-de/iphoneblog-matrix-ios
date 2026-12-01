@@ -25,6 +25,11 @@ final class TimelineProxy: TimelineProxyProtocol {
     
     private let kind: TimelineKind
     
+    /// iphoneblog: how often a thread's "start reached" was taken back because its root was
+    /// missing (`isFalseThreadStart`); a few times at most, so a thread whose root never comes
+    /// does not page forever.
+    private var falseThreadStarts = 0
+    
     private var innerTimelineItemProvider: TimelineItemProviderProtocol!
     var timelineItemProvider: TimelineItemProviderProtocol {
         innerTimelineItemProvider
@@ -169,6 +174,12 @@ final class TimelineProxy: TimelineProxyProtocol {
             }
             MXLog.info("Finished paginating \(direction.rawValue)")
             
+            if timelineEndReached, direction == .backwards, isFalseThreadStart() {
+                // iphoneblog: not the start yet; the next page asks the server (isFalseThreadStart).
+                MXLog.warning("Thread start reached without its root; paginating again")
+                subject.send(.idle)
+                return .success(())
+            }
             subject.send(timelineEndReached ? .endReached : .idle)
             return .success(())
         } catch {
@@ -176,6 +187,26 @@ final class TimelineProxy: TimelineProxyProtocol {
             subject.send(.idle)
             return .failure(.sdkError(error))
         }
+    }
+    
+    /// iphoneblog: a thread starts with its root, so "start reached" without the root is wrong.
+    /// The SDK says so when a page back loads an older chunk of the thread from its disk cache
+    /// and that chunk has no chunk before it (matrix-rust-sdk 139b466,
+    /// event_cache/caches/thread/pagination.rs, `reached_start = new_first_chunk.previous.is_none()`),
+    /// though the chunk holds only replies that came by sync. It happens after a few launches,
+    /// once the cache has several such chunks: the Diskussion then showed its newest one or two
+    /// replies and never more (RichMessagesUITests.testDiscussionShowsRichMessages on CI,
+    /// 2026-11-28 to 12-01). Taken back as idle, the next page finds nothing older on disk, sees
+    /// no root and asks the server from the thread's end, which brings the rest.
+    private func isFalseThreadStart() -> Bool {
+        guard case .thread(let rootEventID) = kind, falseThreadStarts < 5 else { return false }
+        let hasRoot = innerTimelineItemProvider?.itemProxies.contains { item in
+            if case .event(let event) = item { return event.id.eventID == rootEventID }
+            return false
+        } ?? false
+        if hasRoot { return false }
+        falseThreadStarts += 1
+        return true
     }
     
     func retryDecryption(sessionIDs: [String]?) {
