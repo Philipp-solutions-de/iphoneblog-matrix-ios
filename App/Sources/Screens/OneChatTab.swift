@@ -324,7 +324,7 @@ private struct RoomBar: View {
         let mentions = summary(room.id)?.unreadMentions ?? 0
         return Button { select(room.id) } label: {
             HStack(spacing: 6) {
-                Text("# \(room.name)")
+                Text("#\(room.name)")
                     .font(.system(size: 15, weight: selected || count > 0 ? .semibold : .regular))
                 if count > 0 {
                     HStack(spacing: 2) {

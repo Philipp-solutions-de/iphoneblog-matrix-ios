@@ -243,7 +243,7 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(rooms.element(boundBy: 1).label.contains("Raum 2"), rooms.element(boundBy: 1).label)
         attach(app, "room-list")
         rooms.element(boundBy: 1).tap()
-        XCTAssertTrue(app.textViews["Nachricht an # Raum 2"].waitForExistence(timeout: 60), "Raum 2 did not open")
+        XCTAssertTrue(app.textViews["Nachricht an #Raum 2"].waitForExistence(timeout: 60), "Raum 2 did not open")
         attach(app, "room-raum-2")
     }
 

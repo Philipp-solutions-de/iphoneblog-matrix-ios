@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The header of a #one thread (Philip, 2026-11-18, option 2): who started it and where. It
 /// replaces Element X's header with the room's coloured letter, which said nothing to him.
-/// The starter's small picture, "Thread von <Name>", "# <Raum>"; a tap opens the room at the
+/// The starter's small picture, "Thread von <Name>", "#<Raum>"; a tap opens the room at the
 /// thread's root.
 struct ThreadHeader: View {
     let thread: Router.ThreadRoute
@@ -25,7 +25,7 @@ struct ThreadHeader: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text("# \(roomName)")
+                    Text("#\(roomName)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
