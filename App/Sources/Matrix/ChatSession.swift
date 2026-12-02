@@ -298,15 +298,27 @@ final class ChatSession: ObservableObject, ChatHost {
     /// Fetches the #one room list (names, order, locked for non-members); without the server's
     /// endpoint (the test server), the space's children as the joined rooms name them.
     func loadOneRooms() async {
-        // Start-up and the #one tab both ask; the second waits for the first.
-        if let running = oneRoomsLoad { return await running.value }
+        // Start-up and the #one tab both ask. A load that is already running may have begun
+        // before resolveRooms() refreshed the space's order (a warm start: the tab asks first,
+        // with the stored order); joining it would keep a room added meanwhile out of the
+        // chips. So the second asker waits for it and then loads once more; any further
+        // askers join that second load.
+        if let running = oneRoomsLoad {
+            oneRoomsAgain = true
+            await running.value
+            if let next = oneRoomsLoad, next != running { return await next.value }
+            guard oneRoomsAgain else { return }
+        }
+        oneRoomsAgain = false
         let load = Task { await fetchOneRooms() }
         oneRoomsLoad = load
         await load.value
-        oneRoomsLoad = nil
+        if oneRoomsLoad == load { oneRoomsLoad = nil }
     }
 
     private var oneRoomsLoad: Task<Void, Never>?
+    /// Someone asked while a load was running: load again once it is done.
+    private var oneRoomsAgain = false
 
     private func fetchOneRooms() async {
         StartTrace.mark("one rooms: load")
