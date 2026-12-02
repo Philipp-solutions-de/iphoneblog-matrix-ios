@@ -1,0 +1,14 @@
+# Strings that only debug-only code puts into the app (docs/ui-tests.md, "Debug-only code").
+# check-release-clean.sh fails when one is in a Release build; build.sh build-for-testing fails
+# when one is missing from the Debug simulator build, so the Release search can't go blind.
+# One marker per line, the whole line, 16 bytes or more: Swift keeps shorter literals inside the
+# code, where grep can't see them. Both scripts reject a shorter marker.
+
+# TestGate.swift: the simulator's host home directory
+SIMULATOR_HOST_HOME
+# TestGate.swift: the beta test-gate key file
+iphoneblog/test-gate-beta
+# BlogTab.swift: the test-gate cookie on the beta blog
+beta test gate cookie set
+# TestStart.swift: the UI tests' start link
+iphoneblog-ui-test-start

@@ -36,3 +36,16 @@ same environment would see, calls `SharedApp.drop()` at its end. State on the se
 
 At the end of the run the log says how many launches there were and how many tests reused the
 running app (`SharedApp: … launches, … tests reused`).
+
+## Debug-only code
+
+The start link and the simulator's test gate (`TestGate.swift`, its use in `BlogTab.swift`) are
+compiled only into debug builds. `scripts/debug-only-markers.txt` names one string from each.
+fastlane's beta lane runs `scripts/check-release-clean.sh` on the .ipa and stops the upload when
+one of them is in it. `scripts/build.sh build-for-testing` checks that every marker is in the
+Debug simulator build, so a marker that stopped matching fails there and not silently.
+
+A marker is 16 bytes or more, and both scripts refuse a shorter one: Swift keeps a literal of
+15 bytes or less inside the machine code, where grep can't find it. `test_gate` and
+`test-gate-beta` were such markers, so the Release check could not see them (December 2026).
+New debug-only code gets a marker line in the same commit.
