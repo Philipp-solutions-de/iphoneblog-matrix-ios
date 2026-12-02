@@ -199,9 +199,20 @@ Compliance" ([source](https://developer.apple.com/help/app-store-connect/test-a-
 ## The release id replaces the preview
 
 TestFlight holds the Matrix app as `de.iphoneblog.matrix.preview` until `de.iphoneblog.app`,
-the id it is released under, is set up in the same team. A bundle id cannot be
-renamed, so this is a new app: run `apple-setup.yml` once on `main` (steps 6 and 7 register the
-new ids and app group), create the app record `iPhoneBlog` (step 7), and testers install the new
-app once; the preview app leaves TestFlight. The push key and the team stay. The server side
-names the id twice (infra): Sygnal's app id `de.iphoneblog.app.ios.prod` and the
-`webcredentials` entry `W9N692KH39.de.iphoneblog.app`.
+the id it is released under, is set up in the same team. A bundle id cannot be renamed, so this
+is a new app. The push key, the API key and the team stay. In order:
+
+1. **Servers first** (infra, additive, so the preview keeps working): Sygnal's app id
+   `de.iphoneblog.app.ios.prod` (`matrix_ios_bundle_id` in `host_vars/alex.yml`, which also
+   feeds chat.iphoneblog.de's `applinks`) and the `webcredentials` entry
+   `W9N692KH39.de.iphoneblog.app` for auth.phso.de (`host_vars/moon.yml`). Without them the new
+   build gets no push, no chat links and no passkeys.
+2. Merge the pull request that moves `brand.env` to `de.iphoneblog.app`.
+3. Step 5: register the app group `group.de.iphoneblog.app` by hand.
+4. Step 6: run `apple-setup.yml` on `main`; it registers `de.iphoneblog.app`,
+   `de.iphoneblog.app.nse` and `de.iphoneblog.app.share`. Then tie the group to all three.
+5. Step 7: the app record `iPhoneBlog`, SKU `iphoneblog-app`, primary language German. If the
+   name is taken, `iPhoneBlog.de`, and tell the agent.
+6. Step 10: the next build on `main` lands in the new record; make the `Verifiers` group there
+   and invite the testers. They install the new app once and delete the preview, which leaves
+   TestFlight when its builds expire (90 days); then infra drops the preview's ids.
