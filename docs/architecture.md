@@ -130,10 +130,15 @@ replies, pictures, video, files and the composer against the test homeserver.
 
 **#one opens on draft B** (Thorsten, 2026-11-20, replacing the hub of 2026-11-18): "Videos"
 with "Alle" and the newest episodes as a cover flow (the centred one full size, its neighbours
-smaller and turned; flat with Reduce Motion), then "Räume": a Threads row with the latest
-thread and the unread ones counted, and every #one room with its last sender, line, time and
-unread count (`OneHubView.swift`). An episode opens its page, Threads the list, a room the Chat
-screen below on that room. Without episodes from the route the rooms show alone.
+smaller and turned, each mirrored below; flat with Reduce Motion). Since 2026-12-02 it holds
+the route's whole first page (30), 3:2 cards with "Folge N", title, date and length laid over
+the poster, a flick brakes harder than a plain scroll, and the last card, "Alle Videos", opens
+the list as "Alle" does. The list and the posters are kept on disk (`PosterCache.swift`, the
+first page in Caches), so the hub shows them before the route answers. Under it, with no
+heading, the rooms as tiles two side by side: Philip's icon, "#name" and the unread count, no
+message line; Threads first when there are any (`OneRooms` in `OneHubView.swift`). An episode
+opens its page, Threads the list, a room the Chat screen below on that room. Without episodes
+from the route the rooms show alone.
 
 **#one: a room bar, variant A.** Under the title "#one" (with the open room's topic) a bar of
 chips holds every #one room from the server, each with its unread count, "@" for a mention and

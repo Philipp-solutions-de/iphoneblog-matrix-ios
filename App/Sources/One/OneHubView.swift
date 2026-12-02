@@ -29,6 +29,23 @@ struct OneHubView: View {
         return forYou.threads.filter { rooms.contains($0.roomID) }.sorted { $0.lastActivity > $1.lastActivity }
     }
 
+    /// Threads (when there are any) and the #one rooms, for `OneRooms`.
+    private var roomItems: [OneRooms.Item] {
+        var items: [OneRooms.Item] = []
+        if !threads.isEmpty {
+            items.append(.init(id: "threads", name: "Threads", threads: true,
+                               badge: threads.filter(\.isUnread).count, mention: false,
+                               accessibilityID: "one.threads") { [router] in router.openThreadsList() })
+        }
+        for room in session.oneRooms {
+            let found = summary(room.id)
+            items.append(.init(id: room.id, name: room.name, threads: false,
+                               badge: found?.unreadMessages ?? 0, mention: (found?.unreadMentions ?? 0) > 0,
+                               accessibilityID: "one.room.\(room.name)") { [router] in router.openChat(roomID: room.id) })
+        }
+        return items
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -42,9 +59,15 @@ struct OneHubView: View {
                             .accessibilityLabel("Alle Videos, \(max(episodes.total, episodes.episodes.count)) Folgen")
                             .accessibilityIdentifier("one.videos.all")
                     }
-                    EpisodeCoverFlow(episodes: Array(episodes.episodes.prefix(8)), progress: progress) { episode in
+                    EpisodeCoverFlow(episodes: Array(episodes.episodes.prefix(EpisodeCoverFlow.maxCards)), total: episodes.total,
+                                     progress: progress) { episode in
                         router.chatPath.append(.episode(episode))
+                    } showAll: {
+                        router.chatPath.append(.videos)
                     }
+                    // A turned neighbour's near edge grows in perspective and reached up into
+                    // "Videos" and "Alle" (Thorsten, 2026-12-02): room for it above the row.
+                    .padding(.top, 30)
                 } else if let notice = episodes.notice {
                     // Never an empty space where the videos belong: say why, and offer a retry.
                     HubSection("Videos")
@@ -67,38 +90,15 @@ struct OneHubView: View {
                 } else if !episodes.hasLoaded {
                     HubSection("Videos")
                     RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
-                        .frame(width: EpisodeCoverFlow.cardWidth)
-                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .frame(width: EpisodeCoverFlow.cardWidth, height: EpisodeCard.posterHeight)
                         .frame(maxWidth: .infinity)
                         .accessibilityHidden(true)
                 }
 
-                HubSection("Räume")
-                VStack(spacing: 0) {
-                    if let latest = threads.first {
-                        Button { router.openThreadsList() } label: {
-                            OneRow(icon: .threads, title: "Threads", time: OneRow.time(latest.lastActivity),
-                                   sender: latest.latestSenderName ?? latest.rootSenderName,
-                                   line: latest.replies == 1 ? "1 Antwort" : "\(latest.replies) Antworten",
-                                   badge: threads.filter(\.isUnread).count, mention: false)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("one.threads")
-                    }
-                    ForEach(session.oneRooms) { room in
-                        let found = summary(room.id)
-                        Button { router.openChat(roomID: room.id) } label: {
-                            // The # icon already says it is a room; the name goes without one
-                            // (Thorsten, 2026-12-01). Search, Für dich and the thread header keep "#".
-                            OneRow(icon: .room, title: room.name,
-                                   time: found?.lastActivity.map { OneRow.time(Date(timeIntervalSince1970: Double($0) / 1000)) },
-                                   sender: found?.lastSender, line: found?.lastLine,
-                                   badge: found?.unreadMessages ?? 0, mention: (found?.unreadMentions ?? 0) > 0)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("one.room.\(room.name)")
-                    }
-                }
+                // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
+                // rooms; "a layout that maybe even avoids the headline altogether").
+                OneRooms(items: roomItems)
+                    .padding(.top, 12)
             }
             .padding(.bottom, 24)
             // With "#one" in the navigation bar the content began 8 pt lower than with the old
@@ -190,26 +190,31 @@ struct EpisodePoster: View {
     let entry: PlaybackProgress.Entry?
     var showsNew = true
     var corner: CGFloat = Theme.Size.corner
+    /// The duration in the corner; the cover flow's card writes it in its caption instead.
+    var showsDuration = true
+    /// The frame's ratio; the picture fills it and is cut at the sides when narrower than 16:9.
+    var ratio: CGFloat = 16 / 9
+    /// Text laid over the picture, under the badges and the progress bar (the cover flow's caption).
+    var caption: AnyView? = nil
 
     var body: some View {
         // The picture lies over a 16:9 shape and cannot size it: in a ZStack a poster of another
         // ratio, filled, made the episode page wider than the screen (Thorsten, 2026-11-30,
         // Folge 525).
         Rectangle().fill(Theme.tealSoft)
-            .aspectRatio(16 / 9, contentMode: .fit)
+            .aspectRatio(ratio, contentMode: .fit)
             .overlay {
                 Image(systemName: "play.rectangle.fill").font(.system(size: 34)).foregroundStyle(Theme.teal.opacity(0.5))
             }
             .overlay {
                 if let poster = episode.poster {
-                    AsyncImage(url: poster) { phase in
-                        if let image = phase.image { image.resizable().scaledToFill() }
-                    }
+                    CachedPoster(url: poster)
                 }
             }
             .clipped()
+        .overlay(alignment: .bottomLeading) { caption }
         .overlay(alignment: .bottomTrailing) {
-            if let seconds = entry?.duration ?? episode.durationS.map(Double.init), seconds > 0 {
+            if showsDuration, let seconds = entry?.duration ?? episode.durationS.map(Double.init), seconds > 0 {
                 Text(Episode.duration(seconds))
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)
@@ -250,16 +255,25 @@ struct EpisodePoster: View {
 /// The newest episodes as a cover flow: the centred card flat and in front, its neighbours turned
 /// towards it in perspective and standing behind it, overlapping (Thorsten, #bugs 2026-12-01:
 /// "im Winkel … dahinter stehen. Überlappend … echtes 3D"). A flick carries on over several
-/// cards ("mehr Massenträgheit") and settles on one. Reduce Motion gets the row flat, side by side.
+/// cards and settles on one. Reduce Motion gets the row flat, side by side.
 struct EpisodeCoverFlow: View {
-    static let cardWidth: CGFloat = 262
-    /// Centre to centre: a neighbour's inner part stands behind the centred card.
-    static let stride: CGFloat = 112
-    /// How far a flick carries past where a plain scroll view would stop it.
-    static let inertia: CGFloat = 1.8
+    /// 3:2, the 16:9 poster cut a little at both sides, so more cards fit on the screen
+    /// (Thorsten, 2026-12-02; it was 262 wide, 16:9).
+    static let cardWidth: CGFloat = 220
+    /// Centre to centre: a neighbour's inner part stands behind the centred card (was 112).
+    static let stride: CGFloat = 96
+    /// The whole first page of the route (Thorsten, 2026-12-02: "More Videos"; it was 8).
+    static let maxCards = 30
+    /// How far a flick carries, against where a plain scroll view would stop it. Below 1 the
+    /// row brakes harder (Thorsten, 2026-12-02: "more friction"; 1.8 carried too far).
+    static let inertia: CGFloat = 0.6
     let episodes: [Episode]
+    /// All episodes the route knows, for the last card.
+    let total: Int
     @ObservedObject var progress: PlaybackProgress
     let open: (Episode) -> Void
+    /// The last card, "Alle Videos": the list the "Alle" button opens (Thorsten, 2026-12-02).
+    let showAll: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     /// The card in the centre, from the scroll offset.
@@ -289,22 +303,25 @@ struct EpisodeCoverFlow: View {
                         .buttonStyle(.plain)
                         .frame(width: Self.cardWidth)
                         .accessibilityIdentifier("one.episode")
-                        .visualEffect { content, card in
-                            // The scroll view's space starts at the content margin: its centre is width / 2 - margin.
-                            let d = flat ? 0 : (card.frame(in: .scrollView(axis: .horizontal)).midX - (width / 2 - margin)) / stride
-                            let t = min(max(d, -1), 1)
-                            let side: CGFloat = d < 0 ? -1 : 1
-                            return content
-                                // The first neighbour a little apart from the centred card, the
-                                // ones further out stacked closer, as in Cover Flow.
-                                .offset(x: t * 22 - side * max(abs(d) - 1, 0) * stride * 0.4)
-                                .rotation3DEffect(.degrees(-t * 58), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
-                                .scaleEffect(1 - abs(t) * 0.12)
-                                .brightness(-abs(t) * 0.12)
-                        }
+                        .modifier(CoverFlowPlacement(flat: flat, width: width, margin: margin, stride: stride))
                         // The centred card in front, each further one behind the one before.
                         .zIndex(-Double(abs(index - centre)))
                     }
+                    let last = episodes.count
+                    Button {
+                        if last == centre || voiceOver || flat {
+                            showAll()
+                        } else {
+                            withAnimation(.spring(duration: 0.45)) { position.scrollTo(x: CGFloat(last) * stride) }
+                        }
+                    } label: {
+                        AllVideosCard(total: max(total, episodes.count))
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: Self.cardWidth)
+                    .accessibilityIdentifier("one.videos.allCard")
+                    .modifier(CoverFlowPlacement(flat: flat, width: width, margin: margin, stride: stride))
+                    .zIndex(-Double(abs(last - centre)))
                 }
                 .scrollTargetLayout()
             }
@@ -313,16 +330,73 @@ struct EpisodeCoverFlow: View {
             // A turned card reaches above and below the row.
             .scrollClipDisabled()
             .scrollPosition($position)
-            .scrollTargetBehavior(CoverFlowSnap(stride: stride, count: episodes.count, margin: margin,
+            .scrollTargetBehavior(CoverFlowSnap(stride: stride, count: episodes.count + 1, margin: margin,
                                                 inertia: flat ? 1 : Self.inertia, scroll: scroll))
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in
                 scroll.offset = x
-                let index = min(max(Int(((x + margin) / stride).rounded()), 0), max(episodes.count - 1, 0))
+                let index = min(max(Int(((x + margin) / stride).rounded()), 0), episodes.count)
                 if index != centre { centre = index }
             }
         }
         .frame(height: EpisodeCard.height)
         .accessibilityIdentifier("one.coverflow")
+    }
+}
+
+/// A card's place in the cover flow, from how far it stands from the centre: the centred one flat,
+/// its neighbours turned towards it in perspective, smaller and darker.
+struct CoverFlowPlacement: ViewModifier {
+    let flat: Bool
+    let width: CGFloat
+    let margin: CGFloat
+    let stride: CGFloat
+
+    func body(content: Content) -> some View {
+        content.visualEffect { [flat, width, margin, stride] content, card in
+            // The scroll view's space starts at the content margin: its centre is width / 2 - margin.
+            let d = flat ? 0 : (card.frame(in: .scrollView(axis: .horizontal)).midX - (width / 2 - margin)) / stride
+            let t = min(max(d, -1), 1)
+            let side: CGFloat = d < 0 ? -1 : 1
+            return content
+                // The first neighbour a little apart from the centred card, the ones further out
+                // stacked closer, as in Cover Flow.
+                .offset(x: t * 22 - side * max(abs(d) - 1, 0) * stride * 0.4)
+                .rotation3DEffect(.degrees(-t * 58), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
+                .scaleEffect(1 - abs(t) * 0.12)
+                .brightness(-abs(t) * 0.12)
+        }
+    }
+}
+
+/// The cover flow's last card: "Alle Videos" with the number of episodes, and its reflection.
+struct AllVideosCard: View {
+    let total: Int
+
+    private var face: some View {
+        RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.teal)
+            .frame(width: EpisodeCoverFlow.cardWidth, height: EpisodeCard.posterHeight)
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            face.overlay {
+                VStack(spacing: 6) {
+                    Image(systemName: "square.grid.2x2.fill").font(.system(size: 30, weight: .semibold))
+                    Text("Alle Videos").font(.system(size: 18, weight: .bold))
+                    Text("\(total) Folgen").font(.system(size: 14)).opacity(0.85)
+                }
+                .foregroundStyle(.white)
+            }
+            face
+                .frame(height: EpisodeCard.reflectionHeight, alignment: .top)
+                .clipped()
+                .mask(LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+                .accessibilityHidden(true)
+        }
+        .frame(height: EpisodeCard.height, alignment: .top)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Alle Videos, \(total) Folgen")
     }
 }
 
@@ -356,107 +430,157 @@ struct CoverFlowSnap: ScrollTargetBehavior {
     }
 }
 
-/// One episode in the cover flow: poster, "Folge N", the title, and "Weiter ab", "Gesehen" or
-/// the date.
+/// One episode in the cover flow: the poster with "Folge N", the title and "Weiter ab", "Gesehen"
+/// or the date laid over its lower part (Thorsten, 2026-12-02: the text as an overlay over the
+/// video, not under it), and the poster mirrored below it, fading out, as in the original Cover
+/// Flow.
 struct EpisodeCard: View {
-    static let height: CGFloat = 147 + 74
+    static let posterHeight: CGFloat = 147
+    static let ratio = EpisodeCoverFlow.cardWidth / posterHeight
+    static let reflectionHeight: CGFloat = 56
+    static let height: CGFloat = posterHeight + 2 + reflectionHeight
     let episode: Episode
     let entry: PlaybackProgress.Entry?
     /// The centred card in the cover flow: only it shows its text, the ones behind just the poster.
     var front = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            EpisodePoster(episode: episode, entry: entry)
-            // Behind the centred card the text would run into its neighbour's: the poster alone.
-            VStack(alignment: .leading, spacing: 2) {
-                if let number = episode.numberLabel {
-                    Text(number)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.coralText)
-                        .padding(.top, 6)
-                }
-                Text(episode.title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .padding(.top, episode.numberLabel == nil ? 6 : 0)
-                Text(status)
-                    .font(.system(size: 14, weight: entry?.started == true ? .semibold : .regular))
-                    .foregroundStyle(entry?.started == true ? Theme.teal : Theme.ink3)
-            }
-            .opacity(front ? 1 : 0)
-            .animation(.easeOut(duration: 0.15), value: front)
-            Spacer(minLength: 0)
+        VStack(spacing: 2) {
+            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false, ratio: Self.ratio, caption: AnyView(caption))
+            reflection
         }
         .frame(height: Self.height, alignment: .top)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    /// As the Videos list says it: "Weiter ab 6:12", "Gesehen" (from 95 %), else the date.
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if let number = episode.numberLabel {
+                Text(number)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            Text(episode.title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            Text(status)
+                .font(.system(size: 12, weight: entry?.started == true ? .semibold : .regular).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+        }
+        .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+        .padding(.horizontal, 10)
+        .padding(.top, 28)
+        .padding(.bottom, entry?.started == true ? 12 : 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+        // Behind the centred card the text would be turned away: the poster alone.
+        .opacity(front ? 1 : 0)
+        .animation(.easeOut(duration: 0.15), value: front)
+    }
+
+    /// The poster upside down under the card, fading to nothing.
+    private var reflection: some View {
+        Rectangle().fill(Theme.tealSoft)
+            .frame(width: EpisodeCoverFlow.cardWidth, height: Self.posterHeight)
+            .overlay {
+                if let poster = episode.poster { CachedPoster(url: poster) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner))
+            .scaleEffect(x: 1, y: -1)
+            .frame(height: Self.reflectionHeight, alignment: .top)
+            .clipped()
+            .mask(LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+            .accessibilityHidden(true)
+    }
+
+    /// "Weiter ab 6:12", "Gesehen" (from 95 %), else the date, then the length.
     private var status: String {
-        if let entry, entry.started { return "Weiter ab \(Episode.duration(entry.position))" }
-        if entry?.finished == true { return "Gesehen" }
-        return episode.dateLabel
+        var parts: [String] = []
+        if let entry, entry.started { parts.append("Weiter ab \(Episode.duration(entry.position))") }
+        else if entry?.finished == true { parts.append("Gesehen") }
+        else if !episode.dateLabel.isEmpty { parts.append(episode.dateLabel) }
+        if let seconds = entry?.duration ?? episode.durationS.map(Double.init), seconds > 0 { parts.append(Episode.duration(seconds)) }
+        return parts.joined(separator: " · ")
     }
 }
 
-/// A row under "Räume": the Threads list or a room, with its newest line and unread count.
-private struct OneRow: View {
-    enum Icon { case threads, room }
-    let icon: Icon
-    let title: String
-    let time: String?
-    let sender: String?
-    let line: String?
-    let badge: Int
-    let mention: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Group {
-                switch icon {
-                case .threads: Image(systemName: "bubble.left.and.text.bubble.right").font(.system(size: 19, weight: .semibold))
-                case .room: Text("#").font(.system(size: 20, weight: .semibold))
-                }
-            }
-            .foregroundStyle(icon == .threads ? Theme.teal : Theme.ink3)
-            .frame(width: 46, height: 46)
-            .background(icon == .threads ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.system(size: 16.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    Spacer(minLength: 8)
-                    if let time { Text(time).font(.system(size: 13.5)).foregroundStyle(Theme.ink3) }
-                }
-                HStack(spacing: 8) {
-                    preview.lineLimit(1)
-                    Spacer(minLength: 0)
-                    if badge > 0 {
-                        Text((mention ? "@" : "") + (badge > 99 ? "99+" : "\(badge)"))
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .frame(minWidth: 22, minHeight: 22)
-                            .background(Theme.teal, in: Capsule())
-                    }
-                }
-            }
-            .padding(.vertical, 10)
-            .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
-        }
-        .padding(.horizontal, Theme.Space.page)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+/// The #one rooms under the cover flow as tiles, two side by side, with no heading over them
+/// (Thorsten, 2026-12-02: live has three rooms, "a layout that avoids the headline"; the design
+/// canvas, "Kacheln 2×2"). Each tile: Philip's icon, "#name", the unread count; no message line.
+/// A tile with unread messages is red-tinted, its icon red.
+struct OneRooms: View {
+    struct Item: Identifiable {
+        let id: String
+        let name: String
+        let threads: Bool
+        let badge: Int
+        let mention: Bool
+        let accessibilityID: String
+        let open: () -> Void
     }
 
-    private var preview: Text {
-        let text = Text(line ?? "").font(.system(size: 15)).foregroundStyle(Theme.ink3)
-        guard let sender else { return text }
-        return Text("\(sender): ").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink) + text
+    let items: [Item]
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+            ForEach(items) { item in
+                Button(action: item.open) { tile(item) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(item.accessibilityID)
+            }
+        }
+        .padding(.horizontal, Theme.Space.page)
+    }
+
+    private func tile(_ item: Item) -> some View {
+        let unread = item.badge > 0
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                Image(systemName: Self.symbol(item))
+                    .font(.system(size: 22))
+                    .foregroundStyle(unread || item.threads ? Theme.coralText : Theme.ink3)
+                    .frame(height: 26)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                if unread {
+                    Text((item.mention ? "@" : "") + (item.badge > 99 ? "99+" : "\(item.badge)"))
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .frame(minWidth: 22, minHeight: 22)
+                        .background(Theme.coralButton, in: Capsule())
+                }
+            }
+            Spacer(minLength: 8)
+            (item.threads ? Text(item.name) : Text("#").foregroundStyle(Theme.coralText) + Text(item.name))
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92, alignment: .topLeading)
+        .background(unread ? Theme.coralSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((item.threads ? item.name : "#" + item.name)
+                            + (unread ? ", \(item.badge) ungelesen" + (item.mention ? ", mit Erwähnung" : "") : ""))
+    }
+
+    /// Philip's icons per room; a plain number sign for a room he named none for.
+    static func symbol(_ item: Item) -> String {
+        if item.threads { return "bubble.left.and.text.bubble.right" }
+        switch item.name.lowercased() {
+        case "allgemein": return "bubble.left.and.bubble.right"
+        case "entertainment": return "face.smiling"
+        case "market": return "tag"
+        case "bugs": return "ladybug"
+        case "releases": return "shippingbox"
+        default: return "number"
+        }
     }
 
     /// "09:12" today, "gestern", else the day ("17. Nov.").
