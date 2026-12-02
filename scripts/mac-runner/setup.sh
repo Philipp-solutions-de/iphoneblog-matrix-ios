@@ -2,7 +2,7 @@
 # Set up the self-hosted GitHub Actions runner on one of the Macs (docs/mac-runner.md).
 #
 #   scripts/mac-runner/setup.sh --count 1                   # the Mac Studio: mac-studio
-#   scripts/mac-runner/setup.sh --machine mbp --count 2     # the MacBook Pro
+#   scripts/mac-runner/setup.sh --machine mbp --count 1     # the MacBook Pro
 #
 # --machine is the runner label and the instances' names (<machine>, <machine>-2 …), which
 # pick-runner.sh asks for; --count is how many instances, one per job that may run at once
