@@ -137,6 +137,10 @@ section; #one is the publication's paid content (#one articles, videos, the podc
 the website. The members' room exists to talk about that news, a side effect of the content,
 not a product of its own (Thorsten, 2026-11-17). There are no direct messages (2026-11-16).
 **The risk** is still that room: Apple may count it as real-time person-to-person. If Apple refuses, the app stays as it is (3.1.3(f), no link).
+**A second risk** since 2026-11-21: the developer account is Thorsten's, while the website and
+its Stripe account are Alex's, and Apple's terms speak of the developer's own website. The
+request says so openly (paragraph "Who publishes"), and Alex's signed authorization is ready if
+Apple asks.
 
 ### Thorsten's steps (Account Holder)
 
@@ -163,16 +167,22 @@ not a product of its own (Thorsten, 2026-11-17). There are no direct messages (2
 > **What is bought outside the app.** #one, the publication's paid content: #one articles,
 > videos and the podcast. Members can also talk about the news in a members' discussion room
 > that comes with it. Readers buy and manage #one
-> only on our website, iphoneblog.de, paid through Stripe. Members sign in to the app with the
+> only on the publication's website, iphoneblog.de, paid through Stripe. Members sign in to the app with the
 > same iphoneblog.de account to reach what they bought. The app offers no In-App Purchase and
 > will not.
 >
 > **Accounts.** Readers sign in with their iphoneblog.de account. Accounts can be deleted inside
 > the app.
 >
+> **Who publishes.** iPhoneBlog.de and its website belong to its publisher. I build and
+> publish the app for the publication under a written agreement with the publisher, who
+> authorizes the use of the name, the logo and the content; the signed authorization is
+> available on request. The website iphoneblog.de, where #one is sold, is the publication's
+> own.
+>
 > **The link.** One link, on the screen a signed-in reader without #one sees in the members'
 > area: "Gehe zu iphoneblog.de, um #one abzuschließen oder zu verwalten." It opens
-> https://www.iphoneblog.de/one/ in the default browser, after Apple's sheet. The page is ours,
+> https://www.iphoneblog.de/one/ in the default browser, after Apple's sheet. The page is the publication's,
 > with no redirect.
 
 ### The link in the app, once granted (code only after the grant)
@@ -198,8 +208,8 @@ not a product of its own (Thorsten, 2026-11-17). There are no direct messages (2
 presents the app as a news app: free articles and #one, the paid content, are the product; the
 discussions exist to talk about the news (Thorsten, 2026-11-17).
 **No "Chat"** in name, subtitle, screenshots or the entitlement request (Thorsten, 2026-11-17);
-the words are #one, Community, #one-connect. **The name is open** with Thorsten and Alex; the
-files hold option 1.
+the words are #one, Community, #one-connect. **The name is "iPhoneBlog"**, option 1 (Thorsten,
+2026-11-21); "iPhoneBlog.de" if the store name is taken.
 
 | | Name | Subtitle de | Subtitle en | Verdict |
 |---|---|---|---|---|
@@ -237,7 +247,10 @@ on www.
 ## Review notes and demo account
 
 `fastlane/metadata/review_information/notes.txt` (English). Before submitting, replace
-`CONTACT_NAME` and `CONTACT_PHONE`; add a line on the word filter if it is on by then. The demo
+`CONTACT_PHONE` with Thorsten's number; add a line on the word filter if it is on by then. The
+paragraph "PUBLISHER (5.2.1)" says that Thorsten publishes for the publication under a written
+agreement; Alex's signed brand authorization (iphoneblog-wordpress `docs/work/app-go-live.md`,
+step 1) is uploaded to App Review only if Apple asks. The demo
 account (entered by hand in App Store Connect, never in git) must be a #one member **on live**: Apple reviews
 against the App Store build, which signs in through live. That needs the chat on live (launch
 step, Thorsten's yes).
