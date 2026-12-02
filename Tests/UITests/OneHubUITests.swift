@@ -47,10 +47,11 @@ final class OneHubUITests: XCTestCase {
     /// show a teal pixel.
     func testOneScreensInLightAndDarkWithoutTeal() throws {
         // The room's end holds what earlier tests on the shard sent; a GIF with a cyan bar slipped
-        // past the picture mask (2026-12-02, shard 2 after GIFPickerUITests). Text from another
-        // member fills the screen first, and a thread with a reply last, so the room and thread
-        // shots show the app's colours and the thread summary is still there to tap.
-        let other = try TestServer.signIn(2)
+        // past the picture mask (2026-12-02, shard 2 after GIFPickerUITests). Text fills the
+        // screen first, and a thread with a reply last, so the room and thread shots show the
+        // app's colours and the thread summary is still there to tap. Sent as the app's own user:
+        // another member's messages would put an unread badge on the one tab.
+        let other = try TestServer.signIn(1)
         addTeardownBlock { other.signOut() }
         let allgemein = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         for line in 1...6 { try other.send("Text ohne Bild \(line)", in: allgemein) }
