@@ -17,6 +17,8 @@ cd "$here"
 . scripts/low-priority.sh
 mkdir -p build
 action="${1:-build}"
+# A line with the time, so a CI log shows what each phase of setting up a test run costs.
+stamp() { echo "build.sh: $(date +%H:%M:%S) $*" >&2; }
 
 # An iPhone 17 Pro on the newest iOS runtime, created when the machine has none; DEVICE=<udid>
 # picks another (the 393 pt screenshots for design pages). Never "the first iPhone": the
@@ -26,7 +28,7 @@ action="${1:-build}"
 device_type="${DEVICE_TYPE:-iPhone 17 Pro}"
 device_name="${DEVICE_NAME:-$device_type}"
 device="${DEVICE:-}"
-if [[ -z "$device" && "$action" != build && "$action" != build-for-testing ]]; then
+if [[ -z "$device" && "$action" != build && "$action" != build-for-testing && "$action" != enumerate-ui ]]; then
     read -r runtime device < <(xcrun simctl list -j devices available runtimes | DEVICE_TYPE="$device_name" python3 -c '
 import json, os, re, sys
 data = json.load(sys.stdin)
@@ -90,11 +92,14 @@ clear_app_settings() {
 # photo library grew by two pictures every run until the photo picker's UI query timed out
 # (RichMessagesUITests, 2026-11-21); GitHub's runners start with an empty one.
 fresh_simulator() {
+    stamp "fresh simulator"
     if [[ "${CI:-}" == true ]]; then
         xcrun simctl shutdown "$device" 2>/dev/null || true
         xcrun simctl erase "$device"
     fi
+    stamp "erased"
     xcrun simctl bootstatus "$device" -b >/dev/null
+    stamp "booted"
     # **No keyboard tip over the keyboard.** A freshly erased simulator shows "Speed up your
     # typing by sliding your finger" with Continue on the first keyboard; it stays until tapped
     # and swallows every test's typing (CI 2026-11-29: posting notice, message menu, contacts and
@@ -103,6 +108,7 @@ fresh_simulator() {
     xcrun simctl spawn "$device" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
     xcrun simctl keychain "$device" reset
     clear_app_settings
+    stamp "simulator ready"
 }
 
 # How a test action reaches its tests: by building the scheme, or, with TEST_WITHOUT_BUILDING=1
@@ -158,13 +164,22 @@ case "$action" in
         done < scripts/debug-only-markers.txt
         ;;
     enumerate-ui)
-        # Every UI test the built products hold, for scripts/ui-shards.py.
-        [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
-        TEST_WITHOUT_BUILDING=1
-        # shellcheck disable=SC2046
-        xcodebuild $(test_args UITests) test-without-building -enumerate-tests -test-enumeration-format json \
-            -test-enumeration-style flat -test-enumeration-output-path build/ui-tests.json >build/enumerate.log 2>&1 \
-            || { tail -20 build/enumerate.log >&2; exit 1; }
+        # Every UI test the built products hold, for scripts/ui-shards.py, read from the test
+        # bundle's Objective-C entry points: a test is an @objc method test…() of an XCTestCase.
+        # 0.1 s and no simulator; `xcodebuild -enumerate-tests` booted one for 1 to 2 minutes a
+        # shard, which the UI step then erased and booted again (docs/mac-runner.md, "Test shards").
+        bundle="$(ls -d build/DerivedData/Build/Products/*-iphonesimulator/UITests-Runner.app/PlugIns/UITests.xctest 2>/dev/null | head -1)"
+        [[ -n "$bundle" ]] || { echo "build.sh: no UITests bundle; run build-for-testing first" >&2; exit 1; }
+        nm -U "$bundle/UITests" | awk '{print $3}' | grep 'FTo$' | xcrun swift-demangle --simplified \
+            | python3 -c '
+import json, re, sys
+tests = sorted({f"UITests/{m[1]}/{m[2]}()" for line in sys.stdin
+                if (m := re.match(r"@objc (?:UITests\.)?(\w+)\.(test\w*)\(\)", line.strip()))})
+if not tests:
+    sys.exit("build.sh: no UI tests in the bundle")
+json.dump({"values": [{"enabledTests": [{"identifier": t} for t in tests]}]}, open("build/ui-tests.json", "w"), indent=1)
+print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
+'
         ;;
     build)
         run build "${common[@]}" -scheme iphoneblog -destination 'generic/platform=iOS Simulator' build
@@ -200,6 +215,7 @@ case "$action" in
         # A photo dated 2001-01-01, so the picker labels it with "2001" and the Markup test finds
         # it among the GIFs other tests add (RichMessagesUITests.testPhotoMarkupIsSent).
         add_photo scripts/fixtures/markup-photo.jpg
+        stamp "photos imported"
         fixture_port="${FIXTURE_PORT:-8793}" # another port beside a running one (docs/mac-runner.md)
         if curl -s -o /dev/null "http://127.0.0.1:$fixture_port/calls"; then
             echo "build.sh: port $fixture_port is taken; stop the old fixture server first" >&2; exit 1
@@ -214,6 +230,7 @@ case "$action" in
             [[ -n "${!var:-}" ]] && export "TEST_RUNNER_$var=${!var}"
         done
         rm -rf build/ui.xcresult
+        stamp "xcodebuild starts"
         # UI_ONLY=RichMessagesUITests (or Class/test) runs a part; UI_TESTS_FILE names a file with
         # one UITests/Class/test per line (a CI shard, scripts/ui-shards.py).
         only=()

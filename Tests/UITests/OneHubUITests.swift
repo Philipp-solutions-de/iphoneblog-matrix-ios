@@ -46,6 +46,17 @@ final class OneHubUITests: XCTestCase {
     /// never teal (Thorsten, 2026-11-20): above the tab bar, which is not #one's, no screen may
     /// show a teal pixel.
     func testOneScreensInLightAndDarkWithoutTeal() throws {
+        // The room's end holds what earlier tests on the shard sent; a GIF with a cyan bar slipped
+        // past the picture mask (2026-12-02, shard 2 after GIFPickerUITests). Text fills the
+        // screen first, and a thread with a reply last, so the room and thread shots show the
+        // app's colours and the thread summary is still there to tap. Sent as the app's own user:
+        // another member's messages would put an unread badge on the one tab.
+        let other = try TestServer.signIn(1)
+        addTeardownBlock { other.signOut() }
+        let allgemein = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        for line in 1...6 { try other.send("Text ohne Bild \(line)", in: allgemein) }
+        let root = try other.send("Faden ohne Bild", in: allgemein)
+        try other.send("Antwort ohne Bild", in: allgemein, thread: root)
         // The app's own switch: XCUIDevice.appearance left the simulator light (2026-11-20).
         for name in ["light", "dark"] {
             let app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(newest)=372/1532",

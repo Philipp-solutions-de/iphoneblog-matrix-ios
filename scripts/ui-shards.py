@@ -2,6 +2,10 @@
 """Split the UI tests into shards of about equal time (docs/mac-runner.md, "Test shards").
 
     scripts/ui-shards.py ENUMERATED.json SHARDS SHARD [--preload SECONDS]
+    scripts/ui-shards.py --refresh UI_LOG...
+
+--refresh rewrites scripts/ui-test-times.json from the ui.log of green CI runs (the artifact
+"logs-n" of each shard): each test's mean time over the runs where it passed.
 
 ENUMERATED.json is what `xcodebuild test-without-building -enumerate-tests
 -test-enumeration-format json -test-enumeration-style flat` writes for the UITests xctestrun.
@@ -14,8 +18,24 @@ skipped, nothing runs twice.
 """
 import json
 import pathlib
+import re
 import statistics
 import sys
+
+TIMES = pathlib.Path(__file__).parent / "ui-test-times.json"
+
+
+def refresh(logs):
+    seen = {}
+    for log in logs:
+        text = pathlib.Path(log).read_text(errors="replace")
+        for cls, test, secs in re.findall(r"-\[UITests\.(\w+) (\w+)\]' passed \(([\d.]+) seconds", text):
+            seen.setdefault(f"{cls}/{test}", []).append(float(secs))
+    if not seen:
+        sys.exit("ui-shards: no passed tests in these logs")
+    times = {t: round(statistics.mean(v), 1) for t, v in sorted(seen.items())}
+    TIMES.write_text(json.dumps(times, indent=1) + "\n")
+    print(f"ui-shards: {len(times)} tests, {sum(times.values()) / 60:.0f} min in all", file=sys.stderr)
 
 
 def split(tests, times, shards, preload=0.0):
@@ -35,6 +55,8 @@ def split(tests, times, shards, preload=0.0):
 
 def main():
     args = sys.argv[1:]
+    if args[:1] == ["--refresh"]:
+        return refresh(args[1:])
     preload = 0.0
     if "--preload" in args:
         i = args.index("--preload")
@@ -55,7 +77,7 @@ def main():
             tests.append(ident.removeprefix("UITests/"))
     if not tests:
         sys.exit("ui-shards: no tests enumerated")
-    times = json.loads((pathlib.Path(__file__).parent / "ui-test-times.json").read_text())
+    times = json.loads(TIMES.read_text())
     parts, load = split(tests, times, shards, preload)
 
     flat = [t for p in parts for t in p]
