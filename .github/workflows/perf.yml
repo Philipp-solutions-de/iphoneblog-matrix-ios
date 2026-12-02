@@ -3,7 +3,8 @@ name: Performance
 # The performance tests (docs/performance.md): scroll, open and launch timings with hitch
 # ratios on an iPhone Pro simulator, against a throwaway Synapse with a seeded history.
 # scripts/perf-gate.py fails the run when a number is worse than its baseline
-# (scripts/perf-baseline.json) by more than the tolerance there.
+# (scripts/perf-baseline.json) by more than the tolerance there, in the median of three runs:
+# a test over the line is measured twice more before it fails (docs/performance.md, "The gate").
 #
 # Its own workflow, beside build.yml, so a slow or flaky simulator never holds up a build or
 # a TestFlight upload; a red run here still blocks the pull request.
@@ -28,7 +29,8 @@ jobs:
   perf:
     name: Performance tests
     runs-on: xcode-27
-    timeout-minutes: 75
+    # About 60 minutes for a full run; up to 75 more when the regressed tests run twice more.
+    timeout-minutes: 140
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -69,6 +71,7 @@ jobs:
           name: perf
           path: |
             build/perf.xcresult
+            build/perf-rerun-*.xcresult
             build/perf*.log
             build/perf-report.md
             build/perf-synapse/*.log

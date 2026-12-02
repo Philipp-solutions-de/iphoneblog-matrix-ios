@@ -2,6 +2,7 @@
 """The performance gate (docs/performance.md).
 
     scripts/perf-gate.py build/perf.xcresult [--write-baseline]
+    scripts/perf-gate.py --median build/perf.log build/perf-rerun-1.log build/perf-rerun-2.log
 
 Reads the numbers the performance tests measured (from build/perf.log, the lines xcodebuild
 prints as "measured [<metric>, <unit>] average: …, values: [...]"). Of each metric it drops the
@@ -19,6 +20,12 @@ A test that did not run, a metric it did not report, a log without numbers and a
 baselines fail too: a gate that silently measures less is no gate. `--write-baseline` writes
 the bests as the new baselines and keeps budgets and tolerances. Writes a Markdown table to
 build/perf-report.md for the CI summary.
+
+**A regression is measured three times** (docs/performance.md, "The gate"). The tests that came
+out regressed or over budget go to build/perf-regressed.txt; scripts/perf.sh runs those tests
+twice more and calls the gate with `--median` and the three logs. A metric is then judged by
+the median of its three per-run bests: one noisy run no longer fails the gate, a real
+regression still does.
 Standard library only.
 """
 import json
@@ -31,6 +38,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(HERE, "scripts", "perf-baseline.json")
 LOG = os.path.join(HERE, "build", "perf.log")
 REPORT = os.path.join(HERE, "build", "perf-report.md")
+REGRESSED = os.path.join(HERE, "build", "perf-regressed.txt")
 
 LINE = re.compile(r"Test Case '-\[PerfTests\.PerformanceTests (\w+)\]' measured \[(.+?), ([^\]]+)\] "
                   r"average: [^,]+, relative standard deviation: [^,]+, values: \[([^\]]*)\]")
@@ -53,11 +61,25 @@ def measured(log):
     return out
 
 
+def median_of(logs):
+    """Each metric's median of the per-run bests over the logs that measured it. The first log
+    is the full run; the others are the re-runs of the tests that regressed in it."""
+    runs = [measured(log) for log in logs]
+    out = {}
+    for test, metrics in runs[0].items():
+        for metric, m in metrics.items():
+            bests = [r[test][metric]["best"] for r in runs if metric in r.get(test, {})]
+            out.setdefault(test, {})[metric] = dict(m, best=statistics.median(bests), runs=bests)
+    return out
+
+
 def main():
     write = "--write-baseline" in sys.argv
-    if not os.path.exists(LOG):
-        sys.exit(f"perf-gate: no {LOG}; run scripts/perf.sh first")
-    got = measured(LOG)
+    logs = sys.argv[sys.argv.index("--median") + 1:] if "--median" in sys.argv else [LOG]
+    for log in logs:
+        if not os.path.exists(log):
+            sys.exit(f"perf-gate: no {log}; run scripts/perf.sh first")
+    got = median_of(logs)
     with open(BASELINE) as f:
         conf = json.load(f)
 
@@ -77,6 +99,7 @@ def main():
     if not conf["baselines"]:
         failures.append("no baselines: run scripts/perf.sh baseline and commit scripts/perf-baseline.json")
     rows = ["| test | metric | best | baseline | budget | |", "|---|---|---:|---:|---:|---|"]
+    regressed = set()
     for test, base in sorted(conf["baselines"].items()):
         if test not in got:
             failures.append(f"{test}: did not run or reported nothing")
@@ -95,15 +118,21 @@ def main():
             verdict = "ok"
             if budget is not None and value > budget:
                 verdict = "over budget"
+                regressed.add(test)
                 failures.append(f"{test}: {metric} {value:.3f} {m['unit']} over the budget {budget}")
             elif value > baseline * (1 + tol["relative"]) and value - baseline > slack:
                 verdict = "regressed"
+                regressed.add(test)
                 failures.append(f"{test}: {metric} {value:.3f} {m['unit']} against baseline {baseline} "
                                 f"(+{(value / baseline - 1) * 100 if baseline else 0:.0f} %, slack {slack})")
+            if len(m["runs"]) > 1:
+                verdict += " (median of " + ", ".join(f"{b:.3f}" for b in m["runs"]) + ")"
             rows.append(f"| {test} | {metric} | {value:.3f} {m['unit']} | {baseline} | "
                         f"{budget if budget is not None else ''} | {verdict} |")
 
     os.makedirs(os.path.dirname(REPORT), exist_ok=True)
+    with open(REGRESSED, "w") as f:
+        f.write("".join(t + "\n" for t in sorted(regressed)))
     with open(REPORT, "w") as f:
         f.write("## Performance\n\n" + "\n".join(rows) + "\n")
         if failures:
