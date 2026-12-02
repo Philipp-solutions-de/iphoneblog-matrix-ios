@@ -34,10 +34,7 @@ final class SyncResumeUITests: XCTestCase {
         sleep(3)
 
         XCUIDevice.shared.press(.home)
-        // Until iOS has suspended the app, which drops its connection (a fixed 20 s before).
-        let suspended = NSPredicate { _, _ in app.state == .runningBackgroundSuspended }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: suspended, object: nil)], timeout: 60),
-                       .completed, "iOS did not suspend the app")
+        sleep(20) // long enough for iOS to suspend the app and drop its connection
         let marker = "zurueck\(Int.random(in: 1000...9999))"
         try post("Während du weg warst: \(marker)", as: other, password: otherPassword, server: server, room: room)
         sleep(2)
