@@ -6,10 +6,13 @@ name: Build
 # run opens an issue. On main, TestFlight uploads right after the build, without waiting for the
 # tests, unless the last main build's tests were red (docs/mac-runner.md, "TestFlight").
 # TestFlight runs only when the repository variable TESTFLIGHT_ENABLED is "true".
+# Two apps (docs/releasing.md): main uploads the beta app, a tag v<APP_VERSION> uploads the live
+# app, and only after all of that tag's tests are green.
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   schedule:
     - cron: "17 4 * * 1"   # Mondays 04:17 UTC
@@ -293,7 +296,7 @@ jobs:
   # The Apple key lives in the environment `apple`, which only main may use: reviewed code,
   # never a pull request, fork or other branch. GitHub's runner only; no Apple secret on the Mac.
   testflight:
-    name: TestFlight
+    name: TestFlight (beta app)
     needs: [pick, build]
     if: >-
       vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
@@ -311,6 +314,7 @@ jobs:
       DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
       BUILD_NUMBER: ${{ github.run_number }}
+      IPHONEBLOG_APP: beta
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -318,7 +322,7 @@ jobs:
       - uses: ./.github/actions/testflight
 
   testflight-after-tests:
-    name: TestFlight (after the tests; the last main build's were red)
+    name: TestFlight (beta app, after the tests; the last main build's were red)
     needs: [pick, build, test]
     if: >-
       vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
@@ -336,10 +340,40 @@ jobs:
       DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
       BUILD_NUMBER: ${{ github.run_number }}
+      IPHONEBLOG_APP: beta
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - uses: ./.github/actions/testflight
+
+  # A release: the tag v<APP_VERSION> builds the live app and uploads it to its TestFlight, after
+  # every test of this run is green. A person checks it there and submits that very build in App
+  # Store Connect (docs/releasing.md). The build number is this workflow's run number, which
+  # main and tags share, so it only ever grows. The environment `apple` admits tags v* too.
+  release:
+    name: TestFlight (live app, release ${{ github.ref_name }})
+    needs: [build, test]
+    if: vars.TESTFLIGHT_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    environment: apple
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      BUNDLE_FROZEN: "true"
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+      DIST_CERT_P12_BASE64: ${{ secrets.DIST_CERT_P12_BASE64 }}
+      DIST_CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
+      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      IPHONEBLOG_APP: live
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: The tag names the version in brand.env
+        run: scripts/release-version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - uses: ./.github/actions/testflight
 
   report:

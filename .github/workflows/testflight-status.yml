@@ -5,6 +5,12 @@ name: TestFlight status
 
 on:
   workflow_dispatch:
+    inputs:
+      app:
+        description: "Which app: beta (iPhoneBlog Beta) or live (iPhoneBlog)"
+        type: choice
+        options: [beta, live]
+        default: beta
 
 permissions:
   contents: read
@@ -17,6 +23,7 @@ jobs:
     timeout-minutes: 10
     env:
       BUNDLE_FROZEN: "true"
+      IPHONEBLOG_APP: ${{ inputs.app }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

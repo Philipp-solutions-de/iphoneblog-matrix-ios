@@ -77,7 +77,7 @@ run() {
 clear_app_settings() {
     local data
     local id
-    id="$(sed -n 's/^BUNDLE_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$here/brand.env")"
+    id="$(sed -n 's/^BUNDLE_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$here/App/Generated/brand.env")"
     data="$(xcrun simctl get_app_container "$device" "$id" data 2>/dev/null)" || return 0
     rm -f "${data:?}/Library/Preferences/$id.plist"
 }

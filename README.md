@@ -35,7 +35,7 @@ not here.
 You need Xcode 27, `xcodegen` and, for the sign-in test, `uv` (`brew install xcodegen uv`).
 
 ```bash
-scripts/configure.sh               # brand.env → App/Generated/Brand.swift, iphoneblog.xcodeproj
+scripts/configure.sh               # brand.env + brand/beta.env → App/Generated/, iphoneblog.xcodeproj (IPHONEBLOG_APP=live for the live app)
 scripts/build.sh build             # arm64 simulator build
 scripts/build.sh test              # unit tests
 scripts/test-homeserver.sh start   # throwaway Synapse on 127.0.0.1:8008 with a user and two rooms
@@ -67,7 +67,7 @@ fails the TestFlight lane if one does.
 
 | | |
 |---|---|
-| `brand.env` | The one config spot: name, team id, bundle id, server, sign-in pages, colours |
+| `brand.env`, `brand/beta.env`, `brand/live.env` | The config: what both apps share, and per app its name, icon, bundle id, servers ([docs/releasing.md](docs/releasing.md)) |
 | `project.yml` | The Xcode project for xcodegen, with the pinned SDK version |
 | `App/Sources/Matrix/` | Everything that touches the SDK: client, session, sync, room list |
 | `App/Sources/Screens/` | SwiftUI screens |
@@ -79,8 +79,9 @@ fails the TestFlight lane if one does.
 
 ## TestFlight
 
-The upload is written and switched off. The app ships as `de.iphoneblog.app` under Thorsten's
-team W9N692KH39, to TestFlight and the App Store. The steps a person does at
+Two apps from this repository, both under Thorsten's team W9N692KH39: every merge to `main`
+uploads the beta app "iPhoneBlog Beta" to TestFlight, a tag `v<version>` the live app
+"iPhoneBlog" (`de.iphoneblog.app`), which goes on to the App Store: [docs/releasing.md](docs/releasing.md). The steps a person does at
 Apple, in order, with the commands that put the key into the repository:
 [docs/apple-setup.md](docs/apple-setup.md).
 

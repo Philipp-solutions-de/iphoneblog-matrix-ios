@@ -257,7 +257,7 @@ step, Thorsten's yes).
 
 ## Upload
 
-`fastlane ios beta` uploads a build to TestFlight. `fastlane ios store_listing` uploads the App
+`fastlane ios testflight` uploads a build to TestFlight; a release tag uploads the live app ([releasing.md](releasing.md)). `fastlane ios store_listing` uploads the App
 Store page: `fastlane/metadata` (texts, categories, review notes) and `fastlane/screenshots`, no
 binary, and it **never submits**. A person picks the build and presses "Submit for Review" in App
 Store Connect. The workflow "App Store listing" runs the lane by hand on `main`, with the `apple`

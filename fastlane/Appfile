@@ -1,4 +1,6 @@
-# Bundle id from brand.env, team id from the APPLE_TEAM_ID variable (docs/apple-setup.md).
-brand = File.read(File.expand_path("../brand.env", __dir__))
-app_identifier(brand[/^BUNDLE_ID="?([^"\n]*)"?/, 1])
+# Bundle id from the profile IPHONEBLOG_APP names (brand/beta.env when unset), team id from the
+# APPLE_TEAM_ID variable (docs/apple-setup.md, docs/releasing.md).
+app = ENV.fetch("IPHONEBLOG_APP", "beta")
+profile = File.read(File.expand_path("../brand/#{app}.env", __dir__))
+app_identifier(profile[/^BUNDLE_ID="?([^"\n]*)"?/, 1])
 team_id(ENV.fetch("APPLE_TEAM_ID", ""))

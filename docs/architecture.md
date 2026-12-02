@@ -418,9 +418,11 @@ API change small, which costs less than a monthly jump over eight releases.
 
 ## Build and CI
 
-- `brand.env` is the one config spot: name, team, bundle id, server, sign-in pages, colours.
-  `scripts/configure.sh` writes `App/Generated/Brand.swift` and generates the Xcode project
-  with xcodegen; neither is committed.
+- `brand.env` holds what both apps share, `brand/beta.env` and `brand/live.env` what makes each
+  one (name, icon, bundle id, servers; [releasing.md](releasing.md)). `scripts/configure.sh`
+  merges them for the app `IPHONEBLOG_APP` names (beta when unset), writes
+  `App/Generated/Brand.swift` and `App/Generated/brand.env` and generates the Xcode project with
+  xcodegen; none of it is committed.
 - `scripts/build.sh build|test|integration` builds for the arm64 simulator (the SDK ships no
   x86_64 simulator slice), ad-hoc signed.
 - **Lowest CPU priority on Thorsten's Mac** (Thorsten, 2026-11-21): `scripts/build.sh` and

@@ -21,7 +21,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 dev="$1"; api="$2"; web="$3"; article="$4"
 out="$here/fastlane/screenshots/de-DE"
 app="$here/build/DerivedData/Build/Products/Debug-iphonesimulator/iphoneblog.app"
-id="$(sed -n 's/^BUNDLE_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$here/brand.env")"
+id="$(sed -n 's/^BUNDLE_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$here/App/Generated/brand.env")"
 mkdir -p "$out"
 rm -f "$out"/*.png
 
