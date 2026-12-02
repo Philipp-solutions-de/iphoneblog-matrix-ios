@@ -311,23 +311,35 @@ final class PerformanceTests: XCTestCase {
     /// ten messages above the newest), scrolled into view.
     private func threadSummary(_ app: XCUIApplication, in list: XCUIElement) throws -> XCUIElement {
         // The only thread in allgemein with replies: its row under the root ("90 Antworten, …").
-        let summary = app.buttons.matching(identifier: "thread-row").firstMatch
+        // Looked up inside the timeline, not the whole app: a query from the app snapshots every
+        // element on screen, and after the thread's back swipe that timed out on a CI runner
+        // (#98, #107: "Timed out while evaluating UI query", the test then reported nothing).
+        let summary = list.buttons.matching(identifier: "thread-row").firstMatch
         // A CI runner pages older messages in slowly: more swipes, each given a moment. A swipe
         // can carry past the row while the list still moves, so the search also comes back up.
-        for _ in 0..<25 where !summary.isHittable {
+        for _ in 0..<25 where !onScreen(summary, in: list) {
             list.swipeDown(velocity: .slow)
             _ = summary.waitForExistence(timeout: 1)
         }
-        for _ in 0..<25 where !summary.isHittable {
+        for _ in 0..<25 where !onScreen(summary, in: list) {
             list.swipeUp(velocity: .slow)
             _ = summary.waitForExistence(timeout: 1)
         }
-        guard summary.isHittable else {
+        guard onScreen(summary, in: list) else {
             // What the screen holds instead, for whoever reads the log.
             print("PERF-HIERARCHY-BEGIN\n\(app.debugDescription)\nPERF-HIERARCHY-END")
             XCTFail("no thread row in allgemein")
             throw XCTSkip("thread summary not found")
         }
         return summary
+    }
+
+    /// Whether the row lies inside the timeline, whole enough to tap. Not `isHittable`: for a
+    /// row the list keeps but has moved out of sight, that fails the test ("Failed to determine
+    /// hittability … Activation point invalid", #98 and #107) instead of answering false.
+    private func onScreen(_ element: XCUIElement, in list: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame, visible = frame.intersection(list.frame)
+        return !frame.isEmpty && !visible.isNull && visible.height >= min(frame.height, 30)
     }
 }
