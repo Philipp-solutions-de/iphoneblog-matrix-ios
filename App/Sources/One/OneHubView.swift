@@ -245,43 +245,112 @@ struct EpisodePoster: View {
     }
 }
 
-/// The newest episodes as a cover flow: the centred one full size, its neighbours smaller and
-/// turned towards it, snapping to the centre. Reduce Motion gets the same row flat.
+/// The newest episodes as a cover flow: the centred card flat and in front, its neighbours turned
+/// towards it in perspective and standing behind it, overlapping (Thorsten, #bugs 2026-12-01:
+/// "im Winkel … dahinter stehen. Überlappend … echtes 3D"). A flick carries on over several
+/// cards ("mehr Massenträgheit") and settles on one. Reduce Motion gets the row flat, side by side.
 struct EpisodeCoverFlow: View {
     static let cardWidth: CGFloat = 262
+    /// Centre to centre: a neighbour's inner part stands behind the centred card.
+    static let stride: CGFloat = 112
+    /// How far a flick carries past where a plain scroll view would stop it.
+    static let inertia: CGFloat = 1.8
     let episodes: [Episode]
     @ObservedObject var progress: PlaybackProgress
     let open: (Episode) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// The card in the centre, from the scroll offset.
+    @State private var centre = 0
+    @State private var position = ScrollPosition(idType: Episode.ID.self)
+    @State private var scroll = CoverFlowScroll()
 
     var body: some View {
         GeometryReader { proxy in
+            let width = proxy.size.width
+            let flat = reduceMotion
+            let stride = flat ? Self.cardWidth + 2 : Self.stride
+            let margin = max(0, (width - Self.cardWidth) / 2)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 2) {
-                    ForEach(episodes) { episode in
-                        Button { open(episode) } label: {
-                            EpisodeCard(episode: episode, entry: progress.entry(episode.videoID))
+                HStack(spacing: stride - Self.cardWidth) {
+                    ForEach(Array(episodes.enumerated()), id: \.element.id) { index, episode in
+                        Button {
+                            // A card at the side comes to the front first, as in Cover Flow.
+                            if index == centre || voiceOver || flat {
+                                open(episode)
+                            } else {
+                                withAnimation(.spring(duration: 0.45)) { position.scrollTo(x: CGFloat(index) * stride) }
+                            }
+                        } label: {
+                            EpisodeCard(episode: episode, entry: progress.entry(episode.videoID), front: flat || index == centre)
                         }
                         .buttonStyle(.plain)
                         .frame(width: Self.cardWidth)
                         .accessibilityIdentifier("one.episode")
-                        .scrollTransition(.interactive, axis: .horizontal) { content, phase in
-                            content
-                                .scaleEffect(reduceMotion ? 1 : 1 - abs(phase.value) * 0.14)
-                                .rotation3DEffect(.degrees(reduceMotion ? 0 : phase.value * -32),
-                                                  axis: (x: 0, y: 1, z: 0), perspective: 0.5)
-                                .opacity(reduceMotion ? 1 : 1 - abs(phase.value) * 0.25)
+                        .visualEffect { content, card in
+                            // The scroll view's space starts at the content margin: its centre is width / 2 - margin.
+                            let d = flat ? 0 : (card.frame(in: .scrollView(axis: .horizontal)).midX - (width / 2 - margin)) / stride
+                            let t = min(max(d, -1), 1)
+                            let side: CGFloat = d < 0 ? -1 : 1
+                            return content
+                                // The first neighbour a little apart from the centred card, the
+                                // ones further out stacked closer, as in Cover Flow.
+                                .offset(x: t * 22 - side * max(abs(d) - 1, 0) * stride * 0.4)
+                                .rotation3DEffect(.degrees(-t * 58), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
+                                .scaleEffect(1 - abs(t) * 0.12)
+                                .brightness(-abs(t) * 0.12)
                         }
+                        // The centred card in front, each further one behind the one before.
+                        .zIndex(-Double(abs(index - centre)))
                     }
                 }
                 .scrollTargetLayout()
             }
-            // The first episode starts in the centre, the next ones peek in from the right.
-            .contentMargins(.horizontal, max(Theme.Space.page, (proxy.size.width - Self.cardWidth) / 2), for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned)
+            // The first episode starts in the centre, the next ones stand behind it to the right.
+            .contentMargins(.horizontal, margin, for: .scrollContent)
+            // A turned card reaches above and below the row.
+            .scrollClipDisabled()
+            .scrollPosition($position)
+            .scrollTargetBehavior(CoverFlowSnap(stride: stride, count: episodes.count, margin: margin,
+                                                inertia: flat ? 1 : Self.inertia, scroll: scroll))
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in
+                scroll.offset = x
+                let index = min(max(Int(((x + margin) / stride).rounded()), 0), max(episodes.count - 1, 0))
+                if index != centre { centre = index }
+            }
         }
         .frame(height: EpisodeCard.height)
         .accessibilityIdentifier("one.coverflow")
+    }
+}
+
+/// Where the cover flow stands, for `CoverFlowSnap`. A plain class, so following the scroll
+/// re-renders nothing.
+final class CoverFlowScroll: @unchecked Sendable {
+    /// The scroll view's content offset; nil until it first reports one.
+    var offset: CGFloat?
+}
+
+/// Lands a scroll on a card, with the flick's own momentum stretched by `inertia`.
+struct CoverFlowSnap: ScrollTargetBehavior {
+    let stride: CGFloat
+    let count: Int
+    /// The content margin: at offset -margin the first card stands in the centre.
+    let margin: CGFloat
+    let inertia: CGFloat
+    let scroll: CoverFlowScroll
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard count > 0 else { return }
+        // The target counts from the start of the content margin, the offset from the first
+        // card's leading edge: at offset -margin the target is 0 and the first card centred.
+        let proposed = target.rect.minX - margin
+        let now = scroll.offset ?? proposed
+        // Only a flick carries further; a tap's scroll or a slow release lands where it aims.
+        let carry = context.velocity.dx == 0 ? 1 : inertia
+        let landing = now + (proposed - now) * carry + margin
+        let index = min(max((landing / stride).rounded(), 0), CGFloat(count - 1))
+        target.rect.origin.x = index * stride
     }
 }
 
@@ -291,25 +360,32 @@ struct EpisodeCard: View {
     static let height: CGFloat = 147 + 74
     let episode: Episode
     let entry: PlaybackProgress.Entry?
+    /// The centred card in the cover flow: only it shows its text, the ones behind just the poster.
+    var front = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             EpisodePoster(episode: episode, entry: entry)
-            if let number = episode.numberLabel {
-                Text(number)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Theme.coralText)
-                    .padding(.top, 6)
+            // Behind the centred card the text would run into its neighbour's: the poster alone.
+            VStack(alignment: .leading, spacing: 2) {
+                if let number = episode.numberLabel {
+                    Text(number)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.coralText)
+                        .padding(.top, 6)
+                }
+                Text(episode.title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .padding(.top, episode.numberLabel == nil ? 6 : 0)
+                Text(status)
+                    .font(.system(size: 14, weight: entry?.started == true ? .semibold : .regular))
+                    .foregroundStyle(entry?.started == true ? Theme.teal : Theme.ink3)
             }
-            Text(episode.title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .padding(.top, episode.numberLabel == nil ? 6 : 0)
-            Text(status)
-                .font(.system(size: 14, weight: entry?.started == true ? .semibold : .regular))
-                .foregroundStyle(entry?.started == true ? Theme.teal : Theme.ink3)
+            .opacity(front ? 1 : 0)
+            .animation(.easeOut(duration: 0.15), value: front)
             Spacer(minLength: 0)
         }
         .frame(height: Self.height, alignment: .top)
