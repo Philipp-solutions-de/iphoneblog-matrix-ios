@@ -28,7 +28,7 @@ final class AvatarUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         let choose = app.buttons["Bild wählen"]
         // A picture left by an earlier attempt goes first.
         if app.buttons["me.avatarRemove"].waitForExistence(timeout: 30) { app.buttons["me.avatarRemove"].tap() }
@@ -91,7 +91,7 @@ final class AvatarUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Bildtest \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 120), "the mention is not in @Mentions")
         XCTAssertTrue(row.descendants(matching: .any)["avatar-image"].waitForExistence(timeout: 30)

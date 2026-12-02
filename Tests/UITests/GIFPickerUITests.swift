@@ -161,7 +161,7 @@ final class GIFPickerUITests: XCTestCase {
             "IPHONEBLOG_GIFS_URL": "\(fixture)/gifs",
         ].merging(start) { _, new in new }
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         return app
     }

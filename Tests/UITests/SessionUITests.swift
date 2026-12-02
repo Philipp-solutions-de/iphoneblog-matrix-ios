@@ -27,7 +27,7 @@ final class SessionUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         // Anna has no #one: #one-Chat shows "Nur für #one-Mitglieder" with Abmelden.
         XCTAssertTrue(app.buttons["one.signOut"].waitForExistence(timeout: 120), "not signed in")
 
@@ -42,7 +42,9 @@ final class SessionUITests: XCTestCase {
         add(shot)
         app.tabBars.buttons["one"].tap()
         XCTAssertTrue(app.buttons["one.signIn"].waitForExistence(timeout: 10), "#one-Chat does not offer the sign-in")
-        // The next test signs in again with the same password; nothing else to undo.
+        // The next test signs in again with the same password, in a new launch: this app is
+        // signed out now.
+        SharedApp.drop()
     }
 
     private func revokeAllSessions(server: String, user: String, password: String) throws {

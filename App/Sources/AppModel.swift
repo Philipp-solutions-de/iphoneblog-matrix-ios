@@ -63,6 +63,13 @@ final class AppModel: ObservableObject {
     /// shows what it may. False for any other address, which the caller opens as before.
     @discardableResult
     func open(_ url: URL) -> Bool {
+        #if DEBUG
+        // A UI test that shares a running app moves it to its start place (Router.applyStart).
+        if let start = TestStart.environment(url) {
+            router.applyStart(start)
+            return true
+        }
+        #endif
         // A person's link: their profile, signed in; signed out the browser as before, since a
         // profile needs a session.
         if let user = ChatLink.userID(url) {

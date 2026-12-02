@@ -27,7 +27,7 @@ final class ReactionsUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
         let react = app.buttons.matching(identifier: "row-react").firstMatch
         XCTAssertTrue(react.waitForExistence(timeout: 30), "no react button on a message")

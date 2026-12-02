@@ -98,4 +98,31 @@ final class RouterTests: XCTestCase {
         router.tab = .me
         XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$r"), "a timeline behind another tab is not on screen")
     }
+
+    /// A UI test's start link names the same start place as the launch environment.
+    func testStartLinkReadsAsTheLaunchEnvironment() throws {
+        var link = URLComponents(string: "de.iphoneblog.chat://iphoneblog-ui-test-start")!
+        link.queryItems = [.init(name: "tab", value: "chat"), .init(name: "thread", value: "!r:x|$root")]
+        XCTAssertEqual(TestStart.environment(try XCTUnwrap(link.url)),
+                       ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "!r:x|$root"])
+        XCTAssertNil(TestStart.environment(URL(string: "de.iphoneblog.chat:/oauth/callback?code=1")!))
+    }
+
+    /// A start link clears what the last test left open and lands where a launch would.
+    func testStartLinkClearsTheLastTestsScreens() {
+        let router = Router()
+        router.tab = .me
+        router.showSiteSearch = true
+        router.profile = .init(userID: "@a:x", shareNow: false)
+        router.blogPath = [.thread(rootEventID: "$a")]
+        router.applyStart(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "!r:x|$root"])
+        XCTAssertEqual(router.tab, .chat)
+        XCTAssertFalse(router.showSiteSearch)
+        XCTAssertNil(router.profile)
+        XCTAssertEqual(router.blogPath, [])
+        XCTAssertEqual(router.currentRoomID, "!r:x")
+        XCTAssertEqual(router.chatPath, [.chat, .thread(.init(roomID: "!r:x", rootEventID: "$root"))])
+        router.applyStart(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"])
+        XCTAssertEqual(router.chatPath, [])
+    }
 }

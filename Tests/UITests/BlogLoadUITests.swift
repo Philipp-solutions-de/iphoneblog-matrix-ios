@@ -82,7 +82,7 @@ final class BlogLoadUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         return app
     }
 

@@ -145,7 +145,7 @@ final class ReadPositionUITests: XCTestCase {
             "IPHONEBLOG_KEEP_READPOS": "1",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         return app
     }
 

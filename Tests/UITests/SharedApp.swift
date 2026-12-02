@@ -1,0 +1,104 @@
+import XCTest
+
+/// One running app for the UI tests of a shard, instead of a launch per test (docs/ui-tests.md).
+///
+/// A launch costs about 10 s: terminate, launch, the automation session, the session restore
+/// and the first sync. Most tests launch only to reach a start place (IPHONEBLOG_START_TAB,
+/// _ROOM, _THREAD …), so `SharedApp.launch(app)` keeps the app that runs and moves it there
+/// with a start link (`<scheme>://iphoneblog-ui-test-start?…`, the app's TestStart, debug builds only), which
+/// first clears what the last test left open.
+///
+/// It launches afresh, as `app.launch()` did, when
+/// - the test launched before: a second launch in a test checks what survives a launch (a read
+///   state, a thread's start, #99), so it must be a real one;
+/// - the launch environment or arguments differ from the running app's, apart from the start
+///   place (another user, signed out, a fixture, an appearance, a failure switch);
+/// - the app is not in front (terminated, sent home, crashed);
+/// - the environment holds a switch the app acts on only at launch (IPHONEBLOG_PLAYBACK_RESET);
+/// - the last test failed: its state may be anything, and the next test starts clean;
+/// - `fresh: true`: a test whose point is the first moments after a launch.
+enum SharedApp {
+    private static var running: XCUIApplication?
+    private static var runningKey: String?
+    private static let observer = Observer()
+    /// Launches in the current test, from the observer.
+    fileprivate static var launchesInTest = 0
+    /// Counts for the end of the run, written to the log: how many launches the sharing saved.
+    private(set) static var launched = 0
+    private(set) static var reused = 0
+
+    /// The start place's keys; everything else in the environment needs a launch to change.
+    private static let startPrefix = "IPHONEBLOG_START_"
+    private static let scheme = "de.iphoneblog.chat"
+    /// Launch environment entries the app acts on only while it starts.
+    private static let launchActions: Set<String> = ["IPHONEBLOG_PLAYBACK_RESET", "IPHONEBLOG_PLAYBACK_SEED"]
+
+    /// Launches `app` with its launchEnvironment and launchArguments, or moves the running app
+    /// to the same start place. Use the returned app.
+    @discardableResult
+    static func launch(_ app: XCUIApplication, fresh: Bool = false) -> XCUIApplication {
+        observer.register()
+        launchesInTest += 1
+        let start = app.launchEnvironment.filter { $0.key.hasPrefix(startPrefix) && !$0.value.isEmpty }
+        let key = Self.key(app)
+        // Switches that act once at launch (a playback reset or seed) need a launch to act.
+        let atLaunch = app.launchEnvironment.keys.contains { launchActions.contains($0) }
+        if !fresh, !atLaunch, launchesInTest == 1, let running, runningKey == key, running.state == .runningForeground,
+           let link = link(start) {
+            running.open(link)
+            reused += 1
+            return running
+        }
+        app.launch()
+        launched += 1
+        running = app
+        runningKey = key
+        return app
+    }
+
+    /// Forgets the running app, so the next test launches it (a failed test, a test that changes
+    /// what the app remembers).
+    static func drop() {
+        running?.terminate()
+        running = nil
+        runningKey = nil
+    }
+
+    private static func key(_ app: XCUIApplication) -> String {
+        let env = app.launchEnvironment.filter { !$0.key.hasPrefix(startPrefix) }.sorted { $0.key < $1.key }
+        return env.map { "\($0.key)=\($0.value)" }.joined(separator: "\n") + "\n" + app.launchArguments.joined(separator: " ")
+    }
+
+    private static func link(_ start: [String: String]) -> URL? {
+        var link = URLComponents()
+        link.scheme = scheme
+        link.host = "iphoneblog-ui-test-start"
+        link.queryItems = start.sorted { $0.key < $1.key }
+            .map { URLQueryItem(name: String($0.key.dropFirst(startPrefix.count)).lowercased(), value: $0.value) }
+        // An empty query still resets to the Blog tab, as a launch without a start place does.
+        if link.queryItems?.isEmpty == true { link.queryItems = [URLQueryItem(name: "tab", value: "blog")] }
+        return link.url
+    }
+
+    private final class Observer: NSObject, XCTestObservation {
+        private var registered = false
+
+        func register() {
+            guard !registered else { return }
+            registered = true
+            XCTestObservationCenter.shared.addTestObserver(self)
+        }
+
+        func testCaseWillStart(_ testCase: XCTestCase) {
+            SharedApp.launchesInTest = 0
+        }
+
+        func testCaseDidFinish(_ testCase: XCTestCase) {
+            if testCase.testRun?.hasSucceeded == false { SharedApp.drop() }
+        }
+
+        func testBundleDidFinish(_ testBundle: Bundle) {
+            print("SharedApp: \(SharedApp.launched) launches, \(SharedApp.reused) tests reused the running app")
+        }
+    }
+}

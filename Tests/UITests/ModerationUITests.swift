@@ -26,7 +26,7 @@ final class ModerationUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ].merging(extra) { _, new in new }
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + arguments
-        app.launch()
+        SharedApp.launch(app, fresh: !arguments.isEmpty) // the primer belongs to the first moments after a launch
         return app
     }
 

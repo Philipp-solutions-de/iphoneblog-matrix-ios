@@ -30,7 +30,7 @@ final class MentionOpenUITests: XCTestCase {
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
 
         // The thread reply: its thread opens, the reply on screen.
         let threadRow = row(app, "Zweiter Raum Thread \(stamp)")

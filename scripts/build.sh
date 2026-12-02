@@ -147,6 +147,11 @@ case "$action" in
             run "build-for-testing-$scheme" "${common[@]}" -scheme "$scheme" \
                 -destination 'generic/platform=iOS Simulator' build-for-testing
         done
+        # The UI tests' start link (TestStart, debug builds only) must be in this build, or
+        # check-release-clean.sh's search for its marker proves nothing about a Release build.
+        app_bundle="$(ls -d build/DerivedData/Build/Products/*-iphonesimulator/iphoneblog.app | head -1)"
+        grep -r -a -q iphoneblog-ui-test-start "$app_bundle" \
+            || { echo "build.sh: the debug start link's marker is not in $app_bundle" >&2; exit 1; }
         ;;
     enumerate-ui)
         # Every UI test the built products hold, for scripts/ui-shards.py.

@@ -22,7 +22,7 @@ final class SiteSearchUITests: XCTestCase {
             "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launch()
+        SharedApp.launch(app)
         return app
     }
 
