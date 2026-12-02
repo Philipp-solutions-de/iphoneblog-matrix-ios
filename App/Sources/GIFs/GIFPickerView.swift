@@ -1,3 +1,4 @@
+import ImageIO
 import MatrixRustSDK
 import SwiftUI
 
@@ -18,6 +19,9 @@ final class GIFPickerModel: ObservableObject {
     @Published private(set) var gifs: [LibraryGIF] = []
     @Published private(set) var state: State = .loading
     @Published private(set) var thumbnails: [String: UIImage] = [:]
+    /// The GIF files themselves, for tiles that play (Thorsten, #bugs 2026-12-01: "GIFs im Picker
+    /// müssen sich bewegen"). The server's thumbnail is a still frame.
+    @Published private(set) var files: [String: Data] = [:]
     @Published var notice: String?
 
     private let api: GIFLibraryAPI
@@ -71,6 +75,14 @@ final class GIFPickerModel: ObservableObject {
         thumbnails[gif.id] = image
     }
 
+    /// The GIF's file, once its still shows. Files over 8 MB keep the still.
+    func file(for gif: LibraryGIF) async {
+        guard files[gif.id] == nil, let source = try? MediaSource.fromUrl(url: gif.mxc),
+              let data = try? await client.getMediaContent(mediaSource: source),
+              data.count <= 8_000_000, !Task.isCancelled else { return }
+        files[gif.id] = data
+    }
+
     /// "Schlagworte bearbeiten": the GIF's tags replaced by these (comma-separated).
     func setTags(_ text: String, of gif: LibraryGIF) async {
         switch GIFTags.parse(text) {
@@ -112,6 +124,7 @@ struct GIFPickerView: View {
     @StateObject private var model: GIFPickerModel
     let send: (LibraryGIF) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing: LibraryGIF?
     @State private var tagText = ""
     @State private var reporting: LibraryGIF?
@@ -190,7 +203,9 @@ struct GIFPickerView: View {
         } label: {
             ZStack {
                 Theme.surface
-                if let image = model.thumbnails[gif.id] {
+                if let data = model.files[gif.id], !reduceMotion {
+                    AnimatedGIF(data: data)
+                } else if let image = model.thumbnails[gif.id] {
                     Image(uiImage: image).resizable().scaledToFit()
                 } else {
                     ProgressView()
@@ -223,7 +238,10 @@ struct GIFPickerView: View {
         }
         .accessibilityLabel(gif.tags.isEmpty ? "GIF ohne Schlagworte" : "GIF: " + gif.tags.joined(separator: ", "))
         .accessibilityIdentifier("gif-picker.tile")
-        .task { await model.thumbnail(for: gif) }
+        .task {
+            await model.thumbnail(for: gif)
+            if !reduceMotion { await model.file(for: gif) }
+        }
         .onAppear { model.reached(gif) }
     }
 
@@ -248,3 +266,51 @@ struct GIFPickerView: View {
         }
     }
 }
+
+/// A GIF that plays, frame by frame from its data (ImageIO decodes each frame as it is due, so a
+/// grid of them holds only the files, not every frame). Stops when the tile goes.
+struct AnimatedGIF: UIViewRepresentable {
+    let data: Data
+
+    final class Coordinator {
+        var playing: Data?
+        /// Counts up with each new file, so an old animation stops.
+        var generation = 0
+        var stopped = false
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIImageView {
+        let view = UIImageView()
+        view.contentMode = .scaleAspectFit
+        view.clipsToBounds = true
+        // The tile sets the size, not the GIF's pixels.
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return view
+    }
+
+    func updateUIView(_ view: UIImageView, context: Context) {
+        let coordinator = context.coordinator
+        guard coordinator.playing != data else { return }
+        coordinator.playing = data
+        coordinator.generation += 1
+        coordinator.stopped = false
+        let generation = coordinator.generation
+        CGAnimateImageDataWithBlock(data as CFData, nil) { [weak view] _, frame, stop in
+            guard let view, !coordinator.stopped, coordinator.generation == generation else {
+                stop.pointee = true
+                return
+            }
+            view.image = UIImage(cgImage: frame)
+        }
+    }
+
+    static func dismantleUIView(_ view: UIImageView, coordinator: Coordinator) {
+        coordinator.stopped = true
+    }
+}
+
