@@ -21,7 +21,8 @@
 #   4. keeps `ci` off private networks with a pf anchor (iron's WireGuard, the LAN, the NAS)
 #   5. a daily root job that keeps Xcode's licence, first launch and iOS runtime in step
 #   6. downloads the Actions runner (checksum checked), registers the instances for this one
-#      repository with the machine's label, and starts each as a LaunchDaemon under `ci`
+#      repository with the machine's label, and starts each as a LaunchDaemon under `ci`, with
+#      the hooks that let one job at a time on this Mac boot a simulator (simulator-slot.sh)
 #   7. on a Mac with a battery: the power switch (jobs only on power) and no sleep on power
 set -euo pipefail
 
@@ -206,6 +207,13 @@ install_daemon de.iphoneblog.ci-runner.xcode "<?xml version=\"1.0\" encoding=\"U
 
 # 6. The runner.
 step "runners"
+# One booted simulator per Mac, whatever --count says (docs/mac-runner.md, "One simulator at a
+# time"): every instance runs the same two hooks, root's files, so no job can change them. A
+# path without spaces, because the runner starts a hook by its path.
+hooks=/usr/local/libexec/ci-runner
+install -d -m 755 -o root -g wheel "$hooks"
+install -m 755 -o root -g wheel "$here/simulator-slot.sh" "$hooks/job-started.sh"
+install -m 755 -o root -g wheel "$here/simulator-slot.sh" "$hooks/job-completed.sh"
 # From /, because the caller sits in a home ci may not read (getcwd warnings otherwise).
 as_ci() { (cd / && sudo -u "$user" -H "$@"); }
 as_ci mkdir -p "/Users/$user/Library/Logs"
@@ -238,9 +246,23 @@ for slot in $(seq 1 "$runner_count"); do
     # Each instance has its own ports and simulator, so four jobs side by side never meet, and
     # none meets Thorsten's own test runs on 8008 and 8793.
     as_ci sh -c "printf '%s\n' '/Users/$user/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin' > '$dir/.path'"
+    env_before="$(cat "$dir/.env" 2>/dev/null || true)"
     as_ci sh -c "printf '%s\n' 'LANG=en_US.UTF-8' 'DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer' \
         'TEST_HOMESERVER_PORT=180${slot}8' 'FIXTURE_PORT=180${slot}9' 'DEVICE_NAME=iPhone 17 Pro (CI $slot)' \
-        'MAC_PRIORITY=$priority' > '$dir/.env'"
+        'MAC_PRIORITY=$priority' \
+        'ACTIONS_RUNNER_HOOK_JOB_STARTED=$hooks/job-started.sh' \
+        'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=$hooks/job-completed.sh' > '$dir/.env'"
+    # The runner reads .env when it starts. A running instance whose .env changed restarts, but
+    # only between jobs: restarting it kills the job it runs.
+    if [[ -n "$env_before" && "$env_before" != "$(cat "$dir/.env")" ]] &&
+        launchctl print "system/$label" >/dev/null 2>&1; then
+        waited=0
+        while pgrep -f "$dir/bin/Runner.Worker" >/dev/null; do
+            (( waited % 300 == 0 )) && echo "$name: .env changed; waiting for its job to end (${waited} s)"
+            sleep 10; waited=$(( waited + 10 ))
+        done
+        launchctl kickstart -k "system/$label" && echo "$name: restarted for its new .env"
+    fi
     install_daemon "$label" "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <plist version=\"1.0\"><dict>
