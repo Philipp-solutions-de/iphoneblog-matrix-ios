@@ -49,8 +49,8 @@ final class OneHubUITests: XCTestCase {
         // The room's end holds what earlier tests on the shard sent; a GIF with a cyan bar slipped
         // past the picture mask (2026-12-02, shard 2 after GIFPickerUITests). Text fills the
         // screen first, and a thread with a reply last, so the room and thread shots show the
-        // app's colours and the thread summary is still there to tap. Sent as the app's own user:
-        // another member's messages would put an unread badge on the one tab.
+        // app's colours and the thread summary is still there to tap. Sent as the app's own user, so
+        // only the one line below is unread.
         let other = try TestServer.signIn(1)
         addTeardownBlock { other.signOut() }
         let allgemein = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -60,11 +60,10 @@ final class OneHubUITests: XCTestCase {
         // The app's own switch: XCUIDevice.appearance left the simulator light (2026-11-20).
         // An unread message in #Allgemein each round, so "one" carries its badge: with "one"
         // selected the badge was teal beside the rooms' red ones (2026-12-02).
-        let other = try TestServer.signIn(2)
-        addTeardownBlock { other.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let member = try TestServer.signIn(2)
+        addTeardownBlock { member.signOut() }
         for name in ["light", "dark"] {
-            try other.send("Ungelesen \(name) \(Int(Date().timeIntervalSince1970))", in: room)
+            try member.send("Ungelesen \(name) \(Int(Date().timeIntervalSince1970))", in: allgemein)
             let app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(newest)=372/1532",
                                   "IPHONEBLOG_APPEARANCE": name, "IPHONEBLOG_EXPOSE_BADGES": "1"])
             let flow = app.descendants(matching: .any)["one.coverflow"]
