@@ -7,7 +7,9 @@ name: Performance
 # a test over the line is measured twice more before it fails (docs/performance.md, "The gate").
 #
 # Its own workflow, beside build.yml, so a slow or flaky simulator never holds up a build or
-# a TestFlight upload; a red run here still blocks the pull request.
+# a TestFlight upload. On a pull request the gate only reports: a regression shows as a warning
+# and in the summary, the check stays green and does not hold up the merge (Thorsten,
+# 2026-12-03: pull requests merge on their own once CI is green). On main a regression fails.
 
 on:
   push:
@@ -62,7 +64,16 @@ jobs:
         run: scripts/perf.sh build
 
       - name: Run and gate
+        id: gate
+        # Report only on a pull request; main fails.
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: scripts/perf.sh run
+
+      - name: Report a regression on the pull request
+        if: steps.gate.outcome == 'failure' && github.event_name == 'pull_request'
+        run: |
+          echo "::warning title=Performance::The perf gate found a regression (report only on pull requests; main fails). See the summary and the perf artifact."
+          echo "> **Report only:** the gate failed on this pull request; on main it would fail the run." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the results
         if: always()

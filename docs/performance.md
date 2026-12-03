@@ -69,7 +69,10 @@ frames while a scroll view moves count, as in Apple's metric. It writes the tota
 after each iteration. Through a file, not the accessibility tree: reading the tree makes XCUITest
 snapshot the whole app on its main thread, the very thing being measured.
 
-**The gate is a smoke test.** It catches a screen that got twice as slow, nothing finer.
+**The gate is a smoke test.** It catches a screen that got twice as slow, nothing finer. On a
+pull request it only reports: a regression is a warning on the run and a line in its summary,
+and the check stays green, so it never holds up a merge (Thorsten, 2026-12-03, when pull
+requests began to merge on their own once CI is green). On main a regression fails the run.
 `scripts/perf-gate.py` drops each metric's first iteration (the warm-up: caches, the first
 layout) and takes the best of the other four, because a shared runner only ever adds time. It
 fails when that best is more than twice its baseline in `scripts/perf-baseline.json`
@@ -94,8 +97,12 @@ the Blog's hitch ratio 4 to 34 ms/s from run to run (plain medians 15 to 90), th
 launch of 3.25 to 3.37 s. No threshold near a good run's number holds on that runner, and the
 simulator draws at 60 Hz anyway.
 
-**The baselines are CI's**: the median of the per-run bests of those ten runs, on the pinned
-model. A failed test runs once more (`-retry-tests-on-failure`), because the loaded runner's
+**The baselines are CI's**: the median of the first-run bests of 35 CI runs of 2026-12-01 to
+2026-12-03 (every branch, `xcode-27`), on the pinned model. Against the old baselines of
+2026-11-17, 3 of those 35 runs were over the line on their first run (twice the thread's opening
+time, which had grown from 10.9 to about 17.5 s); against the new ones, 1. The Blog's hitch ratio
+spread from 1 to 49 ms/s in those runs, so it has its own slack of 30 ms/s
+(`tolerance.per_test`): it fails above 46.6, not at twice its median of 16.6. A failed test runs once more (`-retry-tests-on-failure`), because the loaded runner's
 XCUITest now and then times out reading the screen. The simulator also hides WebKit's content
 from XCUITest there, so the Blog test waits for the web view's scroll bar, not a word on the
 page. Xcode's own baselines are tied to one machine's id and cannot follow GitHub's runners.
