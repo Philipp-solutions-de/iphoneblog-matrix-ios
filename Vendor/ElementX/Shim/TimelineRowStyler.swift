@@ -157,6 +157,23 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .accessibilityLabel(L10n.actionReact)
                 .accessibilityIdentifier("row-react")
             }
+            // Reply in thread, as the web's hover bar: next to the reaction button, on the
+            // sender's first message (architecture.md, "Threads work as in Slack"). It opens the
+            // thread with the keyboard up; a tap on the message opens it to read.
+            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, !context.viewState.timelineKind.isThread {
+                Button {
+                    if let eventID = timelineItem.id.eventID { ChatReplyRequests.shared.rootEventID = eventID }
+                    context.send(viewAction: .displayThread(itemID: timelineItem.id))
+                } label: {
+                    CompoundIcon(\.threads, size: .xSmall, relativeTo: .compound.bodySM)
+                        .foregroundStyle(style.colors.ink3.opacity(0.7))
+                        .frame(width: 32, height: 24, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.actionReplyInThread)
+                .accessibilityIdentifier("row-thread")
+            }
         }
     }
 
