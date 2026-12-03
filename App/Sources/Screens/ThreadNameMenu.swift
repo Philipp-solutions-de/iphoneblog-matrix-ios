@@ -41,6 +41,9 @@ struct ThreadNameMenu: View {
                         .accessibilityLabel("Thread-Menü")
                 }
                 .accessibilityIdentifier("thread.menu")
+            } else {
+                // Not empty: an empty Group never runs its .task, and the menu never came.
+                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
             }
         }
         .task(id: thread) {
