@@ -139,6 +139,15 @@ enum EpisodesError: Error, Equatable {
 /// Where the episode list comes from: the WordPress route, or the bundled fixture.
 protocol EpisodesSource: Sendable {
     func page(before: String?) async throws -> EpisodesPage
+    /// The first page as it last came, kept on disk; nil when there is none.
+    func cachedFirstPage() -> EpisodesPage?
+    /// Forgets the kept page: the account may no longer see the episodes.
+    func clearCache()
+}
+
+extension EpisodesSource {
+    func cachedFirstPage() -> EpisodesPage? { nil }
+    func clearCache() {}
 }
 
 /// `GET /wp-json/iphoneblog/v1/one/episodes` with the app's Matrix token as Bearer, checked by
@@ -204,7 +213,11 @@ struct LiveEpisodesSource: EpisodesSource {
         }
         let (data, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 200 { return try JSONDecoder().decode(EpisodesPage.self, from: data) }
+        if status == 200 {
+            let page = try JSONDecoder().decode(EpisodesPage.self, from: data)
+            if before == nil, let file = Self.cacheFile { try? data.write(to: file, options: .atomic) }
+            return page
+        }
         let kind: EpisodesError
         switch status {
         // The gate, without a session: no episodes, and no sign-in started from here.
@@ -215,6 +228,26 @@ struct LiveEpisodesSource: EpisodesSource {
         default: kind = .failed
         }
         throw EpisodesRefusal(kind: kind, message: EpisodesRefusal.message(in: data))
+    }
+}
+
+extension LiveEpisodesSource {
+    /// The first page as the route last answered it, per blog host, so the hub shows the
+    /// episodes at once and refreshes them behind (Thorsten, 2026-12-02: "faster (cached?)
+    /// loading").
+    static var cacheFile: URL? {
+        guard let host = endpoint?.host(),
+              let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        return caches.appending(path: "episodes-\(host).json")
+    }
+
+    func cachedFirstPage() -> EpisodesPage? {
+        guard let file = Self.cacheFile, let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(EpisodesPage.self, from: data)
+    }
+
+    func clearCache() {
+        if let file = Self.cacheFile { try? FileManager.default.removeItem(at: file) }
     }
 }
 
@@ -273,7 +306,21 @@ final class EpisodesModel: ObservableObject {
     private var loadingMore = false
     let source: EpisodesSource
 
-    init(source: EpisodesSource) { self.source = source }
+    init(source: EpisodesSource) {
+        self.source = source
+        // The kept page first: the cover flow stands before the route answers.
+        if let cached = source.cachedFirstPage() {
+            episodes = cached.episodes
+            total = cached.total
+            next = cached.next
+            prefetchPosters()
+        }
+    }
+
+    /// The cover flow's posters, loaded before they come into view.
+    private func prefetchPosters() {
+        PosterCache.shared.prefetch(episodes.prefix(EpisodeCoverFlow.maxCards).compactMap(\.poster))
+    }
 
     /// The source the app uses: the fixture in debug runs that ask for it, else the route.
     static func source(token: @escaping @Sendable () async -> String?) -> EpisodesSource {
@@ -299,16 +346,28 @@ final class EpisodesModel: ObservableObject {
             total = page.total
             next = page.next
             error = nil
+            prefetchPosters()
         } catch let refusal as EpisodesRefusal {
             error = refusal.kind
             serverMessage = refusal.message
+            forgetIfRefused()
         } catch let failure as EpisodesError {
             error = failure
             serverMessage = nil
+            forgetIfRefused()
         } catch {
             self.error = .failed
         }
         hasLoaded = true
+    }
+
+    /// Signed out or no longer a member: the kept episodes go, so the hub says why.
+    private func forgetIfRefused() {
+        guard error == .signedOut || error == .notMember else { return }
+        episodes = []
+        total = 0
+        next = nil
+        source.clearCache()
     }
 
     /// What the hub says where the cover flow would be, once the list came back empty: never an
