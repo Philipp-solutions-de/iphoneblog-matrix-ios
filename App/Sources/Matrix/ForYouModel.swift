@@ -207,7 +207,12 @@ final class ForYouModel: ObservableObject {
         }
 
         let unreadMentions = mentions.filter(\.unread).count
-        let unread = max(unreadMentions, thread?.isUnread == true ? 1 : 0, room?.unread ?? 0)
+        // With a mention here, the mention decides: read it, and the row is read, even when the
+        // room still counts other messages (ReadStateUITests; the room's count can lag behind an
+        // unthreaded receipt). Without one, the room's unread messages count.
+        let unread = mentions.isEmpty
+            ? max(thread?.isUnread == true ? 1 : 0, room?.unread ?? 0)
+            : max(unreadMentions, thread?.isUnread == true ? 1 : 0)
         let date = [newest?.date, thread?.lastActivity, room?.date].compactMap { $0 }.max() ?? .distantPast
         let open: Conversation.Open = if let root, thread != nil || newest == nil {
             .thread(roomID: roomID, root: root)
