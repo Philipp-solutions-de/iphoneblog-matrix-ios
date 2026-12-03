@@ -73,7 +73,8 @@ fails the TestFlight lane if one does.
 | `App/Sources/Screens/` | SwiftUI screens |
 | `App/Resources/Assets.xcassets` | Icon, logo, colours; `scripts/make-assets.py` renders them from `brand/source/` |
 | `Tests/` | Unit tests, and the sign-in test against a real Synapse |
-| `.github/workflows/build.yml` | Build and tests on every push and weekly; TestFlight when switched on |
+| `.github/workflows/build.yml` | Build and smoke tests on every push; the full suite on a release tag, nightly and weekly; TestFlight when switched on |
+| `.github/workflows/nightly.yml` | Every night: starts the full suite on `main` on the Mac |
 | `scripts/mac-runner/` | The Mac Studio runner: setup, removal, which runner a job gets ([docs/mac-runner.md](docs/mac-runner.md)) |
 | `.github/workflows/sdk-bump.yml` | Weekly: move the SDK pin to the newest release on branch `sdk-bump` and build it |
 

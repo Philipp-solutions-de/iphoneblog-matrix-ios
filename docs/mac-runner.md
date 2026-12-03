@@ -47,10 +47,33 @@ Mac for the first to finish (about one run's length) instead of going to GitHub.
 
 The TestFlight job stays on GitHub. No Apple secret ever reaches the Mac.
 
+## Smoke and full runs
+
+Every pull request and every push to `main` runs the **smoke tests**: one job, "Tests (1/4)", on
+one simulator, with the unit tests, the sign-in test and the UI tests `scripts/smoke-tests.txt`
+lists (17 of 106, one quick test per core path, about 6 minutes). A run takes about 15 minutes of
+Mac time instead of about 62 for all four shards, and the simulator, the expensive part, boots
+once (Thorsten, 2026-12-03). The **full suite**, four shards, runs on:
+
+| when | started by |
+|---|---|
+| a release tag `v*`, the release candidate | the push of the tag; the live app uploads only after every shard is green |
+| every night on `main`, 01:17 UTC | `nightly.yml` starts `build.yml` by hand, so it runs on the Mac; skipped when `main` already passed a full run. No TestFlight upload; red opens an issue |
+| Mondays, 04:17 UTC | the schedule, on GitHub's image (Which runner, above) |
+| a pull request with the label `full-tests` | its next push (a re-run reads the labels the run started with) |
+| by hand | Actions → Build → Run workflow, `tests` full or smoke |
+
+"Pick a runner" decides (step "Smoke or full") and hands the shard list to "Tests". The ruleset
+"main: green CI before auto-merge" requires Tests (1/4) to (4/4); on a smoke run the job
+`tests-not-needed` reports shards 2 to 4 from Ubuntu as not needed. A bug only a non-smoke test
+finds reaches `main` and the beta TestFlight; the nightly run finds it within a day, and a
+release cannot upload until the full suite is green. `scripts/ui-shards.py --smoke` fails when
+the list names a test that no longer exists.
+
 ## Test shards
 
 "Build" runs `scripts/build.sh build-for-testing` once: the app and the unit, sign-in and UI test
-bundles. Four jobs "Tests (n/4)" then test those products without building
+bundles. On a full run four jobs "Tests (n/4)" then test those products without building
 (`TEST_WITHOUT_BUILDING=1`), each against its own test homeserver. Shard 1 also runs the unit and
 sign-in tests.
 
@@ -94,8 +117,8 @@ On `main` the upload starts as soon as "Build" is green and does not wait for th
 test then shows on that run and holds back the next upload: "Pick a runner" asks
 `scripts/ci-last-main-tests.sh` whether the last finished `main` build had red tests, and if so
 this run's upload is the job "TestFlight (after the tests …)", which waits for its own tests. A
-fix therefore still reaches TestFlight once its tests pass. Pull requests need all four shards
-green to merge.
+fix therefore still reaches TestFlight once its tests pass. Pull requests need Build and Tests
+(1/4) to (4/4) green to merge: on a smoke run that is the smoke job and three "not needed".
 
 ## Priority
 
