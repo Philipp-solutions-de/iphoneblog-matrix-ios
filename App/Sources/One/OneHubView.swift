@@ -73,32 +73,38 @@ struct OneHubView: View {
                         .accessibilityHidden(true)
                 }
 
-                HubSection("Räume")
-                VStack(spacing: 0) {
+                // The rooms as cards (Thorsten's picture, 2026-12-02 21:10; "die Kachelvariante"):
+                // icon, "#name", what is new, a chevron. News is red: Threads a red card, a room a
+                // pink one; read rooms grey with the time of the last message.
+                VStack(spacing: 10) {
                     if let latest = threads.first {
+                        let unread = threads.filter(\.isUnread).count
                         Button { router.openThreadsList() } label: {
-                            OneRow(icon: .threads, title: "Threads", time: OneRow.time(latest.lastActivity),
-                                   sender: latest.latestSenderName ?? latest.rootSenderName,
-                                   line: latest.replies == 1 ? "1 Antwort" : "\(latest.replies) Antworten",
-                                   badge: threads.filter(\.isUnread).count, mention: false)
+                            OneCard(icon: .threads, name: "Threads", hash: false,
+                                    status: unread == 0 ? OneCard.read(latest.lastActivity)
+                                        : "Neue Antworten in \(unread) \(unread == 1 ? "Thread" : "Threads")",
+                                    style: unread == 0 ? .read : .strong, unread: unread)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("one.threads")
                     }
                     ForEach(session.oneRooms) { room in
                         let found = summary(room.id)
+                        let unread = found?.unreadMessages ?? 0
+                        let mention = (found?.unreadMentions ?? 0) > 0
                         Button { router.openChat(roomID: room.id) } label: {
-                            // The # icon already says it is a room; the name goes without one
-                            // (Thorsten, 2026-12-01). Search, Für dich and the thread header keep "#".
-                            OneRow(icon: .room, title: room.name,
-                                   time: found?.lastActivity.map { OneRow.time(Date(timeIntervalSince1970: Double($0) / 1000)) },
-                                   sender: found?.lastSender, line: found?.lastLine,
-                                   badge: found?.unreadMessages ?? 0, mention: (found?.unreadMentions ?? 0) > 0)
+                            OneCard(icon: .room(room.name), name: room.name, hash: true,
+                                    status: unread == 0
+                                        ? OneCard.read(found?.lastActivity.map { Date(timeIntervalSince1970: Double($0) / 1000) })
+                                        : (mention ? "Erwähnt · " : "") + (unread == 1 ? "1 neue Nachricht" : "\(unread) neue Nachrichten"),
+                                    style: unread == 0 ? .read : .soft, unread: unread)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("one.room.\(room.name)")
                     }
                 }
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.top, 20)
             }
             .padding(.bottom, 24)
             // With "#one" in the navigation bar the content began 8 pt lower than with the old
@@ -403,67 +409,103 @@ struct EpisodeCard: View {
     }
 }
 
-/// A row under "Räume": the Threads list or a room, with its newest line and unread count.
-private struct OneRow: View {
-    enum Icon { case threads, room }
+/// A card under the Videos: the Threads list or a room, with what is new there.
+private struct OneCard: View {
+    enum Icon { case threads, room(String) }
+    /// Grey when everything is read, pink with red words for a room with news, solid red for
+    /// Threads with news (Thorsten's picture, 2026-12-02).
+    enum Style { case read, soft, strong }
     let icon: Icon
-    let title: String
-    let time: String?
-    let sender: String?
-    let line: String?
-    let badge: Int
-    let mention: Bool
+    let name: String
+    /// "#" before the name, in red: rooms have it, Threads not.
+    let hash: Bool
+    let status: String
+    let style: Style
+    let unread: Int
 
     var body: some View {
-        HStack(spacing: 12) {
-            Group {
-                switch icon {
-                case .threads: Image(systemName: "bubble.left.and.text.bubble.right").font(.system(size: 19, weight: .semibold))
-                case .room: Text("#").font(.system(size: 20, weight: .semibold))
-                }
-            }
-            .foregroundStyle(icon == .threads ? Theme.teal : Theme.ink3)
-            .frame(width: 46, height: 46)
-            .background(icon == .threads ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-            .accessibilityHidden(true)
+        HStack(spacing: 14) {
+            symbol
+                .foregroundStyle(style == .strong ? Color.white : Theme.teal)
+                .frame(width: 30)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.system(size: 16.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    Spacer(minLength: 8)
-                    if let time { Text(time).font(.system(size: 13.5)).foregroundStyle(Theme.ink3) }
-                }
-                HStack(spacing: 8) {
-                    preview.lineLimit(1)
-                    Spacer(minLength: 0)
-                    if badge > 0 {
-                        Text((mention ? "@" : "") + (badge > 99 ? "99+" : "\(badge)"))
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .frame(minWidth: 22, minHeight: 22)
-                            .background(Theme.teal, in: Capsule())
-                    }
-                }
+                (Text(hash ? "#" : "").foregroundStyle(style == .strong ? Color.white : Theme.teal)
+                    + Text(name).foregroundStyle(style == .strong ? Color.white : Theme.ink))
+                    .font(.system(size: 18, weight: .bold))
+                    .lineLimit(1)
+                Text(status)
+                    .font(.system(size: 14, weight: style == .soft ? .semibold : .regular))
+                    .foregroundStyle(style == .strong ? Color.white.opacity(0.9) : style == .soft ? Theme.teal : Theme.ink3)
+                    .lineLimit(1)
             }
-            .padding(.vertical, 10)
-            .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(style == .strong ? Color.white : style == .soft ? Theme.teal : Theme.ink3)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, Theme.Space.page)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
+        .accessibilityValue(unread > 0 ? "\(unread) ungelesen" : "")
     }
 
-    private var preview: Text {
-        let text = Text(line ?? "").font(.system(size: 15)).foregroundStyle(Theme.ink3)
-        guard let sender else { return text }
-        return Text("\(sender): ").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink) + text
+    private var background: Color {
+        switch style {
+        case .read: Theme.surface
+        case .soft: Theme.tealSoft
+        case .strong: Theme.button
+        }
     }
 
-    /// "09:12" today, "gestern", else the day ("17. Nov.").
-    static func time(_ date: Date) -> String {
+    /// Each room its icon; a room the list does not know gets "#".
+    @ViewBuilder private var symbol: some View {
+        switch icon {
+        case .threads:
+            Image(systemName: "bubble.left.and.text.bubble.right").font(.system(size: 21, weight: .medium))
+        case .room(let name):
+            if name.lowercased() == "entertainment" {
+                // Feather's "smile" (MIT): SF's smiling faces are filled.
+                FeatherSmile().stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                    .frame(width: 25, height: 25)
+            } else if let symbol = Self.symbols[name.lowercased()] {
+                Image(systemName: symbol).font(.system(size: 21, weight: .medium))
+            } else {
+                Text("#").font(.system(size: 22, weight: .semibold))
+            }
+        }
+    }
+
+    static let symbols = ["allgemein": "bubble.left.and.bubble.right", "market": "tag", "bugs": "ladybug",
+                          "releases": "shippingbox"]
+
+    /// "Alles gelesen · 12:08", with the last message's time: today the clock, then "gestern",
+    /// then the day ("24. Nov.").
+    static func read(_ date: Date?) -> String {
+        guard let date else { return "Alles gelesen" }
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) }
-        if calendar.isDateInYesterday(date) { return "gestern" }
-        return date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "de_DE")))
+        let when = calendar.isDateInToday(date) ? date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+            : calendar.isDateInYesterday(date) ? "gestern"
+            : date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "de_DE")))
+        return "Alles gelesen · " + when
+    }
+}
+
+/// Feather's "smile" (feathericons.com, MIT licence) on its 24-point grid, as an outline.
+private struct FeatherSmile: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        var path = Path()
+        path.addEllipse(in: CGRect(origin: p(2, 2), size: CGSize(width: 20 * k, height: 20 * k)))
+        path.move(to: p(8, 14))
+        path.addCurve(to: p(16, 14), control1: p(9.5, 16.5), control2: p(14.5, 16.5))
+        path.move(to: p(9, 9)); path.addLine(to: p(9.01, 9))
+        path.move(to: p(15, 9)); path.addLine(to: p(15.01, 9))
+        return path
     }
 }
