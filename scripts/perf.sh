@@ -166,7 +166,7 @@ measure() {
     if [[ -z "$lan" ]]; then
         # **A clean app every run.** The session the last run left in the simulator's keychain names
         # a server this run rebuilt, and the app signs in by itself only when nothing is stored.
-        bundle_id="$(. ./App/Generated/brand.env; echo "$BUNDLE_ID")"
+        bundle_id="$(scripts/bundle-id.sh)"
         xcrun simctl boot "$device" 2>/dev/null || true
         xcrun simctl uninstall "$device" "$bundle_id" 2>/dev/null || true
         # The keychain outlives the app; without this the app restores a token of the last run's
