@@ -180,6 +180,11 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
                                             composerToolbar: composerToolbar))
     }
     
+    /// iphoneblog: puts the cursor into the composer, for a thread opened to write in it.
+    func focusComposer() {
+        composerViewModel.process(timelineAction: .setFocus)
+    }
+    
     func focusOnEvent(eventID: String) {
         Task { await timelineViewModel.focusOnEvent(eventID: eventID) }
     }

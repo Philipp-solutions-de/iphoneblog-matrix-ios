@@ -164,7 +164,10 @@ haptic, while the badge shows something. Threads come from ChatKit's thread list
 **Threads work as in Slack.** Under a message with replies, a row shows up to three repliers,
 "n Antworten" in teal and when the last reply came; unread replies make it bold with a dot. A
 tap on a message opens its thread, also to start one (links, mentions and pictures keep their
-own tap), and the long-press menu offers "Im Thread antworten" first. Für dich › Threads lists the threads you started or wrote in, newest first, with an unread dot
+own tap), and the long-press menu offers "Im Thread antworten" first. The visible way in is the
+web's hover bar cut to a phone: on a sender's first message, the name line ends in a reaction
+button and a thread button (`row-thread`), in that order; the thread button opens the thread
+with the keyboard up (`ChatReplyRequests`), a tap on the message opens it to read. Für dich › Threads lists the threads you started or wrote in, newest first, with an unread dot
 for news. Counts come from the server's thread relations (`ChatThreadActivity`): the SDK's
 timeline summary and thread list counted 3 and 9 for a thread with 6 replies. Unread is per
 device (`ChatThreadSeen`). Not built: "Auch an #one senden" (Matrix has no event that is

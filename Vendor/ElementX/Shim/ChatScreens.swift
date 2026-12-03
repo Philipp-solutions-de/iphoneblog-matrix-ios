@@ -207,6 +207,21 @@ final class ChatFocusRequests: ObservableObject {
     @Published var pending: Request?
 }
 
+/// "Reply in thread": set by the thread button on a message, taken by that thread's screen,
+/// which opens with the keyboard up. A tap on the message itself opens the thread to read.
+@MainActor
+final class ChatReplyRequests {
+    static let shared = ChatReplyRequests()
+    var rootEventID: String?
+
+    /// Whether the thread with this root was opened to write in, once.
+    func take(_ rootEventID: String) -> Bool {
+        guard self.rootEventID == rootEventID else { return false }
+        self.rootEventID = nil
+        return true
+    }
+}
+
 
 /// A channel or direct message. Element X's room coordinator, without the room screen view
 /// model's calls, pinned messages, knock requests and identity warnings.
@@ -511,7 +526,17 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             .store(in: &cancellables)
         coordinator.start()
         loadRoot()
+        if ChatReplyRequests.shared.take(rootEventID) {
+            // The composer takes focus only once its view is on screen, after the push.
+            focusTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                self?.coordinator.focusComposer()
+            }
+        }
     }
+
+    private var focusTask: Task<Void, Never>?
 
     /// The thread's first message, with the reply count under it. A thread whose replies the
     /// app already synced starts with those replies but without its root when the root lies
@@ -534,6 +559,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
 
     func stop() {
         rootLoad?.cancel()
+        focusTask?.cancel()
         // Replies read while the thread was open count as seen.
         ChatThreadActivity.shared.markSeen(roomID: roomID, rootEventID: rootEventID)
         coordinator.stop()
