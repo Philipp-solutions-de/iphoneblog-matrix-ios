@@ -256,7 +256,7 @@ for slot in $(seq 1 "$runner_count"); do
     # The runner reads .env when it starts: an instance whose listener is older than its .env
     # restarts once the other instances are set up (below). The file is only rewritten when its
     # contents change.
-    listener="$(pgrep -f "$dir/bin/Runner.Listener" | head -1)"
+    listener="$(pgrep -f "$dir/bin/Runner.Listener" | head -1 || true)"
     if [[ -n "$listener" ]] &&
         (( $(date -j -f "%a %b %d %T %Y" "$(ps -o lstart= -p "$listener")" +%s 2>/dev/null) < $(stat -f %m "$dir/.env") )); then
         restart+=("$slot")
