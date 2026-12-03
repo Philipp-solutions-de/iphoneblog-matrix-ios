@@ -221,9 +221,18 @@ final class AppModel: ObservableObject {
     func signOut() async {
         guard case .signedIn(let session) = state else { return }
         authErrorHandle = nil
+        // Each step's time in the log: CI's share test waited 2 to 6 minutes in here now and then
+        // (ShareSenderTests, 2026-12-01), a local run 0.1 s.
+        let started = Date()
+        func step(_ name: String) {
+            log.notice("sign-out: \(name, privacy: .public) after \(Date().timeIntervalSince(started), format: .fixed(precision: 2)) s")
+        }
         await PushCenter.shared.detach()
+        step("pusher removed")
         await session.stop()
+        step("sync stopped")
         try? await session.client.logout()
+        step("logged out")
         if let stored = store.load() { MatrixClientFactory.deleteStore(storeID: stored.storeID) }
         store.delete()
         WarmStart.forget(for: session.userID)
