@@ -90,27 +90,86 @@ clear_app_settings() {
 # Both commands fail on a shut-down simulator ("Unable to lookup in current state: Shutdown"),
 # which hid the leftovers on machines that keep their simulators (the Mac Studio runner, a
 # laptop): boot first, and stop if the reset fails.
-# In CI (CI=true) the simulator is erased instead: the Mac Studio keeps its simulators, and their
-# photo library grew by two pictures every run until the photo picker's UI query timed out
-# (RichMessagesUITests, 2026-11-21); GitHub's runners start with an empty one.
+# In CI (CI=true) the simulator is a fresh clone of a prepared one instead: the Mac Studio keeps
+# its simulators, and their photo library grew by two pictures every run until the photo
+# picker's UI query timed out (RichMessagesUITests, 2026-11-21); GitHub's runners start with an
+# empty one.
 fresh_simulator() {
     stamp "fresh simulator"
-    if [[ "${CI:-}" == true ]]; then
+    if [[ "${CI:-}" == true && -n "${runtime:-}" ]]; then
+        clone_golden
+        stamp "cloned"
+    elif [[ "${CI:-}" == true ]]; then
+        # DEVICE named the simulator: erase it, and set it up as the golden one is.
         xcrun simctl shutdown "$device" 2>/dev/null || true
         xcrun simctl erase "$device"
+        stamp "erased"
+        xcrun simctl bootstatus "$device" -b >/dev/null
+        keyboard_tip_off
+        for photo in "${test_photos[@]}"; do add_photo "$photo"; done
+    else
+        stamp "erased"
     fi
-    stamp "erased"
     xcrun simctl bootstatus "$device" -b >/dev/null
     stamp "booted"
-    # **No keyboard tip over the keyboard.** A freshly erased simulator shows "Speed up your
-    # typing by sliding your finger" with Continue on the first keyboard; it stays until tapped
-    # and swallows every test's typing (CI 2026-11-29: posting notice, message menu, contacts and
-    # discussion reply tests, both attempts). Marked as seen, and sliding to type off.
+    if [[ "${CI:-}" != true ]]; then
+        keyboard_tip_off
+        xcrun simctl keychain "$device" reset
+        clear_app_settings
+    fi
+    stamp "simulator ready"
+}
+
+# **No keyboard tip over the keyboard.** A freshly erased simulator shows "Speed up your typing
+# by sliding your finger" with Continue on the first keyboard; it stays until tapped and
+# swallows every test's typing (CI 2026-11-29: posting notice, message menu, contacts and
+# discussion reply tests, both attempts). Marked as seen, and sliding to type off.
+keyboard_tip_off() {
     xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
     xcrun simctl spawn "$device" defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
-    xcrun simctl keychain "$device" reset
-    clear_app_settings
-    stamp "simulator ready"
+}
+
+# The pictures the UI tests pick: an animated GIF (GifUITests), and a photo dated 2001-01-01,
+# so the picker labels it with "2001" and the Markup test finds it among the GIFs other tests
+# add (RichMessagesUITests.testPhotoMarkupIsSent).
+test_photos=(scripts/fixtures/animation.gif scripts/fixtures/markup-photo.jpg)
+
+# **A golden simulator, cloned for every test step (CI).** Erasing, booting, setting up and
+# importing the photos cost 1 to 5 minutes per step, four or five times a run (CI 2026-12-02:
+# boot 30 to 90 s after an erase, the photo import once 3 min). The golden simulator does that
+# once per machine and runtime: erased, booted, the keyboard tip off, the test photos in its
+# library, shut down. Each step deletes its device and clones the golden one under the same name
+# (APFS copies on write), so the step starts from the same clean state as after an erase.
+# Raise the number in golden_recipe when the recipe changes; a changed fixture photo changes the
+# hash. Either way the next step builds the golden simulator anew.
+golden_recipe="1 $(cat "${test_photos[@]}" | shasum | cut -c1-12)"
+clone_golden() {
+    local golden_name="$device_name (golden)" golden marker work="$device"
+    golden="$(device_named "$golden_name")"
+    marker="$HOME/Library/Developer/CoreSimulator/Devices/$golden/data/iphoneblog-golden"
+    if [[ -z "$golden" || "$(cat "$marker" 2>/dev/null)" != "$golden_recipe" ]]; then
+        [[ -n "$golden" ]] && xcrun simctl delete "$golden"
+        golden="$(xcrun simctl create "$golden_name" "$device_type" "$runtime")"
+        device="$golden"
+        xcrun simctl bootstatus "$device" -b >/dev/null
+        keyboard_tip_off
+        for photo in "${test_photos[@]}"; do add_photo "$photo"; done
+        xcrun simctl shutdown "$device"
+        echo "$golden_recipe" > "$HOME/Library/Developer/CoreSimulator/Devices/$golden/data/iphoneblog-golden"
+        stamp "golden simulator built"
+    fi
+    xcrun simctl shutdown "$work" 2>/dev/null || true
+    xcrun simctl delete "$work"
+    device="$(xcrun simctl clone "$golden" "$device_name")"
+}
+
+# The device of that name on the runtime build.sh chose, or nothing.
+device_named() {
+    xcrun simctl list -j devices | RUNTIME="$runtime" NAME="$1" python3 -c '
+import json, os, sys
+for d in json.load(sys.stdin)["devices"].get(os.environ["RUNTIME"], []):
+    if d["name"] == os.environ["NAME"]:
+        print(d["udid"]); break'
 }
 
 # How a test action reaches its tests: by building the scheme, or, with TEST_WITHOUT_BUILDING=1
@@ -210,13 +269,12 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # The reader's way from the blog into a discussion and back. Starts the blog fixture;
         # the member test also runs when IPHONEBLOG_TEST_* name a test homeserver.
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
-        # Booted, too, because addmedia fails without a word on a shut-down simulator.
+        # Booted, too, because addmedia fails without a word on a shut-down simulator. In CI the
+        # clone of the golden simulator has the photos already.
         fresh_simulator
-        # An animated GIF in the photo library, for the test that sends one (GifUITests).
-        add_photo scripts/fixtures/animation.gif
-        # A photo dated 2001-01-01, so the picker labels it with "2001" and the Markup test finds
-        # it among the GIFs other tests add (RichMessagesUITests.testPhotoMarkupIsSent).
-        add_photo scripts/fixtures/markup-photo.jpg
+        if [[ "${CI:-}" != true ]]; then
+            for photo in "${test_photos[@]}"; do add_photo "$photo"; done
+        fi
         stamp "photos imported"
         fixture_port="${FIXTURE_PORT:-8793}" # another port beside a running one (docs/mac-runner.md)
         if curl -s -o /dev/null "http://127.0.0.1:$fixture_port/calls"; then

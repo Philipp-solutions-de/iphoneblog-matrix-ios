@@ -62,8 +62,14 @@ Macs; a new test counts as the median), and deals them out longest first to the 
 least time. Every shard computes the same split, and the script fails unless the four together
 hold every test exactly once. When the split drifts, download the `logs-n` artifacts of a few
 green runs and run `scripts/ui-shards.py --refresh <dir>/*/logs-*/ui.log`. The UI step stamps
-each phase of its setup (`build.sh: HH:MM:SS erased`, `booted`, `photos imported`, `xcodebuild
-starts`) into the job log.
+each phase of its setup (`build.sh: HH:MM:SS cloned`, `booted`, `photos imported`, `xcodebuild
+starts`, and `golden simulator built` when it had to) into the job log.
+
+**A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
+(golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
+`build.sh` builds it the first time, on a new runtime, and when the recipe or a fixture photo
+changes, then deletes the step's simulator and clones the golden one under the same name. An
+erase, a first boot and the photo import cost 1 to 5 minutes per step before (CI 2026-12-02).
 
 **How many jobs at once** (Thorsten, 2026-11-25): two on the MacBook Pro (`mbp`, `mbp-2`), one
 on the Mac Studio (`mac-studio`); LaunchDaemons `de.iphoneblog.ci-runner` and `-2`. Four
