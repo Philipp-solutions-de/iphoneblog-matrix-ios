@@ -4,7 +4,7 @@ import SwiftUI
 /// The app opens on Blog, readable without an account; sign-in is offered where writing starts.
 struct MainView: View {
     /// Unread counts on the tabs in teal, not the system red: red is only for #one
-    /// (Theme.swift, the colour rule).
+    /// (Theme.swift, the colour rule); with "one" selected they turn red (TabBadgeTint).
     init(router: Router, session: ChatSession?) {
         self.router = router
         self.session = session
@@ -57,6 +57,8 @@ struct MainView: View {
         // The selected tab in teal, the selected "one" in the #one red (Philip's point, approved;
         // Thorsten's #one tint, 2026-11-20). Only the selected item takes the tint.
         .tint(router.tab == .chat ? Theme.coral : Theme.teal)
+        // Its unread badges too: red while "one" is selected, teal elsewhere (TabBadgeTint).
+        .background(TabBadgeTint(isOne: router.tab == .chat))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {

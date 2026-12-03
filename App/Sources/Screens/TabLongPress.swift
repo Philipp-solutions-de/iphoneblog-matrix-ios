@@ -52,7 +52,7 @@ struct TabLongPress: UIViewRepresentable {
         }
 
         /// The tab bar of the tab bar controller SwiftUI's TabView builds.
-        private static func tabBar(from controller: UIViewController?) -> UITabBar? {
+        static func tabBar(from controller: UIViewController?) -> UITabBar? {
             guard let controller else { return nil }
             if let tabs = controller as? UITabBarController { return tabs.tabBar }
             for child in controller.children { if let bar = tabBar(from: child) { return bar } }

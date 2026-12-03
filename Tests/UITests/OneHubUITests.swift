@@ -49,8 +49,8 @@ final class OneHubUITests: XCTestCase {
         // The room's end holds what earlier tests on the shard sent; a GIF with a cyan bar slipped
         // past the picture mask (2026-12-02, shard 2 after GIFPickerUITests). Text fills the
         // screen first, and a thread with a reply last, so the room and thread shots show the
-        // app's colours and the thread summary is still there to tap. Sent as the app's own user:
-        // another member's messages would put an unread badge on the one tab.
+        // app's colours and the thread summary is still there to tap. Sent as the app's own user, so
+        // only the one line below is unread.
         let other = try TestServer.signIn(1)
         addTeardownBlock { other.signOut() }
         let allgemein = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -58,14 +58,25 @@ final class OneHubUITests: XCTestCase {
         let root = try other.send("Faden ohne Bild", in: allgemein)
         try other.send("Antwort ohne Bild", in: allgemein, thread: root)
         // The app's own switch: XCUIDevice.appearance left the simulator light (2026-11-20).
+        // An unread message in #Allgemein each round, so "one" carries its badge: with "one"
+        // selected the badge was teal beside the rooms' red ones (2026-12-02).
+        let member = try TestServer.signIn(2)
+        addTeardownBlock { member.signOut() }
         for name in ["light", "dark"] {
+            try member.send("Ungelesen \(name) \(Int(Date().timeIntervalSince1970))", in: allgemein)
             let app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(newest)=372/1532",
-                                  "IPHONEBLOG_APPEARANCE": name])
+                                  "IPHONEBLOG_APPEARANCE": name, "IPHONEBLOG_EXPOSE_BADGES": "1"])
             let flow = app.descendants(matching: .any)["one.coverflow"]
             XCTAssertTrue(flow.waitForExistence(timeout: 120), "no cover flow")
+            let badges = app.descendants(matching: .any)["debug.badges"]
+            let deadline = Date().addingTimeInterval(60)
+            func chatBadge() -> Int { Int(badges.exists ? badges.label.components(separatedBy: "chat=").last ?? "" : "") ?? 0 }
+            while chatBadge() == 0, Date() < deadline { sleep(1) }
+            XCTAssertGreaterThan(chatBadge(), 0, "the one tab has no unread badge (\(name)): \(badges.exists ? badges.label : "no debug.badges")")
             sleep(2)
             check(app, "one-\(name)")
             XCTAssertTrue(tabColour(app, "one") == .red, "the selected one tab is not red (\(name))")
+            XCTAssertLessThan(tabPixels(app, "one").teal, 20, "the one tab's badge is teal (\(name))")
             flow.swipeLeft(velocity: .slow)
             sleep(1)
             check(app, "one-\(name)-swiped")
@@ -113,11 +124,19 @@ final class OneHubUITests: XCTestCase {
 
     /// The colour of a tab item's coloured pixels: the selected item carries the tint.
     private func tabColour(_ app: XCUIApplication, _ label: String) -> Hue {
-        guard let image = app.tabBars.buttons[label].firstMatch.screenshot().image.cgImage else { return .neither }
+        let (red, teal) = tabPixels(app, label)
+        if red > 20 && red > teal * 3 { return .red }
+        if teal > 20 && teal > red * 3 { return .teal }
+        return .neither
+    }
+
+    /// A tab item's clearly red and clearly teal pixels: its symbol, label and badge.
+    private func tabPixels(_ app: XCUIApplication, _ label: String) -> (red: Int, teal: Int) {
+        guard let image = app.tabBars.buttons[label].firstMatch.screenshot().image.cgImage else { return (0, 0) }
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return .neither }
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (0, 0) }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         var red = 0, teal = 0
         for i in stride(from: 0, to: pixels.count, by: 4) {
@@ -126,9 +145,7 @@ final class OneHubUITests: XCTestCase {
             guard maxC > 0.25, delta / maxC > 0.35 else { continue }
             if maxC == r { red += 1 } else if g > r && b > r { teal += 1 }
         }
-        if red > 20 && red > teal * 3 { return .red }
-        if teal > 20 && teal > red * 3 { return .teal }
-        return .neither
+        return (red, teal)
     }
 
     /// Saves the screen and counts teal above the tab bar: hue 165–195°, clearly coloured.
