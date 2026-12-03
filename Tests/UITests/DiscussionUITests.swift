@@ -148,9 +148,8 @@ final class DiscussionUITests: XCTestCase {
 
         // At the top: the root, a line, the live count, and the first reply with its sender (the
         // root's writer answered, which must not read like a caption under the root).
-        let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Antworten|1 Antwort'")).firstMatch
-        for _ in 0..<8 where !count.isHittable { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(count.isHittable, "no reply count under the root")
+        let count = replyCount(app)
+        XCTAssertTrue(onScreen(count, in: app), "no reply count under the root")
         XCTAssertNotEqual(count.label, "0 Antworten")
         attach(app, "member-thread-top")
 
@@ -229,9 +228,8 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
         waitForSession(app)
         web.links["Diskussion 1"].tap()
-        let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Antworten|1 Antwort'")).firstMatch
-        for _ in 0..<8 where !count.isHittable { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(count.waitForExistence(timeout: 30), "no reply count under the root")
+        let count = replyCount(app)
+        XCTAssertTrue(count.exists, "no reply count under the root")
         let before = Int(count.label.prefix { $0.isNumber }) ?? 0
         XCTAssertGreaterThan(before, 0, "the count shows no replies: \(count.label)")
 
@@ -276,14 +274,10 @@ final class DiscussionUITests: XCTestCase {
 
         // The root, far back, loads with the thread (ChatThreadCoordinator.loadRoot), and its
         // count follows a new reply.
-        let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Antworten|1 Antwort'")).firstMatch
         // The root sits above the reply; on a slow runner the count comes a little later
         // (main failed twice at a 10 s wait, 2026-11-27).
-        for _ in 0..<8 where !count.isHittable { app.swipeDown(velocity: .fast) }
-        if !count.waitForExistence(timeout: 20) {
-            for _ in 0..<4 { app.swipeDown(velocity: .fast) }
-        }
-        XCTAssertTrue(count.waitForExistence(timeout: 20), "no reply count under the root")
+        let count = replyCount(app, timeout: 40)
+        XCTAssertTrue(count.exists, "no reply count under the root")
         XCTAssertEqual(count.label, "1 Antwort")
         try other.send("Neue Antwort \(stamp)", in: room, thread: root)
         let grown = NSPredicate { _, _ in count.label == "2 Antworten" }
@@ -327,6 +321,29 @@ final class DiscussionUITests: XCTestCase {
     /// appear once it is there (a fixed 8 s sleep before).
     private func waitForSession(_ app: XCUIApplication) {
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 60), "not signed in as a member")
+    }
+
+    /// The reply count under the thread's root ("8 Antworten"), scrolled into sight. The root
+    /// sits above the replies; once a thread holds a few, it opens with the root out of sight
+    /// (the test server's Diskussion 1 gains replies with every run of these tests).
+    private func replyCount(_ app: XCUIApplication, timeout: TimeInterval = 30) -> XCUIElement {
+        let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Antworten|1 Antwort'")).firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while !onScreen(count, in: app), Date() < deadline {
+            app.swipeDown(velocity: .fast)
+            _ = count.waitForExistence(timeout: 1)
+        }
+        return count
+    }
+
+    /// Whether the element lies on the screen, whole enough to tap. Not `isHittable`: for an
+    /// element the list keeps but has moved out of sight, that fails the test ("Failed to
+    /// determine hittability … Activation point invalid": main and #115, #118, 2026-12-03; the
+    /// same in PerformanceTests, #108) instead of answering false.
+    private func onScreen(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame, visible = frame.intersection(app.frame)
+        return !frame.isEmpty && !visible.isNull && visible.height >= min(frame.height, 10)
     }
 
     private func swipeBackFromLeftEdge(_ app: XCUIApplication) {
