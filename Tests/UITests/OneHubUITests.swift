@@ -18,7 +18,9 @@ final class OneHubUITests: XCTestCase {
         var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
         var first = app.buttons.matching(identifier: "one.episode").firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 120), "no episodes in the cover flow")
-        XCTAssertTrue(app.staticTexts["Videos"].exists && app.staticTexts["Räume"].exists, "Videos or Räume missing")
+        // The rooms are cards without a heading since 2026-12-02 (Thorsten's picture).
+        XCTAssertTrue(app.staticTexts["Videos"].exists, "Videos missing")
+        XCTAssertTrue(app.buttons["one.room.Allgemein"].waitForExistence(timeout: 30), "no room cards")
         XCTAssertTrue(first.label.contains("Fokus-Modi, die wirklich helfen"), first.label)
         XCTAssertTrue(app.descendants(matching: .any)["episode.new"].exists, "no Neu badge on an unwatched episode")
         for gone in ["Neu für dich", "Bereiche", "Gerade aktiv"] {
@@ -173,8 +175,8 @@ final class OneHubUITests: XCTestCase {
         XCTAssertLessThan(teal, 40, "\(name): \(teal) teal pixels inside #one")
     }
 
-    /// A room row opens Chat on that room, with its newest message as the preview; the Threads
-    /// row opens the Threads list.
+    /// A room card opens Chat on that room and says how much is new there; the Threads card
+    /// opens the Threads list.
     func testRoomsAndThreadsRows() throws {
         let other = try TestServer.signIn(2)
         addTeardownBlock { other.signOut() }
@@ -185,9 +187,10 @@ final class OneHubUITests: XCTestCase {
         let app = try launch([:])
         let row = app.buttons["one.room.Allgemein"]
         XCTAssertTrue(row.waitForExistence(timeout: 120), "no Allgemein under Räume")
+        // A card says what is new, not the message itself (Thorsten's picture, 2026-12-02).
         let deadline = Date().addingTimeInterval(30)
-        while !row.label.contains(text), Date() < deadline { sleep(1) }
-        XCTAssertTrue(row.label.contains(text), "the row does not show the newest message: \(row.label)")
+        while !row.label.contains("neue Nachricht"), Date() < deadline { sleep(1) }
+        XCTAssertTrue(row.label.contains("neue Nachricht"), "the card does not say what is new: \(row.label)")
         row.tap()
         XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "the row does not open Allgemein")
         app.navigationBars.buttons.firstMatch.tap()
@@ -323,12 +326,12 @@ final class OneHubUITests: XCTestCase {
 
     /// A member whose episode route refuses (beta's WordPress did for every member, 403, builds
     /// 220 to 352) sees WordPress's reason in the Videos section, never an empty space above
-    /// "Räume".
+    /// the room cards.
     func testRefusedEpisodesShowANotice() throws {
         let reason = "Zu diesem Chat-Namen gibt es kein Konto."
         let app = try launch(["IPHONEBLOG_EPISODES_FIXTURE": "0", "IPHONEBLOG_EPISODES_FAIL": "403",
                               "IPHONEBLOG_EPISODES_FAIL_MESSAGE": reason])
-        XCTAssertTrue(app.staticTexts["Räume"].waitForExistence(timeout: 120), "the hub did not open")
+        XCTAssertTrue(app.buttons["one.room.Allgemein"].waitForExistence(timeout: 120), "the hub did not open")
         let notice = app.descendants(matching: .any)["one.videos.notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 30), "no notice where the cover flow would be")
         XCTAssertTrue(app.staticTexts["Videos"].exists, "no Videos heading above the notice")

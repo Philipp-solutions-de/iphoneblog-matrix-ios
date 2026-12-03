@@ -23,3 +23,7 @@ Swift packages ChatKit (Vendor/ElementX) builds with, each under its own licence
   LRUCache (MIT); Mantis (MIT); SwiftUI-Flow (MIT); SwiftSoup (MIT);
   DSWaveformImage (MIT); swift-ogg (element-hq, Apache-2.0); SwiftUI-Introspect (MIT);
   SFSafeSymbols (MIT).
+
+The "smile" icon of the #one room cards (App/Sources/One/OneHubView.swift, FeatherSmile) is
+drawn after Feather (https://feathericons.com), Copyright (c) 2013-2023 Cole Bemis,
+MIT License.
