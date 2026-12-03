@@ -1,0 +1,32 @@
+# The UI smoke tests: what every pull request and every push to main runs, on one simulator
+# (docs/mac-runner.md, "Smoke and full runs"). One quick test per core path, about 6 minutes.
+# The full suite runs on a release tag, every night on main, by hand, and on a pull request
+# with the label full-tests. One Class/test per line; scripts/ui-shards.py --smoke fails when
+# one of them no longer exists.
+
+# Signed out and signed in
+TabsUITests/testSignedOutSeesBlogAndASignIn
+TabsUITests/testMemberSeesAllFour
+SessionUITests/testRevokedSessionSignsOut
+
+# Rooms and messages
+ThreadsUITests/testRoomListOpensARoom
+RichMessagesUITests/testComposerSendsMarkdown
+RichMessagesUITests/testPhotoInThreadIsSent
+GIFPickerUITests/testATappedGIFGoesIntoTheRoom
+MentionComposerUITests/testPickedMentionGoesOutAsPlainBody
+ReactionsUITests/testReactButtonAddsAReaction
+
+# Threads, read state, Für dich
+ThreadsUITests/testTapOnMessageOpensItsThread
+ReadStateUITests/testRoomMentionTurnsReadAndStaysRead
+FourTabsUITests/testFuerDichFiltersBadgeAndAlleGelesen
+
+# Blog and discussions
+DiscussionUITests/testReaderOpensDiscussionAndSwipesBack
+DiscussionUITests/testMemberSeesTheRepliesOnTheFirstOpen
+
+# #one and search
+OneHubUITests/testRoomsAndThreadsRows
+OneHubUITests/testVideosListsEveryEpisodeWithItsState
+SearchUITests/testChannelMessageJumpsIntoTheChannel

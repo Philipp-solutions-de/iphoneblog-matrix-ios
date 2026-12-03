@@ -1,10 +1,12 @@
 name: Build
 
-# Every push and pull request: one build, then the unit, sign-in and UI tests in four shards
-# side by side, each against its own throwaway Synapse (docs/mac-runner.md, "Test shards").
-# Weekly as well, so a broken runner image shows up before a release needs it; a red scheduled
-# run opens an issue. On main, TestFlight uploads right after the build, without waiting for the
-# tests, unless the last main build's tests were red (docs/mac-runner.md, "TestFlight").
+# Every push and pull request: one build, then the unit, sign-in and UI smoke tests in one job on
+# one simulator. The full suite, in four shards against throwaway Synapses, runs on a release
+# tag, every night on main (nightly.yml starts it on the Mac), weekly on GitHub's image, by hand,
+# and on a pull request labelled full-tests (docs/mac-runner.md, "Smoke and full runs"). A red
+# nightly or weekly run opens an issue. On main, TestFlight uploads right after the build,
+# without waiting for the tests, unless the last main build's tests were red (docs/mac-runner.md,
+# "TestFlight"); the nightly run uploads nothing.
 # TestFlight runs only when the repository variable TESTFLIGHT_ENABLED is "true".
 # Two apps (docs/releasing.md): main uploads the beta app, a tag v<APP_VERSION> uploads the live
 # app, and only after all of that tag's tests are green.
@@ -15,8 +17,18 @@ on:
     tags: ["v*"]
   pull_request:
   schedule:
-    - cron: "17 4 * * 1"   # Mondays 04:17 UTC
+    - cron: "17 4 * * 1"   # Mondays 04:17 UTC, on GitHub's image (docs/mac-runner.md)
   workflow_dispatch:
+    inputs:
+      tests:
+        description: "full: all UI tests in four shards; smoke: the smoke tests on one simulator"
+        type: choice
+        options: [full, smoke]
+        default: full
+      nightly:
+        description: "The nightly run (nightly.yml): no TestFlight upload; red opens an issue"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -53,6 +65,8 @@ jobs:
       where: ${{ steps.pick.outputs.where }}
       machine: ${{ steps.pick.outputs.machine }}
       last-main-tests: ${{ steps.last.outputs.tests }}
+      tests: ${{ steps.scope.outputs.tests }}
+      shards: ${{ steps.scope.outputs.shards }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -73,6 +87,27 @@ jobs:
           scripts/mac-runner/pick-runner.sh >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
           cat reason.txt
           echo "Runner: $(tail -1 reason.txt)" >> "$GITHUB_STEP_SUMMARY"
+      # Smoke on every pull request and push; the full suite on a release tag (a release
+      # candidate), the nightly and weekly runs, by hand, and with the label full-tests
+      # (docs/mac-runner.md, "Smoke and full runs"). A label counts from the next push: a re-run
+      # sees the old labels.
+      - name: Smoke or full
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          INPUT_TESTS: ${{ inputs.tests }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-tests') }}
+        run: |
+          tests=smoke
+          case "$EVENT_NAME:$REF" in
+            push:refs/tags/v*|schedule:*) tests=full ;;
+            workflow_dispatch:*) [[ "$INPUT_TESTS" == smoke ]] || tests=full ;;
+          esac
+          [[ "$FULL_LABEL" == true ]] && tests=full
+          if [[ "$tests" == full ]]; then shards='[1, 2, 3, 4]'; else shards='[1]'; fi
+          { echo "tests=$tests"; echo "shards=$shards"; } >> "$GITHUB_OUTPUT"
+          echo "Tests: $tests" >> "$GITHUB_STEP_SUMMARY"
       - name: Were the last main build's tests red?
         id: last
         if: github.ref == 'refs/heads/main'
@@ -196,9 +231,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # [1] on a smoke run: one job, one simulator; [1, 2, 3, 4] on a full run.
+        shard: ${{ fromJSON(needs.pick.outputs.shards) }}
     env:
       SHARD: ${{ matrix.shard }}
+      TESTS: ${{ needs.pick.outputs.tests }}
       TEST_WITHOUT_BUILDING: "1"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -240,6 +277,7 @@ jobs:
         run: scripts/test-homeserver.sh start
 
       # Shard 1 carries the unit and sign-in tests; ui-shards.py gives it that much less UI.
+      # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists.
       - name: Unit tests
         if: matrix.shard == 1
         run: scripts/build.sh test
@@ -252,7 +290,11 @@ jobs:
       - name: Which UI tests this shard runs
         run: |
           scripts/build.sh enumerate-ui
-          scripts/ui-shards.py build/ui-tests.json 4 "$SHARD" --preload 360 > build/ui-shard.txt
+          if [[ "$TESTS" == smoke ]]; then
+            scripts/ui-shards.py build/ui-tests.json --smoke scripts/smoke-tests.txt > build/ui-shard.txt
+          else
+            scripts/ui-shards.py build/ui-tests.json 4 "$SHARD" --preload 360 > build/ui-shard.txt
+          fi
           cat build/ui-shard.txt
 
       - name: UI tests
@@ -289,6 +331,22 @@ jobs:
             build/shots
           if-no-files-found: ignore
 
+  # The ruleset "main: green CI before auto-merge" requires Tests (1/4) to (4/4). A smoke run has
+  # only shard 1, so shards 2 to 4 report here, on Ubuntu, that the run did not need them.
+  tests-not-needed:
+    name: Tests (${{ matrix.shard }}/4)
+    needs: pick
+    if: needs.pick.outputs.tests == 'smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        shard: [2, 3, 4]
+    steps:
+      - name: Not needed on a smoke run
+        run: |
+          echo "Smoke run: Tests (1/4) runs the smoke tests; no shard ${{ matrix.shard }}." | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Two TestFlight jobs, one of which runs on main. Normally the upload starts once the build
   # compiles and the tests run beside it; a red test then shows on this run and holds back the
   # next upload. When the last main build's tests were red, the upload waits for this run's own
@@ -300,7 +358,7 @@ jobs:
     needs: [pick, build]
     if: >-
       vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
       needs.pick.outputs.last-main-tests != 'red'
     environment: apple
     runs-on: xcode-27
@@ -326,7 +384,7 @@ jobs:
     needs: [pick, build, test]
     if: >-
       vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
       needs.pick.outputs.last-main-tests == 'red'
     environment: apple
     runs-on: xcode-27
@@ -379,7 +437,7 @@ jobs:
   report:
     name: Report a red scheduled build
     needs: [pick, build, test, testflight, testflight-after-tests]
-    if: failure() && github.event_name == 'schedule'
+    if: failure() && (github.event_name == 'schedule' || inputs.nightly)
     runs-on: ubuntu-latest
     permissions:
       issues: write

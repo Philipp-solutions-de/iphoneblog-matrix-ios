@@ -430,8 +430,10 @@ API change small, which costs less than a monthly jump over eight releases.
   the test simulator's process tree and the build services (`scripts/low-priority.sh`). The
   performance tests measure at normal priority and say so. GitHub's hosted runners keep normal
   priority; `IPHONEBLOG_PRIORITY=normal` turns it off anywhere.
-- CI builds once, then runs the unit, sign-in and UI tests in four shards side by side, balanced
-  by measured test time (`scripts/ui-shards.py`). It runs on Thorsten's Mac Studio, four runner
+- CI builds once, then runs the unit, sign-in and UI smoke tests on one simulator for every pull
+  request and push; the full UI suite in four shards, balanced by measured test time
+  (`scripts/ui-shards.py`), runs on a release tag, nightly on `main` and weekly
+  (docs/mac-runner.md, "Smoke and full runs"). It runs on Thorsten's Mac Studio, four runner
   instances under their own user, when it is online and idle and the code is ours; on GitHub's
   hosted `xcode-27` image otherwise: forks, the weekly run, and every fallback
   (docs/mac-runner.md).

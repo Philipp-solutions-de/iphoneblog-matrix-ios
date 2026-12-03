@@ -1,0 +1,41 @@
+name: Nightly full tests
+
+# Every night the full UI suite on main, on the Mac (docs/mac-runner.md, "Smoke and full runs").
+# Pull requests and pushes run only the smoke tests, so this run finds within a day what the
+# smoke set misses. It starts build.yml by hand (workflow_dispatch): hand runs go to the Mac, the
+# scheduled event would go to GitHub's image. GITHUB_TOKEN may start a workflow_dispatch run.
+# The run uploads nothing to TestFlight; a red one opens an issue (build.yml, "report").
+
+on:
+  schedule:
+    - cron: "17 1 * * *"   # 01:17 UTC, 02:17 Berlin in winter
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    name: Start the full run on main
+    # On GitHub's Ubuntu runner: the repository is public, so its minutes are free, and iron
+    # serves private repositories only.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start build.yml unless main is unchanged since the last nightly run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          head="$(gh api "repos/$GH_REPO/commits/main" --jq .sha)"
+          last="$(gh run list --workflow build.yml --branch main --event workflow_dispatch \
+            --limit 20 --json headSha,displayTitle,conclusion \
+            --jq '[.[] | select(.conclusion == "success")][0].headSha // ""')"
+          if [[ "$head" == "$last" ]]; then
+            echo "main ($head) already passed a full run; nothing to test" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run build.yml --ref main -f tests=full -f nightly=true
+          echo "Started the full run on main ($head)" | tee -a "$GITHUB_STEP_SUMMARY"
