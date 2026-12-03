@@ -65,10 +65,14 @@ green runs and run `scripts/ui-shards.py --refresh <dir>/*/logs-*/ui.log`. The U
 each phase of its setup (`build.sh: HH:MM:SS erased`, `booted`, `photos imported`, `xcodebuild
 starts`) into the job log.
 
-**How many jobs at once** (Thorsten, 2026-11-25): two on the MacBook Pro (`mbp`, `mbp-2`), one
-on the Mac Studio (`mac-studio`); LaunchDaemons `de.iphoneblog.ci-runner` and `-2`. Four
-simulators at once put the Studio's load at 430 to 880 that evening. So a run's four shards go
-two at a time on the MacBook Pro and one after the other on the Studio.
+**How many jobs at once: one per Mac, one simulator each** (Thorsten, 2026-12-02): `mbp` on
+the MacBook Pro, `mac-studio` on the Mac Studio; LaunchDaemon `de.iphoneblog.ci-runner`. A
+booted simulator starts most of iOS (about 240 processes, roughly 10 GB with what they compress).
+Two on the MacBook Pro's 16 GB filled memory and 5.5 of 6 GB swap, left the CPU 64 % idle while
+threads waited on the disk (load 335), and wrote about 700 GB a day to its internal SSD (measured
+2026-12-02, 21:20). Four on the Studio had put its load at 430 to 880 (2026-11-25). Two runners
+cannot share one simulator: each test job installs and removes the app and resets its
+keychain. So a run's four shards go one after the other on whichever Mac has the run.
 
 **One build at a time on a Mac.** Two runs on one Mac share the user `ci` and with it one Xcode
 build service; when two `build-for-testing` ran at once on the MacBook Pro on 2026-11-25, one
@@ -151,7 +155,7 @@ Once per Mac, as Thorsten, in a checkout of this repository:
 
 ```bash
 scripts/mac-runner/setup.sh --count 1                                   # the Mac Studio
-scripts/mac-runner/setup.sh --machine mbp --count 2                     # the MacBook Pro
+scripts/mac-runner/setup.sh --machine mbp --count 1                     # the MacBook Pro
 ```
 
 `--machine` is the runner label and the instances' names, `--count` the number of instances
@@ -161,7 +165,7 @@ definition restarts its runner.
 
 | LaunchDaemon | Runs | What |
 |---|---|---|
-| `de.iphoneblog.ci-runner` (and `-2` on the MacBook Pro) | always (a laptop: on power), as `ci` | the runner instances, `/Users/ci/actions-runner` (and `-2`), label `mac-studio` or `mbp`, logs `/Users/ci/Library/Logs/<label>.log` |
+| `de.iphoneblog.ci-runner` | always (a laptop: on power), as `ci` | the runner, `/Users/ci/actions-runner`, label `mac-studio` or `mbp`, logs `/Users/ci/Library/Logs/<label>.log` |
 | `de.iphoneblog.ci-runner.pf` | at boot, every 5 minutes, as root | loads the network wall if it is missing |
 | `de.iphoneblog.ci-runner.xcode` | at boot, daily 05:10, after an Xcode update, as root | Xcode licence, first launch, iOS runtime; holds the runner back until they are ready (below) |
 | `de.iphoneblog.ci-runner.power` | a Mac with a battery only: at boot, every 30 seconds, as root | starts the runners on power, stops them on battery or hold (On a laptop, below) |
@@ -181,7 +185,7 @@ gh secret set MAC_RUNNER_STATUS_TOKEN -R Philipp-solutions-de/iphoneblog-matrix-
 The MacBook Pro has no `gh` login. Its runners were registered from the Mac Studio: a
 registration token from `gh api -X POST repos/…/actions/runners/registration-token` in a file
 copied to the MacBook Pro, then `sudo scripts/mac-runner/setup.sh --as-root <file> --machine mbp
---count 2` there (a removal token, when instances go, in `<file>.remove`), and the file deleted.
+--count 1` there (a removal token, when instances go, in `<file>.remove`), and the file deleted.
 
 ## On a laptop
 
@@ -241,8 +245,7 @@ job when the Mac has another major version, or no simulator runtime for its SDK.
 - **State:** `gh api repos/Philipp-solutions-de/iphoneblog-matrix-ios/actions/runners --jq '.runners[] | {name,status,busy}'`
 - **Send everything to GitHub for a while:** `gh variable set MAC_RUNNER -b off -R Philipp-solutions-de/iphoneblog-matrix-ios`;
   `gh variable delete MAC_RUNNER …` brings the Mac back.
-- **Restart a runner:** `sudo launchctl kickstart -k system/de.iphoneblog.ci-runner` (`-2` for the
-  second instance on the MacBook Pro)
+- **Restart a runner:** `sudo launchctl kickstart -k system/de.iphoneblog.ci-runner`
 - **Keep jobs off the MacBook Pro for a while:** `touch /Users/Shared/ci-runner-hold` there,
   `rm` it to take jobs again (On a laptop, above).
 - **Ports:** each instance's own (Test shards, above); `TEST_HOMESERVER_PORT` and
