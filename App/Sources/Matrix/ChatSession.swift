@@ -15,6 +15,8 @@ final class ChatSession: ObservableObject, ChatHost {
     let mentions = MentionsModel()
     /// "Für dich": mentions, threads you are in, rooms with news.
     let forYou = ForYouModel()
+    /// Thread names (de.iphoneblog.thread.name), for the thread screen, Threads and "Für dich".
+    let threadNames = ThreadNames()
     let notificationPrefs = NotificationPrefs()
     let router: Router
     /// The Blog room and whether this person may use #one-Chat; set once sync runs.
@@ -112,6 +114,7 @@ final class ChatSession: ObservableObject, ChatHost {
         try await ChatScreens.provider.start(host: self)
         StartTrace.mark("chat screens ready")
         mentions.attach(to: self)
+        threadNames.attach(to: self)
         forYou.attach(to: self)
         notificationPrefs.attach(to: self)
         // The #one rooms, the bots, the name and the picture load beside the screens, not before

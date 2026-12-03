@@ -346,6 +346,22 @@ struct TestServer {
         return false
     }
 
+    /// Names a thread the way the app and the web do (de.iphoneblog.thread.name).
+    @discardableResult
+    func nameThread(_ root: String, _ name: String, in room: String) throws -> String {
+        let content: [String: Any] = ["name": name, "m.relates_to": ["rel_type": "m.reference", "event_id": root]]
+        let path = "/_matrix/client/v3/rooms/\(Self.encode(room))/send/de.iphoneblog.thread.name/n\(UInt64(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 0..<1000))"
+        let result = try Self.call(base, path, method: "PUT", token: token, body: content)
+        return try XCTUnwrap(result["event_id"] as? String, "naming failed")
+    }
+
+    /// The thread's name events, newest first, as (sender, content).
+    func threadNameEvents(_ root: String, in room: String) throws -> [(sender: String, content: [String: Any])] {
+        let page = try Self.call(base, "/_matrix/client/v1/rooms/\(Self.encode(room))/relations/\(Self.encode(root))/m.reference/de.iphoneblog.thread.name?dir=b",
+                                 method: "GET", token: token, body: nil)
+        return (page["chunk"] as? [[String: Any]] ?? []).map { ($0["sender"] as? String ?? "", $0["content"] as? [String: Any] ?? [:]) }
+    }
+
     func signOut() {
         _ = try? Self.call(base, "/_matrix/client/v3/logout", method: "POST", token: token, body: [:])
     }

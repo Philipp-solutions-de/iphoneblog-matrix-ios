@@ -1,0 +1,72 @@
+import SwiftUI
+
+/// The thread menu (…) beside the thread's header: "Thread benennen", "Namen ändern",
+/// "Namen entfernen". Only the thread's creator and moderators see it (ThreadNames).
+struct ThreadNameMenu: View {
+    let thread: Router.ThreadRoute
+    @ObservedObject private var names: ThreadNames
+    @State private var mayRename = false
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var failed = false
+
+    init(thread: Router.ThreadRoute, session: ChatSession) {
+        self.thread = thread
+        names = session.threadNames
+    }
+
+    private var current: String? { names.name(roomID: thread.roomID, rootEventID: thread.rootEventID) }
+
+    var body: some View {
+        Group {
+            if mayRename {
+                Menu {
+                    Button {
+                        draft = current ?? ""
+                        editing = true
+                    } label: {
+                        Label(current == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier("thread.rename")
+                    if current != nil {
+                        Button(role: .destructive) {
+                            save("")
+                        } label: {
+                            Label("Namen entfernen", systemImage: "xmark")
+                        }
+                        .accessibilityIdentifier("thread.rename.remove")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .accessibilityLabel("Thread-Menü")
+                }
+                .accessibilityIdentifier("thread.menu")
+            }
+        }
+        .task(id: thread) {
+            mayRename = await names.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID)
+        }
+        .alert(current == nil ? "Thread benennen" : "Namen ändern", isPresented: $editing) {
+            TextField("Name", text: $draft)
+                .accessibilityIdentifier("thread.rename.field")
+            Button("Abbrechen", role: .cancel) {}
+            Button("Sichern") { save(draft) }
+                .accessibilityIdentifier("thread.rename.save")
+        } message: {
+            Text("Alle sehen den Namen als Titel des Threads.")
+        }
+        .alert("Der Name ließ sich nicht sichern.", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func save(_ name: String) {
+        Task {
+            do {
+                try await names.rename(roomID: thread.roomID, rootEventID: thread.rootEventID, to: name)
+            } catch {
+                failed = true
+            }
+        }
+    }
+}

@@ -91,6 +91,15 @@ final class ChatThreadActivity: ObservableObject {
     }
 }
 
+/// Thread names (de.iphoneblog.thread.name), set by the app: the thread's title in the list.
+@MainActor
+public final class ChatKitThreadNames: ObservableObject {
+    public static let shared = ChatKitThreadNames()
+    /// By `roomID|rootEventID`.
+    @Published public var names: [String: String] = [:]
+    public func name(roomID: String, rootEventID: String) -> String? { names["\(roomID)|\(rootEventID)"] }
+}
+
 struct ChatThreadEntry: Identifiable, Equatable {
     var id: String { "\(roomID)|\(rootEventID)" }
     let roomID: String
@@ -495,6 +504,7 @@ struct ChatThreadRow: View {
     let isUnread: Bool
     let mediaProvider: MediaProviderProtocol?
     @ObservedObject private var activity = ChatThreadActivity.shared
+    @ObservedObject private var threadNames = ChatKitThreadNames.shared
 
     /// The server's count once fetched; the SDK's thread list count can be off.
     private var replies: Int {
@@ -524,11 +534,25 @@ struct ChatThreadRow: View {
                 Text(entry.rootSender.displayName ?? entry.rootSender.id)
                     .font(style.fonts.senderName)
                     .foregroundStyle(style.colors.ink)
-                entry.root.pillText(font: .body)
-                    .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                    .foregroundStyle(style.colors.ink)
-                    .fontWeight(isUnread ? .semibold : .regular)
-                    .lineLimit(2)
+                if let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID) {
+                    // A named thread: the name is its title, the start post one line below.
+                    Text(name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(style.colors.ink)
+                        .lineLimit(2)
+                        .accessibilityIdentifier("thread.name")
+                    entry.root.pillText(font: style.fonts.threadPreview)
+                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
+                        .font(style.fonts.threadPreview)
+                        .foregroundStyle(style.colors.ink3)
+                        .lineLimit(1)
+                } else {
+                    entry.root.pillText(font: .body)
+                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
+                        .foregroundStyle(style.colors.ink)
+                        .fontWeight(isUnread ? .semibold : .regular)
+                        .lineLimit(2)
+                }
                 HStack(spacing: 6) {
                     Text(ChatKitStrings.replies(replies))
                         .font(style.fonts.threadSummary)

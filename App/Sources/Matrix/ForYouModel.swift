@@ -55,6 +55,8 @@ final class ForYouModel: ObservableObject {
     @Published private(set) var threads: [InvolvedThread] = []
     @Published private(set) var rooms: [RoomNews] = []
     @Published private(set) var mentionItems: [MentionsModel.Mention] = []
+    /// Thread names by `roomID|root` (ThreadNames).
+    @Published private(set) var threadNames: [String: String] = [:]
 
     private weak var session: ChatSession?
     private var watches = Set<AnyCancellable>()
@@ -62,11 +64,30 @@ final class ForYouModel: ObservableObject {
     func attach(to session: ChatSession) {
         self.session = session
         session.mentions.$items
-            .sink { [weak self] in self?.mentionItems = $0 }
+            .sink { [weak self, weak session] items in
+                self?.mentionItems = items
+                var seen = Set<String>()
+                var roots: [(roomID: String, rootEventID: String, creator: String?)] = []
+                for item in items {
+                    guard let root = item.threadRoot, seen.insert(ThreadNames.key(item.roomID, root)).inserted else { continue }
+                    roots.append((item.roomID, root, nil))
+                }
+                Task { await session?.threadNames.load(roots) }
+            }
             .store(in: &watches)
         ChatScreens.provider.involvedThreads()
             .receive(on: RunLoop.main)
-            .sink { [weak self] in self?.threads = $0 }
+            .sink { [weak self, weak session] threads in
+                self?.threads = threads
+                // The names of these threads, for "Für dich" and the Threads list.
+                Task { await session?.threadNames.load(threads.map { ($0.roomID, $0.rootEventID, $0.rootSenderID) }) }
+            }
+            .store(in: &watches)
+        session.threadNames.$names
+            .sink { [weak self] in
+                self?.threadNames = $0
+                ChatScreens.provider.setThreadNames($0)
+            }
             .store(in: &watches)
         session.rooms.$rooms.combineLatest(session.rooms.$channelIDs)
             .map { rooms, channels in
@@ -165,7 +186,7 @@ final class ForYouModel: ObservableObject {
         let keys = Set(mentionsBy.keys).union(threadsBy.keys).union(roomsBy.keys)
         return keys.compactMap { key in
             Self.conversation(key: key, mentions: (mentionsBy[key] ?? []).sorted { $0.date > $1.date },
-                              thread: threadsBy[key], room: roomsBy[key], me: me,
+                              thread: threadsBy[key], room: roomsBy[key], name: threadNames[key], me: me,
                               shownElsewhere: roomsBy[key].flatMap { shown[$0.id] } ?? [])
         }
         .sorted { $0.date > $1.date }
@@ -174,7 +195,8 @@ final class ForYouModel: ObservableObject {
     private static func key(_ roomID: String, _ root: String?) -> String { roomID + "|" + (root ?? "") }
 
     private static func conversation(key: String, mentions: [MentionsModel.Mention], thread: InvolvedThread?,
-                                     room: RoomNews?, me: String, shownElsewhere: Set<String> = []) -> Conversation? {
+                                     room: RoomNews?, name: String? = nil, me: String,
+                                     shownElsewhere: Set<String> = []) -> Conversation? {
         let newest = mentions.first
         guard let roomID = newest?.roomID ?? thread?.roomID ?? room?.id else { return nil }
         let root = newest?.threadRoot ?? thread?.rootEventID
@@ -189,7 +211,8 @@ final class ForYouModel: ObservableObject {
             }
         }
         if let thread { place = "#" + thread.roomName }
-        let topic = Self.firstLine(thread?.rootText) ?? title ?? (root == nil ? place : "Thread in " + place)
+        // A thread's name comes first (ThreadNames), then its first line.
+        let topic = (root == nil ? nil : name) ?? Self.firstLine(thread?.rootText) ?? title ?? (root == nil ? place : "Thread in " + place)
 
         var people: [Conversation.Person] = []
         func add(_ id: String?, _ name: String?) {
