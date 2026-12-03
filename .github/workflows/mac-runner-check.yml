@@ -19,6 +19,19 @@ permissions:
   contents: read
 
 jobs:
+  slot:
+    name: Simulator slot tests
+    # The hooks that keep one simulator per Mac (docs/mac-runner.md, "One simulator at a time").
+    # On GitHub's Ubuntu runner: the repository is public, so its minutes are free.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/mac-runner
+      - run: scripts/mac-runner/test-simulator-slot.sh
+
   online:
     name: Which Macs are online
     # Never a fork's pull request on a Mac (docs/mac-runner.md, "Which runner").

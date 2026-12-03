@@ -94,10 +94,25 @@ starts`, and `golden simulator built` when it had to) into the job log.
 changes, then deletes the step's simulator and clones the golden one under the same name. An
 erase, a first boot and the photo import cost 1 to 5 minutes per step before (CI 2026-12-02).
 
-**How many jobs at once** (Thorsten, 2026-11-25): two on the MacBook Pro (`mbp`, `mbp-2`), one
-on the Mac Studio (`mac-studio`); LaunchDaemons `de.iphoneblog.ci-runner` and `-2`. Four
-simulators at once put the Studio's load at 430 to 880 that evening. So a run's four shards go
-two at a time on the MacBook Pro and one after the other on the Studio.
+**How many jobs at once** (Thorsten, 2026-12-03): two instances on the MacBook Pro (`mbp`,
+`mbp-2`), one on the Mac Studio (`mac-studio`); LaunchDaemons `de.iphoneblog.ci-runner` and
+`-2`. Only one job per Mac boots a simulator at a time (below), so a run's shards go one after
+the other, and the second instance builds the next run meanwhile.
+
+### One simulator at a time
+
+A booted simulator starts most of iOS, about 240 processes and up to 10 GB. Two at once filled
+the MacBook Pro's 16 GB (5.5 of 6 GB swap, load 335, 2026-12-02), and four put the Studio's load
+at 430 to 880 (2026-11-25). So each Mac has one **simulator slot**:
+`scripts/mac-runner/simulator-slot.sh`, which `setup.sh` installs as every instance's runner
+hooks (`/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh`, named in each
+instance's `.env`). Before a job with the id `test` (build.yml's shards) or `perf` the hook waits
+for the slot and takes it; after the job it shuts the simulator down and gives the slot back.
+"Build" and every other job run beside it. The slot is `~ci/.ci-simulator-slot` with the pid of
+the job's `Runner.Worker`; a holder whose worker is gone counts as gone. The hooks live on the
+Mac, not in the checkout, so runs started from older branches wait too. The job log shows the
+wait under "Set up runner" ("simulator slot: held by mbp run … job test; waiting"). Tests:
+`scripts/mac-runner/test-simulator-slot.sh`, in the workflow "Mac runner check".
 
 **One build at a time on a Mac.** Two runs on one Mac share the user `ci` and with it one Xcode
 build service; when two `build-for-testing` ran at once on the MacBook Pro on 2026-11-25, one
