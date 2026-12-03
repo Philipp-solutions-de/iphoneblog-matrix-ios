@@ -1,8 +1,11 @@
-# TestFlight for the iPhoneBlog chat app. Everything runs with an App Store Connect API key
+# TestFlight for the iPhoneBlog app. Everything runs with an App Store Connect API key
 # from repository secrets; nobody's Apple ID password is used. Setup: docs/apple-setup.md.
 #
 #   bundle exec fastlane ios register   identifiers and capabilities (Apple setup workflow)
-#   bundle exec fastlane ios beta       build, sign and upload to TestFlight
+#   bundle exec fastlane ios testflight build, sign and upload to TestFlight
+#
+# Which app: IPHONEBLOG_APP, beta (default) or live, as for scripts/configure.sh
+# (docs/releasing.md).
 #
 # Environment:
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64   the API key (secrets)
@@ -19,9 +22,13 @@ default_platform(:ios)
 
 ROOT = File.expand_path("..", __dir__)
 
+# A value from brand.env or the profile of the app IPHONEBLOG_APP names (beta when unset).
 def brand(key)
-  value = File.read(File.join(ROOT, "brand.env"))[/^#{key}="?([^"\n]*)"?/, 1]
-  UI.user_error!("brand.env has no #{key}") if value.to_s.empty?
+  app = ENV.fetch("IPHONEBLOG_APP", "beta")
+  files = [File.join(ROOT, "brand.env"), File.join(ROOT, "brand/#{app}.env")]
+  UI.user_error!("no profile brand/#{app}.env (IPHONEBLOG_APP is beta or live)") unless File.exist?(files.last)
+  value = files.map { |f| File.read(f)[/^#{key}="?([^"\n]*)"?/, 1] }.compact.last
+  UI.user_error!("brand.env and brand/#{app}.env have no #{key}") if value.to_s.empty?
   value
 end
 
@@ -350,6 +357,8 @@ platform :ios do
   # Apple's API does not take them with an API key.
   desc "Upload the App Store texts and screenshots; no build, no submission"
   lane :store_listing do
+    # Only the live app has a store page; the beta app stays in TestFlight.
+    UI.user_error!("store_listing is for the live app: IPHONEBLOG_APP=live") unless ENV["IPHONEBLOG_APP"] == "live"
     deliver(
       api_key: api_key,
       app_identifier: brand("BUNDLE_ID"),
@@ -370,8 +379,8 @@ platform :ios do
     archive
   end
 
-  desc "Build the app and upload it to TestFlight"
-  lane :beta do
+  desc "Build the app IPHONEBLOG_APP names and upload it to TestFlight"
+  lane :testflight do
     key = archive
     # The simulator-only test-gate path (BlogTab.swift) must not ship.
     sh(File.join(ROOT, "scripts/check-release-clean.sh"), Dir[File.join(ROOT, "build/ipa/*.ipa")].first.to_s)

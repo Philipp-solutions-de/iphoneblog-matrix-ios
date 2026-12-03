@@ -1,0 +1,106 @@
+# Releasing: two apps from one repository
+
+One repository, one branch `main`, two apps (Thorsten, 2026-12-02). The code is the same; a
+profile picks what makes an app the beta or the live one.
+
+| | Beta app | Live app |
+|---|---|---|
+| Profile | `brand/beta.env` | `brand/live.env` |
+| Name under the icon | iPhoneBlog β | iPhoneBlog |
+| Name in TestFlight and App Store Connect | iPhoneBlog Beta | iPhoneBlog |
+| Icon | the logo over a coral **BETA** band (`AppIconBeta`) | the logo (`AppIcon`) |
+| Bundle id | `de.iphoneblog.matrix.preview` | `de.iphoneblog.app` |
+| Built by | every merge to `main`; local builds and pull requests | a tag `v<APP_VERSION>` only |
+| Goes to | TestFlight, never the App Store | TestFlight, then the App Store |
+| Blog tab | beta.iphoneblog.de | www.iphoneblog.de |
+| Chat | the test stack, once it exists (see "Servers") | chat.iphoneblog.de |
+
+Both can be installed side by side on one phone. The beta app keeps the TestFlight preview's
+bundle id, because a bundle id cannot be renamed and the testers already have it.
+
+## Choosing the app
+
+`IPHONEBLOG_APP` names the profile, `beta` when unset:
+
+```bash
+scripts/configure.sh                      # the beta app
+IPHONEBLOG_APP=live scripts/configure.sh  # the live app
+```
+
+`scripts/configure.sh` reads `brand.env` (what both share: `APP_VERSION`, the colours), then the
+profile, and writes `App/Generated/Brand.swift`, `App/Generated/brand.env` (the merged values, which
+`scripts/build.sh` and the other scripts read) and the Xcode project. Run it again after switching.
+`Brand.app` tells the code which app it is in. fastlane reads the same variable; the workflows run
+by hand (Apple setup, signing check, TestFlight status and testers) ask which app, and the App Store
+listing is always the live app's.
+
+## The flow
+
+```
+pull request ──▶ main ──●──────●──────●──────▶   every merge: beta app → TestFlight
+                                       │
+                                  tag v1.0.0     live app → TestFlight → check → submit
+```
+
+1. **Work happens in pull requests** against `main`; CI builds and tests each one. `main` stays
+   releasable: a feature that is not ready stays off behind a switch, not on a branch.
+2. **Every merge to `main`** uploads the beta app to TestFlight (build.yml, "TestFlight (beta
+   app)"). Testers get it automatically.
+3. **A release is a tag.** When the beta app on TestFlight is good, tag that commit of `main`:
+
+   ```bash
+   git tag v1.0.0 <commit> && git push origin v1.0.0
+   ```
+
+   build.yml builds and tests the tag, and only when every test is green builds the **live** app
+   and uploads it to its TestFlight ("TestFlight (live app, release v1.0.0)"). The tag must be
+   `v` plus `APP_VERSION` from `brand.env`; `scripts/release-version.sh` stops the run otherwise.
+4. **Check the live build** in TestFlight on a phone, against live.
+5. **Submit that build** in App Store Connect: the version's build is the one from step 3, with
+   "Manually release this version". The checklist for the first submission is
+   [app-store.md](app-store.md).
+6. **Right after the release, raise `APP_VERSION`** on `main` in a pull request (1.0.0 → 1.0.1 or
+   1.1.0), so the beta app carries the next version.
+
+**Version and build number.** `APP_VERSION` is what people see (`CFBundleShortVersionString`);
+the tag sets it for the live app, `brand.env` for the beta app. The build number is build.yml's
+run number, which `main` and tags share, so it only grows, as Apple requires.
+
+## A fix for the live app
+
+Usually on `main`: fix, merge, raise `APP_VERSION` to the next patch, tag. When `main` already holds
+work that must not ship yet, branch from the release tag instead:
+
+```bash
+git switch -c release/1.0 v1.0.0
+# fix, commit, set APP_VERSION="1.0.1", push the branch, tag v1.0.1 on it
+```
+
+The tag builds the live app as usual. Then bring the fix to `main` in a pull request. The beta app
+is built from `main` only.
+
+## Servers
+
+The live app talks to the live chat (chat.iphoneblog.de, auth.iphoneblog.de, server name
+`iphoneblog.de`). The beta app is meant to talk to a **test chat stack** of its own: its own
+Synapse, MAS, Sygnal, bot and search, with its own server name and hosts, signing in against
+beta.iphoneblog.de. That stack does not exist yet (infra). Until it does, `brand/beta.env` names
+the live chat's servers, and only the Blog tab differs. When it exists, its values replace the
+server block in `brand/beta.env`, and infra moves the beta app's push and links to it:
+
+- Sygnal: the beta app's app id `de.iphoneblog.matrix.preview.ios.prod` moves to the test
+  stack's Sygnal.
+- `applinks`: the test stack's chat host names the beta app; chat.iphoneblog.de only the live app.
+- MAS: the test stack gets its own static client for the beta app (`OAUTH_CLIENT_ID`).
+
+**The live app talks to the live backend for good, so the backend stays compatible with the app
+versions people still have.** An app version stays installed for months; an API change on the
+server must not break the version before it.
+
+## Setup this needs once
+
+- **App Store Connect:** rename the preview's app record (App Information → Name) to
+  "iPhoneBlog Beta". The bundle id and SKU stay.
+- **GitHub:** the environment `apple` admits tags `v*` as well as `main` (Settings →
+  Environments → apple → Deployment branches and tags → add a tag rule `v*`). Without it the
+  release job cannot read the key.

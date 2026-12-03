@@ -1,19 +1,19 @@
-# Apple setup for both chat apps: what Thorsten clicks
+# Apple setup for both apps: what Thorsten clicks
 
-Until Alex's company account exists, both iphoneblog chat apps ship to TestFlight under
-Thorsten's personal developer team. This page is every step a person has to do at Apple, for
+Both iPhoneBlog apps ship under Thorsten's developer team W9N692KH39: the Matrix app to
+TestFlight and the App Store (Thorsten, 2026-11-21), the Zulip app to TestFlight. This page is every step a person has to do at Apple, for
 **both apps at once**, in order. Everything else (identifiers, capabilities, certificates,
 profiles, builds, uploads) runs in GitHub Actions with one App Store Connect API key.
 
 | | Matrix app | Zulip app |
 |---|---|---|
 | Repository | `Philipp-solutions-de/iphoneblog-matrix-ios` | `Philipp-solutions-de/iphoneblog-zulip-ios` |
-| Bundle id | `de.iphoneblog.matrix.preview` | `de.iphoneblog.zulip.preview` |
-| Extension | `de.iphoneblog.matrix.preview.nse` | `de.iphoneblog.zulip.preview.NotificationService` |
-| Share extension | `de.iphoneblog.matrix.preview.share` | none |
-| App group | `group.de.iphoneblog.matrix.preview` | `group.de.iphoneblog.zulip.preview` |
-| App record name | `iphoneblog Chat Preview` | `iphoneblog Z Preview` |
-| SKU | `iphoneblog-matrix-preview` | `iphoneblog-zulip-preview` |
+| Bundle id | `de.iphoneblog.app` | `de.iphoneblog.zulip.preview` |
+| Extension | `de.iphoneblog.app.nse` | `de.iphoneblog.zulip.preview.NotificationService` |
+| Share extension | `de.iphoneblog.app.share` | none |
+| App group | `group.de.iphoneblog.app` | `group.de.iphoneblog.zulip.preview` |
+| App record name | `iPhoneBlog` (live); the beta app is the preview's record, renamed `iPhoneBlog Beta` | `iphoneblog Z Preview` |
+| SKU | `iphoneblog-app` | `iphoneblog-zulip-preview` |
 | Identifier workflow | `apple-setup.yml` | `apple-setup.yml` |
 
 Checked against Apple's and fastlane's documentation on 2026-11-14; links at each step.
@@ -88,7 +88,7 @@ Then move the `.p8` into your password manager and delete it from Downloads.
 
 developer.apple.com/account > **Certificates, Identifiers & Profiles** > **Identifiers** > **+**
 > **App Groups** > Continue > description and identifier > Continue > **Register**. Twice:
-`group.de.iphoneblog.matrix.preview` and `group.de.iphoneblog.zulip.preview`.
+`group.de.iphoneblog.app` and `group.de.iphoneblog.zulip.preview`.
 [Source](https://developer.apple.com/help/account/identifiers/register-an-app-group). The App
 Store Connect API has no resource for app groups.
 
@@ -126,7 +126,7 @@ after step 6), SKU, User Access **Full Access** > **Create**.
 
 There is no API for this (`POST /v1/apps` does not exist), and fastlane's `produce` needs an
 Apple ID login, which we do not use. Names are 2 to 30 characters; bundle ID and SKU cannot
-change later. If a name is taken, use `iphoneblog Matrix Preview` or `iphoneblog Zulip Preview`
+change later. If a name is taken, use `iPhoneBlog.de` or `iphoneblog Zulip Preview`
 and tell the agent, which updates the repository's config.
 
 ## 8. One push key for both servers
@@ -196,9 +196,24 @@ Compliance" ([source](https://developer.apple.com/help/app-store-connect/test-a-
   message. Request it later if needed ([form](https://developer.apple.com/contact/request/notification-service)).
 - **Certificates and profiles**: Xcode creates them on the build machine with the Admin key.
 
-## When Alex's company account exists
+## Two apps: the preview becomes the beta app
 
-Repeat steps 1 to 10 in his account with the final ids (`de.iphoneblog.matrix`,
-`de.iphoneblog.zulip`), his Team ID, his API key in both `apple` environments and his push key
-under the same six sops names. An app that was never released cannot move between accounts,
-so testers install the new apps once and the preview apps leave TestFlight.
+The beta app keeps the preview's ids (`de.iphoneblog.matrix.preview`, its app group and app
+record); the live app is `de.iphoneblog.app` ([releasing.md](releasing.md)). The push key, the API
+key and the team are shared. The live app is a new app, in order:
+
+1. **Servers first** (infra, additive): Sygnal's app id `de.iphoneblog.app.ios.prod`
+   (`matrix_ios_bundle_ids` in `host_vars/alex.yml`, which also feeds chat.iphoneblog.de's
+   `applinks`) and the `webcredentials` entry `W9N692KH39.de.iphoneblog.app` for auth.phso.de
+   (`host_vars/moon.yml`). Without them the live app gets no push, no chat links and no passkeys.
+2. Merge the pull request that adds the two profiles.
+3. Step 5: register the app group `group.de.iphoneblog.app` by hand.
+4. Step 6: run `apple-setup.yml` on `main` with app **live**; it registers `de.iphoneblog.app`,
+   `de.iphoneblog.app.nse` and `de.iphoneblog.app.share`. Then tie the group to all three.
+5. Step 7: the app record `iPhoneBlog`, SKU `iphoneblog-app`, primary language German, category
+   News. If the name is taken, `iPhoneBlog.de`, and tell the agent.
+6. Rename the preview's app record to "iPhoneBlog Beta" (App Information → Name).
+7. Let the environment `apple` admit tags `v*` ([releasing.md](releasing.md), "Setup this needs
+   once").
+8. The first tag `v1.0.0` puts the live app in its TestFlight; make a `Verifiers` group there
+   for the release check.
