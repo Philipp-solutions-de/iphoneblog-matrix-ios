@@ -1,6 +1,6 @@
-# Apple setup for both chat apps: what Thorsten clicks
+# Apple setup for both apps: what Thorsten clicks
 
-Both iphoneblog chat apps ship under Thorsten's developer team W9N692KH39: the Matrix app to
+Both iPhoneBlog apps ship under Thorsten's developer team W9N692KH39: the Matrix app to
 TestFlight and the App Store (Thorsten, 2026-11-21), the Zulip app to TestFlight. This page is every step a person has to do at Apple, for
 **both apps at once**, in order. Everything else (identifiers, capabilities, certificates,
 profiles, builds, uploads) runs in GitHub Actions with one App Store Connect API key.

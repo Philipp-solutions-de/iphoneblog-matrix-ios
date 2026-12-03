@@ -1,6 +1,6 @@
 # Architecture
 
-The iphoneblog chat app is our own SwiftUI app on the Matrix engine (matrix-rust-sdk).
+The iPhoneBlog app is our own SwiftUI app on the Matrix engine (matrix-rust-sdk).
 It does what a community needs: channels, threads, direct messages, mentions, images and
 reactions. It has no calls, no spaces and no encryption screens. One codebase serves iPhone,
 iPad and Apple-silicon Macs.

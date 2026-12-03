@@ -1,4 +1,4 @@
-# iphoneblog chat for iPhone and iPad
+# iPhoneBlog app for iPhone and iPad
 
 The iphoneblog community chat: our own SwiftUI app on the Matrix engine
 ([matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk)), talking to
@@ -87,7 +87,7 @@ Apple, in order, with the commands that put the key into the repository:
 
 ## Signing certificate
 
-Both chat apps (this one and `iphoneblog-zulip-ios`) sign with one Apple Distribution
+Both apps (this one and `iphoneblog-zulip-ios`) sign with one Apple Distribution
 certificate of Thorsten's team W9N692KH39: `Apple Distribution: Thorsten Philipp (W9N692KH39)`,
 serial `123B7106234E1B22943005A94C3A9B37`, **valid until 2027-11-14**. Its `.p12` and passphrase
 are the secrets `DIST_CERT_P12_BASE64` and `DIST_CERT_PASSWORD` in the environment `apple` of
