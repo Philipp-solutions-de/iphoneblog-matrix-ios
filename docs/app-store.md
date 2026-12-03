@@ -84,7 +84,7 @@ The app uses HTTPS, which is exempt, and ships the Matrix SDK's own cryptography
 Curve25519, Ed25519, AES-256, HMAC-SHA-256, HKDF), standard algorithms not provided by iOS.
 Thorsten's answer (2026-11-16): standard encryption, with the French declaration.
 
-- **France**: Alex (the publisher, Account Holder), as supplier, files a "déclaration de fourniture" with ANSSI
+- **France**: Thorsten (the Account Holder), as supplier, files a "déclaration de fourniture" with ANSSI
   (online at demarche.numerique.gouv.fr) and uploads ANSSI's attestation in App Store Connect →
   App Information → App Encryption Documentation. Until it arrives, France stays unticked under
   Pricing and Availability.
@@ -106,7 +106,7 @@ to #one without In-App Purchase. Until Apple grants it the app shows no link and
 - **Eligible:** apps whose primary functionality is magazines, newspapers, books, audio, music or
   video; people sign in to an account and reach content bought outside the app. Not eligible:
   apps with In-App Purchase on iOS, and real-time person-to-person services.
-- **Who and how:** the **Account Holder** only (Alex), one request **per bundle id**, through the
+- **Who and how:** the **Account Holder** only (Thorsten), one request **per bundle id**, through the
   form `developer.apple.com/contact/request/external-link-account/` (behind sign-in; its questions
   are not readable without it).
 - **The link:** shown once per screen, the same text wherever it appears; styled as a plain link
@@ -126,8 +126,8 @@ to #one without In-App Purchase. Until Apple grants it the app shows no link and
   account link itself costs nothing in any storefront, because nothing is sold through it, and
   that the EU's commission applies to out-of-app *offers* under a different entitlement
   (StoreKit External Purchases or Offers, from 2026-10-01), which we do not use. **Unverified
-  against Apple's own terms:** the terms Alex accepts in the request form are where this is
-  settled; he reads the fee and reporting clauses before agreeing and sends them here.
+  against Apple's own terms:** the terms Thorsten accepts in the request form are where this is
+  settled; he reads the fee and reporting clauses before agreeing.
 - **United States:** since May 2025 US apps may link out without the entitlement. We still
   request it, because it covers every storefront.
 
@@ -137,25 +137,28 @@ section; #one is the publication's paid content (#one articles, videos, the podc
 the website. The members' room exists to talk about that news, a side effect of the content,
 not a product of its own (Thorsten, 2026-11-17). There are no direct messages (2026-11-16).
 **The risk** is still that room: Apple may count it as real-time person-to-person. If Apple refuses, the app stays as it is (3.1.3(f), no link).
+**A second risk** since 2026-11-21: the developer account is Thorsten's, while the website and
+its Stripe account are Alex's, and Apple's terms speak of the developer's own website. The
+request says so openly (paragraph "Who publishes"), and Alex's signed authorization is ready if
+Apple asks.
 
-### Alex's steps (Account Holder)
+### Thorsten's steps (Account Holder)
 
-1. Wait until `de.iphoneblog.app` exists in his team and the app record exists in App Store
-   Connect (the bundle-id switch, iphoneblog-wordpress `docs/TODO.md`).
+1. Wait until `de.iphoneblog.app` exists in team W9N692KH39 and the app record exists in App
+   Store Connect ([apple-setup.md](apple-setup.md), "The release id replaces the preview").
 2. Sign in at developer.apple.com, open the reader-apps page above and follow its link to the
    **External Link Account Entitlement** request form.
 3. Choose the app `de.iphoneblog.app`. Paste the answers below. Where the form asks something
-   they do not cover, write it down and send it to Thorsten before answering.
+   they do not cover, answer it in the form and add the answer here.
 4. Read the terms before agreeing: **the clauses on commission, reporting and storefronts.**
-   Send Thorsten a copy or a screenshot of them.
-5. Apple answers by mail. If granted, tell Thorsten: he adds the entitlement to the app id and
-   the provisioning profile, and the app gets the link (below) in the next build, with
-   screenshots of link and sheet in the review notes.
+5. Apple answers by mail. If granted, add the entitlement to the app id and the provisioning
+   profile; the app gets the link (below) in the next build, with screenshots of link and sheet
+   in the review notes.
 
 ### The request text (English, to paste)
 
 > **About the app.** iPhoneBlog is the app of iPhoneBlog.de, an independent German news
-> publication about Apple, the iPhone and the App Store, published since [YEAR, Alex fills in].
+> publication about Apple, the iPhone and the App Store, published since [YEAR, Alex tells Thorsten].
 > The app's primary functionality is the publication itself: every article, readable without an
 > account, as on the website. Each article has a discussion section where readers comment on it.
 >
@@ -164,16 +167,22 @@ not a product of its own (Thorsten, 2026-11-17). There are no direct messages (2
 > **What is bought outside the app.** #one, the publication's paid content: #one articles,
 > videos and the podcast. Members can also talk about the news in a members' discussion room
 > that comes with it. Readers buy and manage #one
-> only on our website, iphoneblog.de, paid through Stripe. Members sign in to the app with the
+> only on the publication's website, iphoneblog.de, paid through Stripe. Members sign in to the app with the
 > same iphoneblog.de account to reach what they bought. The app offers no In-App Purchase and
 > will not.
 >
 > **Accounts.** Readers sign in with their iphoneblog.de account. Accounts can be deleted inside
 > the app.
 >
+> **Who publishes.** iPhoneBlog.de and its website belong to its publisher. I build and
+> publish the app for the publication under a written agreement with the publisher, who
+> authorizes the use of the name, the logo and the content; the signed authorization is
+> available on request. The website iphoneblog.de, where #one is sold, is the publication's
+> own.
+>
 > **The link.** One link, on the screen a signed-in reader without #one sees in the members'
 > area: "Gehe zu iphoneblog.de, um #one abzuschließen oder zu verwalten." It opens
-> https://www.iphoneblog.de/one/ in the default browser, after Apple's sheet. The page is ours,
+> https://www.iphoneblog.de/one/ in the default browser, after Apple's sheet. The page is the publication's,
 > with no redirect.
 
 ### The link in the app, once granted (code only after the grant)
@@ -199,8 +208,8 @@ not a product of its own (Thorsten, 2026-11-17). There are no direct messages (2
 presents the app as a news app: free articles and #one, the paid content, are the product; the
 discussions exist to talk about the news (Thorsten, 2026-11-17).
 **No "Chat"** in name, subtitle, screenshots or the entitlement request (Thorsten, 2026-11-17);
-the words are #one, Community, #one-connect. **The name is open** with Thorsten and Alex; the
-files hold option 1.
+the words are #one, Community, #one-connect. **The name is "iPhoneBlog"**, option 1 (Thorsten,
+2026-11-21); "iPhoneBlog.de" if the store name is taken.
 
 | | Name | Subtitle de | Subtitle en | Verdict |
 |---|---|---|---|---|
@@ -238,14 +247,17 @@ on www.
 ## Review notes and demo account
 
 `fastlane/metadata/review_information/notes.txt` (English). Before submitting, replace
-`CONTACT_NAME` and `CONTACT_PHONE`; add a line on the word filter if it is on by then. The demo
+`CONTACT_PHONE` with Thorsten's number; add a line on the word filter if it is on by then. The
+paragraph "PUBLISHER (5.2.1)" says that Thorsten publishes for the publication under a written
+agreement; Alex's signed brand authorization (iphoneblog-wordpress `docs/work/app-go-live.md`,
+step 1) is uploaded to App Review only if Apple asks. The demo
 account (entered by hand in App Store Connect, never in git) must be a #one member **on live**: Apple reviews
 against the App Store build, which signs in through live. That needs the chat on live (launch
 step, Thorsten's yes).
 
 ## Upload
 
-`fastlane ios beta` uploads a build to TestFlight. `fastlane ios store_listing` uploads the App
+`fastlane ios testflight` uploads a build to TestFlight; a release tag uploads the live app ([releasing.md](releasing.md)). `fastlane ios store_listing` uploads the App
 Store page: `fastlane/metadata` (texts, categories, review notes) and `fastlane/screenshots`, no
 binary, and it **never submits**. A person picks the build and presses "Submit for Review" in App
 Store Connect. The workflow "App Store listing" runs the lane by hand on `main`, with the `apple`
@@ -256,6 +268,5 @@ Not through the lane, because Apple's API does not take them with an API key: th
 labels and the age rating. Thorsten answers them as Admin in App Store Connect, from the sections
 above.
 
-The lane runs only against the team in the `apple` environment, today Thorsten's, which has no
-App Store record for this app. It is for Alex's team after the switch (the bundle-id plan,
-iphoneblog-wordpress `docs/TODO.md`).
+The lane runs only against the team in the `apple` environment, Thorsten's, and needs the app
+record `iPhoneBlog` for `de.iphoneblog.app` ([apple-setup.md](apple-setup.md)).

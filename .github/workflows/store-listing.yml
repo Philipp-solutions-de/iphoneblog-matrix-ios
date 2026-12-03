@@ -1,7 +1,7 @@
 name: App Store listing
 
 # Run by hand on main: uploads the App Store texts (fastlane/metadata) and screenshots
-# (fastlane/screenshots) to the app record of the team in the `apple` environment. No build,
+# (fastlane/screenshots) to the live app's record of the team in the `apple` environment. No build,
 # no submission: a person submits in App Store Connect. docs/app-store.md, "Upload".
 
 on:
@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 20
     env:
       BUNDLE_FROZEN: "true"
+      # Only the live app has a store page.
+      IPHONEBLOG_APP: live
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

@@ -3,6 +3,7 @@ import Foundation
 import MatrixRustSDK
 import OSLog
 import UIKit
+import UserNotifications
 
 /// A signed-in account: the client, its sync loop, the room list and push.
 /// It is the `ChatHost` the conversation views in Vendor/ talk to.
@@ -233,6 +234,7 @@ final class ChatSession: ObservableObject, ChatHost {
                 let unread = items.filter(\.unread).count + threads.filter(\.isUnread).count
                 if router.chatBadge != chat { router.chatBadge = chat }
                 if router.forYouBadge != unread { router.forYouBadge = unread }
+                self.setIconBadge(chat + unread)
             }
         membershipTimer = Task { [weak self] in
             while !Task.isCancelled {
@@ -508,6 +510,20 @@ final class ChatSession: ObservableObject, ChatHost {
             Task { await catchUpUnthreadedReceipt(roomID: roomID, eventID: eventID, isPrivate: isPrivate) }
         }
     }
+
+    // MARK: The app icon's badge
+
+    /// The app icon's number follows the tab badges while the app runs. A push sets it to the
+    /// server's unread count, and the app never set it back: with everything read, the icon
+    /// kept its "1" (Thorsten, #bugs 2026-12-02, "In the App all is read."). Zero clears it.
+    private func setIconBadge(_ count: Int) {
+        guard count != iconBadge else { return }
+        iconBadge = count
+        Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
+    }
+
+    /// The last number set on the icon; nil until the first, so a stale push number is replaced.
+    private var iconBadge: Int?
 
     // MARK: GIFs aus dem Chat
 

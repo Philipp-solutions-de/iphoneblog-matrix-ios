@@ -1,6 +1,6 @@
 name: TestFlight upload
 description: >-
-  Build the release and upload it to TestFlight with fastlane. The two TestFlight jobs in
+  Build the app IPHONEBLOG_APP names and upload it to TestFlight with fastlane. The TestFlight jobs in
   build.yml share these steps; the Apple secrets come in through the calling job's env.
 runs:
   using: composite
@@ -21,4 +21,4 @@ runs:
       run: scripts/configure.sh
     - name: Build and upload
       shell: bash
-      run: bundle exec fastlane ios beta
+      run: bundle exec fastlane ios testflight

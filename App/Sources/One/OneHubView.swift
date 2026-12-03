@@ -265,8 +265,12 @@ struct EpisodeCoverFlow: View {
     /// The whole first page of the route (Thorsten, 2026-12-02: "More Videos"; it was 8).
     static let maxCards = 30
     /// How far a flick carries, against where a plain scroll view would stop it. Below 1 the
-    /// row brakes harder (Thorsten, 2026-12-02: "more friction"; 1.8 carried too far).
+    /// row brakes harder: 1.8 flew over several cards on a small flick ("zu wenig Widerstand …
+    /// fummelig", phlp and Thorsten, #bugs 2026-12-02; Thorsten: "more friction"), and
+    /// `maxFlick` caps it.
     static let inertia: CGFloat = 0.6
+    /// The most cards one flick moves on from the card it was released over (#110).
+    static let maxFlick = 3
     let episodes: [Episode]
     /// All episodes the route knows, for the last card.
     let total: Int
@@ -331,7 +335,8 @@ struct EpisodeCoverFlow: View {
             .scrollClipDisabled()
             .scrollPosition($position)
             .scrollTargetBehavior(CoverFlowSnap(stride: stride, count: episodes.count + 1, margin: margin,
-                                                inertia: flat ? 1 : Self.inertia, scroll: scroll))
+                                                inertia: flat ? 1 : Self.inertia, maxCards: flat ? nil : Self.maxFlick,
+                                                scroll: scroll))
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in
                 scroll.offset = x
                 let index = min(max(Int(((x + margin) / stride).rounded()), 0), episodes.count)
@@ -414,6 +419,8 @@ struct CoverFlowSnap: ScrollTargetBehavior {
     /// The content margin: at offset -margin the first card stands in the centre.
     let margin: CGFloat
     let inertia: CGFloat
+    /// At most this many cards from the one the flick was released over; nil, no limit.
+    let maxCards: Int?
     let scroll: CoverFlowScroll
 
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
@@ -425,7 +432,12 @@ struct CoverFlowSnap: ScrollTargetBehavior {
         // Only a flick carries further; a tap's scroll or a slow release lands where it aims.
         let carry = context.velocity.dx == 0 ? 1 : inertia
         let landing = now + (proposed - now) * carry + margin
-        let index = min(max((landing / stride).rounded(), 0), CGFloat(count - 1))
+        var index = (landing / stride).rounded()
+        if let maxCards {
+            let released = ((now + margin) / stride).rounded()
+            index = min(max(index, released - CGFloat(maxCards)), released + CGFloat(maxCards))
+        }
+        index = min(max(index, 0), CGFloat(count - 1))
         target.rect.origin.x = index * stride
     }
 }
