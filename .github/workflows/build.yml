@@ -292,8 +292,16 @@ jobs:
     name: Tests (${{ matrix.shard }}/4)
     needs: [pick, build, shards]
     runs-on: ${{ matrix.runs-on }}
-    # About 25 minutes a shard on the Mac Studio; GitHub's runners are slower and busier.
-    timeout-minutes: 90
+    # **The wait for the Mac's simulator slot does not count against the tests.** The runner's
+    # hook takes the slot before the first step (docs/mac-runner.md, "Simulator slots"), and a
+    # job's timeout-minutes counts from its start, the wait included: in v1.0.0-rc2 shard 4
+    # waited 53 minutes on mac-studio-2 behind the other instance's shard, had 33 minutes left
+    # for its tests and was cancelled (2026-12-04; rc1's first attempt the same). So the steps
+    # that can hang have their own limits, about the old 90-minute budget for the work (about 25
+    # minutes a shard on a Mac; GitHub's runners are slower and busier; the first test step after
+    # a recipe change also builds the golden simulator, scripts/build.sh), and the job's limit
+    # only adds room for the wait: up to a whole shard or perf run of the other instance.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       # [1] on a smoke run: one job, one simulator; [1, 2, 3, 4] on a full run.
@@ -330,6 +338,7 @@ jobs:
         run: nohup scripts/mac-runner/lower-priority.sh >/dev/null 2>&1 &
 
       - name: Xcode
+        timeout-minutes: 10
         run: scripts/ci-xcode.sh
 
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -353,6 +362,7 @@ jobs:
           fi
       - name: Take the products (artifact)
         if: steps.local.outputs.found != 'yes'
+        timeout-minutes: 15
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: products
@@ -364,20 +374,24 @@ jobs:
           tar -xf build/products.tar -C build/DerivedData/Build
 
       - name: Start a test homeserver
+        timeout-minutes: 10
         run: scripts/test-homeserver.sh start
 
       # Shard 1 carries the unit and sign-in tests; ui-shards.py gives it that much less UI.
       # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists.
       - name: Unit tests
         if: matrix.shard == 1
+        timeout-minutes: 30
         run: scripts/build.sh test
       - name: Sign-in test
         if: matrix.shard == 1
+        timeout-minutes: 15
         run: |
           set -a; . build/test-homeserver.env; set +a
           scripts/build.sh integration
 
       - name: Which UI tests this shard runs
+        timeout-minutes: 10
         run: |
           scripts/build.sh enumerate-ui
           if [[ "$TESTS" == smoke ]]; then
@@ -388,6 +402,7 @@ jobs:
           cat build/ui-shard.txt
 
       - name: UI tests
+        timeout-minutes: 90
         run: |
           set -a; . build/test-homeserver.env; set +a
           UI_TESTS_FILE=build/ui-shard.txt scripts/build.sh ui
@@ -419,6 +434,7 @@ jobs:
       # the walled-off `ci` home, so the artifact is the only way to see them.
       - name: Failure screenshots
         if: failure()
+        timeout-minutes: 10
         run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
 
       - name: Keep the logs
