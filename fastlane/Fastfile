@@ -16,6 +16,7 @@ require "base64"
 require "tmpdir"
 require "securerandom"
 require "shellwords"
+require "open3"
 require "xcodeproj"
 
 default_platform(:ios)
@@ -59,14 +60,24 @@ def app_store_profile(key, identifier, force: false)
   [lane_context[SharedValues::SIGH_NAME], lane_context[SharedValues::SIGH_PROFILE_PATH]]
 end
 
+# The profile's plist, read without a keychain: `security cms -D` needs a default keychain,
+# and the runner user on the MacBook Pro has none, so it printed nothing and every check
+# below read as "missing". A profile that can't be read stops the lane here.
+def profile_plist(path)
+  out, err, status = Open3.capture3("/usr/bin/openssl", "smime", "-inform", "der", "-verify",
+                                    "-noverify", "-in", path)
+  unless status.success? && out.include?("<key>Entitlements</key>")
+    UI.user_error!("#{path}: can't read the provisioning profile (openssl: #{err.strip})")
+  end
+  out
+end
+
 def profile_has_group?(path, group)
-  plist = `security cms -D -i #{Shellwords.escape(path)}`
-  plist.include?("<string>#{group}</string>")
+  profile_plist(path).include?("<string>#{group}</string>")
 end
 
 def profile_has_associated_domains?(path)
-  plist = `security cms -D -i #{Shellwords.escape(path)}`
-  plist.include?("<key>com.apple.developer.associated-domains</key>")
+  profile_plist(path).include?("<key>com.apple.developer.associated-domains</key>")
 end
 
 platform :ios do
