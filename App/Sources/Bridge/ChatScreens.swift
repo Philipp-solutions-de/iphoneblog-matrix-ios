@@ -100,6 +100,9 @@ protocol ChatScreenProviding: AnyObject {
     /// Thread names by `roomID|rootEventID` (ThreadNames): the title of the thread in the
     /// Threads list. A thread without a name has no key.
     func setThreadNames(_ names: [String: String])
+    /// How the conversation views ask for a thread's name: a thread card in the channel calls
+    /// it when it appears; the answer comes back through `setThreadNames`.
+    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
     /// An article's thread under the app's own discussion header: the thread screen without
@@ -108,6 +111,8 @@ protocol ChatScreenProviding: AnyObject {
 }
 
 extension ChatScreenProviding {
+    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {}
+
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {
         roomScreen(roomID: roomID, host: host)

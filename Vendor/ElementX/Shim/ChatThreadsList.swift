@@ -98,6 +98,9 @@ public final class ChatKitThreadNames: ObservableObject {
     /// By `roomID|rootEventID`.
     @Published public var names: [String: String] = [:]
     public func name(roomID: String, rootEventID: String) -> String? { names["\(roomID)|\(rootEventID)"] }
+    /// Asks the app to fetch a thread's name (ThreadNames.load, at most once a minute per
+    /// thread); the answer arrives in `names`. A thread card in the channel calls it on appear.
+    public var load: ((_ roomID: String, _ rootEventID: String) -> Void)?
 }
 
 struct ChatThreadEntry: Identifiable, Equatable {

@@ -90,6 +90,10 @@ final class ForYouModel: ObservableObject {
             .filter { !$0.isEmpty }
             .sink { [weak session] ids in Task { await session?.threadNames.discover(roomIDs: ids) } }
             .store(in: &watches)
+        // The thread cards in a channel ask for their names here (design C+).
+        ChatScreens.provider.setThreadNameLoader { [weak session] roomID, rootEventID in
+            Task { @MainActor in await session?.threadNames.load(roomID: roomID, rootEventID: rootEventID) }
+        }
         session.threadNames.$names
             .sink { [weak self] in
                 self?.threadNames = $0
