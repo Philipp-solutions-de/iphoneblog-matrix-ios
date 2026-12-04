@@ -69,7 +69,7 @@ final class Router: ObservableObject {
     /// A blog page for the Blog tab's web view to load (a search hit); BlogTab loads it and
     /// clears it.
     @Published var blogPageRequest: URL?
-    /// A person's profile sheet; `shareNow` opens "Kontaktdaten teilen" in it at once.
+    /// A person's profile sheet; `shareNow` opens "Kontaktdaten an <Name> senden" in it at once.
     struct Person: Identifiable, Hashable {
         let userID: String
         let shareNow: Bool

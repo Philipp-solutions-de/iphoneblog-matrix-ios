@@ -1,6 +1,6 @@
 import Foundation
 
-/// "Kontaktdaten teilen" (Thorsten, 2026-11-17): one #one member sends another their email
+/// "Kontaktdaten an <Name> senden" (Thorsten, 2026-11-17): one #one member sends another their email
 /// address and/or a phone number. The chat server holds the address (the blog account's, never
 /// sent by the app) and mails the recipient; nothing appears in the chat. Contract: infra
 /// docs/matrix.md, "Sharing contact details".
@@ -21,10 +21,10 @@ struct ContactShare {
 
         var message: String {
             switch self {
-            case .notMember: "Kontaktdaten teilen können nur #one-Mitglieder."
+            case .notMember: "Kontaktdaten senden können nur #one-Mitglieder."
             case .recipientUnavailable: "An diese Person lassen sich gerade keine Kontaktdaten senden."
-            case .tooMany(let minutes?): "Du hast gerade oft Kontaktdaten geteilt. Versuch es in \(minutes) Minuten noch einmal."
-            case .tooMany(nil): "Du hast gerade oft Kontaktdaten geteilt. Versuch es später noch einmal."
+            case .tooMany(let minutes?): "Du hast gerade oft Kontaktdaten gesendet. Versuch es in \(minutes) Minuten noch einmal."
+            case .tooMany(nil): "Du hast gerade oft Kontaktdaten gesendet. Versuch es später noch einmal."
             case .mailFailed: "Die E-Mail ging nicht raus. Versuch es später noch einmal."
             case .invalid: "Das lässt sich so nicht senden. Prüf die Telefonnummer."
             case .other: "Das hat nicht geklappt. Es wurde nichts gesendet."

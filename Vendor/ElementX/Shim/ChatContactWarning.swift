@@ -4,7 +4,7 @@
 // A warning before a message with an email address or a phone number goes out (Thorsten,
 // 2026-11-17): everyone in the room reads it, and a chat is no place for contact details by
 // accident. The composer (ComposerToolbarViewModel patch) asks here before it sends; contact
-// details for one person go through "Kontaktdaten teilen" instead.
+// details for one person go through "Kontaktdaten an <Name> senden" instead.
 
 import UIKit
 
@@ -49,7 +49,7 @@ public enum ChatContactWarning {
             let alert = UIAlertController(
                 title: "Kontaktdaten senden?",
                 message: "Deine Nachricht enthält \(list). Alle in diesem Raum können sie lesen.\(masked) "
-                    + "Für eine Person allein: lange auf ihren Namen drücken, dann „Kontaktdaten teilen“.",
+                    + "Für eine Person allein: lange auf ihren Namen drücken, dann „Kontaktdaten an … senden“.",
                 preferredStyle: .alert)
             alert.view.accessibilityIdentifier = "contact-warning"
             alert.addAction(UIAlertAction(title: "Abbrechen", style: .cancel) { _ in continuation.resume(returning: false) })

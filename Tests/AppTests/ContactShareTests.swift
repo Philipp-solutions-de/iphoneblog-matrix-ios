@@ -1,7 +1,7 @@
 import XCTest
 @testable import iphoneblog
 
-/// "Kontaktdaten teilen" against the server's contract (infra docs/matrix.md).
+/// "Kontaktdaten an <Name> senden" against the server's contract (infra docs/matrix.md).
 @MainActor
 final class ContactShareTests: XCTestCase {
     func testRequestCarriesPhoneOnlyWhenChosen() throws {

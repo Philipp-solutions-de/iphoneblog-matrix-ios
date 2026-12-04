@@ -694,7 +694,7 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     /// One call to our own endpoints, with the HTTP status for the caller to read (no backoff):
-    /// "Kontaktdaten teilen" tells each refusal apart.
+    /// "Kontaktdaten an <Name> senden" tells each refusal apart.
     func call(_ method: String, _ path: String, body: Data? = nil) async throws -> (Data, Int) {
         let sent = Date()
         let answer = try await callOnce(method, path, body: body)
