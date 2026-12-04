@@ -6,7 +6,9 @@ import WebKit
 /// One #one episode, as the WordPress route answers it (spec-ios.md "Data",
 /// episodes-route-notes.md): a video, or since 2026-12-04 an audio item, the Sunday
 /// "Kalenderwochen" podcast (Thorsten: "Yes" to audio in the Cover Flow), with the blog post's wide
-/// image as its poster. `kind` says which; an item whose files are all audio is audio too.
+/// image as its poster. The route (agreed with chat-web): video items carry no `kind`; a podcast
+/// has `"kind": "podcast"`, `"week"` from its title, `"video_id": null`. An item whose files are
+/// all audio is audio too.
 struct Episode: Decodable, Identifiable, Equatable, Hashable {
     struct File: Decodable, Equatable, Hashable {
         let url: URL
@@ -29,6 +31,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     let title: String
     let published: String
     let durationS: Int?
+    /// The key for "Weiter ab": the video's ID, or "podcast-<post_id>" for a podcast (null there).
     let videoID: String
     let poster: URL?
     let link: URL?
@@ -37,22 +40,24 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     let files: [File]
     let captions: [Caption]
     let chapters: URL?
-    /// "video" (the default) or "audio".
+    /// Missing for a video; "podcast" (or "audio") for a podcast.
     let kind: String?
+    /// A podcast's calendar week ("Kalenderwoche 42: …"), from the route.
+    let week: Int?
 
     var id: String { videoID }
 
     /// A podcast: played as sound, its poster stands where the picture would be.
     var isAudio: Bool {
-        kind == "audio" || (!files.isEmpty && files.allSatisfy { $0.mime?.hasPrefix("audio/") == true })
+        kind == "podcast" || kind == "audio" || (!files.isEmpty && files.allSatisfy { $0.mime?.hasPrefix("audio/") == true })
     }
 
-    /// The small line above the title: "Podcast", "Folge 527", or nothing.
-    var kindLabel: String? { isAudio ? "Podcast" : numberLabel }
+    /// The small line above the title: "Podcast · KW 42", "Folge 527", or nothing.
+    var kindLabel: String? { isAudio ? (["Podcast"] + [week.map { "KW \($0)" }].compactMap { $0 }).joined(separator: " · ") : numberLabel }
 
     enum CodingKeys: String, CodingKey {
         case postID = "post_id", number, title, published, durationS = "duration_s", videoID = "video_id"
-        case poster, link, notesHTML = "notes_html", manifest, files, captions, chapters, kind
+        case poster, link, notesHTML = "notes_html", manifest, files, captions, chapters, kind, week
     }
 
     init(from decoder: Decoder) throws {
@@ -62,7 +67,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         title = try c.decode(String.self, forKey: .title)
         published = try c.decode(String.self, forKey: .published)
         durationS = try c.decodeIfPresent(Int.self, forKey: .durationS)
-        videoID = try c.decode(String.self, forKey: .videoID)
+        videoID = try c.decodeIfPresent(String.self, forKey: .videoID) ?? "podcast-\(postID)"
         poster = try c.decodeIfPresent(URL.self, forKey: .poster)
         link = try c.decodeIfPresent(URL.self, forKey: .link)
         notesHTML = try c.decodeIfPresent(String.self, forKey: .notesHTML)
@@ -71,6 +76,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         captions = try c.decodeIfPresent([Caption].self, forKey: .captions) ?? []
         chapters = try c.decodeIfPresent(URL.self, forKey: .chapters)
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        week = try c.decodeIfPresent(Int.self, forKey: .week)
     }
 
     var publishedDate: Date? { Self.iso.date(from: published) }
@@ -315,8 +321,8 @@ struct FixtureEpisodesSource: EpisodesSource {
             let sound = Bundle.main.url(forResource: "sample-video", withExtension: "mp4")?.absoluteString
                 ?? "https://www.iphoneblog.de/podcast/kw49.mp3"
             episodes.insert([
-                "post_id": 91400, "number": NSNull(), "title": "Kalenderwoche 49", "kind": "audio",
-                "published": "2026-12-01T06:00:00Z", "duration_s": 2710, "video_id": "iphoneblog_kw_2026_49",
+                "post_id": 91400, "number": NSNull(), "week": 49, "title": "von Vision Pro bis Weihnachtsbaum",
+                "kind": "podcast", "published": "2026-12-01T06:00:00Z", "duration_s": 2710, "video_id": NSNull(),
                 "poster": poster.absoluteString, "link": "https://www.iphoneblog.de/2026/12/01/kalenderwoche-49/",
                 "notes_html": "<p>Die Woche in Apple-Themen.</p>",
                 "files": [["url": sound, "mime": "audio/mpeg", "list": true]], "captions": [],

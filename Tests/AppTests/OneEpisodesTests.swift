@@ -52,15 +52,27 @@ final class OneEpisodesTests: XCTestCase {
         let page = try await FixtureEpisodesSource(podcast: true).page(before: nil)
         let podcast = try XCTUnwrap(page.episodes.first)
         XCTAssertTrue(podcast.isAudio)
-        XCTAssertEqual(podcast.kindLabel, "Podcast")
+        XCTAssertEqual(podcast.kindLabel, "Podcast · KW 49")
+        XCTAssertEqual(podcast.videoID, "podcast-91400", "a podcast's null video_id becomes a key from its post")
         XCTAssertNotNil(podcast.file(cellular: true), "the sound file is not chosen")
         XCTAssertFalse(page.episodes[1].isAudio)
         XCTAssertEqual(page.episodes[1].kindLabel, "Folge 527")
         let byFiles = try JSONDecoder().decode(Episode.self, from: Data(#"""
-            {"post_id": 1, "title": "KW", "published": "2026-12-01T06:00:00Z", "video_id": "kw",
+            {"post_id": 1, "title": "KW", "published": "2026-12-01T06:00:00Z", "video_id": null,
              "files": [{"url": "https://x/kw.m4a", "mime": "audio/mp4", "list": true}]}
             """#.utf8))
         XCTAssertTrue(byFiles.isAudio)
+        XCTAssertEqual(byFiles.kindLabel, "Podcast")
+        // The route's item, as agreed with chat-web: no kind on videos, "podcast" on podcasts.
+        let routed = try JSONDecoder().decode(Episode.self, from: Data(#"""
+            {"kind": "podcast", "post_id": 65766, "number": null, "week": 42, "title": "von Stallone bis Castlevania",
+             "published": "2026-10-18T09:58:06Z", "duration_s": null, "video_id": null, "poster": null, "link": null,
+             "notes_html": "<p>x</p>", "manifest": null, "captions": [], "chapters": null,
+             "files": [{"url": "https://x/KW42_2026.mp3", "width": null, "height": null, "mime": "audio/mpeg", "bytes": 11435120, "list": true}]}
+            """#.utf8))
+        XCTAssertTrue(routed.isAudio)
+        XCTAssertEqual(routed.kindLabel, "Podcast · KW 42")
+        XCTAssertEqual(routed.videoID, "podcast-65766")
     }
 
     func testFileByHeightNeverByName() throws {

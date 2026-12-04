@@ -264,12 +264,12 @@ final class OneHubUITests: XCTestCase {
         let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
         let first = app.buttons.matching(identifier: "one.episode").firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 120))
-        XCTAssertTrue(first.label.contains("Podcast") && first.label.contains("Kalenderwoche 49"), "the front card: \(first.label)")
+        XCTAssertTrue(first.label.contains("Podcast · KW 49") && first.label.contains("von Vision Pro bis Weihnachtsbaum"), "the front card: \(first.label)")
         save(app, "podcast-card")
         first.tap()
         let title = app.staticTexts["episode.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10), "no episode page")
-        XCTAssertEqual(title.label, "Kalenderwoche 49")
+        XCTAssertEqual(title.label, "von Vision Pro bis Weihnachtsbaum")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Podcast")).firstMatch.exists,
                       "the page does not say Podcast")
         app.buttons["episode.play"].tap()
