@@ -13,8 +13,7 @@
 # Each Mac's decided values are the defaults, so a run without options never undoes them
 # (docs/mac-runner.md, "How many jobs at once" and "Priority"):
 #
-#   mbp           --count 2 --slots 1 --priority normal   (16 GB; Thorsten, 2026-12-01 and -03)
-#   anything else --count 2 --slots 2 --priority nice     (the Mac Studio, 32 GB, his own Mac)
+#   every Mac     --count 2 --slots 1 --priority normal   (Thorsten, 2026-12-01, -03 and -04)
 #
 # Run it as the Mac's admin user, not with sudo: it fetches the registration token with your
 # `gh` login, then asks for your password once (sudo) for the rest. Every step checks first, so
@@ -52,11 +51,7 @@ while (( $# )); do
     *) echo "usage: $0 [--machine <label>] [--count <n>] [--slots <n>] [--priority nice|normal|background]" >&2; exit 1 ;;
     esac
 done
-if [[ "$machine" == mbp ]]; then
-    : "${runner_count:=2}" "${slot_count:=1}" "${priority:=normal}"
-else
-    : "${runner_count:=2}" "${slot_count:=2}" "${priority:=nice}"
-fi
+: "${runner_count:=2}" "${slot_count:=1}" "${priority:=normal}"
 [[ "$machine" =~ ^[a-z][a-z0-9-]*$ && "$runner_count" =~ ^[1-9]$ && "$slot_count" =~ ^[1-9]$ &&
     "$priority" =~ ^(background|nice|normal)$ ]] ||
     { echo "--machine wants a lowercase label, --count and --slots 1 to 9, --priority nice, normal or background." >&2; exit 1; }

@@ -2,9 +2,7 @@
 
 "Build and test" runs on Thorsten's two Macs when it can, and on GitHub's hosted `xcode-27`
 image otherwise: his MacBook Pro (label `mbp`, M1 Pro, 16 GB) and his Mac Studio (label
-`mac-studio`, M2 Max, 32 GB): two instances on each, one simulator at a time on the MacBook Pro
-and two on the Mac Studio. The
-MacBook Pro comes first; the Mac Studio takes what it has no room for, day and night, except
+`mac-studio`, M2 Max, 32 GB): two instances and one simulator at a time on each. The MacBook Pro comes first; the Mac Studio takes what it has no room for, day and night, except
 while macOS Game Mode is on. On GitHub the job took 66 to over 127 minutes in November 2026 and twice hit the job
 limit; on a Mac nothing queues. Thorsten decided the Mac Studio on 2026-11-20, the MacBook Pro
 on 2026-11-25, and three instances in all on 2026-12-01, as named exceptions to the rule that
@@ -26,8 +24,7 @@ Pro has a free instance for it, and otherwise to `[self-hosted, macOS]`, the run
 labels, which every instance on both Macs carries and no other runner of this repository does:
 the first instance that is free takes it. "Pick a runner" decides for "Build"; after the build,
 the job "Send the shards" (`pick-runner.sh shards`) asks again for the four shards. With both
-Macs idle three shards run at once, one on the MacBook Pro and two on the Mac Studio, and the
-fourth follows. While Game Mode is on, the Studio's runners are offline (The Mac Studio and
+Macs idle two shards run at once, one on each Mac, and the other two follow. While Game Mode is on, the Studio's runners are offline (The Mac Studio and
 Game Mode, below), and a job for `[self-hosted, macOS]` waits for the MacBook Pro.
 
 A run's "Build" and its shards may land on different Macs; the products then travel as the
@@ -116,9 +113,9 @@ erase, a first boot and the photo import cost 1 to 5 minutes per step before (CI
 
 **How many jobs at once** (Thorsten, 2026-12-01 to 2026-12-03): two instances on each Mac
 (`mbp`, `mbp-2`; `mac-studio`, `mac-studio-2`), LaunchDaemons `de.iphoneblog.ci-runner` and
-`-2`. Fewer of them boot a simulator at once (Simulator slots, below): one on the MacBook Pro,
-two on the Mac Studio, so three shards run side by side, and a free instance builds the next run
-meanwhile. The Mac Studio runs at nice 20 and stops while Thorsten plays (The Mac Studio and
+`-2`. Fewer of them boot a simulator at once (Simulator slots, below): one on each Mac, so
+two shards run side by side, and a free instance builds the next run meanwhile. The Mac Studio
+stops while Thorsten plays (The Mac Studio and
 Game Mode, below). `setup.sh` knows each Mac's numbers as its defaults.
 
 ### Simulator slots
@@ -126,7 +123,8 @@ Game Mode, below). `setup.sh` knows each Mac's numbers as its defaults.
 A booted simulator starts most of iOS, about 240 processes and up to 10 GB. Two at once filled
 the MacBook Pro's 16 GB (5.5 of 6 GB swap, load 335, 2026-12-02), and four put the Studio's load
 at 430 to 880 (2026-11-25). So each Mac has a fixed number of **simulator slots**, its runner
-`.env`'s `SIMULATOR_SLOTS` (`setup.sh --slots`: 1 on the MacBook Pro, 2 on the Mac Studio):
+`.env`'s `SIMULATOR_SLOTS` (`setup.sh --slots`, 1 on both Macs since 2026-12-04: two simulators at nice 20 on
+the Studio made each accessibility query of a UI test take 11 to 16 s):
 `scripts/mac-runner/simulator-slot.sh`, which `setup.sh` installs as every instance's runner
 hooks (`/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh`, named in each
 instance's `.env`). Before a job with the id `test` (build.yml's shards) or `perf` the hook waits
@@ -165,15 +163,18 @@ fix therefore still reaches TestFlight once its tests pass. Pull requests need B
 
 ## Priority
 
-Set per Mac by `setup.sh --priority` (Thorsten, 2026-12-01); each Mac's value is `setup.sh`'s
-default for it, because a run without `--priority` on 2026-12-03 put the MacBook Pro back at
+Set per Mac by `setup.sh --priority` (Thorsten, 2026-12-01 and 2026-12-04); the decided value,
+`normal` on both Macs, is `setup.sh`'s default, because a run without `--priority` on 2026-12-03 put the MacBook Pro back at
 nice 20, where Thorsten's own background work starved the simulator's web content and UI tests
 timed out (`kAXErrorServerNotFound`, 2026-12-04):
 
 | Mac | `--priority` | What |
 |---|---|---|
 | MacBook Pro | `normal` | no lowering: CI runs at the priority of any program, while he works too |
-| Mac Studio | `nice` | `ProcessType` Standard, `Nice` 20, low-priority I/O: every core, but anything of Thorsten's comes first. It is the machine he works on |
+| Mac Studio | `normal` | the same. Game Mode protects his games by stopping CI altogether (The Mac Studio and Game Mode, below); at nice 20 with two simulators, UI tests starved there (2026-12-04) |
+
+`--priority nice` (`ProcessType` Standard, `Nice` 20, low-priority I/O) is still available for a
+Mac where anything of Thorsten's must come first.
 
 The third setting, `--priority background`, adds the background QoS class (`taskpolicy -b`):
 efficiency cores only. It is too slow for CI: the MacBook Pro's M1 Pro has two efficiency cores,
@@ -236,7 +237,7 @@ scripts/mac-runner/setup.sh --machine mbp      # the MacBook Pro
 `--machine` is the runner label and the instances' names, `--count` the number of instances
 (more are stopped and unregistered), `--slots` how many of them may boot a simulator at once
 (Simulator slots, above), `--priority` as in Priority, above. Each Mac's decided values are the
-defaults: `mbp` 2 instances, 1 slot, `normal`; any other Mac 2, 2, `nice`. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
+defaults: 2 instances, 1 slot, `normal` on every Mac. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
 creates the user, the wall and the LaunchDaemons. Run it while no job runs: a changed service
 definition restarts its runner.
 
