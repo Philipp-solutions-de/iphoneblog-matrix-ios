@@ -116,6 +116,9 @@ struct ChatThreadEntry: Identifiable, Equatable {
     let latestIsOwn: Bool
     /// The newest message in the thread, root or reply.
     let lastActivity: Date
+    /// You wrote in it (its start post or a reply). The Threads list also shows every named
+    /// thread; "Für dich" and the unread count only yours (Thorsten, 2026-12-04).
+    var isMine = true
 }
 
 @MainActor
@@ -139,9 +142,14 @@ final class ChatThreadsListModel: ObservableObject {
     /// Root event IDs of threads you wrote in, per room, from the server.
     private var participated: [String: Set<String>] = [:]
 
+    private var namesWatch: AnyCancellable?
+
     init(client: Client, ownUserID: String) {
         self.client = client
         self.ownUserID = ownUserID
+        // A thread named later joins the list.
+        namesWatch = ChatKitThreadNames.shared.$names.dropFirst().removeDuplicates()
+            .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
     }
 
     deinit {
@@ -216,8 +224,10 @@ final class ChatThreadsListModel: ObservableObject {
                     lastReply: item.latestEvent.map { Self.date($0.timestamp) },
                     latestIsOwn: item.latestEvent?.isOwn ?? false,
                     repliers: item.latestEvent.map { [Self.sender($0)] } ?? [])
-                // Yours if you started it, wrote the latest reply, or the server says you wrote in it.
-                guard root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId) else { continue }
+                // Yours if you started it, wrote the latest reply, or the server says you wrote in it;
+                // a named thread belongs in the list either way (Thorsten, 2026-12-04).
+                let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
+                guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil else { continue }
                 let latest = item.latestEvent
                 let title = articleTitles[root.eventId].flatMap { $0.isEmpty ? nil : $0 }
                 result.append(ChatThreadEntry(roomID: roomID,
@@ -230,12 +240,13 @@ final class ChatThreadsListModel: ObservableObject {
                                               latestSender: latest.map { person($0, roomID: roomID) },
                                               latest: latest.map { preview($0.content, roomID: roomID) },
                                               latestIsOwn: latest?.isOwn ?? root.isOwn,
-                                              lastActivity: Self.date(latest?.timestamp ?? root.timestamp)))
+                                              lastActivity: Self.date(latest?.timestamp ?? root.timestamp),
+                                              isMine: isMine))
             }
         }
         entries = result.sorted { $0.lastActivity > $1.lastActivity }
         for entry in entries where articleTitles[entry.rootEventID] == nil { lookUpArticle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
-        let unread = entries.filter(ChatThreadSeen.isUnread)
+        let unread = entries.filter { $0.isMine && ChatThreadSeen.isUnread($0) }
         ChatThreadActivity.shared.update(activity, unreadInvolved: unread.count,
                                          involved: Dictionary(unread.map { ($0.id, $0.lastActivity) }, uniquingKeysWith: { a, _ in a }))
     }
@@ -434,7 +445,7 @@ struct ChatThreadsListView: View {
                         ChatThreadSeen.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
                         open(entry)
                     } label: {
-                        ChatThreadRow(entry: entry, isUnread: ChatThreadSeen.isUnread(entry), mediaProvider: mediaProvider)
+                        ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), mediaProvider: mediaProvider)
                     }
                     .buttonStyle(.plain)
                     Rectangle().fill(style.colors.line).frame(height: 1)

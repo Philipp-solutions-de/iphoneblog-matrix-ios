@@ -32,7 +32,10 @@ struct OneHubView: View {
     /// Threads (when there are any) and the #one rooms, for `OneRooms`.
     private var roomItems: [OneRooms.Item] {
         var items: [OneRooms.Item] = []
-        if !threads.isEmpty {
+        // Threads once there are yours or named ones in #one (every named thread is listed).
+        let rooms = Set(session.oneRooms.map(\.id))
+        let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
+        if !threads.isEmpty || named {
             items.append(.init(id: "threads", name: "Threads", threads: true,
                                badge: threads.filter(\.isUnread).count, mention: false,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })

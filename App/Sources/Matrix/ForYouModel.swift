@@ -83,6 +83,13 @@ final class ForYouModel: ObservableObject {
                 Task { await session?.threadNames.load(threads.map { ($0.roomID, $0.rootEventID, $0.rootSenderID) }) }
             }
             .store(in: &watches)
+        // Every named thread of #one's rooms, for the Threads list (Thorsten, 2026-12-04).
+        session.$oneRooms
+            .map { $0.map(\.id) }
+            .removeDuplicates()
+            .filter { !$0.isEmpty }
+            .sink { [weak session] ids in Task { await session?.threadNames.discover(roomIDs: ids) } }
+            .store(in: &watches)
         session.threadNames.$names
             .sink { [weak self] in
                 self?.threadNames = $0

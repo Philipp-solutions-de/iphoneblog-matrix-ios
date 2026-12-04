@@ -4,7 +4,7 @@ import SwiftUI
 /// replaces Element X's header with the room's coloured letter, which said nothing to him.
 /// The starter's small picture, "Thread von <Name>", "#<Raum>"; a tap opens the room at the
 /// thread's root. A named thread (ThreadNames) shows its name on top and "von <Name> · #<Raum>"
-/// below. For those who may rename it (its creator, a moderator), a tap on the title line makes
+/// below. For those who may rename it (ThreadNames' rule), a tap on the title line makes
 /// the title editable where it is, as a tap on a document's name in a Mac app does (Thorsten,
 /// 2026-12-04): Return or a tap elsewhere saves, an empty or unchanged field changes nothing. The
 /// picture and the line below still open the room.
@@ -43,6 +43,9 @@ struct ThreadHeader: View {
             guard let request, request == thread else { return }
             names.renameRequest = nil
             startEditing()
+        }
+        .onReceive(names.$names.dropFirst()) { _ in
+            Task { mayRename = await names.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID) }
         }
         .onChange(of: fieldFocused) { _, focused in
             if !focused, editing { commit() }

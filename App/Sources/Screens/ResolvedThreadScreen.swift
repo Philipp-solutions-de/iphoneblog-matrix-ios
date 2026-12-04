@@ -13,7 +13,7 @@ struct ResolvedThreadScreen: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
     @State private var checked: String?
-    /// Whether the reader may name this thread (its creator, a moderator): only then the menu.
+    /// Whether the reader may name this thread now (ThreadNames' rule): only then the menu.
     @State private var mayRename = false
 
     var body: some View {
@@ -36,6 +36,10 @@ struct ResolvedThreadScreen: View {
                     }
                     .task(id: thread) {
                         mayRename = await session.threadNames.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID)
+                    }
+                    // A new title can take the right away (a member's first name) or give it.
+                    .onReceive(session.threadNames.$names.dropFirst()) { _ in
+                        Task { mayRename = await session.threadNames.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID) }
                     }
             } else {
                 ProgressView()
