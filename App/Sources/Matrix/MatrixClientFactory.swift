@@ -27,11 +27,20 @@ enum MatrixClientFactory {
             .autoEnableBackups(autoEnableBackups: false)
             .threadsEnabled(enabled: true, threadSubscriptions: false)
             .crossProcessLockConfig(crossProcessLockConfig: .multiProcess(holderName: process))
-            .userAgent(userAgent: "\(Brand.appName)/\(Bundle.main.shortVersion) iOS")
+            .userAgent(userAgent: userAgent(appName: Brand.appName, version: Bundle.main.shortVersion))
         if let sessionDelegate {
             builder = builder.setSessionDelegate(sessionDelegate: sessionDelegate)
         }
         return try await builder.build()
+    }
+
+    /// The User-Agent on every request, in visible ASCII only. MAS refuses any other byte in it
+    /// with a plain-text 400 ("invalid HTTP header (user-agent)") the SDK cannot parse: from
+    /// build 475 the beta app's name "iPhoneBlog β" stopped every sign-in and every token
+    /// refresh, and signed people out (2026-12-04). "β" becomes "Beta", anything else goes.
+    static func userAgent(appName: String, version: String) -> String {
+        let spelled = "\(appName.replacingOccurrences(of: "β", with: "Beta"))/\(version) iOS"
+        return String(String.UnicodeScalarView(spelled.unicodeScalars.filter { $0.value >= 0x20 && $0.value < 0x7F }))
     }
 
     static func deleteStore(storeID: String) {
