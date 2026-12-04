@@ -25,17 +25,21 @@ final class ContactsUITests: XCTestCase {
                       "the warning does not name the number")
         save(app, "contact-warning")
         app.alerts.buttons["Abbrechen"].tap()
-        // The composer holds the same text; a sent message is any other text view with it.
-        let sent = app.textViews.matching(NSPredicate(format: "value CONTAINS %@ AND identifier != %@", stamp, "room-message_composer")).firstMatch
-        sleep(3)
+        // Whether it went out is asked of the server, not of the timeline: in the full channel,
+        // a query over every text view's value took 11 to 16 s per look on CI, and three looks
+        // within 30 s missed a message that was on screen (nightly run, 2026-12-04).
+        let me = try TestServer.signIn(1)
+        defer { me.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         XCTAssertEqual((composer.value as? String) ?? "", body, "Abbrechen lost the text")
-        XCTAssertFalse(sent.exists, "the message went out after Abbrechen")
+        XCTAssertNil(try me.message(in: room, containing: stamp, seconds: 3), "the message went out after Abbrechen")
 
         // Trotzdem senden: it goes out as written.
         app.buttons["room-send_button"].tap()
         XCTAssertTrue(app.alerts["Kontaktdaten senden?"].waitForExistence(timeout: 10), "no warning the second time")
         app.alerts.buttons["Trotzdem senden"].tap()
-        XCTAssertTrue(sent.waitForExistence(timeout: 30), "the message did not go out after Trotzdem senden")
+        let sent = try XCTUnwrap(me.message(in: room, containing: stamp), "the message did not go out after Trotzdem senden")
+        XCTAssertEqual(sent["body"] as? String, body, "the message did not go out as written")
         XCTAssertFalse((composer.value as? String ?? "").contains(stamp), "the composer kept the sent text")
     }
 
