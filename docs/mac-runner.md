@@ -63,6 +63,18 @@ once (Thorsten, 2026-12-03). The **full suite**, four shards, runs on:
 | a pull request with the label `full-tests` | its next push (a re-run reads the labels the run started with) |
 | by hand | Actions → Build → Run workflow, `tests` full or smoke |
 
+**The budget is 15 minutes** of Mac time for a smoke run, build and tests together, waiting for a
+runner or the simulator slot not counted (Thorsten, 2026-12-03). The test job's step "Within the
+15-minute budget?" writes the time into the run's summary and warns when it is over. Over
+budget, make the chain faster first; only then take tests out of the smoke list. The test job
+prepares one simulator and its three steps share it (`build.sh`, `fresh_simulator`).
+
+The first smoke run on the MacBook Pro (run 47189840977, 2026-12-03) took 7 min to build and 18
+to test. Three things cost the most, and each is fixed: the Swift package cache moved 550 MB down
+and up again (3.5 min; a self-hosted Mac now keeps its packages in `SPM_DIR`), sign-out waited
+144 s for the badge reset on a fresh simulator (`PushCenter.detach` no longer waits), and the
+golden simulator was built for the first time (6.6 min, once per runner and runtime).
+
 "Pick a runner" decides (step "Smoke or full") and hands the shard list to "Tests". The ruleset
 "main: green CI before auto-merge" requires Tests (1/4) to (4/4); on a smoke run the job
 `tests-not-needed` reports shards 2 to 4 from Ubuntu as not needed. A bug only a non-smoke test

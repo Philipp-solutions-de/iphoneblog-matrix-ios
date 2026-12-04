@@ -123,7 +123,13 @@ jobs:
     needs: pick
     runs-on: ${{ fromJSON(needs.pick.outputs.runs-on) }}
     timeout-minutes: 60
+    outputs:
+      seconds: ${{ steps.took.outputs.seconds }}
     steps:
+      # For the 15-minute budget (docs/mac-runner.md, "Smoke and full runs").
+      - name: Start the clock
+        run: echo "BUILD_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -147,7 +153,11 @@ jobs:
       - name: Generate the project
         run: scripts/configure.sh
 
+      # GitHub's Macs only. A self-hosted Mac keeps its packages in SPM_DIR beside the checkout,
+      # where checkout's clean leaves them: the cache downloaded 550 MB and uploaded it again on
+      # every run, 3.5 of the 15 minutes (docs/mac-runner.md, "Smoke and full runs").
       - name: Cache Swift packages
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/DerivedData/SourcePackages
@@ -161,11 +171,18 @@ jobs:
 
       - name: Build the app and every test bundle
         # One build at a time on a Mac: two share its Xcode build service and one hangs.
+        env:
+          # One folder per runner instance, outside the checkout: packages record absolute paths.
+          SPM_DIR: ${{ runner.environment == 'self-hosted' && format('{0}/spm', runner.workspace) || '' }}
         run: scripts/mac-runner/one-build.sh scripts/build.sh build-for-testing
 
       - name: The job's processes and their priority (self-hosted Mac)
         if: always() && runner.environment == 'self-hosted'
         run: scripts/mac-runner/lower-priority.sh report
+
+      - name: Stop the clock
+        id: took
+        run: echo "seconds=$(( $(date +%s) - BUILD_STARTED ))" >> "$GITHUB_OUTPUT"
 
       # The shards test these products without building. On the Mac they stay on its disk; on
       # GitHub every shard is another machine, so they travel as an artifact, in a tar because
@@ -236,8 +253,13 @@ jobs:
     env:
       SHARD: ${{ matrix.shard }}
       TESTS: ${{ needs.pick.outputs.tests }}
+      BUILD_SECONDS: ${{ needs.build.outputs.seconds }}
       TEST_WITHOUT_BUILDING: "1"
     steps:
+      # After the runner's hook, so the wait for the Mac's simulator slot does not count.
+      - name: Start the clock
+        run: echo "TESTS_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -305,6 +327,17 @@ jobs:
       - name: Stop the test homeserver
         if: always()
         run: scripts/test-homeserver.sh stop
+
+      # Thorsten's budget (2026-12-03): a smoke run, build and tests, takes at most 15 minutes of
+      # Mac time. Over it, improve the chain first, else trim scripts/smoke-tests.txt.
+      - name: Within the 15-minute budget?
+        if: always() && env.TESTS == 'smoke'
+        run: |
+          tests=$(( $(date +%s) - TESTS_STARTED ))
+          total=$(( ${BUILD_SECONDS:-0} + tests ))
+          line="Mac time: build $(( ${BUILD_SECONDS:-0} / 60 ))m$(( ${BUILD_SECONDS:-0} % 60 ))s + tests $(( tests / 60 ))m$(( tests % 60 ))s = $(( total / 60 ))m$(( total % 60 ))s of 15m (${{ runner.environment }})"
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+          if (( total > 900 )); then echo "::warning title=Over the 15-minute budget::$line"; fi
 
       - name: The job's processes and their priority (self-hosted Mac)
         if: always() && runner.environment == 'self-hosted'
