@@ -62,6 +62,10 @@ common=(
     DEVELOPMENT_TEAM=
     COMPILER_INDEX_STORE_ENABLE=NO
 )
+# A self-hosted CI Mac keeps the Swift packages outside the checkout (build.yml, SPM_DIR).
+if [[ -n "${SPM_DIR:-}" ]]; then
+    common+=(-clonedSourcePackagesDirPath "$SPM_DIR")
+fi
 
 run() {
     local log="build/$1.log"; shift
@@ -96,11 +100,28 @@ clear_app_settings() {
 # empty one.
 fresh_simulator() {
     stamp "fresh simulator"
-    if [[ "${CI:-}" == true && -n "${runtime:-}" ]]; then
+    # **One simulator per CI job.** The smoke job runs the unit, sign-in and UI tests in three
+    # steps; each cloned and booted its own simulator, about 7 minutes a time on GitHub's runner
+    # (2026-12-03). The first step prepares it, the later steps of the same job reuse it and,
+    # as on a laptop, only reset the keychain and the app's settings.
+    local job_key="${GITHUB_RUN_ID:-}-${GITHUB_RUN_ATTEMPT:-}-${GITHUB_JOB:-}-${SHARD:-}"
+    if [[ "${CI:-}" == true && -n "${GITHUB_RUN_ID:-}" && -f build/job-simulator ]] &&
+        [[ "$(sed -n 1p build/job-simulator)" == "$job_key" ]] &&
+        xcrun simctl list devices booted | grep -q "$(sed -n 2p build/job-simulator)"; then
+        device="$(sed -n 2p build/job-simulator)"
+        xcrun simctl keychain "$device" reset
+        clear_app_settings
+        stamp "simulator reused"
+        stamp "simulator ready"
+        return
+    fi
+    if [[ "${CI:-}" == true && -n "${runtime:-}" && "${RUNNER_ENVIRONMENT:-}" != github-hosted ]]; then
         clone_golden
         stamp "cloned"
     elif [[ "${CI:-}" == true ]]; then
-        # DEVICE named the simulator: erase it, and set it up as the golden one is.
+        # DEVICE named the simulator, or GitHub's runner, a new machine for every job where a
+        # golden simulator would be built and then cloned once: erase it, and set it up as the
+        # golden one is.
         xcrun simctl shutdown "$device" 2>/dev/null || true
         xcrun simctl erase "$device"
         stamp "erased"
@@ -116,6 +137,9 @@ fresh_simulator() {
         keyboard_tip_off
         xcrun simctl keychain "$device" reset
         clear_app_settings
+    fi
+    if [[ "${CI:-}" == true && -n "${GITHUB_RUN_ID:-}" ]]; then
+        mkdir -p build && printf '%s\n%s\n' "$job_key" "$device" > build/job-simulator
     fi
     stamp "simulator ready"
 }
@@ -247,6 +271,9 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         ;;
     test)
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
+        # In CI the job's one simulator (fresh_simulator): the unit tests would otherwise boot
+        # the runner's old one, which the next step deletes for a clone.
+        [[ "${CI:-}" != true ]] || fresh_simulator
         # shellcheck disable=SC2046
         run test $(test_args iphoneblog) "$(test_verb)"
         ;;

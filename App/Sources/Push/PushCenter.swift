@@ -48,7 +48,10 @@ final class PushCenter: NSObject, ObservableObject {
     func detach() async {
         await session?.unregisterPusher()
         session = nil
-        try? await UNUserNotificationCenter.current().setBadgeCount(0)
+        // Not awaited: on a just-booted simulator the call waited 144 s for the notification
+        // daemon and held sign-out with it (ShareSenderTests, 2026-12-03). The server made no
+        // pusher call in that time.
+        Task { try? await UNUserNotificationCenter.current().setBadgeCount(0) }
     }
 
     func refreshAuthorization() async {
