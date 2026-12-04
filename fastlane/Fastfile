@@ -106,6 +106,14 @@ platform :ios do
     ensure
       File.delete(p12) if File.exist?(p12)
     end
+    # The MacBook Pro's ci user has no default keychain ("A default keychain could not be
+    # found"), and the archive failed at the first CodeSign, on a package's resource bundle
+    # (build 510, 2026-12-04; the Mac Studio, which has one, signed fine). Where there is none,
+    # the signing keychain becomes the default. A later job finds it at the same path again.
+    unless system("security default-keychain -d user >/dev/null 2>&1")
+      UI.important("No default keychain for #{ENV['USER']}: the signing keychain becomes the default")
+      sh("security", "default-keychain", "-d", "user", "-s", keychain)
+    end
 
     project = File.join(ROOT, "iphoneblog.xcodeproj")
     profiles = {}
@@ -142,35 +150,46 @@ platform :ios do
                                    team_id: team_id, code_sign_identity: "Apple Distribution")
     end
 
-    build_app(
-      project: project,
-      scheme: "iphoneblog",
-      configuration: "Release",
-      output_directory: File.join(ROOT, "build/ipa"),
-      codesigning_identity: "Apple Distribution",
-      xcargs: [
-        "-skipPackagePluginValidation",
-        "-skipMacroValidation",
-        "OTHER_CODE_SIGN_FLAGS='--keychain #{keychain}'",
-        # Swift packages build frameworks and resource bundles (MatrixRustSDK, Kingfisher,
-        # DTCoreText, Compound's tokens, ...) that are signed automatically unless told otherwise,
-        # and automatic signing clashes with our identity. On the command line these reach every
-        # target: manual, Apple Distribution, our team. Profiles stay per target in the project
-        # (app and extension); frameworks and bundles need none.
-        "DEVELOPMENT_TEAM=#{team_id}",
-        "CODE_SIGN_STYLE=Manual",
-        "CODE_SIGN_IDENTITY='Apple Distribution'",
-        "CURRENT_PROJECT_VERSION=#{ENV.fetch('BUILD_NUMBER')}"
-      ].join(" "),
-      export_team_id: team_id,
-      export_options: {
-        method: "app-store-connect",
-        signingStyle: "manual",
-        teamID: team_id,
-        signingCertificate: "Apple Distribution",
-        provisioningProfiles: profiles
-      }
-    )
+    # xcpretty shows a failed CodeSign without codesign's own message; the raw log has it.
+    buildlog = File.join(ROOT, "build/gym")
+    begin
+      build_app(
+        buildlog_path: buildlog,
+        project: project,
+        scheme: "iphoneblog",
+        configuration: "Release",
+        output_directory: File.join(ROOT, "build/ipa"),
+        codesigning_identity: "Apple Distribution",
+        xcargs: [
+          "-skipPackagePluginValidation",
+          "-skipMacroValidation",
+          "OTHER_CODE_SIGN_FLAGS='--keychain #{keychain}'",
+          # Swift packages build frameworks and resource bundles (MatrixRustSDK, Kingfisher,
+          # DTCoreText, Compound's tokens, ...) that are signed automatically unless told otherwise,
+          # and automatic signing clashes with our identity. On the command line these reach every
+          # target: manual, Apple Distribution, our team. Profiles stay per target in the project
+          # (app and extension); frameworks and bundles need none.
+          "DEVELOPMENT_TEAM=#{team_id}",
+          "CODE_SIGN_STYLE=Manual",
+          "CODE_SIGN_IDENTITY='Apple Distribution'",
+          "CURRENT_PROJECT_VERSION=#{ENV.fetch('BUILD_NUMBER')}"
+        ].join(" "),
+        export_team_id: team_id,
+        export_options: {
+          method: "app-store-connect",
+          signingStyle: "manual",
+          teamID: team_id,
+          signingCertificate: "Apple Distribution",
+          provisioningProfiles: profiles
+        }
+      )
+    rescue StandardError
+      Dir[File.join(buildlog, "*.log")].each do |log|
+        lines = File.readlines(log, chomp: true).grep(/error|errSec|CodeSign|codesign|keychain/i).last(40)
+        UI.error("#{File.basename(log)}, the signing lines:\n#{lines.join("\n")}")
+      end
+      raise
+    end
 
     key
   end
