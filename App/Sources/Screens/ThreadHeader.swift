@@ -4,13 +4,16 @@ import SwiftUI
 /// replaces Element X's header with the room's coloured letter, which said nothing to him.
 /// The starter's small picture, "Thread von <Name>", "#<Raum>"; a tap opens the room at the
 /// thread's root. A named thread (ThreadNames) shows its name on top and "von <Name> · #<Raum>"
-/// below.
+/// below. For those who may rename it (its creator, a moderator), a tap on the title line opens
+/// the rename sheet instead (Thorsten, 2026-12-04); the picture and the line below still open
+/// the room.
 struct ThreadHeader: View {
     let thread: Router.ThreadRoute
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
     @ObservedObject private var names: ThreadNames
     @State private var starter: (id: String, name: String)?
+    @State private var mayRename = false
 
     init(thread: Router.ThreadRoute, session: ChatSession, router: Router) {
         self.thread = thread
@@ -37,6 +40,7 @@ struct ThreadHeader: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .highPriorityGesture(renameTap, including: mayRename ? .all : .none)
                         Text([starter.map { "von \($0.name)" }, "#\(roomName)"].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -46,6 +50,7 @@ struct ThreadHeader: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .highPriorityGesture(renameTap, including: mayRename ? .all : .none)
                         Text("#\(roomName)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -58,10 +63,16 @@ struct ThreadHeader: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("thread.header")
         .accessibilityHint("Öffnet den Raum an dieser Stelle")
+        .modifier(RenameAction(enabled: mayRename) { names.renameRequest = thread })
         .task(id: thread) {
             starter = await loadStarter()
             await names.load(roomID: thread.roomID, rootEventID: thread.rootEventID, creator: starter?.id, force: true)
+            mayRename = await names.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID)
         }
+    }
+
+    private var renameTap: some Gesture {
+        TapGesture().onEnded { names.renameRequest = thread }
     }
 
     private var roomName: String {
@@ -78,5 +89,19 @@ struct ThreadHeader: View {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sender = json["sender"] as? String else { return nil }
         return (sender, await session.mentions.name(of: sender, session: session))
+    }
+}
+
+/// VoiceOver reads the header as one button that opens the room; the rename is an action on it.
+private struct RenameAction: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.accessibilityAction(named: Text("Thread umbenennen"), action)
+        } else {
+            content
+        }
     }
 }
