@@ -82,6 +82,11 @@ targets:
       - path: App/Sources
       - path: App/Generated
       - path: App/Resources
+      # The licence and the notices, shown under Ich → Lizenzen (LicensesView): one source.
+      - path: LICENSE
+        buildPhase: resources
+      - path: NOTICE
+        buildPhase: resources
       # The adapter between the app's Bridge and ChatKit (Vendor/ElementX/Adapter).
       - path: Vendor/ElementX/Adapter
     dependencies:
