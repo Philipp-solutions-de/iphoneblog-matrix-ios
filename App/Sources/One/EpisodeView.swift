@@ -49,7 +49,7 @@ private struct EpisodePage: View {
                 controls
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text((["Video", episode.numberLabel, episode.dateLabel] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text(([episode.isAudio ? "Podcast" : "Video", episode.numberLabel, episode.dateLabel] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.coralText)
                     Text(episode.title)
@@ -83,7 +83,7 @@ private struct EpisodePage: View {
             }
         }
         .background(Theme.background)
-        .navigationTitle(episode.numberLabel ?? "Folge")
+        .navigationTitle(episode.isAudio ? "Podcast" : episode.numberLabel ?? "Folge")
         .navigationBarTitleDisplayMode(.inline)
     }
 

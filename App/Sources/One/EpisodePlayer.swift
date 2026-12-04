@@ -80,6 +80,8 @@ final class EpisodePlayer: ObservableObject {
     private func load() async {
         guard let url = await resolveFile() else { return }
         let item = AVPlayerItem(url: url)
+        // Title and picture for the lock screen and Control Center (a podcast plays on there).
+        if let episode { item.externalMetadata = await Self.nowPlaying(episode) }
         player.replaceCurrentItem(with: item)
         if position > 0 { player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in } }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
@@ -97,11 +99,32 @@ final class EpisodePlayer: ObservableObject {
         }
     }
 
+    /// A podcast is speech; a video is a film.
+    private var sessionMode: AVAudioSession.Mode { episode?.isAudio == true ? .spokenAudio : .moviePlayback }
+
+    private static func nowPlaying(_ episode: Episode) async -> [AVMetadataItem] {
+        func item(_ identifier: AVMetadataIdentifier, _ value: NSCopying & NSObjectProtocol) -> AVMetadataItem {
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = value
+            item.extendedLanguageTag = "und"
+            return item
+        }
+        var items = [item(.commonIdentifierTitle, episode.title as NSString),
+                     item(.iTunesMetadataTrackSubTitle, (episode.isAudio ? "Kalenderwochen" : "Gewusst wie") as NSString)]
+        if let poster = episode.poster, let (data, _) = try? await URLSession.shared.data(from: poster) {
+            let artwork = item(.commonIdentifierArtwork, data as NSData)
+            artwork.dataType = kCMMetadataBaseDataType_JPEG as String
+            items.append(artwork)
+        }
+        return items
+    }
+
     func play() {
         started = true
         Task {
             await prepare()
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
             try? AVAudioSession.sharedInstance().setActive(true)
             player.playImmediately(atRate: speed)
         }
@@ -115,7 +138,7 @@ final class EpisodePlayer: ObservableObject {
             await prepare()
             await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             updateCaption()
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
             try? AVAudioSession.sharedInstance().setActive(true)
             player.playImmediately(atRate: speed)
         }
@@ -207,6 +230,26 @@ struct EpisodePlayerView: UIViewControllerRepresentable {
         label.accessibilityIdentifier = "player.caption"
         label.translatesAutoresizingMaskIntoConstraints = false
         if let overlay = controller.contentOverlayView {
+            // A podcast has no picture: its poster stands where the picture would be.
+            if let poster = model.episode?.isAudio == true ? model.episode?.poster : nil {
+                let image = UIImageView()
+                image.contentMode = .scaleAspectFill
+                image.clipsToBounds = true
+                image.accessibilityIdentifier = "player.audioPoster"
+                image.isAccessibilityElement = true
+                image.accessibilityLabel = model.episode?.title
+                image.translatesAutoresizingMaskIntoConstraints = false
+                overlay.addSubview(image)
+                NSLayoutConstraint.activate([
+                    image.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
+                    image.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
+                    image.topAnchor.constraint(equalTo: overlay.topAnchor),
+                    image.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
+                ])
+                Task { @MainActor in
+                    if let (data, _) = try? await URLSession.shared.data(from: poster) { image.image = UIImage(data: data) }
+                }
+            }
             overlay.addSubview(label)
             NSLayoutConstraint.activate([
                 label.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),

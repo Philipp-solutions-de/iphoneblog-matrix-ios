@@ -59,7 +59,7 @@ private struct VideoRow: View {
                     }
                 }
             VStack(alignment: .leading, spacing: 3) {
-                if let number = episode.numberLabel {
+                if let number = episode.kindLabel {
                     Text(number).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.coralText)
                 }
                 Text(episode.title)

@@ -47,6 +47,22 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertEqual(page.episodes[0].dateLabel, "Di., 17. Nov.")
     }
 
+    /// A Kalenderwochen podcast (Thorsten, 2026-12-04): audio by `kind`, or by audio files alone.
+    func testAPodcastIsAudio() async throws {
+        let page = try await FixtureEpisodesSource(podcast: true).page(before: nil)
+        let podcast = try XCTUnwrap(page.episodes.first)
+        XCTAssertTrue(podcast.isAudio)
+        XCTAssertEqual(podcast.kindLabel, "Podcast")
+        XCTAssertNotNil(podcast.file(cellular: true), "the sound file is not chosen")
+        XCTAssertFalse(page.episodes[1].isAudio)
+        XCTAssertEqual(page.episodes[1].kindLabel, "Folge 527")
+        let byFiles = try JSONDecoder().decode(Episode.self, from: Data(#"""
+            {"post_id": 1, "title": "KW", "published": "2026-12-01T06:00:00Z", "video_id": "kw",
+             "files": [{"url": "https://x/kw.m4a", "mime": "audio/mp4", "list": true}]}
+            """#.utf8))
+        XCTAssertTrue(byFiles.isAudio)
+    }
+
     func testFileByHeightNeverByName() throws {
         let wifi = try episode(files: [(1080, true, "remux.mp4"), (720, true, "720.mp4"), (2160, true, "2160.mp4"), (360, false, "360.mp4")])
         XCTAssertEqual(wifi.file(cellular: false)?.height, 1080)
