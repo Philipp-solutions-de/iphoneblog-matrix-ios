@@ -637,6 +637,8 @@ enum ChatKitStrings {
     static func channel(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
     static let replyPlaceholder = "Antworten…"
     static let unread = "ungelesen"
+    /// The title of a thread card for a thread without a name (design C+), and VoiceOver's word for it.
+    static let unnamedThread = "Thread"
 
     /// "Letzte Antwort vor 5 Min.", "Letzte Antwort gerade eben".
     static func lastReply(_ date: Date, now: Date = .now) -> String {

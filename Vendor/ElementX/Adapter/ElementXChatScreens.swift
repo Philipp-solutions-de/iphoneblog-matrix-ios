@@ -95,6 +95,9 @@ final class ElementXChatScreens: ChatScreenProviding {
 
     func setBots(_ ids: Set<String>) { ChatKitBots.ids = ids }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
+    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {
+        ChatKitThreadNames.shared.load = load
+    }
 
     func markThreadsSeen(_ threads: [InvolvedThread]) {
         session?.markThreadsSeen(threads.map { (roomID: $0.roomID, rootEventID: $0.rootEventID) })

@@ -66,9 +66,13 @@ public struct ChatKitStyle {
         public var roomSubtitle: Font
         /// "Heute" between days.
         public var dayDivider: Font
+        /// A thread's name on top of its card under the start post; grows with Dynamic Type.
+        public var threadTitle: Font
 
         public init(senderName: Font, time: Font, threadSummary: Font, threadPreview: Font,
-                    roomTitle: Font, roomSubtitle: Font, dayDivider: Font) {
+                    roomTitle: Font, roomSubtitle: Font, dayDivider: Font,
+                    threadTitle: Font = .system(.subheadline, weight: .bold)) {
+            self.threadTitle = threadTitle
             self.senderName = senderName
             self.time = time
             self.threadSummary = threadSummary
