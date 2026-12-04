@@ -157,6 +157,30 @@ dseditgroup -o checkmember -m "$user" _developer >/dev/null 2>&1 ||
     dseditgroup -o edit -a "$user" -t user _developer
 DevToolsSecurity -status | grep -q enabled || DevToolsSecurity -enable
 
+# Apple's WWDR intermediates in the System keychain. The Apple Distribution certificate chains to
+# Apple Root CA through one of them; without it codesign cannot build the chain and stops with
+# errSecInternalComponent (TestFlight builds 510 and 521 on the MacBook Pro, 2026-12-04). macOS
+# ships only the roots, nobody signs in as `ci` for Xcode to add them, and these Macs held only
+# the first WWDR certificate, expired in 2023. Pinned by SHA-256; docs/mac-runner.md "Signing".
+step "Apple signing intermediates"
+for cert in AppleWWDRCAG3:dcf21878c77f4198e4b4614f03d696d89c66c66008d4244e1b99161aac91601f \
+            AppleWWDRCAG4:ea4757885538dd8cb59ff4556f676087d83c85e70902c122e42c0808b5bce14c \
+            AppleWWDRCAG5:53fd008278e5a595fe1e908ae9c5e5675f26243264a5a6438c023e3ce2870760 \
+            AppleWWDRCAG6:bdd4ed6e74691f0c2bfd01be0296197af1379e0418e2d300efa9c3bef642ca30; do
+    name="${cert%%:*}" sha="${cert#*:}"
+    if security find-certificate -a -Z /Library/Keychains/System.keychain |
+        grep -qi "^SHA-256 hash: $sha$"; then
+        echo "$name: installed"; continue
+    fi
+    der="$(mktemp)"
+    curl -fsSL -o "$der" "https://www.apple.com/certificateauthority/$name.cer"
+    [[ "$(shasum -a 256 "$der" | cut -d' ' -f1)" == "$sha" ]] ||
+        { rm -f "$der"; echo "$name: the download does not match its SHA-256" >&2; exit 1; }
+    security add-certificates -k /Library/Keychains/System.keychain "$der"
+    rm -f "$der"
+    echo "$name: added"
+done
+
 # 3. Other homes. macOS creates them 755, so any user can read localprojects, worktrees and
 # SynologyDrive. Record the old mode once, for docs/mac-runner.md "Removal".
 step "home folders closed to other users"
