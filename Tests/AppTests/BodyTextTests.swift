@@ -1,4 +1,4 @@
-import ChatKit
+import IBChatKit
 import XCTest
 
 /// Lines after a break start at the text's edge (Philip, 2026-11-20, build 220: "Der Text ist

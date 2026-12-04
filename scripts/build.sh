@@ -247,6 +247,8 @@ case "$action" in
             grep -r -a -q -- "$marker" "$app_bundle" \
                 || { echo "build.sh: the debug-only marker '$marker' is not in $app_bundle" >&2; exit 1; }
         done < scripts/debug-only-markers.txt
+        # No framework of ours may share a name with iOS's own (the PhotosPicker crash).
+        scripts/check-framework-names.sh "$app_bundle"
         ;;
     enumerate-ui)
         # Every UI test the built products hold, for scripts/ui-shards.py, read from the test

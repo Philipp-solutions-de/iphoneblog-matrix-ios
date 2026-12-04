@@ -1,4 +1,4 @@
-import ChatKit
+import IBChatKit
 import XCTest
 
 /// Where the reader stopped, per room and thread, on this device only (ChatReadPositions).

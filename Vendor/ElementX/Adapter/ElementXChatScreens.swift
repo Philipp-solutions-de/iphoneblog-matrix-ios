@@ -5,7 +5,7 @@
 // ChatScreenProviding (App/Sources/Bridge/ChatScreens.swift) with ChatKit's screens. Swapping the
 // conversation views for another kit means replacing this file and the ChatKit framework.
 
-import ChatKit
+import IBChatKit
 import Combine
 import MatrixRustSDK
 import SwiftUI

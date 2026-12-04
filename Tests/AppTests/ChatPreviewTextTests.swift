@@ -1,4 +1,4 @@
-import ChatKit
+import IBChatKit
 import XCTest
 
 /// The Threads list's previews (phlp, #bugs 2026-11-30 22:15): mentions as names, never a bare

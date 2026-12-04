@@ -1,4 +1,4 @@
-import ChatKit
+import IBChatKit
 import XCTest
 
 final class ComposerTextTests: XCTestCase {

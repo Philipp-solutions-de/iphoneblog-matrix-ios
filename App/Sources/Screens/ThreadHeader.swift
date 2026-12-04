@@ -4,9 +4,10 @@ import SwiftUI
 /// replaces Element X's header with the room's coloured letter, which said nothing to him.
 /// The starter's small picture, "Thread von <Name>", "#<Raum>"; a tap opens the room at the
 /// thread's root. A named thread (ThreadNames) shows its name on top and "von <Name> · #<Raum>"
-/// below. For those who may rename it (its creator, a moderator), a tap on the title line opens
-/// the rename sheet instead (Thorsten, 2026-12-04); the picture and the line below still open
-/// the room.
+/// below. For those who may rename it (its creator, a moderator), a tap on the title line makes
+/// the title editable where it is, as a tap on a document's name in a Mac app does (Thorsten,
+/// 2026-12-04): Return or a tap elsewhere saves, an empty or unchanged field changes nothing. The
+/// picture and the line below still open the room.
 struct ThreadHeader: View {
     let thread: Router.ThreadRoute
     @ObservedObject var session: ChatSession
@@ -14,6 +15,10 @@ struct ThreadHeader: View {
     @ObservedObject private var names: ThreadNames
     @State private var starter: (id: String, name: String)?
     @State private var mayRename = false
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var failed = false
+    @FocusState private var fieldFocused: Bool
 
     init(thread: Router.ThreadRoute, session: ChatSession, router: Router) {
         self.thread = thread
@@ -25,15 +30,62 @@ struct ThreadHeader: View {
     private var threadName: String? { names.name(roomID: thread.roomID, rootEventID: thread.rootEventID) }
 
     var body: some View {
+        Group {
+            if editing { editor } else { header }
+        }
+        .task(id: thread) {
+            starter = await loadStarter()
+            await names.load(roomID: thread.roomID, rootEventID: thread.rootEventID, creator: starter?.id, force: true)
+            mayRename = await names.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID)
+        }
+        // "Thread benennen" and "Namen ändern" in the thread menu edit here too (ThreadNameMenu).
+        .onChange(of: names.renameRequest) { _, request in
+            guard let request, request == thread else { return }
+            names.renameRequest = nil
+            startEditing()
+        }
+        .onChange(of: fieldFocused) { _, focused in
+            if !focused, editing { commit() }
+        }
+        .alert("Der Name ließ sich nicht sichern.", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    /// The title in place, editable: the same picture and line below, the title a text field.
+    private var editor: some View {
+        HStack(spacing: 8) {
+            avatar
+            VStack(alignment: .leading, spacing: 0) {
+                TextField(starter.map { "Thread von \($0.name)" } ?? "Thread", text: $draft)
+                    .font(.subheadline.weight(.semibold))
+                    .focused($fieldFocused)
+                    .submitLabel(.done)
+                    .onSubmit { commit() }
+                    .frame(minWidth: 180)
+                    .accessibilityIdentifier("thread.title.field")
+                Text([starter.map { "von \($0.name)" }, "#\(roomName)"].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder private var avatar: some View {
+        if let starter {
+            MemberAvatar(userID: starter.id, name: starter.name, roomID: thread.roomID, size: 28)
+        } else {
+            AvatarShape.of(28).fill(Color.secondary.opacity(0.2)).frame(width: 28, height: 28)
+        }
+    }
+
+    private var header: some View {
         Button {
             router.openMessage(roomID: thread.roomID, eventID: thread.rootEventID)
         } label: {
             HStack(spacing: 8) {
-                if let starter {
-                    MemberAvatar(userID: starter.id, name: starter.name, roomID: thread.roomID, size: 28)
-                } else {
-                    AvatarShape.of(28).fill(Color.secondary.opacity(0.2)).frame(width: 28, height: 28)
-                }
+                avatar
                 VStack(alignment: .leading, spacing: 0) {
                     if let threadName {
                         Text(threadName)
@@ -63,16 +115,34 @@ struct ThreadHeader: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("thread.header")
         .accessibilityHint("Öffnet den Raum an dieser Stelle")
-        .modifier(RenameAction(enabled: mayRename) { names.renameRequest = thread })
-        .task(id: thread) {
-            starter = await loadStarter()
-            await names.load(roomID: thread.roomID, rootEventID: thread.rootEventID, creator: starter?.id, force: true)
-            mayRename = await names.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID)
-        }
+        .modifier(RenameAction(enabled: mayRename) { startEditing() })
     }
 
     private var renameTap: some Gesture {
-        TapGesture().onEnded { names.renameRequest = thread }
+        TapGesture().onEnded { startEditing() }
+    }
+
+    private func startEditing() {
+        guard mayRename, !editing else { return }
+        draft = threadName ?? ""
+        editing = true
+        Task { @MainActor in fieldFocused = true }
+    }
+
+    /// Saves a new, non-empty name; "Namen entfernen" in the menu removes one.
+    private func commit() {
+        guard editing else { return }
+        editing = false
+        fieldFocused = false
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != threadName else { return }
+        Task {
+            do {
+                try await names.rename(roomID: thread.roomID, rootEventID: thread.rootEventID, to: name)
+            } catch {
+                failed = true
+            }
+        }
     }
 
     private var roomName: String {
