@@ -94,15 +94,23 @@ platform :ios do
     # after. The MacBook Pro's ci user has no keychain of its own ("A default keychain could not
     # be found"), and every step that leans on the default one failed there: the profile check
     # (build 508) and codesign on the first resource bundle (build 510, 2026-12-04).
-    keychain = File.join(Dir.tmpdir, "iphoneblog-signing.keychain-db")
+    keychain = File.join(Dir.tmpdir, "iphoneblog-signing-#{ENV.fetch('GITHUB_RUN_ID', 'local')}.keychain-db")
     keychain_password = SecureRandom.hex(24)
-    # The temp folder can outlive a job (the MacBook Pro): a keychain left over would block this one.
-    delete_keychain(keychain_path: keychain) if File.exist?(keychain)
+    # The temp folder outlives a job on the MacBook Pro: keychains left over from earlier jobs go,
+    # once they are older than any job (another upload may be running beside this one).
+    Dir[File.join(Dir.tmpdir, "iphoneblog-signing*.keychain-db")]
+      .select { |old| old == keychain || File.mtime(old) < Time.now - 2 * 3600 }
+      .each { |old| delete_keychain(keychain_path: old) }
     previous_default = `security default-keychain -d user 2>/dev/null`.strip.delete('"')
     previous_default = nil if previous_default.empty? || previous_default == keychain || !File.exist?(previous_default)
+    previous_list = `security list-keychains -d user 2>/dev/null`.split("\n").map { |l| l.strip.delete('"') }
+                                                                      .reject(&:empty?).select { |k| File.exist?(k) }
     create_keychain(path: keychain, password: keychain_password, default_keychain: true,
                     unlock: true, timeout: 3600, lock_when_sleeps: false, add_to_search_list: true)
     begin
+      # The ci user has no user search-list domain for create_keychain to add to: set it outright.
+      sh("security", "list-keychains", "-d", "user", "-s", keychain, *previous_list)
+      sh("security", "default-keychain", "-d", "user", "-s", keychain)
       p12 = File.join(Dir.tmpdir, "distribution.p12")
       File.binwrite(p12, Base64.decode64(ENV.fetch("DIST_CERT_P12_BASE64")))
       File.chmod(0o600, p12)
@@ -190,6 +198,7 @@ platform :ios do
       end
     ensure
       delete_keychain(keychain_path: keychain) if File.exist?(keychain)
+      sh("security", "list-keychains", "-d", "user", "-s", *previous_list)
       sh("security", "default-keychain", "-d", "user", "-s", previous_default) if previous_default
     end
 
