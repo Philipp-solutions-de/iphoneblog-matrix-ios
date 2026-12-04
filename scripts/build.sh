@@ -166,7 +166,19 @@ test_photos=(scripts/fixtures/animation.gif scripts/fixtures/markup-photo.jpg)
 # (APFS copies on write), so the step starts from the same clean state as after an erase.
 # Raise the number in golden_recipe when the recipe changes; a changed fixture photo changes the
 # hash. Either way the next step builds the golden simulator anew.
-golden_recipe="1 $(cat "${test_photos[@]}" | shasum | cut -c1-12)"
+#
+# **The golden photo library is shut down settled (recipe 2).** The import can leave the photo
+# library with an open file-ingestion transaction that it does not close while the simulator runs
+# (still open after 5 minutes, 2026-12-04). Shut down like that, every clone found it on its own
+# boot and ran the library's crash recovery: recounts, a cloud feed rebuild (1 s to 200 s on the
+# Mac Studio), a second import of every file (on the MacBook Pro, 2 of 3 golden simulators; one
+# clone still recovering after 5 minutes). The photo picker most likely shows "Unable to Load
+# Photos" when a test opens it during that work (the logs show the recovery, not the picker): on
+# the slower MacBook Pro AvatarUITests and RichMessagesUITests, on some shards and not on others,
+# clones of one golden simulator passing at 13:04 and failing at 14:23 (v1.0.0-rc2, 2026-12-04).
+# So the golden simulator boots again until a boot finds no open transaction
+# (photo_library_settled), and its clones start without one.
+golden_recipe="2 $(cat "${test_photos[@]}" | shasum | cut -c1-12)"
 clone_golden() {
     local golden_name="$device_name (golden)" golden marker work="$device"
     golden="$(device_named "$golden_name")"
@@ -179,8 +191,16 @@ clone_golden() {
         keyboard_tip_off
         for photo in "${test_photos[@]}"; do add_photo "$photo"; done
         xcrun simctl shutdown "$device"
-        echo "$golden_recipe" > "$HOME/Library/Developer/CoreSimulator/Devices/$golden/data/iphoneblog-golden"
-        stamp "golden simulator built"
+        stamp "golden simulator: photos imported"
+        if photo_library_settled; then
+            xcrun simctl shutdown "$device"
+            echo "$golden_recipe" > "$HOME/Library/Developer/CoreSimulator/Devices/$golden/data/iphoneblog-golden"
+            stamp "golden simulator built"
+        else
+            # Unmarked, so the next step builds it again; this step's clone may meet the recovery.
+            xcrun simctl shutdown "$device" 2>/dev/null || true
+            echo "::warning title=Golden simulator::$golden_name: its photo library still recovered an open transaction on the third boot; the next test step builds it again"
+        fi
     fi
     xcrun simctl shutdown "$work" 2>/dev/null || true
     xcrun simctl delete "$work"
@@ -229,6 +249,39 @@ add_photo() {
     # No library where CoreSimulator keeps it: nothing to check, the tests will tell.
     [[ -f "$library" ]] || { echo "build.sh: no photo library at $library, import unchecked" >&2; return 0; }
     echo "build.sh: $file never reached the photo library" >&2
+    return 1
+}
+
+# Boots the shut-down simulator until its photo library starts with no open transaction, letting
+# each boot's crash recovery finish first (clone_golden); leaves it booted. The photo daemon
+# checks for open transactions several times after the library is available, 14 to 31 s apart on
+# the MacBook Pro; with one it logs "handling 1 outstanding transactions..." and runs the
+# "CrashRecovery: …" operations, which took up to 66 s after the boot there (2026-12-04). So a
+# boot is done when those lines have not changed for 60 s, and the library is settled after a
+# boot without one. The files under PhotoData do not show it: the transactions directory is
+# empty after every shutdown. Three boots at most, six minutes each.
+photo_library_settled() {
+    local round since waited log lines last quiet
+    for round in 1 2 3; do
+        since="$(date '+%Y-%m-%d %H:%M:%S')"
+        xcrun simctl boot "$device" 2>/dev/null || true
+        xcrun simctl bootstatus "$device" -b >/dev/null
+        quiet=0 last=-1
+        for waited in $(seq 0 5 360); do
+            log="$(xcrun simctl spawn "$device" log show --start "$since" --style compact --predicate \
+                'process == "assetsd" AND (composedMessage CONTAINS "Notify library availability" OR composedMessage CONTAINS "Detect and enqueue outstanding" OR composedMessage CONTAINS "outstanding transactions..." OR composedMessage CONTAINS "CrashRecovery")' 2>/dev/null)"
+            lines="$(grep -c . <<<"$log" || true)"
+            if [[ "$lines" == "$last" ]]; then quiet=$(( quiet + 5 )); else quiet=0; last="$lines"; fi
+            [[ "$log" == *"Notify library availability"* ]] && (( quiet >= 60 )) && break
+            sleep 5
+        done
+        if [[ "$log" != *"outstanding transactions..."* && "$log" == *"Notify library availability"* ]]; then
+            stamp "photo library settled (boot $round, $waited s)"
+            return 0
+        fi
+        stamp "photo library: boot $round found an open transaction; recovered for $waited s"
+        (( round < 3 )) && xcrun simctl shutdown "$device"
+    done
     return 1
 }
 
