@@ -172,7 +172,8 @@ public final class ChatKitSession {
         return model.$entries
             .combineLatest(ChatThreadActivity.shared.objectWillChange.prepend(()).map { _ in () })
             .map { entries, _ in
-                entries.map { entry in
+                // Only the threads you wrote in: the list's named others are not "Für dich".
+                entries.filter(\.isMine).map { entry in
                     ChatKitThread(roomID: entry.roomID, roomName: entry.roomName, rootEventID: entry.rootEventID,
                                   rootText: entry.rootText, rootSenderID: entry.rootSender.id,
                                   rootSenderName: entry.rootSender.displayName,

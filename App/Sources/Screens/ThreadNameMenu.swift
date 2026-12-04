@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The thread menu (…) beside the thread's header: "Thread benennen", "Namen ändern",
-/// "Namen entfernen". Only the thread's creator and moderators see it: the thread screen adds it
+/// "Namen entfernen". Only those who may rename the thread see it (ThreadNames' rule): the thread screen adds it
 /// for them alone (ResolvedThreadScreen). Naming and renaming happen in the title itself, in
 /// place (ThreadHeader, through ThreadNames.renameRequest), as does a tap on the title.
 struct ThreadNameMenu: View {

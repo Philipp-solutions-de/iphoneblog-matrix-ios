@@ -1,22 +1,25 @@
 import Foundation
 
-/// Thread names (Thorsten, 2026-12-02 22:24, "Bau das mal"; spec by Brain, the web uses the same).
+/// Thread names (Thorsten, 2026-12-02 22:24, "Bau das mal"; the rule of 2026-12-04, "Gleiche Logik
+/// in App und Web"). The shared rule: iphoneblog-wordpress docs/chat.md, Interfaces, Thread names.
 ///
 /// A name is its own event in the room, not an edit of the start post:
 ///
 ///     type     de.iphoneblog.thread.name
 ///     content  { "name": "…", "m.relates_to": { "rel_type": "m.reference", "event_id": <start post> } }
 ///
-/// The newest such event from the thread's creator or a moderator counts; one from anybody else
-/// is ignored. An empty name takes the name away. Stock Matrix clients do not know the type and
-/// show nothing, so the chat stays usable with them.
+/// Who may name a thread: an admin, always; the thread's owner (who wrote its start post), unless
+/// an admin set the title; anyone who may write in the room, while the thread has no title. The
+/// name events are read oldest first and each counts only if its sender was allowed then; the
+/// others are skipped. An empty name takes the title away. Power levels are the room's current
+/// ones. Stock Matrix clients do not know the type and show nothing.
 ///
 /// The name is the thread's title in the thread screen, the Threads list and "Für dich".
 @MainActor
 final class ThreadNames: ObservableObject {
     static let eventType = "de.iphoneblog.thread.name"
-    /// The power level from which a member is a moderator (Element's "Moderator").
-    static let moderatorLevel = 50
+    /// The power level from which a member is an admin (Element's "Admin").
+    static let adminLevel = 100
 
     /// Names by `roomID|rootEventID`; a thread without a name has no key.
     @Published private(set) var names: [String: String] = [:]
@@ -26,7 +29,9 @@ final class ThreadNames: ObservableObject {
 
     private weak var session: ChatSession?
     private var creators: [String: String] = [:]
-    private var levels: [String: (users: [String: Int], defaultLevel: Int, at: Date)] = [:]
+    /// The title and whether an admin set it, by key, as `resolve` left them.
+    private var states: [String: Resolved] = [:]
+    private var levels: [String: (power: Power, at: Date)] = [:]
     private var fetched: [String: Date] = [:]
     private var running: Set<String> = []
 
@@ -43,18 +48,41 @@ final class ThreadNames: ObservableObject {
         let name: String
     }
 
-    /// The name that counts among events newest first: the first from the creator or a
-    /// moderator. nil when there is none or it was emptied.
-    static func pick(_ newestFirst: [NameEvent], creator: String?, levels: [String: Int], defaultLevel: Int) -> String? {
-        guard let event = newestFirst.first(where: { may(rename: $0.sender, creator: creator, levels: levels, defaultLevel: defaultLevel) }) else {
-            return nil
-        }
-        let name = clean(event.name)
-        return name.isEmpty ? nil : name
+    /// What a room allows: its current power levels, and its creators (room version 12, who
+    /// rank above every level).
+    struct Power: Equatable {
+        var users: [String: Int] = [:]
+        var usersDefault = 0
+        /// The level `m.room.message` needs (events, else events_default).
+        var writeLevel = 0
+        var creators: Set<String> = []
+
+        func level(_ userID: String) -> Int { users[userID] ?? usersDefault }
+        func isAdmin(_ userID: String) -> Bool { creators.contains(userID) || level(userID) >= ThreadNames.adminLevel }
+        func canWrite(_ userID: String) -> Bool { isAdmin(userID) || level(userID) >= writeLevel }
     }
 
-    static func may(rename userID: String, creator: String?, levels: [String: Int], defaultLevel: Int) -> Bool {
-        userID == creator || (levels[userID] ?? defaultLevel) >= moderatorLevel
+    /// A thread's title and whether an admin set it.
+    struct Resolved: Equatable {
+        var title: String?
+        var byAdmin = false
+    }
+
+    /// Whether `userID` may set the title now.
+    static func may(rename userID: String, owner: String?, state: Resolved, power: Power) -> Bool {
+        power.isAdmin(userID) || (userID == owner && !state.byAdmin) || (state.title == nil && power.canWrite(userID))
+    }
+
+    /// The title from the name events, oldest first: each counts if its sender was allowed by
+    /// the title the events before it left.
+    static func resolve(_ oldestFirst: [NameEvent], owner: String?, power: Power) -> Resolved {
+        var state = Resolved()
+        for event in oldestFirst where may(rename: event.sender, owner: owner, state: state, power: power) {
+            let name = clean(event.name)
+            state.title = name.isEmpty ? nil : name
+            state.byAdmin = power.isAdmin(event.sender) && state.title != nil
+        }
+        return state
     }
 
     /// One line, no surrounding space, at most 80 characters.
@@ -68,15 +96,35 @@ final class ThreadNames: ObservableObject {
         ["name": clean(name), "m.relates_to": ["rel_type": "m.reference", "event_id": rootEventID]]
     }
 
-    /// The events of a relations page (`/relations/{root}/m.reference/de.iphoneblog.thread.name`).
-    static func events(fromRelationsPage data: Data) -> [NameEvent] {
+    /// The events of a relations page (`/relations/{root}/m.reference/de.iphoneblog.thread.name`),
+    /// in the page's order, and the token for the next page.
+    static func page(_ data: Data) -> (events: [NameEvent], next: String?) {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let chunk = json["chunk"] as? [[String: Any]] else { return [] }
-        return chunk.compactMap { event in
+              let chunk = json["chunk"] as? [[String: Any]] else { return ([], nil) }
+        let events: [NameEvent] = chunk.compactMap { event in
             guard event["type"] as? String == eventType, let sender = event["sender"] as? String,
                   let content = event["content"] as? [String: Any], let name = content["name"] as? String else { return nil }
             return NameEvent(sender: sender, name: name)
         }
+        return (events, json["next_batch"] as? String)
+    }
+
+    /// The power levels and creators from the room's state events.
+    static func power(levels: [String: Any]?, create: [String: Any]?) -> Power {
+        var power = Power()
+        if let levels {
+            power.users = (levels["users"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
+            power.usersDefault = (levels["users_default"] as? NSNumber)?.intValue ?? 0
+            let events = levels["events"] as? [String: Any] ?? [:]
+            power.writeLevel = (events["m.room.message"] as? NSNumber)?.intValue
+                ?? (levels["events_default"] as? NSNumber)?.intValue ?? 0
+        }
+        // Room version 12: the creators stand above the power levels.
+        if let create, create["room_version"] as? String == "12" {
+            if let sender = create["sender"] as? String { power.creators.insert(sender) }
+            for id in create["additional_creators"] as? [String] ?? [] { power.creators.insert(id) }
+        }
+        return power
     }
 
     // MARK: Server
@@ -88,18 +136,30 @@ final class ThreadNames: ObservableObject {
         if !force, let last = fetched[key], Date().timeIntervalSince(last) < 60 { return }
         guard running.insert(key).inserted, let session else { return }
         defer { running.remove(key) }
-        guard let room = Self.encode(roomID), let root = Self.encode(rootEventID),
-              let data = try? await session.api("GET", "/_matrix/client/v1/rooms/\(room)/relations/\(root)/m.reference/\(Self.eventType)?dir=b&limit=50") else { return }
-        fetched[key] = Date()
-        let events = Self.events(fromRelationsPage: data)
-        guard !events.isEmpty else {
-            if names[key] != nil { names[key] = nil }
-            return
+        guard let room = Self.encode(roomID), let root = Self.encode(rootEventID) else { return }
+        // Oldest first, every page (at most 10 of 50).
+        var events: [NameEvent] = []
+        var from: String?
+        for _ in 0..<10 {
+            let token = from.flatMap { $0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+"))) }
+            let path = "/_matrix/client/v1/rooms/\(room)/relations/\(root)/m.reference/\(Self.eventType)?dir=f&limit=50"
+                + (token.map { "&from=\($0)" } ?? "")
+            guard let data = try? await session.api("GET", path) else { return }
+            let page = Self.page(data)
+            events += page.events
+            guard let next = page.next else { break }
+            from = next
         }
-        let creator = await self.creator(roomID: roomID, rootEventID: rootEventID)
-        let power = await powerLevels(roomID: roomID)
-        let name = Self.pick(events, creator: creator, levels: power.users, defaultLevel: power.defaultLevel)
-        if names[key] != name { names[key] = name }
+        fetched[key] = Date()
+        let state: Resolved
+        if events.isEmpty {
+            state = Resolved()
+        } else {
+            let owner = await self.creator(roomID: roomID, rootEventID: rootEventID)
+            state = Self.resolve(events, owner: owner, power: await power(roomID: roomID))
+        }
+        states[key] = state
+        if names[key] != state.title { names[key] = state.title }
     }
 
     /// Loads the names of many threads, one after another.
@@ -109,12 +169,36 @@ final class ThreadNames: ObservableObject {
         }
     }
 
-    /// Whether the signed-in person may name this thread: its creator or a moderator.
+    /// Finds the named threads of these rooms: the newest name events of each room, whose
+    /// threads are then loaded by the rule (every named thread belongs in the Threads list).
+    func discover(roomIDs: [String]) async {
+        guard let session else { return }
+        let filter = #"{"types":["\#(Self.eventType)"]}"#
+            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#")))!
+        var threads: [(roomID: String, rootEventID: String, creator: String?)] = []
+        for roomID in roomIDs {
+            guard let room = Self.encode(roomID),
+                  let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/messages?dir=b&limit=100&filter=\(filter)"),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            var seen = Set<String>()
+            for event in json["chunk"] as? [[String: Any]] ?? [] {
+                guard event["type"] as? String == Self.eventType,
+                      let relation = (event["content"] as? [String: Any])?["m.relates_to"] as? [String: Any],
+                      relation["rel_type"] as? String == "m.reference", let root = relation["event_id"] as? String,
+                      seen.insert(root).inserted else { continue }
+                threads.append((roomID, root, nil))
+            }
+        }
+        await load(threads)
+    }
+
+    /// Whether the signed-in person may name this thread now (the shared rule).
     func mayRename(roomID: String, rootEventID: String) async -> Bool {
         guard let session else { return false }
-        let creator = await self.creator(roomID: roomID, rootEventID: rootEventID)
-        let power = await powerLevels(roomID: roomID)
-        return Self.may(rename: session.userID, creator: creator, levels: power.users, defaultLevel: power.defaultLevel)
+        let key = Self.key(roomID, rootEventID)
+        if states[key] == nil { await load(roomID: roomID, rootEventID: rootEventID, force: true) }
+        let owner = await self.creator(roomID: roomID, rootEventID: rootEventID)
+        return Self.may(rename: session.userID, owner: owner, state: states[key] ?? Resolved(), power: await power(roomID: roomID))
     }
 
     /// Sends a new name (empty: no name) and shows it at once.
@@ -125,7 +209,9 @@ final class ThreadNames: ObservableObject {
         _ = try await session.api("PUT", "/_matrix/client/v3/rooms/\(room)/send/\(Self.eventType)/\(txn)", body: body)
         let key = Self.key(roomID, rootEventID)
         let cleaned = Self.clean(name)
-        names[key] = cleaned.isEmpty ? nil : cleaned
+        let title = cleaned.isEmpty ? nil : cleaned
+        states[key] = Resolved(title: title, byAdmin: await power(roomID: roomID).isAdmin(session.userID) && title != nil)
+        names[key] = title
         fetched[key] = Date()
     }
 
@@ -140,18 +226,26 @@ final class ThreadNames: ObservableObject {
         return sender
     }
 
-    /// The room's power levels, kept five minutes. Without an answer nobody counts as moderator.
-    private func powerLevels(roomID: String) async -> (users: [String: Int], defaultLevel: Int) {
-        if let known = levels[roomID], Date().timeIntervalSince(known.at) < 300 { return (known.users, known.defaultLevel) }
-        guard let session, let room = Self.encode(roomID),
-              let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/state/m.room.power_levels/"),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return ([:], 0)
+    /// The room's power levels and creators, kept five minutes. Without an answer nobody is an
+    /// admin and everyone may write.
+    private func power(roomID: String) async -> Power {
+        if let known = levels[roomID], Date().timeIntervalSince(known.at) < 300 { return known.power }
+        guard let session, let room = Self.encode(roomID) else { return Power() }
+        func state(_ type: String) async -> [String: Any]? {
+            guard let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/state/\(type)/") else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         }
-        let users = (json["users"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
-        let defaultLevel = (json["users_default"] as? NSNumber)?.intValue ?? 0
-        levels[roomID] = (users, defaultLevel, Date())
-        return (users, defaultLevel)
+        let levelsContent = await state("m.room.power_levels")
+        // The create event's content lacks its sender: the full event has it.
+        var create = await state("m.room.create")
+        if create?["room_version"] as? String == "12",
+           let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/state/m.room.create/?format=event"),
+           let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            create?["sender"] = event["sender"]
+        }
+        let power = Self.power(levels: levelsContent, create: create)
+        if levelsContent != nil { levels[roomID] = (power, Date()) }
+        return power
     }
 
     private static func encode(_ id: String) -> String? {

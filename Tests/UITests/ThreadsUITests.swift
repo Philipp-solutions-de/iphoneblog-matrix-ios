@@ -265,6 +265,30 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-list-named-and-unnamed")
     }
 
+    /// Chat › Threads lists every named thread, also one you never wrote in; an unnamed thread
+    /// of others stays out (Thorsten, 2026-12-04, "Gleiche Logik in App und Web").
+    func testThreadsListShowsEveryNamedThread() throws {
+        let anna = try TestServer.signIn(2)
+        addTeardownBlock { anna.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970)
+        let named = try anna.send("Fremd benannt \(stamp)", in: room)
+        try anna.send("Annas Antwort", in: room, thread: named)
+        try anna.nameThread(named, "Annas Thema \(stamp)", in: room)
+        let unnamed = try anna.send("Fremd ohne Namen \(stamp)", in: room)
+        try anna.send("Annas Antwort", in: room, thread: unnamed)
+
+        let app = try openChannel(inRoom: false)
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
+        threads.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Annas Thema \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "a named thread of others is not in Threads")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fremd ohne Namen \(stamp)")).firstMatch.exists,
+                       "an unnamed thread of others is in Threads")
+        attach(app, "threads-every-named")
+    }
+
     /// #one-Chat lists the #one rooms in order; a tap opens one.
     func testRoomListOpensARoom() throws {
         let app = try openChannel(inRoom: false)
