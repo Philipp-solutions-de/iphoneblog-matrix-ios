@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # Set up the self-hosted GitHub Actions runner on one of the Macs (docs/mac-runner.md).
 #
-#   scripts/mac-runner/setup.sh --count 1                   # the Mac Studio: mac-studio
-#   scripts/mac-runner/setup.sh --machine mbp --count 2     # the MacBook Pro
+#   scripts/mac-runner/setup.sh                    # the Mac Studio
+#   scripts/mac-runner/setup.sh --machine mbp      # the MacBook Pro
 #
 # --machine is the runner label and the instances' names (<machine>, <machine>-2 …), which
 # pick-runner.sh asks for; --count is how many instances, one per job that may run at once
-# (instances above it are stopped and unregistered); --priority is `nice` (the default: nice 20
-# on every core, both Macs) or `background` (nice 20 and the background QoS class: efficiency
-# cores only, too slow for a test shard within its 90 minutes, measured 2026-11-27).
+# (instances above it are stopped and unregistered); --slots is how many of their jobs may boot
+# a simulator at once (simulator-slot.sh); --priority is `nice` (nice 20 on every core),
+# `normal` (no lowering at all) or `background` (nice 20 and the background QoS class:
+# efficiency cores only, too slow for a test shard within its 90 minutes, measured 2026-11-27).
+# Each Mac's decided values are the defaults, so a run without options never undoes them
+# (docs/mac-runner.md, "How many jobs at once" and "Priority"):
+#
+#   mbp           --count 2 --slots 1 --priority normal   (16 GB; Thorsten, 2026-12-01 and -03)
+#   anything else --count 2 --slots 2 --priority nice     (the Mac Studio, 32 GB, his own Mac)
 #
 # Run it as the Mac's admin user, not with sudo: it fetches the registration token with your
 # `gh` login, then asks for your password once (sudo) for the rest. Every step checks first, so
@@ -23,30 +29,49 @@
 #   6. downloads the Actions runner (checksum checked), registers the instances for this one
 #      repository with the machine's label, and starts each as a LaunchDaemon under `ci`, with
 #      the hooks that let one job at a time on this Mac boot a simulator (simulator-slot.sh)
-#   7. on a Mac with a battery: the power switch (jobs only on power) and no sleep on power
+#   7. new simulators for the instances (reset-simulators.sh), none for removed ones
+#   8. on a Mac with a battery: the power switch (jobs only on power) and no sleep on power
+#   9. on a Mac without one: the runners stop at once while macOS Game Mode is on
 set -euo pipefail
 
 repo="Philipp-solutions-de/iphoneblog-matrix-ios"
 user="ci"
-# Four instances by default, so the four test shards of a run go side by side
-# (docs/mac-runner.md, "Test shards").
 machine="mac-studio"
-runner_count=4
-priority=nice
+runner_count=""
+slot_count=""
+priority=""
 as_root=no
 token_file=""
 while (( $# )); do
     case "$1" in
     --machine) machine="$2"; shift 2 ;;
     --count) runner_count="$2"; shift 2 ;;
+    --slots) slot_count="$2"; shift 2 ;;
     --priority) priority="$2"; shift 2 ;;
     --as-root) as_root=yes; token_file="$2"; shift 2 ;;
-    *) echo "usage: $0 [--machine <label>] [--count <n>] [--priority background|nice]" >&2; exit 1 ;;
+    *) echo "usage: $0 [--machine <label>] [--count <n>] [--slots <n>] [--priority nice|normal|background]" >&2; exit 1 ;;
     esac
 done
-[[ "$machine" =~ ^[a-z][a-z0-9-]*$ && "$runner_count" =~ ^[1-9]$ && "$priority" =~ ^(background|nice)$ ]] ||
-    { echo "--machine wants a lowercase label, --count 1 to 9, --priority background or nice." >&2; exit 1; }
-if [[ "$priority" == background ]]; then process_type=Background; else process_type=Standard; fi
+if [[ "$machine" == mbp ]]; then
+    : "${runner_count:=2}" "${slot_count:=1}" "${priority:=normal}"
+else
+    : "${runner_count:=2}" "${slot_count:=2}" "${priority:=nice}"
+fi
+[[ "$machine" =~ ^[a-z][a-z0-9-]*$ && "$runner_count" =~ ^[1-9]$ && "$slot_count" =~ ^[1-9]$ &&
+    "$priority" =~ ^(background|nice|normal)$ ]] ||
+    { echo "--machine wants a lowercase label, --count and --slots 1 to 9, --priority nice, normal or background." >&2; exit 1; }
+# What the runner's LaunchDaemon says about priority; everything the runner starts inherits it.
+case "$priority" in
+background) priority_keys="<key>ProcessType</key><string>Background</string>
+  <key>Nice</key><integer>20</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>LowPriorityBackgroundIO</key><true/>" ;;
+nice) priority_keys="<key>ProcessType</key><string>Standard</string>
+  <key>Nice</key><integer>20</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>LowPriorityBackgroundIO</key><true/>" ;;
+normal) priority_keys="<key>ProcessType</key><string>Standard</string>" ;;
+esac
 labels="$machine"
 slot_name()  { if [[ "$1" == 1 ]]; then echo "$machine"; else echo "$machine-$1"; fi; }
 slot_dir()   { if [[ "$1" == 1 ]]; then echo "/Users/$user/actions-runner"; else echo "/Users/$user/actions-runner-$1"; fi; }
@@ -83,7 +108,7 @@ if [[ "$as_root" != yes ]]; then
         trap 'rm -f "$token_file" "$token_file.remove"' EXIT
     fi
     echo "Now sudo asks for your Mac password."
-    sudo "$0" --as-root "$token_file" --machine "$machine" --count "$runner_count" --priority "$priority"
+    sudo "$0" --as-root "$token_file" --machine "$machine" --count "$runner_count" --slots "$slot_count" --priority "$priority"
     exit 0
 fi
 
@@ -224,7 +249,10 @@ for slot in $(seq 1 "$runner_count"); do
     name="$(slot_name "$slot")"
     label="$(slot_label "$slot")"
     if [[ ! -x "$dir/config.sh" ]]; then
-        if [[ ! -f "$tarball" ]]; then
+        # Checked every time: a download cut short by an aborted run stays behind, and tar
+        # failed on it ("truncated gzip input", 2026-12-03).
+        if ! echo "$runner_sha256  $tarball" | shasum -a 256 -c - >/dev/null 2>&1; then
+            rm -f "$tarball"
             as_ci curl -fsSL -o "$tarball" \
                 "https://github.com/actions/runner/releases/download/v$runner_version/actions-runner-osx-arm64-$runner_version.tar.gz"
             echo "$runner_sha256  $tarball" | shasum -a 256 -c -
@@ -249,7 +277,7 @@ for slot in $(seq 1 "$runner_count"); do
     as_ci sh -c "printf '%s\n' '/Users/$user/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin' > '$dir/.path'"
     as_ci sh -c "printf '%s\n' 'LANG=en_US.UTF-8' 'DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer' \
         'TEST_HOMESERVER_PORT=180${slot}8' 'FIXTURE_PORT=180${slot}9' 'DEVICE_NAME=iPhone 17 Pro (CI $slot)' \
-        'MAC_PRIORITY=$priority' \
+        'MAC_PRIORITY=$priority' 'SIMULATOR_SLOTS=$slot_count' \
         'ACTIONS_RUNNER_HOOK_JOB_STARTED=$hooks/job-started.sh' \
         'ACTIONS_RUNNER_HOOK_JOB_COMPLETED=$hooks/job-completed.sh' > '$dir/.env.new' &&
         if cmp -s '$dir/.env.new' '$dir/.env'; then rm '$dir/.env.new'; else mv '$dir/.env.new' '$dir/.env'; fi"
@@ -280,13 +308,10 @@ for slot in $(seq 1 "$runner_count"); do
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <!-- Low priority, inherited by every process the runner starts (xcodebuild, simctl,
-       the test homeserver): Thorsten's work on this Mac comes first (docs/mac-runner.md,
-       "Priority"). lower-priority.sh covers what launchd starts outside this tree. -->
-  <key>ProcessType</key><string>$process_type</string>
-  <key>Nice</key><integer>20</integer>
-  <key>LowPriorityIO</key><true/>
-  <key>LowPriorityBackgroundIO</key><true/>
+  <!-- Priority, inherited by every process the runner starts (xcodebuild, simctl, the test
+       homeserver): --priority, docs/mac-runner.md "Priority". lower-priority.sh covers what
+       launchd starts outside this tree. -->
+  $priority_keys
   <key>StandardOutPath</key><string>/Users/$user/Library/Logs/$label.log</string>
   <key>StandardErrorPath</key><string>/Users/$user/Library/Logs/$label.log</string>
 </dict></plist>" "$start_runner"
@@ -320,7 +345,14 @@ for slot in $(seq $((runner_count + 1)) 9); do
     echo "$(slot_name "$slot") removed"
 done
 
-# 7. A laptop: jobs only on power, and on power it does not sleep (docs/mac-runner.md,
+# New simulators for the instances, and none for the removed ones. An erase per job does not
+# reset a device's state outside its data (docs/mac-runner.md, "Simulators").
+step "simulators"
+if ! "$here/reset-simulators.sh" "$runner_count"; then
+    echo "WARNING: simulators not renewed; run sudo $here/reset-simulators.sh $runner_count when no job runs"
+fi
+
+# 8. A laptop: jobs only on power, and on power it does not sleep (docs/mac-runner.md,
 # "On a laptop"). caffeinate -s holds off system sleep only while on power; the display may
 # still sleep, and a closed lid without an external display still sleeps.
 if pmset -g batt | grep -q InternalBattery; then
@@ -344,6 +376,44 @@ if pmset -g batt | grep -q InternalBattery; then
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
 </dict></plist>"
+else
+    # 9. A desktop (the Mac Studio): its runners stop at once while macOS Game Mode is on
+    # (docs/mac-runner.md, "The Mac Studio and Game Mode"). Game Mode must follow its automatic
+    # policy, or it reads "on" all the time.
+    step "Game Mode"
+    gpc=/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl
+    if "$gpc" game-mode status 2>/dev/null | grep -q 'forced always on'; then
+        echo "WARNING: Game Mode is forced on, so the runners would never run. Fix, as yourself:" \
+             "$gpc game-mode set auto"
+    fi
+    # Its predecessor, which knew only Game Mode.
+    if [[ -f /Library/LaunchDaemons/de.iphoneblog.ci-runner.game.plist ]]; then
+        launchctl bootout system/de.iphoneblog.ci-runner.game 2>/dev/null || true
+        rm -f /Library/LaunchDaemons/de.iphoneblog.ci-runner.game.plist "$support/game-pause.sh" /var/log/ci-runner-game.log
+        echo "de.iphoneblog.ci-runner.game removed"
+    fi
+    # The switch's earlier version paused ci's processes with SIGSTOP instead of stopping them.
+    if [[ -f "$support/game-paused" ]]; then
+        pkill -CONT -u ci 2>/dev/null || true
+        rm -f "$support/game-paused"
+    fi
+    switch_changed=no
+    cmp -s "$here/studio-switch.sh" "$support/studio-switch.sh" || switch_changed=yes
+    install -m 755 -o root -g wheel "$here/studio-switch.sh" "$support/studio-switch.sh"
+    install_daemon de.iphoneblog.ci-runner.studio "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\"><dict>
+  <key>Label</key><string>de.iphoneblog.ci-runner.studio</string>
+  <key>ProgramArguments</key><array><string>$support/studio-switch.sh</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/var/log/ci-runner-studio.log</string>
+  <key>StandardErrorPath</key><string>/var/log/ci-runner-studio.log</string>
+</dict></plist>"
+    if [[ "$switch_changed" == yes ]]; then # a new script with the same plist: restart it
+        launchctl kickstart -k system/de.iphoneblog.ci-runner.studio
+        echo "de.iphoneblog.ci-runner.studio restarted"
+    fi
 fi
 # xcode-upkeep.sh starts the runners once Xcode is ready (on a laptop through the power
 # switch); until then GitHub sees them offline.

@@ -52,6 +52,7 @@ done
 # Jobs leave simulators and test servers running under the user; end them.
 if id "$user" >/dev/null 2>&1; then
     pkill -u "$user" 2>/dev/null || true
+    pkill -CONT -u "$user" 2>/dev/null || true   # a stopped process (Game Mode pause) ends only once it continues
 fi
 
 for dir in /Users/"$user"/actions-runner /Users/"$user"/actions-runner-*; do
@@ -67,7 +68,7 @@ if [[ -f "$support/home-modes" ]]; then
     sed 's/^/  /' "$support/home-modes"
 fi
 rm -rf "$support"
-rm -f /var/log/ci-runner-pf.log /var/log/ci-runner-xcode.log /var/log/ci-runner-power.log
+rm -f /var/log/ci-runner-pf.log /var/log/ci-runner-xcode.log /var/log/ci-runner-power.log /var/log/ci-runner-game.log /var/log/ci-runner-studio.log
 
 if [[ "$delete_user" == "yes" ]] && dscl . -read "/Users/$user" UniqueID >/dev/null 2>&1; then
     dseditgroup -o edit -d "$user" -t user _developer 2>/dev/null || true

@@ -51,19 +51,20 @@ env:
 jobs:
   pick:
     name: Pick a runner
-    # The MacBook Pro when online and the code is ours; the Mac Studio only after the MBP has
-    # been offline for MAC_FALLBACK_MINUTES; GitHub's hosted Xcode 27 image otherwise
-    # (docs/mac-runner.md, "Which runner"). On GitHub's Ubuntu runner: the repository is public,
-    # so its minutes are free, and iron serves private repositories only.
+    # The Macs while the code is ours: the MacBook Pro while it has a free instance, else the
+    # first free instance on either Mac. GitHub's hosted Xcode 27 image when no Mac is online
+    # (docs/mac-runner.md, "Which runner"). First it waits for later pushes to main
+    # (docs/mac-runner.md, "Runs that merge"). On GitHub's Ubuntu runner: the repository is
+    # public, so its minutes are free, and iron serves private repositories only.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
-      actions: read
+      actions: write        # ci-superseded.py cancels its own run
+      pull-requests: read
     outputs:
       runs-on: ${{ steps.pick.outputs.runs-on }}
       where: ${{ steps.pick.outputs.where }}
-      machine: ${{ steps.pick.outputs.machine }}
       last-main-tests: ${{ steps.last.outputs.tests }}
       tests: ${{ steps.scope.outputs.tests }}
       shards: ${{ steps.scope.outputs.shards }}
@@ -73,7 +74,14 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
       - name: Test the choice
-        run: scripts/mac-runner/test-pick-runner.sh
+        run: |
+          scripts/mac-runner/test-pick-runner.sh
+          scripts/test-ci-superseded.sh
+      - name: Wait a minute for later pushes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/ci-superseded.py wait
       - name: Pick
         id: pick
         env:
@@ -82,7 +90,6 @@ jobs:
           REPO: ${{ github.repository }}
           MAC_RUNNER: ${{ vars.MAC_RUNNER }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
-          FALLBACK_MINUTES: ${{ vars.MAC_FALLBACK_MINUTES || '30' }}
         run: |
           scripts/mac-runner/pick-runner.sh >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
           cat reason.txt
@@ -125,6 +132,10 @@ jobs:
     timeout-minutes: 60
     outputs:
       seconds: ${{ steps.took.outputs.seconds }}
+    permissions:
+      contents: read
+      actions: write        # ci-superseded.py cancels its own run
+      pull-requests: read
     steps:
       # For the 15-minute budget (docs/mac-runner.md, "Smoke and full runs").
       - name: Start the clock
@@ -134,9 +145,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # Low CPU priority for everything this job starts on the Mac, simulators included: nice 20
-      # and the background QoS class on the Mac Studio, nice 20 on every core on the MacBook Pro
-      # (its runner .env says MAC_PRIORITY=nice). docs/mac-runner.md, "Priority".
+      # A run that waited for a Mac and has a later run behind it gives way to that one
+      # (docs/mac-runner.md, "Runs that merge").
+      - name: Later run or closed pull request?
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/ci-superseded.py check
+
+      # Low CPU priority for everything this job starts on the Mac Studio, simulators included:
+      # nice 20 on every core. The MacBook Pro runs CI at normal priority (its runner .env says
+      # MAC_PRIORITY=normal) and the loop does nothing there. docs/mac-runner.md, "Priority".
       - name: Low priority (self-hosted Mac)
         if: runner.environment == 'self-hosted'
         run: nohup scripts/mac-runner/lower-priority.sh >/dev/null 2>&1 &
@@ -184,21 +203,20 @@ jobs:
         id: took
         run: echo "seconds=$(( $(date +%s) - BUILD_STARTED ))" >> "$GITHUB_OUTPUT"
 
-      # The shards test these products without building. On the Mac they stay on its disk; on
-      # GitHub every shard is another machine, so they travel as an artifact, in a tar because
-      # an artifact drops the executable bits.
-      - name: Hand the products to the shards (self-hosted Mac)
+      # The shards test these products without building. A shard on the same Mac takes them from
+      # its disk; a shard on the other Mac, or anywhere on GitHub, is another machine, so they
+      # also travel as an artifact, in a tar because an artifact drops the executable bits
+      # (docs/mac-runner.md, "Test shards").
+      - name: Hand the products to the shards on this Mac (self-hosted Mac)
         if: runner.environment == 'self-hosted'
         run: |
           mkdir -p "$HOME/ci-products"
           find "$HOME/ci-products" -mindepth 1 -maxdepth 1 -mtime +1 -exec rm -rf {} +
           rm -rf "$HOME/ci-products/$GITHUB_RUN_ID"
           cp -Rp build/DerivedData/Build/Products "$HOME/ci-products/$GITHUB_RUN_ID"
-      - name: Pack the products (GitHub)
-        if: runner.environment == 'github-hosted'
+      - name: Pack the products
         run: tar -cf build/products.tar -C build/DerivedData/Build Products
-      - name: Hand the products to the shards (GitHub)
-        if: runner.environment == 'github-hosted'
+      - name: Hand the products to the shards elsewhere
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: products
@@ -239,22 +257,52 @@ jobs:
           path: build/*.log
           if-no-files-found: ignore
 
+  shards:
+    name: Send the shards
+    # Once the build is done: as many shards to the MacBook Pro as it has free instances, the
+    # rest to the first free instance on either Mac; all to GitHub on a hosted run
+    # (docs/mac-runner.md, "Which runner"). One shard on a smoke run, four on a full run.
+    needs: [pick, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.shards.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Send
+        id: shards
+        env:
+          WHERE: ${{ needs.pick.outputs.where }}
+          SHARDS: ${{ needs.pick.outputs.shards }}
+          REPO: ${{ github.repository }}
+          STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
+        run: |
+          scripts/mac-runner/pick-runner.sh shards >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
+          cat reason.txt
+          echo "Shards: $(tail -1 reason.txt)" >> "$GITHUB_STEP_SUMMARY"
+
   test:
     name: Tests (${{ matrix.shard }}/4)
-    needs: [pick, build]
-    runs-on: ${{ fromJSON(needs.pick.outputs.runs-on) }}
+    needs: [pick, build, shards]
+    runs-on: ${{ matrix.runs-on }}
     # About 25 minutes a shard on the Mac Studio; GitHub's runners are slower and busier.
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        # [1] on a smoke run: one job, one simulator; [1, 2, 3, 4] on a full run.
-        shard: ${{ fromJSON(needs.pick.outputs.shards) }}
+      # [1] on a smoke run: one job, one simulator; [1, 2, 3, 4] on a full run.
+      matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}
     env:
       SHARD: ${{ matrix.shard }}
       TESTS: ${{ needs.pick.outputs.tests }}
       BUILD_SECONDS: ${{ needs.build.outputs.seconds }}
       TEST_WITHOUT_BUILDING: "1"
+    permissions:
+      contents: read
+      actions: write        # ci-superseded.py cancels its own run
+      pull-requests: read
     steps:
       # After the runner's hook, so the wait for the Mac's simulator slot does not count.
       - name: Start the clock
@@ -264,9 +312,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # Low CPU priority for everything this job starts on the Mac, simulators included: nice 20
-      # and the background QoS class on the Mac Studio, nice 20 on every core on the MacBook Pro
-      # (its runner .env says MAC_PRIORITY=nice). docs/mac-runner.md, "Priority".
+      - name: Pull request closed?
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/ci-superseded.py closed
+
+      # Low CPU priority for everything this job starts on the Mac Studio, simulators included:
+      # nice 20 on every core. The MacBook Pro runs CI at normal priority (its runner .env says
+      # MAC_PRIORITY=normal) and the loop does nothing there. docs/mac-runner.md, "Priority".
       - name: Low priority (self-hosted Mac)
         if: runner.environment == 'self-hosted'
         run: nohup scripts/mac-runner/lower-priority.sh >/dev/null 2>&1 &
@@ -278,19 +332,29 @@ jobs:
         with:
           enable-cache: false
 
-      - name: Take the products (self-hosted Mac)
+      # From this Mac's disk when "Build" ran here; from the artifact on the other Mac and on
+      # GitHub (docs/mac-runner.md, "Test shards").
+      - name: Take the products from this Mac's disk (self-hosted Mac)
+        id: local
         if: runner.environment == 'self-hosted'
         run: |
-          mkdir -p build/DerivedData/Build
-          cp -Rp "$HOME/ci-products/$GITHUB_RUN_ID" build/DerivedData/Build/Products
-      - name: Take the products (GitHub)
-        if: runner.environment == 'github-hosted'
+          if [ -d "$HOME/ci-products/$GITHUB_RUN_ID" ]; then
+            mkdir -p build/DerivedData/Build
+            cp -Rp "$HOME/ci-products/$GITHUB_RUN_ID" build/DerivedData/Build/Products
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+            echo "products from this Mac's disk"
+          else
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "\"Build\" ran on the other Mac; taking its artifact"
+          fi
+      - name: Take the products (artifact)
+        if: steps.local.outputs.found != 'yes'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: products
           path: build
-      - name: Unpack the products (GitHub)
-        if: runner.environment == 'github-hosted'
+      - name: Unpack the products (artifact)
+        if: steps.local.outputs.found != 'yes'
         run: |
           mkdir -p build/DerivedData/Build
           tar -xf build/products.tar -C build/DerivedData/Build
@@ -469,7 +533,7 @@ jobs:
 
   report:
     name: Report a red scheduled build
-    needs: [pick, build, test, testflight, testflight-after-tests]
+    needs: [pick, build, shards, test, testflight, testflight-after-tests]
     if: failure() && (github.event_name == 'schedule' || inputs.nightly)
     runs-on: ubuntu-latest
     permissions:

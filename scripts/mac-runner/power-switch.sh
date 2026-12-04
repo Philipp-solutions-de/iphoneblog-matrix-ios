@@ -39,12 +39,17 @@ services() { daemons; agents; }
 hold=/Users/Shared/ci-runner-hold
 on_power() { [ ! -e "$hold" ] && pmset -g ps | head -1 | grep -q "'AC Power'"; }
 
-# The CPU gate (infra docs/runners.md, "The CPU gate"; Thorsten, 2026-11-27): on the MacBook Pro a
-# root daemon opens it only at home, on power and while he is idle. Closed means stop at once,
-# a job in the middle included: every runner out, then every process of the user ci (the job,
-# its simulators, its build service). A Mac without the gate (the Mac Studio) has no state file.
+# The CPU gate (infra docs/runners.md, "The CPU gate"): on the MacBook Pro a root daemon closes
+# it when the Mac is away from home, on battery or Thorsten is using it. The runners obey only
+# the first two (Thorsten, 2026-12-01: CI runs while he works, at normal priority); the reason
+# `active` alone leaves them running. Closed for another reason means stop at once, a job in the
+# middle included: every runner out, then every process of the user ci (the job, its simulators,
+# its build service). A Mac without the gate (the Mac Studio) has no state file.
 gate=/Users/Shared/cpu-gate/state
-gate_closed() { [ -f "$gate" ] && [ "$(head -1 "$gate")" = closed ]; }
+gate_closed() {
+    [ -f "$gate" ] && [ "$(head -1 "$gate")" = closed ] || return 1
+    [ -n "$(sed -n 2p "$gate" | tr ' ' '\n' | grep -vx active | grep .)" ]
+}
 if gate_closed; then
     rm -f "$dir/idle-on-battery"
     why="gate closed ($(sed -n 2p "$gate"))"

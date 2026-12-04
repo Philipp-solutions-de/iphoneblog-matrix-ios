@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for simulator-slot.sh: one holder at a time, a build job skips the slot, the next job
-# gets it when the holder gives it back or dies, and only the holder can give it back.
+# gets it when the holder gives it back or dies, only the holder can give it back, and a Mac
+# with two slots lets two jobs hold one each.
 #   scripts/mac-runner/test-simulator-slot.sh
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -43,5 +44,20 @@ check "a dead holder's slot is taken over" '[[ "$(cat "$SIMULATOR_SLOT/pid")" ==
 
 slot "$c" give >/dev/null
 check "given back, the slot is free" '[[ ! -e "$SIMULATOR_SLOT" ]]'
+
+# Two slots (the Mac Studio): two jobs hold one each, the third waits.
+export SIMULATOR_SLOTS=2
+worker; d=$!; worker; e=$!; worker; f=$!
+slot "$d" take >/dev/null; slot "$e" take >/dev/null
+check "two slots: two jobs hold one each" '[[ "$(cat "$SIMULATOR_SLOT/pid")" == "$d" && "$(cat "$SIMULATOR_SLOT-2/pid")" == "$e" ]]'
+slot "$f" take > "$tmp/f.log" & waiter=$!
+sleep 7
+check "two slots: the third job waits" 'kill -0 "$waiter" 2>/dev/null'
+slot "$e" give >/dev/null
+wait "$waiter"
+check "two slots: the third gets the slot given back" '[[ "$(cat "$SIMULATOR_SLOT-2/pid")" == "$f" && "$(cat "$SIMULATOR_SLOT/pid")" == "$d" ]]'
+slot "$d" give >/dev/null; slot "$f" give >/dev/null
+check "two slots: both free again" '[[ ! -e "$SIMULATOR_SLOT" && ! -e "$SIMULATOR_SLOT-2" ]]'
+unset SIMULATOR_SLOTS
 
 (( fails == 0 )) && echo "all simulator-slot tests passed" || { echo "$fails failed"; exit 1; }

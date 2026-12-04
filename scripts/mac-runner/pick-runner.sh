@@ -1,62 +1,41 @@
 #!/usr/bin/env bash
-# Decide where "Build and test" runs: one of the self-hosted Macs or GitHub's hosted runner
-# (docs/mac-runner.md, "Which runner"). Called by the job "Pick a runner" in build.yml;
-# prints `runs-on=<json>`, `where=mac|hosted` and `machine=<label>|hosted` for $GITHUB_OUTPUT
-# and the reason on stderr.
+# Decide where "Build and test" runs: the self-hosted Macs or GitHub's hosted runner
+# (docs/mac-runner.md, "Which runner"). Called twice by build.yml:
+#
+#   pick-runner.sh          job "Pick a runner": prints `where=mac|hosted` and `runs-on=<json>`
+#                           for "Build"
+#   pick-runner.sh shards   job "Send the shards", after "Build": prints `matrix=<json>`, one
+#                           `runs-on` per test shard
+#
+# The MacBook Pro comes first: a job goes to the label `mbp` while the MacBook Pro has a free
+# instance for it, otherwise to `[self-hosted, macOS]`, which every instance on both Macs
+# carries: the first that is free takes it. So a run's shards spread over the MacBook Pro and
+# the Mac Studio. The Mac Studio's runners are offline while Game Mode is on (studio-switch.sh,
+# Thorsten 2026-12-03); then a job for `[self-hosted, macOS]` waits for the MacBook Pro.
+# Outputs go to stdout for $GITHUB_OUTPUT, the reason to stderr.
 #
 # Input, all from the environment:
 #   EVENT_NAME     github.event_name
 #   HEAD_REPO      github.event.pull_request.head.repo.full_name (empty unless pull_request)
 #   REPO           github.repository
 #   MAC_RUNNER     the repository variable: "off" sends every job to GitHub
-#   MAC_MACHINES   the Macs, first the default and then the fallbacks (default "mbp mac-studio":
-#                  the MacBook Pro, the Mac Studio only when it is away); each is a runner label
-#                  and name prefix
+#   FIRST          the Mac that comes first (default mbp); its label and name prefix
+#   MACS           every Mac's label and name prefix (default "mbp mac-studio")
+#   WHERE          shards only: what "Pick a runner" answered (mac or hosted)
+#   SHARDS         shards only: their numbers as a JSON list, or how many (default 4)
 #   STATUS_TOKEN   a token that may read the repository's runners (Administration: read)
-#   FALLBACK_MINUTES  how long the default Mac may be offline before a fallback takes the run
-#                  (default 30)
 #   RUNNERS_JSON   test hook: a file holding the API's answer instead of asking GitHub
 set -euo pipefail
 
 hosted='"xcode-27"'
-read -r -a machines <<<"${MAC_MACHINES:-mbp mac-studio}"
-fallback_minutes="${FALLBACK_MINUTES:-30}"
-poll_seconds="${POLL_SECONDS:-30}"
+mac='["self-hosted","macOS"]'
+first="${FIRST:-mbp}"
+first_on="[\"self-hosted\",\"$first\"]"
+read -r -a macs <<<"${MACS:-mbp mac-studio}"
 
 title() { # label → what the reason calls it
     case "$1" in mbp) echo "the MacBook Pro" ;; mac-studio) echo "the Mac Studio" ;; *) echo "the Mac $1" ;; esac
 }
-answer() { # machine-label|hosted, reason
-    echo "$2" >&2
-    if [[ "$1" == hosted ]]; then
-        echo "runs-on=$hosted"; echo "where=hosted"; echo "machine=hosted"
-    else
-        echo "runs-on=[\"self-hosted\",\"$1\"]"; echo "where=mac"; echo "machine=$1"
-    fi
-    exit 0
-}
-joined() { # separator, items… → "a, b" or "a and b"
-    local sep="$1"; shift
-    local out="" i
-    for i in "$@"; do out="${out:+$out$sep}$i"; done
-    echo "$out"
-}
-
-# Strangers' code never reaches a Mac. A pull request from a fork, or any event this list
-# does not know, goes to GitHub. The weekly run stays there on purpose: it checks the hosted
-# image the TestFlight job needs.
-case "${EVENT_NAME:-}" in
-push|workflow_dispatch) ;;
-pull_request)
-    [[ -n "${HEAD_REPO:-}" && "${HEAD_REPO}" == "${REPO:-}" ]] ||
-        answer hosted "hosted: pull request from ${HEAD_REPO:-an unknown repository}, not $REPO"
-    ;;
-*) answer hosted "hosted: event ${EVENT_NAME:-none} always runs on GitHub" ;;
-esac
-[[ "${MAC_RUNNER:-}" != "off" ]] || answer hosted "hosted: repository variable MAC_RUNNER is off"
-[[ -n "${STATUS_TOKEN:-}" || -n "${RUNNERS_JSON:-}" ]] ||
-    answer hosted "hosted: no MAC_RUNNER_STATUS_TOKEN, so the Macs' state is unknown"
-
 runners_json() {
     if [[ -n "${RUNNERS_JSON:-}" ]]; then
         cat "$RUNNERS_JSON"
@@ -66,43 +45,83 @@ runners_json() {
             "https://api.github.com/repos/$REPO/actions/runners?per_page=100"
     fi
 }
-state_of() { # machine, json → "online busy", "online idle", "offline" or "missing"
-    # A Mac's instances are named <label>, <label>-2 … (setup.sh). Idle means every online
-    # instance is free: a run needs one for its build and then one per test shard. An instance
-    # that is offline alone does not send the run away.
-    jq -r --arg m "$1" '
-        [.runners[] | select(.name == $m or (.name | test("^" + $m + "-[0-9]+$")))] as $r |
+# A Mac's instances are named <label>, <label>-2 … (setup.sh).
+instances='[.runners[] | select(.name == $m or (.name | test("^" + $m + "-[0-9]+$")))]'
+state_of() { # machine, json → "online, n free", "offline" or "missing"
+    jq -r --arg m "$1" "$instances"' as $r |
         [$r[] | select(.status == "online")] as $on |
         if ($r | length) == 0 then "missing"
         elif ($on | length) == 0 then "offline"
-        elif any($on[]; .busy) then "online busy" else "online idle" end' <<<"$2"
+        else "online, \([$on[] | select(.busy | not)] | length) free" end' <<<"$2"
+}
+free_of() { # machine, json → number of online instances without a job
+    jq -r --arg m "$1" "[$instances"'[] | select(.status == "online" and (.busy | not))] | length' <<<"$2"
 }
 
-# The first Mac is the default (Thorsten, 2026-11-25: the MacBook Pro; the Mac Studio is only a
-# fallback, so a run there never slows the machine he works on). While the default is online,
-# busy or not, the run goes to it and waits for a free instance there. Only when it has been
-# offline for FALLBACK_MINUTES does a fallback take the run, and only one that is online and
-# idle; otherwise GitHub. A default Mac that is not registered at all is skipped at once.
-default="${machines[0]}"
-fallbacks=("${machines[@]:1}")
-deadline=$(( $(date +%s) + fallback_minutes * 60 ))
-while :; do
-    json="$(runners_json)" || answer hosted "hosted: GitHub's runner API did not answer (token expired?)"
-    state="$(state_of "$default" "$json")"
-    case "$state" in
-    "online idle") answer "$default" "$default: $(title "$default") is online and idle" ;;
-    "online busy") answer "$default" "$default: $(title "$default") is online; the run waits for a free instance there" ;;
-    missing) break ;;
-    esac
-    (( $(date +%s) + poll_seconds <= deadline )) || break
-    echo "$(title "$default") is offline; asking again in $poll_seconds s (fallback after $fallback_minutes minutes)" >&2
-    sleep "$poll_seconds"
+if [[ "${1:-}" == shards ]]; then
+    # The shards' numbers: a JSON list ("[1]" on a smoke run, "[1, 2, 3, 4]" on a full one) or
+    # a count.
+    if [[ "${SHARDS:-4}" == \[* ]]; then
+        read -r -a numbers <<<"$(jq -r 'map(tostring) | join(" ")' <<<"$SHARDS")"
+    else
+        read -r -a numbers <<<"$(seq -s ' ' 1 "${SHARDS:-4}")"
+    fi
+    n="${#numbers[@]}"
+    matrix() { # runs-on of each shard, in order → {"include":[{"shard":1,"runs-on":…},…]}
+        local i=0 out="" r
+        for r in "$@"; do out="${out:+$out,}{\"shard\":${numbers[$i]},\"runs-on\":$r}"; i=$((i + 1)); done
+        echo "matrix={\"include\":[$out]}"
+    }
+    if [[ "${WHERE:-}" != mac ]]; then
+        echo "hosted: every shard on GitHub" >&2
+        matrix $(for _ in $(seq 1 "$n"); do echo "$hosted"; done)
+        exit 0
+    fi
+    if ! json="$(runners_json)"; then
+        echo "mac: GitHub's runner API did not answer; every shard to the first free instance" >&2
+        matrix $(for _ in $(seq 1 "$n"); do echo "$mac"; done)
+        exit 0
+    fi
+    free="$(free_of "$first" "$json")"
+    (( free <= n )) || free="$n"
+    echo "mac: $(title "$first") has $free free, so $free shard(s) there and $((n - free)) to the first free instance on either Mac" >&2
+    matrix $(for i in $(seq 1 "$n"); do if (( i <= free )); then echo "$first_on"; else echo "$mac"; fi; done)
+    exit 0
+fi
+
+answer() { # where, runs-on, reason
+    echo "$3" >&2
+    echo "where=$1"; echo "runs-on=$2"
+    exit 0
+}
+
+# Strangers' code never reaches a Mac. A pull request from a fork, or any event this list
+# does not know, goes to GitHub. The weekly run stays there on purpose: it checks the hosted
+# image the TestFlight job needs.
+case "${EVENT_NAME:-}" in
+push|workflow_dispatch) ;;
+pull_request)
+    [[ -n "${HEAD_REPO:-}" && "${HEAD_REPO}" == "${REPO:-}" ]] ||
+        answer hosted "$hosted" "hosted: pull request from ${HEAD_REPO:-an unknown repository}, not $REPO"
+    ;;
+*) answer hosted "$hosted" "hosted: event ${EVENT_NAME:-none} always runs on GitHub" ;;
+esac
+[[ "${MAC_RUNNER:-}" != "off" ]] || answer hosted "$hosted" "hosted: repository variable MAC_RUNNER is off"
+[[ -n "${STATUS_TOKEN:-}" || -n "${RUNNERS_JSON:-}" ]] ||
+    answer hosted "$hosted" "hosted: no MAC_RUNNER_STATUS_TOKEN, so the Macs' state is unknown"
+json="$(runners_json)" || answer hosted "$hosted" "hosted: GitHub's runner API did not answer (token expired?)"
+
+# While any Mac is online, busy or not, the run goes to the Macs and a queued job waits there
+# rather than on GitHub, where a run takes over 100 minutes. Only when no Mac is online does
+# GitHub take it.
+any_online=no seen=""
+for m in "${macs[@]}"; do
+    state="$(state_of "$m" "$json")"
+    seen="${seen:+$seen, }$(title "$m") is $state"
+    [[ "$state" != online* ]] || any_online=yes
 done
-away="$(title "$default") is $state"
-for m in "${fallbacks[@]}"; do
-    fstate="$(state_of "$m" "$json")"
-    [[ "$fstate" != "online idle" ]] ||
-        answer "$m" "$m: $away, $(title "$m") is online and idle (fallback)"
-    away="$away, $(title "$m") is $fstate"
-done
-answer hosted "hosted: $away"
+[[ "$any_online" == yes ]] || answer hosted "$hosted" "hosted: $seen"
+if (( $(free_of "$first" "$json") > 0 )); then
+    answer mac "$first_on" "mac: $seen; the build on $(title "$first")"
+fi
+answer mac "$mac" "mac: $seen; the build on the first free instance"

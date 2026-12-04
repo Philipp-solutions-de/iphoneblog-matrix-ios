@@ -26,8 +26,29 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  superseded:
+    name: Wait a minute for later pushes
+    # A run with a later run of the same branch behind it, or for a closed pull request, gives
+    # way (docs/mac-runner.md, "Runs that merge"). On Ubuntu: free for this public repository.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write        # ci-superseded.py cancels its own run
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: scripts/ci-superseded.py wait
+
   perf:
     name: Performance tests
+    needs: superseded
     runs-on: xcode-27
     # About 60 minutes for a full run; up to 75 more when the regressed tests run twice more.
     timeout-minutes: 140
