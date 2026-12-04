@@ -234,6 +234,37 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-list")
     }
 
+    /// In the threads list a named thread shows its channel and its name, not who started it; an
+    /// unnamed one keeps who started it above its first line (Thorsten, 2026-12-04).
+    func testNamedThreadRowLeavesOutTheAuthor() throws {
+        let anna = try TestServer.signIn(2), me = try TestServer.signIn(1)
+        addTeardownBlock { anna.signOut(); me.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970)
+        let unnamed = try anna.send("Ohne Namen \(stamp)", in: room)
+        try me.send("Dabei", in: room, thread: unnamed)
+        let named = try anna.send("Mit Namen \(stamp)", in: room)
+        try me.send("Dabei", in: room, thread: named)
+        try anna.nameThread(named, "Benannter Thread \(stamp)", in: room)
+
+        let app = try openChannel(inRoom: false)
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
+        threads.tap()
+        let namedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Benannter Thread \(stamp)")).firstMatch
+        let unnamedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Ohne Namen \(stamp)")).firstMatch
+        XCTAssertTrue(namedRow.waitForExistence(timeout: 60), "the named thread is not listed with its name")
+        XCTAssertTrue(unnamedRow.waitForExistence(timeout: 30), "the unnamed thread is not listed")
+        sleep(1)
+        XCTAssertTrue(namedRow.label.contains("#"), "the named row shows no channel: \(namedRow.label)")
+        XCTAssertFalse(namedRow.label.contains("Anna K."), "the named row still shows who started it: \(namedRow.label)")
+        XCTAssertTrue(unnamedRow.label.contains("Anna K."), "the unnamed row does not show who started it: \(unnamedRow.label)")
+        for (row, name) in [(namedRow, "thread-row-named"), (unnamedRow, "thread-row-unnamed")] {
+            let shot = XCTAttachment(screenshot: row.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        }
+        attach(app, "threads-list-named-and-unnamed")
+    }
+
     /// #one-Chat lists the #one rooms in order; a tap opens one.
     func testRoomListOpensARoom() throws {
         let app = try openChannel(inRoom: false)
