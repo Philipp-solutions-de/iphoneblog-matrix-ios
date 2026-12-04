@@ -498,7 +498,8 @@ struct ChatThreadsEntryRow: View {
     }
 }
 
-/// One thread: where it is, who started it with what, how many replies and who wrote last.
+/// One thread: where it is, who started it with what (a named thread: its name instead of who
+/// started it), how many replies and who wrote last.
 struct ChatThreadRow: View {
     let entry: ChatThreadEntry
     let isUnread: Bool
@@ -531,10 +532,16 @@ struct ChatThreadRow: View {
                         Circle().fill(style.colors.highlight).frame(width: 9, height: 9)
                     }
                 }
-                Text(entry.rootSender.displayName ?? entry.rootSender.id)
-                    .font(style.fonts.senderName)
-                    .foregroundStyle(style.colors.ink)
-                if let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID) {
+                let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
+                // Who started it only for an unnamed thread: a named one has its name as title and
+                // just the channel above it (Thorsten, 2026-12-04).
+                if name == nil {
+                    Text(entry.rootSender.displayName ?? entry.rootSender.id)
+                        .font(style.fonts.senderName)
+                        .foregroundStyle(style.colors.ink)
+                        .accessibilityIdentifier("thread.author")
+                }
+                if let name {
                     // A named thread: the name is its title, the start post one line below.
                     Text(name)
                         .font(.body.weight(.semibold))
