@@ -502,9 +502,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/testflight
 
-  # A release: the tag v<APP_VERSION> builds the live app and uploads it to its TestFlight, after
-  # every test of this run is green. A person checks it there and submits that very build in App
-  # Store Connect (docs/releasing.md). The build number is this workflow's run number, which
+  # A release: the tag v<APP_VERSION>, or a candidate v<APP_VERSION>-rc<n>, builds the live app
+  # and uploads it to its TestFlight, after every test of this run is green. A person checks it
+  # there and submits that very build in App Store Connect (docs/releasing.md). The build number is this workflow's run number, which
   # main and tags share, so it only ever grows. The environment `apple` admits tags v* too.
   release:
     name: TestFlight (live app, release ${{ github.ref_name }})
