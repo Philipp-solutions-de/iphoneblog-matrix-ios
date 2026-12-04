@@ -73,7 +73,24 @@ struct TimelineItemRowStylerView<Content: View>: View {
         (timelineItem as? ImageRoomTimelineItem)?.content.caption != nil || (timelineItem as? VideoRoomTimelineItem)?.content.caption != nil
     }
 
+    @ObservedObject private var headerRoots = ChatHeaderRoots.shared
+
+    /// The start post of a thread whose header the app draws (ChatHeaderRoots): not repeated,
+    /// only its reply count under it.
+    private var isShownInHeader: Bool {
+        isThreadRoot && timelineItem.id.eventID.map(headerRoots.roots.contains) == true
+    }
+
     var body: some View {
+        if isShownInHeader {
+            // The live reply count stays: members read it here, under the header.
+            threadRootFooter
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: style.metrics.avatarGap) {
                 avatarColumn
