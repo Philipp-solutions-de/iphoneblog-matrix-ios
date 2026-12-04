@@ -55,6 +55,12 @@ pull request ──▶ main ──●──────●──────●�
    build.yml builds and tests the tag, and only when every test is green builds the **live** app
    and uploads it to its TestFlight ("TestFlight (live app, release v1.0.0)"). The tag must be
    `v` plus `APP_VERSION` from `brand.env`; `scripts/release-version.sh` stops the run otherwise.
+
+   **A release candidate** is the same with `-rc<n>`: `v1.0.0-rc1`, `v1.0.0-rc2`, … Its live
+   build carries the version it is a candidate for (1.0.0; Apple takes no "-rc"), so the
+   candidate that passes the check is the build you submit, and a failed one costs only the next
+   number. The tag `v1.0.0` is then optional: set it on the commit of the submitted candidate
+   to mark the release, knowing that it uploads one more live build of that commit.
 4. **Check the live build** in TestFlight on a phone, against live.
 5. **Submit that build** in App Store Connect: the version's build is the one from step 3, with
    "Manually release this version". The checklist for the first submission is
