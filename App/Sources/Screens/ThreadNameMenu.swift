@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The thread menu (…) beside the thread's header: "Thread benennen", "Namen ändern",
-/// "Namen entfernen". Only the thread's creator and moderators see it (ThreadNames).
+/// "Namen entfernen". Only the thread's creator and moderators see it (ThreadNames). A tap on
+/// the thread's title opens the same rename sheet (ThreadHeader, ThreadNames.renameRequest).
 struct ThreadNameMenu: View {
     let thread: Router.ThreadRoute
     @ObservedObject private var names: ThreadNames
@@ -22,8 +23,7 @@ struct ThreadNameMenu: View {
             if mayRename {
                 Menu {
                     Button {
-                        draft = current ?? ""
-                        editing = true
+                        startEditing()
                     } label: {
                         Label(current == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
                     }
@@ -49,6 +49,12 @@ struct ThreadNameMenu: View {
         .task(id: thread) {
             mayRename = await names.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID)
         }
+        // The same sheet when the title is tapped (ThreadHeader).
+        .onChange(of: names.renameRequest) { _, request in
+            guard let request, request == thread else { return }
+            names.renameRequest = nil
+            if mayRename { startEditing() }
+        }
         .alert(current == nil ? "Thread benennen" : "Namen ändern", isPresented: $editing) {
             TextField("Name", text: $draft)
                 .accessibilityIdentifier("thread.rename.field")
@@ -61,6 +67,11 @@ struct ThreadNameMenu: View {
         .alert("Der Name ließ sich nicht sichern.", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         }
+    }
+
+    private func startEditing() {
+        draft = current ?? ""
+        editing = true
     }
 
     private func save(_ name: String) {

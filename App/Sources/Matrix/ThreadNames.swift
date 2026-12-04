@@ -20,6 +20,9 @@ final class ThreadNames: ObservableObject {
 
     /// Names by `roomID|rootEventID`; a thread without a name has no key.
     @Published private(set) var names: [String: String] = [:]
+    /// A tap on the thread's title asks the thread menu for its rename sheet (Thorsten,
+    /// 2026-12-04: "Thread umbenennen soll auch bei Klick auf den Titel funktionieren").
+    @Published var renameRequest: Router.ThreadRoute?
 
     private weak var session: ChatSession?
     private var creators: [String: String] = [:]
