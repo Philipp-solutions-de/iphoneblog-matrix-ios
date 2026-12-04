@@ -103,7 +103,7 @@ final class EpisodePlayer: ObservableObject {
     private var sessionMode: AVAudioSession.Mode { episode?.isAudio == true ? .spokenAudio : .moviePlayback }
 
     private static func nowPlaying(_ episode: Episode) async -> [AVMetadataItem] {
-        func item(_ identifier: AVMetadataIdentifier, _ value: NSCopying & NSObjectProtocol) -> AVMetadataItem {
+        func item(_ identifier: AVMetadataIdentifier, _ value: NSCopying & NSObjectProtocol) -> AVMutableMetadataItem {
             let item = AVMutableMetadataItem()
             item.identifier = identifier
             item.value = value
@@ -113,9 +113,7 @@ final class EpisodePlayer: ObservableObject {
         var items = [item(.commonIdentifierTitle, episode.title as NSString),
                      item(.iTunesMetadataTrackSubTitle, (episode.isAudio ? "Kalenderwochen" : "Gewusst wie") as NSString)]
         if let poster = episode.poster, let (data, _) = try? await URLSession.shared.data(from: poster) {
-            let artwork = item(.commonIdentifierArtwork, data as NSData)
-            artwork.dataType = kCMMetadataBaseDataType_JPEG as String
-            items.append(artwork)
+            items.append(item(.commonIdentifierArtwork, data as NSData))
         }
         return items
     }
