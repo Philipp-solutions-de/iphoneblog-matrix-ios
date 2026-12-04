@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A person in the chat: name and picture, and "Kontaktdaten teilen" (Thorsten, 2026-11-17).
+/// A person in the chat: name and picture, and "Kontaktdaten an <Name> senden…" (Thorsten,
+/// 2026-11-17; "senden", not "teilen", since sharing sounds public: Kyrios and Alex O., 2026-12-04).
 /// Opened by a tap on a name, an avatar or a mention; a long press opens the sharing at once.
 struct ProfileSheet: View {
     let person: Router.Person
@@ -36,7 +37,7 @@ struct ProfileSheet: View {
                     Button {
                         path = ["share"]
                     } label: {
-                        Label("Kontaktdaten teilen", systemImage: "person.crop.circle.badge.plus")
+                        Label("Kontaktdaten an \(displayName) senden…", systemImage: "person.crop.circle.badge.plus")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -142,7 +143,7 @@ struct ContactShareView: View {
                 Text("\(recipientName) bekommt eine E-Mail mit dem, was du hier auswählst. Im Chat erscheint nichts.")
             }
             if let offer, offer.member {
-                Section("Was du teilst") {
+                Section("Was du sendest") {
                     if offer.fields.contains(.email), let email = offer.email {
                         Toggle(isOn: $shareEmail) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -180,7 +181,7 @@ struct ContactShareView: View {
             }
             Section {
                 Label {
-                    Text("Nur \(recipientName) bekommt diese Daten. Teile sie nur mit Menschen, denen du "
+                    Text("Nur \(recipientName) bekommt diese Daten. Sende sie nur an Menschen, denen du "
                          + "vertraust: zurückholen kannst du sie nicht.")
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -204,7 +205,7 @@ struct ContactShareView: View {
                 .accessibilityIdentifier("contactShare.send")
             }
         }
-        .navigationTitle("Kontaktdaten teilen")
+        .navigationTitle("Kontaktdaten senden")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Kontaktdaten an \(recipientName) senden?", isPresented: $confirming) {
             Button("Abbrechen", role: .cancel) { }
@@ -226,7 +227,7 @@ struct ContactShareView: View {
         do {
             offer = try await ContactShare(session: session).offer()
         } catch {
-            loadError = "Was du teilen kannst, ließ sich nicht laden. Versuch es später noch einmal."
+            loadError = "Was du senden kannst, ließ sich nicht laden. Versuch es später noch einmal."
         }
     }
 

@@ -255,7 +255,7 @@ public enum ChatKitReads {
     public static var isOnScreen: ((String, String?) -> Bool)?
 }
 
-/// "Kontaktdaten teilen" from a long press on a sender's name or avatar. The app sets it and
+/// "Kontaktdaten an <Name> senden" from a long press on a sender's name or avatar. The app sets it and
 /// shows its own sheet (and nothing for the reader's own name).
 public enum ChatKitContacts {
     public static var share: ((String) -> Void)?

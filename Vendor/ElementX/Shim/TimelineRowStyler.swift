@@ -112,7 +112,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
-    /// A long press on a name or avatar: "Kontaktdaten teilen" with that person (ChatKitContacts);
+    /// A long press on a name or avatar: "Kontaktdaten an <Name> senden" with that person (ChatKitContacts);
     /// the rest of the row keeps the message's own long press.
     private var shareContactGesture: some Gesture {
         LongPressGesture(minimumDuration: 0.5).onEnded { _ in
