@@ -43,6 +43,34 @@ nonisolated public enum ComposerText {
         return (plainBody(markdown), html(markdown), mentionedUserIDs(markdown))
     }
 
+    /// The text an edit starts from: the plain `body` with each mention from `formatted_body`
+    /// written back as the markdown link the plain composer turns into a pill. Since `body` holds
+    /// a mention only as its name, an edit lost every mention (Alex O., #bugs 2026-12-04).
+    /// Mentions are matched in order, each name after the one before; a name that is not in
+    /// the body stays out. A body that still holds markdown links (older messages) stays as it is.
+    public static func editable(body: String, html: String?) -> String {
+        guard let html, !hasMention(body),
+              let regex = try? NSRegularExpression(pattern: #"<a\s+href="(https://matrix\.to/#/@[^"]+)"[^>]*>(.*?)</a>"#,
+                                                   options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return body }
+        let ns = html as NSString
+        var result = "", rest = Substring(body)
+        for match in regex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            let link = ns.substring(with: match.range(at: 1)).replacingOccurrences(of: "&amp;", with: "&")
+            let name = unescape(ns.substring(with: match.range(at: 2)).replacingOccurrences(of: #"<[^>]+>"#, with: "",
+                                                                                              options: .regularExpression))
+            guard !name.isEmpty, let found = rest.range(of: name) else { continue }
+            result += String(rest[..<found.lowerBound]) + "[\(name)](\(link))"
+            rest = rest[found.upperBound...]
+        }
+        return result + String(rest)
+    }
+
+    private static func unescape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
+    }
+
     /// `formatted_body` for the composer's inline markdown: mentions and links as <a>, **bold**,
     /// *italic* or _italic_, `code`, line breaks. Text is escaped first.
     public static func html(_ markdown: String) -> String {
