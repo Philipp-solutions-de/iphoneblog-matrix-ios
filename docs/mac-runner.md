@@ -50,7 +50,7 @@ permission, which `GITHUB_TOKEN` never has; the secret `MAC_RUNNER_STATUS_TOKEN`
 fine-grained token with only "Administration: read" on this one repository. Without the secret,
 everything runs on GitHub. The summary of every run names the runner and why.
 
-The beta's TestFlight upload goes to the MacBook Pro too; see "TestFlight".
+The beta's TestFlight upload runs on GitHub's Mac for now (MacBook Pro only with `TESTFLIGHT_ON_MAC=on`); see "TestFlight".
 
 ## Smoke and full runs
 
@@ -161,7 +161,15 @@ this run's upload is the job "TestFlight (after the tests …)", which waits for
 fix therefore still reaches TestFlight once its tests pass. Pull requests need Build and Tests
 (1/4) to (4/4) green to merge: on a smoke run that is the smoke job and three "not needed".
 
-**Where the upload runs.** On the MacBook Pro while any of its instances is online, busy or not;
+**Off on the MacBook Pro since 2026-12-04.** Builds 510 and 521 failed there: codesign stops on
+the first resource bundle (Kingfisher, Mantis) with `errSecInternalComponent`, even with a job
+keychain that is default, in the search list, unlocked and has the key's partition list (#137).
+That is codesign in a LaunchDaemon without a security session of its own; the runner's launchd
+plist most likely needs `SessionCreate` = true (or the runner runs as a LaunchAgent of a
+logged-in user). Until that is fixed and proven, the upload runs on GitHub's Mac. Set the
+repository variable `TESTFLIGHT_ON_MAC` to `on` to send it to the MacBook Pro again.
+
+**Where the upload runs (with `TESTFLIGHT_ON_MAC=on`).** On the MacBook Pro while any of its instances is online, busy or not;
 GitHub's Mac only when it is offline, `MAC_RUNNER` is `off`, or the runner API does not answer
 (`pick-runner.sh`, output `testflight`). Thorsten decided this on 2026-12-04: it is his Mac, and
 the Apple key may live there. GitHub's Mac took 13 to 15 minutes for the upload, building the

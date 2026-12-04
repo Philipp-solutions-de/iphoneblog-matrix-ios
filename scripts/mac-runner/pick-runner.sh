@@ -115,7 +115,12 @@ esac
     answer hosted "$hosted" "hosted: no MAC_RUNNER_STATUS_TOKEN, so the Macs' state is unknown"
 json="$(runners_json)" || answer hosted "$hosted" "hosted: GitHub's runner API did not answer (token expired?)"
 
-[[ "$(state_of "$first" "$json")" != online* ]] || testflight="$first_on"
+# TestFlight on the MacBook Pro only with TESTFLIGHT_ON_MAC=on (a repository variable). Off since
+# 2026-12-04: codesign there fails with errSecInternalComponent on the first bundle (builds 510,
+# 521), as it does for a LaunchDaemon without a security session of its own; GitHub's Mac signs.
+if [[ "${TESTFLIGHT_ON_MAC:-}" == "on" ]]; then
+    [[ "$(state_of "$first" "$json")" != online* ]] || testflight="$first_on"
+fi
 
 # While any Mac is online, busy or not, the run goes to the Macs and a queued job waits there
 # rather than on GitHub, where a run takes over 100 minutes. Only when no Mac is online does

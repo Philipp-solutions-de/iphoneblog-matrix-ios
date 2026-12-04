@@ -91,6 +91,8 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
           MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          # "on" puts TestFlight on the MacBook Pro again (docs/mac-runner.md, "TestFlight").
+          TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
         run: |
           scripts/mac-runner/pick-runner.sh >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
