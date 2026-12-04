@@ -168,4 +168,25 @@ final class ThreadNameUITests: XCTestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: menu)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "the member may still rename the named thread")
     }
+
+    /// A thread shows its start post above the replies (phlp, #bugs 2026-12-04: "In threads ist
+    /// der original Post nicht mehr sichtbar"; #147 had hidden it in every thread, not only in an
+    /// article's discussion).
+    func testTheStartPostShowsInTheThread() throws {
+        let creator = try TestServer.signIn(2)
+        defer { creator.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int.random(in: 100_000...999_999)
+        let root = try creator.send("Startpost \(stamp)", in: room)
+        try creator.send("Antwort \(stamp)", in: room, thread: root)
+        try creator.nameThread(root, "Mit Startpost \(stamp)", in: room)
+
+        let app = launch(thread: root, in: room)
+        XCTAssertTrue(waitForHeader(app, containing: "Mit Startpost \(stamp)", timeout: 120), "the thread did not open")
+        let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Antwort \(stamp)")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 30), "the reply is missing")
+        let start = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Startpost \(stamp)")).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "the thread does not show its start post")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "start-post"; shot.lifetime = .keepAlways; add(shot)
+    }
 }
