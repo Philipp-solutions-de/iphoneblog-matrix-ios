@@ -105,9 +105,11 @@ protocol ChatScreenProviding: AnyObject {
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
-    /// An article's thread under the app's own discussion header: the thread screen without
-    /// its "Thread" title.
-    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost) -> AnyView
+    /// A thread under the app's own header (an article's discussion, ThreadHeader): the thread
+    /// screen without its "Thread" title. `startPostInHeader`: the header shows the start post
+    /// (the article), so the thread leaves it out; only the article's discussion. Every other
+    /// thread keeps its start post (#147 hid it in all of them, phlp 2026-12-04).
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView
 }
 
 extension ChatScreenProviding {
@@ -118,7 +120,7 @@ extension ChatScreenProviding {
         roomScreen(roomID: roomID, host: host)
     }
 
-    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost) -> AnyView {
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView {
         threadScreen(roomID: roomID, rootEventID: rootEventID, host: host)
     }
 }

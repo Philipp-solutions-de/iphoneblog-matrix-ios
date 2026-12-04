@@ -20,7 +20,8 @@ struct ResolvedThreadScreen: View {
         Group {
             if checked == thread.rootEventID {
                 // Element X's own header (the room's coloured letter) gives way to ThreadHeader.
-                ChatScreens.provider.discussionScreen(roomID: thread.roomID, rootEventID: thread.rootEventID, host: session)
+                ChatScreens.provider.discussionScreen(roomID: thread.roomID, rootEventID: thread.rootEventID, host: session,
+                                                     startPostInHeader: false)
                     .toolbar {
                         ToolbarItem(placement: .principal) {
                             ThreadHeader(thread: thread, session: session, router: router)
