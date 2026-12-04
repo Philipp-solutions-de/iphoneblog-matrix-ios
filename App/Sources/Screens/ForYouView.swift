@@ -91,6 +91,10 @@ struct ForYouView: View {
                 .buttonStyle(.plain)
             Divider().overlay(Theme.line)
         }
+        // A read entry moves from "Neu" to "Gelesen" under the same id, and the lazy stack kept
+        // the old row: under "Gelesen" it still showed "1" and "1 ungelesen" (ReadStateUITests on
+        // #115). The count in the id draws it anew.
+        .id("\(conversation.id)|\(conversation.unread)")
     }
 
     private func open(_ conversation: ForYouModel.Conversation) {
