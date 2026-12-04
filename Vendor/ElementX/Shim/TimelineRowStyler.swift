@@ -190,6 +190,14 @@ struct TimelineItemRowStylerView<Content: View>: View {
             } else {
                 content()
             }
+            // An edited message says so, small and grey under it, as the web does (Thorsten,
+            // 2026-12-04, "Do it"; Element X's own "(bearbeitet)" sat in the bubble we replaced).
+            if timelineItem.properties.isEdited {
+                Text(L10n.commonEditedSuffix)
+                    .font(style.fonts.time)
+                    .foregroundStyle(style.colors.ink3)
+                    .accessibilityIdentifier("row-edited")
+            }
             // A photo, video or file on its way up: how far it is, from the SDK's send state.
             if let fraction = uploads.fraction(for: timelineItem.id) {
                 ProgressView(value: fraction)
