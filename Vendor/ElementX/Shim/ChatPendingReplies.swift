@@ -70,6 +70,10 @@ nonisolated struct PendingReplyBook: Equatable {
 
     mutating func remove(transactionID: String) { replies.removeAll { $0.transactionID == transactionID } }
     mutating func remove(id: String) { replies.removeAll { $0.id == id } }
+    /// Deleted: the redaction strips the reply's thread relation, so the thread's timeline never
+    /// brings the event that would take it off the book, and the reopened thread showed the
+    /// deleted reply again, with its text (phlp, #bugs 2026-12-04).
+    mutating func remove(eventID: String) { replies.removeAll { $0.eventID == eventID } }
 
     /// The replies a thread's screen shows now. Any whose event the timeline already holds is
     /// done and leaves the book: from here the real event is the row.
@@ -133,6 +137,17 @@ final class ChatPendingReplies {
     func open(roomID: String, threadRootID: String, timelineEventIDs: Set<String>) -> [PendingReply] {
         book.forgetSent(before: Date.now.addingTimeInterval(-120))
         return book.open(roomID: roomID, threadRootID: threadRootID, timelineEventIDs: timelineEventIDs)
+    }
+
+    /// A message was deleted (TimelineProxy.redact): a reply of ours with that event or
+    /// transaction leaves the book at once.
+    func forget(eventID: String? = nil, transactionID: String? = nil) {
+        guard let reply = book.replies.first(where: { ($0.eventID != nil && $0.eventID == eventID) || ($0.transactionID != nil && $0.transactionID == transactionID) })
+        else { return }
+        if let eventID { book.remove(eventID: eventID) }
+        if let transactionID { book.remove(transactionID: transactionID) }
+        handles[reply.id] = nil
+        changes.send(reply.roomID)
     }
 
     func reply(transactionID: String) -> PendingReply? { book.replies.first { $0.transactionID == transactionID } }

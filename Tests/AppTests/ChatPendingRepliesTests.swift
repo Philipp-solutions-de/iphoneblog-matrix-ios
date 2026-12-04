@@ -36,6 +36,21 @@ final class ChatPendingRepliesTests: XCTestCase {
         XCTAssertEqual(book.replies, [])
     }
 
+    /// Deleted before the thread's timeline brought it: the redaction strips its thread relation,
+    /// so the timeline never brings it; the book lets it go, and the reopened thread does not show
+    /// the deleted text again (phlp, #bugs 2026-12-04).
+    func testADeletedReplyLeavesTheBook() {
+        var book = PendingReplyBook()
+        book.add(reply("a", body: "Deine Mudda"))
+        book.add(reply("b", body: "bleibt"))
+        book.noteLocal(roomID: "!r", transactionID: "t1")
+        book.noteLocal(roomID: "!r", transactionID: "t2")
+        book.noteSent(transactionID: "t1", eventID: "$e1")
+        book.noteSent(transactionID: "t2", eventID: "$e2")
+        book.remove(eventID: "$e1")
+        XCTAssertEqual(book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: []).map(\.body), ["bleibt"])
+    }
+
     func testFailureAndRetry() {
         var book = PendingReplyBook()
         book.add(reply("a"))
