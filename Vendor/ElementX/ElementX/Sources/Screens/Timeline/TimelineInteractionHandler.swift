@@ -275,9 +275,13 @@ class TimelineInteractionHandler {
             text = messageTimelineItem.body
         }
         
+        // iphoneblog: `body` holds a mention only as its name, its link is in `formatted_body`;
+        // the plain composer gets the link back, or the edit loses the mention (ComposerText).
+        let editable = ComposerText.editable(body: text, html: htmlText)
+        
         // Always update the mode first and then the text so that the composer has time to save the text draft
         actionsSubject.send(.composer(action: .setMode(mode: .edit(originalEventOrTransactionID: eventOrTransactionID, type: editType))))
-        actionsSubject.send(.composer(action: .setText(plainText: text, htmlText: htmlText)))
+        actionsSubject.send(.composer(action: .setText(plainText: editable, htmlText: htmlText)))
     }
     
     // MARK: Polls
