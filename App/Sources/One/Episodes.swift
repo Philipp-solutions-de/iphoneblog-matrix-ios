@@ -3,8 +3,12 @@ import Network
 import UIKit
 import WebKit
 
-/// One #one video episode, as the WordPress route answers it (spec-ios.md "Data",
-/// episodes-route-notes.md). Video only in v1 (Thorsten, 2026-11-17).
+/// One #one episode, as the WordPress route answers it (spec-ios.md "Data",
+/// episodes-route-notes.md): a video, or since 2026-12-04 an audio item, the Sunday
+/// "Kalenderwochen" podcast (Thorsten: "Yes" to audio in the Cover Flow), with the blog post's wide
+/// image as its poster. The route (agreed with chat-web): video items carry no `kind`; a podcast
+/// has `"kind": "podcast"`, `"week"` from its title, `"video_id": null`. An item whose files are
+/// all audio is audio too.
 struct Episode: Decodable, Identifiable, Equatable, Hashable {
     struct File: Decodable, Equatable, Hashable {
         let url: URL
@@ -27,6 +31,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     let title: String
     let published: String
     let durationS: Int?
+    /// The key for "Weiter ab": the video's ID, or "podcast-<post_id>" for a podcast (null there).
     let videoID: String
     let poster: URL?
     let link: URL?
@@ -35,12 +40,24 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     let files: [File]
     let captions: [Caption]
     let chapters: URL?
+    /// Missing for a video; "podcast" (or "audio") for a podcast.
+    let kind: String?
+    /// A podcast's calendar week ("Kalenderwoche 42: …"), from the route.
+    let week: Int?
 
     var id: String { videoID }
 
+    /// A podcast: played as sound, its poster stands where the picture would be.
+    var isAudio: Bool {
+        kind == "podcast" || kind == "audio" || (!files.isEmpty && files.allSatisfy { $0.mime?.hasPrefix("audio/") == true })
+    }
+
+    /// The small line above the title: "Podcast · KW 42", "Folge 527", or nothing.
+    var kindLabel: String? { isAudio ? (["Podcast"] + [week.map { "KW \($0)" }].compactMap { $0 }).joined(separator: " · ") : numberLabel }
+
     enum CodingKeys: String, CodingKey {
         case postID = "post_id", number, title, published, durationS = "duration_s", videoID = "video_id"
-        case poster, link, notesHTML = "notes_html", manifest, files, captions, chapters
+        case poster, link, notesHTML = "notes_html", manifest, files, captions, chapters, kind, week
     }
 
     init(from decoder: Decoder) throws {
@@ -50,7 +67,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         title = try c.decode(String.self, forKey: .title)
         published = try c.decode(String.self, forKey: .published)
         durationS = try c.decodeIfPresent(Int.self, forKey: .durationS)
-        videoID = try c.decode(String.self, forKey: .videoID)
+        videoID = try c.decodeIfPresent(String.self, forKey: .videoID) ?? "podcast-\(postID)"
         poster = try c.decodeIfPresent(URL.self, forKey: .poster)
         link = try c.decodeIfPresent(URL.self, forKey: .link)
         notesHTML = try c.decodeIfPresent(String.self, forKey: .notesHTML)
@@ -58,6 +75,8 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         files = try c.decodeIfPresent([File].self, forKey: .files) ?? []
         captions = try c.decodeIfPresent([Caption].self, forKey: .captions) ?? []
         chapters = try c.decodeIfPresent(URL.self, forKey: .chapters)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        week = try c.decodeIfPresent(Int.self, forKey: .week)
     }
 
     var publishedDate: Date? { Self.iso.date(from: published) }
@@ -267,6 +286,9 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate, @unchecke
 struct FixtureEpisodesSource: EpisodesSource {
     var localVideo = false
     var tallPoster = false
+    /// A "Kalenderwochen" podcast in front (kind "audio", a wide poster drawn here, the sample
+    /// video's file as its sound), for the app half before the route has one (2026-12-04).
+    var podcast = false
 
     func page(before: String?) async throws -> EpisodesPage {
         guard let url = Bundle.main.url(forResource: "episodes-fixture", withExtension: "json") else { throw EpisodesError.unavailable }
@@ -287,6 +309,26 @@ struct FixtureEpisodesSource: EpisodesSource {
             }
             try image.pngData()?.write(to: file)
             text = text.replacingOccurrences(of: poster.absoluteString, with: file.absoluteString)
+        }
+        if podcast, var json = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+           var episodes = json["episodes"] as? [[String: Any]] {
+            let poster = FileManager.default.temporaryDirectory.appending(path: "podcast-poster.png")
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 1250, height: 703)).image { context in
+                UIColor(red: 0.18, green: 0.42, blue: 0.45, alpha: 1).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 1250, height: 703))
+            }
+            try image.pngData()?.write(to: poster)
+            let sound = Bundle.main.url(forResource: "sample-video", withExtension: "mp4")?.absoluteString
+                ?? "https://www.iphoneblog.de/podcast/kw49.mp3"
+            episodes.insert([
+                "post_id": 91400, "number": NSNull(), "week": 49, "title": "von Vision Pro bis Weihnachtsbaum",
+                "kind": "podcast", "published": "2026-12-01T06:00:00Z", "duration_s": 2710, "video_id": NSNull(),
+                "poster": poster.absoluteString, "link": "https://www.iphoneblog.de/2026/12/01/kalenderwoche-49/",
+                "notes_html": "<p>Die Woche in Apple-Themen.</p>",
+                "files": [["url": sound, "mime": "audio/mpeg", "list": true]], "captions": [],
+            ], at: 0)
+            json["episodes"] = episodes
+            return try JSONDecoder().decode(EpisodesPage.self, from: JSONSerialization.data(withJSONObject: json))
         }
         return try JSONDecoder().decode(EpisodesPage.self, from: Data(text.utf8))
     }
@@ -328,7 +370,8 @@ final class EpisodesModel: ObservableObject {
         let env = ProcessInfo.processInfo.environment
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
             return FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1",
-                                         tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1")
+                                         tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1",
+                                         podcast: env["IPHONEBLOG_EPISODES_PODCAST"] == "1")
         }
         // A route that refuses, as beta's did for every member (IPHONEBLOG_EPISODES_FAIL=403).
         if let status = env["IPHONEBLOG_EPISODES_FAIL"] {

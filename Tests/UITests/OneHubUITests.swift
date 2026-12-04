@@ -258,6 +258,27 @@ final class OneHubUITests: XCTestCase {
         save(app, "episode-tall-poster")
     }
 
+    /// A "Kalenderwochen" podcast in the cover flow (Thorsten, 2026-12-04: "Yes" to audio): its
+    /// card says "Podcast", its page too, and while it plays its poster stands in the player.
+    func testAPodcastCardPlaysWithItsPoster() throws {
+        let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
+        let first = app.buttons.matching(identifier: "one.episode").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 120))
+        XCTAssertTrue(first.label.contains("Podcast · KW 49") && first.label.contains("von Vision Pro bis Weihnachtsbaum"), "the front card: \(first.label)")
+        save(app, "podcast-card")
+        first.tap()
+        let title = app.staticTexts["episode.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "no episode page")
+        XCTAssertEqual(title.label, "von Vision Pro bis Weihnachtsbaum")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Podcast")).firstMatch.exists,
+                      "the page does not say Podcast")
+        app.buttons["episode.play"].tap()
+        XCTAssertTrue(app.images["player.audioPoster"].waitForExistence(timeout: 15)
+                      || app.descendants(matching: .any)["player.audioPoster"].waitForExistence(timeout: 5),
+                      "no poster in the player while the podcast plays")
+        save(app, "podcast-playing")
+    }
+
     /// The page: title, notes, the poster with play; playing shows the drawn captions; leaving
     /// and coming back after a relaunch reads "Weiter ab".
     func testEpisodePagePlaysWithCaptionsAndKeepsProgress() throws {

@@ -471,10 +471,11 @@ struct EpisodeCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if let number = episode.numberLabel {
-                Text(number)
+            if let label = episode.kindLabel {
+                Text(label)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
+                    .accessibilityIdentifier(episode.isAudio ? "episode.podcastLabel" : "episode.number")
             }
             Text(episode.title)
                 .font(.system(size: 15, weight: .semibold))
