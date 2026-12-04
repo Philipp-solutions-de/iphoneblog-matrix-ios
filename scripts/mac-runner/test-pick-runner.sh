@@ -90,9 +90,10 @@ check hosted "$gh"  "both Macs offline"                      EVENT_NAME=push RUN
 check mac    "$any" "both Macs busy: the run waits there"    EVENT_NAME=push RUNNERS_JSON="$tmp/both-busy.json"
 check hosted "$gh"  "no status token"                        EVENT_NAME=push
 check hosted "$gh"  "API error"                              EVENT_NAME=push STATUS_TOKEN=bad RUNNERS_JSON=
-testflight "$mbp" "MBP idle"                    EVENT_NAME=push RUNNERS_JSON="$tmp/both-idle.json"
-testflight "$mbp" "MBP busy: waits there"       EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-full.json"
-testflight "$gh"  "MBP offline, Studio online"  EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-off.json"
+testflight "$gh"  "MBP idle, TESTFLIGHT_ON_MAC unset" EVENT_NAME=push RUNNERS_JSON="$tmp/both-idle.json"
+testflight "$mbp" "MBP idle"                    EVENT_NAME=push TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/both-idle.json"
+testflight "$mbp" "MBP busy: waits there"       EVENT_NAME=push TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/mbp-full.json"
+testflight "$gh"  "MBP offline, Studio online"  EVENT_NAME=push TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/mbp-off.json"
 testflight "$gh"  "Studio only"                 EVENT_NAME=push RUNNERS_JSON="$tmp/idle.json"
 testflight "$gh"  "MAC_RUNNER=off"              EVENT_NAME=push MAC_RUNNER=off RUNNERS_JSON="$tmp/both-idle.json"
 testflight "$gh"  "no status token"             EVENT_NAME=push
