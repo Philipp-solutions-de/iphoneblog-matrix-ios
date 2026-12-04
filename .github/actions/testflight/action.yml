@@ -2,7 +2,13 @@ name: TestFlight upload
 description: >-
   Build the app IPHONEBLOG_APP names and upload it to TestFlight with fastlane. The TestFlight jobs in
   build.yml share these steps; the Apple secrets come in through the calling job's env. Runs on
-  GitHub's Mac or the MacBook Pro (docs/mac-runner.md, "TestFlight").
+  GitHub's Mac or the MacBook Pro (docs/mac-runner.md, "TestFlight"). signing-check.yml runs the
+  same steps with the lane signed_build, which archives and signs but uploads nothing.
+inputs:
+  lane:
+    description: "The fastlane lane: testflight (archive, sign, upload) or signed_build (no upload)"
+    required: false
+    default: testflight
 runs:
   using: composite
   steps:
@@ -34,4 +40,6 @@ runs:
     # One Xcode build at a time on a Mac: two share its build service and one hangs.
     - name: Build and upload
       shell: bash
-      run: scripts/mac-runner/one-build.sh bundle exec fastlane ios testflight
+      env:
+        LANE: ${{ inputs.lane }}
+      run: scripts/mac-runner/one-build.sh bundle exec fastlane ios "$LANE"

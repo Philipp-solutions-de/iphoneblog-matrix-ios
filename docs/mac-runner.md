@@ -177,6 +177,23 @@ certificate into a keychain there, which the next upload replaces. fastlane need
 Ruby (`setup.sh` installs it; macOS's 2.6 is too old for the locked Bundler), and its gems stay
 in `~ci/.bundle-ci`. The live app's release upload on a tag stays on GitHub's Mac.
 
+### Signing
+
+codesign needs the whole chain of the Apple Distribution certificate: the certificate and key in
+the job's keychain, Apple Root CA in macOS, and Apple's WWDR intermediate between them in the
+System keychain. macOS ships no intermediates, and nobody signs in as `ci` for Xcode to add them,
+so `setup.sh` installs WWDR G3 to G6, pinned by SHA-256 (step "Apple signing intermediates").
+Without them codesign stops on the first bundle with `errSecInternalComponent` (builds 510 and
+521, 2026-12-04, when both Macs held only the WWDR certificate that expired in 2023). The runner's
+launchd plist already gives each instance its own security session (`SessionCreate`).
+
+To prove signing on a Mac without an upload, run "Signing check" on `main` with `runner` set to
+`mbp` or `mac-studio`: it runs the TestFlight steps with the lane `signed_build`.
+
+```bash
+gh workflow run signing-check.yml -R Philipp-solutions-de/iphoneblog-matrix-ios -f runner=mbp
+```
+
 ## Priority
 
 Set per Mac by `setup.sh --priority` (Thorsten, 2026-12-01 and 2026-12-04); the decided value,
