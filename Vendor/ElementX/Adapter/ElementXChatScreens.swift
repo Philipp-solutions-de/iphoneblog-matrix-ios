@@ -61,8 +61,12 @@ final class ElementXChatScreens: ChatScreenProviding {
     }
 
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost) -> AnyView {
-        AnyView(threadScreen(roomID: roomID, rootEventID: rootEventID, host: host)
-            .environment(\.chatThreadHeaderHidden, true))
+        // The header above shows the article: its start post is not repeated below it (the
+        // rows watch ChatHeaderRoots and leave it out once the screen is on).
+        return AnyView(threadScreen(roomID: roomID, rootEventID: rootEventID, host: host)
+            .environment(\.chatThreadHeaderHidden, true)
+            .onAppear { ChatHeaderRoots.shared.show(rootEventID) }
+            .onDisappear { ChatHeaderRoots.shared.hide(rootEventID) })
     }
 
     func focus(roomID: String, eventID: String) {

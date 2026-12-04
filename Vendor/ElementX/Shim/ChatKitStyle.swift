@@ -144,6 +144,18 @@ public struct ChatKitStyle {
     )
 }
 
+/// Threads whose start post the app already shows in its own header: an article's discussion,
+/// whose header has the article's picture and title, which the bot's start post and its link
+/// preview repeated (Kyrios, #bugs 2026-12-04: "Doppelt"). Their thread screen leaves the start
+/// post out, as the guests' list does. Rows sit in UIKit cells, out of SwiftUI's environment.
+@MainActor
+public final class ChatHeaderRoots: ObservableObject {
+    public static let shared = ChatHeaderRoots()
+    @Published public private(set) var roots: Set<String> = []
+    public func show(_ rootEventID: String) { if !roots.contains(rootEventID) { roots.insert(rootEventID) } }
+    public func hide(_ rootEventID: String) { roots.remove(rootEventID) }
+}
+
 public extension EnvironmentValues {
     /// True where the app draws its own header above a thread (the article discussion): the
     /// thread screen then shows no "Thread" title of its own.
