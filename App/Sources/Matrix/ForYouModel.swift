@@ -151,12 +151,22 @@ final class ForYouModel: ObservableObject {
             }
         }
         var roomsBy: [String: RoomNews] = [:]
-        if filter == .all { for room in rooms { roomsBy[room.id] = room } }
+        // Keyed like a mention in the room's own timeline, so the two become one entry.
+        if filter == .all { for room in rooms { roomsBy[Self.key(room.id, nil)] = room } }
+
+        // What the mentions and threads already show, by room: a room's newest line is often a
+        // thread reply or a mention that has its own entry, and must not show twice.
+        var shown: [String: Set<String>] = [:]
+        for mention in mentionsBy.values.joined() { shown[mention.roomID, default: []].insert(mention.body) }
+        for thread in threadsBy.values {
+            shown[thread.roomID, default: []].formUnion([thread.rootText, thread.latestText].compactMap { $0 })
+        }
 
         let keys = Set(mentionsBy.keys).union(threadsBy.keys).union(roomsBy.keys)
         return keys.compactMap { key in
             Self.conversation(key: key, mentions: (mentionsBy[key] ?? []).sorted { $0.date > $1.date },
-                              thread: threadsBy[key], room: roomsBy[key], me: me)
+                              thread: threadsBy[key], room: roomsBy[key], me: me,
+                              shownElsewhere: roomsBy[key].flatMap { shown[$0.id] } ?? [])
         }
         .sorted { $0.date > $1.date }
     }
@@ -164,7 +174,7 @@ final class ForYouModel: ObservableObject {
     private static func key(_ roomID: String, _ root: String?) -> String { roomID + "|" + (root ?? "") }
 
     private static func conversation(key: String, mentions: [MentionsModel.Mention], thread: InvolvedThread?,
-                                     room: RoomNews?, me: String) -> Conversation? {
+                                     room: RoomNews?, me: String, shownElsewhere: Set<String> = []) -> Conversation? {
         let newest = mentions.first
         guard let roomID = newest?.roomID ?? thread?.roomID ?? room?.id else { return nil }
         let root = newest?.threadRoot ?? thread?.rootEventID
@@ -200,7 +210,7 @@ final class ForYouModel: ObservableObject {
             latest = (newest.senderName, newest.body)
         } else if let thread {
             latest = (thread.rootSenderName ?? MentionsModel.localpart(thread.rootSenderID), thread.rootText)
-        } else if let room, let line = room.lastLine {
+        } else if let room, let line = room.lastLine, !shownElsewhere.contains(line) {
             latest = (room.lastSender ?? "", line)
         } else {
             latest = nil
