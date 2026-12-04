@@ -109,6 +109,12 @@ final class ThreadNames: ObservableObject {
         return (events, json["next_batch"] as? String)
     }
 
+    /// Room versions from 12 on rank their creators above every power level.
+    static func isCreatorVersion(_ version: String?) -> Bool {
+        guard let version, let number = Int(version) else { return false }
+        return number >= 12
+    }
+
     /// The power levels and creators from the room's state events.
     static func power(levels: [String: Any]?, create: [String: Any]?) -> Power {
         var power = Power()
@@ -119,8 +125,8 @@ final class ThreadNames: ObservableObject {
             power.writeLevel = (events["m.room.message"] as? NSNumber)?.intValue
                 ?? (levels["events_default"] as? NSNumber)?.intValue ?? 0
         }
-        // Room version 12: the creators stand above the power levels.
-        if let create, create["room_version"] as? String == "12" {
+        // Room version 12 and later: the creators stand above the power levels.
+        if let create, isCreatorVersion(create["room_version"] as? String) {
             if let sender = create["sender"] as? String { power.creators.insert(sender) }
             for id in create["additional_creators"] as? [String] ?? [] { power.creators.insert(id) }
         }
@@ -238,7 +244,7 @@ final class ThreadNames: ObservableObject {
         let levelsContent = await state("m.room.power_levels")
         // The create event's content lacks its sender: the full event has it.
         var create = await state("m.room.create")
-        if create?["room_version"] as? String == "12",
+        if Self.isCreatorVersion(create?["room_version"] as? String),
            let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/state/m.room.create/?format=event"),
            let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             create?["sender"] = event["sender"]

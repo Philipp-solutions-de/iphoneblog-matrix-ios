@@ -58,6 +58,8 @@ final class ThreadNamesTests: XCTestCase {
         XCTAssertTrue(power.isAdmin("@creator:x"))
         XCTAssertTrue(power.isAdmin("@co:x"))
         XCTAssertFalse(ThreadNames.power(levels: [:], create: ["room_version": "11", "sender": "@creator:x"]).isAdmin("@creator:x"))
+        XCTAssertTrue(ThreadNames.power(levels: [:], create: ["room_version": "13", "sender": "@creator:x"]).isAdmin("@creator:x"))
+        XCTAssertFalse(ThreadNames.power(levels: [:], create: ["room_version": "org.example.x", "sender": "@creator:x"]).isAdmin("@creator:x"))
     }
 
     func testPowerLevelsGiveTheWriteLevel() {
