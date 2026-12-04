@@ -1,4 +1,4 @@
-@testable import ChatKit
+@testable import IBChatKit
 import XCTest
 
 /// The book of thread replies ChatKit shows while they are sent (ChatPendingReplies): matched to

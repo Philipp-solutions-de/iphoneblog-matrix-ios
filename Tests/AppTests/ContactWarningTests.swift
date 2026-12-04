@@ -1,4 +1,4 @@
-import ChatKit
+import IBChatKit
 import XCTest
 
 /// What counts as contact details before a message goes out (ChatContactWarning).

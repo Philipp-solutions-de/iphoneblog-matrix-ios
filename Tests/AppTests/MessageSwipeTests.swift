@@ -1,4 +1,4 @@
-import ChatKit
+import IBChatKit
 import XCTest
 
 /// The row's movement for a pan (Shim/MessageSwipe.swift). Inside a thread a right swipe moves

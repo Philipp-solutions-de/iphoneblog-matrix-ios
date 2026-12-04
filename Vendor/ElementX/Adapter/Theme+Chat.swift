@@ -5,7 +5,7 @@
 // App/Sources/Theme.swift and live here only until the app session moves them there; nothing
 // else changes when they move.
 
-import ChatKit
+import IBChatKit
 import SwiftUI
 
 extension Theme {

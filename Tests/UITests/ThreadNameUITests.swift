@@ -7,12 +7,14 @@ final class ThreadNameUITests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(thread root: String, in room: String) -> XCUIApplication {
+    /// `as user`: "" for the tester (who runs the test rooms, a moderator), "3" for a plain member.
+    private func launch(thread root: String, in room: String, as user: String = "") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
             "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
+            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER\(user)"] ?? "",
+            "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD\(user)"] ?? "",
             "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
@@ -22,10 +24,9 @@ final class ThreadNameUITests: XCTestCase {
         return app
     }
 
-    /// The alert's text field: iOS 27 shows the alert's field without the identifier the app
-    /// sets on it, so it is found inside the alert.
+    /// The title, editable in place in the thread's header (no sheet, no alert).
     private func renameField(_ app: XCUIApplication) -> XCUIElement {
-        app.alerts.textFields.firstMatch
+        app.textFields["thread.title.field"]
     }
 
     private func waitForHeader(_ app: XCUIApplication, containing text: String, timeout: TimeInterval) -> Bool {
@@ -71,9 +72,9 @@ final class ThreadNameUITests: XCTestCase {
         menu.tap()
         app.buttons["thread.rename"].tap()
         let field = renameField(app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.typeText("Benannt \(stamp)")
-        app.alerts.buttons["Sichern"].firstMatch.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the title did not become editable")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "naming opened an alert instead of editing in place")
+        field.typeText("Benannt \(stamp)\n")
 
         XCTAssertTrue(waitForHeader(app, containing: "Benannt \(stamp)", timeout: 20), "the name does not show")
 
@@ -87,7 +88,8 @@ final class ThreadNameUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.lifetime = .keepAlways; add(shot)
     }
 
-    /// A tap on the title opens the same rename sheet as the menu (Thorsten, 2026-12-04).
+    /// A tap on the title makes it editable in place, like a document's name in a Mac app
+    /// (Thorsten, 2026-12-04); Return saves.
     func testTheCreatorRenamesTheThreadByTappingTheTitle() throws {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
@@ -104,13 +106,38 @@ final class ThreadNameUITests: XCTestCase {
         // The title line: right of the 28 pt picture, in the upper half.
         header.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.25)).withOffset(CGVector(dx: 50, dy: 0)).tap()
         let field = renameField(app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "a tap on the title opened no rename sheet")
-        field.typeText("Per Titel \(stamp)")
-        app.alerts.buttons["Sichern"].firstMatch.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "a tap on the title did not make it editable")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "the tap opened an alert instead of editing in place")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "title-editing"; shot.lifetime = .keepAlways; add(shot)
+        field.typeText("Per Titel \(stamp)\n")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "Return left the title editable")
 
         XCTAssertTrue(waitForHeader(app, containing: "Per Titel \(stamp)", timeout: 20), "the name does not show")
         XCTAssertTrue(header.exists, "the tap left the thread")
         let events = try me.threadNameEvents(root, in: room)
         XCTAssertEqual(events.first?.content["name"] as? String, "Per Titel \(stamp)")
+    }
+
+    /// A member who may not rename the thread gets no thread menu, and no empty button where it
+    /// would be (phlp, #bugs 2026-12-04: an empty glass circle top right).
+    func testAMemberGetsNoThreadMenu() throws {
+        let creator = try TestServer.signIn(2), member = try TestServer.signIn(3)
+        defer { creator.signOut(); member.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int.random(in: 100_000...999_999)
+        let root = try creator.send("Fremder Start \(stamp)", in: room)
+        try creator.send("Fremde Antwort \(stamp)", in: room, thread: root)
+        _ = member // a member of the room, not its creator or a moderator
+
+        let app = launch(thread: root, in: room, as: "3")
+        XCTAssertTrue(waitForHeader(app, containing: "Thread von", timeout: 120), "the thread did not open")
+        sleep(5) // the right to rename is known by now
+        XCTAssertFalse(app.buttons["thread.menu"].exists, "a member got the thread menu")
+        // Only the back button is left in the bar: no item on the right at all.
+        let header = app.buttons["thread.header"]
+        let right = app.navigationBars.buttons.allElementsBoundByIndex.filter { $0.frame.minX > header.frame.maxX - 1 }
+        XCTAssertTrue(right.isEmpty, "something sits right of the header: \(right.map(\.debugDescription))")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "member-thread"; shot.lifetime = .keepAlways; add(shot)
     }
 }

@@ -301,7 +301,12 @@ targets:
       - package: SwiftSoup
     settings:
       base:
-        PRODUCT_NAME: ChatKit
+        # Not "ChatKit": iOS has a private framework of that name. A test run puts the products
+        # folder on __XPC_DYLD_FRAMEWORK_PATH, and Apple's PhotosPicker, which loads iOS's
+        # ChatKit, loaded ours, missed MatrixRustSDK and died at launch: the photo picker never
+        # opened (RichMessagesUITests on the MacBook Pro, 2026-12-02 and 12-04).
+        # scripts/check-framework-names.sh keeps every framework we embed apart from iOS's own.
+        PRODUCT_NAME: IBChatKit
         PRODUCT_BUNDLE_IDENTIFIER: ${BUNDLE_ID}.chatkit
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "6"
