@@ -21,7 +21,7 @@ permissions:
 jobs:
   slot:
     name: Simulator slot tests
-    # The hooks that keep one simulator per Mac (docs/mac-runner.md, "One simulator at a time").
+    # The hooks that limit the booted simulators per Mac (docs/mac-runner.md, "Simulator slots").
     # On GitHub's Ubuntu runner: the repository is public, so its minutes are free.
     runs-on: ubuntu-latest
     timeout-minutes: 5

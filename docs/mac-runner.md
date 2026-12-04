@@ -1,11 +1,14 @@
 # The Mac runners
 
-"Build and test" runs on one of Thorsten's two Macs when it can, and on GitHub's hosted
-`xcode-27` image otherwise: first his MacBook Pro (label `mbp`, M1 Pro, 16 GB), then his Mac
-Studio (label `mac-studio`, M2 Max, 32 GB). On GitHub the job took 66 to over 127 minutes in
-November 2026 and twice hit the job limit; on a Mac nothing queues. Thorsten decided the Mac
-Studio on 2026-11-20 and the MacBook Pro as the default on 2026-11-25, as named exceptions to
-the rule that nothing runs on his Mac (infra repository, `docs/runners.md`, "The Mac runners").
+"Build and test" runs on Thorsten's two Macs when it can, and on GitHub's hosted `xcode-27`
+image otherwise: his MacBook Pro (label `mbp`, M1 Pro, 16 GB) and his Mac Studio (label
+`mac-studio`, M2 Max, 32 GB): two instances on each, one simulator at a time on the MacBook Pro
+and two on the Mac Studio. The
+MacBook Pro comes first; the Mac Studio takes what it has no room for, day and night, except
+while macOS Game Mode is on. On GitHub the job took 66 to over 127 minutes in November 2026 and twice hit the job
+limit; on a Mac nothing queues. Thorsten decided the Mac Studio on 2026-11-20, the MacBook Pro
+on 2026-11-25, and three instances in all on 2026-12-01, as named exceptions to the rule that
+nothing runs on his Mac (infra repository, `docs/runners.md`, "The Mac runners").
 
 Both Macs hold his keychain with the age key for the infra secrets, the ssh keys to `iron` and
 his mail. A job must reach none of it, so isolation is the point of everything below.
@@ -13,37 +16,42 @@ his mail. A job must reach none of it, so isolation is the point of everything b
 ## Which runner
 
 The job "Pick a runner" in `.github/workflows/build.yml` runs `scripts/mac-runner/pick-runner.sh`
-on `ubuntu-latest` (the repository is public: free minutes, and `iron` takes private repositories only) and hands `runs-on` to "Build" and the four "Tests" shards: a run stays on one kind of
-runner. Its tests, `scripts/mac-runner/test-pick-runner.sh`, run in the same job first.
+on `ubuntu-latest` (the repository is public: free minutes, and `iron` takes private repositories
+only) and hands `runs-on` to "Build" and the four "Tests" shards. Its tests,
+`scripts/mac-runner/test-pick-runner.sh`, run in the same job first.
 
-**The MacBook Pro is the default, the Mac Studio only a fallback** (Thorsten, 2026-11-25). The
-Studio is the machine he works on; four simulators there at once put its load above 800.
+**The MacBook Pro first, the Mac Studio for the rest** (Thorsten, 2026-12-01 and 2026-12-03:
+"Studio helps when no Gaming Mode is active"). A job goes to the label `mbp` while the MacBook
+Pro has a free instance for it, and otherwise to `[self-hosted, macOS]`, the runner's default
+labels, which every instance on both Macs carries and no other runner of this repository does:
+the first instance that is free takes it. "Pick a runner" decides for "Build"; after the build,
+the job "Send the shards" (`pick-runner.sh shards`) asks again for the four shards. With both
+Macs idle three shards run at once, one on the MacBook Pro and two on the Mac Studio, and the
+fourth follows. While Game Mode is on, the Studio's runners are offline (The Mac Studio and
+Game Mode, below), and a job for `[self-hosted, macOS]` waits for the MacBook Pro.
+
+A run's "Build" and its shards may land on different Macs; the products then travel as the
+artifact `products` (Test shards, below).
 
 | Event | Runner |
 |---|---|
-| push to `main`, hand run, pull request from a branch of this repository | the MacBook Pro while it is online, busy or not: the run waits there for a free instance |
-| the same, MacBook Pro offline | wait up to 30 minutes (repository variable `MAC_FALLBACK_MINUTES`) for it to come back; then the Mac Studio if online and idle, else GitHub |
-| the same, MacBook Pro not registered | the Mac Studio at once if online and idle, else GitHub |
+| push to `main`, hand run, pull request from a branch of this repository | the Macs, while one is online, busy or not: a job waits there for a free instance |
+| the same, no such Mac online | GitHub |
 | pull request from a fork | GitHub, always |
 | the weekly scheduled run | GitHub, always: it checks the hosted image the TestFlight job needs |
 | repository variable `MAC_RUNNER` = `off` | GitHub, always |
 | the status token missing or expired | GitHub |
 
-Each Mac's priority is set by `setup.sh --priority` (Priority, below); the repository variable
-`MAC_RUNNER_PRIORITY` no longer changes it on either Mac.
+Each Mac's priority is set by `setup.sh --priority` (Priority, below). `pick-runner.sh` knows the
+Macs by `MACS` (default `mbp mac-studio`) and the first by `FIRST` (default `mbp`): runner labels
+and name prefixes.
 
-The order lives in `pick-runner.sh` (`MAC_MACHINES`, default `mbp mac-studio`: the first is the default, the rest are fallbacks). A run stays on
-the Mac it was given: its build hands the products to its test shards on that Mac's disk.
-
-**The fallback asks GitHub before it queues.** A job sent to a self-hosted label waits up to 24
-hours for that runner and cannot be moved once queued, so the pick job reads the runner's state
+**The pick asks GitHub before it queues.** A job sent to a self-hosted label waits up to 24
+hours for a runner and cannot be moved once queued, so the pick job reads the runners' state
 (`online`, `busy`) from the API first. That API needs the repository's Administration
 permission, which `GITHUB_TOKEN` never has; the secret `MAC_RUNNER_STATUS_TOKEN` holds a
 fine-grained token with only "Administration: read" on this one repository. Without the secret,
-everything runs on GitHub as before. The summary of every run names the runner and why.
-
-One gap: two runs that ask in the same second both see an idle Mac, and the second waits on the
-Mac for the first to finish (about one run's length) instead of going to GitHub.
+everything runs on GitHub. The summary of every run names the runner and why.
 
 The TestFlight job stays on GitHub. No Apple secret ever reaches the Mac.
 
@@ -106,37 +114,45 @@ starts`, and `golden simulator built` when it had to) into the job log.
 changes, then deletes the step's simulator and clones the golden one under the same name. An
 erase, a first boot and the photo import cost 1 to 5 minutes per step before (CI 2026-12-02).
 
-**How many jobs at once** (Thorsten, 2026-12-03): two instances on the MacBook Pro (`mbp`,
-`mbp-2`), one on the Mac Studio (`mac-studio`); LaunchDaemons `de.iphoneblog.ci-runner` and
-`-2`. Only one job per Mac boots a simulator at a time (below), so a run's shards go one after
-the other, and the second instance builds the next run meanwhile.
+**How many jobs at once** (Thorsten, 2026-12-01 to 2026-12-03): two instances on each Mac
+(`mbp`, `mbp-2`; `mac-studio`, `mac-studio-2`), LaunchDaemons `de.iphoneblog.ci-runner` and
+`-2`. Fewer of them boot a simulator at once (Simulator slots, below): one on the MacBook Pro,
+two on the Mac Studio, so three shards run side by side, and a free instance builds the next run
+meanwhile. The Mac Studio runs at nice 20 and stops while Thorsten plays (The Mac Studio and
+Game Mode, below). `setup.sh` knows each Mac's numbers as its defaults.
 
-### One simulator at a time
+### Simulator slots
 
 A booted simulator starts most of iOS, about 240 processes and up to 10 GB. Two at once filled
 the MacBook Pro's 16 GB (5.5 of 6 GB swap, load 335, 2026-12-02), and four put the Studio's load
-at 430 to 880 (2026-11-25). So each Mac has one **simulator slot**:
+at 430 to 880 (2026-11-25). So each Mac has a fixed number of **simulator slots**, its runner
+`.env`'s `SIMULATOR_SLOTS` (`setup.sh --slots`: 1 on the MacBook Pro, 2 on the Mac Studio):
 `scripts/mac-runner/simulator-slot.sh`, which `setup.sh` installs as every instance's runner
 hooks (`/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh`, named in each
 instance's `.env`). Before a job with the id `test` (build.yml's shards) or `perf` the hook waits
-for the slot and takes it; after the job it shuts the simulator down and gives the slot back.
-"Build" and every other job run beside it. The slot is `~ci/.ci-simulator-slot` with the pid of
-the job's `Runner.Worker`; a holder whose worker is gone counts as gone. The hooks live on the
-Mac, not in the checkout, so runs started from older branches wait too. The job log shows the
-wait under "Set up runner" ("simulator slot: held by mbp run … job test; waiting"). Tests:
-`scripts/mac-runner/test-simulator-slot.sh`, in the workflow "Mac runner check".
+for a free slot and takes it; after the job it shuts the simulator down (with one slot every
+simulator of `ci`, with more only the instance's own) and gives the slot back. "Build" and
+every other job run beside it. Slot 1 is `~ci/.ci-simulator-slot`, slot n `…-n`, each with the
+pid of the job's `Runner.Worker`; a holder whose worker is gone counts as gone. The hooks live
+on the Mac, not in the checkout, so runs started from older branches wait too. The job log shows
+the wait under "Set up runner" ("simulator slot: all 1 held (mbp run … job test); waiting").
+Tests: `scripts/mac-runner/test-simulator-slot.sh`, in the workflow "Mac runner check".
 
 **One build at a time on a Mac.** Two runs on one Mac share the user `ci` and with it one Xcode
 build service; when two `build-for-testing` ran at once on the MacBook Pro on 2026-11-25, one
 waited 42 minutes for a service that no longer answered it. `scripts/mac-runner/one-build.sh`
 makes the second wait for the first. Shards do not build and need no lock.
 
-Each instance's
-`.env` gives it its own ports (`180n8` for the homeserver, `180n9` for the blog fixture) and its
-own simulator (`iPhone 17 Pro (CI n)`), so shards never meet each other or Thorsten's own test
-runs on 8008 and 8793. The products pass from "Build" to the shards on the Mac's disk
-(`~ci/ci-products/<run>`, cleared after a day); on GitHub every shard is another machine, so
-they travel as a one-day artifact, in a tar because an artifact drops the executable bits.
+Each instance's `.env` gives it its own ports (`180n8` for the homeserver, `180n9` for the blog
+fixture) and its own simulator (`iPhone 17 Pro (CI n)`), so shards never meet each other or
+Thorsten's own test runs on 8008 and 8793.
+
+**The products travel two ways.** "Build" copies them to its Mac's disk
+(`~ci/ci-products/<run>`, cleared after a day) and uploads them as a one-day artifact
+`products`, in a tar because an artifact drops the executable bits. A shard on the same Mac
+copies them from the disk; a shard on the other Mac, or on GitHub, downloads the artifact. The
+Macs cannot hand them to each other directly: the network wall keeps `ci` off the LAN
+(Isolation, below).
 
 ## TestFlight
 
@@ -149,24 +165,31 @@ fix therefore still reaches TestFlight once its tests pass. Pull requests need B
 
 ## Priority
 
-Every job on a Mac runs at low CPU priority, so Thorsten's own work never stutters (his rule,
-2026-11-21). Both Macs run CI at `setup.sh --priority nice`, the default: `ProcessType` Standard,
-`Nice` 20, low-priority I/O. Every core, but anything of Thorsten's comes first.
+Set per Mac by `setup.sh --priority` (Thorsten, 2026-12-01); each Mac's value is `setup.sh`'s
+default for it, because a run without `--priority` on 2026-12-03 put the MacBook Pro back at
+nice 20, where Thorsten's own background work starved the simulator's web content and UI tests
+timed out (`kAXErrorServerNotFound`, 2026-12-04):
 
-The other setting, `--priority background`, adds the background QoS class (`taskpolicy -b`):
+| Mac | `--priority` | What |
+|---|---|---|
+| MacBook Pro | `normal` | no lowering: CI runs at the priority of any program, while he works too |
+| Mac Studio | `nice` | `ProcessType` Standard, `Nice` 20, low-priority I/O: every core, but anything of Thorsten's comes first. It is the machine he works on |
+
+The third setting, `--priority background`, adds the background QoS class (`taskpolicy -b`):
 efficiency cores only. It is too slow for CI: the MacBook Pro's M1 Pro has two efficiency cores,
 too few for a build (Thorsten, 2026-11-25), and on the Mac Studio a test shard ran past its 90
-minutes, so a fallback run never finished (Thorsten, 2026-11-28: the Studio at nice 20 too).
+minutes (Thorsten, 2026-11-28).
 
-Every process the runner service starts inherits that. Besides, the job's first step starts
-`scripts/mac-runner/lower-priority.sh`, which every 5 seconds gives each process of the user
-`ci` nice 20 and, only on `background`, the background QoS class (`MAC_PRIORITY` in the runner's
-`.env` says which). A loop over the user rather than a wrapper around the job, because the simulators,
-`XCBBuildService`, `SWBBuildService` and the compilers they start come from launchd and XPC,
-outside the job's process tree. The runner ends the loop with the job, and each test shard shuts down its own simulator at
-the end (`scripts/mac-runner/shutdown-simulator.sh`), so none idles between jobs. The step "The job's
-processes and their priority" lists them with nice and priority at the end of each job. Changing a Mac's
-priority means `setup.sh` with the other `--priority`.
+Every process the runner service starts inherits the LaunchDaemon's setting. Besides, the job's
+first step starts `scripts/mac-runner/lower-priority.sh`, which every 5 seconds gives each process
+of the user `ci` nice 20 and, only on `background`, the background QoS class (`MAC_PRIORITY` in the
+runner's `.env` says which); on `normal` it ends at once. A loop over the user rather than a
+wrapper around the job, because the simulators, `XCBBuildService`, `SWBBuildService` and the
+compilers they start come from launchd and XPC, outside the job's process tree. The runner ends
+the loop with the job, and each test shard shuts down its own simulator at the end
+(`scripts/mac-runner/shutdown-simulator.sh`), so none idles between jobs. The step "The job's
+processes and their priority" lists them with nice and priority at the end of each job. Changing
+a Mac's priority means `setup.sh` with the other `--priority`.
 
 ## Isolation
 
@@ -206,22 +229,25 @@ names each and the command that closes it (`sudo diskutil enableOwnership <volum
 Once per Mac, as Thorsten, in a checkout of this repository:
 
 ```bash
-scripts/mac-runner/setup.sh --count 1                                   # the Mac Studio
-scripts/mac-runner/setup.sh --machine mbp --count 2                     # the MacBook Pro
+scripts/mac-runner/setup.sh                    # the Mac Studio
+scripts/mac-runner/setup.sh --machine mbp      # the MacBook Pro
 ```
 
 `--machine` is the runner label and the instances' names, `--count` the number of instances
-(more are stopped and unregistered), `--priority` as in Priority, above. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
+(more are stopped and unregistered), `--slots` how many of them may boot a simulator at once
+(Simulator slots, above), `--priority` as in Priority, above. Each Mac's decided values are the
+defaults: `mbp` 2 instances, 1 slot, `normal`; any other Mac 2, 2, `nice`. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
 creates the user, the wall and the LaunchDaemons. Run it while no job runs: a changed service
 definition restarts its runner.
 
 | LaunchDaemon | Runs | What |
 |---|---|---|
-| `de.iphoneblog.ci-runner` (and `-2` on the MacBook Pro) | always (a laptop: on power), as `ci` | the runner instances, `/Users/ci/actions-runner` (and `-2`), label `mac-studio` or `mbp`, logs `/Users/ci/Library/Logs/<label>.log` |
+| `de.iphoneblog.ci-runner` and `-2` | always (a laptop: on power), as `ci` | the runner instances, `/Users/ci/actions-runner` (and `-2`), label `mac-studio` or `mbp`, logs `/Users/ci/Library/Logs/<label>.log` |
 | `de.iphoneblog.ci-runner.pf` | at boot, every 5 minutes, as root | loads the network wall if it is missing |
 | `de.iphoneblog.ci-runner.xcode` | at boot, daily 05:10, after an Xcode update, as root | Xcode licence, first launch, iOS runtime; holds the runner back until they are ready (below) |
 | `de.iphoneblog.ci-runner.power` | a Mac with a battery only: at boot, every 30 seconds, as root | starts the runners on power, stops them on battery or hold (On a laptop, below) |
 | `de.iphoneblog.ci-runner.awake` | a Mac with a battery only: always, as root | `caffeinate -s`: no system sleep while on power |
+| `de.iphoneblog.ci-runner.studio` | a Mac without a battery only: always, as root | runs the runners, and stops them at once while Game Mode is on (The Mac Studio and Game Mode, below) |
 
 Then the status token, in the browser: GitHub → Settings → Developer settings → Fine-grained
 tokens → Generate new token. Resource owner `Philipp-solutions-de`, only the repository
@@ -236,18 +262,19 @@ gh secret set MAC_RUNNER_STATUS_TOKEN -R Philipp-solutions-de/iphoneblog-matrix-
 
 The MacBook Pro has no `gh` login. Its runners were registered from the Mac Studio: a
 registration token from `gh api -X POST repos/…/actions/runners/registration-token` in a file
-copied to the MacBook Pro, then `sudo scripts/mac-runner/setup.sh --as-root <file> --machine mbp
---count 2` there (a removal token, when instances go, in `<file>.remove`), and the file deleted.
+copied to the MacBook Pro, then `sudo scripts/mac-runner/setup.sh --as-root <file> --machine mbp`
+there (a removal token, when instances go, in `<file>.remove`), and the file deleted.
 
 ## On a laptop
 
-The MacBook Pro takes jobs only while its **CPU gate** is open: at home, on power, and Thorsten
-idle for 10 minutes or the screen locked (Thorsten, 2026-11-27). A root daemon on the MBP keeps
-the gate (infra repository, `mac/cpu-gate/`, `docs/runners.md` "The CPU gate"), writes
-`/Users/Shared/cpu-gate/state` and calls `power-switch.sh` within about 2 seconds of a change.
-`power-switch.sh` also checks every 30 seconds by itself:
+The MacBook Pro takes jobs only at home and on power (Thorsten, 2026-12-01). Its **CPU gate**
+(infra repository, `mac/cpu-gate/`, `docs/runners.md` "The CPU gate") closes when the Mac is away
+from home, on battery, or Thorsten is using it, and writes the reasons to
+`/Users/Shared/cpu-gate/state`. The runners ignore the reason `active`: CI runs while he works
+(Slipstream still pauses for it). The gate calls `power-switch.sh` within about 2 seconds of a
+change; `power-switch.sh` also checks every 30 seconds by itself:
 
-- **Gate closed**: it stops every runner at once, a job in the middle included, then ends every
+- **Gate closed for `away`, `on-battery` or `forced`**: it stops every runner at once, a job in the middle included, then ends every
   process of `ci` (the job, its simulators, its build service). The run fails or is cancelled;
   Thorsten accepts that. Jobs queued on the Mac's label wait until the gate opens again, or until
   GitHub drops them after a day.
@@ -263,9 +290,59 @@ the gate (infra repository, `mac/cpu-gate/`, `docs/runners.md` "The CPU gate"), 
   create the file, for example before a game test on the same Mac (trebuchet-testlab), and
   delete it afterwards. `pgrep -f Runner.Worker` printing nothing means no job runs.
 
-pick-runner.sh then sees the MacBook Pro offline and sends the next run to the Mac Studio. The
+The Mac Studio's instances then take every job sent to `[self-hosted, macOS]`; a job already
+sent to `mbp` waits for the MacBook Pro. The
 power switch also stops and starts a runner a user installed with the runner's own `svc.sh`
 (LaunchAgents `actions.runner.*`). Log: `/var/log/ci-runner-power.log`.
+
+## The Mac Studio and Game Mode
+
+The Mac Studio's runners take jobs day and night and stop at once while macOS Game Mode is on
+(Thorsten, 2026-12-03: "When Gaming Mode becomes active: The builder/simulators have to stop").
+macOS turns Game Mode on while a game runs full screen. `scripts/mac-runner/studio-switch.sh`,
+the root LaunchDaemon `de.iphoneblog.ci-runner.studio` on a Mac without a battery, reads
+`gamepolicyctl game-mode status` every second:
+
+- **Game Mode off**: every instance runs, once Xcode is ready.
+- **Game Mode turns on**: every instance stops. launchd sends each runner `SIGTERM`; the runner
+  cancels its job, which fails at once with "The runner has received a shutdown signal", and
+  GitHub sees the runner offline, so new work goes to the MacBook Pro. What is left of `ci`
+  after 10 seconds (the build, the simulators, CoreSimulator) gets `SIGKILL`.
+- **Game Mode stays on**: an instance that starts again (Xcode's upkeep) stops again.
+
+**Dropped jobs run again.** `.github/workflows/requeue.yml` runs when a run of "Build" or
+"Performance" ends red. `scripts/ci-requeue.py` looks at the annotations of its failed jobs: if
+each says "received a shutdown signal" or "lost communication with the server", it reruns the
+failed jobs and those after them, at most once per run (two attempts in all). A run that also
+failed on its own merits stays red, and so does a run a later one on the same branch has
+overtaken. Its tests: `scripts/test-ci-requeue.sh`. GitHub reruns a job only after the whole
+run has ended, so the rest of the run finishes first.
+
+Game Mode must follow its automatic policy. Forced on (`gamepolicyctl game-mode set on`), it
+reads "on" all the time and the Studio never runs CI; it was forced on until 2026-12-01.
+`setup.sh` warns about it. Fix, as Thorsten:
+`/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl game-mode set auto`.
+Log: `/var/log/ci-runner-studio.log`.
+
+## Runs that merge
+
+A run gives way to a later one (Thorsten, 2026-12-03: abort a run a minute old or younger in
+favour of a later one, and merge later runs into one while they have not started).
+`scripts/ci-superseded.py` decides; its tests, `scripts/test-ci-superseded.sh`, run in "Pick a
+runner".
+
+- **A push to a branch** cancels the branch's older run already (concurrency group,
+  `cancel-in-progress`).
+- **A push to `main`** keeps a run in progress, and GitHub keeps only the newest pending one.
+  So "Pick a runner" (and perf.yml's first job) waits until the run is a minute old; a later
+  push to `main` by then cancels this run and the later one starts.
+- **"Build" on the Mac**, after waiting for a free instance, cancels its run if a later run of
+  the same branch exists: the later one holds the same commits and more, and TestFlight wants
+  the newest build. A run whose build is done is kept, so finished work is not thrown away.
+- **A closed or merged pull request**: "Build" and each test shard cancel the run when they
+  start.
+
+A cancelled or skipped later run does not count. An API error counts as "go on".
 
 ## Xcode
 
@@ -333,6 +410,27 @@ points", CI time).
 hold only the iPhone Duo, a foldable whose inner screen gets the iPad layout without a tab bar;
 53 UI test runs failed on it before `scripts/build.sh` stopped taking the first iPhone listed.
 It creates the iPhone 17 Pro when the machine has none (`DEVICE_TYPE` picks another).
+
+## Simulators
+
+Each instance has its own simulator, `iPhone 17 Pro (CI n)`, and every test job erases it
+first (`scripts/build.sh`, `fresh_simulator`). An erase resets the device's data, not every
+state the device keeps outside it. After the MacBook Pro went from two instances to one
+(2026-12-02), `CI 1` showed "Unable to Load Photos" in the photo picker and hid the links in
+the blog web view from XCUITest, on all four shards of main, although each job had erased it.
+A deleted and newly created device had neither fault.
+
+So `setup.sh` renews the simulators after every change to the instances:
+`scripts/mac-runner/reset-simulators.sh <count>` stops `ci`'s simulators and its
+CoreSimulatorService, deletes every `(CI n)` device, and creates one per instance on the newest
+iOS runtime, booted once so no job pays the first boot. It refuses while a job runs. By hand,
+when photo or web view tests fail on one Mac only:
+
+```bash
+touch /Users/Shared/ci-runner-hold        # a laptop: no new job; wait for the running one
+sudo scripts/mac-runner/reset-simulators.sh 1
+rm /Users/Shared/ci-runner-hold
+```
 
 ## Removal
 

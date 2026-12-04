@@ -19,8 +19,8 @@
 lowprio_on() {
     [[ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]] || return 1
     if [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted ]]; then
-        # The runner Macs run CI at nice 20 on every core, which the runner service gives every
-        # process it starts (Thorsten, 2026-11-28: on the efficiency cores alone a test shard on
+        # The runner Macs run CI at nice 20 on every core (the Mac Studio) or at normal priority
+        # (the MacBook Pro), which the runner service gives every process it starts (Thorsten, 2026-11-28: on the efficiency cores alone a test shard on
         # the Mac Studio ran past its 90 minutes). Only a Mac set up with --priority background
         # (MAC_PRIORITY in its runner .env) adds the background QoS class.
         [[ "${MAC_PRIORITY:-nice}" == background ]] || return 1

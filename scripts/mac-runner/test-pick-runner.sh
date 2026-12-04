@@ -23,6 +23,7 @@ runners one-off.json     mac-studio:offline:false mac-studio-2:online:false
 runners other.json       other:online:false
 runners both-idle.json   mbp:online:false mbp-2:online:false mac-studio:online:false
 runners mbp-busy.json    mbp:online:false mbp-2:online:true mac-studio:online:false
+runners mbp-full.json    mbp:online:true mbp-2:online:true mac-studio:online:false mac-studio-2:online:false
 runners mbp-off.json     mbp:offline:false mbp-2:offline:false mac-studio:online:false
 runners mbp-only.json    mbp:online:false
 runners both-off.json    mbp:offline:false mac-studio:offline:false
@@ -30,45 +31,62 @@ runners both-busy.json   mbp:online:true mac-studio:online:true
 runners studio-busy.json mbp:offline:false mac-studio:online:true
 runners prefix.json      mbpx:online:false mac-studio-old:online:false
 fails=0
-check() { # expected machine label or hosted, description, env...
-    local want="$1" what="$2"; shift 2
-    local out want_where=mac want_runs_on
-    out="$(env -i PATH="$PATH" REPO=Philipp-solutions-de/iphoneblog-matrix-ios FALLBACK_MINUTES=0 POLL_SECONDS=1 "$@" \
+mbp='["self-hosted","mbp"]' any='["self-hosted","macOS"]' gh='"xcode-27"'
+check() { # expected where, expected runs-on, description, env...
+    local where="$1" on="$2" what="$3"; shift 3
+    local out
+    out="$(env -i PATH="$PATH" REPO=Philipp-solutions-de/iphoneblog-matrix-ios "$@" \
         "$here/pick-runner.sh" 2>/dev/null)"
-    if [[ "$want" == hosted ]]; then want_where=hosted; want_runs_on='"xcode-27"'
-    else want_runs_on="[\"self-hosted\",\"$want\"]"; fi
-    if grep -qx "machine=$want" <<<"$out" && grep -qx "where=$want_where" <<<"$out" &&
-       grep -qxF "runs-on=$want_runs_on" <<<"$out"; then
+    if grep -qx "where=$where" <<<"$out" && grep -qxF "runs-on=$on" <<<"$out"; then
         echo "ok   $what"
     else
-        echo "FAIL $what: want $want, got $(sed -n 's/^machine=//p' <<<"$out")"; fails=$((fails + 1))
+        echo "FAIL $what: want $where $on, got $(tr '\n' ' ' <<<"$out")"; fails=$((fails + 1))
+    fi
+}
+shards() { # expected runs-on of shards 1-4, description, env...
+    local want="$1" what="$2"; shift 2
+    local out got
+    out="$(env -i PATH="$PATH" REPO=Philipp-solutions-de/iphoneblog-matrix-ios "$@" \
+        "$here/pick-runner.sh" shards 2>/dev/null)"
+    got="$(sed -n 's/^matrix=//p' <<<"$out" | jq -c '[.include[] | .["runs-on"]]' 2>/dev/null || true)"
+    local numbers="${SHARD_NUMBERS:-[1,2,3,4]}"
+    if [[ "$got" == "$want" ]] && [[ "$(sed -n 's/^matrix=//p' <<<"$out" | jq -c '[.include[].shard]')" == "$numbers" ]]; then
+        echo "ok   shards: $what"
+    else
+        echo "FAIL shards: $what: want $want, got $got"; fails=$((fails + 1))
     fi
 }
 own=HEAD_REPO=Philipp-solutions-de/iphoneblog-matrix-ios
-check mac-studio "push to main, Studio idle"              EVENT_NAME=push RUNNERS_JSON="$tmp/idle.json"
-check mac-studio "own pull request, Studio idle"          EVENT_NAME=pull_request $own RUNNERS_JSON="$tmp/idle.json"
-check mac-studio "hand run, Studio idle"                  EVENT_NAME=workflow_dispatch RUNNERS_JSON="$tmp/idle.json"
-check hosted     "fork pull request, Macs idle"           EVENT_NAME=pull_request HEAD_REPO=someone/iphoneblog-matrix-ios RUNNERS_JSON="$tmp/both-idle.json"
-check hosted     "pull request without a head repo"       EVENT_NAME=pull_request RUNNERS_JSON="$tmp/both-idle.json"
-check hosted     "pull_request_target"                    EVENT_NAME=pull_request_target $own RUNNERS_JSON="$tmp/both-idle.json"
-check hosted     "weekly schedule"                        EVENT_NAME=schedule RUNNERS_JSON="$tmp/both-idle.json"
-check hosted     "MAC_RUNNER=off"                         EVENT_NAME=push MAC_RUNNER=off RUNNERS_JSON="$tmp/both-idle.json"
-check hosted     "Studio offline, no MBP"                 EVENT_NAME=push RUNNERS_JSON="$tmp/offline.json"
-check hosted     "no Mac registered"                      EVENT_NAME=push RUNNERS_JSON="$tmp/none.json"
-check hosted     "no MBP, Studio busy"                    EVENT_NAME=push RUNNERS_JSON="$tmp/busy.json"
-check hosted     "one of the Studio's instances busy"     EVENT_NAME=push RUNNERS_JSON="$tmp/one-busy.json"
-check mac-studio "one instance offline, the rest idle"    EVENT_NAME=push RUNNERS_JSON="$tmp/one-off.json"
-check hosted     "only other runners registered"          EVENT_NAME=push RUNNERS_JSON="$tmp/other.json"
-check hosted     "names that only start like a Mac's"     EVENT_NAME=push RUNNERS_JSON="$tmp/prefix.json"
-check mbp        "both idle: the MacBook Pro first"       EVENT_NAME=push RUNNERS_JSON="$tmp/both-idle.json"
-check mbp        "MacBook Pro busy: it still takes the run" EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-busy.json"
-check mac-studio "MacBook Pro offline past the fallback"  EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-off.json"
-check mbp        "only the MacBook Pro registered"        EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-only.json"
-check hosted     "both Macs offline"                      EVENT_NAME=push RUNNERS_JSON="$tmp/both-off.json"
-check mbp        "both Macs busy: the MacBook Pro"        EVENT_NAME=push RUNNERS_JSON="$tmp/both-busy.json"
-check hosted     "MBP offline, Studio busy"               EVENT_NAME=push RUNNERS_JSON="$tmp/studio-busy.json"
-check mac-studio "MAC_MACHINES=mac-studio skips the MBP"  EVENT_NAME=push MAC_MACHINES=mac-studio RUNNERS_JSON="$tmp/both-idle.json"
-check mac-studio "MAC_MACHINES=mac-studio, busy: it waits"  EVENT_NAME=push MAC_MACHINES=mac-studio RUNNERS_JSON="$tmp/busy.json"
-check hosted     "no status token"                        EVENT_NAME=push
-check hosted     "API error"                              EVENT_NAME=push STATUS_TOKEN=bad RUNNERS_JSON=
+check mac    "$any" "push to main, Studio idle, no MBP"      EVENT_NAME=push RUNNERS_JSON="$tmp/idle.json"
+check mac    "$any" "own pull request, Studio idle"          EVENT_NAME=pull_request $own RUNNERS_JSON="$tmp/idle.json"
+check mac    "$any" "hand run, Studio idle"                  EVENT_NAME=workflow_dispatch RUNNERS_JSON="$tmp/idle.json"
+check hosted "$gh"  "fork pull request, Macs idle"           EVENT_NAME=pull_request HEAD_REPO=someone/iphoneblog-matrix-ios RUNNERS_JSON="$tmp/both-idle.json"
+check hosted "$gh"  "pull request without a head repo"       EVENT_NAME=pull_request RUNNERS_JSON="$tmp/both-idle.json"
+check hosted "$gh"  "pull_request_target"                    EVENT_NAME=pull_request_target $own RUNNERS_JSON="$tmp/both-idle.json"
+check hosted "$gh"  "weekly schedule"                        EVENT_NAME=schedule RUNNERS_JSON="$tmp/both-idle.json"
+check hosted "$gh"  "MAC_RUNNER=off"                         EVENT_NAME=push MAC_RUNNER=off RUNNERS_JSON="$tmp/both-idle.json"
+check hosted "$gh"  "Studio offline, no MBP"                 EVENT_NAME=push RUNNERS_JSON="$tmp/offline.json"
+check hosted "$gh"  "no Mac registered"                      EVENT_NAME=push RUNNERS_JSON="$tmp/none.json"
+check mac    "$any" "Studio busy: the run waits there"       EVENT_NAME=push RUNNERS_JSON="$tmp/busy.json"
+check hosted "$gh"  "only other runners registered"          EVENT_NAME=push RUNNERS_JSON="$tmp/other.json"
+check hosted "$gh"  "names that only start like a Mac's"     EVENT_NAME=push RUNNERS_JSON="$tmp/prefix.json"
+check mac    "$mbp" "both idle: the build on the MBP"        EVENT_NAME=push RUNNERS_JSON="$tmp/both-idle.json"
+check mac    "$mbp" "MBP one of two free: the MBP"           EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-busy.json"
+check mac    "$any" "MBP full: first free anywhere"          EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-full.json"
+check mac    "$any" "MBP offline, Studio online"             EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-off.json"
+check mac    "$mbp" "only the MacBook Pro registered"        EVENT_NAME=push RUNNERS_JSON="$tmp/mbp-only.json"
+check hosted "$gh"  "both Macs offline"                      EVENT_NAME=push RUNNERS_JSON="$tmp/both-off.json"
+check mac    "$any" "both Macs busy: the run waits there"    EVENT_NAME=push RUNNERS_JSON="$tmp/both-busy.json"
+check hosted "$gh"  "no status token"                        EVENT_NAME=push
+check hosted "$gh"  "API error"                              EVENT_NAME=push STATUS_TOKEN=bad RUNNERS_JSON=
+shards "[$gh,$gh,$gh,$gh]"     "hosted run"               WHERE=hosted RUNNERS_JSON="$tmp/both-idle.json"
+shards "[$mbp,$mbp,$any,$any]" "MBP two free"             WHERE=mac RUNNERS_JSON="$tmp/both-idle.json"
+shards "[$mbp,$any,$any,$any]" "MBP one free"             WHERE=mac RUNNERS_JSON="$tmp/mbp-busy.json"
+shards "[$any,$any,$any,$any]" "MBP full"                 WHERE=mac RUNNERS_JSON="$tmp/mbp-full.json"
+shards "[$any,$any,$any,$any]" "MBP offline"              WHERE=mac RUNNERS_JSON="$tmp/mbp-off.json"
+shards "[$any,$any,$any,$any]" "API error"                WHERE=mac STATUS_TOKEN=bad RUNNERS_JSON=
+shards "[$mbp,$mbp,$any,$any]" "full run as a list"       WHERE=mac SHARDS="[1, 2, 3, 4]" RUNNERS_JSON="$tmp/both-idle.json"
+SHARD_NUMBERS="[1]" shards "[$mbp]"  "smoke, MBP free"        WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-busy.json"
+SHARD_NUMBERS="[1]" shards "[$any]"  "smoke, MBP full"        WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-full.json"
+SHARD_NUMBERS="[1]" shards "[$gh]"   "smoke, hosted"          WHERE=hosted SHARDS="[1]" RUNNERS_JSON="$tmp/both-idle.json"
 (( fails == 0 )) || { echo "$fails failed"; exit 1; }

@@ -1,0 +1,35 @@
+name: Requeue
+
+# When the Mac Studio's runners stop for Game Mode, their jobs fail with "The runner has
+# received a shutdown signal". Once such a run has ended, this reruns its failed jobs, at most
+# once more (docs/mac-runner.md, "The Mac Studio and Game Mode"). A run that also failed for any
+# other reason stays red. On GitHub's runner: it only talks to the API, and the repository is
+# public.
+on:
+  workflow_run:
+    workflows: [Build, Performance]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  requeue:
+    name: Rerun jobs a Mac dropped
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Test the decision
+        run: scripts/test-ci-requeue.sh
+      - name: Rerun if a Mac dropped a job
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: scripts/ci-requeue.py "$RUN_ID"
