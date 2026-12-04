@@ -50,7 +50,7 @@ permission, which `GITHUB_TOKEN` never has; the secret `MAC_RUNNER_STATUS_TOKEN`
 fine-grained token with only "Administration: read" on this one repository. Without the secret,
 everything runs on GitHub. The summary of every run names the runner and why.
 
-The TestFlight job stays on GitHub. No Apple secret ever reaches the Mac.
+The beta's TestFlight upload goes to the MacBook Pro too; see "TestFlight".
 
 ## Smoke and full runs
 
@@ -160,6 +160,16 @@ test then shows on that run and holds back the next upload: "Pick a runner" asks
 this run's upload is the job "TestFlight (after the tests …)", which waits for its own tests. A
 fix therefore still reaches TestFlight once its tests pass. Pull requests need Build and Tests
 (1/4) to (4/4) green to merge: on a smoke run that is the smoke job and three "not needed".
+
+**Where the upload runs.** On the MacBook Pro while any of its instances is online, busy or not;
+GitHub's Mac only when it is offline, `MAC_RUNNER` is `off`, or the runner API does not answer
+(`pick-runner.sh`, output `testflight`). Thorsten decided this on 2026-12-04: it is his Mac, and
+the Apple key may live there. GitHub's Mac took 13 to 15 minutes for the upload, building the
+app from scratch. The key and certificate stay in the environment `apple`, which only `main`
+may use; fastlane writes the key to the temp folder of the user `ci` and imports the
+certificate into a keychain there, which the next upload replaces. fastlane needs Homebrew's
+Ruby (`setup.sh` installs it; macOS's 2.6 is too old for the locked Bundler), and its gems stay
+in `~ci/.bundle-ci`. The live app's release upload on a tag stays on GitHub's Mac.
 
 ## Priority
 

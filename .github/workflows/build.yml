@@ -6,7 +6,8 @@ name: Build
 # and on a pull request labelled full-tests (docs/mac-runner.md, "Smoke and full runs"). A red
 # nightly or weekly run opens an issue. On main, TestFlight uploads right after the build,
 # without waiting for the tests, unless the last main build's tests were red (docs/mac-runner.md,
-# "TestFlight"); the nightly run uploads nothing.
+# "TestFlight"), on the MacBook Pro while it is online, else on GitHub; the nightly run uploads
+# nothing.
 # TestFlight runs only when the repository variable TESTFLIGHT_ENABLED is "true".
 # Two apps (docs/releasing.md): main uploads the beta app, a tag v<APP_VERSION> uploads the live
 # app, and only after all of that tag's tests are green.
@@ -65,6 +66,7 @@ jobs:
     outputs:
       runs-on: ${{ steps.pick.outputs.runs-on }}
       where: ${{ steps.pick.outputs.where }}
+      testflight: ${{ steps.pick.outputs.testflight }}
       last-main-tests: ${{ steps.last.outputs.tests }}
       tests: ${{ steps.scope.outputs.tests }}
       shards: ${{ steps.scope.outputs.shards }}
@@ -449,7 +451,8 @@ jobs:
   # next upload. When the last main build's tests were red, the upload waits for this run's own
   # tests instead (docs/mac-runner.md, "TestFlight").
   # The Apple key lives in the environment `apple`, which only main may use: reviewed code,
-  # never a pull request, fork or other branch. GitHub's runner only; no Apple secret on the Mac.
+  # never a pull request, fork or other branch. The upload runs on the MacBook Pro while it is
+  # online, else on GitHub's Mac (pick-runner.sh; docs/mac-runner.md, "TestFlight").
   testflight:
     name: TestFlight (beta app)
     needs: [pick, build]
@@ -458,7 +461,7 @@ jobs:
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
       needs.pick.outputs.last-main-tests != 'red'
     environment: apple
-    runs-on: xcode-27
+    runs-on: ${{ fromJSON(needs.pick.outputs.testflight || '"xcode-27"') }}
     timeout-minutes: 60
     env:
       BUNDLE_FROZEN: "true"
@@ -484,7 +487,7 @@ jobs:
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
       needs.pick.outputs.last-main-tests == 'red'
     environment: apple
-    runs-on: xcode-27
+    runs-on: ${{ fromJSON(needs.pick.outputs.testflight || '"xcode-27"') }}
     timeout-minutes: 60
     env:
       BUNDLE_FROZEN: "true"

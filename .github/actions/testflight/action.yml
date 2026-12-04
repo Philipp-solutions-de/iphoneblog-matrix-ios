@@ -1,13 +1,25 @@
 name: TestFlight upload
 description: >-
   Build the app IPHONEBLOG_APP names and upload it to TestFlight with fastlane. The TestFlight jobs in
-  build.yml share these steps; the Apple secrets come in through the calling job's env.
+  build.yml share these steps; the Apple secrets come in through the calling job's env. Runs on
+  GitHub's Mac or the MacBook Pro (docs/mac-runner.md, "TestFlight").
 runs:
   using: composite
   steps:
-    - name: Select Xcode
+    - name: Xcode
       shell: bash
-      run: sudo xcode-select -s "$(ls -d /Applications/Xcode_${XCODE_MAJOR}*.app | sort -V | tail -1)"
+      run: scripts/ci-xcode.sh
+    # GitHub's image has a current Ruby. The MacBook Pro has macOS's Ruby 2.6, too old for the
+    # Bundler that Gemfile.lock names, and Homebrew's beside it (setup.sh). Gems stay in the
+    # runner user's home between jobs.
+    - name: Ruby (self-hosted Mac)
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: |
+        ruby_bin=/opt/homebrew/opt/ruby/bin
+        [[ -x "$ruby_bin/ruby" ]] || { echo "::error::No Homebrew Ruby on $(hostname -s) (scripts/mac-runner/setup.sh)"; exit 1; }
+        echo "$ruby_bin" >> "$GITHUB_PATH"
+        echo "BUNDLE_PATH=$HOME/.bundle-ci" >> "$GITHUB_ENV"
     - name: Install tools (pinned)
       shell: bash
       run: |
@@ -19,6 +31,7 @@ runs:
     - name: Generate the project
       shell: bash
       run: scripts/configure.sh
+    # One Xcode build at a time on a Mac: two share its build service and one hangs.
     - name: Build and upload
       shell: bash
-      run: bundle exec fastlane ios testflight
+      run: scripts/mac-runner/one-build.sh bundle exec fastlane ios testflight

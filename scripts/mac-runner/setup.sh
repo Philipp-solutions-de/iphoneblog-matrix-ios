@@ -31,6 +31,7 @@
 #   7. new simulators for the instances (reset-simulators.sh), none for removed ones
 #   8. on a Mac with a battery: the power switch (jobs only on power) and no sleep on power
 #   9. on a Mac without one: the runners stop at once while macOS Game Mode is on
+#  10. Homebrew's Ruby, for the TestFlight job
 set -euo pipefail
 
 repo="Philipp-solutions-de/iphoneblog-matrix-ios"
@@ -80,6 +81,11 @@ if [[ "$as_root" != yes ]]; then
     [[ "$(id -u)" != 0 ]] || { echo "Run this as yourself, not with sudo." >&2; exit 1; }
     [[ "$(uname -m)" == arm64 ]] || { echo "This is for an Apple-silicon Mac." >&2; exit 1; }
     [[ -d /Applications/Xcode.app ]] || { echo "No /Applications/Xcode.app." >&2; exit 1; }
+    # Homebrew's Ruby for the TestFlight job's fastlane (docs/mac-runner.md, "TestFlight"):
+    # macOS's Ruby 2.6 is too old for the Bundler in Gemfile.lock. Homebrew as you, not root.
+    if [[ -x /opt/homebrew/bin/brew && ! -x /opt/homebrew/opt/ruby/bin/ruby ]]; then
+        /opt/homebrew/bin/brew install ruby
+    fi
     free_gib=$(( $(df -k /System/Volumes/Data | awk 'NR==2 {print $4}') / 1024 / 1024 ))
     if (( free_gib < 40 )); then
         echo "Only ${free_gib} GiB free on the data volume; the runner needs about 40 (iOS runtime," >&2
