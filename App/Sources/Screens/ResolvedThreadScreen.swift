@@ -23,6 +23,9 @@ struct ResolvedThreadScreen: View {
                         ToolbarItem(placement: .principal) {
                             ThreadHeader(thread: thread, session: session, router: router)
                         }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            ThreadNameMenu(thread: thread, session: session)
+                        }
                     }
             } else {
                 ProgressView()

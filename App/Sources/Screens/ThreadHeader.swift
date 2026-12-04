@@ -3,12 +3,23 @@ import SwiftUI
 /// The header of a #one thread (Philip, 2026-11-18, option 2): who started it and where. It
 /// replaces Element X's header with the room's coloured letter, which said nothing to him.
 /// The starter's small picture, "Thread von <Name>", "#<Raum>"; a tap opens the room at the
-/// thread's root.
+/// thread's root. A named thread (ThreadNames) shows its name on top and "von <Name> · #<Raum>"
+/// below.
 struct ThreadHeader: View {
     let thread: Router.ThreadRoute
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
+    @ObservedObject private var names: ThreadNames
     @State private var starter: (id: String, name: String)?
+
+    init(thread: Router.ThreadRoute, session: ChatSession, router: Router) {
+        self.thread = thread
+        self.session = session
+        self.router = router
+        names = session.threadNames
+    }
+
+    private var threadName: String? { names.name(roomID: thread.roomID, rootEventID: thread.rootEventID) }
 
     var body: some View {
         Button {
@@ -21,14 +32,25 @@ struct ThreadHeader: View {
                     AvatarShape.of(28).fill(Color.secondary.opacity(0.2)).frame(width: 28, height: 28)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(starter.map { "Thread von \($0.name)" } ?? "Thread")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text("#\(roomName)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    if let threadName {
+                        Text(threadName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text([starter.map { "von \($0.name)" }, "#\(roomName)"].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(starter.map { "Thread von \($0.name)" } ?? "Thread")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text("#\(roomName)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
         }
@@ -36,7 +58,10 @@ struct ThreadHeader: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("thread.header")
         .accessibilityHint("Öffnet den Raum an dieser Stelle")
-        .task(id: thread) { starter = await loadStarter() }
+        .task(id: thread) {
+            starter = await loadStarter()
+            await names.load(roomID: thread.roomID, rootEventID: thread.rootEventID, creator: starter?.id, force: true)
+        }
     }
 
     private var roomName: String {
