@@ -81,6 +81,9 @@ platform :ios do
 
     keychain = File.join(Dir.tmpdir, "iphoneblog-signing.keychain-db")
     keychain_password = SecureRandom.hex(24)
+    # On the MacBook Pro the temp folder outlives the job: the last upload's keychain is still
+    # there, and creating it again would fail.
+    delete_keychain(keychain_path: keychain) if File.exist?(keychain)
     create_keychain(path: keychain, password: keychain_password, default_keychain: false,
                     unlock: true, timeout: 3600, lock_when_sleeps: false, add_to_search_list: true)
     p12 = File.join(Dir.tmpdir, "distribution.p12")
