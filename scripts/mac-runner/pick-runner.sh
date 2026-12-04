@@ -115,9 +115,9 @@ esac
     answer hosted "$hosted" "hosted: no MAC_RUNNER_STATUS_TOKEN, so the Macs' state is unknown"
 json="$(runners_json)" || answer hosted "$hosted" "hosted: GitHub's runner API did not answer (token expired?)"
 
-# TestFlight on the MacBook Pro only with TESTFLIGHT_ON_MAC=on (a repository variable). Off since
-# 2026-12-04: codesign there fails with errSecInternalComponent on the first bundle (builds 510,
-# 521), as it does for a LaunchDaemon without a security session of its own; GitHub's Mac signs.
+# TestFlight on the MacBook Pro only with TESTFLIGHT_ON_MAC=on (a repository variable): a switch
+# back to GitHub's Mac when the Mac cannot sign. On 2026-12-04 codesign there answered
+# errSecInternalComponent (builds 510, 521): the Apple WWDR G3 intermediate was missing (setup.sh).
 if [[ "${TESTFLIGHT_ON_MAC:-}" == "on" ]]; then
     [[ "$(state_of "$first" "$json")" != online* ]] || testflight="$first_on"
 fi
