@@ -137,9 +137,9 @@ struct TestServer {
     }
 
     /// The content of the newest message in the room whose body contains `text`, waiting up to
-    /// 30 seconds for it to arrive.
-    func message(in room: String, containing text: String) throws -> [String: Any]? {
-        for _ in 0..<30 {
+    /// `seconds` (30) for it to arrive.
+    func message(in room: String, containing text: String, seconds: Int = 30) throws -> [String: Any]? {
+        for _ in 0..<seconds {
             let page = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/messages?dir=b&limit=30",
                                      method: "GET", token: token, body: nil)
             for event in page["chunk"] as? [[String: Any]] ?? [] {
