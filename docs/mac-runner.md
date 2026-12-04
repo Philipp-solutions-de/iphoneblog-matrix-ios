@@ -238,7 +238,7 @@ scripts/mac-runner/setup.sh --machine mbp      # the MacBook Pro
 (more are stopped and unregistered), `--slots` how many of them may boot a simulator at once
 (Simulator slots, above), `--priority` as in Priority, above. Each Mac's decided values are the
 defaults: 2 instances, 1 slot, `normal` on every Mac. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
-creates the user, the wall and the LaunchDaemons. Run it while no job runs: a changed service
+creates the user, the wall and the LaunchDaemons. While it replaces the runners' LaunchDaemons, it stops the power switch and the Game Mode switch, which would otherwise restart the old ones, and starts them again on exit, a failed run included. Run it while no job runs: a changed service
 definition restarts its runner.
 
 | LaunchDaemon | Runs | What |

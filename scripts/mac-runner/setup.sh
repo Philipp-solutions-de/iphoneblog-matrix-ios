@@ -227,6 +227,25 @@ install_daemon de.iphoneblog.ci-runner.xcode "<?xml version=\"1.0\" encoding=\"U
 
 # 6. The runner.
 step "runners"
+# The power switch and the Studio's Game Mode switch start any instance that is not loaded. While
+# a changed LaunchDaemon is booted out, the switch restarted the old one and the new plist then
+# failed with "Bootstrap failed: 5: Input/output error" (Studio, 2026-12-04). So they rest while
+# the runners change, and come back on any exit, a failed run included.
+paused_switches=()
+for switch in de.iphoneblog.ci-runner.power de.iphoneblog.ci-runner.studio; do
+    if launchctl print "system/$switch" >/dev/null 2>&1; then
+        launchctl bootout "system/$switch" 2>/dev/null || true
+        paused_switches+=("$switch")
+    fi
+done
+resume_switches() {
+    local switch
+    for switch in ${paused_switches[@]+"${paused_switches[@]}"}; do
+        launchctl print "system/$switch" >/dev/null 2>&1 ||
+            launchctl bootstrap system "/Library/LaunchDaemons/$switch.plist" 2>/dev/null || true
+    done
+}
+trap 'resume_switches; rm -f "$token_file" "$token_file.remove"' EXIT
 # One booted simulator per Mac, whatever --count says (docs/mac-runner.md, "One simulator at a
 # time"): every instance runs the same two hooks, root's files, so no job can change them. A
 # path without spaces, because the runner starts a hook by its path.
