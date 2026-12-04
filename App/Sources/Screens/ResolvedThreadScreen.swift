@@ -10,6 +10,8 @@ import SwiftUI
 /// event with an m.thread relation is a reply, and the route moves to its root.
 struct ResolvedThreadScreen: View {
     let thread: Router.ThreadRoute
+    /// Element's views in "one", ours in "two" (ChatScreens).
+    let screens: ChatScreenProviding
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
     @State private var checked: String?
@@ -20,8 +22,8 @@ struct ResolvedThreadScreen: View {
         Group {
             if checked == thread.rootEventID {
                 // Element X's own header (the room's coloured letter) gives way to ThreadHeader.
-                ChatScreens.provider.discussionScreen(roomID: thread.roomID, rootEventID: thread.rootEventID, host: session,
-                                                     startPostInHeader: false)
+                screens.discussionScreen(roomID: thread.roomID, rootEventID: thread.rootEventID, host: session,
+                                         startPostInHeader: false)
                     .toolbar {
                         ToolbarItem(placement: .principal) {
                             ThreadHeader(thread: thread, session: session, router: router)

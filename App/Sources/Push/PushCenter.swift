@@ -74,10 +74,11 @@ final class PushCenter: NSObject, ObservableObject {
             pendingTap = userInfo
             return
         }
+        // A push opens where Ich › Chat-Ansicht says, whatever tab was on screen (Router.chatTab).
         if let threadRoot = userInfo["thread_root"] as? String {
-            session?.openThread(roomID: roomID, rootEventID: threadRoot)
+            session?.router.openThread(roomID: roomID, rootEventID: threadRoot, outside: true)
         } else {
-            session?.openRoom(roomID: roomID)
+            session?.router.openRoom(roomID, outside: true)
         }
     }
 }

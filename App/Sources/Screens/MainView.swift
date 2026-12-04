@@ -44,6 +44,12 @@ struct MainView: View {
                 .badge(router.chatBadge)
 
             if let session, router.isMember {
+                // "two": the same rooms on our own conversation views, to compare with "one"
+                // (docs/architecture.md, "#two: our own chat views"). Members only.
+                LazyTab(.two, router: router) { TwoChatTab(router: router, session: session) }
+                    .tabItem { Label("two", systemImage: "number.square") }
+                    .tag(Router.Tab.two)
+
                 LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                     .tabItem { Label("Für dich", systemImage: "bell") }
                     .tag(Router.Tab.forYou)
@@ -56,13 +62,14 @@ struct MainView: View {
         }
         // The selected tab in teal, the selected "one" in the #one red (Philip's point, approved;
         // Thorsten's #one tint, 2026-11-20). Only the selected item takes the tint.
-        .tint(router.tab == .chat ? Theme.coral : Theme.teal)
+        .tint(isOneTab ? Theme.coral : Theme.teal)
         // Its unread badges too: red while "one" is selected, teal elsewhere (TabBadgeTint).
-        .background(TabBadgeTint(isOne: router.tab == .chat))
+        .background(TabBadgeTint(isOne: isOneTab))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
-                TabLongPress(index: 2) {
+                // Blog, one, two, Für dich: the fourth slot.
+                TabLongPress(index: 3) {
                     guard router.forYouBadge > 0 else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     confirmReadAll = true
@@ -162,6 +169,9 @@ struct MainView: View {
         }
         #endif
     }
+
+    /// "one" and "two" both show #one's rooms, in the #one red.
+    private var isOneTab: Bool { router.tab == .chat || router.tab == .two }
 
     private func openSearchTarget() {
         guard let target = searchTarget else { return }
