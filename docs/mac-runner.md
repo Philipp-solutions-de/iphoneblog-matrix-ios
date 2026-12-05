@@ -63,7 +63,7 @@ once (Thorsten, 2026-12-03). The **full suite**, four shards, runs on:
 | when | started by |
 |---|---|
 | a release tag `v*`, the release candidate | the push of the tag; the live app uploads only after every shard is green |
-| every night on `main`, 01:17 UTC | `nightly.yml` starts `build.yml` by hand, so it runs on the Mac; skipped when `main` already passed a full run. No TestFlight upload; red opens an issue |
+| every night on `main`, slots 19:17, 22:17 and 01:17 UTC | `nightly.yml` starts `build.yml` by hand, so it runs on the Mac; skipped when `main` already passed a full run, or a full run started in the last 20 hours. Three slots because GitHub delivers this repository's schedules 7 to 12 hours late. No TestFlight upload; red opens an issue |
 | Mondays, 04:17 UTC | the schedule, on GitHub's image (Which runner, above) |
 | a pull request with the label `full-tests` | its next push (a re-run reads the labels the run started with) |
 | by hand | Actions → Build → Run workflow, `tests` full or smoke |
