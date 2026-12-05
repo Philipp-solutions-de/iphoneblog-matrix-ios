@@ -122,6 +122,8 @@ struct ChatThreadEntry: Identifiable, Equatable {
     /// You wrote in it (its start post or a reply). The Threads list also shows every named
     /// thread; "Für dich" and the unread count only yours (Thorsten, 2026-12-04).
     var isMine = true
+    /// The newest reply's event, for "Gelesen" (a threaded read receipt on it).
+    var latestEventID: String?
 }
 
 @MainActor
@@ -146,10 +148,17 @@ final class ChatThreadsListModel: ObservableObject {
     private var participated: [String: Set<String>] = [:]
 
     private var namesWatch: AnyCancellable?
+    private var pinsWatch: AnyCancellable?
 
     init(client: Client, ownUserID: String) {
         self.client = client
         self.ownUserID = ownUserID
+        ChatThreadPins.shared.attach(client)
+        // A pin moves its thread to the top, and keeps it in the list (ChatThreadPins).
+        pinsWatch = ChatThreadPins.shared.$list.removeDuplicates().map { _ in () }
+            .merge(with: ChatThreadPins.shared.$pinnableRooms.removeDuplicates().map { _ in () })
+            .dropFirst(2)
+            .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
         // A thread named later joins the list.
         namesWatch = ChatKitThreadNames.shared.$names.dropFirst().removeDuplicates()
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
@@ -160,7 +169,26 @@ final class ChatThreadsListModel: ObservableObject {
     }
 
     /// Loads the threads of every joined room and keeps them live. Safe to call again.
+    /// "Gelesen" from a swipe: seen here, and a threaded read receipt on the newest reply, so the
+    /// web and the other devices see it read too.
+    func markRead(_ entry: ChatThreadEntry) async {
+        ChatThreadActivity.shared.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
+        objectWillChange.send()
+        let eventID = entry.latestEventID ?? entry.rootEventID
+        guard let session = try? client.session(),
+              let room = entry.roomID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "!:"))),
+              let event = eventID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "$:"))),
+              let url = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v3/rooms/\(room)/receipt/m.read/\(event)") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["thread_id": entry.rootEventID])
+        _ = try? await URLSession.shared.data(for: request)
+    }
+
     func start() async {
+        Task { await ChatThreadPins.shared.load() }
         ChatThreadActivity.shared.fetchRepliers = { [weak self] room, root in
             await self?.repliers(roomID: room, rootEventID: root)
         }
@@ -228,9 +256,11 @@ final class ChatThreadsListModel: ObservableObject {
                     latestIsOwn: item.latestEvent?.isOwn ?? false,
                     repliers: item.latestEvent.map { [Self.sender($0)] } ?? [])
                 // Yours if you started it, wrote the latest reply, or the server says you wrote in it;
-                // a named thread belongs in the list either way (Thorsten, 2026-12-04).
+                // a named thread belongs in the list either way (Thorsten, 2026-12-04), and so
+                // does a pinned one (Kyrios, 2026-12-05).
                 let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
-                guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil else { continue }
+                guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil
+                    || ChatThreadPins.shared.isPinned(roomID: roomID, rootEventID: root.eventId) else { continue }
                 let latest = item.latestEvent
                 let title = articleTitles[root.eventId].flatMap { $0.isEmpty ? nil : $0 }
                 result.append(ChatThreadEntry(roomID: roomID,
@@ -244,10 +274,22 @@ final class ChatThreadsListModel: ObservableObject {
                                               latest: latest.map { preview($0.content, roomID: roomID) },
                                               latestIsOwn: latest?.isOwn ?? root.isOwn,
                                               lastActivity: Self.date(latest?.timestamp ?? root.timestamp),
-                                              isMine: isMine))
+                                              isMine: isMine,
+                                              latestEventID: latest?.eventId))
             }
         }
-        entries = result.sorted { $0.lastActivity > $1.lastActivity }
+        // Pinned threads first, the newest pin on top; then the rest by their newest message.
+        let pins = ChatThreadPins.shared
+        entries = result.sorted { a, b in
+            let pa = pins.rank(roomID: a.roomID, rootEventID: a.rootEventID)
+            let pb = pins.rank(roomID: b.roomID, rootEventID: b.rootEventID)
+            switch (pa, pb) {
+            case let (x?, y?): return x < y
+            case (.some, nil): return true
+            case (nil, .some): return false
+            case (nil, nil): return a.lastActivity > b.lastActivity
+            }
+        }
         for entry in entries where articleTitles[entry.rootEventID] == nil { lookUpArticle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
         let unread = entries.filter { $0.isMine && ChatThreadSeen.isUnread($0) }
         ChatThreadActivity.shared.update(activity, unreadInvolved: unread.count,
@@ -435,6 +477,7 @@ enum ChatThreadSeen {
 
 struct ChatThreadsListView: View {
     @StateObject var model: ChatThreadsListModel
+    @ObservedObject private var pins = ChatThreadPins.shared
     let mediaProvider: MediaProviderProtocol?
     let open: (ChatThreadEntry) -> Void
 
@@ -451,6 +494,26 @@ struct ChatThreadsListView: View {
                         ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), mediaProvider: mediaProvider)
                     }
                     .buttonStyle(.plain)
+                    // Right: pin or unpin; left: read (Kyrios, 2026-12-05). VoiceOver has both as actions.
+                    // "Gelesen" only while it would do something: an unread thread with a reply.
+                    .messageSwipe(isEnabled: { pins.canPin(roomID: entry.roomID) },
+                                  allowsLeft: { entry.latestEventID != nil && ChatThreadSeen.isUnread(key: entry.id, lastActivity: entry.lastActivity) }) {
+                        Image(systemName: pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) ? "pin.slash" : "pin")
+                            .foregroundStyle(style.colors.accent)
+                    } trailing: {
+                        Image(systemName: "checkmark.circle")
+                            .foregroundStyle(style.colors.ink2)
+                    } swipedRight: {
+                        Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+                    } swipedLeft: {
+                        Task { await model.markRead(entry) }
+                    }
+                    .accessibilityAction(named: Text(pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) ? ChatKitStrings.unpin : ChatKitStrings.pin)) {
+                        Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+                    }
+                    .accessibilityAction(named: Text(ChatKitStrings.markRead)) {
+                        Task { await model.markRead(entry) }
+                    }
                     Rectangle().fill(style.colors.line).frame(height: 1)
                         .padding(.leading, style.metrics.page + style.metrics.avatar + style.metrics.avatarGap)
                 }
@@ -466,6 +529,8 @@ struct ChatThreadsListView: View {
             }
         }
         .task { await model.start() }
+        // The web or another device may have pinned something since.
+        .onAppear { Task { await pins.load() } }
     }
 }
 
@@ -520,6 +585,8 @@ struct ChatThreadRow: View {
     let mediaProvider: MediaProviderProtocol?
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
+    @ObservedObject private var pins = ChatThreadPins.shared
+    private var isPinned: Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
 
     /// The server's count once fetched; the SDK's thread list count can be off.
     private var replies: Int {
@@ -534,6 +601,12 @@ struct ChatThreadRow: View {
             ChatAvatar(sender: entry.rootSender, size: style.metrics.avatar, mediaProvider: mediaProvider)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(style.colors.accent)
+                            .accessibilityHidden(true)
+                    }
                     Text(entry.isDirect ? entry.roomName : ChatKitStrings.channel(entry.roomName))
                         .font(style.fonts.time.weight(.semibold))
                         .foregroundStyle(style.colors.ink3)
@@ -594,6 +667,7 @@ struct ChatThreadRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isUnread ? [.isButton, .updatesFrequently] : .isButton)
+        .accessibilityValue(isPinned ? ChatKitStrings.pinned : "")
         .onAppear { activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies) }
     }
 }

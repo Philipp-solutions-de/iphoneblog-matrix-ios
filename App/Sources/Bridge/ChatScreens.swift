@@ -103,6 +103,8 @@ protocol ChatScreenProviding: AnyObject {
     /// How the conversation views ask for a thread's name: a thread card in the channel calls
     /// it when it appears; the answer comes back through `setThreadNames`.
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void)
+    /// #one's rooms: only their threads can be pinned in the Threads list (pinned threads).
+    func setPinnableRooms(_ roomIDs: Set<String>)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
     /// A thread under the app's own header (an article's discussion, ThreadHeader): the thread
@@ -116,6 +118,7 @@ protocol ChatScreenProviding: AnyObject {
 
 extension ChatScreenProviding {
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {}
+    func setPinnableRooms(_ roomIDs: Set<String>) {}
 
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {

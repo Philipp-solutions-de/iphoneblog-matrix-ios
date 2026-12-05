@@ -342,6 +342,41 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-every-named")
     }
 
+    /// A swipe to the right pins a thread: it moves to the top, says "angepinnt", and the pin is
+    /// in the account data the web reads; a second swipe unpins it (Kyrios, 2026-12-05).
+    func testASwipePinsAThreadOnTop() throws {
+        let me = try TestServer.signIn(1)
+        addTeardownBlock { me.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970)
+        let older = try me.send("Pinnen alt \(stamp)", in: room)
+        try me.send("Antwort", in: room, thread: older)
+        let newer = try me.send("Pinnen neu \(stamp)", in: room)
+        try me.send("Antwort", in: room, thread: newer)
+
+        let app = try openChannel(inRoom: false)
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
+        threads.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pinnen alt \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
+        row.swipeRight()
+        let pinned = NSPredicate(format: "value == %@", "angepinnt")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
+                       "the swipe did not pin the thread")
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pinnen")).firstMatch
+        XCTAssertTrue(first.label.contains("Pinnen alt \(stamp)"), "the pinned thread is not on top: \(first.label)")
+        let data = try XCTUnwrap(me.accountData("de.iphoneblog.pinned_threads"), "no pins in the account data")
+        let pins = data["pins"] as? [[String: Any]] ?? []
+        XCTAssertTrue(pins.contains { $0["event_id"] as? String == older && $0["room_id"] as? String == room }, "\(data)")
+        attach(app, "thread-pinned")
+
+        row.swipeRight()
+        let unpinned = NSPredicate(format: "value != %@", "angepinnt")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: unpinned, object: row)], timeout: 15), .completed,
+                       "the second swipe did not unpin it")
+    }
+
     /// #one-Chat lists the #one rooms in order; a tap opens one.
     func testRoomListOpensARoom() throws {
         let app = try openChannel(inRoom: false)

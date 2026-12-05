@@ -26,6 +26,8 @@ struct MessageSwipe<Leading: View, Trailing: View>: ViewModifier {
     let isEnabled: () -> Bool
     /// False inside a thread (Philip, 2026-11-18): the row does not move right and shows no icon.
     var allowsRight: () -> Bool = { true }
+    /// The left swipe's action only while it would do something (the Threads list's "Gelesen").
+    var allowsLeft: () -> Bool = { true }
     let leading: () -> Leading
     let trailing: () -> Trailing
     let swipedRight: () -> Void
@@ -57,13 +59,14 @@ struct MessageSwipe<Leading: View, Trailing: View>: ViewModifier {
                     feedback.prepare()
                 case .ended:
                     if xOffset > actionThreshold, allowsRight() { swipedRight() }
-                    if xOffset < -actionThreshold { swipedLeft() }
+                    if xOffset < -actionThreshold, allowsLeft() { swipedLeft() }
                     reset()
                 case .cancelled, .failed:
                     reset()
                 default:
                     let dx = recognizer.translation(in: nil).x
                     xOffset = MessageSwipeMath.offset(dx: dx, travel: travel, maxOffset: maxOffset, allowsRight: allowsRight())
+                    if !allowsLeft() { xOffset = max(0, xOffset) }
                     let past = abs(xOffset) > actionThreshold
                     if past, !passedThreshold { feedback.impactOccurred() }
                     passedThreshold = past
@@ -91,11 +94,12 @@ public enum MessageSwipeMath {
 extension View {
     func messageSwipe(isEnabled: @escaping () -> Bool,
                       allowsRight: @escaping () -> Bool = { true },
+                      allowsLeft: @escaping () -> Bool = { true },
                       leading: @escaping () -> some View,
                       trailing: @escaping () -> some View,
                       swipedRight: @escaping () -> Void,
                       swipedLeft: @escaping () -> Void) -> some View {
-        modifier(MessageSwipe(isEnabled: isEnabled, allowsRight: allowsRight, leading: leading, trailing: trailing,
+        modifier(MessageSwipe(isEnabled: isEnabled, allowsRight: allowsRight, allowsLeft: allowsLeft, leading: leading, trailing: trailing,
                               swipedRight: swipedRight, swipedLeft: swipedLeft))
     }
 }

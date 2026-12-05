@@ -89,7 +89,11 @@ final class ForYouModel: ObservableObject {
             .map { $0.map(\.id) }
             .removeDuplicates()
             .filter { !$0.isEmpty }
-            .sink { [weak session] ids in Task { await session?.threadNames.discover(roomIDs: ids) } }
+            .sink { [weak session] ids in
+                // Only #one's threads can be pinned (pinned threads, agreed with the web).
+                ChatScreens.element.setPinnableRooms(Set(ids))
+                Task { await session?.threadNames.discover(roomIDs: ids) }
+            }
             .store(in: &watches)
         // The thread cards in a channel ask for their names here (design C+).
         for screens in ChatScreens.all {
