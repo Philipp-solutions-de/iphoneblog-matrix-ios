@@ -269,6 +269,30 @@ final class OneHubUITests: XCTestCase {
         save(app, "episode-tall-poster")
     }
 
+    /// Alle Videos und Folgen has a filter on top: Video, Podcast, Alle (Kyrios, 2026-12-05).
+    func testTheListFiltersVideosAndPodcasts() throws {
+        let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1"])
+        let all = app.buttons["one.videos.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 120))
+        all.tap()
+        let rows = app.buttons.matching(identifier: "videos.row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        let filter = app.segmentedControls["videos.filter"]
+        XCTAssertTrue(filter.exists, "no filter on top")
+        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Video", "Podcast", "Alle"])
+        XCTAssertTrue(filter.buttons["Alle"].isSelected, "Alle is not the start")
+        let total = rows.count
+        filter.buttons["Podcast"].tap()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Podcast") }, "a video under Podcast")
+        save(app, "videos-podcast")
+        filter.buttons["Video"].tap()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.label.contains("Podcast") }, "a podcast under Video")
+        filter.buttons["Alle"].tap()
+        XCTAssertEqual(rows.count, total, "Alle shows not all")
+    }
+
     /// A "Kalenderwochen" podcast in the cover flow (Thorsten, 2026-12-04: "Yes" to audio): its
     /// card says "Podcast", its page too, and while it plays its poster stands in the player.
     func testAPodcastCardPlaysWithItsPoster() throws {
