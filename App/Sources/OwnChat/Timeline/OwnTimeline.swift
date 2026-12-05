@@ -23,6 +23,8 @@ final class OwnTimeline: ObservableObject {
     @Published private(set) var focusedEventID: String?
     /// Counts up when the view should go to the newest message: after the reader sent one.
     @Published private(set) var scrollToNewest = 0
+    /// Antworten or Bearbeiten, picked in a message's menu, for the composer.
+    @Published private(set) var composerIntent: OwnComposerIntent?
 
     private weak var host: ChatHost?
     private var timeline: Timeline?
@@ -31,6 +33,8 @@ final class OwnTimeline: ObservableObject {
     private var updates: Task<Void, Never>?
     /// A focus asked for before the event was loaded: older pages load until it shows.
     private var pendingFocus: String?
+    /// Replies whose original was asked for already, once each.
+    private var requestedDetails: Set<String> = []
     /// The newest event this timeline sent a read receipt for, and the newest seen this visit.
     private var lastReceipt: String?
     private var seenThisVisit: String?
@@ -88,6 +92,7 @@ final class OwnTimeline: ObservableObject {
         paginationHandle = nil
         updates = nil
         timeline = nil
+        requestedDetails = []
     }
 
     deinit {
@@ -177,6 +182,84 @@ final class OwnTimeline: ObservableObject {
                 host?.showMessage("Die Nachricht ließ sich nicht senden.")
             }
         }
+    }
+
+    /// The SDK's timeline, read-only: the composer's MediaSender sends pictures through the same
+    /// one (no second timeline per room).
+    var sdkTimeline: Timeline? { timeline }
+
+    /// The composer's one send path: the built content goes out plain, or as the reply or edit
+    /// `composerIntent` names; the intent is used up either way.
+    func submit(_ content: RoomMessageEventContentWithoutRelation) {
+        let intent = composerIntent
+        composerIntent = nil
+        guard let timeline else { return }
+        guard let intent, !intent.eventID.isEmpty else { send(content); return }
+        switch intent.kind {
+        case .reply:
+            scrollToNewest += 1
+            Task {
+                do { _ = try await timeline.sendReply(msg: content, eventId: intent.eventID) } catch {
+                    log.error("reply failed: \(error.localizedDescription, privacy: .public)")
+                    host?.showMessage("Die Antwort ließ sich nicht senden.")
+                }
+            }
+        case .edit:
+            Task {
+                do {
+                    try await timeline.edit(eventOrTransactionId: .eventId(eventId: intent.eventID),
+                                            newContent: .roomMessage(content: content))
+                } catch {
+                    log.error("edit failed: \(error.localizedDescription, privacy: .public)")
+                    host?.showMessage("Die Änderung ließ sich nicht speichern.")
+                }
+            }
+        }
+    }
+
+    /// Text typed in the composer, as markdown, through `submit(_:)`.
+    func submit(text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        submit(messageEventContentFromMarkdown(md: trimmed))
+    }
+
+    /// Every way into a thread from our rows: the thread card, a tap on a message, the menu's
+    /// "Im Thread antworten". The one line to switch to two-threads' `OwnChatScreens.openThread`.
+    static func openThread(_ rootEventID: String, in timeline: OwnTimeline, host: ChatHost) {
+        host.openThread(roomID: timeline.roomID, rootEventID: rootEventID)
+    }
+
+    /// Antworten or Bearbeiten from a message's menu.
+    func compose(_ kind: OwnComposerIntent.Kind, to message: OwnMessage) {
+        guard message.eventID != nil else { return }
+        if kind == .edit, !message.canBeEdited { return }
+        composerIntent = OwnComposerIntent(kind: kind, message: message)
+    }
+
+    /// The composer's ✕.
+    func cancelComposerIntent() {
+        composerIntent = nil
+    }
+
+    /// Löschen, after the reader confirmed it: the message is redacted for everyone.
+    func delete(_ message: OwnMessage) {
+        guard let timeline, let itemID = message.itemID, message.canBeDeleted else { return }
+        if composerIntent?.eventID == message.eventID { composerIntent = nil }
+        Task {
+            do { try await timeline.redactEvent(eventOrTransactionId: itemID, reason: nil) } catch {
+                log.error("delete failed: \(error.localizedDescription, privacy: .public)")
+                host?.showMessage("Die Nachricht ließ sich nicht löschen.")
+            }
+        }
+    }
+
+    /// A reply whose original the timeline does not hold yet: ask the SDK once; the item
+    /// updates through the diffs when it comes.
+    func loadReplyDetails(for message: OwnMessage) {
+        guard let timeline, let eventID = message.eventID, message.reply?.state == .loading,
+              requestedDetails.insert(eventID).inserted else { return }
+        Task { try? await timeline.fetchDetailsForEvent(eventId: eventID) }
     }
 
     /// A failed message, tapped: try again.

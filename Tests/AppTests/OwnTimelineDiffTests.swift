@@ -136,7 +136,7 @@ final class OwnTimelineDiffTests: XCTestCase {
                          state: OwnSendState = .sent) -> OwnTimelineItem {
         OwnTimelineItem(id: id, kind: .message(OwnMessage(
             eventID: event, transactionID: transaction, senderID: sender, senderName: nil, isOwn: true, date: date,
-            content: .text(body: text, html: nil, style: .normal), isEdited: false, reactions: [], sendState: state,
-            threadRootEventID: nil, threadReplies: 0, inReplyToEventID: nil)))
+            content: .text(OwnText(rich: AttributedString(text), plain: text), style: .normal), isEdited: false,
+            reactions: [], sendState: state, threadRootEventID: nil, thread: nil, reply: nil)))
     }
 }

@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// A kind our rows do not draw yet (video, file, poll …): one quiet line naming it. two-media
-/// and two-rows replace these one kind at a time.
+/// A message of a kind no row draws (an encrypted one, an unknown event): one quiet line.
 struct OwnUnsupportedRow: View {
     let what: String
 
     var body: some View {
-        Text("\(what) – in „two“ noch nicht zu sehen")
+        Text(what)
             .font(.system(size: 14))
+            .italic()
             .foregroundStyle(Theme.ink3)
             .accessibilityIdentifier("two.message.unsupported")
     }

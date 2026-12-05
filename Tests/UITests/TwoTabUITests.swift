@@ -64,6 +64,50 @@ final class TwoTabUITests: XCTestCase {
         attach(app, "two-room-sent")
     }
 
+    /// A message in "two" gets a reaction from its menu and an answer that quotes it.
+    func testReactAndReplyInTwo() throws {
+        let app = try launch(["IPHONEBLOG_START_TAB": "two", "IPHONEBLOG_START_ROOM": env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? ""])
+        let composer = app.descendants(matching: .any)["two.composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 120), "no room in two")
+        let timeline = app.collectionViews["two.timeline"]
+        XCTAssertTrue(timeline.descendants(matching: .any)["two.message"].firstMatch.waitForExistence(timeout: 60), "no history")
+
+        // Send a message and wait until it is sent: only a sent message can be answered.
+        let marker = "rx\(Int.random(in: 10000...99999))"
+        composer.tap()
+        composer.typeText("Frage \(marker)")
+        app.buttons["two.send"].tap()
+        let text = timeline.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Frage \(marker)")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the message did not show")
+        let sending = timeline.descendants(matching: .any)["two.message.sending"]
+        let deadline = Date().addingTimeInterval(30)
+        while sending.exists, Date() < deadline { usleep(300_000) }
+
+        // A long press: the menu. Its first quick reaction goes on the message.
+        text.press(forDuration: 0.8)
+        let react = app.buttons.matching(identifier: "two.menu.react").firstMatch
+        XCTAssertTrue(react.waitForExistence(timeout: 10), "no menu after the long press")
+        react.tap()
+        let chip = timeline.buttons.matching(NSPredicate(format: "identifier == 'two.reaction' AND label BEGINSWITH '👍'")).firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 15), "no reaction under the message")
+
+        // Antworten: the bar above the composer, then the answer quotes the message.
+        text.press(forDuration: 0.8)
+        let reply = app.buttons["two.menu.reply"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 10), "no Antworten in the menu")
+        reply.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["two.intent"].waitForExistence(timeout: 5), "no reply bar")
+        composer.tap()
+        composer.typeText("Antwort \(marker)")
+        app.buttons["two.send"].tap()
+        let answer = timeline.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Antwort \(marker)")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the answer did not show")
+        let quote = timeline.buttons.matching(NSPredicate(format: "identifier == 'two.message.reply' AND label CONTAINS %@", "Frage \(marker)")).firstMatch
+        XCTAssertTrue(quote.waitForExistence(timeout: 20), "the answer does not quote the message")
+        XCTAssertFalse(app.descendants(matching: .any)["two.intent"].exists, "the reply bar stayed")
+        attach(app, "two-react-reply")
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

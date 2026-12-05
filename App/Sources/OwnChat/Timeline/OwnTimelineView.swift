@@ -12,12 +12,21 @@ import UIKit
 struct OwnTimelineView: UIViewControllerRepresentable {
     let timeline: OwnTimeline
     let host: ChatHost
+    /// What the rows show over the screen: the menu, the picker, the viewer.
+    let present: OwnRowPresenter
 
     func makeUIViewController(context: Context) -> OwnTimelineController {
-        OwnTimelineController(timeline: timeline, host: host)
+        OwnTimelineController(timeline: timeline, host: host, present: present)
     }
 
     func updateUIViewController(_ controller: OwnTimelineController, context: Context) {}
+}
+
+/// The screen-wide parts a row opens.
+struct OwnRowPresenter {
+    var showMenu: (OwnMessage) -> Void
+    var showReactionPicker: (OwnMessage) -> Void
+    var openMedia: (OwnMediaOpen) -> Void
 }
 
 @MainActor
@@ -31,10 +40,12 @@ final class OwnTimelineController: UIViewController, UICollectionViewDelegate {
     private var order: [String] = []
     private var watches: Set<AnyCancellable> = []
     private var appliedOnce = false
+    private let present: OwnRowPresenter
 
-    init(timeline: OwnTimeline, host: ChatHost) {
+    init(timeline: OwnTimeline, host: ChatHost, present: OwnRowPresenter) {
         self.timeline = timeline
         self.host = host
+        self.present = present
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -95,18 +106,26 @@ final class OwnTimelineController: UIViewController, UICollectionViewDelegate {
 
     private lazy var actions = OwnRowActions(
         openThread: { [weak self] root in
-            guard let self else { return }
-            self.host?.openThread(roomID: self.timeline.roomID, rootEventID: root)
+            guard let self, let host = self.host else { return }
+            OwnTimeline.openThread(root, in: self.timeline, host: host)
         },
         openUser: { [weak self] userID in self?.host?.openUser(userID: userID) },
+        openURL: { [weak self] url in self?.host?.openURL(url) },
         toggleReaction: { [weak self] key, message in self?.timeline.toggleReaction(key, on: message) },
+        showMenu: present.showMenu,
+        showReactionPicker: present.showReactionPicker,
+        jumpTo: { [weak self] eventID in self?.timeline.focus(eventID: eventID) },
+        loadReply: { [weak self] message in self?.timeline.loadReplyDetails(for: message) },
+        openMedia: present.openMedia,
         retry: { [weak self] message in self?.timeline.retry(message) },
-        inThread: timeline.threadRootEventID != nil)
+        inThread: timeline.threadRootEventID != nil,
+        roomID: timeline.roomID,
+        loader: host.map(OwnTimelineMedia.loader(for:)))
 
     // MARK: Updates
 
     private func show(_ items: [OwnTimelineItem], focused: String?) {
-        let newRows = OwnTimelineLayout.rows(items, highlighted: focused).reversed()
+        let newRows = OwnTimelineLayout.rows(items, highlighted: focused, threadRootEventID: timeline.threadRootEventID).reversed()
         var byID: [String: OwnTimelineRow] = [:]
         byID.reserveCapacity(newRows.count)
         var ids: [String] = []

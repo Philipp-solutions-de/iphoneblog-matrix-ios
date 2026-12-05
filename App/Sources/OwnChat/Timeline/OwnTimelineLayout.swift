@@ -16,15 +16,19 @@ enum OwnTimelineLayout {
     /// A new run starts after this pause, even from the same sender.
     static let runPause: TimeInterval = 5 * 60
 
-    /// Oldest first, like the items.
-    static func rows(_ items: [OwnTimelineItem], highlighted: String? = nil) -> [OwnTimelineRow] {
+    /// Oldest first, like the items. In a thread (`threadRootEventID`), the first reply under the
+    /// start post always names its sender, as in "one": otherwise it reads like a caption of
+    /// the line above.
+    static func rows(_ items: [OwnTimelineItem], highlighted: String? = nil,
+                     threadRootEventID: String? = nil) -> [OwnTimelineRow] {
         var rows: [OwnTimelineRow] = []
         rows.reserveCapacity(items.count)
         var previous: OwnMessage?
         for item in items {
             switch item.kind {
             case .message(let message):
-                let starts = previous.map { $0.senderID != message.senderID || message.date.timeIntervalSince($0.date) > runPause } ?? true
+                let firstReply = threadRootEventID != nil && previous?.eventID == threadRootEventID
+                let starts = firstReply || (previous.map { $0.senderID != message.senderID || message.date.timeIntervalSince($0.date) > runPause } ?? true)
                 rows.append(OwnTimelineRow(id: item.id, item: item, startsGroup: starts,
                                            isHighlighted: highlighted != nil && message.eventID == highlighted))
                 previous = message
@@ -32,8 +36,8 @@ enum OwnTimelineLayout {
                 if case .state(let text) = item.kind, text.isEmpty { continue }
                 rows.append(OwnTimelineRow(id: item.id, item: item, startsGroup: true, isHighlighted: false))
                 previous = nil
-            case .readMarker, .timelineStart:
-                // Not drawn yet: the "Neu" divider comes with two-rows.
+            case .hidden, .readMarker, .timelineStart:
+                // Left out as in "one": a hidden event does not break a sender's run.
                 continue
             }
         }

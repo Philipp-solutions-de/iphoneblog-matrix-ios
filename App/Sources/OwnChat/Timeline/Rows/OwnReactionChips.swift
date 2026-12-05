@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// The reactions under a message as chips: the key and its count, the reader's own outlined in
-/// teal. A tap adds or takes back the reader's. two-rows adds the picker and who reacted.
+/// teal. A tap adds or takes back the reader's; a long press, or the + at the end, opens the
+/// picker with every emoji.
 struct OwnReactionChips: View {
     let reactions: [OwnReaction]
     let toggle: (String) -> Void
+    let more: () -> Void
 
     var body: some View {
         OwnFlowLayout(spacing: 6) {
@@ -21,10 +23,23 @@ struct OwnReactionChips: View {
                     .overlay(Capsule().stroke(reaction.isMine ? Theme.teal : Theme.line, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in more() })
                 .accessibilityLabel("\(reaction.key) \(reaction.count)")
                 .accessibilityAddTraits(reaction.isMine ? .isSelected : [])
                 .accessibilityIdentifier("two.reaction")
             }
+            Button(action: more) {
+                Image(systemName: "face.smiling")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.ink3)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 28)
+                    .background(Theme.surface, in: Capsule())
+                    .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Reaktion hinzufügen")
+            .accessibilityIdentifier("two.reaction.add")
         }
         .padding(.top, 2)
     }
