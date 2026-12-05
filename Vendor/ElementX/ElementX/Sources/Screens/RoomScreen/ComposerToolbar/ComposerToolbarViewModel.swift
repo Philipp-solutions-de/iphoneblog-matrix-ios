@@ -675,9 +675,12 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         } else {
             let attributedString = NSMutableAttributedString(string: text)
             
-            parseUserMentionsMarkdown(text) { range, url in
+            parseUserMentionsMarkdown(text) { range, url, name in
                 // Call your handleUserMention function here
                 attributedString.addAttribute(.link, value: url, range: range)
+                // iphoneblog: the name goes with the pill, or sending it again wrote the user ID
+                // into the body ("Hallo @anna:localhost", an edit's mention, #139's test).
+                if !name.isEmpty { attributedString.addAttribute(.MatrixUserDisplayName, value: name, range: range) }
             }
             
             let matches = MatrixEntityRegex.allUsersRegex.matches(in: attributedString.string)
@@ -691,7 +694,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         }
     }
     
-    private func parseUserMentionsMarkdown(_ text: String, callback: (NSRange, URL) -> Void) {
+    private func parseUserMentionsMarkdown(_ text: String, callback: (NSRange, URL, String) -> Void) {
         // Define the regex pattern
         let pattern = "\\[(.*?)\\]\\(https://matrix\\.to/#/(@.*?)\\)"
         
@@ -716,7 +719,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
             let fullURLString = "https://matrix.to/#/\(userID)"
             
             if let url = URL(string: fullURLString) {
-                callback(fullRange, url)
+                callback(fullRange, url, nsText.substring(with: match.range(at: 1)))
             }
         }
     }

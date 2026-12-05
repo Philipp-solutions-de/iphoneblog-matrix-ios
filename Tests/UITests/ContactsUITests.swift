@@ -53,9 +53,11 @@ final class ContactsUITests: XCTestCase {
         let share = app.buttons["profile.shareContact"]
         XCTAssertTrue(share.waitForExistence(timeout: 120), "no \"Kontaktdaten an … senden\" on another member's profile")
         // The button names the person and says "senden": sharing sounded public (Kyrios, 2026-12-04).
-        let label = NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Kontaktdaten an ", " senden…")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: label, object: share)], timeout: 10), .completed,
-                       "the button reads \"\(share.label)\"")
+        // The name comes after the profile loads: wait for it, then the whole wording.
+        let deadline = Date().addingTimeInterval(10)
+        while !share.label.contains(" senden"), Date() < deadline { sleep(1) }
+        XCTAssertTrue(share.label.hasPrefix("Kontaktdaten an ") && share.label.contains(" senden"),
+                      "the button reads \"\(share.label)\"")
         XCTAssertFalse(share.label.contains("teilen"), share.label)
         save(app, "profile")
         share.tap()

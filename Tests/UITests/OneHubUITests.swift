@@ -77,8 +77,10 @@ final class OneHubUITests: XCTestCase {
             XCTAssertGreaterThan(chatBadge(), 0, "the one tab has no unread badge (\(name)): \(badges.exists ? badges.label : "no debug.badges")")
             sleep(2)
             check(app, "one-\(name)")
-            XCTAssertTrue(tabColour(app, "one") == .red, "the selected one tab is not red (\(name))")
-            XCTAssertLessThan(tabPixels(app, "one").teal, 20, "the one tab's badge is teal (\(name))")
+            // The one tab's icon red, its badge teal like every count (Kyrios, 2026-12-05; red was #111's).
+            let pixels = tabPixels(app, "one")
+            XCTAssertGreaterThan(pixels.red, 20, "the selected one tab is not red (\(name))")
+            XCTAssertGreaterThan(pixels.teal, 20, "the one tab's badge is not teal (\(name))")
             flow.swipeLeft(velocity: .slow)
             sleep(1)
             check(app, "one-\(name)-swiped")

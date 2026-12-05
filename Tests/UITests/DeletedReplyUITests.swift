@@ -52,8 +52,9 @@ final class DeletedReplyUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, "the deleted reply still shows its text")
 
         // Leave the thread and open it again, in the same run of the app.
-        app.navigationBars.buttons.firstMatch.tap()
+        // Back through Chat to #one's hub, whose Threads row opens the list.
         let threads = app.buttons["one.threads"]
+        for _ in 0..<2 where !threads.waitForExistence(timeout: 5) { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads row to open the thread again")
         threads.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Löschthread \(stamp)")).firstMatch
