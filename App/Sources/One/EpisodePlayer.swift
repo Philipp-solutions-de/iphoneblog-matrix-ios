@@ -13,6 +13,9 @@ final class EpisodePlayer: ObservableObject {
     let episode: Episode?
     let videoID: String
     let player = AVPlayer()
+    /// Every player the app made, to know whether one plays (PickerClick keeps quiet then).
+    private static let all = NSHashTable<AVPlayer>.weakObjects()
+    static var anyPlaying: Bool { all.allObjects.contains { $0.rate > 0 } }
     @Published private(set) var started = false
     /// Not published: it moves four times a second; what the page shows (caption, labels) is.
     private(set) var position: Double = 0
@@ -49,6 +52,7 @@ final class EpisodePlayer: ObservableObject {
         self.progress = progress
         captionURL = episode.caption?.url
         resolveFile = { episode.file(cellular: NetworkKind.shared.cellular)?.url }
+        Self.all.add(player)
         duration = Double(episode.durationS ?? 0)
         if let entry = progress.entry(episode.videoID), entry.started { position = entry.position }
         hasCaptions = captionURL != nil
@@ -62,6 +66,7 @@ final class EpisodePlayer: ObservableObject {
         self.progress = progress
         captionURL = captions
         self.resolveFile = resolveFile
+        Self.all.add(player)
         duration = durationS ?? 0
         if let entry = progress.entry(videoID), entry.started { position = entry.position }
         hasCaptions = captions != nil
