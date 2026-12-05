@@ -13,7 +13,8 @@
 # Each Mac's decided values are the defaults, so a run without options never undoes them
 # (docs/mac-runner.md, "How many jobs at once" and "Priority"):
 #
-#   every Mac     --count 2 --slots 1 --priority normal   (Thorsten, 2026-12-01, -03 and -04)
+#   MacBook Pro   --count 2 --slots 1 --priority normal   (Thorsten, 2026-12-01, -03 and -04)
+#   Mac Studio    --count 1 --slots 1 --priority normal   (Thorsten, 2026-12-05: "1 runner only")
 #
 # Run it as the Mac's admin user, not with sudo: it fetches the registration token with your
 # `gh` login, then asks for your password once (sudo) for the rest. Every step checks first, so
@@ -52,7 +53,10 @@ while (( $# )); do
     *) echo "usage: $0 [--machine <label>] [--count <n>] [--slots <n>] [--priority nice|normal|background]" >&2; exit 1 ;;
     esac
 done
-: "${runner_count:=2}" "${slot_count:=1}" "${priority:=normal}"
+# The Mac Studio keeps one instance: with two, its load sat at 500 to 820 with 21 GB of swap and
+# Thorsten's own builds were killed (2026-12-04). docs/mac-runner.md "How many jobs at once".
+[[ -n "$runner_count" ]] || if [[ "$machine" == mac-studio ]]; then runner_count=1; else runner_count=2; fi
+: "${slot_count:=1}" "${priority:=normal}"
 [[ "$machine" =~ ^[a-z][a-z0-9-]*$ && "$runner_count" =~ ^[1-9]$ && "$slot_count" =~ ^[1-9]$ &&
     "$priority" =~ ^(background|nice|normal)$ ]] ||
     { echo "--machine wants a lowercase label, --count and --slots 1 to 9, --priority nice, normal or background." >&2; exit 1; }
