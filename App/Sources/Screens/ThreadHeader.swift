@@ -66,6 +66,9 @@ struct ThreadHeader: View {
                     .submitLabel(.done)
                     .onSubmit { commit() }
                     .frame(minWidth: 180)
+                    // The focus once the field is on screen: asked for before, in the toolbar, it
+                    // came to nothing and no keyboard showed (the nightly run's title tests).
+                    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if editing { fieldFocused = true } } }
                     .accessibilityIdentifier("thread.title.field")
                 Text([starter.map { "von \($0.name)" }, "#\(roomName)"].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)

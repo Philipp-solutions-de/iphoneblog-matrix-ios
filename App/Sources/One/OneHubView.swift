@@ -119,8 +119,9 @@ struct OneHubView: View {
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
                 // rooms; "a layout that maybe even avoids the headline altogether").
                 OneRooms(items: roomItems)
-                    // The videos button hangs 10 pt below the reflection: room for it.
-                    .padding(.top, episodes.episodes.isEmpty ? 12 : 20)
+                    // The videos button hangs 10 pt below the reflection: room for it, and as much
+                    // again to the rooms (phlp, build 569: "zu den Channel-Kacheln zu gering").
+                    .padding(.top, episodes.episodes.isEmpty ? 12 : 34)
             }
             .padding(.bottom, 24)
             // With "#one" in the navigation bar the content began 8 pt lower than with the old
