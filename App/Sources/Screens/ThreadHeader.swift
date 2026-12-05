@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The header of a #one thread (Philip, 2026-11-18, option 2): who started it and where. It
 /// replaces Element X's header with the room's coloured letter, which said nothing to him.
@@ -18,7 +19,6 @@ struct ThreadHeader: View {
     @State private var editing = false
     @State private var draft = ""
     @State private var failed = false
-    @FocusState private var fieldFocused: Bool
 
     init(thread: Router.ThreadRoute, session: ChatSession, router: Router) {
         self.thread = thread
@@ -47,9 +47,6 @@ struct ThreadHeader: View {
         .onReceive(names.$names.dropFirst()) { _ in
             Task { mayRename = await names.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID) }
         }
-        .onChange(of: fieldFocused) { _, focused in
-            if !focused, editing { commit() }
-        }
         .alert("Der Name ließ sich nicht sichern.", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         }
@@ -60,16 +57,11 @@ struct ThreadHeader: View {
         HStack(spacing: 8) {
             avatar
             VStack(alignment: .leading, spacing: 0) {
-                TextField(starter.map { "Thread von \($0.name)" } ?? "Thread", text: $draft)
-                    .font(.subheadline.weight(.semibold))
-                    .focused($fieldFocused)
-                    .submitLabel(.done)
-                    .onSubmit { commit() }
-                    .frame(minWidth: 180)
-                    // The focus once the field is on screen: asked for before, in the toolbar, it
-                    // came to nothing and no keyboard showed (the nightly run's title tests).
-                    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if editing { fieldFocused = true } } }
-                    .accessibilityIdentifier("thread.title.field")
+                // A UIKit field: SwiftUI's focus does not reach a text field in the navigation bar,
+                // and no keyboard came (the nightly run's title test). This one takes the focus
+                // itself once it is in the window; Return or leaving it saves.
+                TitleTextField(text: $draft, placeholder: starter.map { "Thread von \($0.name)" } ?? "Thread") { commit() }
+                    .frame(minWidth: 180, minHeight: 20)
                 Text([starter.map { "von \($0.name)" }, "#\(roomName)"].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -132,14 +124,12 @@ struct ThreadHeader: View {
         guard mayRename, !editing else { return }
         draft = threadName ?? ""
         editing = true
-        Task { @MainActor in fieldFocused = true }
     }
 
     /// Saves a new, non-empty name; "Namen entfernen" in the menu removes one.
     private func commit() {
         guard editing else { return }
         editing = false
-        fieldFocused = false
         let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != threadName else { return }
         Task {
@@ -179,5 +169,58 @@ private struct RenameAction: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The thread title, editable in place: a UITextField that becomes first responder as soon as it
+/// is in a window, which a SwiftUI TextField in a toolbar item did not.
+private struct TitleTextField: UIViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let done: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> FocusingField {
+        let field = FocusingField()
+        field.placeholder = placeholder
+        field.font = UIFont.preferredFont(forTextStyle: .subheadline).withWeight(.semibold)
+        field.returnKeyType = .done
+        field.autocapitalizationType = .sentences
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        field.accessibilityIdentifier = "thread.title.field"
+        field.text = text
+        return field
+    }
+
+    func updateUIView(_ field: FocusingField, context: Context) {
+        context.coordinator.parent = self
+        if field.text != text { field.text = text }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: TitleTextField
+        init(_ parent: TitleTextField) { self.parent = parent }
+        @objc func changed(_ field: UITextField) { parent.text = field.text ?? "" }
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            field.resignFirstResponder()
+            return false
+        }
+        func textFieldDidEndEditing(_ field: UITextField) { parent.done() }
+    }
+
+    final class FocusingField: UITextField {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in _ = self?.becomeFirstResponder() }
+        }
+    }
+}
+
+private extension UIFont {
+    func withWeight(_ weight: UIFont.Weight) -> UIFont {
+        UIFont.systemFont(ofSize: pointSize, weight: weight)
     }
 }

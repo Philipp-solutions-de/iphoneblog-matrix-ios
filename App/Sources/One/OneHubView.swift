@@ -233,6 +233,7 @@ struct EpisodePoster: View {
             .aspectRatio(ratio, contentMode: .fit)
             .overlay {
                 Image(systemName: "play.rectangle.fill").font(.system(size: 34)).foregroundStyle(accent.opacity(0.5))
+                    .accessibilityHidden(true)
             }
             .overlay {
                 if let poster = episode.poster {
@@ -371,6 +372,9 @@ struct EpisodeCoverFlow: View {
                             }
                         } label: {
                             EpisodeCard(episode: episode, entry: progress.entry(episode.videoID), front: flat || index == centre)
+                                // The caption is an overlay, which the button does not read: its own
+                                // label was the placeholder symbol's "Diashow" (the nightly run).
+                                .accessibilityLabel(EpisodeCard.label(episode, progress.entry(episode.videoID)))
                         }
                         .buttonStyle(.plain)
                         .frame(width: Self.cardWidth)
@@ -731,7 +735,14 @@ struct EpisodeCard: View {
     }
 
     /// "Weiter ab 6:12", "Gesehen" (from 95 %), else the date, then the length.
-    private var status: String {
+    /// What VoiceOver reads for a card: "Folge 527, Fokus-Modi, die wirklich helfen, Di., 17. Nov. · 25:32".
+    static func label(_ episode: Episode, _ entry: PlaybackProgress.Entry?) -> String {
+        ([episode.kindLabel, episode.title, status(episode, entry)] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private var status: String { Self.status(episode, entry) }
+
+    private static func status(_ episode: Episode, _ entry: PlaybackProgress.Entry?) -> String {
         var parts: [String] = []
         if let entry, entry.started { parts.append("Weiter ab \(Episode.duration(entry.position))") }
         else if entry?.finished == true { parts.append("Gesehen") }
