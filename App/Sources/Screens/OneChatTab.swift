@@ -45,7 +45,8 @@ struct OneSignIn: View {
                 Button { router.showSignIn = true } label: {
                     Text("Anmelden").frame(maxWidth: .infinity, minHeight: Theme.Size.buttonHeight)
                 }
-                .buttonStyle(FilledButton(fill: Theme.teal))
+                // Neutral in #one (Kyrios, 2026-12-05).
+                .buttonStyle(FilledButton(fill: Theme.neutralButton))
                 .accessibilityIdentifier("one.signIn")
                 .padding(.top, 8)
             }

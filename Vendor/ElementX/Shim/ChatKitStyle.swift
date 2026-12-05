@@ -32,11 +32,14 @@ public struct ChatKitStyle {
         /// The bot marks, the "Bot" pill and a bot's name: teal everywhere, inside #one too, where
         /// the accent turns red (Thorsten, 2026-11-20).
         public var bot: Color
+        /// The send button (and the edit's checkmark): neutral, not the accent (Kyrios, 2026-12-05).
+        public var send: Color
 
         public init(accent: Color, accentBright: Color, accentSoft: Color, highlight: Color, highlightSoft: Color,
                     ink: Color, ink2: Color, ink3: Color, background: Color, surface: Color, line: Color, avatars: [Color],
-                    bot: Color? = nil) {
+                    bot: Color? = nil, send: Color? = nil) {
             self.bot = bot ?? accent
+            self.send = send ?? accent
             self.accent = accent
             self.accentBright = accentBright
             self.accentSoft = accentSoft

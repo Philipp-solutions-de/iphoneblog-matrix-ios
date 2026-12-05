@@ -49,9 +49,10 @@ public enum ChatKitTheme {
         colors.override(\.textLinkExternal, with: c.accent)
         colors.override(\.iconAccentPrimary, with: c.accentBright)
         colors.override(\.iconAccentTertiary, with: c.accentBright)
-        colors.override(\.bgAccentRest, with: c.accent)
-        colors.override(\.bgAccentHovered, with: c.accent)
-        colors.override(\.bgAccentPressed, with: c.accent)
+        // The send button and the edit's checkmark: the style's send colour (neutral in the app).
+        colors.override(\.bgAccentRest, with: c.send)
+        colors.override(\.bgAccentHovered, with: c.send)
+        colors.override(\.bgAccentPressed, with: c.send)
         colors.override(\.bgActionPrimaryRest, with: c.accent)
         // The Neu divider's lines (ReadMarkerRoomTimelineView): Compound's own green otherwise,
         // which showed as teal inside #one (OneHubUITests, 2026-11-30).
