@@ -1,7 +1,8 @@
 // A debug-only screen to try the media components by hand: launch a Debug build, signed in,
 // with the argument -IPHONEBLOG_MEDIA_PLAYGROUND. It uploads a test picture and a test GIF to
 // the server and shows them with OwnMediaImage, opens the viewer and the file preview, and
-// sends picked photos to the first room through UploadPreview and MediaSender.
+// sends picked photos to the first room through UploadPreview and MediaSender. With
+// IPHONEBLOG_MEDIA_THREAD_ROOT set, a second button sends into that event's thread.
 // The modifier `.mediaPlayground(client:)` is the one line that hooks it into the app; in a
 // Release build it does nothing and the screen is not compiled.
 
@@ -51,6 +52,9 @@ struct MediaPlayground: View {
     @StateObject private var sender = MediaSender()
     @State private var roomName = "–"
     @State private var sentCount = 0
+    /// Set when the next send goes into the thread of IPHONEBLOG_MEDIA_THREAD_ROOT.
+    @State private var sendsInThread = false
+    private let threadRoot = ProcessInfo.processInfo.environment["IPHONEBLOG_MEDIA_THREAD_ROOT"]
 
     var body: some View {
         NavigationStack {
@@ -85,10 +89,16 @@ struct MediaPlayground: View {
                         }
                     }
                     section("Senden an \(roomName)") {
-                        AttachmentPicker(onPick: { picked = $0; showsPreview = true }) {
+                        AttachmentPicker(onPick: { picked = $0; sendsInThread = false; showsPreview = true }) {
                             Label("Anhang wählen", systemImage: "plus.circle.fill").font(Theme.Font.button)
                         }
                         .accessibilityIdentifier("playground-attach")
+                        if threadRoot != nil {
+                            AttachmentPicker(onPick: { picked = $0; sendsInThread = true; showsPreview = true }) {
+                                Label("Anhang in Thread senden", systemImage: "bubble.left.and.text.bubble.right").font(Theme.Font.button)
+                            }
+                            .accessibilityIdentifier("playground-attach-thread")
+                        }
                         sendState
                     }
                 }
@@ -158,7 +168,8 @@ struct MediaPlayground: View {
             return
         }
         for (index, item) in items.enumerated() {
-            try? await sender.send(item, caption: index == 0 ? caption : nil, on: timeline)
+            try? await sender.send(item, caption: index == 0 ? caption : nil, on: timeline,
+                                   inThread: sendsInThread ? threadRoot : nil)
             if sender.state == .sent { sentCount += 1 }
         }
     }
