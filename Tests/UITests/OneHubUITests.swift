@@ -43,10 +43,11 @@ final class OneHubUITests: XCTestCase {
     }
 
     /// Every #one screen in light and dark, for the PR: the start screen at rest and swiped, a
-    /// room, a thread, the Threads list, Videos and the episode page. #one is in the #one red,
-    /// never teal (Thorsten, 2026-11-20): above the tab bar, which is not #one's, no screen may
-    /// show a teal pixel.
-    func testOneScreensInLightAndDarkWithoutTeal() throws {
+    /// room, a thread, the Threads list, Videos and the episode page. #one is teal like the rest
+    /// of the app; its red is only the title "#one" and its tab (Thorsten, 2026-12-04: "zu viel
+    /// rot"; until then the rule was the other way round, red and never teal). So outside the
+    /// navigation bar, the tab bar, posters and pictures, no screen may show a red pixel.
+    func testOneScreensInLightAndDarkWithoutRed() throws {
         // The room's end holds what earlier tests on the shard sent; a GIF with a cyan bar slipped
         // past the picture mask (2026-12-02, shard 2 after GIFPickerUITests). Text fills the
         // screen first, and a thread with a reply last, so the room and thread shots show the
@@ -159,9 +160,18 @@ final class OneHubUITests: XCTestCase {
         // picture scrolled under the room bar left its last two pixel rows (2026-11-26).
         // Pictures carry LoadableImage's test marker; a video's poster hides it under its
         // label "Video" (Element X's VideoRoomTimelineView), a sticker is "Sticker, …".
-        let pictures = app.descendants(matching: .any)
+        var pictures = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'timeline-image.' OR label IN {'Bild', 'Video'} OR label BEGINSWITH 'Sticker, '"))
             .allElementsBoundByIndex.map { $0.frame.insetBy(dx: -4, dy: -4) }
+        // Not the app's colours: the navigation bar with the red title "#one", the cover flow's
+        // posters (their turned neighbours reach 30 pt past it), the episode's poster, and each
+        // video row's picture (132 pt from the row's leading edge, with its margin).
+        pictures += app.navigationBars.allElementsBoundByIndex.map { $0.frame.insetBy(dx: 0, dy: -8) }
+        pictures += app.descendants(matching: .any).matching(identifier: "one.coverflow").allElementsBoundByIndex
+            .map { $0.frame.insetBy(dx: -4, dy: -34) }
+        pictures += app.descendants(matching: .any).matching(identifier: "episode.play").allElementsBoundByIndex.map(\.frame)
+        pictures += app.buttons.matching(identifier: "videos.row").allElementsBoundByIndex
+            .map { CGRect(x: $0.frame.minX, y: $0.frame.minY - 4, width: 170, height: $0.frame.height + 8) }
         guard let image = shot.image.cgImage else { return }
         let width = image.width, height = image.height
         let scale = CGFloat(width) / app.frame.width
@@ -172,7 +182,7 @@ final class OneHubUITests: XCTestCase {
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         // The tab bar floats over the bottom eighth; its "one" is the app's, not #one's.
         let bottom = height * 7 / 8
-        var teal = 0
+        var red = 0
         for y in stride(from: 0, to: bottom, by: 2) {
             for x in stride(from: 0, to: width, by: 2) {
                 if masked.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) { continue }
@@ -185,10 +195,10 @@ final class OneHubUITests: XCTestCase {
                 else if maxC == g { hue = 60 * ((b - r) / delta + 2) }
                 else { hue = 60 * ((r - g) / delta + 4) }
                 if hue < 0 { hue += 360 }
-                if hue >= 165 && hue <= 195 { teal += 1 }
+                if hue <= 12 || hue >= 345 { red += 1 }
             }
         }
-        XCTAssertLessThan(teal, 40, "\(name): \(teal) teal pixels inside #one")
+        XCTAssertLessThan(red, 40, "\(name): \(red) red pixels inside #one")
     }
 
     /// A room tile counts a new message as unread and opens Chat on that room; the Threads tile

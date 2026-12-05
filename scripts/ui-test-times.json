@@ -44,7 +44,7 @@
  "OneHubUITests/testCoverFlowShowsEachEpisodesState": 28.5,
  "OneHubUITests/testEpisodePagePlaysWithCaptionsAndKeepsProgress": 31.8,
  "OneHubUITests/testEpisodeWithTallPosterFitsTheScreen": 18.2,
- "OneHubUITests/testOneScreensInLightAndDarkWithoutTeal": 141.5,
+ "OneHubUITests/testOneScreensInLightAndDarkWithoutRed": 141.5,
  "OneHubUITests/testRefusedEpisodesShowANotice": 10.2,
  "OneHubUITests/testRoomsAndThreadsRows": 17.8,
  "OneHubUITests/testVideosListsEveryEpisodeWithItsState": 16.6,
