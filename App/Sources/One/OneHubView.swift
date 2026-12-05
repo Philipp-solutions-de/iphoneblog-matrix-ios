@@ -222,15 +222,17 @@ struct EpisodePoster: View {
     var ratio: CGFloat = 16 / 9
     /// Text laid over the picture, under the badges and the progress bar (the cover flow's caption).
     var caption: AnyView? = nil
+    @Environment(\.episodeAccent) private var accent
+    @Environment(\.episodeAccentSoft) private var accentSoft
 
     var body: some View {
         // The picture lies over a 16:9 shape and cannot size it: in a ZStack a poster of another
         // ratio, filled, made the episode page wider than the screen (Thorsten, 2026-11-30,
         // Folge 525).
-        Rectangle().fill(Theme.tealSoft)
+        Rectangle().fill(accentSoft)
             .aspectRatio(ratio, contentMode: .fit)
             .overlay {
-                Image(systemName: "play.rectangle.fill").font(.system(size: 34)).foregroundStyle(Theme.teal.opacity(0.5))
+                Image(systemName: "play.rectangle.fill").font(.system(size: 34)).foregroundStyle(accent.opacity(0.5))
             }
             .overlay {
                 if let poster = episode.poster {
@@ -256,7 +258,7 @@ struct EpisodePoster: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Theme.teal, in: Capsule())
+                    .background(accent, in: Capsule())
                     .padding(8)
                     .accessibilityIdentifier("episode.new")
             }
@@ -266,7 +268,7 @@ struct EpisodePoster: View {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Rectangle().fill(.white.opacity(0.35))
-                        Rectangle().fill(Theme.teal).frame(width: proxy.size.width * entry.fraction)
+                        Rectangle().fill(accent).frame(width: proxy.size.width * entry.fraction)
                     }
                 }
                 .frame(height: 4)
@@ -336,6 +338,9 @@ struct EpisodeCoverFlow: View {
 
     var body: some View {
         row
+            // Red in the Cover Flow (Kyrios, 2026-12-05); the same posters stay teal elsewhere.
+            .environment(\.episodeAccent, Theme.coralButton)
+            .environment(\.episodeAccentSoft, Theme.coralSoft)
             .accessibilityIdentifier("one.coverflow")
             .onChange(of: episodes.count, initial: true) {
                 // Every poster small on disk, and all of them decoded in memory: a spin never
@@ -470,7 +475,7 @@ struct AllVideosCard: View {
     let total: Int
 
     private var face: some View {
-        RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.teal)
+        RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.coralButton)
             .frame(width: EpisodeCoverFlow.cardWidth, height: EpisodeCard.posterHeight)
     }
 
@@ -712,7 +717,7 @@ struct EpisodeCard: View {
 
     /// The poster upside down under the card, fading to nothing.
     private var reflection: some View {
-        Rectangle().fill(Theme.tealSoft)
+        Rectangle().fill(Theme.coralSoft)
             .frame(width: EpisodeCoverFlow.cardWidth, height: Self.posterHeight)
             .overlay {
                 if let poster = episode.poster { CachedPoster(url: poster) }

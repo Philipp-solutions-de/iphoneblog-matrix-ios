@@ -28,7 +28,8 @@ struct TabBadgeTint: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window,
                       let bar = TabLongPress.HookView.tabBar(from: window.rootViewController) else { return }
-                let colour = UIColor(isOne ? Theme.coralButton : Theme.badge)
+                // Every count teal, the one tab's too (Kyrios, 2026-12-05); red was #111's.
+                let colour = UIColor(Theme.badge)
                 let appearance = bar.standardAppearance.copy()
                 for item in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
                              appearance.compactInlineLayoutAppearance] {

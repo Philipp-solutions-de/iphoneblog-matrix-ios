@@ -47,7 +47,7 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot abort sending on \(itemID).")
              return
-@@ -340,12 +357,27 @@
+@@ -340,11 +357,26 @@
      
      // MARK: - Sending
      
@@ -64,17 +64,16 @@
                       inReplyToEventID: String?,
                       intentionalMentions: IntentionalMentions) async {
          MXLog.info("Send message in \(roomID)")
-         
++        
 +        // iphoneblog: a reply in a thread shows at once (Shim/ChatPendingReplies): the SDK's
 +        // thread timeline has no local echo.
 +        var pendingID: String?
 +        if case .thread(let rootEventID) = timelineKind {
 +            pendingID = ChatPendingReplies.shared.add(roomID: roomID, threadRootID: rootEventID, body: message, html: html)
 +        }
-+        
+         
          switch await activeTimeline.sendMessage(message,
                                                  html: html,
-                                                 inReplyToEventID: inReplyToEventID,
 @@ -356,6 +388,7 @@
              await donateSendMessageIntent()
          case .failure(let error):
@@ -91,7 +90,7 @@
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -516,14 +550,105 @@
+@@ -516,14 +550,111 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -128,7 +127,13 @@
 +    private func appendPendingReplies(into items: inout [RoomTimelineItemProtocol]) {
 +        guard case .thread(let rootEventID) = timelineKind else { return }
 +        let eventIDs = Set(items.compactMap { ($0 as? EventBasedTimelineItemProtocol)?.id.eventID })
-+        let replies = ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID, timelineEventIDs: eventIDs)
++        // Your own messages, so a reply whose event came before the send queue named it leaves too.
++        let own: [PendingReplyBook.OwnMessage] = items.compactMap { item in
++            guard let event = item as? EventBasedTimelineItemProtocol, event.isOutgoing, let eventID = event.id.eventID else { return nil }
++            return .init(eventID: eventID, body: event.body, date: event.timestamp)
++        }
++        let replies = ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID, timelineEventIDs: eventIDs,
++                                                     ownMessages: own)
 +        guard !replies.isEmpty else { return }
 +        let ownID = roomProxy.ownUserID
 +        // The writer as their own rows show them (name, picture), else by ID.
@@ -148,7 +153,7 @@
 +                                              canBeRepliedTo: false, sender: sender,
 +                                              content: .init(body: reply.body), properties: properties))
 +        }
-+    }
+     }
 +
 +    /// The unique IDs of ChatKit's own rows for pending thread replies start so
 +    /// (TimelineTableViewController swaps such a row for its event without animating).
@@ -166,7 +171,7 @@
 +        if let indicator { items.append(indicator) }
 +        timelineItems = items
 +        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
-     }
++    }
 +
 +    /// The transaction behind a row ChatKit drew for a pending thread reply, once the send queue
 +    /// named it.
@@ -197,7 +202,7 @@
      
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
-@@ -570,6 +695,9 @@
+@@ -570,6 +701,9 @@
              return newTimelineItems
          }.value
          

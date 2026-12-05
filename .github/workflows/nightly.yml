@@ -6,9 +6,16 @@ name: Nightly full tests
 # scheduled event would go to GitHub's image. GITHUB_TOKEN may start a workflow_dispatch run.
 # The run uploads nothing to TestFlight; a red one opens an issue (build.yml, "report").
 
+# **Three slots, and the first one GitHub delivers starts the run.** GitHub delivers this
+# repository's scheduled events 7 to 12 hours late: the 01:17 slot arrived at 13:32 on
+# 2026-12-04 and at 09:00 on 2026-12-05, and the Monday crons in build.yml and sdk-bump.yml
+# arrive in the afternoon. One slot meant no run by morning. The later slots skip when a full
+# run on main started in the last 20 hours, so there is one full run a day at most.
 on:
   schedule:
-    - cron: "17 1 * * *"   # 01:17 UTC, 02:17 Berlin in winter
+    - cron: "17 19 * * *"   # 19:17 UTC
+    - cron: "17 22 * * *"   # 22:17 UTC
+    - cron: "17 1 * * *"    # 01:17 UTC, 02:17 Berlin in winter
   workflow_dispatch:
 
 permissions:
@@ -36,6 +43,18 @@ jobs:
           if [[ "$head" == "$last" ]]; then
             echo "main ($head) already passed a full run; nothing to test" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
+          fi
+          # A hand start always runs; a slot skips when an earlier slot (or a person) started a
+          # full run on main in the last 20 hours, whether it is still running or done.
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            since="$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+            recent="$(gh run list --workflow build.yml --branch main --event workflow_dispatch \
+              --limit 20 --json createdAt,conclusion,url \
+              --jq "[.[] | select(.createdAt >= \"$since\" and .conclusion != \"cancelled\")][0].url // \"\"")"
+            if [[ -n "$recent" ]]; then
+              echo "a full run on main started in the last 20 hours ($recent); this slot skips" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
           fi
           gh workflow run build.yml --ref main -f tests=full -f nightly=true
           echo "Started the full run on main ($head)" | tee -a "$GITHUB_STEP_SUMMARY"

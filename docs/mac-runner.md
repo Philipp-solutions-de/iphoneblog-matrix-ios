@@ -2,7 +2,7 @@
 
 "Build and test" runs on Thorsten's two Macs when it can, and on GitHub's hosted `xcode-27`
 image otherwise: his MacBook Pro (label `mbp`, M1 Pro, 16 GB) and his Mac Studio (label
-`mac-studio`, M2 Max, 32 GB): two instances and one simulator at a time on each. The MacBook Pro comes first; the Mac Studio takes what it has no room for, day and night, except
+`mac-studio`, M2 Max, 32 GB): two instances on the MacBook Pro, one on the Mac Studio, and one simulator at a time on each. The MacBook Pro comes first; the Mac Studio takes what it has no room for, day and night, except
 while macOS Game Mode is on. On GitHub the job took 66 to over 127 minutes in November 2026 and twice hit the job
 limit; on a Mac nothing queues. Thorsten decided the Mac Studio on 2026-11-20, the MacBook Pro
 on 2026-11-25, and three instances in all on 2026-12-01, as named exceptions to the rule that
@@ -24,7 +24,7 @@ Pro has a free instance for it, and otherwise to `[self-hosted, macOS]`, the run
 labels, which every instance on both Macs carries and no other runner of this repository does:
 the first instance that is free takes it. "Pick a runner" decides for "Build"; after the build,
 the job "Send the shards" (`pick-runner.sh shards`) asks again for the four shards. With both
-Macs idle two shards run at once, one on each Mac, and the other two follow. While Game Mode is on, the Studio's runners are offline (The Mac Studio and
+Macs idle two shards run at once, one on each Mac, and the other two follow. While Game Mode is on, the Studio's runner is offline (The Mac Studio and
 Game Mode, below), and a job for `[self-hosted, macOS]` waits for the MacBook Pro.
 
 A run's "Build" and its shards may land on different Macs; the products then travel as the
@@ -63,7 +63,7 @@ once (Thorsten, 2026-12-03). The **full suite**, four shards, runs on:
 | when | started by |
 |---|---|
 | a release tag `v*`, the release candidate | the push of the tag; the live app uploads only after every shard is green |
-| every night on `main`, 01:17 UTC | `nightly.yml` starts `build.yml` by hand, so it runs on the Mac; skipped when `main` already passed a full run. No TestFlight upload; red opens an issue |
+| every night on `main`, slots 19:17, 22:17 and 01:17 UTC | `nightly.yml` starts `build.yml` by hand, so it runs on the Mac; skipped when `main` already passed a full run, or a full run started in the last 20 hours. Three slots because GitHub delivers this repository's schedules 7 to 12 hours late. No TestFlight upload; red opens an issue |
 | Mondays, 04:17 UTC | the schedule, on GitHub's image (Which runner, above) |
 | a pull request with the label `full-tests` | its next push (a re-run reads the labels the run started with) |
 | by hand | Actions → Build → Run workflow, `tests` full or smoke |
@@ -111,10 +111,12 @@ starts`, and `golden simulator built` when it had to) into the job log.
 changes, then deletes the step's simulator and clones the golden one under the same name. An
 erase, a first boot and the photo import cost 1 to 5 minutes per step before (CI 2026-12-02).
 
-**How many jobs at once** (Thorsten, 2026-12-01 to 2026-12-03): two instances on each Mac
-(`mbp`, `mbp-2`; `mac-studio`, `mac-studio-2`), LaunchDaemons `de.iphoneblog.ci-runner` and
-`-2`. Fewer of them boot a simulator at once (Simulator slots, below): one on each Mac, so
-two shards run side by side, and a free instance builds the next run meanwhile. The Mac Studio
+**How many jobs at once** (Thorsten, 2026-12-01 to 2026-12-05): two instances on the MacBook
+Pro (`mbp`, `mbp-2`, LaunchDaemons `de.iphoneblog.ci-runner` and `-2`) and one on the Mac Studio
+(`mac-studio`, `de.iphoneblog.ci-runner`). With two on the Studio its load sat at 500 to 820 all
+afternoon with 21 GB of swap, and Thorsten's own builds were killed (2026-12-04); he chose "1
+runner only". One instance on each Mac boots a simulator at a time (Simulator slots, below), so
+two shards run side by side, and the MacBook Pro's free instance builds the next run meanwhile. The Mac Studio
 stops while Thorsten plays (The Mac Studio and
 Game Mode, below). `setup.sh` knows each Mac's numbers as its defaults.
 
@@ -273,13 +275,13 @@ scripts/mac-runner/setup.sh --machine mbp      # the MacBook Pro
 `--machine` is the runner label and the instances' names, `--count` the number of instances
 (more are stopped and unregistered), `--slots` how many of them may boot a simulator at once
 (Simulator slots, above), `--priority` as in Priority, above. Each Mac's decided values are the
-defaults: 2 instances, 1 slot, `normal` on every Mac. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
+defaults: 2 instances on the MacBook Pro and 1 on the Mac Studio, 1 slot, `normal` on every Mac. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
 creates the user, the wall and the LaunchDaemons. While it replaces the runners' LaunchDaemons, it stops the power switch and the Game Mode switch, which would otherwise restart the old ones, and starts them again on exit, a failed run included. Run it while no job runs: a changed service
 definition restarts its runner.
 
 | LaunchDaemon | Runs | What |
 |---|---|---|
-| `de.iphoneblog.ci-runner` and `-2` | always (a laptop: on power), as `ci` | the runner instances, `/Users/ci/actions-runner` (and `-2`), label `mac-studio` or `mbp`, logs `/Users/ci/Library/Logs/<label>.log` |
+| `de.iphoneblog.ci-runner` (and `-2` on the MacBook Pro) | always (a laptop: on power), as `ci` | the runner instances, `/Users/ci/actions-runner` (and `-2`), label `mac-studio` or `mbp`, logs `/Users/ci/Library/Logs/<label>.log` |
 | `de.iphoneblog.ci-runner.pf` | at boot, every 5 minutes, as root | loads the network wall if it is missing |
 | `de.iphoneblog.ci-runner.xcode` | at boot, daily 05:10, after an Xcode update, as root | Xcode licence, first launch, iOS runtime; holds the runner back until they are ready (below) |
 | `de.iphoneblog.ci-runner.power` | a Mac with a battery only: at boot, every 30 seconds, as root | starts the runners on power, stops them on battery or hold (On a laptop, below) |

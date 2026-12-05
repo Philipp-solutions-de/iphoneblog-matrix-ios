@@ -151,6 +151,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     private var webLoginRunning = false
     private var webLoginRetries = 0
     private let log = Logger(subsystem: Brand.bundleID, category: "blog")
+    private var sidewaysGuard: NSKeyValueObservation?
 
     init(start: URL) {
         self.start = start
@@ -173,6 +174,19 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         let refresh = UIRefreshControl()
         refresh.addTarget(self, action: #selector(pulled(_:)), for: .valueChanged)
         webView.scrollView.refreshControl = refresh
+        // The blog reads top to bottom: a too-wide element in an old post (a quote or picture
+        // wider than the screen) let the page slide sideways and cut the text off on the left
+        // (Alex O., #bugs 2026-12-05). Unzoomed, the page stays at its left edge.
+        webView.scrollView.alwaysBounceHorizontal = false
+        webView.scrollView.showsHorizontalScrollIndicator = false
+        sidewaysGuard = webView.scrollView.observe(\.contentOffset, options: [.new]) { scrollView, _ in
+            MainActor.assumeIsolated {
+                if let x = BlogSideways.pinnedX(offsetX: scrollView.contentOffset.x, insetLeft: scrollView.adjustedContentInset.left,
+                                                zoom: scrollView.zoomScale, minimumZoom: scrollView.minimumZoomScale) {
+                    scrollView.contentOffset.x = x
+                }
+            }
+        }
         #if DEBUG && targetEnvironment(simulator)
         if TestGate.cookie() != nil {
             // Set before the first request, or the first page meets the gate (TestGate.swift).
@@ -441,5 +455,15 @@ enum BlogLinks {
         default:
             return .ignore
         }
+    }
+}
+
+/// Where the blog page's horizontal offset belongs: back at the left edge while the page is not
+/// zoomed in; nil when it is already there or the reader zoomed in (then panning is theirs).
+enum BlogSideways {
+    nonisolated static func pinnedX(offsetX: CGFloat, insetLeft: CGFloat, zoom: CGFloat, minimumZoom: CGFloat) -> CGFloat? {
+        guard zoom <= minimumZoom + 0.01 else { return nil }
+        let left = -insetLeft
+        return abs(offsetX - left) > 0.5 ? left : nil
     }
 }

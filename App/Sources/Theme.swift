@@ -35,6 +35,11 @@ enum Theme {
     static let coralText = dynamic(light: 0xC4434A, dark: 0xEF8A8F)
     static let coralButton = dynamic(light: 0xC4434A, dark: 0xC4434A)
     static let coralSoft = dynamic(light: 0xFDECED, dark: 0x2E1819)
+    /// #one's colour rules (Kyrios, 2026-12-05, after Alex O.'s proposal): red only for the
+    /// "#one" heading, the one tab's icon and the Cover Flow (videos and podcasts); room signs,
+    /// room icons and the videos button teal; every count and badge teal; buttons such as
+    /// "Anmelden" and "Senden" neutral, this grey with white on it (light 11:1, dark 5.7:1).
+    static let neutralButton = dynamic(light: 0x3A3A3A, dark: 0x5C5C5C)
     /// An unread mention's row: a breath of teal.
     static let unread = dynamic(light: 0xF0F8F7, dark: 0x142221, oneLight: 0xFDF3F3, oneDark: 0x241617)
 
@@ -169,5 +174,27 @@ extension Color {
 enum AvatarShape {
     static func of(_ size: CGFloat) -> RoundedRectangle {
         RoundedRectangle(cornerRadius: size * Theme.Size.avatarCornerFraction, style: .continuous)
+    }
+}
+
+/// The Cover Flow's accent: red there (Kyrios, 2026-12-05: "Cover Flow: rot"), teal wherever the
+/// same posters show elsewhere (the list, the episode page).
+private struct EpisodeAccentKey: EnvironmentKey {
+    static let defaultValue = Theme.teal
+}
+
+private struct EpisodeAccentSoftKey: EnvironmentKey {
+    static let defaultValue = Theme.tealSoft
+}
+
+extension EnvironmentValues {
+    var episodeAccent: Color {
+        get { self[EpisodeAccentKey.self] }
+        set { self[EpisodeAccentKey.self] = newValue }
+    }
+
+    var episodeAccentSoft: Color {
+        get { self[EpisodeAccentSoftKey.self] }
+        set { self[EpisodeAccentSoftKey.self] = newValue }
     }
 }

@@ -428,6 +428,9 @@ final class EpisodesModel: ObservableObject {
         }
     }
 
+    /// More pages behind the ones loaded.
+    var hasMore: Bool { next != nil }
+
     /// The next page, when the list reaches its end.
     func loadMore() async {
         guard let next, !loadingMore else { return }

@@ -583,7 +583,13 @@ class TimelineController: TimelineControllerProtocol {
     private func appendPendingReplies(into items: inout [RoomTimelineItemProtocol]) {
         guard case .thread(let rootEventID) = timelineKind else { return }
         let eventIDs = Set(items.compactMap { ($0 as? EventBasedTimelineItemProtocol)?.id.eventID })
-        let replies = ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID, timelineEventIDs: eventIDs)
+        // Your own messages, so a reply whose event came before the send queue named it leaves too.
+        let own: [PendingReplyBook.OwnMessage] = items.compactMap { item in
+            guard let event = item as? EventBasedTimelineItemProtocol, event.isOutgoing, let eventID = event.id.eventID else { return nil }
+            return .init(eventID: eventID, body: event.body, date: event.timestamp)
+        }
+        let replies = ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID, timelineEventIDs: eventIDs,
+                                                     ownMessages: own)
         guard !replies.isEmpty else { return }
         let ownID = roomProxy.ownUserID
         // The writer as their own rows show them (name, picture), else by ID.

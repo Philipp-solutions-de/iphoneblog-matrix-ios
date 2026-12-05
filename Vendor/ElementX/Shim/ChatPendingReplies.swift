@@ -77,10 +77,45 @@ nonisolated struct PendingReplyBook: Equatable {
 
     /// The replies a thread's screen shows now. Any whose event the timeline already holds is
     /// done and leaves the book: from here the real event is the row.
-    mutating func open(roomID: String, threadRootID: String, timelineEventIDs: Set<String>) -> [PendingReply] {
+    /// One of your own messages the thread's timeline holds: its event, text and time.
+    struct OwnMessage: Equatable {
+        let eventID: String
+        let body: String
+        let date: Date
+    }
+
+    /// The replies a thread's screen shows now. Any whose event the timeline already holds is
+    /// done and leaves the book: from here the real event is the row. The event often comes
+    /// before the send queue names it (sync is quicker than the send's answer), so a reply also
+    /// leaves when the thread holds one of your messages with its text, sent at or after it and
+    /// not already another reply's: both stood there for a moment and the list jumped (Alex O.'s
+    /// recording, 2026-12-05).
+    mutating func open(roomID: String, threadRootID: String, timelineEventIDs: Set<String>,
+                       ownMessages: [OwnMessage] = []) -> [PendingReply] {
+        var claimed = Set<String>()
         replies.removeAll { reply in
-            reply.roomID == roomID && reply.threadRootID == threadRootID && reply.eventID.map(timelineEventIDs.contains) == true
+            guard reply.roomID == roomID, reply.threadRootID == threadRootID,
+                  let eventID = reply.eventID, timelineEventIDs.contains(eventID) else { return false }
+            claimed.insert(eventID)
+            return true
         }
+        var arrived = Set<String>()
+        for reply in replies.sorted(by: { $0.createdAt < $1.createdAt })
+        where reply.roomID == roomID && reply.threadRootID == threadRootID && reply.state != .failed {
+            let text = ComposerText.plainBody(reply.body).trimmingCharacters(in: .whitespacesAndNewlines)
+            // Its own event if the queue named one, else the first unclaimed match in time.
+            let match = ownMessages.first { message in
+                !claimed.contains(message.eventID)
+                    && (reply.eventID.map { $0 == message.eventID }
+                        ?? (message.body.trimmingCharacters(in: .whitespacesAndNewlines) == text
+                            && message.date >= reply.createdAt.addingTimeInterval(-10)))
+            }
+            if let match {
+                claimed.insert(match.eventID)
+                arrived.insert(reply.id)
+            }
+        }
+        replies.removeAll { arrived.contains($0.id) }
         return replies.filter { $0.roomID == roomID && $0.threadRootID == threadRootID }
     }
 
@@ -134,9 +169,10 @@ final class ChatPendingReplies {
         changes.send(roomID)
     }
 
-    func open(roomID: String, threadRootID: String, timelineEventIDs: Set<String>) -> [PendingReply] {
+    func open(roomID: String, threadRootID: String, timelineEventIDs: Set<String>,
+              ownMessages: [PendingReplyBook.OwnMessage] = []) -> [PendingReply] {
         book.forgetSent(before: Date.now.addingTimeInterval(-120))
-        return book.open(roomID: roomID, threadRootID: threadRootID, timelineEventIDs: timelineEventIDs)
+        return book.open(roomID: roomID, threadRootID: threadRootID, timelineEventIDs: timelineEventIDs, ownMessages: ownMessages)
     }
 
     /// A message was deleted (TimelineProxy.redact): a reply of ours with that event or
