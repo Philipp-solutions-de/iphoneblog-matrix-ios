@@ -12,7 +12,12 @@ import OSLog
 /// a reaction's redaction included, and the server counts it as a notification that no timeline
 /// ever shows, so no receipt reaches it: Philip's #bugs kept 1 on the server, and with it the app
 /// icon's badge (2026-11-18). So the receipt goes on the newest event when everything after the
-/// message read is hidden: redactions, reactions, edits, state.
+/// message read is hidden: redactions, reactions, edits, state, thread names.
+///
+/// **A thread name is hidden.** de.iphoneblog.thread.name lands on the room's main timeline but
+/// shows as no row (ThreadNames). Counted as a message, a rename newer than the message read held
+/// the receipt back, and the room stayed unread after somebody renamed a thread (the web had the
+/// same fault the other way round, 2026-12-04). A rename changes nobody's unread state.
 ///
 /// An unthreaded receipt also covers every thread reply before it, and @Mentions counts those as
 /// read. So it is held back while a thread mention in that room is still unread, and it never
@@ -80,7 +85,7 @@ enum UnthreadedReceipt {
             let relation = (json["content"] as? [String: Any])?["m.relates_to"] as? [String: Any]
             let kind = relation?["rel_type"] as? String
             let hidden = json["state_key"] != nil
-                || type == "m.room.redaction" || type == "m.reaction"
+                || type == "m.room.redaction" || type == "m.reaction" || type == ThreadNames.eventType
                 || kind == "m.replace" || kind == "m.annotation"
             isVisible = !hidden
             switch kind {

@@ -1,7 +1,7 @@
 import XCTest
 
 /// A tap on a sender in the timeline opens the app's profile sheet (Thorsten, 2026-11-17:
-/// "„View Profile" funktioniert nicht"): name, "Kontaktdaten teilen", Blockieren, Melden.
+/// "„View Profile" funktioniert nicht"): name, "Kontaktdaten an <Name> senden…", Blockieren, Melden.
 final class ProfileUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
 

@@ -66,9 +66,13 @@ public struct ChatKitStyle {
         public var roomSubtitle: Font
         /// "Heute" between days.
         public var dayDivider: Font
+        /// A thread's name on top of its card under the start post; grows with Dynamic Type.
+        public var threadTitle: Font
 
         public init(senderName: Font, time: Font, threadSummary: Font, threadPreview: Font,
-                    roomTitle: Font, roomSubtitle: Font, dayDivider: Font) {
+                    roomTitle: Font, roomSubtitle: Font, dayDivider: Font,
+                    threadTitle: Font = .system(.subheadline, weight: .bold)) {
+            self.threadTitle = threadTitle
             self.senderName = senderName
             self.time = time
             self.threadSummary = threadSummary
@@ -142,6 +146,18 @@ public struct ChatKitStyle {
         metrics: Metrics(page: 16, avatarGap: 12, avatar: 40, summaryAvatar: 20, groupSpacing: 16, messageSpacing: 16,
                          mediaWidth: 280, corner: 12)
     )
+}
+
+/// Threads whose start post the app already shows in its own header: an article's discussion,
+/// whose header has the article's picture and title, which the bot's start post and its link
+/// preview repeated (Kyrios, #bugs 2026-12-04: "Doppelt"). Their thread screen leaves the start
+/// post out, as the guests' list does. Rows sit in UIKit cells, out of SwiftUI's environment.
+@MainActor
+public final class ChatHeaderRoots: ObservableObject {
+    public static let shared = ChatHeaderRoots()
+    @Published public private(set) var roots: Set<String> = []
+    public func show(_ rootEventID: String) { if !roots.contains(rootEventID) { roots.insert(rootEventID) } }
+    public func hide(_ rootEventID: String) { roots.remove(rootEventID) }
 }
 
 public extension EnvironmentValues {

@@ -41,9 +41,9 @@ protocol ChatHost: AnyObject {
 
     /// Opens a thread of this room as its own screen (iPhone) or column (iPad).
     func openThread(roomID: String, rootEventID: String)
-    /// Opens a person's profile sheet, with "Kontaktdaten teilen".
+    /// Opens a person's profile sheet, with "Kontaktdaten an <Name> senden…".
     func openUser(userID: String)
-    /// Opens "Kontaktdaten teilen" with this person straight away (a long press on the name).
+    /// Opens "Kontaktdaten an <Name> senden" with this person straight away (a long press on the name).
     func shareContact(userID: String)
     /// Opens a room by ID, for example a room link inside a message.
     func openRoom(roomID: String)
@@ -100,20 +100,27 @@ protocol ChatScreenProviding: AnyObject {
     /// Thread names by `roomID|rootEventID` (ThreadNames): the title of the thread in the
     /// Threads list. A thread without a name has no key.
     func setThreadNames(_ names: [String: String])
+    /// How the conversation views ask for a thread's name: a thread card in the channel calls
+    /// it when it appears; the answer comes back through `setThreadNames`.
+    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
-    /// An article's thread under the app's own discussion header: the thread screen without
-    /// its "Thread" title.
-    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost) -> AnyView
+    /// A thread under the app's own header (an article's discussion, ThreadHeader): the thread
+    /// screen without its "Thread" title. `startPostInHeader`: the header shows the start post
+    /// (the article), so the thread leaves it out; only the article's discussion. Every other
+    /// thread keeps its start post (#147 hid it in all of them, phlp 2026-12-04).
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView
 }
 
 extension ChatScreenProviding {
+    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {}
+
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {
         roomScreen(roomID: roomID, host: host)
     }
 
-    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost) -> AnyView {
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView {
         threadScreen(roomID: roomID, rootEventID: rootEventID, host: host)
     }
 }

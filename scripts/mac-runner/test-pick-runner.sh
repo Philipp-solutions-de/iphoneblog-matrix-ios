@@ -32,6 +32,17 @@ runners studio-busy.json mbp:offline:false mac-studio:online:true
 runners prefix.json      mbpx:online:false mac-studio-old:online:false
 fails=0
 mbp='["self-hosted","mbp"]' any='["self-hosted","macOS"]' gh='"xcode-27"'
+testflight() { # expected testflight runs-on, description, env...
+    local on="$1" what="$2"; shift 2
+    local out
+    out="$(env -i PATH="$PATH" REPO=Philipp-solutions-de/iphoneblog-matrix-ios "$@" \
+        "$here/pick-runner.sh" 2>/dev/null)"
+    if grep -qxF "testflight=$on" <<<"$out"; then
+        echo "ok   testflight: $what"
+    else
+        echo "FAIL testflight: $what: want $on, got $(tr '\n' ' ' <<<"$out")"; fails=$((fails + 1))
+    fi
+}
 check() { # expected where, expected runs-on, description, env...
     local where="$1" on="$2" what="$3"; shift 3
     local out
@@ -79,6 +90,15 @@ check hosted "$gh"  "both Macs offline"                      EVENT_NAME=push RUN
 check mac    "$any" "both Macs busy: the run waits there"    EVENT_NAME=push RUNNERS_JSON="$tmp/both-busy.json"
 check hosted "$gh"  "no status token"                        EVENT_NAME=push
 check hosted "$gh"  "API error"                              EVENT_NAME=push STATUS_TOKEN=bad RUNNERS_JSON=
+testflight "$gh"  "MBP idle, TESTFLIGHT_ON_MAC unset" EVENT_NAME=push RUNNERS_JSON="$tmp/both-idle.json"
+testflight "$mbp" "MBP idle"                    EVENT_NAME=push TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/both-idle.json"
+testflight "$mbp" "MBP busy: waits there"       EVENT_NAME=push TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/mbp-full.json"
+testflight "$gh"  "MBP offline, Studio online"  EVENT_NAME=push TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/mbp-off.json"
+testflight "$gh"  "Studio only"                 EVENT_NAME=push RUNNERS_JSON="$tmp/idle.json"
+testflight "$gh"  "MAC_RUNNER=off"              EVENT_NAME=push MAC_RUNNER=off RUNNERS_JSON="$tmp/both-idle.json"
+testflight "$gh"  "no status token"             EVENT_NAME=push
+testflight "$gh"  "API error"                   EVENT_NAME=push STATUS_TOKEN=bad RUNNERS_JSON=
+testflight "$gh"  "both Macs offline"           EVENT_NAME=push RUNNERS_JSON="$tmp/both-off.json"
 shards "[$gh,$gh,$gh,$gh]"     "hosted run"               WHERE=hosted RUNNERS_JSON="$tmp/both-idle.json"
 shards "[$mbp,$mbp,$any,$any]" "MBP two free"             WHERE=mac RUNNERS_JSON="$tmp/both-idle.json"
 shards "[$mbp,$any,$any,$any]" "MBP one free"             WHERE=mac RUNNERS_JSON="$tmp/mbp-busy.json"

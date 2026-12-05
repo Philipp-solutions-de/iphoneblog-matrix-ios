@@ -73,7 +73,24 @@ struct TimelineItemRowStylerView<Content: View>: View {
         (timelineItem as? ImageRoomTimelineItem)?.content.caption != nil || (timelineItem as? VideoRoomTimelineItem)?.content.caption != nil
     }
 
+    @ObservedObject private var headerRoots = ChatHeaderRoots.shared
+
+    /// The start post of a thread whose header the app draws (ChatHeaderRoots): not repeated,
+    /// only its reply count under it.
+    private var isShownInHeader: Bool {
+        isThreadRoot && timelineItem.id.eventID.map(headerRoots.roots.contains) == true
+    }
+
     var body: some View {
+        if isShownInHeader {
+            // The live reply count stays: members read it here, under the header.
+            threadRootFooter
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: style.metrics.avatarGap) {
                 avatarColumn
@@ -112,7 +129,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
-    /// A long press on a name or avatar: "Kontaktdaten teilen" with that person (ChatKitContacts);
+    /// A long press on a name or avatar: "Kontaktdaten an <Name> senden" with that person (ChatKitContacts);
     /// the rest of the row keeps the message's own long press.
     private var shareContactGesture: some Gesture {
         LongPressGesture(minimumDuration: 0.5).onEnded { _ in
@@ -189,6 +206,14 @@ struct TimelineItemRowStylerView<Content: View>: View {
                     .clipShape(RoundedRectangle(cornerRadius: hasMediaCaption ? 0 : style.metrics.corner, style: .continuous))
             } else {
                 content()
+            }
+            // An edited message says so, small and grey under it, as the web does (Thorsten,
+            // 2026-12-04, "Do it"; Element X's own "(bearbeitet)" sat in the bubble we replaced).
+            if timelineItem.properties.isEdited {
+                Text(L10n.commonEditedSuffix)
+                    .font(style.fonts.time)
+                    .foregroundStyle(style.colors.ink3)
+                    .accessibilityIdentifier("row-edited")
             }
             // A photo, video or file on its way up: how far it is, from the SDK's send state.
             if let fraction = uploads.fraction(for: timelineItem.id) {
@@ -356,8 +381,11 @@ struct ThreadRootCount: View {
 
 // MARK: - Thread summary
 
-/// The thread row under a message (Slack's pattern, our colours): up to three repliers, the
-/// count in teal, when the last reply came in grey. Unread replies make it bold with a dot.
+/// Every thread as a card under its start post (design C+, Thorsten 2026-12-04; the web's
+/// `.thread-card`, chat-web PR #41): on top the thread icon and the thread's name, up to two
+/// lines, or a grey "Thread" when it has none; below Slack's line: up to three repliers, the
+/// count in teal, when the last reply came in grey, a dot for unread replies, a chevron. The
+/// whole card opens the thread.
 struct ChatThreadSummary: View {
     let roomID: String
     let rootEventID: String
@@ -368,6 +396,7 @@ struct ChatThreadSummary: View {
     let action: () -> Void
 
     @ObservedObject private var activity = ChatThreadActivity.shared
+    @ObservedObject private var names = ChatKitThreadNames.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
 
     private var thread: ChatThreadActivity.Thread? { activity.thread(roomID: roomID, rootEventID: rootEventID) }
@@ -378,39 +407,89 @@ struct ChatThreadSummary: View {
         let known = thread?.repliers ?? []
         return Array((known.isEmpty ? [latestSender] : known).prefix(3))
     }
+    /// The thread's name (ThreadNames, the same the thread screen and "Für dich" show).
+    private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                HStack(spacing: -6) {
-                    ForEach(repliers, id: \.id) { sender in
-                        ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
-                            .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.background, lineWidth: 1.5))
-                    }
-                }
-                Text(ChatKitStrings.replies(count))
-                    .font(style.fonts.threadSummary.weight(isUnread ? .bold : .semibold))
-                    .foregroundStyle(style.colors.accent)
-                if let last = thread?.lastReply {
-                    Text(ChatKitStrings.lastReply(last))
-                        .font(style.fonts.threadPreview.weight(isUnread ? .semibold : .regular))
-                        .foregroundStyle(style.colors.ink3)
-                        .lineLimit(1)
-                }
-                if isUnread {
-                    Circle().fill(style.colors.accent).frame(width: 7, height: 7)
-                        .accessibilityLabel(ChatKitStrings.unread)
-                }
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 6) {
+                title
+                line
             }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            .padding(.vertical, 9)
+            .padding(.horizontal, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(style.colors.surface))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(style.colors.line, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("thread-row")
-        .onAppear { activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies) }
-        .onChange(of: numberOfReplies) { activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies) }
+        .onAppear {
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
+            names.load?(roomID, rootEventID)
+        }
+        .onChange(of: numberOfReplies) {
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
+            names.load?(roomID, rootEventID)
+        }
+    }
+
+    private var title: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            CompoundIcon(\.threads, size: .xSmall, relativeTo: .compound.bodyMD)
+                .foregroundStyle(style.colors.ink3)
+                .accessibilityHidden(true)
+            Text(name ?? ChatKitStrings.unnamedThread)
+                .font(name == nil ? style.fonts.threadTitle.weight(.semibold) : style.fonts.threadTitle)
+                .foregroundStyle(name == nil ? style.colors.ink3 : style.colors.ink)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var line: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: -6) {
+                ForEach(repliers, id: \.id) { sender in
+                    ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
+                        .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
+                }
+            }
+            Text(ChatKitStrings.replies(count))
+                .font(style.fonts.threadSummary.weight(isUnread ? .bold : .semibold))
+                .foregroundStyle(style.colors.accent)
+                .lineLimit(1)
+                .layoutPriority(1)
+            if isUnread {
+                Circle().fill(style.colors.accent).frame(width: 7, height: 7)
+            }
+            if let last = thread?.lastReply {
+                Text(ChatKitStrings.lastReply(last))
+                    .font(style.fonts.threadPreview.weight(isUnread ? .semibold : .regular))
+                    .foregroundStyle(style.colors.ink3)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(style.colors.ink3)
+        }
+    }
+
+    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, ungelesen, Letzte Antwort vor 5 Min."
+    private var accessibilityText: String {
+        var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
+                     ChatKitStrings.replies(count)]
+        if isUnread { parts.append(ChatKitStrings.unread) }
+        if let last = thread?.lastReply { parts.append(ChatKitStrings.lastReply(last)) }
+        return parts.joined(separator: ", ")
     }
 }
 

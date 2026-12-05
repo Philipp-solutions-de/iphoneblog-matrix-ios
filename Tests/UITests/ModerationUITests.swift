@@ -46,6 +46,39 @@ final class ModerationUITests: XCTestCase {
         app.buttons["Abbrechen"].tap()
     }
 
+    /// Ich: "Impressum" opens the imprint page as "Datenschutz" does, and "Lizenzen" shows the
+    /// licence, the notices and the way to the source, offline from the bundle.
+    func testIchHasImprintAndLicenses() throws {
+        let app = try launch(["IPHONEBLOG_START_TAB": "me"])
+        let imprint = app.buttons["me.imprint"]
+        XCTAssertTrue(imprint.waitForExistence(timeout: 120), "no Impressum row")
+        XCTAssertTrue(app.buttons["me.privacy"].exists, "no Datenschutz row")
+        imprint.tap()
+        // The in-app Safari runs in its own process: its buttons are not in the app's tree, so
+        // the check is that its sheet covers Ich. No screenshot: the page names a person.
+        let licenses = app.buttons["me.licenses"]
+        XCTAssertTrue(waitUntil(20) { !licenses.isHittable }, "Impressum did not open")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(waitUntil(20) { licenses.isHittable }, "Impressum did not close")
+
+        licenses.tap()
+        XCTAssertTrue(app.staticTexts["licenses.notice"].waitForExistence(timeout: 10), "no notices")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Element X iOS'")).firstMatch.exists, "NOTICE not shown")
+        XCTAssertTrue(app.descendants(matching: .any)["licenses.source"].exists, "no link to the source")
+        attach(app, "licenses")
+        // The licence follows the notices, further down.
+        let license = app.staticTexts["licenses.license"]
+        for _ in 0..<4 where !license.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+        }
+        XCTAssertTrue(license.waitForExistence(timeout: 5), "LICENSE not shown")
+        XCTAssertTrue(license.label.contains("GNU AFFERO GENERAL PUBLIC LICENSE"), "LICENSE not shown")
+        app.buttons["Fertig"].tap()
+        XCTAssertTrue(licenses.waitForExistence(timeout: 10))
+    }
+
     /// No system prompt after sign-in; on #one the primer card, and "Später" puts it away.
     func testPushPrimerOnOneChat() throws {
         // "-pushPrimerShown NO" resets the card's flag for this launch (the argument domain wins
@@ -58,6 +91,15 @@ final class ModerationUITests: XCTestCase {
         attach(app, "push-primer")
         later.tap()
         XCTAssertFalse(later.waitForExistence(timeout: 3), "primer still there")
+    }
+
+    private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return condition()
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {

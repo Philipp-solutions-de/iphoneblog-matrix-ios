@@ -1,7 +1,8 @@
 import PhotosUI
 import SwiftUI
 
-/// Ich, signed in (preview 5a): profile, the notification switches, the account, sign out.
+/// Ich, signed in (preview 5a): profile, the notification switches, the account with
+/// Datenschutz, Impressum and Lizenzen, sign out.
 struct MeView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var session: ChatSession
@@ -9,6 +10,7 @@ struct MeView: View {
     @ObservedObject var router: Router
     @ObservedObject private var push = PushCenter.shared
     @State private var confirmSignOut = false
+    @State private var showLicenses = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var avatarBusy = false
     /// The picked picture while the person places it (AvatarCropView).
@@ -78,6 +80,14 @@ struct MeView: View {
                     LinkRow(label: "Datenschutz") {
                         if let url = URL(string: Brand.oauthPolicyURI) { router.presentedURL = url }
                     }
+                    .accessibilityIdentifier("me.privacy")
+                    // As LegalLinks has it for those signed out (Thorsten, 2026-12-04).
+                    LinkRow(label: "Impressum") {
+                        if let url = URL(string: Brand.imprintURL) { router.presentedURL = url }
+                    }
+                    .accessibilityIdentifier("me.imprint")
+                    LinkRow(label: "Lizenzen") { showLicenses = true }
+                        .accessibilityIdentifier("me.licenses")
                 }
                 MeModerationRows(session: session, router: router)
 
@@ -119,6 +129,12 @@ struct MeView: View {
         // someone who went to Ich first saw no rooms there.
         .task(id: session.isOneMember) { await session.loadOneRooms() }
         .task(id: session.oneRooms.map(\.id)) { await prefs.load() }
+        .sheet(isPresented: $showLicenses) {
+            NavigationStack {
+                LicensesView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showLicenses = false } } }
+            }
+        }
         .confirmationDialog("Auf diesem Gerät abmelden?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) { Task { await model.signOut() } }
         } message: {

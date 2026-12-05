@@ -56,4 +56,19 @@ final class UnthreadedReceiptTests: XCTestCase {
         XCTAssertTrue(event(["event_id": "$5", "type": "m.room.message", "content": ["body": "hi"]]))
         XCTAssertTrue(event(["event_id": "$6", "type": "m.room.message", "content": ["m.relates_to": ["rel_type": "m.thread"]]]))
     }
+
+    /// A thread name is no message: it neither holds the receipt back nor counts as unread
+    /// (2026-12-04: on the web a rename cleared a thread's unread count for everyone).
+    func testAThreadNameIsHidden() {
+        let rename = UnthreadedReceipt.Event([
+            "event_id": "$name", "type": "de.iphoneblog.thread.name",
+            "content": ["name": "Neu", "m.relates_to": ["rel_type": "m.reference", "event_id": "$root"]],
+        ])
+        XCTAssertFalse(rename.isVisible)
+        XCTAssertEqual(rename.thread, "main")
+        // Read up to the newest message, then somebody renamed a thread: the room is read.
+        XCTAssertEqual(UnthreadedReceipt.target(read: "$m", newestFirst: [rename, message("$m")]), "$name")
+        // A thread reply nobody has seen yet still holds it back, rename or not.
+        XCTAssertNil(UnthreadedReceipt.target(read: "$m", newestFirst: [rename, message("$reply"), message("$m")]))
+    }
 }

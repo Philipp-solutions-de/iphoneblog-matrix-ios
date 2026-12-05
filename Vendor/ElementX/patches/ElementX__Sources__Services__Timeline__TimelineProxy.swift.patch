@@ -38,12 +38,10 @@
              subject.send(timelineEndReached ? .endReached : .idle)
              return .success(())
          } catch {
-@@ -174,6 +187,26 @@
-             subject.send(.idle)
-             return .failure(.sdkError(error))
+@@ -176,6 +189,26 @@
          }
-+    }
-+    
+     }
+     
 +    /// iphoneblog: a thread starts with its root, so "start reached" without the root is wrong.
 +    /// The SDK says so when a page back loads an older chunk of the thread from its disk cache
 +    /// and that chunk has no chunk before it (matrix-rust-sdk 139b466,
@@ -62,10 +60,28 @@
 +        if hasRoot { return false }
 +        falseThreadStarts += 1
 +        return true
-     }
-     
++    }
++    
      func retryDecryption(sessionIDs: [String]?) {
-@@ -276,13 +309,15 @@
+         let sessionIDs = sessionIDs ?? []
+         
+@@ -204,6 +237,15 @@
+         do {
+             try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
+             
++            // iphoneblog: a thread reply still in ChatKit's book of sent replies leaves it, or the
++            // reopened thread shows it again (ChatPendingReplies).
++            await MainActor.run {
++                switch eventOrTransactionID {
++                case .eventID(let eventID): ChatPendingReplies.shared.forget(eventID: eventID)
++                case .transactionID(let transactionID): ChatPendingReplies.shared.forget(transactionID: transactionID)
++                }
++            }
++            
+             MXLog.info("Redacted timeline item: \(eventOrTransactionID)")
+             
+             return .success(())
+@@ -276,13 +318,15 @@
                     audioInfo: AudioInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -84,7 +100,7 @@
                                                                inReplyTo: nil),
                                                  audioInfo: audioInfo)
              
-@@ -302,13 +337,15 @@
+@@ -302,13 +346,15 @@
                    fileInfo: FileInfo,
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -103,7 +119,7 @@
                                                               inReplyTo: nil),
                                                 fileInfo: fileInfo)
              
-@@ -329,13 +366,15 @@
+@@ -329,13 +375,15 @@
                     imageInfo: ImageInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -122,7 +138,7 @@
                                                                inReplyTo: nil),
                                                  thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)),
                                                  imageInfo: imageInfo)
-@@ -381,13 +420,15 @@
+@@ -381,13 +429,15 @@
                     videoInfo: VideoInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -141,7 +157,7 @@
                                                                inReplyTo: nil),
                                                  thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)),
                                                  videoInfo: videoInfo)
-@@ -407,12 +448,14 @@
+@@ -407,12 +457,14 @@
      func sendGallery(itemInfos: [GalleryItemInfo],
                       caption: String?,
                       inReplyToEventID: String?) async -> Result<Void, TimelineProxyError> {
@@ -159,7 +175,7 @@
                                                                  inReplyTo: inReplyToEventID),
                                                    itemInfos: itemInfos)
              try await handle.join()
-@@ -430,6 +473,8 @@
+@@ -430,6 +482,8 @@
                            waveform: [Float],
                            inReplyToEventID: String?,
                            requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -168,7 +184,7 @@
          MXLog.info("Sending voice message")
          
          do {
-@@ -460,6 +505,8 @@
+@@ -460,6 +514,8 @@
                       html: String?,
                       inReplyToEventID: String? = nil,
                       intentionalMentions: IntentionalMentions) async -> Result<Void, TimelineProxyError> {
@@ -177,7 +193,7 @@
          if let inReplyToEventID {
              MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
          } else {
-@@ -475,7 +522,11 @@
+@@ -475,7 +531,11 @@
                  _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
                  MXLog.info("Finished sending reply to eventID: \(inReplyToEventID)")
              } else {
@@ -190,7 +206,7 @@
                  MXLog.info("Finished sending message")
              }
          } catch {
-@@ -636,8 +687,12 @@
+@@ -636,8 +696,12 @@
              }
              content = buildEmoteMessageContentFor(emoteMessage, html: emoteHtml)
          } else {

@@ -154,6 +154,59 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "thread-view")
     }
 
+    /// Design C+ (Thorsten, 2026-12-04): every thread is a card under its start post. A named
+    /// thread shows its name on top, a long name stops after two lines, a thread without a
+    /// name says "Thread"; VoiceOver reads the name and the count, and the card opens the thread.
+    func testThreadCardsShowTheirNames() throws {
+        let creator = try TestServer.signIn(2)
+        defer { creator.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int.random(in: 100_000...999_999)
+        let unnamed = try creator.send("Ohne Namen \(stamp)", in: room)
+        for n in 1...3 { try creator.send("Antwort \(n)", in: room, thread: unnamed) }
+        let long = try creator.send("Lang \(stamp)", in: room)
+        try creator.send("Antwort", in: room, thread: long)
+        // 80 characters, the most a name may have: more than two lines on an iPhone.
+        let longName = "Push-Mitteilungen kommen seit Build 352 doppelt an, auf iPhone und Watch \(stamp)!"
+        XCTAssertEqual(longName.count, 80)
+        try creator.nameThread(long, longName, in: room)
+        let named = try creator.send("Benannt \(stamp)", in: room)
+        try creator.send("Antwort eins", in: room, thread: named)
+        try creator.send("Antwort zwei", in: room, thread: named)
+        try creator.nameThread(named, "Kurz \(stamp)", in: room)
+
+        let app = try openChannel()
+        let card = { (label: String) in
+            app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label BEGINSWITH %@", label)).firstMatch
+        }
+        let namedCard = card("Kurz \(stamp), Thread, 2 Antworten")
+        XCTAssertTrue(namedCard.waitForExistence(timeout: 60), "no card with the name and the count")
+        let longCard = card("\(longName), Thread, 1 Antwort")
+        scrollTo(longCard, in: app)
+        XCTAssertTrue(longCard.waitForExistence(timeout: 30), "no card with the long name")
+        // Two lines, then cut off: one line taller than a card with a short name, not more.
+        scrollTo(namedCard, in: app)
+        let shortHeight = namedCard.frame.height
+        scrollTo(longCard, in: app)
+        let extra = longCard.frame.height - shortHeight
+        XCTAssertTrue((10...32).contains(extra), "the long name is not two lines: \(extra) pt taller than a short one")
+        attach(app, "thread-card-long")
+
+        let root = element(app, containing: "Ohne Namen \(stamp)")
+        scrollTo(root, in: app)
+        XCTAssertTrue(card("Thread, 3 Antworten").waitForExistence(timeout: 30), "a thread without a name has no Thread card")
+        // Other tests' threads may read the same; this one is the card right under its root.
+        let unnamedCards = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label BEGINSWITH 'Thread, 3 Antworten'"))
+        let under = unnamedCards.allElementsBoundByIndex.contains { (-2...80).contains($0.frame.minY - root.frame.maxY) }
+        XCTAssertTrue(under, "no Thread card under the start post without a name")
+        attach(app, "thread-card-unnamed")
+
+        scrollTo(namedCard, in: app)
+        namedCard.tap()
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the card did not open the thread")
+        XCTAssertTrue(element(app, containing: "Benannt \(stamp)").waitForExistence(timeout: 15), "another thread opened")
+    }
+
     /// Six replies from three people, the tester's among them, under a root by Anna.
     private func makeBusyThread() throws -> (String, Int) {
         let me = try TestServer.signIn(1)
@@ -232,6 +285,61 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: count, evaluatedWith: row)], timeout: 15), .completed,
                        "the list shows the wrong count: \(row.label)")
         attach(app, "threads-list")
+    }
+
+    /// In the threads list a named thread shows its channel and its name, not who started it; an
+    /// unnamed one keeps who started it above its first line (Thorsten, 2026-12-04).
+    func testNamedThreadRowLeavesOutTheAuthor() throws {
+        let anna = try TestServer.signIn(2), me = try TestServer.signIn(1)
+        addTeardownBlock { anna.signOut(); me.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970)
+        let unnamed = try anna.send("Ohne Namen \(stamp)", in: room)
+        try me.send("Dabei", in: room, thread: unnamed)
+        let named = try anna.send("Mit Namen \(stamp)", in: room)
+        try me.send("Dabei", in: room, thread: named)
+        try anna.nameThread(named, "Benannter Thread \(stamp)", in: room)
+
+        let app = try openChannel(inRoom: false)
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
+        threads.tap()
+        let namedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Benannter Thread \(stamp)")).firstMatch
+        let unnamedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Ohne Namen \(stamp)")).firstMatch
+        XCTAssertTrue(namedRow.waitForExistence(timeout: 60), "the named thread is not listed with its name")
+        XCTAssertTrue(unnamedRow.waitForExistence(timeout: 30), "the unnamed thread is not listed")
+        sleep(1)
+        XCTAssertTrue(namedRow.label.contains("#"), "the named row shows no channel: \(namedRow.label)")
+        XCTAssertFalse(namedRow.label.contains("Anna K."), "the named row still shows who started it: \(namedRow.label)")
+        XCTAssertTrue(unnamedRow.label.contains("Anna K."), "the unnamed row does not show who started it: \(unnamedRow.label)")
+        for (row, name) in [(namedRow, "thread-row-named"), (unnamedRow, "thread-row-unnamed")] {
+            let shot = XCTAttachment(screenshot: row.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        }
+        attach(app, "threads-list-named-and-unnamed")
+    }
+
+    /// Chat › Threads lists every named thread, also one you never wrote in; an unnamed thread
+    /// of others stays out (Thorsten, 2026-12-04, "Gleiche Logik in App und Web").
+    func testThreadsListShowsEveryNamedThread() throws {
+        let anna = try TestServer.signIn(2)
+        addTeardownBlock { anna.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970)
+        let named = try anna.send("Fremd benannt \(stamp)", in: room)
+        try anna.send("Annas Antwort", in: room, thread: named)
+        try anna.nameThread(named, "Annas Thema \(stamp)", in: room)
+        let unnamed = try anna.send("Fremd ohne Namen \(stamp)", in: room)
+        try anna.send("Annas Antwort", in: room, thread: unnamed)
+
+        let app = try openChannel(inRoom: false)
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
+        threads.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Annas Thema \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "a named thread of others is not in Threads")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fremd ohne Namen \(stamp)")).firstMatch.exists,
+                       "an unnamed thread of others is in Threads")
+        attach(app, "threads-every-named")
     }
 
     /// #one-Chat lists the #one rooms in order; a tap opens one.

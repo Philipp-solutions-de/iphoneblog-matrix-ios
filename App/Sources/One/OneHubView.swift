@@ -35,7 +35,10 @@ struct OneHubView: View {
     /// Threads (when there are any) and the #one rooms, for `OneRooms`.
     private var roomItems: [OneRooms.Item] {
         var items: [OneRooms.Item] = []
-        if !threads.isEmpty {
+        // Threads once there are yours or named ones in #one (every named thread is listed).
+        let rooms = Set(session.oneRooms.map(\.id))
+        let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
+        if !threads.isEmpty || named {
             items.append(.init(id: "threads", name: "Threads", threads: true,
                                badge: threads.filter(\.isUnread).count, mention: false,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
@@ -663,10 +666,11 @@ struct EpisodeCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if let number = episode.numberLabel {
-                Text(number)
+            if let label = episode.kindLabel {
+                Text(label)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
+                    .accessibilityIdentifier(episode.isAudio ? "episode.podcastLabel" : "episode.number")
             }
             // Larger (Thorsten, 2026-12-04: "Episodetitel Font-Size bitte größer"; was 15).
             Text(episode.title)

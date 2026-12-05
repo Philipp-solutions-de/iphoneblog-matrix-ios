@@ -16,6 +16,7 @@ require "base64"
 require "tmpdir"
 require "securerandom"
 require "shellwords"
+require "open3"
 require "xcodeproj"
 
 default_platform(:ios)
@@ -59,14 +60,24 @@ def app_store_profile(key, identifier, force: false)
   [lane_context[SharedValues::SIGH_NAME], lane_context[SharedValues::SIGH_PROFILE_PATH]]
 end
 
+# The profile's plist, read without a keychain: `security cms -D` needs a default keychain,
+# and the runner user on the MacBook Pro has none, so it printed nothing and every check
+# below read as "missing". A profile that can't be read stops the lane here.
+def profile_plist(path)
+  out, err, status = Open3.capture3("/usr/bin/openssl", "smime", "-inform", "der", "-verify",
+                                    "-noverify", "-in", path)
+  unless status.success? && out.include?("<key>Entitlements</key>")
+    UI.user_error!("#{path}: can't read the provisioning profile (openssl: #{err.strip})")
+  end
+  out
+end
+
 def profile_has_group?(path, group)
-  plist = `security cms -D -i #{Shellwords.escape(path)}`
-  plist.include?("<string>#{group}</string>")
+  profile_plist(path).include?("<string>#{group}</string>")
 end
 
 def profile_has_associated_domains?(path)
-  plist = `security cms -D -i #{Shellwords.escape(path)}`
-  plist.include?("<key>com.apple.developer.associated-domains</key>")
+  profile_plist(path).include?("<key>com.apple.developer.associated-domains</key>")
 end
 
 platform :ios do
@@ -79,84 +90,117 @@ platform :ios do
     key = api_key
     sh(File.join(ROOT, "scripts/configure.sh"))
 
-    keychain = File.join(Dir.tmpdir, "iphoneblog-signing.keychain-db")
+    # A keychain made for this job, the default and in the search list while it runs, deleted
+    # after. The MacBook Pro's ci user has no keychain of its own ("A default keychain could not
+    # be found"), and every step that leans on the default one failed there: the profile check
+    # (build 508) and codesign on the first resource bundle (build 510, 2026-12-04).
+    keychain = File.join(Dir.tmpdir, "iphoneblog-signing-#{ENV.fetch('GITHUB_RUN_ID', 'local')}.keychain-db")
     keychain_password = SecureRandom.hex(24)
-    create_keychain(path: keychain, password: keychain_password, default_keychain: false,
+    # The temp folder outlives a job on the MacBook Pro: keychains left over from earlier jobs go,
+    # once they are older than any job (another upload may be running beside this one).
+    Dir[File.join(Dir.tmpdir, "iphoneblog-signing*.keychain-db")]
+      .select { |old| old == keychain || File.mtime(old) < Time.now - 2 * 3600 }
+      .each { |old| delete_keychain(keychain_path: old) }
+    previous_default = `security default-keychain -d user 2>/dev/null`.strip.delete('"')
+    previous_default = nil if previous_default.empty? || previous_default == keychain || !File.exist?(previous_default)
+    previous_list = `security list-keychains -d user 2>/dev/null`.split("\n").map { |l| l.strip.delete('"') }
+                                                                      .reject(&:empty?).select { |k| File.exist?(k) }
+    create_keychain(path: keychain, password: keychain_password, default_keychain: true,
                     unlock: true, timeout: 3600, lock_when_sleeps: false, add_to_search_list: true)
-    p12 = File.join(Dir.tmpdir, "distribution.p12")
-    File.binwrite(p12, Base64.decode64(ENV.fetch("DIST_CERT_P12_BASE64")))
-    File.chmod(0o600, p12)
     begin
-      import_certificate(certificate_path: p12, certificate_password: ENV.fetch("DIST_CERT_PASSWORD"),
-                         keychain_path: keychain, keychain_password: keychain_password, log_output: false)
+      # The ci user has no user search-list domain for create_keychain to add to: set it outright.
+      sh("security", "list-keychains", "-d", "user", "-s", keychain, *previous_list)
+      sh("security", "default-keychain", "-d", "user", "-s", keychain)
+      p12 = File.join(Dir.tmpdir, "distribution.p12")
+      File.binwrite(p12, Base64.decode64(ENV.fetch("DIST_CERT_P12_BASE64")))
+      File.chmod(0o600, p12)
+      begin
+        import_certificate(certificate_path: p12, certificate_password: ENV.fetch("DIST_CERT_PASSWORD"),
+                           keychain_path: keychain, keychain_password: keychain_password, log_output: false)
+      ensure
+        File.delete(p12) if File.exist?(p12)
+      end
+
+      project = File.join(ROOT, "iphoneblog.xcodeproj")
+      profiles = {}
+      bundle_id = brand("BUNDLE_ID")
+      group = brand("APP_GROUP_ID")
+      # Capabilities first: a profile carries only what the App ID has switched on. Adds only
+      # what is missing (Associated Domains came after the first builds).
+      register
+      { "App" => bundle_id, "NotificationExtension" => "#{bundle_id}.nse", "ShareExtension" => "#{bundle_id}.share" }.each do |target, identifier|
+        name, path = app_store_profile(key, identifier)
+        # A profile made before Associated Domains was on lacks it; make it once more.
+        if target == "App" && !profile_has_associated_domains?(path)
+          UI.important("#{identifier}: profile lacks associated domains, regenerating")
+          name, path = app_store_profile(key, identifier, force: true)
+          UI.user_error!("#{identifier}: Associated Domains is not on for the id") unless profile_has_associated_domains?(path)
+        end
+        # A profile made before the app group was tied to the id lacks it; make it once more.
+        unless profile_has_group?(path, group)
+          UI.important("#{identifier}: profile lacks #{group}, regenerating")
+          name, path = app_store_profile(key, identifier, force: true)
+          UI.user_error!("#{identifier}: #{group} is not tied to the id (docs/apple-setup.md step 6)") unless profile_has_group?(path, group)
+        end
+        profiles[identifier] = name
+        update_code_signing_settings(path: project, targets: [target], use_automatic_signing: false,
+                                     team_id: team_id, code_sign_identity: "Apple Distribution",
+                                     profile_name: name, bundle_identifier: identifier)
+      end
+
+      # Frameworks built into the app (ChatKit) sign with the same identity and need no profile.
+      Xcodeproj::Project.open(project).targets
+                        .select { |t| t.product_type == "com.apple.product-type.framework" }
+                        .each do |t|
+        update_code_signing_settings(path: project, targets: [t.name], use_automatic_signing: false,
+                                     team_id: team_id, code_sign_identity: "Apple Distribution")
+      end
+
+      # xcpretty shows a failed CodeSign without codesign's own message; the raw log has it.
+      buildlog = File.join(ROOT, "build/gym")
+      begin
+        build_app(
+          buildlog_path: buildlog,
+          project: project,
+          scheme: "iphoneblog",
+          configuration: "Release",
+          output_directory: File.join(ROOT, "build/ipa"),
+          codesigning_identity: "Apple Distribution",
+          xcargs: [
+            "-skipPackagePluginValidation",
+            "-skipMacroValidation",
+            "OTHER_CODE_SIGN_FLAGS='--keychain #{keychain}'",
+            # Swift packages build frameworks and resource bundles (MatrixRustSDK, Kingfisher,
+            # DTCoreText, Compound's tokens, ...) that are signed automatically unless told otherwise,
+            # and automatic signing clashes with our identity. On the command line these reach every
+            # target: manual, Apple Distribution, our team. Profiles stay per target in the project
+            # (app and extension); frameworks and bundles need none.
+            "DEVELOPMENT_TEAM=#{team_id}",
+            "CODE_SIGN_STYLE=Manual",
+            "CODE_SIGN_IDENTITY='Apple Distribution'",
+            "CURRENT_PROJECT_VERSION=#{ENV.fetch('BUILD_NUMBER')}"
+          ].join(" "),
+          export_team_id: team_id,
+          export_options: {
+            method: "app-store-connect",
+            signingStyle: "manual",
+            teamID: team_id,
+            signingCertificate: "Apple Distribution",
+            provisioningProfiles: profiles
+          }
+        )
+      rescue StandardError
+        Dir[File.join(buildlog, "*.log")].each do |log|
+          lines = File.readlines(log, chomp: true).grep(/error|errSec|CodeSign|codesign|keychain/i).last(40)
+          UI.error("#{File.basename(log)}, the signing lines:\n#{lines.join("\n")}")
+        end
+        raise
+      end
     ensure
-      File.delete(p12) if File.exist?(p12)
+      delete_keychain(keychain_path: keychain) if File.exist?(keychain)
+      sh("security", "list-keychains", "-d", "user", "-s", *previous_list)
+      sh("security", "default-keychain", "-d", "user", "-s", previous_default) if previous_default
     end
-
-    project = File.join(ROOT, "iphoneblog.xcodeproj")
-    profiles = {}
-    bundle_id = brand("BUNDLE_ID")
-    group = brand("APP_GROUP_ID")
-    # Capabilities first: a profile carries only what the App ID has switched on. Adds only
-    # what is missing (Associated Domains came after the first builds).
-    register
-    { "App" => bundle_id, "NotificationExtension" => "#{bundle_id}.nse", "ShareExtension" => "#{bundle_id}.share" }.each do |target, identifier|
-      name, path = app_store_profile(key, identifier)
-      # A profile made before Associated Domains was on lacks it; make it once more.
-      if target == "App" && !profile_has_associated_domains?(path)
-        UI.important("#{identifier}: profile lacks associated domains, regenerating")
-        name, path = app_store_profile(key, identifier, force: true)
-        UI.user_error!("#{identifier}: Associated Domains is not on for the id") unless profile_has_associated_domains?(path)
-      end
-      # A profile made before the app group was tied to the id lacks it; make it once more.
-      unless profile_has_group?(path, group)
-        UI.important("#{identifier}: profile lacks #{group}, regenerating")
-        name, path = app_store_profile(key, identifier, force: true)
-        UI.user_error!("#{identifier}: #{group} is not tied to the id (docs/apple-setup.md step 6)") unless profile_has_group?(path, group)
-      end
-      profiles[identifier] = name
-      update_code_signing_settings(path: project, targets: [target], use_automatic_signing: false,
-                                   team_id: team_id, code_sign_identity: "Apple Distribution",
-                                   profile_name: name, bundle_identifier: identifier)
-    end
-
-    # Frameworks built into the app (ChatKit) sign with the same identity and need no profile.
-    Xcodeproj::Project.open(project).targets
-                      .select { |t| t.product_type == "com.apple.product-type.framework" }
-                      .each do |t|
-      update_code_signing_settings(path: project, targets: [t.name], use_automatic_signing: false,
-                                   team_id: team_id, code_sign_identity: "Apple Distribution")
-    end
-
-    build_app(
-      project: project,
-      scheme: "iphoneblog",
-      configuration: "Release",
-      output_directory: File.join(ROOT, "build/ipa"),
-      codesigning_identity: "Apple Distribution",
-      xcargs: [
-        "-skipPackagePluginValidation",
-        "-skipMacroValidation",
-        "OTHER_CODE_SIGN_FLAGS='--keychain #{keychain}'",
-        # Swift packages build frameworks and resource bundles (MatrixRustSDK, Kingfisher,
-        # DTCoreText, Compound's tokens, ...) that are signed automatically unless told otherwise,
-        # and automatic signing clashes with our identity. On the command line these reach every
-        # target: manual, Apple Distribution, our team. Profiles stay per target in the project
-        # (app and extension); frameworks and bundles need none.
-        "DEVELOPMENT_TEAM=#{team_id}",
-        "CODE_SIGN_STYLE=Manual",
-        "CODE_SIGN_IDENTITY='Apple Distribution'",
-        "CURRENT_PROJECT_VERSION=#{ENV.fetch('BUILD_NUMBER')}"
-      ].join(" "),
-      export_team_id: team_id,
-      export_options: {
-        method: "app-store-connect",
-        signingStyle: "manual",
-        teamID: team_id,
-        signingCertificate: "Apple Distribution",
-        provisioningProfiles: profiles
-      }
-    )
 
     key
   end

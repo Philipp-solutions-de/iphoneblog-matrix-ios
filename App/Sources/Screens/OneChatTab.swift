@@ -174,8 +174,10 @@ struct OneChatTab: View {
         NavigationStack(path: $router.chatPath) {
             OneHubView(session: session, router: router, episodes: episodes)
                 .safeAreaInset(edge: .top) { PushPrimerSlot() }
+                .modifier(OneNavigationBar())
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     destination(route)
+                        .modifier(OneNavigationBar())
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }
@@ -352,3 +354,16 @@ private struct RoomBar: View {
     }
 }
 
+
+/// One navigation bar for every screen in #one: opaque, in the page's colour. The room screen
+/// set it and the hub under it did not, so a back swipe from a room changed the bar's look
+/// halfway and the back button jumped to the screen's edge (phlp, #bugs 2026-12-04, "Der zurück
+/// Pfeil springt an den Rand beim zurück swipen"). The Blog tab, whose swipe is smooth, sets it on
+/// both of its screens.
+private struct OneNavigationBar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .toolbarBackground(Theme.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+}

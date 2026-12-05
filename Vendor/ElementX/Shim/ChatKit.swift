@@ -172,7 +172,8 @@ public final class ChatKitSession {
         return model.$entries
             .combineLatest(ChatThreadActivity.shared.objectWillChange.prepend(()).map { _ in () })
             .map { entries, _ in
-                entries.map { entry in
+                // Only the threads you wrote in: the list's named others are not "Für dich".
+                entries.filter(\.isMine).map { entry in
                     ChatKitThread(roomID: entry.roomID, roomName: entry.roomName, rootEventID: entry.rootEventID,
                                   rootText: entry.rootText, rootSenderID: entry.rootSender.id,
                                   rootSenderName: entry.rootSender.displayName,
@@ -255,7 +256,7 @@ public enum ChatKitReads {
     public static var isOnScreen: ((String, String?) -> Bool)?
 }
 
-/// "Kontaktdaten teilen" from a long press on a sender's name or avatar. The app sets it and
+/// "Kontaktdaten an <Name> senden" from a long press on a sender's name or avatar. The app sets it and
 /// shows its own sheet (and nothing for the reader's own name).
 public enum ChatKitContacts {
     public static var share: ((String) -> Void)?

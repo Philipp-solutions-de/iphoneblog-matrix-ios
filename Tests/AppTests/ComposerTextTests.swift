@@ -1,4 +1,4 @@
-import ChatKit
+import IBChatKit
 import XCTest
 
 final class ComposerTextTests: XCTestCase {
@@ -41,5 +41,44 @@ final class ComposerTextTests: XCTestCase {
         XCTAssertEqual(plain.userIDs, [])
         XCTAssertNil(ComposerText.caption(nil))
         XCTAssertNil(ComposerText.caption(""))
+    }
+
+    /// An edit starts from `body`, which holds a mention only as its name: the link comes back
+    /// from `formatted_body`, so the composer shows the pill again (Alex O., 2026-12-04).
+    func testAnEditGetsItsMentionsBack() {
+        let body = "Hey Dominic und @Kyrios, schaut mal"
+        let html = #"Hey <a href="https://matrix.to/#/@dominic:iphoneblog.de">Dominic</a> und "#
+            + #"<a href="https://matrix.to/#/@kyrios:iphoneblog.de">@Kyrios</a>, schaut mal"#
+        let editable = ComposerText.editable(body: body, html: html)
+        XCTAssertEqual(editable, "Hey [Dominic](https://matrix.to/#/@dominic:iphoneblog.de) und "
+                       + "[@Kyrios](https://matrix.to/#/@kyrios:iphoneblog.de), schaut mal")
+        // Sent again, it is the same message.
+        XCTAssertEqual(ComposerText.plainBody(editable), body)
+        XCTAssertEqual(ComposerText.mentionedUserIDs(editable), ["@dominic:iphoneblog.de", "@kyrios:iphoneblog.de"])
+    }
+
+    func testAnEditOfTheSameNameTwiceLinksEachInTurn() {
+        let body = "Anna fragt Anna"
+        let html = #"<a href="https://matrix.to/#/@anna:x">Anna</a> fragt Anna"#
+        XCTAssertEqual(ComposerText.editable(body: body, html: html), "[Anna](https://matrix.to/#/@anna:x) fragt Anna")
+    }
+
+    func testAnEditWithoutMentionsOrHTMLIsTheBody() {
+        XCTAssertEqual(ComposerText.editable(body: "Nur Text", html: nil), "Nur Text")
+        XCTAssertEqual(ComposerText.editable(body: "**fett**", html: "<strong>fett</strong>"), "**fett**")
+        // An older message kept the link in its body already.
+        let old = "Hey [Dominic](https://matrix.to/#/@dominic:x)"
+        XCTAssertEqual(ComposerText.editable(body: old, html: #"Hey <a href="https://matrix.to/#/@dominic:x">Dominic</a>"#), old)
+        // A name in the HTML that the body lacks is left out, not invented.
+        XCTAssertEqual(ComposerText.editable(body: "Hallo", html: #"<a href="https://matrix.to/#/@x:y">X</a>"#), "Hallo")
+        // A link to a room is not a person's mention.
+        XCTAssertEqual(ComposerText.editable(body: "Siehe Raum", html: #"Siehe <a href="https://matrix.to/#/#raum:x">Raum</a>"#),
+                       "Siehe Raum")
+    }
+
+    func testAnEditUnescapesTheName() {
+        let body = "Hi Tom & Jerry"
+        let html = #"Hi <a href="https://matrix.to/#/@tj:x">Tom &amp; Jerry</a>"#
+        XCTAssertEqual(ComposerText.editable(body: body, html: html), "Hi [Tom & Jerry](https://matrix.to/#/@tj:x)")
     }
 }

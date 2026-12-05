@@ -13,19 +13,34 @@ struct ResolvedThreadScreen: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
     @State private var checked: String?
+    /// Whether the reader may name this thread now (ThreadNames' rule): only then the menu.
+    @State private var mayRename = false
 
     var body: some View {
         Group {
             if checked == thread.rootEventID {
                 // Element X's own header (the room's coloured letter) gives way to ThreadHeader.
-                ChatScreens.provider.discussionScreen(roomID: thread.roomID, rootEventID: thread.rootEventID, host: session)
+                ChatScreens.provider.discussionScreen(roomID: thread.roomID, rootEventID: thread.rootEventID, host: session,
+                                                     startPostInHeader: false)
                     .toolbar {
                         ToolbarItem(placement: .principal) {
                             ThreadHeader(thread: thread, session: session, router: router)
                         }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            ThreadNameMenu(thread: thread, session: session)
+                        // Only for those who may rename: an item with nothing in it still gets its
+                        // own glass circle on iOS 26 and later, and phlp saw an empty round button
+                        // (#bugs, 2026-12-04).
+                        if mayRename {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                ThreadNameMenu(thread: thread, session: session)
+                            }
                         }
+                    }
+                    .task(id: thread) {
+                        mayRename = await session.threadNames.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID)
+                    }
+                    // A new title can take the right away (a member's first name) or give it.
+                    .onReceive(session.threadNames.$names.dropFirst()) { _ in
+                        Task { mayRename = await session.threadNames.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID) }
                     }
             } else {
                 ProgressView()

@@ -98,6 +98,9 @@ public final class ChatKitThreadNames: ObservableObject {
     /// By `roomID|rootEventID`.
     @Published public var names: [String: String] = [:]
     public func name(roomID: String, rootEventID: String) -> String? { names["\(roomID)|\(rootEventID)"] }
+    /// Asks the app to fetch a thread's name (ThreadNames.load, at most once a minute per
+    /// thread); the answer arrives in `names`. A thread card in the channel calls it on appear.
+    public var load: ((_ roomID: String, _ rootEventID: String) -> Void)?
 }
 
 struct ChatThreadEntry: Identifiable, Equatable {
@@ -116,6 +119,9 @@ struct ChatThreadEntry: Identifiable, Equatable {
     let latestIsOwn: Bool
     /// The newest message in the thread, root or reply.
     let lastActivity: Date
+    /// You wrote in it (its start post or a reply). The Threads list also shows every named
+    /// thread; "Für dich" and the unread count only yours (Thorsten, 2026-12-04).
+    var isMine = true
 }
 
 @MainActor
@@ -139,9 +145,14 @@ final class ChatThreadsListModel: ObservableObject {
     /// Root event IDs of threads you wrote in, per room, from the server.
     private var participated: [String: Set<String>] = [:]
 
+    private var namesWatch: AnyCancellable?
+
     init(client: Client, ownUserID: String) {
         self.client = client
         self.ownUserID = ownUserID
+        // A thread named later joins the list.
+        namesWatch = ChatKitThreadNames.shared.$names.dropFirst().removeDuplicates()
+            .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
     }
 
     deinit {
@@ -216,8 +227,10 @@ final class ChatThreadsListModel: ObservableObject {
                     lastReply: item.latestEvent.map { Self.date($0.timestamp) },
                     latestIsOwn: item.latestEvent?.isOwn ?? false,
                     repliers: item.latestEvent.map { [Self.sender($0)] } ?? [])
-                // Yours if you started it, wrote the latest reply, or the server says you wrote in it.
-                guard root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId) else { continue }
+                // Yours if you started it, wrote the latest reply, or the server says you wrote in it;
+                // a named thread belongs in the list either way (Thorsten, 2026-12-04).
+                let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
+                guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil else { continue }
                 let latest = item.latestEvent
                 let title = articleTitles[root.eventId].flatMap { $0.isEmpty ? nil : $0 }
                 result.append(ChatThreadEntry(roomID: roomID,
@@ -230,12 +243,13 @@ final class ChatThreadsListModel: ObservableObject {
                                               latestSender: latest.map { person($0, roomID: roomID) },
                                               latest: latest.map { preview($0.content, roomID: roomID) },
                                               latestIsOwn: latest?.isOwn ?? root.isOwn,
-                                              lastActivity: Self.date(latest?.timestamp ?? root.timestamp)))
+                                              lastActivity: Self.date(latest?.timestamp ?? root.timestamp),
+                                              isMine: isMine))
             }
         }
         entries = result.sorted { $0.lastActivity > $1.lastActivity }
         for entry in entries where articleTitles[entry.rootEventID] == nil { lookUpArticle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
-        let unread = entries.filter(ChatThreadSeen.isUnread)
+        let unread = entries.filter { $0.isMine && ChatThreadSeen.isUnread($0) }
         ChatThreadActivity.shared.update(activity, unreadInvolved: unread.count,
                                          involved: Dictionary(unread.map { ($0.id, $0.lastActivity) }, uniquingKeysWith: { a, _ in a }))
     }
@@ -434,7 +448,7 @@ struct ChatThreadsListView: View {
                         ChatThreadSeen.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
                         open(entry)
                     } label: {
-                        ChatThreadRow(entry: entry, isUnread: ChatThreadSeen.isUnread(entry), mediaProvider: mediaProvider)
+                        ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), mediaProvider: mediaProvider)
                     }
                     .buttonStyle(.plain)
                     Rectangle().fill(style.colors.line).frame(height: 1)
@@ -498,7 +512,8 @@ struct ChatThreadsEntryRow: View {
     }
 }
 
-/// One thread: where it is, who started it with what, how many replies and who wrote last.
+/// One thread: where it is, who started it with what (a named thread: its name instead of who
+/// started it), how many replies and who wrote last.
 struct ChatThreadRow: View {
     let entry: ChatThreadEntry
     let isUnread: Bool
@@ -531,10 +546,16 @@ struct ChatThreadRow: View {
                         Circle().fill(style.colors.highlight).frame(width: 9, height: 9)
                     }
                 }
-                Text(entry.rootSender.displayName ?? entry.rootSender.id)
-                    .font(style.fonts.senderName)
-                    .foregroundStyle(style.colors.ink)
-                if let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID) {
+                let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
+                // Who started it only for an unnamed thread: a named one has its name as title and
+                // just the channel above it (Thorsten, 2026-12-04).
+                if name == nil {
+                    Text(entry.rootSender.displayName ?? entry.rootSender.id)
+                        .font(style.fonts.senderName)
+                        .foregroundStyle(style.colors.ink)
+                        .accessibilityIdentifier("thread.author")
+                }
+                if let name {
                     // A named thread: the name is its title, the start post one line below.
                     Text(name)
                         .font(.body.weight(.semibold))

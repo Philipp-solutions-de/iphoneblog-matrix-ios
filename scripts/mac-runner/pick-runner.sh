@@ -3,7 +3,7 @@
 # (docs/mac-runner.md, "Which runner"). Called twice by build.yml:
 #
 #   pick-runner.sh          job "Pick a runner": prints `where=mac|hosted` and `runs-on=<json>`
-#                           for "Build"
+#                           for "Build", and `testflight=<json>` for the TestFlight jobs
 #   pick-runner.sh shards   job "Send the shards", after "Build": prints `matrix=<json>`, one
 #                           `runs-on` per test shard
 #
@@ -12,6 +12,8 @@
 # carries: the first that is free takes it. So a run's shards spread over the MacBook Pro and
 # the Mac Studio. The Mac Studio's runners are offline while Game Mode is on (studio-switch.sh,
 # Thorsten 2026-12-03); then a job for `[self-hosted, macOS]` waits for the MacBook Pro.
+# The TestFlight jobs go to the MacBook Pro while any of its instances is online, busy or not,
+# and to GitHub's Mac otherwise (Thorsten, 2026-12-04: his Mac, the Apple key may live there).
 # Outputs go to stdout for $GITHUB_OUTPUT, the reason to stderr.
 #
 # Input, all from the environment:
@@ -89,9 +91,11 @@ if [[ "${1:-}" == shards ]]; then
     exit 0
 fi
 
+testflight="$hosted"
 answer() { # where, runs-on, reason
     echo "$3" >&2
-    echo "where=$1"; echo "runs-on=$2"
+    [[ "$testflight" == "$hosted" ]] || echo "TestFlight on $(title "$first")" >&2
+    echo "where=$1"; echo "runs-on=$2"; echo "testflight=$testflight"
     exit 0
 }
 
@@ -110,6 +114,13 @@ esac
 [[ -n "${STATUS_TOKEN:-}" || -n "${RUNNERS_JSON:-}" ]] ||
     answer hosted "$hosted" "hosted: no MAC_RUNNER_STATUS_TOKEN, so the Macs' state is unknown"
 json="$(runners_json)" || answer hosted "$hosted" "hosted: GitHub's runner API did not answer (token expired?)"
+
+# TestFlight on the MacBook Pro only with TESTFLIGHT_ON_MAC=on (a repository variable): a switch
+# back to GitHub's Mac when the Mac cannot sign. On 2026-12-04 codesign there answered
+# errSecInternalComponent (builds 510, 521): the Apple WWDR G3 intermediate was missing (setup.sh).
+if [[ "${TESTFLIGHT_ON_MAC:-}" == "on" ]]; then
+    [[ "$(state_of "$first" "$json")" != online* ]] || testflight="$first_on"
+fi
 
 # While any Mac is online, busy or not, the run goes to the Macs and a queued job waits there
 # rather than on GitHub, where a run takes over 100 minutes. Only when no Mac is online does

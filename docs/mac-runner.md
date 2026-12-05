@@ -50,7 +50,7 @@ permission, which `GITHUB_TOKEN` never has; the secret `MAC_RUNNER_STATUS_TOKEN`
 fine-grained token with only "Administration: read" on this one repository. Without the secret,
 everything runs on GitHub. The summary of every run names the runner and why.
 
-The TestFlight job stays on GitHub. No Apple secret ever reaches the Mac.
+The beta's TestFlight upload goes to the MacBook Pro too while `TESTFLIGHT_ON_MAC` is `on`; see "TestFlight".
 
 ## Smoke and full runs
 
@@ -134,6 +134,9 @@ every other job run beside it. Slot 1 is `~ci/.ci-simulator-slot`, slot n `…-n
 pid of the job's `Runner.Worker`; a holder whose worker is gone counts as gone. The hooks live
 on the Mac, not in the checkout, so runs started from older branches wait too. The job log shows
 the wait under "Set up runner" ("simulator slot: all 1 held (mbp run … job test); waiting").
+The wait counts against the job's `timeout-minutes`, so the `test` job's limit (240) only leaves
+room for it, and the steps that can hang carry their own limits (UI tests 90 minutes): v1.0.0-rc2's
+shard 4 waited 53 minutes on `mac-studio-2`, had 33 of its 90 left and was cancelled (2026-12-04).
 Tests: `scripts/mac-runner/test-simulator-slot.sh`, in the workflow "Mac runner check".
 
 **One build at a time on a Mac.** Two runs on one Mac share the user `ci` and with it one Xcode
@@ -160,6 +163,39 @@ test then shows on that run and holds back the next upload: "Pick a runner" asks
 this run's upload is the job "TestFlight (after the tests …)", which waits for its own tests. A
 fix therefore still reaches TestFlight once its tests pass. Pull requests need Build and Tests
 (1/4) to (4/4) green to merge: on a smoke run that is the smoke job and three "not needed".
+
+**The switch.** The repository variable `TESTFLIGHT_ON_MAC` decides: `on` sends the upload to
+the MacBook Pro as below, anything else to GitHub's Mac. On 2026-12-04 builds 510 and 521 failed
+on the MacBook Pro: codesign answered `errSecInternalComponent` on the first resource bundle,
+because the System keychain held only the Apple WWDR certificate that expired in 2023 and no G3
+intermediate (`setup.sh` installs G3 to G6 now, #142). Build 521 then uploaded from there.
+
+**Where the upload runs (with `TESTFLIGHT_ON_MAC=on`).** On the MacBook Pro while any of its instances is online, busy or not;
+GitHub's Mac only when it is offline, `MAC_RUNNER` is `off`, or the runner API does not answer
+(`pick-runner.sh`, output `testflight`). Thorsten decided this on 2026-12-04: it is his Mac, and
+the Apple key may live there. GitHub's Mac took 13 to 15 minutes for the upload, building the
+app from scratch. The key and certificate stay in the environment `apple`, which only `main`
+may use; fastlane writes the key to the temp folder of the user `ci` and imports the
+certificate into a keychain there, which the next upload replaces. fastlane needs Homebrew's
+Ruby (`setup.sh` installs it; macOS's 2.6 is too old for the locked Bundler), and its gems stay
+in `~ci/.bundle-ci`. The live app's release upload on a tag stays on GitHub's Mac.
+
+### Signing
+
+codesign needs the whole chain of the Apple Distribution certificate: the certificate and key in
+the job's keychain, Apple Root CA in macOS, and Apple's WWDR intermediate between them in the
+System keychain. macOS ships no intermediates, and nobody signs in as `ci` for Xcode to add them,
+so `setup.sh` installs WWDR G3 to G6, pinned by SHA-256 (step "Apple signing intermediates").
+Without them codesign stops on the first bundle with `errSecInternalComponent` (builds 510 and
+521, 2026-12-04, when both Macs held only the WWDR certificate that expired in 2023). The runner's
+launchd plist already gives each instance its own security session (`SessionCreate`).
+
+To prove signing on a Mac without an upload, run "Signing check" on `main` with `runner` set to
+`mbp` or `mac-studio`: it runs the TestFlight steps with the lane `signed_build`.
+
+```bash
+gh workflow run signing-check.yml -R Philipp-solutions-de/iphoneblog-matrix-ios -f runner=mbp
+```
 
 ## Priority
 
@@ -432,6 +468,22 @@ touch /Users/Shared/ci-runner-hold        # a laptop: no new job; wait for the r
 sudo scripts/mac-runner/reset-simulators.sh 1
 rm /Users/Shared/ci-runner-hold
 ```
+
+**Since 2026-12-03 a job no longer erases its simulator: it clones a golden one**
+(`scripts/build.sh`, `clone_golden`), built once per Mac, instance and runtime. Each clone is a
+new device, so a reset does not help against a fault that comes with the clone. One did: the
+photo import can leave the golden simulator's photo library with an open transaction, and every
+clone then finds it on its boot and runs the library's crash recovery (recounts, a cloud feed
+rebuild, a second import of every file). A photo picker opened during that work most likely shows
+"Unable to Load Photos" (seen in the logs, not with the picker itself): `AvatarUITests` and `RichMessagesUITests` on the MacBook Pro, on some shards and not
+others, clones of one golden simulator passing at 13:04 and failing at 14:23 (v1.0.0-rc2,
+2026-12-04), and again after a reset. On the MacBook Pro 2 of 3 golden simulators built the
+old way had the open transaction, and one clone's recovery had not ended after 5 minutes; on the
+Mac Studio 0 of 3. Since recipe 2, `photo_library_settled` boots the golden simulator again until
+a boot finds no open transaction, by the photo daemon's log ("handling 1 outstanding
+transactions..."), and only then marks it built: on the MacBook Pro 3 of 4 needed a second boot,
+7 to 10 minutes in all, and all 4 clones started clean. A new recipe number builds every golden
+simulator again on its next test step; no reset is needed for that.
 
 ## Removal
 

@@ -43,7 +43,7 @@ final class ContactsUITests: XCTestCase {
         XCTAssertFalse((composer.value as? String ?? "").contains(stamp), "the composer kept the sent text")
     }
 
-    /// "Kontaktdaten teilen" from a person's profile: choose, type the number, confirm by name.
+    /// "Kontaktdaten an <Name> senden…" from a person's profile: choose, type the number, confirm by name.
     /// The local test server has no such endpoint, so the app's stub answers (the contract's
     /// requests are unit-tested in ContactShareTests).
     func testSharesContactDetailsWithAnotherMember() throws {
@@ -51,7 +51,12 @@ final class ContactsUITests: XCTestCase {
         other.signOut()
         let app = try launch(["IPHONEBLOG_CONTACT_SHARE_STUB": "1", "IPHONEBLOG_START_PROFILE": other.userID])
         let share = app.buttons["profile.shareContact"]
-        XCTAssertTrue(share.waitForExistence(timeout: 120), "no \"Kontaktdaten teilen\" on another member's profile")
+        XCTAssertTrue(share.waitForExistence(timeout: 120), "no \"Kontaktdaten an … senden\" on another member's profile")
+        // The button names the person and says "senden": sharing sounded public (Kyrios, 2026-12-04).
+        let label = NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Kontaktdaten an ", " senden…")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: label, object: share)], timeout: 10), .completed,
+                       "the button reads \"\(share.label)\"")
+        XCTAssertFalse(share.label.contains("teilen"), share.label)
         save(app, "profile")
         share.tap()
 

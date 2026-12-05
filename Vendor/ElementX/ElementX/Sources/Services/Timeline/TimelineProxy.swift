@@ -237,6 +237,15 @@ final class TimelineProxy: TimelineProxyProtocol {
         do {
             try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
             
+            // iphoneblog: a thread reply still in ChatKit's book of sent replies leaves it, or the
+            // reopened thread shows it again (ChatPendingReplies).
+            await MainActor.run {
+                switch eventOrTransactionID {
+                case .eventID(let eventID): ChatPendingReplies.shared.forget(eventID: eventID)
+                case .transactionID(let transactionID): ChatPendingReplies.shared.forget(transactionID: transactionID)
+                }
+            }
+            
             MXLog.info("Redacted timeline item: \(eventOrTransactionID)")
             
             return .success(())

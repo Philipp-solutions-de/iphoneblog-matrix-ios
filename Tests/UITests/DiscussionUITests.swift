@@ -211,6 +211,12 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45))
         let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "the thread's reply does not show on the first open")
+        // The header shows the article; the bot's start post with its link preview is not
+        // repeated under it (Kyrios, #bugs 2026-12-04: "Doppelt").
+        let title = app.buttons["discussion.title"].label.trimmingCharacters(in: .whitespaces)
+        XCTAssertFalse(title.isEmpty, "the header has no title yet")
+        let repeated = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", title)).firstMatch
+        XCTAssertFalse(repeated.exists, "the start post repeats the article under the header")
         attach(app, "member-thread-first-open")
     }
 

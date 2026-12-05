@@ -1,13 +1,12 @@
 import SwiftUI
 
 /// The thread menu (…) beside the thread's header: "Thread benennen", "Namen ändern",
-/// "Namen entfernen". Only the thread's creator and moderators see it (ThreadNames).
+/// "Namen entfernen". Only those who may rename the thread see it (ThreadNames' rule): the thread screen adds it
+/// for them alone (ResolvedThreadScreen). Naming and renaming happen in the title itself, in
+/// place (ThreadHeader, through ThreadNames.renameRequest), as does a tap on the title.
 struct ThreadNameMenu: View {
     let thread: Router.ThreadRoute
     @ObservedObject private var names: ThreadNames
-    @State private var mayRename = false
-    @State private var editing = false
-    @State private var draft = ""
     @State private var failed = false
 
     init(thread: Router.ThreadRoute, session: ChatSession) {
@@ -17,47 +16,28 @@ struct ThreadNameMenu: View {
 
     private var current: String? { names.name(roomID: thread.roomID, rootEventID: thread.rootEventID) }
 
+    /// The thread screen shows it only to those who may rename (ResolvedThreadScreen).
     var body: some View {
-        Group {
-            if mayRename {
-                Menu {
-                    Button {
-                        draft = current ?? ""
-                        editing = true
-                    } label: {
-                        Label(current == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
-                    }
-                    .accessibilityIdentifier("thread.rename")
-                    if current != nil {
-                        Button(role: .destructive) {
-                            save("")
-                        } label: {
-                            Label("Namen entfernen", systemImage: "xmark")
-                        }
-                        .accessibilityIdentifier("thread.rename.remove")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .accessibilityLabel("Thread-Menü")
-                }
-                .accessibilityIdentifier("thread.menu")
-            } else {
-                // Not empty: an empty Group never runs its .task, and the menu never came.
-                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+        Menu {
+            Button {
+                names.renameRequest = thread
+            } label: {
+                Label(current == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
             }
+            .accessibilityIdentifier("thread.rename")
+            if current != nil {
+                Button(role: .destructive) {
+                    save("")
+                } label: {
+                    Label("Namen entfernen", systemImage: "xmark")
+                }
+                .accessibilityIdentifier("thread.rename.remove")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .accessibilityLabel("Thread-Menü")
         }
-        .task(id: thread) {
-            mayRename = await names.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID)
-        }
-        .alert(current == nil ? "Thread benennen" : "Namen ändern", isPresented: $editing) {
-            TextField("Name", text: $draft)
-                .accessibilityIdentifier("thread.rename.field")
-            Button("Abbrechen", role: .cancel) {}
-            Button("Sichern") { save(draft) }
-                .accessibilityIdentifier("thread.rename.save")
-        } message: {
-            Text("Alle sehen den Namen als Titel des Threads.")
-        }
+        .accessibilityIdentifier("thread.menu")
         .alert("Der Name ließ sich nicht sichern.", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         }
