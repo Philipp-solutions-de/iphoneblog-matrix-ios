@@ -56,11 +56,15 @@ final class ModerationUITests: XCTestCase {
         imprint.tap()
         // The in-app Safari runs in its own process: its buttons are not in the app's tree, so
         // the check is that its sheet covers Ich. No screenshot: the page names a person.
-        let licenses = app.buttons["me.licenses"]
-        XCTAssertTrue(waitUntil(20) { !licenses.isHittable }, "Impressum did not open")
+        // Ich's own Impressum row is covered while the sheet is open and free again after (the
+        // Lizenzen row sits under the tab bar since the Chat section came above it).
+        XCTAssertTrue(waitUntil(20) { !imprint.isHittable }, "Impressum did not open")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
             .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
-        XCTAssertTrue(waitUntil(20) { licenses.isHittable }, "Impressum did not close")
+        XCTAssertTrue(waitUntil(20) { imprint.isHittable }, "Impressum did not close")
+
+        let licenses = app.buttons["me.licenses"]
+        for _ in 0..<4 where !licenses.isHittable { app.swipeUp() }
 
         licenses.tap()
         XCTAssertTrue(app.staticTexts["licenses.notice"].waitForExistence(timeout: 10), "no notices")

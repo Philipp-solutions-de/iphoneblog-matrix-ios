@@ -458,7 +458,10 @@ nonisolated struct AttributedStringBuilder: AttributedStringBuilderProtocol {
                let matrixEntity = parseMatrixEntityFrom(uri: url.absoluteString) {
                 switch matrixEntity.id {
                 case .user(let userID):
-                    mentionBuilder.handleUserMention(for: attributedString, in: range, url: url, userID: userID, userDisplayName: nil)
+                    // iphoneblog: the name a mention link brought (an edit's text, ComposerToolbarViewModel)
+                    // stays with its pill, or sending it again wrote the user ID as the mention.
+                    let name = attributedString.attribute(.MatrixUserDisplayName, at: range.location, effectiveRange: nil) as? String
+                    mentionBuilder.handleUserMention(for: attributedString, in: range, url: url, userID: userID, userDisplayName: name)
                 case .room(let roomID):
                     mentionBuilder.handleRoomIDMention(for: attributedString, in: range, url: url, roomID: roomID)
                 case .roomAlias(let alias):

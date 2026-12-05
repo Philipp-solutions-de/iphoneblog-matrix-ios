@@ -687,7 +687,6 @@ struct EpisodeCard: View {
                 Text(label)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
-                    .accessibilityIdentifier(episode.isAudio ? "episode.podcastLabel" : "episode.number")
             }
             // Larger (Thorsten, 2026-12-04: "Episodetitel Font-Size bitte größer"; was 15).
             Text(episode.title)

@@ -10,7 +10,8 @@ final class ThreadsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func openChannel(inRoom: Bool = true) throws -> XCUIApplication {
+    /// `hub`: start on #one's hub (its Threads row); otherwise a run in #one lands in Chat.
+    private func openChannel(inRoom: Bool = true, hub: Bool = false) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
@@ -20,6 +21,7 @@ final class ThreadsUITests: XCTestCase {
             "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_START_ROOM": inRoom ? env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "" : "",
+            "IPHONEBLOG_START_HUB": hub ? "1" : "",
             "IPHONEBLOG_HOMESERVER": server,
             "IPHONEBLOG_DEV_USER": user,
             "IPHONEBLOG_DEV_PASSWORD": password,
@@ -300,7 +302,7 @@ final class ThreadsUITests: XCTestCase {
         try me.send("Dabei", in: room, thread: named)
         try anna.nameThread(named, "Benannter Thread \(stamp)", in: room)
 
-        let app = try openChannel(inRoom: false)
+        let app = try openChannel(inRoom: false, hub: true)
         let threads = app.buttons["one.threads"]
         XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
         threads.tap()
@@ -331,7 +333,7 @@ final class ThreadsUITests: XCTestCase {
         let unnamed = try anna.send("Fremd ohne Namen \(stamp)", in: room)
         try anna.send("Annas Antwort", in: room, thread: unnamed)
 
-        let app = try openChannel(inRoom: false)
+        let app = try openChannel(inRoom: false, hub: true)
         let threads = app.buttons["one.threads"]
         XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
         threads.tap()
@@ -354,7 +356,7 @@ final class ThreadsUITests: XCTestCase {
         let newer = try me.send("Pinnen neu \(stamp)", in: room)
         try me.send("Antwort", in: room, thread: newer)
 
-        let app = try openChannel(inRoom: false)
+        let app = try openChannel(inRoom: false, hub: true)
         let threads = app.buttons["one.threads"]
         XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
         threads.tap()
