@@ -641,6 +641,7 @@ enum ChatKitStrings {
     static let pin = "Anpinnen"
     static let unpin = "Lösen"
     static let markRead = "Als gelesen markieren"
+    static let markReadShort = "Gelesen"
     static let pinned = "angepinnt"
     /// The title of a thread card for a thread without a name (design C+), and VoiceOver's word for it.
     static let unnamedThread = "Thread"

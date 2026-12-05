@@ -371,10 +371,22 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(pins.contains { $0["event_id"] as? String == older && $0["room_id"] as? String == room }, "\(data)")
         attach(app, "thread-pinned")
 
-        row.swipeRight()
+        XCTAssertTrue(app.descendants(matching: .any)["threads.pinnedDivider"].exists, "no line between the pinned thread and the others")
+
+        // Either direction (Kyrios, 2026-12-05): a read thread swiped left unpins too.
+        row.swipeLeft()
         let unpinned = NSPredicate(format: "value != %@", "angepinnt")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: unpinned, object: row)], timeout: 15), .completed,
-                       "the second swipe did not unpin it")
+                       "a swipe to the left did not unpin it")
+
+        // The same from a long press.
+        row.press(forDuration: 1.0)
+        let pin = app.buttons["Anpinnen"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 5), "no Anpinnen in the long press menu")
+        pin.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
+                       "the long press menu did not pin it")
+        row.swipeRight()
     }
 
     /// #one-Chat lists the #one rooms in order; a tap opens one.
