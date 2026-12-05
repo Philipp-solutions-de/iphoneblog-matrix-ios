@@ -30,6 +30,12 @@ final class ThreadNameUITests: XCTestCase {
         app.textFields["thread.title.field"]
     }
 
+    /// The menu's alert field: iOS 27 shows the alert's field without the identifier the app
+    /// sets on it, so it is found inside the alert.
+    private func alertField(_ app: XCUIApplication) -> XCUIElement {
+        app.alerts.textFields.firstMatch
+    }
+
     private func waitForHeader(_ app: XCUIApplication, containing text: String, timeout: TimeInterval) -> Bool {
         let header = app.buttons["thread.header"]
         let deadline = Date().addingTimeInterval(timeout)
@@ -72,10 +78,11 @@ final class ThreadNameUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 120), "the creator has no thread menu")
         menu.tap()
         app.buttons["thread.rename"].tap()
-        let field = renameField(app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "the title did not become editable")
-        XCTAssertFalse(app.alerts.firstMatch.exists, "naming opened an alert instead of editing in place")
-        field.typeText("Benannt \(stamp)\n")
+        // A system alert with a field (phlp, 2026-12-05), not the title quietly taking the focus.
+        let field = alertField(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "Thread benennen opened no alert")
+        field.typeText("Benannt \(stamp)")
+        app.alerts.buttons["Sichern"].firstMatch.tap()
 
         XCTAssertTrue(waitForHeader(app, containing: "Benannt \(stamp)", timeout: 20), "the name does not show")
 
@@ -158,9 +165,10 @@ final class ThreadNameUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 120), "a member may name a thread without a title, but has no menu")
         menu.tap()
         app.buttons["thread.rename"].tap()
-        let field = renameField(app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "the title did not become editable")
-        field.typeText("Vom Mitglied \(stamp)\n")
+        let field = alertField(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "Thread benennen opened no alert")
+        field.typeText("Vom Mitglied \(stamp)")
+        app.alerts.buttons["Sichern"].firstMatch.tap()
         XCTAssertTrue(waitForHeader(app, containing: "Vom Mitglied \(stamp)", timeout: 20), "the name does not show")
         let events = try member.threadNameEvents(root, in: room)
         XCTAssertEqual(events.first?.content["name"] as? String, "Vom Mitglied \(stamp)")
