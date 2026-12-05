@@ -66,24 +66,27 @@ struct OneHubView: View {
                         router.chatPath.append(.videos)
                     }
                     // In the cover flow's reflection, in front of it (Thorsten, 2026-12-04,
-                    // design A: "in der Spiegelung des Coverflows … im Vordergrund").
+                    // design A: "in der Spiegelung des Coverflows … im Vordergrund"), at its lower
+                    // edge and slim, so the upper, clearest part of the mirrored cover stays in
+                    // sight (phlp: "verdeckt die wunderschöne Spiegelung"; Kyrios 2026-12-05: "a)").
                     .overlay(alignment: .bottom) {
                         Button { router.chatPath.append(.videos) } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 Text("Alle Videos und Folgen")
-                                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
                             }
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.teal)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 9)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 5)
                             .background(Theme.teal.opacity(0.2), in: Capsule())
                             .background(Theme.background.opacity(0.8), in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Alle Videos und Folgen, \(max(episodes.total, episodes.episodes.count)) Folgen")
                         .accessibilityIdentifier("one.videos.all")
-                        .padding(.bottom, 14)
+                        // Its lower half below the reflection's end: the gap to the rooms takes it.
+                        .offset(y: 10)
                     }
                     // A turned neighbour's near edge grows in perspective and reached up into
                     // "Videos" and "Alle" (Thorsten, 2026-12-02): room for it above the row.
@@ -116,7 +119,8 @@ struct OneHubView: View {
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
                 // rooms; "a layout that maybe even avoids the headline altogether").
                 OneRooms(items: roomItems)
-                    .padding(.top, 12)
+                    // The videos button hangs 10 pt below the reflection: room for it.
+                    .padding(.top, episodes.episodes.isEmpty ? 12 : 20)
             }
             .padding(.bottom, 24)
             // With "#one" in the navigation bar the content began 8 pt lower than with the old
