@@ -51,7 +51,7 @@ private struct EpisodePage: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text((["Video", episode.numberLabel, episode.dateLabel] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.coralText)
+                        .foregroundStyle(Theme.teal)
                     Text(episode.title)
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(Theme.ink)

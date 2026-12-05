@@ -1,3 +1,6 @@
+import AVFoundation
+import AudioToolbox
+import OSLog
 import SwiftUI
 
 /// The #one tab's root for members, draft B (Thorsten, 2026-11-20: "The middle one (B). The
@@ -52,25 +55,37 @@ struct OneHubView: View {
                 // Episodes once the route answered with some; until then, or without the route,
                 // the rooms alone.
                 if !episodes.episodes.isEmpty {
-                    HubSection("Videos") {
-                        Button("Alle") { router.chatPath.append(.videos) }
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Theme.teal)
-                            .accessibilityLabel("Alle Videos, \(max(episodes.total, episodes.episodes.count)) Folgen")
-                            .accessibilityIdentifier("one.videos.all")
-                    }
                     EpisodeCoverFlow(episodes: Array(episodes.episodes.prefix(EpisodeCoverFlow.maxCards)), total: episodes.total,
                                      progress: progress) { episode in
                         router.chatPath.append(.episode(episode))
                     } showAll: {
                         router.chatPath.append(.videos)
                     }
+                    // In the cover flow's reflection, in front of it (Thorsten, 2026-12-04,
+                    // design A: "in der Spiegelung des Coverflows … im Vordergrund").
+                    .overlay(alignment: .bottom) {
+                        Button { router.chatPath.append(.videos) } label: {
+                            HStack(spacing: 6) {
+                                Text("Alle Videos und Folgen")
+                                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                            }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.teal)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 9)
+                            .background(Theme.teal.opacity(0.2), in: Capsule())
+                            .background(Theme.background.opacity(0.8), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Alle Videos und Folgen, \(max(episodes.total, episodes.episodes.count)) Folgen")
+                        .accessibilityIdentifier("one.videos.all")
+                        .padding(.bottom, 14)
+                    }
                     // A turned neighbour's near edge grows in perspective and reached up into
                     // "Videos" and "Alle" (Thorsten, 2026-12-02): room for it above the row.
                     .padding(.top, 30)
                 } else if let notice = episodes.notice {
                     // Never an empty space where the videos belong: say why, and offer a retry.
-                    HubSection("Videos")
                     VStack(alignment: .leading, spacing: 10) {
                         Text(notice)
                             .font(Theme.Font.body)
@@ -88,7 +103,6 @@ struct OneHubView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("one.videos.notice")
                 } else if !episodes.hasLoaded {
-                    HubSection("Videos")
                     RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
                         .frame(width: EpisodeCoverFlow.cardWidth, height: EpisodeCard.posterHeight)
                         .frame(maxWidth: .infinity)
@@ -112,7 +126,8 @@ struct OneHubView: View {
         // shown on the next screen, the bar made the back button jump to the screen's edge when a
         // back swipe was let go (Philip, 2026-11-20); with a bar on both it moves as the system's.
         .toolbar {
-            // A title, not a button: no glass capsule behind it (iOS 26).
+            // "#one" large on the left, as Music and Podcasts name their tabs (Thorsten,
+            // 2026-12-04: design A). A title, not a button: no glass capsule behind it (iOS 26).
             if #available(iOS 26.0, *) {
                 ToolbarItem(placement: .topBarLeading) { hubTitle }.sharedBackgroundVisibility(.hidden)
             } else {
@@ -132,6 +147,15 @@ struct OneHubView: View {
 }
 
 extension OneHubView {
+    fileprivate var hubTitle: some View {
+        // The one red word in the tab (Thorsten, 2026-12-04): everything else is teal.
+        Text("#one").foregroundStyle(Theme.coral)
+            .font(.system(size: 34, weight: .heavy))
+            .accessibilityLabel("#one")
+            .accessibilityAddTraits(.isHeader)
+            .fixedSize()
+    }
+
     fileprivate var hubSearch: some View {
         // The search over blog and #one (ADR-0010); a room's own magnifier keeps Matrix's search.
         Button { router.showSiteSearch = true } label: {
@@ -146,13 +170,6 @@ extension OneHubView {
         .accessibilityIdentifier("hub.search")
     }
 
-    fileprivate var hubTitle: some View {
-        Text("#one")
-            .font(Theme.Font.screenTitle)
-            .foregroundStyle(Theme.coralText)
-            .accessibilityAddTraits(.isHeader)
-            .fixedSize()
-    }
 }
 
 /// A small section title, with an optional action on the right ("Alle").
@@ -230,7 +247,7 @@ struct EpisodePoster: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Theme.coralButton, in: Capsule())
+                    .background(Theme.teal, in: Capsule())
                     .padding(8)
                     .accessibilityIdentifier("episode.new")
             }
@@ -240,7 +257,7 @@ struct EpisodePoster: View {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Rectangle().fill(.white.opacity(0.35))
-                        Rectangle().fill(Theme.coral).frame(width: proxy.size.width * entry.fraction)
+                        Rectangle().fill(Theme.teal).frame(width: proxy.size.width * entry.fraction)
                     }
                 }
                 .frame(height: 4)
@@ -262,21 +279,42 @@ struct EpisodeCoverFlow: View {
     static let cardWidth: CGFloat = 220
     /// Centre to centre: a neighbour's inner part stands behind the centred card (was 112).
     static let stride: CGFloat = 96
-    /// The whole first page of the route (Thorsten, 2026-12-02: "More Videos"; it was 8).
-    static let maxCards = 30
-    /// How far a flick carries, against where a plain scroll view would stop it. Below 1 the
-    /// row brakes harder: 1.8 flew over several cards on a small flick ("zu wenig Widerstand …
-    /// fummelig", phlp and Thorsten, #bugs 2026-12-02; Thorsten: "more friction"), and
-    /// `maxFlick` caps it.
-    static let inertia: CGFloat = 0.6
-    /// The most cards one flick moves on from the card it was released over (#110).
-    static let maxFlick = 3
+    /// The newest 60, then the "Alle Videos" card (Thorsten, 2026-12-04: "die letzten 50 bis 100
+    /// Videos und danach alle Videos"; a timeline over all 500 was dropped).
+    static let maxCards = 60
+    /// Posters decoded into memory ahead of the centre, either side (from the small copies on
+    /// disk, a few milliseconds each).
+    static let prefetchAhead = 30
+    /// How far a flick carries, against where the scroll view would stop it: a picker wheel's
+    /// free momentum, and a flick while it still spins adds to it (Thorsten, 2026-12-04:
+    /// "multiple flicks to keep it running … like a wheel of fortune"). 1.8 flew too far on a
+    /// small flick (#bugs 2026-12-02); 0.6 and a cap of three, then two, felt dead.
+    static let inertia: CGFloat = 1
+    /// Friction that follows the flick (Thorsten, 2026-12-04): a slow flick means "put it
+    /// exactly there" and gets a little more friction, a fast one means "take me elsewhere" and
+    /// glides freely. A flick the scroll view would carry `slowReach` or less keeps
+    /// `slowCarry` of it, from `fastReach` on `fastCarry`, eased in between (0.72 and 1 were
+    /// "much better"; Thorsten asked for a bigger difference).
+    static let slowCarry: CGFloat = 0.6
+    /// 1.15 was right for the feel; more, so a fast flick crosses all the episodes sooner
+    /// (Thorsten, 2026-12-04: "mehr Beschleunigung beim schnellen Flicken").
+    static let fastCarry: CGFloat = 1.5
+    /// A flick while the row still spins carries this much further than the one before, up to
+    /// `maxBoost`: momentum builds up ("Momentum aufbauen können"); a stop starts again at 1.
+    static let boostPerFlick: CGFloat = 0.5
+    static let maxBoost: CGFloat = 3
+    static let slowReach: CGFloat = 2 * stride
+    static let fastReach: CGFloat = 10 * stride
+    /// How hard the row brakes once the finger is off, a millisecond: a plain scroll view's 0.998
+    /// with a little more friction, one smooth curve to the end (Thorsten, 2026-12-04: 0.993
+    /// stopped too soon; cutting the slow end short made it jump, "completely unnatural").
+    static let deceleration: CGFloat = 0.997
     let episodes: [Episode]
     /// All episodes the route knows, for the last card.
     let total: Int
     @ObservedObject var progress: PlaybackProgress
     let open: (Episode) -> Void
-    /// The last card, "Alle Videos": the list the "Alle" button opens (Thorsten, 2026-12-02).
+    /// The last card, "Alle Videos": the list the button opens.
     let showAll: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -284,14 +322,30 @@ struct EpisodeCoverFlow: View {
     @State private var centre = 0
     @State private var position = ScrollPosition(idType: Episode.ID.self)
     @State private var scroll = CoverFlowScroll()
+    /// Counts landings, for the haptic tap when the wheel stops.
+    @State private var landings = 0
 
     var body: some View {
+        row
+            .accessibilityIdentifier("one.coverflow")
+            .onChange(of: episodes.count, initial: true) {
+                // Every poster small on disk, and all of them decoded in memory: a spin never
+                // waits for a picture (Thorsten, 2026-12-04: "nicht nachladen").
+                let posters = episodes.compactMap(\.poster)
+                PosterCache.shared.keepOnDisk(posters)
+                PosterCache.shared.prefetch(posters)
+            }
+    }
+
+    private var row: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
             let flat = reduceMotion
             let stride = flat ? Self.cardWidth + 2 : Self.stride
             let margin = max(0, (width - Self.cardWidth) / 2)
             ScrollView(.horizontal, showsIndicators: false) {
+                // Not lazy: a LazyHStack with the cards' negative spacing put them elsewhere than
+                // the snap and the centre counted, so the row stopped between covers (2026-12-04).
                 HStack(spacing: stride - Self.cardWidth) {
                     ForEach(Array(episodes.enumerated()), id: \.element.id) { index, episode in
                         Button {
@@ -328,6 +382,7 @@ struct EpisodeCoverFlow: View {
                     .zIndex(-Double(abs(last - centre)))
                 }
                 .scrollTargetLayout()
+                .background(ScrollDeceleration(rate: flat ? nil : Self.deceleration, scroll: scroll))
             }
             // The first episode starts in the centre, the next ones stand behind it to the right.
             .contentMargins(.horizontal, margin, for: .scrollContent)
@@ -335,16 +390,44 @@ struct EpisodeCoverFlow: View {
             .scrollClipDisabled()
             .scrollPosition($position)
             .scrollTargetBehavior(CoverFlowSnap(stride: stride, count: episodes.count + 1, margin: margin,
-                                                inertia: flat ? 1 : Self.inertia, maxCards: flat ? nil : Self.maxFlick,
+                                                inertia: flat ? 1 : Self.inertia, slowCarry: flat ? 1 : Self.slowCarry,
+                                                fastCarry: flat ? 1 : Self.fastCarry,
+                                                slowReach: Self.slowReach, fastReach: Self.fastReach, maxCards: nil,
                                                 scroll: scroll))
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { old, x in
                 scroll.offset = x
-                let index = min(max(Int(((x + margin) / stride).rounded()), 0), episodes.count)
-                if index != centre { centre = index }
+                // The click straight from the scroll callback, not after a re-render, so it is
+                // on the frame the cover crosses the centre.
+                // The "Alle Videos" card is the last place.
+                let last = episodes.count
+                let crossed = min(max(Int(((x + margin) / stride).rounded()), 0), last)
+                if crossed != scroll.clicked {
+                    if scroll.clicked != nil, !flat { PickerClick.shared.play() }
+                    scroll.clicked = crossed
+                    // The posters around the centre, before they come into view.
+                    if !episodes.isEmpty {
+                        let ahead = Self.prefetchAhead
+                        let around = episodes[max(crossed - ahead, 0)...min(crossed + ahead, episodes.count - 1)]
+                        PosterCache.shared.prefetch(around.compactMap(\.poster))
+                    }
+                }
+                if crossed != centre { centre = crossed }
             }
+            // Like a wheel of fortune: a tick for every cover that passes the centre, so a fast
+            // spin rattles, and a tap where it stops (Thorsten, 2026-12-04; no swing back).
+            .onScrollPhaseChange { old, new in
+                if new == .interacting {
+                    scroll.resetRate()
+                    // A finger on the row while it still spins continues the run; a stop ends it.
+                    if old == .decelerating { scroll.boost = min(scroll.boost + Self.boostPerFlick, Self.maxBoost) }
+                }
+                if new == .idle { scroll.boost = 1 }
+                if new == .idle, old == .decelerating, !flat { landings += 1 }
+            }
+            .sensoryFeedback(.selection, trigger: centre)
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: landings)
         }
         .frame(height: EpisodeCard.height)
-        .accessibilityIdentifier("one.coverflow")
     }
 }
 
@@ -405,11 +488,114 @@ struct AllVideosCard: View {
     }
 }
 
+/// The date picker's click for every cover that passes the centre (Thorsten, 2026-12-04).
+/// AudioServicesPlaySystemSound came late and dropped clicks on a fast spin, and a limit of one
+/// click per 30 ms dropped more ("out of sync … late and/or lost"). So the click is loaded once
+/// into an audio engine and played at once, every time, on one of several players so quick
+/// clicks overlap instead of cutting each other off. The ambient session leaves other audio
+/// playing and goes quiet with the silent switch, as the picker does.
+@MainActor final class PickerClick {
+    static let shared = PickerClick()
+    /// iOS's own tick sounds, the picker's first; the first one this iPhone has is used.
+    private static let candidates = ["wheels_of_time.caf", "nano/TimerWheelHoursDetent_Haptic.caf", "Tock.caf", "key_press_click.caf"]
+    private let engine = AVAudioEngine()
+    private var players: [AVAudioPlayerNode] = []
+    private var buffer: AVAudioPCMBuffer?
+    private var next = 0
+    private let log = Logger(subsystem: Brand.bundleID, category: "picker-click")
+
+    private init() {
+        for name in Self.candidates {
+            let url = URL(fileURLWithPath: "/System/Library/Audio/UISounds/" + name)
+            guard let file = try? AVAudioFile(forReading: url),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+                  (try? file.read(into: buffer)) != nil else { continue }
+            self.buffer = buffer
+            log.info("click from \(name, privacy: .public)")
+            break
+        }
+        guard let buffer else { log.error("no click sound found"); return }
+        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+        // A dozen, so even a race of 40 covers a second never cuts a click short.
+        for _ in 0..<12 {
+            let player = AVAudioPlayerNode()
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
+            players.append(player)
+        }
+        engine.prepare()
+    }
+
+    func play() {
+        guard let buffer, !players.isEmpty else { AudioServicesPlaySystemSound(1157); return }
+        if !engine.isRunning {
+            do { try AVAudioSession.sharedInstance().setActive(true); try engine.start() } catch { return }
+            players.forEach { $0.play() }
+        }
+        let player = players[next]
+        next = (next + 1) % players.count
+        player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+    }
+}
+
 /// Where the cover flow stands, for `CoverFlowSnap`. A plain class, so following the scroll
 /// re-renders nothing.
 final class CoverFlowScroll: @unchecked Sendable {
     /// The scroll view's content offset; nil until it first reports one.
     var offset: CGFloat?
+    /// The cover the last click was for.
+    var clicked: Int?
+    /// How much further this flick carries: 1, and more for each flick while it still spins.
+    var boost: CGFloat = 1
+    /// The UIScrollView under the row, from `ScrollDeceleration`.
+    weak var view: UIScrollView?
+    /// The row's own deceleration, which every drag starts from.
+    var baseRate: CGFloat?
+
+    /// Back to the row's own deceleration when a finger takes the row.
+    func resetRate() {
+        if let view, let baseRate { view.decelerationRate = UIScrollView.DecelerationRate(rawValue: baseRate) }
+    }
+
+    /// An even slowdown to the landing point (Thorsten, 2026-12-04: "improve the slowdown at the
+    /// end … more even"). The friction curve's carry moves a flick's landing nearer or further
+    /// than the scroll view's own glide; UIKit then bent its curve to meet it, braking harder at
+    /// the end. This sets the deceleration so the glide's own curve ends there: one exponential
+    /// slowdown from release to rest. With the same release speed, a glide's length goes with
+    /// rate / (1 - rate).
+    func decelerate(towards distance: CGFloat, natural: CGFloat) {
+        guard let view, distance > 1, natural > 1 else { return }
+        let rate = view.decelerationRate.rawValue
+        let k = rate / (1 - rate) * distance / natural
+        view.decelerationRate = UIScrollView.DecelerationRate(rawValue: min(max(k / (1 + k), 0.985), 0.9997))
+    }
+}
+
+/// Sets the deceleration of the UIScrollView around it; SwiftUI has no modifier for it. nil
+/// leaves the scroll view's own.
+struct ScrollDeceleration: UIViewRepresentable {
+    let rate: CGFloat?
+    /// Gets the scroll view and the rate, for `CoverFlowScroll.decelerate`.
+    var scroll: CoverFlowScroll?
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        guard let rate else { return }
+        // The scroll view is an ancestor once the view is in the hierarchy, a moment after.
+        DispatchQueue.main.async {
+            var next = view.superview
+            while let candidate = next, !(candidate is UIScrollView) { next = candidate.superview }
+            guard let found = next as? UIScrollView else { return }
+            found.decelerationRate = UIScrollView.DecelerationRate(rawValue: rate)
+            scroll?.view = found
+            scroll?.baseRate = rate
+        }
+    }
 }
 
 /// Lands a scroll on a card, with the flick's own momentum stretched by `inertia`.
@@ -419,6 +605,11 @@ struct CoverFlowSnap: ScrollTargetBehavior {
     /// The content margin: at offset -margin the first card stands in the centre.
     let margin: CGFloat
     let inertia: CGFloat
+    /// The share of a slow flick's glide it keeps; a fast one keeps all (`EpisodeCoverFlow`).
+    let slowCarry: CGFloat
+    let fastCarry: CGFloat
+    let slowReach: CGFloat
+    let fastReach: CGFloat
     /// At most this many cards from the one the flick was released over; nil, no limit.
     let maxCards: Int?
     let scroll: CoverFlowScroll
@@ -430,7 +621,10 @@ struct CoverFlowSnap: ScrollTargetBehavior {
         let proposed = target.rect.minX - margin
         let now = scroll.offset ?? proposed
         // Only a flick carries further; a tap's scroll or a slow release lands where it aims.
-        let carry = context.velocity.dx == 0 ? 1 : inertia
+        let reach = abs(proposed - now)
+        let fast = min(max((reach - slowReach) / (fastReach - slowReach), 0), 1)
+        let eased = fast * fast * (3 - 2 * fast)
+        let carry = context.velocity.dx == 0 ? 1 : inertia * (slowCarry + (fastCarry - slowCarry) * eased) * scroll.boost
         let landing = now + (proposed - now) * carry + margin
         var index = (landing / stride).rounded()
         if let maxCards {
@@ -439,6 +633,7 @@ struct CoverFlowSnap: ScrollTargetBehavior {
         }
         index = min(max(index, 0), CGFloat(count - 1))
         target.rect.origin.x = index * stride
+        scroll.decelerate(towards: abs(index * stride - (now + margin)), natural: abs(proposed - now))
     }
 }
 
@@ -473,10 +668,12 @@ struct EpisodeCard: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
             }
+            // Larger (Thorsten, 2026-12-04: "Episodetitel Font-Size bitte größer"; was 15).
             Text(episode.title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(2)
+                .minimumScaleFactor(0.85)
                 .multilineTextAlignment(.leading)
             Text(status)
                 .font(.system(size: 12, weight: entry?.started == true ? .semibold : .regular).monospacedDigit())
@@ -553,7 +750,7 @@ struct OneRooms: View {
             HStack(alignment: .top) {
                 Image(systemName: Self.symbol(item))
                     .font(.system(size: 22))
-                    .foregroundStyle(unread || item.threads ? Theme.coralText : Theme.ink3)
+                    .foregroundStyle(unread || item.threads ? Theme.teal : Theme.ink3)
                     .frame(height: 26)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
@@ -563,11 +760,11 @@ struct OneRooms: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .frame(minWidth: 22, minHeight: 22)
-                        .background(Theme.coralButton, in: Capsule())
+                        .background(Theme.teal, in: Capsule())
                 }
             }
             Spacer(minLength: 8)
-            (item.threads ? Text(item.name) : Text("#").foregroundStyle(Theme.coralText) + Text(item.name))
+            (item.threads ? Text(item.name) : Text("#").foregroundStyle(Theme.teal) + Text(item.name))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
@@ -575,7 +772,7 @@ struct OneRooms: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92, alignment: .topLeading)
-        .background(unread ? Theme.coralSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
         .contentShape(RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((item.threads ? item.name : "#" + item.name)

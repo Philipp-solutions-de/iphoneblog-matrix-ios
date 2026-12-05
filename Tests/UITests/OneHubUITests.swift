@@ -18,7 +18,8 @@ final class OneHubUITests: XCTestCase {
         var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
         var first = app.buttons.matching(identifier: "one.episode").firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 120), "no episodes in the cover flow")
-        XCTAssertTrue(app.staticTexts["Videos"].exists && app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.exists, "Videos or the rooms missing")
+        XCTAssertTrue(app.buttons["one.videos.all"].exists && app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.exists, "Alle Videos und Folgen or the rooms missing")
+        XCTAssertFalse(app.staticTexts["Videos"].exists, "a Videos heading (Thorsten, 2026-12-04: removed)")
         XCTAssertTrue(first.label.contains("Fokus-Modi, die wirklich helfen"), first.label)
         XCTAssertFalse(app.descendants(matching: .any)["episode.new"].exists, "a Neu badge in the cover flow (Thorsten, 2026-12-02: removed)")
         for gone in ["Neu für dich", "Bereiche", "Gerade aktiv"] {
@@ -348,7 +349,6 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.waitForExistence(timeout: 120), "the hub did not open")
         let notice = app.descendants(matching: .any)["one.videos.notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 30), "no notice where the cover flow would be")
-        XCTAssertTrue(app.staticTexts["Videos"].exists, "no Videos heading above the notice")
         XCTAssertTrue(app.staticTexts[reason].exists, "WordPress's reason is not shown")
         XCTAssertFalse(app.buttons.matching(identifier: "one.episode").firstMatch.exists)
         save(app, "one-videos-refused")

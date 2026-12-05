@@ -8,10 +8,10 @@ import UIKit
 enum Theme {
     // MARK: Colours (light / dark)
 
-    // **The #one tint** (Thorsten, 2026-11-20: "Alles was #one ist ist in dem Rot-ton. Nicht in
-    // Teal."): inside the #one tab (`.oneTint`, set by OneChatGate) every teal below turns the
-    // #one red, #EB686E, with no teal anywhere; outside it stays teal. Red with white text on it
-    // is the darker #C4434A, as `coralButton`, so it reads at 5:1; red words are `coralText`.
+    // **The #one tint**, retired (Thorsten, 2026-12-04: "zu viel rot"): inside the #one tab the
+    // teals stay teal; the #one red is only the tab's title "#one" and its tab in the tab bar.
+    // Until 2026-12-04 every teal turned red there (2026-11-20: "Alles was #one ist ist in dem
+    // Rot-ton"); the trait stays, so the switch is one line.
 
     /// Buttons, links, the selected tab: teal dark enough for white text (dark: brighter).
     static let teal = dynamic(light: 0x0F7D78, dark: 0x3DB8B1, oneLight: 0xC4434A, oneDark: 0xEB686E)
@@ -123,7 +123,10 @@ enum Theme {
     private static func dynamic(light: UInt32, dark: UInt32, oneLight: UInt32, oneDark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
             let isDark = traits.userInterfaceStyle == .dark
-            if traits[OneTintTrait.self] { return UIColor(hex: isDark ? oneDark : oneLight) }
+            // Off since 2026-12-04 (Thorsten: "zu viel rot … nur #one in der Überschrift rot und
+            // in der Navbar, ansonsten das normale iPhoneBlog-Teal im #one-Bereich"): the #one tab
+            // is teal like the rest; red is only its title and its tab.
+            _ = traits[OneTintTrait.self]
             return UIColor(hex: isDark ? dark : light)
         })
     }
