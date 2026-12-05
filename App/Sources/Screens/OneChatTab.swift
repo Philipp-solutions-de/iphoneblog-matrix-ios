@@ -17,8 +17,10 @@ struct OneChatGate: View {
                 OneSignIn(router: router)
             }
         }
-        // Everything in #one in the #one red, nothing in teal (Thorsten, 2026-11-20; Theme).
+        // Teal inside, as everywhere (Thorsten, 2026-12-04: "zu viel rot"; Theme, "The #one
+        // tint"): the tab bar tints the #one tab red, and that tint would reach every control here.
         .environment(\.oneTint, true)
+        .tint(Theme.teal)
     }
 }
 
@@ -43,7 +45,7 @@ struct OneSignIn: View {
                 Button { router.showSignIn = true } label: {
                     Text("Anmelden").frame(maxWidth: .infinity, minHeight: Theme.Size.buttonHeight)
                 }
-                .buttonStyle(FilledButton(fill: Theme.coralButton))
+                .buttonStyle(FilledButton(fill: Theme.teal))
                 .accessibilityIdentifier("one.signIn")
                 .padding(.top, 8)
             }
@@ -114,7 +116,7 @@ private struct OneGateTitle: View {
     var body: some View {
         Text("#one")
             .font(Theme.Font.screenTitle)
-            .foregroundStyle(Theme.coralText)
+            .foregroundStyle(Theme.teal)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Space.page)
             .padding(.top, 6)
@@ -129,7 +131,7 @@ private struct OneMark: View {
             .font(.system(size: 40, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: Theme.Size.lockCircle, height: Theme.Size.lockCircle)
-            .background(Theme.coralButton, in: RoundedRectangle(cornerRadius: 20))
+            .background(Theme.teal, in: RoundedRectangle(cornerRadius: 20))
             .accessibilityHidden(true)
     }
 }

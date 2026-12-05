@@ -179,7 +179,7 @@ extension EpisodesSource {
 /// Live has no gate.
 struct LiveEpisodesSource: EpisodesSource {
     let token: @Sendable () async -> String?
-    var limit = 30
+    var limit = 60
 
     static var endpoint: URL? {
         // The blog the Blog tab shows: as BlogTab.startURL, which a debug run may point at the
