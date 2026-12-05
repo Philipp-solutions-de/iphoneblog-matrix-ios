@@ -155,7 +155,9 @@ final class ChatThreadsListModel: ObservableObject {
         self.ownUserID = ownUserID
         ChatThreadPins.shared.attach(client)
         // A pin moves its thread to the top, and keeps it in the list (ChatThreadPins).
-        pinsWatch = ChatThreadPins.shared.$list.dropFirst().removeDuplicates()
+        pinsWatch = ChatThreadPins.shared.$list.removeDuplicates().map { _ in () }
+            .merge(with: ChatThreadPins.shared.$pinnableRooms.removeDuplicates().map { _ in () })
+            .dropFirst(2)
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
         // A thread named later joins the list.
         namesWatch = ChatKitThreadNames.shared.$names.dropFirst().removeDuplicates()
@@ -277,7 +279,7 @@ final class ChatThreadsListModel: ObservableObject {
             }
         }
         // Pinned threads first, the newest pin on top; then the rest by their newest message.
-        let pins = ChatThreadPins.shared.list
+        let pins = ChatThreadPins.shared
         entries = result.sorted { a, b in
             let pa = pins.rank(roomID: a.roomID, rootEventID: a.rootEventID)
             let pb = pins.rank(roomID: b.roomID, rootEventID: b.rootEventID)
@@ -493,7 +495,9 @@ struct ChatThreadsListView: View {
                     }
                     .buttonStyle(.plain)
                     // Right: pin or unpin; left: read (Kyrios, 2026-12-05). VoiceOver has both as actions.
-                    .messageSwipe(isEnabled: { true }) {
+                    // "Gelesen" only while it would do something: an unread thread with a reply.
+                    .messageSwipe(isEnabled: { pins.canPin(roomID: entry.roomID) },
+                                  allowsLeft: { entry.latestEventID != nil && ChatThreadSeen.isUnread(key: entry.id, lastActivity: entry.lastActivity) }) {
                         Image(systemName: pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) ? "pin.slash" : "pin")
                             .foregroundStyle(style.colors.accent)
                     } trailing: {

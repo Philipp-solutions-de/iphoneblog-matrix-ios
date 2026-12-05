@@ -36,4 +36,18 @@ final class ChatThreadPinsTests: XCTestCase {
         XCTAssertFalse(list.isPinned(roomID: "!r", rootEventID: "$0"), "the oldest pin stays")
         XCTAssertTrue(list.isPinned(roomID: "!r", rootEventID: "$\(ThreadPinList.limit)"))
     }
+
+    /// Agreed with the web (chat.md): bad entries are skipped, the first per thread wins, and a
+    /// content that is not a pin list is not readable (and so never overwritten).
+    func testReadingIsStrict() {
+        let json = #"{"pins":[{"room_id":"!r","event_id":"$1","pinned_ts":5},{"room_id":"!r","event_id":"$1","pinned_ts":9},"#
+            + #"{"room_id":"!r","event_id":"$2"},{"room_id":"!r","event_id":"$3","pinned_ts":"7"},"#
+            + #"{"room_id":"!r","event_id":"$4","pinned_ts":true},{"room_id":1,"event_id":"$5","pinned_ts":1}]}"#
+        let list = ThreadPinList(json: json)
+        XCTAssertEqual(list.pins, [.init(roomID: "!r", rootEventID: "$1", pinnedTS: 5)])
+        XCTAssertTrue(list.isReadable)
+        XCTAssertFalse(ThreadPinList(json: #"{"pinned":[]}"#).isReadable)
+        XCTAssertFalse(ThreadPinList(json: "kaputt").isReadable)
+        XCTAssertTrue(ThreadPinList(json: nil).isReadable, "no content yet may be written")
+    }
 }

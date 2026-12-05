@@ -26,17 +26,25 @@ nonisolated struct ThreadPinList: Equatable {
     static let limit = 50
 
     private(set) var pins: [Pin] = []
+    /// False for a content that is there but not a pin list: it is shown as no pins and never
+    /// overwritten (agreed with the web, chat.md).
+    private(set) var isReadable = true
 
     init(pins: [Pin] = []) { self.pins = pins }
 
-    /// The account data's content; anything unreadable is no pins.
+    /// The account data's content (nil: none yet). An entry without string IDs or a numeric
+    /// pinned_ts is skipped; the first entry per thread wins.
     init(json: String?) {
-        guard let data = json?.data(using: .utf8),
+        guard let json else { return }
+        guard let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let list = object["pins"] as? [[String: Any]] else { return }
-        pins = list.compactMap { entry in
-            guard let room = entry["room_id"] as? String, let root = entry["event_id"] as? String else { return nil }
-            return Pin(roomID: room, rootEventID: root, pinnedTS: (entry["pinned_ts"] as? NSNumber)?.int64Value ?? 0)
+              let list = object["pins"] as? [Any] else { isReadable = false; return }
+        var seen = Set<String>()
+        for case let entry as [String: Any] in list {
+            guard let room = entry["room_id"] as? String, let root = entry["event_id"] as? String,
+                  let ts = entry["pinned_ts"] as? NSNumber, CFGetTypeID(ts) != CFBooleanGetTypeID(),
+                  seen.insert(room + "|" + root).inserted else { continue }
+            pins.append(Pin(roomID: room, rootEventID: root, pinnedTS: ts.int64Value))
         }
     }
 
@@ -76,6 +84,9 @@ nonisolated struct ThreadPinList: Equatable {
 public final class ChatThreadPins: ObservableObject {
     public static let shared = ChatThreadPins()
     @Published private(set) var list = ThreadPinList()
+    /// #one's rooms, the ones the Threads list shows (the app sets them): only their threads
+    /// can be pinned; a pin elsewhere (a Blog discussion) is ignored.
+    @Published var pinnableRooms: Set<String> = []
     private weak var client: Client?
 
     func attach(_ client: Client) { self.client = client }
@@ -87,15 +98,23 @@ public final class ChatThreadPins: ObservableObject {
         if loaded != list { list = loaded }
     }
 
+    func canPin(roomID: String) -> Bool { pinnableRooms.contains(roomID) }
+
     func isPinned(roomID: String, rootEventID: String) -> Bool {
-        list.isPinned(roomID: roomID, rootEventID: rootEventID)
+        canPin(roomID: roomID) && list.isPinned(roomID: roomID, rootEventID: rootEventID)
+    }
+
+    func rank(roomID: String, rootEventID: String) -> Int? {
+        canPin(roomID: roomID) ? list.rank(roomID: roomID, rootEventID: rootEventID) : nil
     }
 
     /// Pins or unpins at once on screen; the server follows. On failure the old pins come back.
     func toggle(roomID: String, rootEventID: String) async {
-        guard let client else { return }
+        guard let client, canPin(roomID: roomID) else { return }
         // The newest server copy first: the web may have pinned something meanwhile.
         if let json = try? await client.accountData(eventType: ThreadPinList.eventType) { list = ThreadPinList(json: json) }
+        // A content we cannot read is someone else's to fix, never ours to replace.
+        guard list.isReadable else { return }
         let before = list
         list = list.toggled(roomID: roomID, rootEventID: rootEventID)
         do {

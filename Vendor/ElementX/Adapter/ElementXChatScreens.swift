@@ -101,6 +101,9 @@ final class ElementXChatScreens: ChatScreenProviding {
 
     func setBots(_ ids: Set<String>) { ChatKitBots.ids = ids }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
+    func setPinnableRooms(_ roomIDs: Set<String>) {
+        if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }
+    }
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {
         ChatKitThreadNames.shared.load = load
     }
