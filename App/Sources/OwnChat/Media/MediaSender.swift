@@ -45,11 +45,13 @@ final class MediaSender: ObservableObject {
     init() {}
 
     /// Sends `prepared` with `caption` on `timeline` and returns once it is sent.
+    /// Cancelling the calling task does not stop the upload (the SDK's send queue goes on, and
+    /// so does `state`); only `cancel()` stops it.
     /// - Parameter inThread: the thread root, when `timeline` is the room's live timeline and the
     ///   attachment belongs in that thread. Leave it nil on a thread's own timeline
     ///   (`TimelineFocus.thread`): the SDK relates it there itself.
     func send(_ prepared: PreparedMedia, caption: String?, on timeline: Timeline, inThread: String? = nil) async throws {
-        state = .sending(nil)
+        guard beginSending() else { throw MediaSenderError.busy }
         let caption = caption?.trimmingCharacters(in: .whitespacesAndNewlines)
         let params = UploadParameters(source: .file(filename: prepared.fileURL.path),
                                       caption: caption?.isEmpty == false ? caption : nil,
@@ -87,7 +89,8 @@ final class MediaSender: ObservableObject {
             let deadline = Date.now.addingTimeInterval(5)
             let cap = Date.now.addingTimeInterval(15 * 60)
             while case .sending = state, echoSeen ? Date.now < cap : Date.now < deadline {
-                try await Task.sleep(for: .milliseconds(100))
+                // Unstructured, so a cancelled caller does not end the wait (see above).
+                await Task.detached { try? await Task.sleep(for: .milliseconds(100)) }.value
             }
         } catch {
             if case .sending = state { state = .failed(error.localizedDescription) }
@@ -98,6 +101,14 @@ final class MediaSender: ObservableObject {
         case .cancelled: throw CancellationError()
         default: state = .sent
         }
+    }
+
+    /// Marks the start of a send; false while one is already under way, so the same sender
+    /// never puts a second attachment into the queue before the first is through.
+    func beginSending() -> Bool {
+        if case .sending = state { return false }
+        state = .sending(nil)
+        return true
     }
 
     /// Stops the upload: the join handle, and the local echo once the send queue holds it.
@@ -159,10 +170,13 @@ final class MediaSender: ObservableObject {
 
 enum MediaSenderError: Error, LocalizedError {
     case failed(String)
+    /// `send` was called while this sender was still sending.
+    case busy
 
     var errorDescription: String? {
         switch self {
         case .failed(let reason): "Senden fehlgeschlagen: \(reason)"
+        case .busy: "Es wird schon gesendet."
         }
     }
 }

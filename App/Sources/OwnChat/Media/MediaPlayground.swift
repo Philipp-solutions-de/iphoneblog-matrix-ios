@@ -3,6 +3,7 @@
 // the server and shows them with OwnMediaImage, opens the viewer and the file preview, and
 // sends picked photos to the first room through UploadPreview and MediaSender. With
 // IPHONEBLOG_MEDIA_THREAD_ROOT set, a second button sends into that event's thread.
+// IPHONEBLOG_MEDIA_AUTOSEND sends a photo file by itself (see autoSend()).
 // The modifier `.mediaPlayground(client:)` is the one line that hooks it into the app; in a
 // Release build it does nothing and the screen is not compiled.
 
@@ -37,6 +38,7 @@ private struct MediaPlaygroundHook: ViewModifier {
 
 struct MediaPlayground: View {
     static let launchArgument = "-IPHONEBLOG_MEDIA_PLAYGROUND"
+    @MainActor private static var didAutoSend = false
 
     let client: Client
     let onClose: () -> Void
@@ -47,13 +49,12 @@ struct MediaPlayground: View {
     @State private var status = "Lädt Testbilder hoch …"
     @State private var viewerItem: MediaViewerItem?
     @State private var fileItem: FilePreviewItem?
-    @State private var picked: [PickedAttachment] = []
-    @State private var showsPreview = false
+    /// The picked attachments; set means the upload preview is open. (`sheet(item:)`, not
+    /// `isPresented:`, so the sheet gets this pick and not the state it captured earlier.)
+    @State private var batch: PickedBatch?
     @StateObject private var sender = MediaSender()
     @State private var roomName = "–"
     @State private var sentCount = 0
-    /// Set when the next send goes into the thread of IPHONEBLOG_MEDIA_THREAD_ROOT.
-    @State private var sendsInThread = false
     private let threadRoot = ProcessInfo.processInfo.environment["IPHONEBLOG_MEDIA_THREAD_ROOT"]
 
     var body: some View {
@@ -89,12 +90,12 @@ struct MediaPlayground: View {
                         }
                     }
                     section("Senden an \(roomName)") {
-                        AttachmentPicker(onPick: { picked = $0; sendsInThread = false; showsPreview = true }) {
+                        AttachmentPicker(onPick: { batch = PickedBatch(items: $0, inThread: nil) }) {
                             Label("Anhang wählen", systemImage: "plus.circle.fill").font(Theme.Font.button)
                         }
                         .accessibilityIdentifier("playground-attach")
                         if threadRoot != nil {
-                            AttachmentPicker(onPick: { picked = $0; sendsInThread = true; showsPreview = true }) {
+                            AttachmentPicker(onPick: { batch = PickedBatch(items: $0, inThread: threadRoot) }) {
                                 Label("Anhang in Thread senden", systemImage: "bubble.left.and.text.bubble.right").font(Theme.Font.button)
                             }
                             .accessibilityIdentifier("playground-attach-thread")
@@ -112,11 +113,11 @@ struct MediaPlayground: View {
         }
         .tint(Theme.teal)
         .task { await setUp() }
-        .sheet(isPresented: $showsPreview) {
-            UploadPreview(attachments: picked, onSend: { items, caption in
-                showsPreview = false
-                Task { await send(items, caption: caption) }
-            }, onCancel: { showsPreview = false })
+        .sheet(item: $batch) { batch in
+            UploadPreview(attachments: batch.items, onSend: { items, caption in
+                self.batch = nil
+                Task { await send(items, caption: caption, inThread: batch.inThread) }
+            }, onCancel: { self.batch = nil })
         }
         .modifier(OptionalViewer(item: $viewerItem, fileItem: $fileItem, loader: loader))
     }
@@ -160,16 +161,40 @@ struct MediaPlayground: View {
         } catch {
             status = "Hochladen fehlgeschlagen: \(error)"
         }
+        await autoSend()
     }
 
-    private func send(_ items: [PreparedMedia], caption: String?) async {
+    /// IPHONEBLOG_MEDIA_AUTOSEND=<path of a photo>: sends it to the room and, with
+    /// IPHONEBLOG_MEDIA_THREAD_ROOT, into that thread, without the system picker (a check
+    /// from a script, where UI automation is too slow).
+    private func autoSend() async {
+        // Once per launch: SwiftUI may run the screen's task again.
+        guard !Self.didAutoSend else { return }
+        Self.didAutoSend = true
+        guard let path = ProcessInfo.processInfo.environment["IPHONEBLOG_MEDIA_AUTOSEND"],
+              let data = FileManager.default.contents(atPath: path) else { return }
+        let type = UTType(filenameExtension: (path as NSString).pathExtension) ?? .jpeg
+        do {
+            let room = try await MediaPreparer.prepare(.photo(data: data, type: type), date: .now)
+            await send([room], caption: "Playground Raum", inThread: nil)
+            if let threadRoot {
+                let thread = try await MediaPreparer.prepare(.photo(data: data, type: type), date: .now.addingTimeInterval(1))
+                await send([thread], caption: "Playground Thread", inThread: threadRoot)
+            }
+            status = "Automatisch gesendet: \(sentCount)"
+        } catch {
+            status = "Automatisch senden fehlgeschlagen: \(error)"
+        }
+    }
+
+    private func send(_ items: [PreparedMedia], caption: String?, inThread: String?) async {
         guard let room = room(), let timeline = try? await room.timeline() else {
             status = "Kein Raum zum Senden"
             return
         }
         for (index, item) in items.enumerated() {
             try? await sender.send(item, caption: index == 0 ? caption : nil, on: timeline,
-                                   inThread: sendsInThread ? threadRoot : nil)
+                                   inThread: inThread)
             if sender.state == .sent { sentCount += 1 }
         }
     }
@@ -207,6 +232,13 @@ struct MediaPlayground: View {
         CGImageDestinationFinalize(destination)
         return out as Data
     }
+}
+
+/// One pick on its way to the upload preview.
+private struct PickedBatch: Identifiable {
+    let id = UUID()
+    let items: [PickedAttachment]
+    let inThread: String?
 }
 
 /// The viewer and the file preview, once the loader exists.

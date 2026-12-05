@@ -18,6 +18,7 @@ struct UploadPreview: View {
     @State private var prepared: [Int: PreparedMedia] = [:]
     @State private var failed: Set<Int> = []
     @State private var caption = ""
+    @State private var gate = SendGate()
     @FocusState private var captionFocused: Bool
 
     private var ready: Bool { prepared.count + failed.count == attachments.count && !prepared.isEmpty }
@@ -63,6 +64,8 @@ struct UploadPreview: View {
                 .focused($captionFocused)
                 .accessibilityIdentifier("upload-caption")
             Button {
+                // A quick second tap before the caller closes the sheet must not send again.
+                guard gate.pass() else { return }
                 let items = attachments.indices.compactMap { prepared[$0] }
                 let text = caption.trimmingCharacters(in: .whitespacesAndNewlines)
                 onSend(items, text.isEmpty ? nil : text)
@@ -77,7 +80,7 @@ struct UploadPreview: View {
                 }
                 .frame(width: 40, height: 40)
             }
-            .disabled(!ready)
+            .disabled(!ready || gate.isClosed)
             .accessibilityLabel("Senden")
             .accessibilityIdentifier("upload-send")
         }
@@ -95,6 +98,17 @@ struct UploadPreview: View {
                 failed.insert(index)
             }
         }
+    }
+}
+
+/// Lets the send through once: the first `pass()` is true, every later one false.
+struct SendGate {
+    private(set) var isClosed = false
+
+    mutating func pass() -> Bool {
+        guard !isClosed else { return false }
+        isClosed = true
+        return true
     }
 }
 

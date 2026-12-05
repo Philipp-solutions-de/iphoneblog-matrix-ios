@@ -214,6 +214,25 @@ final class OwnMediaTests: XCTestCase {
         }
     }
 
+    /// A double tap on Senden lets one send through, not two.
+    func testUploadPreviewSendsOnce() {
+        var gate = SendGate()
+        XCTAssertFalse(gate.isClosed)
+        XCTAssertTrue(gate.pass())
+        XCTAssertFalse(gate.pass())
+        XCTAssertTrue(gate.isClosed)
+    }
+
+    /// A sender that is sending refuses a second send; after it ends, the next one may start.
+    @MainActor func testSenderRefusesASecondSendWhileSending() {
+        let sender = MediaSender()
+        XCTAssertTrue(sender.beginSending())
+        XCTAssertEqual(sender.state, .sending(nil))
+        XCTAssertFalse(sender.beginSending())
+        sender.cancel()
+        XCTAssertTrue(sender.beginSending())
+    }
+
     func testThreadRelation() throws {
         let json = MediaSender.threadRelationJSON(root: "$root")
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
