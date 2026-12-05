@@ -162,6 +162,7 @@ struct OneChatTab: View {
     @ObservedObject var session: ChatSession
     @StateObject private var episodes: EpisodesModel
     @StateObject private var players = EpisodePlayers()
+    @ObservedObject private var connection = ConnectionStatus.shared
 
     init(router: Router, session: ChatSession) {
         self.router = router
@@ -182,6 +183,13 @@ struct OneChatTab: View {
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }
+        // Back online, or "Nochmal": the videos and rooms that did not load try again.
+        .onChange(of: connection.cameBack) {
+            Task {
+                if episodes.error != nil || episodes.episodes.isEmpty { await episodes.load() }
+                if session.oneRooms.isEmpty { await session.loadOneRooms() }
+            }
+        }
     }
 
     @ViewBuilder

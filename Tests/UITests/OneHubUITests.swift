@@ -412,6 +412,31 @@ final class OneHubUITests: XCTestCase {
         save(app, "one-videos-refused")
     }
 
+    /// No network (phlp, #bugs 2026-12-05): a banner above the tab bar says so, and the videos'
+    /// notice names the network instead of "ließen sich nicht laden".
+    func testNoNetworkIsSaidPlainly() throws {
+        let app = try launch(["IPHONEBLOG_EPISODES_FIXTURE": "0", "IPHONEBLOG_EPISODES_FAIL": "offline",
+                              "IPHONEBLOG_CONNECTION": "offline"])
+        let banner = app.descendants(matching: .any)["connection.banner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 120), "no connection banner")
+        XCTAssertTrue(app.staticTexts["Keine Verbindung"].exists, "the banner does not say Keine Verbindung")
+        let notice = app.descendants(matching: .any)["one.videos.notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 30), "no notice where the cover flow would be")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Keine Verbindung.")).firstMatch.exists,
+                      "the videos' notice does not name the network")
+        save(app, "one-offline")
+    }
+
+    /// A weak connection: the banner offers "Nochmal".
+    func testAWeakConnectionOffersNochmal() throws {
+        let app = try launch(["IPHONEBLOG_CONNECTION": "weak"])
+        let banner = app.descendants(matching: .any)["connection.banner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 120), "no connection banner")
+        XCTAssertTrue(app.staticTexts["Schwache Verbindung"].exists)
+        XCTAssertTrue(app.buttons["connection.retry"].exists, "no Nochmal")
+        save(app, "one-weak")
+    }
+
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
         let app = XCUIApplication()

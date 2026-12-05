@@ -95,6 +95,8 @@ final class ChatSession: ObservableObject, ChatHost {
             })
             try await rooms.attach(to: service.roomListService())
             StartTrace.mark("sync service built")
+            connectionWatch = ConnectionStatus.shared.$cameBack.dropFirst()
+                .sink { [weak self] _ in Task { @MainActor in self?.restartSyncNow() } }
         }
         await syncService?.start()
         StartTrace.mark("sync started")
@@ -140,14 +142,30 @@ final class ChatSession: ObservableObject, ChatHost {
     // MARK: Keeping sync alive
 
     private var restartTask: Task<Void, Never>?
+    /// The network came back, or "Nochmal": a stopped sync starts at once, not after its backoff.
+    private var connectionWatch: AnyCancellable?
     private var restartAttempt = 0
     private var inForeground = true
 
     /// Sync ended in an error: if the token was lost, the session ends (whoami → api(),
     /// onAuthLost); otherwise it starts again after 1, 2, 4 … 60 s with jitter, while the app is
     /// in front. A running sync resets the count.
+    private func restartSyncNow() {
+        guard inForeground, syncState != .running else { return }
+        restartTask?.cancel()
+        restartTask = nil
+        restartAttempt = 0
+        Task { await syncService?.start() }
+    }
+
     private func syncStateChanged(_ state: SyncServiceState) {
         syncState = state
+        // The banner says so while the sync is stuck on the network (ConnectionStatus).
+        switch state {
+        case .error, .offline: ConnectionStatus.shared.syncStruggles(true)
+        case .running: ConnectionStatus.shared.syncStruggles(false)
+        default: break
+        }
         switch state {
         case .running:
             restartAttempt = 0
