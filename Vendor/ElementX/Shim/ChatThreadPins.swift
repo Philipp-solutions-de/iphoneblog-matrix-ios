@@ -86,7 +86,7 @@ public final class ChatThreadPins: ObservableObject {
     @Published private(set) var list = ThreadPinList()
     /// #one's rooms, the ones the Threads list shows (the app sets them): only their threads
     /// can be pinned; a pin elsewhere (a Blog discussion) is ignored.
-    @Published var pinnableRooms: Set<String> = []
+    @Published public var pinnableRooms: Set<String> = []
     private weak var client: Client?
 
     func attach(_ client: Client) { self.client = client }
