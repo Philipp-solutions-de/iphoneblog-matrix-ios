@@ -3,6 +3,7 @@ import SwiftUI
 /// The tab bar (preview 1): Blog, #one-Chat, @Mentions (signed in only), Ich.
 /// The app opens on Blog, readable without an account; sign-in is offered where writing starts.
 struct MainView: View {
+    @ObservedObject private var connection = ConnectionStatus.shared
     /// Unread counts on the tabs in teal, not the system red: red is only for #one
     /// (Theme.swift, the colour rule); with "one" selected they turn red (TabBadgeTint).
     init(router: Router, session: ChatSession?) {
@@ -142,13 +143,19 @@ struct MainView: View {
                 .environmentObject(model)
                 .presentationDragIndicator(.visible)
         }
+        // No network or a weak one: said above the tab bar on every tab (phlp, 2026-12-05).
+        .overlay(alignment: .bottom) {
+            ConnectionBanner { ConnectionStatus.shared.retryNow() }
+                .padding(.bottom, 90)
+                .animation(.default, value: connection.state)
+        }
         .overlay(alignment: .bottom) {
             if let notice = router.notice {
                 Text(notice)
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, 90)
+                    .padding(.bottom, connection.state == .good ? 90 : 160)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task {
                         try? await Task.sleep(for: .seconds(2.5))
