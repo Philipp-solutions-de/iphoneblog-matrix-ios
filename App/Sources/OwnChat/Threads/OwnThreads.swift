@@ -25,6 +25,15 @@ enum OwnThreads {
         current.send(new)
     }
 
+    /// A store handed in directly (tests: a store without a client).
+    static func use(_ new: OwnThreadsStore?) {
+        new?.names = names
+        new?.bots = bots
+        store = new
+        userID = nil
+        current.send(new)
+    }
+
     /// Signing out: nothing of the last account stays.
     static func reset() {
         store = nil
@@ -44,6 +53,12 @@ enum OwnThreads {
     static func entry(host: ChatHost, open: @escaping () -> Void) -> AnyView {
         guard let store else { return AnyView(EmptyView()) }
         return AnyView(OwnThreadsEntryRow(store: store, open: open))
+    }
+
+    /// The Threads row in tab "two"'s stack: it pushes the Threads list. Nothing before sign-in.
+    static func entryLink() -> AnyView {
+        guard let store else { return AnyView(EmptyView()) }
+        return AnyView(OwnThreadsEntryLink(store: store))
     }
 
     /// `involvedThreads()`: your threads, newest activity first. Starts the thread lists.
@@ -86,6 +101,15 @@ enum OwnThreads {
     }
 
     static func isBot(_ userID: String) -> Bool { bots.contains(userID) }
+
+    /// The app's way to fetch a thread's name (`setThreadNameLoader`); the name comes back
+    /// through `setNames`.
+    static var nameLoader: ((_ roomID: String, _ rootEventID: String) -> Void)?
+
+    /// Asks the app for a thread's name: a thread that opens, a thread card that appears.
+    static func loadName(roomID: String, rootEventID: String) {
+        nameLoader?(roomID, rootEventID)
+    }
 
     /// For #two's thread summaries under a message: replies, last reply, server count.
     static func summary(roomID: String, rootEventID: String) -> OwnThreadSummary? {

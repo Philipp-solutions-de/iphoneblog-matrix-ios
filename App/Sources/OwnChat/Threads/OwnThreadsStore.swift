@@ -53,6 +53,9 @@ struct OwnThreadEntry: Identifiable, Equatable {
     let latestIsOwn: Bool
     /// The newest message in the thread, root or reply.
     let lastActivity: Date
+    /// You wrote in it (its start post or a reply). The list also shows every named thread;
+    /// "Für dich" and the unread count only yours, as in tab "one".
+    var isMine = true
 }
 
 /// What every thread in the joined rooms carries, involved or not: for thread summaries.
@@ -90,9 +93,10 @@ struct OwnThreadSeen {
         return lastActivity.timeIntervalSince1970 > seen
     }
 
-    /// Unread: someone else wrote the latest reply, after you last opened it here.
+    /// Unread: a thread of yours where someone else wrote the latest reply, after you last
+    /// opened it here. A named thread you never wrote in is never unread.
     func isUnread(_ entry: OwnThreadEntry) -> Bool {
-        guard !entry.latestIsOwn, entry.replies > 0 else { return false }
+        guard entry.isMine, !entry.latestIsOwn, entry.replies > 0 else { return false }
         return isUnread(key: entry.id, lastActivity: entry.lastActivity)
     }
 }
@@ -108,8 +112,11 @@ final class OwnThreadsStore: ObservableObject {
     @Published private(set) var unreadCount = 0
     /// Every thread of the joined rooms by `roomID|rootEventID`.
     @Published private(set) var summaries: [String: OwnThreadSummary] = [:]
-    /// Thread names (de.iphoneblog.thread.name) by `roomID|rootEventID`.
-    @Published var names: [String: String] = [:]
+    /// Thread names (de.iphoneblog.thread.name) by `roomID|rootEventID`. A thread named later
+    /// joins the list.
+    @Published var names: [String: String] = [:] {
+        didSet { if names != oldValue { rebuild() } }
+    }
     /// The accounts the chat server lists as bots.
     @Published var bots: Set<String> = []
     /// `entries` for the app's own lists ("Für dich"), with server counts and unread state.
@@ -217,16 +224,18 @@ final class OwnThreadsStore: ObservableObject {
 
     // MARK: Building the list (pure, tested)
 
-    /// Your threads among `sources`, newest activity first. A thread is yours if you started it,
-    /// wrote its latest reply, or the server lists you as a participant. Direct messages stay
-    /// out (no DMs in this app, Thorsten 2026-11-16). An article root reads as its title.
+    /// The list's threads among `sources`, newest activity first: yours, and every named one
+    /// (`named`, by `roomID|rootEventID`). A thread is yours if you started it, wrote its latest
+    /// reply, or the server lists you as a participant. Direct messages stay out (no DMs in this
+    /// app, Thorsten 2026-11-16). An article root reads as its title.
     nonisolated static func entries(from sources: [OwnThreadSource], participated: [String: Set<String>],
-                                    articleTitles: [String: String] = [:]) -> [OwnThreadEntry] {
+                                    articleTitles: [String: String] = [:], named: Set<String> = []) -> [OwnThreadEntry] {
         var result: [OwnThreadEntry] = []
         for source in sources where !source.isDirect {
             let root = source.root
             let mine = participated[source.roomID] ?? []
-            guard root.isOwn || source.latest?.isOwn == true || mine.contains(root.eventID) else { continue }
+            let isMine = root.isOwn || source.latest?.isOwn == true || mine.contains(root.eventID)
+            guard isMine || named.contains(key(source.roomID, root.eventID)) else { continue }
             let latest = source.latest
             let title = articleTitles[root.eventID].flatMap { $0.isEmpty ? nil : $0 }
             result.append(OwnThreadEntry(roomID: source.roomID, roomName: source.roomName, isDirect: source.isDirect,
@@ -236,7 +245,7 @@ final class OwnThreadsStore: ObservableObject {
                                          replies: source.replies,
                                          latestSenderID: latest?.senderID, latestSenderName: latest?.senderName,
                                          latest: latest?.preview, latestIsOwn: latest?.isOwn ?? root.isOwn,
-                                         lastActivity: latest?.time ?? root.time))
+                                         lastActivity: latest?.time ?? root.time, isMine: isMine))
         }
         return result.sorted { $0.lastActivity > $1.lastActivity }
     }
@@ -286,7 +295,8 @@ final class OwnThreadsStore: ObservableObject {
 
     private func rebuildFromSources() {
         let flat = sources.values.flatMap { $0 }
-        let newEntries = Self.entries(from: flat, participated: participated, articleTitles: articleTitles)
+        let newEntries = Self.entries(from: flat, participated: participated, articleTitles: articleTitles,
+                                      named: Set(names.keys))
         var newSummaries = Self.summaries(from: flat)
         for (key, old) in summaries where newSummaries[key] != nil {
             // Keep what the server said until it is asked again.
@@ -307,7 +317,8 @@ final class OwnThreadsStore: ObservableObject {
     private func publish() {
         let unread = entries.filter(seen.isUnread).count
         if unread != unreadCount { unreadCount = unread }
-        let new = entries.map { entry in
+        // Only the threads you wrote in: the list's named others are not "Für dich".
+        let new = entries.filter(\.isMine).map { entry in
             InvolvedThread(roomID: entry.roomID, roomName: entry.roomName, rootEventID: entry.rootEventID,
                            rootText: entry.root.text, rootSenderID: entry.rootSenderID, rootSenderName: entry.rootSenderName,
                            replies: Self.replies(server: summaries[entry.id]?.serverReplies, timeline: entry.replies, repliers: 0),

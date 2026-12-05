@@ -14,6 +14,8 @@ enum OwnThreadsStyle {
     }
     static func channel(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
     static func unread(_ count: Int) -> String { "\(count) ungelesen" }
+    /// The composer's placeholder in a thread, as in tab "one".
+    static let replyPlaceholder = "Antworten…"
 
     static let senderName = Font.system(size: 15, weight: .bold)
     static let time = Font.system(size: 12)
@@ -67,40 +69,59 @@ struct OwnThreadsEntryRow: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 10) {
-                Image(systemName: OwnThreadsStyle.icon)
-                    .foregroundStyle(Theme.teal)
-                Text(OwnThreadsStyle.title)
-                    .font(OwnThreadsStyle.senderName)
-                    .foregroundStyle(Theme.ink)
-                Spacer()
-                if store.unreadCount > 0 {
-                    Text("\(store.unreadCount)")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .frame(minWidth: 22, minHeight: 22)
-                        .background(Theme.teal, in: Capsule())
-                        .accessibilityLabel(OwnThreadsStyle.unread(store.unreadCount))
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.ink3)
+        Button(action: open) { OwnThreadsEntryLabel(store: store) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("threads-entry")
+    }
+}
+
+/// The same row inside tab "two"'s navigation stack: it pushes the Threads list route.
+struct OwnThreadsEntryLink: View {
+    @ObservedObject var store: OwnThreadsStore
+
+    var body: some View {
+        NavigationLink(value: Router.ChatRoute.threads) { OwnThreadsEntryLabel(store: store) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("threads-entry")
+    }
+}
+
+/// What the Threads row shows: the icon, "Threads", the news count and a chevron.
+struct OwnThreadsEntryLabel: View {
+    @ObservedObject var store: OwnThreadsStore
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: OwnThreadsStyle.icon)
+                .foregroundStyle(Theme.teal)
+            Text(OwnThreadsStyle.title)
+                .font(OwnThreadsStyle.senderName)
+                .foregroundStyle(Theme.ink)
+            Spacer()
+            if store.unreadCount > 0 {
+                Text("\(store.unreadCount)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .frame(minWidth: 22, minHeight: 22)
+                    .background(Theme.teal, in: Capsule())
+                    .accessibilityLabel(OwnThreadsStyle.unread(store.unreadCount))
             }
-            .padding(.horizontal, OwnThreadsStyle.page)
-            .padding(.vertical, 11)
-            .contentShape(Rectangle())
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.ink3)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, OwnThreadsStyle.page)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
         .background(Theme.background)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
-        .accessibilityIdentifier("threads-entry")
         .task { await store.start() }
     }
 }
 
-/// One thread: where it is, who started it with what, how many replies and who wrote last.
+/// One thread: where it is, who started it with what (a named thread: its name instead of who
+/// started it), how many replies and who wrote last.
 struct OwnThreadRow: View {
     let entry: OwnThreadEntry
     @ObservedObject var store: OwnThreadsStore
@@ -124,10 +145,16 @@ struct OwnThreadRow: View {
                         Circle().fill(Theme.badge).frame(width: Theme.Size.unreadDot, height: Theme.Size.unreadDot)
                     }
                 }
-                Text(entry.rootSenderName ?? entry.rootSenderID)
-                    .font(OwnThreadsStyle.senderName)
-                    .foregroundStyle(Theme.ink)
-                if let name = store.name(roomID: entry.roomID, rootEventID: entry.rootEventID) {
+                let name = store.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
+                // Who started it only for an unnamed thread: a named one has its name as title and
+                // just the channel above it, as in tab "one".
+                if name == nil {
+                    Text(entry.rootSenderName ?? entry.rootSenderID)
+                        .font(OwnThreadsStyle.senderName)
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityIdentifier("thread.author")
+                }
+                if let name {
                     // A named thread: the name is its title, the start post one line below.
                     Text(name)
                         .font(.body.weight(.semibold))
