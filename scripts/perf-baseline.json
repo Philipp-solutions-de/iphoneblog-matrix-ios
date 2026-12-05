@@ -1,5 +1,5 @@
 {
-  "_comment": "docs/performance.md. A CI smoke test, not a fluidity measure: each metric's best iteration after the warm-up, against a baseline (the median of those bests over ten CI runs of 2026-11-17 on the pinned iPhone 17 Pro simulator); it fails at twice the baseline (tolerance.relative 1.0) and the absolute slack.",
+  "_comment": "docs/performance.md. A CI smoke test, not a fluidity measure: each metric's best iteration after the warm-up, against a baseline (the median of those bests over the first runs of 35 CI runs of 2026-12-01 to 2026-12-03 on GitHub's xcode-27 runner, pinned iPhone 17 Pro simulator); it fails at twice the baseline (tolerance.relative 1.0) and the absolute slack. The Blog's hitch ratio spread from 1 to 49 ms/s over those runs, so it has a slack of its own (per_test). It fails main only: on a pull request the gate reports and does not block.",
   "gated": [
     "Hitch time ratio",
     "Clock Monotonic Time",
@@ -12,26 +12,31 @@
       "Hitch time ratio": 1.0,
       "Clock Monotonic Time": 2.0,
       "First messages": 1.0
+    },
+    "per_test": {
+      "testScrollBlog": {
+        "Hitch time ratio": 30.0
+      }
     }
   },
   "baselines": {
     "testLaunch": {
-      "Clock Monotonic Time": 9.34
+      "Clock Monotonic Time": 9.36
     },
     "testOpenThread": {
-      "Clock Monotonic Time": 10.9
+      "Clock Monotonic Time": 17.46
     },
     "testScrollBlog": {
-      "Hitch time ratio": 18.72
+      "Hitch time ratio": 16.64
     },
     "testScrollOneChat": {
-      "Hitch time ratio": 180.04
+      "Hitch time ratio": 228.92
     },
     "testScrollThread": {
-      "Hitch time ratio": 217.03
+      "Hitch time ratio": 256.69
     },
     "testSwitchTabs": {
-      "Clock Monotonic Time": 12.48
+      "Clock Monotonic Time": 13.79
     }
   }
 }
