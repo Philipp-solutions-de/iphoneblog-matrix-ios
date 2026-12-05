@@ -12,7 +12,22 @@
      }
      
      override func viewWillLayoutSubviews() {
-@@ -399,6 +404,8 @@
+@@ -361,7 +366,13 @@
+         let newestItemIdentifier = snapshot.mainItemIdentifiers.first
+         let currentNewestItemIdentifier = currentSnapshot.mainItemIdentifiers.first
+         let newestItemIDChanged = snapshot.numberOfMainItems > 0 && currentSnapshot.numberOfMainItems > 0 && newestItemIdentifier != currentNewestItemIdentifier
+-        let animated = isLive && !isSwitchingTimelines && newestItemIDChanged
++        // iphoneblog: a thread reply's own pending row giving way to its event is the same message,
++        // not a new one: swapped without the insert animation, which made the screen twitch up
++        // after each reply (Alex O., #bugs 2026-12-05).
++        let pendingRowBecameEvent = currentNewestItemIdentifier?.value.hasPrefix(TimelineController.pendingPrefix) == true
++            && newestItemIdentifier?.value.hasPrefix(TimelineController.pendingPrefix) == false
++            && snapshot.numberOfMainItems == currentSnapshot.numberOfMainItems
++        let animated = isLive && !isSwitchingTimelines && newestItemIDChanged && !pendingRowBecameEvent
+         
+         let layout: Layout? = if !isLive, newestItemIDChanged {
+             snapshotLayout()
+@@ -399,6 +410,8 @@
          }
          tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
          scrollDirectionPublisher.send(.bottom)
@@ -21,7 +36,7 @@
      }
      
      /// Scrolls to the oldest item in the timeline.
-@@ -432,7 +439,9 @@
+@@ -432,7 +445,9 @@
                  // Scrolling to the middle created a small bump in the timeline
                  // Using top, which is bottom in the reversed timeline helps with rendering
                  // in full long messages and images
@@ -32,7 +47,7 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -555,17 +564,47 @@
+@@ -555,17 +570,47 @@
          isDraggingScrollView = false
          if !decelerate {
              scrollViewIsScrolling = false

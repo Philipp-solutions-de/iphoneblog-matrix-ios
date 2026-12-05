@@ -605,7 +605,9 @@ class TimelineController: TimelineControllerProtocol {
         }
     }
 
-    private static let pendingPrefix = "iphoneblog-pending-"
+    /// The unique IDs of ChatKit's own rows for pending thread replies start so
+    /// (TimelineTableViewController swaps such a row for its event without animating).
+    static let pendingPrefix = "iphoneblog-pending-"
 
     /// The pending rows again, on the list as last built: the rest stays exactly as it is.
     private func refreshPendingReplies() {
