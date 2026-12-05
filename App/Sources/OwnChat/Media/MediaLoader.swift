@@ -123,7 +123,12 @@ final class MediaLoader: @unchecked Sendable {
         let key = Self.cacheKey(url: source.url(), thumbnail: size)
         let imageKey = Self.imageKey(key, maxPixels: maxPixels, animate: animate)
         if let image = images.object(forKey: imageKey as NSString) { return image }
-        let data = try await (size.map { try await thumbnailData(for: source, size: $0) } ?? data(for: source))
+        let data: Data
+        if let size {
+            data = try await thumbnailData(for: source, size: size)
+        } else {
+            data = try await self.data(for: source)
+        }
         let image = try await Task.detached(priority: .userInitiated) {
             guard let image = MediaDecoder.decode(data, maxPixels: maxPixels, animate: animate) else { throw MediaLoaderError.notAnImage }
             return image

@@ -117,7 +117,7 @@ final class MediaSender: ObservableObject {
     }
 
     /// What the SDK needs to know about the attachment.
-    static func attachment(for prepared: PreparedMedia) -> AttachmentKind {
+    nonisolated static func attachment(for prepared: PreparedMedia) -> AttachmentKind {
         let thumbnailInfo = prepared.thumbnail.map {
             ThumbnailInfo(height: UInt64($0.height), width: UInt64($0.width), mimetype: $0.mimeType, size: UInt64($0.size))
         }
@@ -143,7 +143,7 @@ final class MediaSender: ObservableObject {
 
     /// `m.relates_to` for a thread (MSC3440), with the fallback reply to the root for clients
     /// without threads.
-    static func threadRelationJSON(root: String) -> String {
+    nonisolated static func threadRelationJSON(root: String) -> String {
         let relation: [String: Any] = [
             "m.relates_to": [
                 "rel_type": "m.thread",

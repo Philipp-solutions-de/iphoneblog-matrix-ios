@@ -196,13 +196,22 @@ final class OwnMediaTests: XCTestCase {
     // MARK: Sending
 
     func testBlurhashOfASolidColour() {
-        // Mid grey, 8×8: every AC component is zero.
+        // Mid grey, 8×8. The DC is the colour itself; each AC component, being grey too, has
+        // equal red, green and blue. (The basis is sampled at pixel indices, so a flat picture
+        // still has small non-zero AC terms, as in the reference encoder.)
         let pixels = [UInt8](repeating: 128, count: 8 * 8 * 4)
         let hash = Blurhash.encode(pixels: pixels, width: 8, height: 8, componentsX: 4, componentsY: 3)
         XCTAssertEqual(hash.count, 28)
         XCTAssertEqual(hash.first, "L") // 4×3 components: 3 + 2×9 = 21 = "L"
         XCTAssertEqual(String(hash.dropFirst(2).prefix(4)), Blurhash.base83((128 << 16) + (128 << 8) + 128, length: 4))
-        XCTAssertTrue(hash.hasSuffix(String(repeating: Blurhash.base83(9 * 361 + 9 * 19 + 9, length: 2), count: 11)))
+        let digits = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~")
+        let ac = Array(hash.dropFirst(6))
+        for index in stride(from: 0, to: ac.count, by: 2) {
+            let value = digits.firstIndex(of: ac[index])! * 83 + digits.firstIndex(of: ac[index + 1])!
+            let (r, g, b) = (value / 361, (value / 19) % 19, value % 19)
+            XCTAssertEqual(r, g)
+            XCTAssertEqual(g, b)
+        }
     }
 
     func testThreadRelation() throws {
