@@ -366,7 +366,13 @@ class TimelineTableViewController: UIViewController {
         let newestItemIdentifier = snapshot.mainItemIdentifiers.first
         let currentNewestItemIdentifier = currentSnapshot.mainItemIdentifiers.first
         let newestItemIDChanged = snapshot.numberOfMainItems > 0 && currentSnapshot.numberOfMainItems > 0 && newestItemIdentifier != currentNewestItemIdentifier
-        let animated = isLive && !isSwitchingTimelines && newestItemIDChanged
+        // iphoneblog: a thread reply's own pending row giving way to its event is the same message,
+        // not a new one: swapped without the insert animation, which made the screen twitch up
+        // after each reply (Alex O., #bugs 2026-12-05).
+        let pendingRowBecameEvent = currentNewestItemIdentifier?.value.hasPrefix(TimelineController.pendingPrefix) == true
+            && newestItemIdentifier?.value.hasPrefix(TimelineController.pendingPrefix) == false
+            && snapshot.numberOfMainItems == currentSnapshot.numberOfMainItems
+        let animated = isLive && !isSwitchingTimelines && newestItemIDChanged && !pendingRowBecameEvent
         
         let layout: Layout? = if !isLive, newestItemIDChanged {
             snapshotLayout()
