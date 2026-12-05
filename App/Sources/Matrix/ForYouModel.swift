@@ -75,7 +75,8 @@ final class ForYouModel: ObservableObject {
                 Task { await session?.threadNames.load(roots) }
             }
             .store(in: &watches)
-        ChatScreens.provider.involvedThreads()
+        // Element's thread lists feed Für dich until our own views bring theirs (two-threads).
+        ChatScreens.element.involvedThreads()
             .receive(on: RunLoop.main)
             .sink { [weak self, weak session] threads in
                 self?.threads = threads
@@ -91,13 +92,15 @@ final class ForYouModel: ObservableObject {
             .sink { [weak session] ids in Task { await session?.threadNames.discover(roomIDs: ids) } }
             .store(in: &watches)
         // The thread cards in a channel ask for their names here (design C+).
-        ChatScreens.provider.setThreadNameLoader { [weak session] roomID, rootEventID in
-            Task { @MainActor in await session?.threadNames.load(roomID: roomID, rootEventID: rootEventID) }
+        for screens in ChatScreens.all {
+            screens.setThreadNameLoader { [weak session] roomID, rootEventID in
+                Task { @MainActor in await session?.threadNames.load(roomID: roomID, rootEventID: rootEventID) }
+            }
         }
         session.threadNames.$names
             .sink { [weak self] in
                 self?.threadNames = $0
-                ChatScreens.provider.setThreadNames($0)
+                for screens in ChatScreens.all { screens.setThreadNames($0) }
             }
             .store(in: &watches)
         session.rooms.$rooms.combineLatest(session.rooms.$channelIDs)
@@ -295,7 +298,7 @@ final class ForYouModel: ObservableObject {
         if filter != .threads { await session.mentions.markAllRead() }
         if filter != .mentions {
             let unread = threads.filter(\.isUnread)
-            if !unread.isEmpty { ChatScreens.provider.markThreadsSeen(unread) }
+            if !unread.isEmpty { ChatScreens.element.markThreadsSeen(unread) }
         }
         if filter == .all {
             for room in rooms {

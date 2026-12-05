@@ -187,7 +187,7 @@ struct OneChatTab: View {
     private func destination(_ route: Router.ChatRoute) -> some View {
         switch route {
         case .chat:
-            OneRoomView(session: session, router: router)
+            OneRoomView(session: session, router: router, screens: ChatScreens.element)
         case .videos:
             VideosView(episodes: episodes, router: router)
         case .episode(let episode):
@@ -196,11 +196,11 @@ struct OneChatTab: View {
                 if !router.chatPath.contains(.episode(episode)) { players.close(episode) }
             }
         case .room(let roomID):
-            ChatScreens.provider.roomScreen(roomID: roomID, host: session).id(roomID)
+            ChatScreens.element.roomScreen(roomID: roomID, host: session).id(roomID)
         case .thread(let thread):
-            ResolvedThreadScreen(thread: thread, session: session, router: router)
+            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
         case .threads:
-            ChatScreens.provider.threadsScreen(host: session)
+            ChatScreens.element.threadsScreen(host: session)
                 .navigationTitle("Threads")
                 .navigationBarTitleDisplayMode(.inline)
         case .video(let postID, let seconds, let page):
@@ -212,15 +212,17 @@ struct OneChatTab: View {
     }
 }
 
-/// The room bar and the open room.
-private struct OneRoomView: View {
+/// The room bar and the open room: in "one" on Element's views, in "two" on ours (`screens`).
+struct OneRoomView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
     @ObservedObject private var roomList: RoomListModel
+    let screens: ChatScreenProviding
 
-    init(session: ChatSession, router: Router) {
+    init(session: ChatSession, router: Router, screens: ChatScreenProviding) {
         self.session = session
         self.router = router
+        self.screens = screens
         roomList = session.rooms
     }
 
@@ -236,7 +238,7 @@ private struct OneRoomView: View {
         VStack(spacing: 0) {
             RoomBar(rooms: session.oneRooms, current: current, summary: summary) { router.openRoom($0) }
             if let current {
-                ChatScreens.provider.roomScreenUnderBar(roomID: current, host: session)
+                screens.roomScreenUnderBar(roomID: current, host: session)
                     .id(current)
             } else {
                 ProgressView().frame(maxHeight: .infinity)

@@ -125,4 +125,65 @@ final class RouterTests: XCTestCase {
         router.applyStart(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"])
         XCTAssertEqual(router.chatPath, [])
     }
+
+    // MARK: Ich › Chat-Ansicht (#two)
+
+    /// With "Eigen", a tap in Für dich opens the thread in "two" on our own views; with
+    /// "Element" in "one". The switch is kept.
+    func testTheSwitchDecidesWhereFuerDichOpens() {
+        let before = ChatViewChoice.stored
+        defer { ChatViewChoice.stored = before }
+        let router = Router()
+        router.isMember = true
+        router.chatViews = .own
+        XCTAssertEqual(ChatViewChoice.stored, .own)
+        XCTAssertTrue(ChatScreens.current === ChatScreens.own)
+        router.tab = .forYou
+        router.openThread(roomID: "!a", rootEventID: "$root")
+        XCTAssertEqual(router.tab, .two)
+        XCTAssertEqual(router.twoPath, [.thread(.init(roomID: "!a", rootEventID: "$root"))])
+        XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"))
+
+        router.chatViews = .element
+        XCTAssertTrue(ChatScreens.current === ChatScreens.element)
+        router.tab = .forYou
+        router.openRoom("!b")
+        XCTAssertEqual(router.tab, .chat)
+        XCTAssertEqual(router.chatPath, [.chat])
+    }
+
+    /// Inside "one" or "two" a tap stays in that tab, whatever the switch says; a push follows
+    /// the switch.
+    func testTheChatTabsKeepTheirOwnViews() {
+        let before = ChatViewChoice.stored
+        defer { ChatViewChoice.stored = before }
+        let router = Router()
+        router.isMember = true
+        router.chatViews = .element
+        router.tab = .two
+        router.openThread(roomID: "!a", rootEventID: "$r")
+        XCTAssertEqual(router.tab, .two)
+        XCTAssertEqual(router.chatPath, [])
+        XCTAssertTrue(ChatScreens.provider(for: .two) === ChatScreens.own)
+        XCTAssertTrue(ChatScreens.provider(for: .chat) === ChatScreens.element)
+
+        router.chatViews = .own
+        router.tab = .chat
+        router.openRoom("!b")
+        XCTAssertEqual(router.tab, .chat)
+        router.openRoom("!c", outside: true)
+        XCTAssertEqual(router.tab, .two)
+        XCTAssertEqual(router.twoPath, [])
+        XCTAssertTrue(router.isOnScreen(roomID: "!c", threadRootEventID: nil))
+    }
+
+    /// Without #one there is no "two": the switch falls back to "one".
+    func testNoTwoForNonMembers() {
+        let before = ChatViewChoice.stored
+        defer { ChatViewChoice.stored = before }
+        let router = Router()
+        router.chatViews = .own
+        router.openRoom("!a")
+        XCTAssertEqual(router.tab, .chat)
+    }
 }

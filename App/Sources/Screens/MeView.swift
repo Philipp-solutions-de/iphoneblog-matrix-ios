@@ -72,6 +72,20 @@ struct MeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
+                // Whose conversation views open from Für dich, pushes, links, the blog and the
+                // search: Element X's or our own. "one" and "two" keep theirs (ChatScreens).
+                GroupHeader("Chat")
+                SettingsGroup {
+                    SettingsRow(label: "Chat-Ansicht") {
+                        Picker("Chat-Ansicht", selection: $router.chatViews) {
+                            ForEach(ChatViewChoice.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                        .accessibilityIdentifier("me.chatViews")
+                    }
+                }
+
                 GroupHeader("Konto")
                 SettingsGroup {
                     LinkRow(label: "Konto auf iphoneblog.de", external: true) {

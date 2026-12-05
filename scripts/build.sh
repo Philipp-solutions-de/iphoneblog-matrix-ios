@@ -325,6 +325,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         run build "${common[@]}" -scheme iphoneblog -destination 'generic/platform=iOS Simulator' build
         ;;
     test)
+        # Our own chat views stay free of Element's code (docs/architecture.md, "#two").
+        scripts/check-ownchat-clean.sh
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
         # In CI the job's one simulator (fresh_simulator): the unit tests would otherwise boot
         # the runner's old one, which the next step deletes for a clone.

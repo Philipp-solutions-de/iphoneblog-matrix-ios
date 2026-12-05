@@ -126,7 +126,7 @@ struct DiscussionView: View {
         case .ready:
             if isMember, let session, let roomID = session.blogRoomID, let rootEventID {
                 // Members: the conversation views, with the composer that answers in the thread.
-                ChatScreens.provider.discussionScreen(roomID: roomID, rootEventID: rootEventID, host: session, startPostInHeader: true)
+                ChatScreens.current.discussionScreen(roomID: roomID, rootEventID: rootEventID, host: session, startPostInHeader: true)
             } else {
                 readOnly
             }

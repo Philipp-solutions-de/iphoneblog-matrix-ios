@@ -394,6 +394,43 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
   a red build after an SDK bump may need a re-sync of the matching Element X release, which
   pins the same SDK line.
 
+**#two: our own chat views** (Thorsten, 2026-12-04). The conversation views from Element X are
+AGPL, and that licence is the open question before the App Store. So we write our own, on the
+same SDK layer (`matrix-sdk-ui`, Apache-2.0), and run both side by side until ours can replace
+Element's. Tab "two", right after "one" and for members only, shows the same room bar and the same
+open room (`Router.currentRoomID`) as "one", on our views; "one" keeps Element's.
+
+- **Where.** `App/Sources/OwnChat/`, in the app target: no framework, no Element code.
+  `scripts/check-ownchat-clean.sh` (run by `scripts/build.sh test`) fails on an import of ChatKit
+  or Compound or an Element type's name there. Nothing is copied, translated or paraphrased from
+  `Vendor/ElementX/ElementX/` or `compound-ios/`; the behaviour spec is the running app and our web
+  chat (`iphoneblog-chat-web`).
+- **The switch.** `ChatScreens` holds both providers: `.element` (tab "one", always), `.own` (tab
+  "two", always) and `.current`, which follows Ich › Chat (Chat-Ansicht: Element or Eigen, kept in
+  UserDefaults, Element by default). A room, thread or message opened from outside the two tabs
+  (Für dich, a link, a search hit) opens in "one" with Element and in "two" with Eigen; a push
+  does so from any tab (`Router.chatTab(outside:)`); a tap inside "one" or "two" stays there. The
+  blog's discussions use `.current`. Für dich's thread list still comes from Element's views until
+  ours bring theirs.
+- **Done (two-base).** `OwnChatScreens` (room, room under the bar, thread, focus on a message,
+  bots); `OwnTimeline` on the SDK's `Timeline`: the diffs mapped to our values off the main thread
+  and applied in order, items keyed by the SDK's unique ID (a local echo keeps its cell),
+  back-pagination with a start-reached state, text sent as markdown with its local echo (sending,
+  failed and a tap to retry), reactions, the read receipt for the newest message on screen with
+  `ChatHost.didSee`, and `m.fully_read` moved on leaving, never backwards. `OwnTimelineView`: a
+  flipped `UICollectionView` (row 0 the newest message at the bottom) with a diffable data source
+  and SwiftUI cells, so it opens at the newest message, keeps its place when older ones load
+  above or new ones arrive while the reader is further up, loads older ones near the top and goes
+  to the end after a send. Minimal rows, one file per kind (`Timeline/Rows/`), and a minimal
+  composer (`Composer/`). `OwnTimelineDiffTests`, `RouterTests` and `TwoTabUITests` cover it.
+- **Next.** two-rows: formatted bodies, replies, the "Neu" divider and its pill, the message
+  menu (`OwnRowActions`, `OwnMessage`). two-composer: mentions, replies, edits, attachments and
+  GIFs (`OwnComposer`'s `leading` and `onSend`, `OwnTimeline.send(_:)`), "Nur das Team schreibt
+  hier". two-threads: the Threads list, thread names, Für dich's threads (`Threads/`, the
+  `// two-threads` stubs in `OwnChatScreens`). two-media: pictures, video, files (`Media/`,
+  `OwnImage`). An event-focused timeline for a message far back (today `focus` loads up to 20
+  pages).
+
 **Licence.** `LICENSE` is AGPL-3.0. `NOTICE` names Element Creations Ltd and New Vector Ltd
 for the files under `Vendor/ElementX/` (their headers stay), and the Apache-2.0 matrix-rust-sdk.
 Publishing AGPL code on the App Store under Thorsten's account is a question to settle before

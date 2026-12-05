@@ -111,7 +111,8 @@ final class ChatSession: ObservableObject, ChatHost {
             await resolveRooms()
             StartTrace.mark("rooms resolved")
         }
-        try await ChatScreens.provider.start(host: self)
+        // Both sets of views: "one" shows Element's, "two" ours (ChatScreens).
+        for screens in ChatScreens.all { try await screens.start(host: self) }
         StartTrace.mark("chat screens ready")
         mentions.attach(to: self)
         threadNames.attach(to: self)
@@ -474,7 +475,7 @@ final class ChatSession: ObservableObject, ChatHost {
         if let root = await threadRoot(of: eventID, in: roomID) {
             // The thread opens on the linked reply, not where the reader stopped.
             if !router.isOnScreen(roomID: roomID, threadRootEventID: root) {
-                ChatScreens.provider.focus(roomID: roomID, threadRootEventID: root, eventID: eventID)
+                ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID)
             }
             router.openThread(roomID: roomID, rootEventID: root)
         } else {
@@ -568,7 +569,7 @@ final class ChatSession: ObservableObject, ChatHost {
         #if DEBUG
         if let list = ProcessInfo.processInfo.environment["IPHONEBLOG_BOTS"], !list.isEmpty {
             let bots = Set(list.split(separator: ",").map(String.init))
-            ChatScreens.provider.setBots(bots)
+            for screens in ChatScreens.all { screens.setBots(bots) }
             SharedStorage.bots = bots
             return
         }
@@ -579,7 +580,7 @@ final class ChatSession: ObservableObject, ChatHost {
               (response as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let bots = json["bots"] as? [String] else { return }
-        ChatScreens.provider.setBots(Set(bots))
+        for screens in ChatScreens.all { screens.setBots(Set(bots)) }
         SharedStorage.bots = Set(bots)
     }
 
