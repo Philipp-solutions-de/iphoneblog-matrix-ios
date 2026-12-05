@@ -49,8 +49,10 @@ struct VideosView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text("Videos").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text("Gewusst wie · \(max(episodes.total, episodes.episodes.count)) Folgen")
+                    Text(filter == .podcast ? "Podcasts" : "Videos").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                    // The route counts every item; a filter's count would be only the pages loaded.
+                    Text(filter == .all ? "Gewusst wie · \(max(episodes.total, episodes.episodes.count)) Folgen"
+                         : filter == .podcast ? "Kalenderwochen" : "Gewusst wie")
                         .font(.system(size: 12)).foregroundStyle(Theme.ink3)
                         .accessibilityIdentifier("videos.subtitle")
                 }
