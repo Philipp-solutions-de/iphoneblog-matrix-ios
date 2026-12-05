@@ -79,7 +79,9 @@ targets:
     type: application
     platform: iOS
     sources:
+      # The folders' README.md files are notes for us, not app resources.
       - path: App/Sources
+        excludes: ["**/*.md"]
       - path: App/Generated
       - path: App/Resources
       # The licence and the notices, shown under Ich → Lizenzen (LicensesView): one source.

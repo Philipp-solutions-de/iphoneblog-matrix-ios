@@ -47,7 +47,8 @@ struct RootView: View {
         case .signedOut, .signingIn:
             MainView(router: model.router, session: nil)
         case .signedIn(let session):
-            SignedInMain(router: model.router, session: session)
+            // Debug only: the media playground with -IPHONEBLOG_MEDIA_PLAYGROUND (OwnChat/Media).
+            SignedInMain(router: model.router, session: session).mediaPlayground(client: session.client)
         }
     }
 }
