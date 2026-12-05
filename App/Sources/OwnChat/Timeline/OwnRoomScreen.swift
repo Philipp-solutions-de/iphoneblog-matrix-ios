@@ -25,10 +25,7 @@ struct OwnRoomScreen: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            if let intent = timeline.composerIntent {
-                OwnComposerIntentBar(intent: intent) { timeline.cancelComposerIntent() }
-            }
-            OwnComposer(placeholder: placeholder, onSend: { timeline.submit(text: $0) })
+            OwnComposerBar(timeline: timeline, host: host, placeholder: placeholder)
         }
         .background(Theme.background)
         .navigationTitle(showsTitle ? roomName : "")
@@ -83,34 +80,4 @@ struct OwnRoomScreen: View {
 struct OwnMessageTarget: Identifiable {
     let id = UUID()
     let message: OwnMessage
-}
-
-/// Above the composer while an answer or an edit is under way: what it is about and a ✕. Until
-/// two-media's composer shows the intent itself.
-struct OwnComposerIntentBar: View {
-    let intent: OwnComposerIntent
-    let cancel: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: intent.kind == .reply ? "arrowshape.turn.up.left" : "pencil")
-                .foregroundStyle(Theme.teal)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(intent.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.teal)
-                Text(intent.preview).font(.system(size: 13)).foregroundStyle(Theme.ink2).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Button(action: cancel) {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.ink3)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Abbrechen")
-            .accessibilityIdentifier("two.intent.cancel")
-        }
-        .padding(.horizontal, Theme.Space.page)
-        .padding(.vertical, 8)
-        .background(Theme.surface)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("two.intent")
-    }
 }
