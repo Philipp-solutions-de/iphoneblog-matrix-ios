@@ -54,6 +54,27 @@ if ! xcrun simctl list runtimes 2>/dev/null | grep -q "^iOS $sdk "; then
     xcrun simctl list runtimes | grep -q "^iOS $sdk " || { log "iOS $sdk runtime still missing"; exit 1; }
 fi
 log "Xcode $(xcodebuild -version | head -1 | cut -d' ' -f2), iOS $sdk runtime present"
+
+# The runner's simulators keep every test run's apps and data: 23 GB on the Mac Studio by
+# 2026-12-02. Daily, as the runner user: delete the simulators of removed runtimes, delete the
+# ones that are not the runners' own "… (CI n)" devices (build.sh makes a missing one again), and
+# erase the runners' own ones. Only shut-down simulators: a running job's simulator is booted.
+runner_user=ci
+if id "$runner_user" >/dev/null 2>&1; then
+    sudo -u "$runner_user" -H env DEVELOPER_DIR="$DEVELOPER_DIR" xcrun simctl delete unavailable || true
+    sudo -u "$runner_user" -H env DEVELOPER_DIR="$DEVELOPER_DIR" xcrun simctl list -j devices |
+        /usr/bin/python3 -c '
+import json, sys
+for devices in json.load(sys.stdin)["devices"].values():
+    for d in devices:
+        if d["state"] == "Shutdown":
+            print(("erase" if "(CI " in d["name"] else "delete") + " " + d["udid"])' |
+        while read -r action udid; do
+            sudo -u "$runner_user" -H env DEVELOPER_DIR="$DEVELOPER_DIR" xcrun simctl "$action" "$udid" || true
+        done
+    log "simulators of $runner_user cleaned: $(du -sh "/Users/$runner_user/Library/Developer/CoreSimulator" 2>/dev/null | cut -f1)"
+fi
+
 touch "$ready"
 # On a laptop the power switch decides: it starts the runners only on power (power-switch.sh).
 if [ -x "$power_switch" ]; then "$power_switch"; else start_runner; fi

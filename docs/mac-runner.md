@@ -404,6 +404,9 @@ job when the Mac has another major version, or no simulator runtime for its SDK.
   (`xcodebuild -downloadPlatform iOS`, 8.3 GB, no Apple ID needed, about an hour). **While
   Xcode is not ready it stops the runner**, so GitHub sees the Mac offline and every job goes
   to GitHub's runner instead of failing; it starts the runner again when the runtime is in.
+  **It also cleans the runner's simulators** (they held 23 GB on 2026-12-02): it deletes the
+  shut-down ones that are not a runner's own `iPhone 17 Pro (CI n)` and erases those. A booted
+  simulator belongs to a running job and stays.
   Log: `/var/log/ci-runner-xcode.log`. To run it now:
   `sudo launchctl kickstart -k system/de.iphoneblog.ci-runner.xcode`.
 - **The runner** updates itself to each new release.
