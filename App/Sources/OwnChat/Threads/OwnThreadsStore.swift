@@ -149,7 +149,7 @@ final class OwnThreadsStore: ObservableObject {
         for entry in services.values { entry.handle.cancel() }
     }
 
-    static func key(_ roomID: String, _ rootEventID: String) -> String { "\(roomID)|\(rootEventID)" }
+    nonisolated static func key(_ roomID: String, _ rootEventID: String) -> String { "\(roomID)|\(rootEventID)" }
 
     /// Loads the threads of every joined room and keeps them live. Safe to call again.
     func start() async {
