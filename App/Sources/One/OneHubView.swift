@@ -379,6 +379,9 @@ struct EpisodeCoverFlow: View {
                         .buttonStyle(.plain)
                         .frame(width: Self.cardWidth)
                         .accessibilityIdentifier("one.episode")
+                        // In the row's order, the front card first: by position alone a turned
+                        // neighbour, whose 3D frame reaches higher, came before it (the nightly run).
+                        .accessibilitySortPriority(Double(episodes.count - index + 1))
                         .modifier(CoverFlowPlacement(flat: flat, width: width, margin: margin, stride: stride))
                         // The centred card in front, each further one behind the one before.
                         .zIndex(-Double(abs(index - centre)))
