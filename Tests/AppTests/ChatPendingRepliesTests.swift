@@ -51,6 +51,43 @@ final class ChatPendingRepliesTests: XCTestCase {
         XCTAssertEqual(book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: []).map(\.body), ["bleibt"])
     }
 
+    /// The event came before the send queue named it: the thread holds your message with the
+    /// reply's text, so the row goes at once instead of standing beside it (Alex O.'s recording).
+    func testTheEventBeforeTheQueueSaysSoStillReplacesTheRow() {
+        var book = PendingReplyBook()
+        let sent = Date()
+        book.add(PendingReply(id: "a", roomID: "!r", threadRootID: "$root", body: "Test", html: nil, createdAt: sent))
+        let own = [PendingReplyBook.OwnMessage(eventID: "$e1", body: "Test", date: sent.addingTimeInterval(0.4))]
+        XCTAssertEqual(book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: ["$e1"], ownMessages: own), [])
+        XCTAssertEqual(book.replies, [])
+    }
+
+    func testAnOlderMessageWithTheSameTextIsNotTheReply() {
+        var book = PendingReplyBook()
+        let sent = Date()
+        book.add(PendingReply(id: "a", roomID: "!r", threadRootID: "$root", body: "ok", html: nil, createdAt: sent))
+        let older = [PendingReplyBook.OwnMessage(eventID: "$old", body: "ok", date: sent.addingTimeInterval(-60))]
+        XCTAssertEqual(book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: ["$old"], ownMessages: older).map(\.id), ["a"])
+    }
+
+    func testTwoSameRepliesTakeOneEventEach() {
+        var book = PendingReplyBook()
+        let sent = Date()
+        book.add(PendingReply(id: "a", roomID: "!r", threadRootID: "$root", body: "ja", html: nil, createdAt: sent))
+        book.add(PendingReply(id: "b", roomID: "!r", threadRootID: "$root", body: "ja", html: nil, createdAt: sent.addingTimeInterval(1)))
+        let one = [PendingReplyBook.OwnMessage(eventID: "$e1", body: "ja", date: sent.addingTimeInterval(0.5))]
+        XCTAssertEqual(book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: ["$e1"], ownMessages: one).map(\.id), ["b"])
+    }
+
+    func testAMentionMatchesByItsPlainText() {
+        var book = PendingReplyBook()
+        let sent = Date()
+        book.add(PendingReply(id: "a", roomID: "!r", threadRootID: "$root", body: "Hey [Anna](https://matrix.to/#/@anna:x) du",
+                              html: nil, createdAt: sent))
+        let own = [PendingReplyBook.OwnMessage(eventID: "$e1", body: "Hey Anna du", date: sent)]
+        XCTAssertEqual(book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: ["$e1"], ownMessages: own), [])
+    }
+
     func testFailureAndRetry() {
         var book = PendingReplyBook()
         book.add(reply("a"))
