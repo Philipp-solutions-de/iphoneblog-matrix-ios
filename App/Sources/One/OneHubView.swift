@@ -2,6 +2,7 @@ import AVFoundation
 import AudioToolbox
 import OSLog
 import SwiftUI
+import UIKit
 
 /// The #one tab's root for members, draft B (Thorsten, 2026-11-20: "The middle one (B). The
 /// videos at the top with 'coverflow'"): the newest episodes as a cover flow, then Threads and
@@ -496,7 +497,10 @@ struct AllVideosCard: View {
 /// click per 30 ms dropped more ("out of sync … late and/or lost"). So the click is loaded once
 /// into an audio engine and played at once, every time, on one of several players so quick
 /// clicks overlap instead of cutting each other off. The ambient session leaves other audio
-/// playing and goes quiet with the silent switch, as the picker does.
+/// playing and goes quiet with the silent switch, as the picker does. A video or podcast sets
+/// the session to .playback, which ignores the switch, and the clicks sounded on silent after
+/// any video (Kyrios, #bugs 2026-12-05): each click puts .ambient back first, and while one of
+/// the app's players plays, it is a tap of the Taptic Engine instead.
 @MainActor final class PickerClick {
     static let shared = PickerClick()
     /// iOS's own tick sounds, the picker's first; the first one this iPhone has is used.
@@ -529,7 +533,15 @@ struct AllVideosCard: View {
         engine.prepare()
     }
 
+    private let haptic = UISelectionFeedbackGenerator()
+
     func play() {
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .ambient {
+            guard !EpisodePlayer.anyPlaying else { haptic.selectionChanged(); return }
+            engine.stop()
+            try? session.setCategory(.ambient, options: .mixWithOthers)
+        }
         guard let buffer, !players.isEmpty else { AudioServicesPlaySystemSound(1157); return }
         if !engine.isRunning {
             do { try AVAudioSession.sharedInstance().setActive(true); try engine.start() } catch { return }

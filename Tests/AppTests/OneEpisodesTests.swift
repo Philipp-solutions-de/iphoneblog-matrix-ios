@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import iphoneblog
 
@@ -123,5 +124,15 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertEqual(progress.label("v"), "Gesehen")
         // Kept across instances (a relaunch).
         XCTAssertEqual(PlaybackProgress(defaults: defaults).label("v"), "Gesehen")
+    }
+
+    /// The cover flow's click is quiet on silent (Kyrios, #bugs 2026-12-05): a video had left the
+    /// session in .playback, which ignores the silent switch; a click puts .ambient back.
+    @MainActor
+    func testTheClickPutsTheAmbientSessionBack() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .moviePlayback)
+        PickerClick.shared.play()
+        XCTAssertEqual(session.category, .ambient)
     }
 }
