@@ -18,7 +18,7 @@ struct OneHubView: View {
     @ObservedObject private var progress = PlaybackProgress.shared
     #if DEBUG
     /// The hidden "Coverflow-Stil" switch: a long press on "#one" (debug builds only).
-    @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.heute.rawValue
+    @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.standard.rawValue
     #endif
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
@@ -790,18 +790,19 @@ struct CoverFlowSnap: ScrollTargetBehavior {
 
 /// How the cover flow tells a podcast from a video (Thorsten, 2026-12-06: "3 Designvarianten").
 /// Debug builds pick one with a long press on "#one" (or `-coverflowStyle <raw value>` at launch);
-/// every other build shows `.heute`.
+/// every other build shows `.standard`. Thorsten chose D (2026-12-06).
 enum CoverFlowStyle: String, CaseIterable, Identifiable {
     case heute, farbe, mitte, badge, dauer, film
     static let key = "coverflowStyle"
+    static let standard = CoverFlowStyle.dauer
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .heute: "Heute · Form + Kreis"
+        case .heute: "Vorher · Form + Kreis"
         case .farbe: "A · Video-Icon rot"
         case .mitte: "B · Play-Button mittig"
         case .badge: "C · Badge in der Ecke"
-        case .dauer: "D · Dauer mit Icon"
+        case .dauer: "D · Dauer mit Icon (Standard)"
         case .film: "E · Filmstreifen"
         }
     }
@@ -822,14 +823,14 @@ struct EpisodeCard: View {
     /// The centred card in the cover flow: only it shows its text, the ones behind just the poster.
     var front = true
 
-    @AppStorage(CoverFlowStyle.key) private var storedStyle = CoverFlowStyle.heute.rawValue
+    @AppStorage(CoverFlowStyle.key) private var storedStyle = CoverFlowStyle.standard.rawValue
 
-    /// Debug builds follow the hidden switch; every other build shows today's style.
+    /// Debug builds follow the hidden switch; every other build shows the standard, D.
     private var style: CoverFlowStyle {
         #if DEBUG
-        CoverFlowStyle(rawValue: storedStyle) ?? .heute
+        CoverFlowStyle(rawValue: storedStyle) ?? .standard
         #else
-        .heute
+        .standard
         #endif
     }
 
@@ -969,21 +970,24 @@ struct EpisodeCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if let label = episode.kindLabel {
+            if let label = headline {
                 Text(label)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
             }
             // Larger (Thorsten, 2026-12-04: "Episodetitel Font-Size bitte größer"; was 15).
-            Text(episode.title)
+            Text(style == .dauer && episode.isAudio ? episode.titleWithoutWeek : episode.title)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
                 .multilineTextAlignment(.leading)
-            Text(status)
-                .font(.system(size: 12, weight: entry?.started == true ? .semibold : .regular).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.85))
+            // D has the length in its badge: two lines, no third (Thorsten, 2026-12-06).
+            if style != .dauer {
+                Text(status)
+                    .font(.system(size: 12, weight: entry?.started == true ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+            }
         }
         .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
         .padding(.horizontal, 10)
@@ -994,6 +998,13 @@ struct EpisodeCard: View {
         // Behind the centred card the text would be turned away: the poster alone.
         .opacity(front ? 1 : 0)
         .animation(.easeOut(duration: 0.15), value: front)
+    }
+
+    /// The small line above the title. D: "Podcast · KW 48", or "Folge 525 · 3. Nov.".
+    private var headline: String? {
+        guard style == .dauer, !episode.isAudio else { return episode.kindLabel }
+        let parts = [episode.numberLabel, episode.shortDateLabel].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// A podcast's card is square, a video's 3:2.

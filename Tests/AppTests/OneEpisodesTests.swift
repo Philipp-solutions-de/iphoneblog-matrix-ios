@@ -46,6 +46,22 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertEqual(page.episodes[0].caption?.lang, "de")
         XCTAssertNil(page.episodes[1].poster)
         XCTAssertEqual(page.episodes[0].dateLabel, "Di., 17. Nov.")
+        XCTAssertEqual(page.episodes[0].shortDateLabel, "17. Nov.")
+    }
+
+    /// The cover flow's caption (design D, 2026-12-06): "KW 48" stands above the title, so the
+    /// title drops its "Kalenderwoche 48:".
+    func testTheTitleDropsItsWeek() throws {
+        func episode(_ title: String) throws -> Episode {
+            try JSONDecoder().decode(Episode.self, from: Data("""
+                {"post_id": 1, "title": "\(title)", "published": "2026-12-01T06:00:00Z", "video_id": null,
+                 "kind": "podcast", "files": [], "captions": []}
+                """.utf8))
+        }
+        XCTAssertEqual(try episode("Kalenderwoche 48: Black Friday und iOS 27.2").titleWithoutWeek, "Black Friday und iOS 27.2")
+        XCTAssertEqual(try episode("Kalenderwoche 49:„Porch Pirates“").titleWithoutWeek, "„Porch Pirates“")
+        XCTAssertEqual(try episode("Fokus-Modi, die wirklich helfen").titleWithoutWeek, "Fokus-Modi, die wirklich helfen")
+        XCTAssertEqual(try episode("Kalenderwoche 49:").titleWithoutWeek, "Kalenderwoche 49:", "nothing left: keep the title")
     }
 
     /// A Kalenderwochen podcast (Thorsten, 2026-12-04): audio by `kind`, or by audio files alone.
