@@ -223,14 +223,15 @@ final class OneEpisodesTests: XCTestCase {
     @MainActor
     func testTheClickPutsTheAmbientSessionBack() throws {
         let session = AVAudioSession.sharedInstance()
+        // A player another test left in the session keeps the click to the tap alone, by design;
+        // this test is about the session nobody holds.
+        EpisodePlayers.shared.dismissNowPlaying()
+        XCTAssertFalse(EpisodePlayer.holdsSession, "a player holds the session; the click would leave it alone")
         try session.setCategory(.playback, mode: .moviePlayback)
         PickerClick.shared.play()
         // The click sets the session on its own queue, off the main thread (the first-swipe
-        // hitch, 7bc9773), so the category changes a moment later.
-        let deadline = Date().addingTimeInterval(3)
-        while session.category != .ambient, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        }
+        // hitch, 7bc9773): wait for that queue, however slow the machine.
+        PickerClick.shared.settle()
         XCTAssertEqual(session.category, .ambient)
     }
 }

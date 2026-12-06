@@ -615,6 +615,9 @@ final class PickerClick: @unchecked Sendable {
         }
     }
 
+    /// Waits until every click handed to the queue has run (tests: the session changes there).
+    func settle() { queue.sync {} }
+
     /// The tock and the engine with a dozen players, once. On `queue`.
     private func load() {
         guard engine == nil else { return }
