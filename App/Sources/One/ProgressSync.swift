@@ -45,7 +45,12 @@ final class ProgressSync {
     private var pausedUntil: Date = .distantPast
     private var failures = 0
     private var running = false
-    private var again = false
+    /// Work asked for and not yet done: a trigger while a request runs adds its own here, and
+    /// the running chain does it once afterwards.
+    private var wantPull = false
+    private var wantPush = false
+    /// Callers whose work was queued behind a running chain; resumed when the chain ends.
+    private var waiters: [CheckedContinuation<Void, Never>] = []
     private var observers: [NSObjectProtocol] = []
     private let log = Logger(subsystem: Brand.bundleID, category: "progress")
     private static let sinceKey = "one.playback.since"
@@ -79,18 +84,14 @@ final class ProgressSync {
     /// Launch, opening #one, the foreground: fetch what is newer, then send what is pending.
     func sync(force: Bool = true) async {
         guard force || now().timeIntervalSince(lastPull) >= 10 else { return }
-        await run { account in
-            try await self.sendDeleteIfPending(account)
-            try await self.pull(account)
-            try await self.pushPending(account)
-        }
+        wantPull = true
+        wantPush = true
+        await drain()
     }
 
     func push() async {
-        await run { account in
-            try await self.sendDeleteIfPending(account)
-            try await self.pushPending(account)
-        }
+        wantPush = true
+        await drain()
     }
 
     /// "Wiedergabeverlauf löschen". The device forgets at once; the service when it answers.
@@ -125,18 +126,36 @@ final class ProgressSync {
         case body
     }
 
-    /// One request chain at a time; a trigger while one runs runs it once more afterwards.
-    private func run(_ body: @escaping (Account) async throws -> Void) async {
-        guard now() >= pausedUntil, let account = await account() else { return }
-        if running { again = true; return }
+    /// One request chain at a time. A trigger while one runs has queued its own work (wantPull,
+    /// wantPush) and waits here; the chain does that work once, then lets every waiter go, so a
+    /// background task ends only after its PUT went out.
+    private func drain() async {
+        if running {
+            await withCheckedContinuation { waiters.append($0) }
+            return
+        }
         running = true
-        defer { running = false }
-        repeat {
-            again = false
+        defer {
+            running = false
+            let done = waiters
+            waiters = []
+            done.forEach { $0.resume() }
+        }
+        while wantPull || wantPush {
+            // Paused after a failure, or signed out: the work stays queued for the next trigger.
+            guard now() >= pausedUntil, let account = await account() else { return }
+            let pull = wantPull, push = wantPush
+            wantPull = false
+            wantPush = false
             do {
-                try await body(account)
+                try await sendDeleteIfPending(account)
+                if pull { try await self.pull(account) }
+                if push { try await pushPending(account) }
                 failures = 0
             } catch {
+                // What failed stays queued; pending keys stay pending in PlaybackProgress anyway.
+                wantPull = wantPull || pull
+                wantPush = wantPush || push
                 failures += 1
                 let pause: TimeInterval
                 if case Failure.status(404) = error { pause = 600 } else { pause = min(600, Self.interval * pow(2, Double(failures - 1))) }
@@ -144,7 +163,7 @@ final class ProgressSync {
                 log.info("progress sync failed, next try in \(Int(pause)) s: \(String(describing: error), privacy: .public)")
                 return
             }
-        } while again
+        }
     }
 
     private func sendDeleteIfPending(_ account: Account) async throws {

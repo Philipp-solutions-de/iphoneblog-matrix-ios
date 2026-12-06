@@ -88,6 +88,9 @@ final class Router: ObservableObject {
     private static let lastRoomKey = "one.lastRoom"
     /// The room on screen in #one, if any.
     var selectedRoomID: String? { currentRoomID }
+    /// "Für dich": a thread opened from it, on top of the list, so back returns to the list at
+    /// the same place and filter. Only `.thread` is pushed here.
+    @Published var forYouPath: [ChatRoute] = []
     /// Blog: the open discussion on top of the blog.
     @Published var blogPath: [DiscussionRoute] = []
     /// Ich: the overview at the root, one of its pages on top (variant B, Thorsten 2026-12-06).
@@ -156,6 +159,7 @@ final class Router: ObservableObject {
             blogPath = []
             chatPath = []
             mePath = []
+            forYouPath = []
             #if TWO
             twoPath = []
             #endif
@@ -285,6 +289,11 @@ final class Router: ObservableObject {
             case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
             default: return false
             }
+        case .forYou:
+            if case .thread(let thread)? = forYouPath.last {
+                return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            }
+            return false
         #if TWO
         case .two:
             switch twoPath.last {
@@ -324,6 +333,7 @@ final class Router: ObservableObject {
             return route
         }
         chatPath = chatPath.map(correct)
+        forYouPath = forYouPath.map(correct)
         #if TWO
         twoPath = twoPath.map(correct)
         #endif
@@ -335,8 +345,14 @@ final class Router: ObservableObject {
             blogPath = [.thread(rootEventID: rootEventID)]
             return
         }
-        let target = chatTab(outside: outside)
         let thread = ChatRoute.thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID))
+        // From "Für dich" the thread goes on top of it, so back returns to "Für dich" (Thorsten,
+        // 2026-12-06: back from a thread landed in the room). A push still opens the chat tab.
+        if !outside, tab == .forYou {
+            forYouPath.append(thread)
+            return
+        }
+        let target = chatTab(outside: outside)
         // From the Threads list or a search, the thread goes on top, so back returns there.
         #if TWO
         let top = target == .two ? twoPath.last : chatPath.last
@@ -430,6 +446,7 @@ final class Router: ObservableObject {
         tab = .blog
         chatPath = []
         mePath = []
+        forYouPath = []
         #if TWO
         twoPath = []
         #endif
