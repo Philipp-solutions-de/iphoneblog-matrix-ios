@@ -18,6 +18,17 @@ struct MeView: View {
     @State private var cropping: PickedImage?
     /// The upload's share, 0 to 1, while it runs (Alex: the web gave no feedback at all).
     @State private var uploadProgress: Double?
+    /// The member's private video feed, as `/konto/` shows it (2026-12-06).
+    @StateObject private var videoFeed: VideoFeedModel
+
+    init(session: ChatSession, prefs: NotificationPrefs, router: Router) {
+        self.session = session
+        self.prefs = prefs
+        self.router = router
+        _videoFeed = StateObject(wrappedValue: VideoFeedModel(source: VideoFeedModel.source { [weak session] in
+            await MainActor.run { try? session?.client.session().accessToken }
+        }))
+    }
 
     var body: some View {
         ScrollView {
@@ -112,6 +123,9 @@ struct MeView: View {
                 // Where each #one episode stopped, kept for the account (ADR-0001 §8).
                 GroupHeader("#one")
                 SettingsGroup {
+                    if session.isOneMember, let feed = videoFeed.feed {
+                        VideoFeedRows(feed: feed, router: router)
+                    }
                     Button { confirmClearProgress = true } label: {
                         SettingsRow(label: "Wiedergabeverlauf löschen", labelColor: Theme.coralText)
                     }
@@ -157,6 +171,10 @@ struct MeView: View {
         // someone who went to Ich first saw no rooms there.
         .task(id: session.isOneMember) { await session.loadOneRooms() }
         .task(id: session.oneRooms.map(\.id)) { await prefs.load() }
+        // Asked each time Ich opens: the address is the member's, and a lapsed one loses it.
+        .task(id: session.isOneMember) {
+            if session.isOneMember { await videoFeed.load() } else { videoFeed.clear() }
+        }
         .sheet(isPresented: $showLicenses) {
             NavigationStack {
                 LicensesView()
@@ -294,6 +312,40 @@ struct MeView: View {
         .background(Theme.cell, in: RoundedRectangle(cornerRadius: Theme.Size.corner))
         .padding(.horizontal, Theme.Space.page)
     }
+}
+
+/// The private video feed on Ich: subscribe in Apple Podcasts with one tap, or copy the address
+/// for any other podcast app, as the blog's `/konto/` card offers (docs/chat.md in
+/// iphoneblog-wordpress, "The member's video feed").
+struct VideoFeedRows: View {
+    let feed: VideoFeed
+    @ObservedObject var router: Router
+
+    var body: some View {
+        LinkRow(label: "Video-Feed in Podcasts abonnieren", external: true) {
+            UIApplication.shared.open(feed.podcastURL) { opened in
+                // Without Apple's Podcasts app nothing answers `podcast://`: copy instead.
+                guard !opened else { return }
+                Self.copy(feed)
+                router.notice = "Podcasts ist nicht installiert. Die Feed-Adresse ist kopiert."
+            }
+        }
+        .accessibilityIdentifier("me.videoFeed.subscribe")
+        Button {
+            Self.copy(feed)
+            router.notice = "Feed-Adresse kopiert. Sie ist nur für dich."
+        } label: {
+            SettingsRow(label: "Video-Feed-Adresse kopieren") {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.ink3)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("me.videoFeed.copy")
+    }
+
+    static func copy(_ feed: VideoFeed) { UIPasteboard.general.string = feed.url.absoluteString }
 }
 
 /// A picked picture as a sheet item.

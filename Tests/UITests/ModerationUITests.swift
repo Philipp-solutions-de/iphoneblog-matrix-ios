@@ -46,6 +46,18 @@ final class ModerationUITests: XCTestCase {
         app.buttons["Abbrechen"].tap()
     }
 
+    /// Ich without #one: no video feed rows, even when an address is at hand (the fixture
+    /// answers one). The test user has no #one (SessionUITests). The rows for a member, and the
+    /// route's answers, are VideoFeedTests.
+    func testIchShowsNoVideoFeedWithoutOne() throws {
+        let app = try launch(["IPHONEBLOG_START_TAB": "me", "IPHONEBLOG_VIDEO_FEED_FIXTURE": "1"])
+        let clear = app.buttons["me.clearProgress"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 120), "no #one group on Ich")
+        // The feed is asked for as Ich opens; give it the time a route would take.
+        XCTAssertFalse(app.buttons["me.videoFeed.subscribe"].waitForExistence(timeout: 3), "a feed row for a non-member")
+        XCTAssertFalse(app.buttons["me.videoFeed.copy"].exists, "a feed row for a non-member")
+    }
+
     /// Ich: "Impressum" opens the imprint page as "Datenschutz" does, and "Lizenzen" shows the
     /// licence, the notices and the way to the source, offline from the bundle.
     func testIchHasImprintAndLicenses() throws {
