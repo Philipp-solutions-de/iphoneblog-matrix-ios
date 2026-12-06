@@ -148,22 +148,10 @@ private struct VideoRow: View {
                 if episode.isAudio {
                     PodcastThumb(episode: episode, entry: entry)
                 } else {
-                    EpisodePoster(episode: episode, entry: entry, showsNew: false, corner: 8)
-                        // A play mark says video at a glance, as in Apple TV and Photos (Thorsten,
-                        // 2026-12-06: "sehr klar erkennbar, dass es sich um ein Video handelt"). Not on
-                        // the placeholder without a poster, which draws its own play symbol.
-                        .overlay {
-                            if episode.poster != nil {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .offset(x: 1)
-                                    .frame(width: 32, height: 32)
-                                    .background(.ultraThinMaterial, in: Circle())
-                                    .environment(\.colorScheme, .dark)
-                                    .accessibilityHidden(true)
-                            }
-                        }
+                    // The cover flow's badge, "▶ 40:10" in red, says video (Thorsten, 2026-12-06:
+                    // "auch in der Übersicht"); it replaces the play mark in the middle.
+                    EpisodePoster(episode: episode, entry: entry, showsNew: false, corner: 8, showsDuration: false)
+                        .overlay(alignment: .topTrailing) { EpisodeLengthBadge(episode: episode, entry: entry, compact: true).padding(5) }
                 }
             }
                 .frame(width: 132)
@@ -195,7 +183,7 @@ private struct VideoRow: View {
 /// Artwork ... mit Platz links und rechts, damit die Flucht nach wie vor stimmt"). The column keeps
 /// the video's 16:9 width, so the text keeps one edge. Not again: the cover shrunk by padding over a
 /// blurred copy of itself (57a7959, a smudgy box), nor cut to 16:9 (28fd97b, half the cover gone).
-/// The headphones mark, the length and the progress sit on the cover, as on a video's poster.
+/// The badge with the headphones and the length, and the progress, sit on the cover.
 private struct PodcastThumb: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
@@ -216,48 +204,52 @@ private struct PodcastThumb: View {
                             Image(systemName: "waveform").font(.system(size: 24)).foregroundStyle(accent)
                         }
                     }
-                    .overlay(alignment: .topLeading) {
-                        Image(systemName: "headphones")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 20, height: 20)
-                            .background(.black.opacity(0.55), in: Circle())
-                            .padding(5)
-                            .accessibilityLabel("Podcast")
-                    }
-                    .overlay(alignment: .bottomTrailing) { PodcastLength(episode: episode, entry: entry).padding(5) }
+                    .overlay(alignment: .topTrailing) { EpisodeLengthBadge(episode: episode, entry: entry, compact: true).padding(4) }
                     .overlay(alignment: .bottom) { EpisodeProgressBar(entry: entry) }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
     }
 }
 
-/// A podcast's length, in the same box as a video's: the route's, the player's once played,
-/// else read once from the audio file (with the web view's cookies, which the gate wants) and
-/// kept for the run (Thorsten, 2026-12-06: "fehlt die Anzeige der Dauer").
-private struct PodcastLength: View {
+/// Design D's badge, in the cover flow and in the list (Thorsten, 2026-12-06): "▶ 40:10" in the
+/// #one red for a video, "🎧 52 Min" dark for a podcast. The length the player measured, else the
+/// route's; a podcast without either (the route has none without the upload center's manifest)
+/// reads it once from its audio file, with the web view's cookies, which the gate wants, and keeps
+/// it for the run. No length known, no badge: a lone symbol said nothing.
+struct EpisodeLengthBadge: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
-    @State private var seconds: Double?
+    /// Smaller, for the list's thumbnails: a podcast's square there is 74 pt wide.
+    var compact = false
+    @State private var measured: Double?
     @MainActor private static var known: [String: Double] = [:]
 
     var body: some View {
-        let value = entry?.duration ?? episode.durationS.map(Double.init) ?? seconds ?? Self.known[episode.videoID]
+        let value = EpisodeCard.length(episode, entry) ?? measured ?? Self.known[episode.videoID]
         Group {
-            if let value, value > 0 {
-                Text(Episode.duration(value))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+            if let value {
+                let text = episode.isAudio ? "\(max(1, Int((value / 60).rounded()))) Min" : Episode.duration(value)
+                HStack(spacing: compact ? 3 : 4) {
+                    Image(systemName: episode.isAudio ? "headphones" : "play.fill")
+                        .font(.system(size: compact ? 9 : 10, weight: .bold))
+                    Text(text)
+                        .font(.system(size: compact ? 11 : 12, weight: .semibold).monospacedDigit())
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, compact ? 6 : 8).padding(.vertical, compact ? 3 : 4)
+                .background(episode.isAudio ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(Theme.coral), in: Capsule())
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(episode.isAudio ? "Podcast" : "Video"), \(text)")
             }
         }
         .task(id: episode.videoID) {
-            guard value == nil, let url = episode.files.first?.url else { return }
+            guard episode.isAudio, EpisodeCard.length(episode, entry) == nil, Self.known[episode.videoID] == nil,
+                  let url = episode.files.first?.url else { return }
             let cookies = await LiveEpisodesSource.webCookies(for: url)
             let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies])
             if let time = try? await asset.load(.duration), time.isNumeric, time.seconds > 0 {
-                seconds = time.seconds
+                measured = time.seconds
                 Self.known[episode.videoID] = time.seconds
             }
         }
