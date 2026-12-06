@@ -279,8 +279,9 @@ struct OneRoomView: View {
 }
 
 /// The #one rooms as pills, tap only (no swipe between rooms): the open room with icon and name,
-/// the others as icons. Each shows its unread count, with "@" for a mention and 99+ as the cap.
-/// A room with news that is scrolled out of sight (many rooms) leaves a teal dot at that edge.
+/// the others as icons with a dot for news; the open one counts its unread, with "@" for a
+/// mention and 99+ as the cap. A room with news that is scrolled out of sight (many rooms) leaves
+/// a teal dot at that edge.
 private struct RoomBar: View {
     let rooms: [ChatSession.OneRoom]
     let current: String?
@@ -304,22 +305,16 @@ private struct RoomBar: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(rooms) { room in
-                        chip(room)
-                            .id(room.id)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("roomBar")) } action: { frames[room.id] = $0 }
+        // One row across the width, as in Mail; with more rooms than fit, the row scrolls.
+        ViewThatFits(in: .horizontal) {
+            row.accessibilityIdentifier("one.roomBar")
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) { row }
+                    .accessibilityIdentifier("one.roomBar")
+                    .onChange(of: current) { _, id in
+                        guard let id else { return }
+                        if reduceMotion { proxy.scrollTo(id) } else { withAnimation { proxy.scrollTo(id) } }
                     }
-                }
-                .padding(.horizontal, Theme.Space.page)
-                .padding(.vertical, 8)
-            }
-            .accessibilityIdentifier("one.roomBar")
-            .onChange(of: current) { _, id in
-                guard let id else { return }
-                if reduceMotion { proxy.scrollTo(id) } else { withAnimation { proxy.scrollTo(id) } }
             }
         }
         .coordinateSpace(name: "roomBar")
@@ -330,6 +325,19 @@ private struct RoomBar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
+    private var row: some View {
+        HStack(spacing: 8) {
+            ForEach(rooms) { room in
+                chip(room)
+                    .id(room.id)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("roomBar")) } action: { frames[room.id] = $0 }
+            }
+        }
+        .padding(.horizontal, Theme.Space.page)
+        .padding(.vertical, 8)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: current)
+    }
+
     private var edgeDot: some View {
         Circle().fill(Theme.teal).frame(width: 8, height: 8)
             .accessibilityElement()
@@ -338,8 +346,10 @@ private struct RoomBar: View {
     }
 
     /// Like the category tabs in Apple Mail (Thorsten, 2026-12-06): the open room's pill shows
-    /// its icon and name in the #one red, every other room only its icon, with its unread count
-    /// as a badge on the corner. Switching rooms grows the new pill and shrinks the old one.
+    /// its icon and name on the darker #one red (coralButton, 4.6:1 for the white text) and takes
+    /// the rest of the row; every other room is a
+    /// light capsule of one width with only its icon in grey and, with news, a dot at the icon's
+    /// corner. Switching rooms grows the new pill and shrinks the old one.
     private func chip(_ room: ChatSession.OneRoom) -> some View {
         let selected = room.id == current
         let count = unread(room.id)
@@ -349,47 +359,48 @@ private struct RoomBar: View {
                 Image(systemName: OneRoomIcon.symbol(forRoom: room.name))
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 20)
+                    .overlay(alignment: .topTrailing) {
+                        if !selected && count > 0 {
+                            Circle().fill(Theme.teal)
+                                .frame(width: 7, height: 7)
+                                .overlay(Circle().stroke(Theme.roomPill, lineWidth: 1.5))
+                                .offset(x: 3, y: -2)
+                        }
+                    }
                 if selected {
                     Text("#\(room.name)")
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
                         .fixedSize()
                         .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
-                    if count > 0 { badge(count: count, mentions: mentions, selected: true) }
+                    if count > 0 { badge(count: count, mentions: mentions) }
                 }
             }
-            .foregroundStyle(selected ? .white : Theme.ink)
-            .padding(.horizontal, selected ? 12 : 7)
-            .frame(minWidth: 34, minHeight: 34)
-            .background(selected ? Theme.coral : Theme.line.opacity(0.5), in: Capsule())
-            .overlay(alignment: .topTrailing) {
-                if !selected && count > 0 {
-                    badge(count: count, mentions: mentions, selected: false)
-                        .scaleEffect(0.85)
-                        .offset(x: 6, y: -5)
-                }
-            }
+            .foregroundStyle(selected ? .white : Theme.ink3)
+            .padding(.horizontal, selected ? 14 : 0)
+            .frame(width: selected ? nil : 48, height: 36)
+            .frame(maxWidth: selected ? .infinity : nil)
+            .background(selected ? Theme.coralButton : Theme.roomPill, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: selected)
+        .layoutPriority(selected ? 1 : 0)
         .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions > 0 ? ", Erwähnung" : "") : room.name)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("one-room")
     }
 
-    /// The unread count, "@" first for a mention, 99+ as the cap.
-    private func badge(count: Int, mentions: Int, selected: Bool) -> some View {
+    /// The open room's unread count, "@" first for a mention, 99+ as the cap.
+    private func badge(count: Int, mentions: Int) -> some View {
         HStack(spacing: 2) {
             if mentions > 0 { Text("@") }
             Text(count > 99 ? "99+" : "\(count)")
         }
         .font(.system(size: 12, weight: .bold))
-        .foregroundStyle(selected ? Theme.coralText : .white)
+        .foregroundStyle(Theme.coralText)
         .padding(.horizontal, 6)
         .frame(minWidth: 20, minHeight: 20)
-        .background(selected ? Color.white : Theme.teal, in: Capsule())
-        .overlay { if !selected { Capsule().stroke(Theme.background, lineWidth: 2) } }
+        .background(Color.white, in: Capsule())
     }
 }
 
