@@ -196,6 +196,13 @@ final class EpisodePlayer: ObservableObject {
         updateCaption()
     }
 
+    /// A speed from the player's menu.
+    func setSpeed(_ value: Float) {
+        speed = value
+        player.defaultRate = value
+        if player.rate > 0 { player.rate = value }
+    }
+
     /// 1× → 1,25× → 1,5× → 2× → 1×.
     func nextSpeed() {
         let index = Self.speeds.firstIndex(of: speed) ?? 0

@@ -32,7 +32,7 @@ private struct EpisodePage: View {
                 ZStack {
                     // Only once it plays: a UIKit view under the poster would take its tap.
                     if player.started {
-                        EpisodePlayerView(model: player)
+                        BrandVideoPlayer(model: player)
                     } else {
                         Button { player.play() } label: {
                             EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
@@ -87,7 +87,8 @@ private struct EpisodePage: View {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
             // Whenever the episode has captions, before it plays too (Thorsten, 2026-12-06: the
             // CC control was missing; it showed only once the player had loaded them).
-            if player.hasCaptions || episode.caption != nil {
+            // CC sits in the player now (BrandVideoPlayer); before it plays, here.
+            if !player.started, player.hasCaptions || episode.caption != nil {
                 ToolbarItem(placement: .topBarTrailing) { CaptionsButton(player: player) }
             }
         }
