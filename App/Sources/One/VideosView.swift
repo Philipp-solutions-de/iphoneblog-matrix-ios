@@ -49,16 +49,17 @@ struct VideosView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(filter == .podcast ? "Podcasts" : "Videos").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text(filter.heading).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .accessibilityIdentifier("videos.title")
                     // The route counts every item; a filter's count would be only the pages loaded.
-                    Text(filter == .all ? "Gewusst wie · \(max(episodes.total, episodes.episodes.count)) Folgen"
+                    Text(filter == .all ? "\(max(episodes.total, episodes.episodes.count)) Folgen"
                          : filter == .podcast ? "Kalenderwochen" : "Gewusst wie")
                         .font(.system(size: 12)).foregroundStyle(Theme.ink3)
                         .accessibilityIdentifier("videos.subtitle")
                 }
             }
         }
-        .navigationTitle("Videos")
+        .navigationTitle(filter.heading)
         .refreshable { await episodes.load() }
     }
 
@@ -81,6 +82,15 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
         case .video: "Video"
         case .podcast: "Podcast"
         case .all: "Alle"
+        }
+    }
+    /// The screen's title: "Alle" holds videos and podcasts, so it says both (#bugs, 2026-12-06:
+    /// "beim Filter „Alle“ in der Überschrift nur „Videos“. Das ergibt keinen Sinn").
+    var heading: String {
+        switch self {
+        case .video: "Videos"
+        case .podcast: "Podcasts"
+        case .all: "Videos und Folgen"
         }
     }
     func includes(_ episode: Episode) -> Bool {

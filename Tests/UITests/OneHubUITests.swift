@@ -236,7 +236,8 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(all.waitForExistence(timeout: 120))
         all.tap()
         XCTAssertTrue(app.staticTexts["videos.subtitle"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["videos.subtitle"].label, "Gewusst wie · 525 Folgen")
+        XCTAssertEqual(app.staticTexts["videos.subtitle"].label, "525 Folgen")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Videos und Folgen")
         let rows = app.buttons.matching(identifier: "videos.row")
         XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 10), "fewer than three rows")
         XCTAssertTrue(rows.element(boundBy: 0).label.contains("Folge 527") && rows.element(boundBy: 0).label.contains("Weiter ab 6:12"),
@@ -283,11 +284,13 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(filter.exists, "no filter on top")
         XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Alle", "Video", "Podcast"])
         XCTAssertTrue(filter.buttons["Alle"].isSelected, "Alle is not the start")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Videos und Folgen", "Alle is titled for videos only")
         let total = rows.count
         filter.buttons["Podcast"].tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Podcast") }, "a video under Podcast")
         XCTAssertEqual(app.staticTexts["videos.subtitle"].label, "Kalenderwochen", "the title does not follow the filter")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Podcasts", "the title does not follow the filter")
         save(app, "videos-podcast")
         filter.buttons["Video"].tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
