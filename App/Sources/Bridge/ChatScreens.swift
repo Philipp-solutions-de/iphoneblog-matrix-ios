@@ -110,6 +110,9 @@ protocol ChatScreenProviding: AnyObject {
     func setPinnableRooms(_ roomIDs: Set<String>)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
+    /// The same with the header floating over the room's top (the room bar's Glass style): the
+    /// messages run on behind it, `barHeight` keeps the oldest one reachable below it.
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat) -> AnyView
     /// A thread under the app's own header (an article's discussion, ThreadHeader): the thread
     /// screen without its "Thread" title. `startPostInHeader`: the header shows the start post
     /// (the article), so the thread leaves it out; only the article's discussion. Every other
@@ -126,6 +129,10 @@ extension ChatScreenProviding {
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {
         roomScreen(roomID: roomID, host: host)
+    }
+
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat) -> AnyView {
+        roomScreenUnderBar(roomID: roomID, host: host)
     }
 
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView {

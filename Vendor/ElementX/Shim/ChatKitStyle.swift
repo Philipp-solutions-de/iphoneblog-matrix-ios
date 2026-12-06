@@ -169,4 +169,7 @@ public extension EnvironmentValues {
     @Entry var chatThreadHeaderHidden = false
     /// The room screen under the app's room bar: the bar names the room, the title stays the app's.
     @Entry var chatRoomHeaderHidden = false
+    /// The height of a bar the app floats over the top of the timeline (the #one room bar in its
+    /// Glass style): the messages run on behind it, and the oldest one scrolls clear of it.
+    @Entry var chatTimelineTopInset: CGFloat = 0
 }

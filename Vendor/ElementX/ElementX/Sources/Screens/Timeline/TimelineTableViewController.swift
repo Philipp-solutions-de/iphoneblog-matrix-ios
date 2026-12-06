@@ -269,6 +269,17 @@ class TimelineTableViewController: UIViewController {
         recordReadPosition() // iPhoneBlog
     }
     
+    /// iPhoneBlog: a bar floating over the top of the timeline (`chatTimelineTopInset`). The table
+    /// is flipped, so the visual top is its bottom inset. Not through the safe area: the flipped
+    /// table would put that at the visual bottom, and its self-sizing cells there grow by it.
+    var topOverlayInset: CGFloat = 0 {
+        didSet {
+            guard topOverlayInset != oldValue else { return }
+            tableView.contentInset.bottom = topOverlayInset
+            tableView.verticalScrollIndicatorInsets.bottom = topOverlayInset
+        }
+    }
+    
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         

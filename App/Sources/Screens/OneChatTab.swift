@@ -112,7 +112,7 @@ struct OneMembersOnly: View {
     }
 }
 
-/// The large title "#one" at the top of the gates, in the #one red, as the hub has it (Thorsten, 2026-12-06).
+/// The large title "#one" at the top of the gates, in the #one red, as the hub has it (2026-12-06).
 private struct OneGateTitle: View {
     var body: some View {
         Text("#one")
@@ -257,16 +257,61 @@ struct OneRoomView: View {
 
     private func summary(_ id: String) -> RoomSummary? { roomList.rooms.first { $0.id == id } }
 
+    /// The hidden "Pill-Stil" switch: a long press on the room's title (debug builds only).
+    @AppStorage(RoomPillStyle.key) private var storedPillStyle = RoomPillStyle.standard.rawValue
+
+    /// Debug builds follow the hidden switch; every other build shows the standard.
+    private var pillStyle: RoomPillStyle {
+        #if DEBUG
+        RoomPillStyle(rawValue: storedPillStyle) ?? .standard
+        #else
+        .standard
+        #endif
+    }
+
+    @ViewBuilder private var bar: some View {
+        if barRooms.contains(where: { $0.id == current }) {
+            RoomBar(rooms: barRooms, current: current, summary: summary, style: pillStyle) { router.openRoom($0) }
+        }
+    }
+
+    @ViewBuilder private var room: some View {
+        if let current {
+            screens.roomScreenUnderBar(roomID: current, host: session)
+                .id(current)
+        } else {
+            ProgressView().frame(maxHeight: .infinity)
+        }
+    }
+
+    /// The Glass style's bar height, for the room's inset under it.
+    @State private var floatingBarHeight: CGFloat = 0
+
+    @ViewBuilder private var roomUnderFloatingBar: some View {
+        if let current {
+            screens.roomScreenUnderFloatingBar(roomID: current, host: session,
+                                               barHeight: barRooms.contains(where: { $0.id == current }) ? floatingBarHeight : 0)
+                .id(current)
+        } else {
+            ProgressView().frame(maxHeight: .infinity)
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if barRooms.contains(where: { $0.id == current }) {
-                RoomBar(rooms: barRooms, current: current, summary: summary) { router.openRoom($0) }
-            }
-            if let current {
-                screens.roomScreenUnderBar(roomID: current, host: session)
-                    .id(current)
-            } else {
-                ProgressView().frame(maxHeight: .infinity)
+        Group {
+            switch pillStyle {
+            case .teal:
+                VStack(spacing: 0) {
+                    bar
+                    room
+                }
+            case .glass:
+                // The bar floats over the room: the messages run on behind the glass, and the
+                // inset keeps the oldest one reachable below it (2026-12-06).
+                ZStack(alignment: .top) {
+                    roomUnderFloatingBar
+                    bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingBarHeight = $0 }
+                }
             }
         }
         .background(Theme.background)
@@ -281,6 +326,16 @@ struct OneRoomView: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
+                    #if DEBUG
+                    // Design variants of the room bar (2026-12-06), to compare on the
+                    // phone: a long press on the room's title picks one.
+                    .contextMenu {
+                        Picker("Pill-Stil", selection: $storedPillStyle) {
+                            ForEach(RoomPillStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                    #endif
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { router.openSearch(in: session.oneRooms.map(\.id), current: current) } label: {
@@ -295,7 +350,7 @@ struct OneRoomView: View {
 }
 
 /// The #one rooms as pills, tap only (no swipe between rooms), like the category tabs in Apple
-/// Mail (Thorsten, 2026-12-06): the open room's pill shows icon and name in teal and takes the rest
+/// Mail (2026-12-06): the open room's pill shows icon and name in teal and takes the rest
 /// of the row; every other room is a light capsule of one width with its icon in grey and, with
 /// news, a dot at the icon's corner. The open one counts its unread, with "@" for a mention and
 /// 99+ as the cap. A room with news scrolled out of sight (many rooms) leaves a teal dot at that edge.
@@ -310,6 +365,7 @@ private struct RoomBar: View {
     let rooms: [ChatSession.OneRoom]
     let current: String?
     let summary: (String) -> RoomSummary?
+    let style: RoomPillStyle
     let select: (String) -> Void
 
     /// The pill shown as open: moves at once on a tap; `current` follows after the spring.
@@ -387,13 +443,15 @@ private struct RoomBar: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Self.spacing) {
-                    ForEach(rooms) { room in
-                        chip(room, proxy: proxy)
-                            .id(room.id)
-                            .onScrollVisibilityChange(threshold: 0.6) { seen in
-                                if seen { visible.insert(room.id) } else { visible.remove(room.id) }
-                            }
+                GlassPills(glass: style == .glass, spacing: Self.spacing) {
+                    HStack(spacing: Self.spacing) {
+                        ForEach(rooms) { room in
+                            chip(room, proxy: proxy)
+                                .id(room.id)
+                                .onScrollVisibilityChange(threshold: 0.6) { seen in
+                                    if seen { visible.insert(room.id) } else { visible.remove(room.id) }
+                                }
+                        }
                     }
                 }
                 .padding(.horizontal, Theme.Space.page)
@@ -411,8 +469,9 @@ private struct RoomBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .leading) { if hiddenNews.left { edgeDot.padding(.leading, 3) } }
         .overlay(alignment: .trailing) { if hiddenNews.right { edgeDot.padding(.trailing, 3) } }
-        .background(Theme.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        // Teal: a solid bar with its hairline. Glass: no bar at all, the pills float.
+        .background(style == .teal ? Theme.background : .clear)
+        .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
     }
 
     private func tap(_ id: String, proxy: ScrollViewProxy) {
@@ -451,7 +510,7 @@ private struct RoomBar: View {
                         if !selected && count > 0 {
                             Circle().fill(Theme.teal)
                                 .frame(width: 7, height: 7)
-                                .overlay(Circle().stroke(Theme.roomPill, lineWidth: 1.5))
+                                .overlay { if style == .teal { Circle().stroke(Theme.roomPill, lineWidth: 1.5) } }
                                 .offset(x: 3, y: -2)
                                 .transition(.opacity)
                         }
@@ -465,17 +524,9 @@ private struct RoomBar: View {
                     if count > 0 { badge(count: count, mentions: mentions(room.id)).transition(.opacity) }
                 }
             }
-            .foregroundStyle(selected ? .white : Theme.ink3)
+            .foregroundStyle(selected ? .white : style == .glass ? Theme.ink2 : Theme.ink3)
             .frame(width: selected ? openWidth : inactiveWidth, height: Self.height)
-            .background {
-                ZStack {
-                    Capsule().fill(Theme.roomPill)
-                    if selected {
-                        Capsule().fill(Theme.roomPillOpen)
-                            .matchedGeometryEffect(id: "open", in: pill)
-                    }
-                }
-            }
+            .modifier(PillSurface(style: style, selected: selected, id: room.id, namespace: pill))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -498,6 +549,72 @@ private struct RoomBar: View {
     }
 }
 
+
+/// The room bar's design variants (2026-12-06). Debug builds pick one with a long press
+/// on the room's title (or `-roomPillStyle <raw value>` at launch); every other build shows
+/// `.standard`.
+enum RoomPillStyle: String, CaseIterable, Identifiable {
+    /// Teal on a solid bar.
+    case teal
+    /// Liquid Glass (iOS 26): the pills float over the messages, which run on behind them.
+    case glass
+    static let key = "roomPillStyle"
+    static let standard = RoomPillStyle.glass
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .teal: "1 · Teal"
+        case .glass: "2 · Glass (Standard)"
+        }
+    }
+}
+
+/// Glass pills share one container, so neighbours merge and the open one morphs (iOS 26).
+private struct GlassPills<Content: View>: View {
+    let glass: Bool
+    let spacing: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if glass, #available(iOS 26, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+    }
+}
+
+/// A pill's capsule. Teal: grey, and the open one teal, the teal capsule moving between pills.
+/// Glass: Liquid Glass, the open one tinted teal, morphing between pills; before iOS 26 thin
+/// material with the teal capsule.
+private struct PillSurface: ViewModifier {
+    let style: RoomPillStyle
+    let selected: Bool
+    let id: String
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if style == .glass, #available(iOS 26, *) {
+            content
+                .glassEffect(selected ? .regular.tint(Theme.roomPillOpen).interactive() : .regular.interactive(), in: .capsule)
+                .glassEffectID(id, in: namespace)
+        } else {
+            content.background {
+                ZStack {
+                    if style == .glass {
+                        Capsule().fill(.ultraThinMaterial)
+                    } else {
+                        Capsule().fill(Theme.roomPill)
+                    }
+                    if selected {
+                        Capsule().fill(Theme.roomPillOpen)
+                            .matchedGeometryEffect(id: "open", in: namespace)
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// One navigation bar for every screen in #one: opaque, in the page's colour. The room screen
 /// set it and the hub under it did not, so a back swipe from a room changed the bar's look
