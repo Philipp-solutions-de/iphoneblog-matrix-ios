@@ -4,12 +4,16 @@ import WebKit
 /// a podcast played in the article's web player while the mini player showed another, paused).
 /// - The page starts an episode the #one tab knows (by the article's address or the file's
 ///   name): the page's player stops, and the episode plays in the app's player, from where it
-///   was left, with the mini player and the lock screen.
+///   was left, with the mini player and the lock screen. A video opens its episode page over
+///   the article (Back returns to it); a podcast plays on in the mini player, so the reader
+///   stays in the article.
 /// - The page starts something else (a YouTube embed): the app's players pause.
 /// - One of the app's players starts: the page's audio and video pause.
 @MainActor
 enum BlogMedia {
     static let handlerName = "iphoneblogMedia"
+    /// Set by the Blog tab: pushes a video's episode page.
+    static var openEpisode: ((Episode) -> Void)?
 
     /// Reports every play of an audio or video element, in the page and its frames.
     static let script = WKUserScript(source: """
@@ -26,20 +30,22 @@ enum BlogMedia {
     }, true);
     """, injectionTime: .atDocumentStart, forMainFrameOnly: false)
 
-    private static let pauseScript = "document.querySelectorAll('audio, video').forEach(function (m) { m.pause(); });"
-
     static func install(in configuration: WKWebViewConfiguration, webView: @escaping () -> WKWebView?) {
         configuration.userContentController.addUserScript(script)
         configuration.userContentController.add(Handler(webView: webView), name: handlerName)
         EpisodePlayer.pauseWebMedia = { pause(webView()) }
     }
 
+    /// Every audio and video of the page, in embeds' frames too.
     static func pause(_ webView: WKWebView?) {
-        webView?.evaluateJavaScript(pauseScript, in: nil, in: .page, completionHandler: nil)
+        webView?.pauseAllMediaPlayback(completionHandler: nil)
     }
 
     fileprivate static func played(src: String, time: Double, page: String, in webView: WKWebView?) {
-        let episode = EpisodesModel.current?.episode(page: URL(string: page) ?? webView?.url, media: URL(string: src))
+        // The article is the main page; a play inside an embed's frame reports the frame's address.
+        let episodes = EpisodesModel.current
+        let episode = episodes?.episode(page: webView?.url, media: URL(string: src))
+            ?? episodes?.episode(page: URL(string: page), media: nil)
         guard let episode else {
             EpisodePlayer.pauseAll()
             return
@@ -48,6 +54,7 @@ enum BlogMedia {
         let player = EpisodePlayers.shared.player(for: episode)
         // The page starts at 0; a place further in was chosen there, else "Weiter ab".
         if time > 2 { player.play(from: time) } else { player.play() }
+        if !episode.isAudio { openEpisode?(episode) }
     }
 
     /// The page's messages; weak to the web view (the controller keeps its handlers).

@@ -24,6 +24,9 @@ final class Router: ObservableObject {
     enum DiscussionRoute: Hashable {
         case article(URL)
         case thread(rootEventID: String)
+        /// A video the article page started: its episode page, over the article (Thorsten,
+        /// 2026-12-06), so Back returns to the article.
+        case episode(Episode)
     }
 
     /// One step in the #one tab, on top of the hub (variant A, Thorsten 2026-11-18).

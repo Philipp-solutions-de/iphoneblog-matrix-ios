@@ -12,6 +12,11 @@ final class ChatSession: ObservableObject, ChatHost {
     let client: Client
     let userID: String
     let rooms = RoomListModel()
+    /// The #one episode list, one per account, from sign-in on (Thorsten, 2026-12-06): the Blog
+    /// tab knows an article's episode even before #one was opened (BlogMedia).
+    lazy var episodes = EpisodesModel(source: EpisodesModel.source { [weak self] in
+        await MainActor.run { try? self?.client.session().accessToken }
+    })
     let mentions = MentionsModel()
     /// "Für dich": mentions, threads you are in, rooms with news.
     let forYou = ForYouModel()

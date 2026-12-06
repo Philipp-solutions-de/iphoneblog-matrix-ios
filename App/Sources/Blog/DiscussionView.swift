@@ -180,6 +180,10 @@ struct DiscussionView: View {
             }
         case .thread(let id):
             rootEventID = id
+        case .episode:
+            // Shown by EpisodeView, never by this view (BlogTab's destination).
+            state = .unavailable
+            return
         }
         guard let rootEventID else {
             state = .signInToStart

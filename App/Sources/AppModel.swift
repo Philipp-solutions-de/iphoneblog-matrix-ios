@@ -21,6 +21,9 @@ final class AppModel: ObservableObject {
                 // Playback progress goes to the account's progress service (ADR-0001 §7).
                 ProgressSync.shared.account = { [weak session] in session?.progressAccount() }
                 Task { await ProgressSync.shared.sync() }
+                // The episode list from the start (the kept page at once, then the route), so
+                // an article's video or podcast plays in the app's player (BlogMedia).
+                Task { await session.episodes.load() }
             } else {
                 DiscussionStore.shared.token = { nil }
                 // Signed out, progress stays on the device.

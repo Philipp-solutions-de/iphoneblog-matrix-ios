@@ -160,16 +160,14 @@ private struct LegalLinks: View {
 struct OneChatTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
-    @StateObject private var episodes: EpisodesModel
+    @ObservedObject private var episodes: EpisodesModel
     @ObservedObject private var players = EpisodePlayers.shared
     @ObservedObject private var connection = ConnectionStatus.shared
 
     init(router: Router, session: ChatSession) {
         self.router = router
         self.session = session
-        _episodes = StateObject(wrappedValue: EpisodesModel(source: EpisodesModel.source { [weak session] in
-            await MainActor.run { try? session?.client.session().accessToken }
-        }))
+        episodes = session.episodes
     }
 
     var body: some View {
