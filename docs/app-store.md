@@ -10,7 +10,7 @@ are. Apple's texts quoted here were read on 2026-11-16.
 |---|---|---|
 | In-app purchase (3.1.1) | None. #one is sold on the website; the app has no price, buy button or link to buy anywhere in its code, and the Blog tab's web view sells nothing (iphoneblog-wordpress `docs/app-view.md`, "No purchase in the app"). A free app beside a paid web service, 3.1.3(f) | review notes |
 | User content (1.2) | Report a message or a person (mailed to the moderation contact ao@iphoneblog.de), block a person; no word filter (Thorsten, 2026-11-16: added only if review refuses for its lack) | `App/Sources/Moderation/`, server module (infra) |
-| Account deletion (5.1.1(v)) | Ich → Konto löschen → the website's `/konto/loeschen/` | `AccountDeletionView.swift`, iphoneblog-wordpress |
+| Account deletion (5.1.1(v)) | Ich → Konto → Konto löschen → the website's `/konto/loeschen/` | `AccountDeletionView.swift`, iphoneblog-wordpress |
 | Privacy manifest | `PrivacyInfo.xcprivacy` in the app, the notification extension and ChatKit | below |
 | Push permission | Asked on the first visit to #one-Chat, after one sentence; not at sign-in | `PushPrimer.swift` |
 | Web view | Its main frame stays on iphoneblog.de; anything else opens in Safari | `BlogURLPolicy.swift` |
@@ -236,7 +236,7 @@ about the Passwords app, and a mention of Lena.
 4. `4_one`: #one, the members' room.
 5. `5_thread`: a thread in the members' room.
 6. `6_fuer-dich`: Für dich, the mention of Lena.
-7. `7_ich`: Ich, with notifications, the blocked list, the moderation contact and "Konto löschen".
+7. `7_ich`: Ich, the profile and its five pages (Mitteilungen, #one, Privatsphäre, Konto, Über die App).
 
 No prices, no "Chat" in a caption; the tab is "#one". Take the shots from the build that is
 submitted: run the script on that commit.

@@ -14,7 +14,8 @@ article's path in `links.json` and reads it from the bot's static files (`BLOG_A
 `#one-chat:iphoneblog.de` (older alias `#allgemein`) in the space `#one:iphoneblog.de`;
 membership is being joined to that space (the server accepts the bot's invites at once). Everyone else sees it locked, with the way to #one.
 **@Mentions** (signed in only) lists the server's highlight notifications. **Ich** holds the
-profile, the push switches (each one a server push rule) and the account. Sign-in through the
+profile and five pages: Mitteilungen (the push switches, each one a server push rule), #one,
+Privatsphäre, Konto and Über die App. Sign-in through the
 blog (MAS at `auth.iphoneblog.de`) is offered where writing starts. Push through our Sygnal
 with a notification extension. The conversation views come from Element X under
 `Vendor/ElementX/`, behind `App/Sources/Bridge/` (docs/architecture.md).

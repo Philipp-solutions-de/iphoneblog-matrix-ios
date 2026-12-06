@@ -13,6 +13,11 @@ final class Router: ObservableObject {
         #endif
     }
 
+    /// A page under Ich's overview (MePages.swift).
+    enum MePage: Hashable {
+        case notifications, one, privacy, account, about
+    }
+
     struct ThreadRoute: Hashable {
         let roomID: String
         let rootEventID: String
@@ -79,6 +84,8 @@ final class Router: ObservableObject {
     @Published var forYouPath: [ChatRoute] = []
     /// Blog: the open discussion on top of the blog.
     @Published var blogPath: [DiscussionRoute] = []
+    /// Ich: the overview at the root, one of its pages on top (variant B, Thorsten 2026-12-06).
+    @Published var mePath: [MePage] = []
     /// The Blog room's ID once known, so a push or a link into it opens the Blog tab.
     var blogRoomID: String?
 
@@ -143,6 +150,7 @@ final class Router: ObservableObject {
             blogPath = []
             chatPath = []
             forYouPath = []
+            mePath = []
             #if TWO
             twoPath = []
             #endif
@@ -423,6 +431,7 @@ final class Router: ObservableObject {
         tab = .blog
         chatPath = []
         forYouPath = []
+        mePath = []
         #if TWO
         twoPath = []
         #endif

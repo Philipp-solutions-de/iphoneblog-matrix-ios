@@ -71,6 +71,12 @@ A tap opens the channel or the thread. Unencrypted rooms make this simple: no ke
 with the extension. Apple's notification-filtering entitlement can be requested for Thorsten's
 team so the extension may drop pushes it cannot show.
 
+**Ich is an overview with five pages** (Thorsten, 2026-12-06, variant B of three drafts): the
+profile, then Mitteilungen, #one, Privatsphäre, Konto and Über die App, each a row with a short
+summary that opens its page (`MePages.swift`, `Router.mePath`), then Abmelden and the version.
+Replies and @mentions share one switch, "Erwähnungen und Antworten", because a reply arrives
+as a mention: one push rule.
+
 **Four tabs for members, two for everyone else; the blog as the front page.** #one members see
 Blog, #one, Für dich and Ich (Thorsten, 2026-11-17); the #one tab shows one "#", its big symbol,
 over the label "one" (Thorsten, 2026-11-20). Everyone else sees Blog and #one: signed out, a neutral
@@ -273,7 +279,7 @@ browser, since a profile needs a session. The thread screen does not yet scroll 
 default underride `.m.rule.message` off, once, marked in account data
 (`de.iphoneblog.push_defaults`) so a later choice stays: every message then only counts towards
 the badge, while @mentions (a reply to one's own message carries one) and new articles push.
-Under Ich each #one room has "Alle / Nur Erwähnungen / Aus" as a room rule on top. Later: pushes
+Under Ich › Mitteilungen each #one room has "Alle / Nur Erwähnungen / Aus" as a room rule on top. Later: pushes
 for replies in threads one takes part in need thread subscriptions (MSC4306), experimental and
 off on the server.
 
