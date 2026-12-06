@@ -808,14 +808,13 @@ struct EpisodeCard: View {
 
     /// D: the length with the type's symbol in the top-right corner, "▶ 25:32" or "🎧 45 Min".
     @ViewBuilder private var durationPill: some View {
-        if style == .dauer {
-            let seconds = entry?.duration ?? episode.durationS.map(Double.init) ?? 0
+        // No length known, no badge: a lone symbol said nothing (Thorsten, 2026-12-06: "nur das
+        // Kopfhörersymbol").
+        if style == .dauer, let seconds = Self.length(episode, entry) {
             HStack(spacing: 4) {
                 Image(systemName: typeSymbol).font(.system(size: 10, weight: .bold))
-                if seconds > 0 {
-                    Text(episode.isAudio ? "\(Int((seconds / 60).rounded())) Min" : Episode.duration(seconds))
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                }
+                Text(episode.isAudio ? "\(max(1, Int((seconds / 60).rounded()))) Min" : Episode.duration(seconds))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 8).padding(.vertical, 4)
@@ -823,6 +822,15 @@ struct EpisodeCard: View {
             .padding(7)
             .accessibilityLabel(typeName)
         }
+    }
+
+    /// The length for D's badge: what the player measured (kept and synced with the progress),
+    /// else the route's `duration_s`; nil when neither knows one. A podcast without the upload
+    /// center's manifest has no `duration_s` from the route.
+    nonisolated static func length(_ episode: Episode, _ entry: PlaybackProgress.Entry?) -> Double? {
+        if let measured = entry?.duration, measured > 0 { return measured }
+        if let route = episode.durationS, route > 0 { return Double(route) }
+        return nil
     }
 
     /// E: a video framed as a strip of film, perforated along the top and the foot.

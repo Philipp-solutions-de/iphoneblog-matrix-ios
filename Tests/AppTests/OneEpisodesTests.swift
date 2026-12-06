@@ -49,6 +49,24 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertEqual(page.episodes[0].shortDateLabel, "17. Nov.")
     }
 
+    /// D's badge (Thorsten, 2026-12-06: some podcasts showed only the headphones): the measured
+    /// length first, then the route's; none at all means no badge.
+    func testTheBadgeLength() throws {
+        func episode(_ duration: String) throws -> Episode {
+            try JSONDecoder().decode(Episode.self, from: Data("""
+                {"post_id": 1, "title": "KW", "published": "2026-12-01T06:00:00Z", "video_id": null,
+                 "kind": "podcast", "duration_s": \(duration), "files": [], "captions": []}
+                """.utf8))
+        }
+        let played = PlaybackProgress.Entry(position: 10, duration: 2710, finished: false, at: nil)
+        let unmeasured = PlaybackProgress.Entry(position: 0, duration: 0, finished: false, at: nil)
+        XCTAssertNil(EpisodeCard.length(try episode("null"), nil), "no length: no badge")
+        XCTAssertNil(EpisodeCard.length(try episode("null"), unmeasured))
+        XCTAssertEqual(EpisodeCard.length(try episode("null"), played), 2710, "the measured length fills the gap")
+        XCTAssertEqual(EpisodeCard.length(try episode("3120"), nil), 3120)
+        XCTAssertEqual(EpisodeCard.length(try episode("3120"), unmeasured), 3120, "an entry without a length does not hide the route's")
+    }
+
     /// The cover flow's caption (design D, 2026-12-06): "KW 48" stands above the title, so the
     /// title drops its "Kalenderwoche 48:".
     func testTheTitleDropsItsWeek() throws {
