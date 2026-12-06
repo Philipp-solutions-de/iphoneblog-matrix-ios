@@ -141,10 +141,19 @@ final class EpisodePlayer: ObservableObject {
         return now.isFinite && now > 0 ? now : position
     }
 
-    /// Pauses every other player of the app.
+    /// Pauses every other player of the app, and the blog page's own audio and video.
     private static func pauseOthers(than player: AVPlayer) {
         for other in all.allObjects where other !== player && other.rate > 0 { other.pause() }
+        pauseWebMedia?()
     }
+
+    /// Pauses every player of the app (the blog page started media the app does not know).
+    static func pauseAll() {
+        for player in all.allObjects where player.rate > 0 { player.pause() }
+    }
+
+    /// Set by the Blog tab: pauses the audio and video in its web page.
+    static var pauseWebMedia: (() -> Void)?
 
     func pause() {
         player.pause()

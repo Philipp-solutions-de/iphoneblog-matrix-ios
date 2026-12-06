@@ -163,6 +163,8 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         DislikeJoke.install(in: configuration.userContentController) // temporary joke, remove later
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
+        // The page's audio and video go through the app's players (BlogMedia.swift).
+        BlogMedia.install(in: webView.configuration) { [weak self] in self?.webView }
         let background = UIColor(Theme.background)
         webView.isOpaque = false
         webView.backgroundColor = background

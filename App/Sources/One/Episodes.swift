@@ -349,9 +349,13 @@ final class EpisodesModel: ObservableObject {
     private var next: String?
     private var loadingMore = false
     let source: EpisodesSource
+    /// The list the #one tab loaded, for the Blog tab: an episode the article page starts plays
+    /// in the app's player.
+    static weak var current: EpisodesModel?
 
     init(source: EpisodesSource) {
         self.source = source
+        Self.current = self
         // The kept page first: the cover flow stands before the route answers.
         if let cached = source.cachedFirstPage() {
             episodes = cached.episodes
@@ -472,3 +476,18 @@ struct FailingEpisodesSource: EpisodesSource {
     }
 }
 #endif
+
+extension EpisodesModel {
+    /// The episode of an article page, or of a media file the page plays.
+    func episode(page: URL?, media: URL?) -> Episode? {
+        if let page {
+            let key = DiscussionStore.key(for: page)
+            if let hit = episodes.first(where: { $0.link.map(DiscussionStore.key(for:)) == key }) { return hit }
+        }
+        if let media {
+            let name = media.lastPathComponent.lowercased()
+            if let hit = episodes.first(where: { $0.files.contains { $0.url.lastPathComponent.lowercased() == name } }) { return hit }
+        }
+        return nil
+    }
+}
