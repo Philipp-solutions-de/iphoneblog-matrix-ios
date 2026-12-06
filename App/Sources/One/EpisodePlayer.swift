@@ -35,6 +35,13 @@ final class EpisodePlayer: ObservableObject {
     @Published private(set) var speed: Float = 1
     @Published private(set) var caption: String?
     @Published private(set) var hasCaptions = false
+    /// Playing now (the audio page's play/pause).
+    @Published private(set) var playing = false
+    /// The captions' lines, for the audio page's transcript.
+    @Published private(set) var cues: [WebVTT.Cue] = []
+    /// When the sleep timer stops playing; nil without one.
+    @Published private(set) var sleepAt: Date?
+    private var sleepTask: Task<Void, Never>?
     private var vtt: WebVTT?
     private var lastRecorded = -1
     private var timeObserver: Any?
@@ -97,6 +104,7 @@ final class EpisodePlayer: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 if rate > 0 { self.started = true; if Self.speeds.contains(rate) { self.speed = rate } }
+                if (rate > 0) != self.playing { self.playing = rate > 0 }
             }
         }
         if let captionURL {
@@ -144,6 +152,30 @@ final class EpisodePlayer: ObservableObject {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
             try? AVAudioSession.sharedInstance().setActive(true)
             player.playImmediately(atRate: speed)
+        }
+    }
+
+    /// Play or pause (the audio page's big button).
+    func togglePlay() {
+        if player.rate > 0 { player.pause(); record() } else { play() }
+    }
+
+    /// To a second: the scrubber, a transcript line.
+    func seek(to seconds: Double) {
+        Task { await prepare(); jump(seconds - position) }
+    }
+
+    /// Pauses after the given minutes; nil clears the timer.
+    func sleep(after minutes: Int?) {
+        sleepTask?.cancel()
+        guard let minutes else { sleepAt = nil; return }
+        sleepAt = .now.addingTimeInterval(Double(minutes) * 60)
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(minutes * 60))
+            guard !Task.isCancelled, let self else { return }
+            self.player.pause()
+            self.record()
+            self.sleepAt = nil
         }
     }
 
@@ -198,6 +230,7 @@ final class EpisodePlayer: ObservableObject {
     private func loadCaptions(_ url: URL) async {
         guard let (data, _) = try? await URLSession.shared.data(from: url), let text = String(data: data, encoding: .utf8) else { return }
         vtt = WebVTT(text)
+        cues = vtt?.cues ?? []
         updateCaption()
     }
 

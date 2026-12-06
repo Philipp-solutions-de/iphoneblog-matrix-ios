@@ -9,8 +9,14 @@ struct EpisodeView: View {
     let close: () -> Void
 
     var body: some View {
-        EpisodePage(episode: episode, player: player)
-            .onDisappear(perform: close)
+        Group {
+            if episode.isAudio {
+                AudioEpisodePage(episode: episode, player: player)
+            } else {
+                EpisodePage(episode: episode, player: player)
+            }
+        }
+        .onDisappear(perform: close)
     }
 }
 
