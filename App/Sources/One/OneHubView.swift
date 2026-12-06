@@ -646,7 +646,8 @@ struct CoverFlowSnap: ScrollTargetBehavior {
 struct EpisodeCard: View {
     static let posterHeight: CGFloat = 147
     static let ratio = EpisodeCoverFlow.cardWidth / posterHeight
-    static let reflectionHeight: CGFloat = 56
+    /// Shorter, so the cover flow takes less height (Thorsten, 2026-12-06; was 56).
+    static let reflectionHeight: CGFloat = 34
     static let height: CGFloat = posterHeight + 2 + reflectionHeight
     let episode: Episode
     let entry: PlaybackProgress.Entry?
@@ -745,7 +746,8 @@ struct OneRooms: View {
     let items: [Item]
 
     var body: some View {
-        VStack(spacing: 10) {
+        // A wider gap after each wide tile, so they stand apart from the rooms (2026-12-06).
+        VStack(spacing: 16) {
             ForEach(items.filter(\.wide)) { item in
                 Button(action: item.open) { wideTile(item) }
                     .buttonStyle(.plain)
@@ -790,7 +792,8 @@ struct OneRooms: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
+        // 20 % above half a room tile (Thorsten, 2026-12-06).
+        .frame(maxWidth: .infinity, minHeight: 55, maxHeight: 55)
         .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .ignore)
@@ -825,7 +828,7 @@ struct OneRooms: View {
                 .minimumScaleFactor(0.75)
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 83, maxHeight: 83, alignment: .topLeading)
         .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
         .contentShape(RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .ignore)

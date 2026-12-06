@@ -411,17 +411,16 @@ struct ChatThreadSummary: View {
     private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
 
     var body: some View {
+        // The thread card (ChatThreadCard, design A2 2026-12-06): name and footer; without a
+        // name one line, since the start post above is the content.
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                title
-                line
+            ChatThreadCard(density: .inline, time: thread?.lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
+                           count: count, isUnread: isUnread) {
+                ForEach(repliers, id: \.id) { sender in
+                    ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
+                        .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
+                }
             }
-            .padding(.vertical, 9)
-            .padding(.horizontal, 11)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(style.colors.surface))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(style.colors.line, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
         .padding(.top, 2)
@@ -436,50 +435,6 @@ struct ChatThreadSummary: View {
         .onChange(of: numberOfReplies) {
             activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
             names.load?(roomID, rootEventID)
-        }
-    }
-
-    private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            CompoundIcon(\.threads, size: .xSmall, relativeTo: .compound.bodyMD)
-                .foregroundStyle(style.colors.ink3)
-                .accessibilityHidden(true)
-            Text(name ?? ChatKitStrings.unnamedThread)
-                .font(name == nil ? style.fonts.threadTitle.weight(.semibold) : style.fonts.threadTitle)
-                .foregroundStyle(name == nil ? style.colors.ink3 : style.colors.ink)
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var line: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: -6) {
-                ForEach(repliers, id: \.id) { sender in
-                    ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
-                        .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
-                }
-            }
-            Text(ChatKitStrings.replies(count))
-                .font(style.fonts.threadSummary.weight(isUnread ? .bold : .semibold))
-                .foregroundStyle(style.colors.accent)
-                .lineLimit(1)
-                .layoutPriority(1)
-            if isUnread {
-                Circle().fill(style.colors.accent).frame(width: 7, height: 7)
-            }
-            if let last = thread?.lastReply {
-                Text(ChatKitStrings.lastReply(last))
-                    .font(style.fonts.threadPreview.weight(isUnread ? .semibold : .regular))
-                    .foregroundStyle(style.colors.ink3)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(style.colors.ink3)
         }
     }
 

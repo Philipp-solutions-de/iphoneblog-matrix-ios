@@ -144,6 +144,9 @@ final class ForYouModel: ObservableObject {
         let threadRoot: String?
         /// The bold line: the thread's start, an article's title or "#room".
         let topic: String
+        /// The topic is the thread's name or an article's title (bold, with the thread mark),
+        /// not its first line (regular, no placeholder; design A2, 2026-12-06).
+        var named = false
         /// "#bugs", "Diskussion", a room's name.
         let place: String
         let reason: Reason
@@ -272,7 +275,9 @@ final class ForYouModel: ObservableObject {
         } else {
             .room(roomID)
         }
-        return Conversation(id: key, roomID: roomID, threadRoot: root, topic: topic, place: place,
+        return Conversation(id: key, roomID: roomID, threadRoot: root, topic: topic,
+                            named: (root != nil && name != nil) || (Self.firstLine(thread?.rootText) == nil && title != nil),
+                            place: place,
                             reason: !mentions.isEmpty ? .mention : thread != nil ? .thread : .room,
                             people: people, withMe: thread != nil, latest: latest,
                             date: date,

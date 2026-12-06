@@ -8,7 +8,10 @@ struct ForYouView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var model: ForYouModel
     @ObservedObject var router: Router
-    @State private var filter: ForYouModel.Filter = .all
+    /// The inbox alone, no filters (Thorsten, 2026-12-06, design A2): what needs you on top,
+    /// the read ones folded under "Gelesen". Every thread, yours too, is in #one → Threads.
+    private let filter: ForYouModel.Filter = .all
+    @State private var showRead = false
 
     /// What was new when "Für dich" opened stays under "Neu" until it opens again: a read entry
     /// does not jump away under the finger (variant B, 2026-12-02).
@@ -21,47 +24,57 @@ struct ForYouView: View {
         let fresh = all.filter { $0.unread > 0 || newWhenOpened.contains($0.id) }
         let read = all.filter { $0.unread == 0 && !newWhenOpened.contains($0.id) }
         VStack(spacing: 0) {
+            ScreenTitle("Für dich")
+                .overlay(alignment: .trailing) {
+                    SiteSearchButton(id: "foryou.search") { router.showSiteSearch = true }
+                        .padding(.trailing, Theme.Space.page)
+                }
             HStack(alignment: .firstTextBaseline) {
-                ScreenTitle("Für dich")
-                    .overlay(alignment: .trailing) {
-                        SiteSearchButton(id: "foryou.search") { router.showSiteSearch = true }
-                            .padding(.trailing, Theme.Space.page)
-                    }
+                Text(fresh.isEmpty ? "Nichts wartet auf dich" : fresh.count == 1 ? "1 Ding wartet auf dich" : "\(fresh.count) Dinge warten auf dich")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.ink2)
+                Spacer()
                 if model.unreadCount(filter) > 0 {
                     Button("Alle gelesen") { Task { await model.markAllRead(filter) } }
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.teal)
-                        .padding(.trailing, Theme.Space.page)
                         .accessibilityIdentifier("foryou.markAllRead")
                 }
             }
-            Picker("Anzeigen", selection: $filter) {
-                ForEach(ForYouModel.Filter.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
             .padding(.horizontal, Theme.Space.page)
-            .padding(.bottom, 8)
-            .accessibilityIdentifier("foryou.filter")
+            .padding(.bottom, 10)
 
             if all.isEmpty {
                 if session.mentions.hasLoaded {
-                    ContentUnavailableView(emptyTitle, systemImage: "checkmark.circle",
+                    ContentUnavailableView("Alles gelesen", systemImage: "checkmark.circle",
                                            description: Text("Wenn dich jemand erwähnt oder in deinen Threads antwortet, steht es hier."))
                 } else {
                     ProgressView().frame(maxHeight: .infinity)
                 }
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 0) {
-                        if !fresh.isEmpty {
-                            section("Neu", fresh.count == 1 ? "1 Gespräch" : "\(fresh.count) Gespräche")
-                            ForEach(fresh) { entry($0) }
-                        }
+                    LazyVStack(spacing: 10) {
+                        ForEach(fresh) { entry($0) }
                         if !read.isEmpty {
-                            section("Gelesen", nil)
-                            ForEach(read) { entry($0) }
+                            Button { withAnimation(.snappy) { showRead.toggle() } } label: {
+                                HStack {
+                                    Text("Gelesen · \(read.count)")
+                                    Spacer()
+                                    Image(systemName: showRead ? "chevron.down" : "chevron.right")
+                                }
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.ink3)
+                                .padding(.horizontal, 4)
+                                .padding(.top, fresh.isEmpty ? 0 : 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("foryou.readToggle")
+                            if showRead { ForEach(read) { entry($0) } }
                         }
                     }
+                    .padding(.horizontal, Theme.Space.page - 4)
+                    .padding(.bottom, 16)
                 }
                 .refreshable { session.mentions.reload() }
             }
@@ -72,7 +85,6 @@ struct ForYouView: View {
             session.mentions.reload()
             newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id))
         }
-        .onChange(of: filter) { newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id)) }
     }
 
     private func section(_ title: String, _ count: String?) -> some View {
@@ -90,11 +102,8 @@ struct ForYouView: View {
     }
 
     private func entry(_ conversation: ForYouModel.Conversation) -> some View {
-        VStack(spacing: 0) {
-            Button { open(conversation) } label: { ConversationRow(conversation: conversation) }
-                .buttonStyle(.plain)
-            Divider().overlay(Theme.line)
-        }
+        Button { open(conversation) } label: { ConversationRow(conversation: conversation) }
+            .buttonStyle(.plain)
         // A read entry moves from "Neu" to "Gelesen" under the same id, and the lazy stack kept
         // the old row: under "Gelesen" it still showed "1" and "1 ungelesen" (ReadStateUITests on
         // #115). The count in the id draws it anew.
@@ -106,14 +115,6 @@ struct ForYouView: View {
         case .thread(let roomID, let root): router.openThread(roomID: roomID, rootEventID: root)
         case .mention(let mention): router.open(mention)
         case .room(let roomID): router.openRoom(roomID)
-        }
-    }
-
-    private var emptyTitle: String {
-        switch filter {
-        case .all: "Alles gelesen"
-        case .mentions: "Keine Erwähnungen"
-        case .threads: "Noch keine Threads"
         }
     }
 }
@@ -128,74 +129,85 @@ struct ConversationRow: View {
     private var isNew: Bool { conversation.unread > 0 }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            avatars
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(conversation.topic)
-                        .font(.system(size: 15.5, weight: isNew ? .bold : .regular))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text(MentionRow.shortTime(conversation.date))
-                        .font(.system(size: 12.5))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.ink3)
-                }
-                HStack(alignment: .center, spacing: 10) {
-                    Text(meta)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.ink3)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    if isNew {
-                        Text(conversation.unread > 99 ? "99+" : "\(conversation.unread)")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .frame(minWidth: 20, minHeight: 20)
-                            .background(Theme.badge, in: Capsule())
+        // A thread is the thread card (design A2, 2026-12-06): context, name or start post, the
+        // newest reply, the footer. A mention or a room with news is the same card, smaller.
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(context).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 4)
+                Text(MentionRow.shortTime(conversation.date)).font(.system(size: 12)).monospacedDigit()
+            }
+            .foregroundStyle(Theme.ink3)
+            if conversation.threadRoot != nil {
+                if conversation.named {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.teal)
+                        Text(conversation.topic).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(2)
                     }
-                }
-                if let latest = conversation.latest {
-                    (Text(latest.name.isEmpty ? "" : latest.name + ": ").fontWeight(.semibold) + Text(latest.text))
-                        .font(.system(size: 14.5))
-                        .foregroundStyle(isNew ? Theme.ink2 : Theme.ink3)
-                        .lineLimit(1)
+                } else {
+                    Text(conversation.topic).font(.system(size: 15)).foregroundStyle(Theme.ink).lineLimit(2)
                 }
             }
+            if let latest = conversation.latest {
+                (Text(latest.name.isEmpty ? "" : latest.name + ": ").fontWeight(.semibold) + Text(latest.text))
+                    .font(.system(size: conversation.threadRoot == nil ? 15 : 14))
+                    .foregroundStyle(isNew ? Theme.ink2 : Theme.ink3)
+                    .lineLimit(conversation.threadRoot == nil ? 2 : 1)
+            }
+            if conversation.threadRoot != nil {
+                HStack(spacing: 8) {
+                    if !conversation.named {
+                        Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.teal)
+                    }
+                    avatars
+                    if let replies = conversation.replies {
+                        Text(replies == 1 ? "1 Antwort" : "\(replies) Antworten")
+                            .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.teal)
+                    }
+                    if isNew {
+                        Text("\(conversation.unread > 99 ? "99+" : "\(conversation.unread)") neu")
+                            .font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 7).padding(.vertical, 1)
+                            .background(Theme.teal, in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink3)
+                }
+            } else if isNew {
+                Text(conversation.reason == .room ? "\(conversation.unread) neue Nachrichten" : "\(conversation.unread) neu")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.teal)
+            }
         }
-        .padding(.horizontal, Theme.Space.page)
-        .padding(.vertical, 12)
+        .padding(.vertical, 11)
+        .padding(.horizontal, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isNew ? Theme.unread : Theme.background)
-        .contentShape(Rectangle())
+        .background(isNew ? Theme.tealSoft.opacity(0.55) : Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isNew ? Theme.teal.opacity(0.22) : Theme.line, lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier(conversation.threadRoot == nil ? "foryou.room" : "foryou.thread")
     }
 
-    /// Up to two people, the newest in front, stacked as in the draft.
-    @ViewBuilder private var avatars: some View {
-        let people = conversation.people.prefix(2)
-        if people.count == 2 {
-            ZStack(alignment: .topLeading) {
-                avatar(people[people.startIndex], size: 26)
-                avatar(people[people.startIndex + 1], size: 26)
-                    .offset(x: 14, y: 14)
-            }
-            .frame(width: 40, height: 40, alignment: .topLeading)
-        } else if let one = people.first {
-            avatar(one, size: 36).frame(width: 40, height: 40)
-        } else {
-            Text("#").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.ink3)
-                .frame(width: 40, height: 40)
+    /// "#bugs · Antwort in deinem Thread", "#allgemein · erwähnt dich".
+    private var context: String {
+        let why: String
+        switch conversation.reason {
+        case .mention: why = "erwähnt dich"
+        case .thread: why = isNew ? "Antwort in deinem Thread" : "Dein Thread"
+        case .room: why = "Neue Nachrichten"
         }
+        return [conversation.place, why].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private func avatar(_ person: ForYouModel.Conversation.Person, size: CGFloat) -> some View {
-        MemberAvatar(userID: person.id, name: person.name, roomID: conversation.roomID, size: size)
-            .overlay(RoundedRectangle(cornerRadius: size * 0.225).stroke(isNew ? Theme.unread : Theme.background, lineWidth: 2))
+    /// Up to three people, overlapping, as in the thread card's footer.
+    private var avatars: some View {
+        HStack(spacing: -6) {
+            ForEach(Array(conversation.people.prefix(3).enumerated()), id: \.offset) { _, person in
+                MemberAvatar(userID: person.id, name: person.name, roomID: conversation.roomID, size: 20)
+                    .overlay(Circle().stroke(isNew ? Theme.tealSoft : Theme.surface, lineWidth: 1.5))
+            }
+        }
     }
 
     private var reason: String {

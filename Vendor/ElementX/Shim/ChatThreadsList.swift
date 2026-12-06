@@ -480,18 +480,33 @@ struct ChatThreadsListView: View {
     @ObservedObject private var pins = ChatThreadPins.shared
     let mediaProvider: MediaProviderProtocol?
     let open: (ChatThreadEntry) -> Void
+    /// Cards or two-line rows, switched in place and kept (Thorsten, 2026-12-06, design A2).
+    @AppStorage("threads.compact") private var compact = false
+    /// "Alle" or "Meine": every listed thread, or those you wrote in.
+    @State private var mineOnly = false
 
     private var style: ChatKitStyle { ChatKitStyle.current }
+    private var shown: [ChatThreadEntry] { mineOnly ? model.entries.filter(\.isMine) : model.entries }
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(model.entries) { entry in
+            Picker("Threads", selection: $mineOnly) {
+                Text("Alle").tag(false)
+                Text("Meine").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, style.metrics.page)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
+            .accessibilityIdentifier("threads.filter")
+            LazyVStack(alignment: .leading, spacing: compact ? 8 : 10) {
+                ForEach(shown) { entry in
                     Button {
                         ChatThreadSeen.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
                         open(entry)
                     } label: {
-                        ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), mediaProvider: mediaProvider)
+                        ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), compact: compact,
+                                      mediaProvider: mediaProvider)
                     }
                     .buttonStyle(.plain)
                     // Right: pin or unpin; left: read (Kyrios, 2026-12-05). VoiceOver has both as actions.
@@ -514,12 +529,23 @@ struct ChatThreadsListView: View {
                     .accessibilityAction(named: Text(ChatKitStrings.markRead)) {
                         Task { await model.markRead(entry) }
                     }
-                    Rectangle().fill(style.colors.line).frame(height: 1)
-                        .padding(.leading, style.metrics.page + style.metrics.avatar + style.metrics.avatarGap)
                 }
             }
+            .padding(.horizontal, style.metrics.page - 4)
+            .padding(.bottom, 16)
         }
         .background(style.colors.background)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Picker("Ansicht", selection: $compact) {
+                    Image(systemName: "rectangle.grid.1x2").tag(false).accessibilityLabel("Ausführlich")
+                    Image(systemName: "list.bullet").tag(true).accessibilityLabel("Kompakt")
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 92)
+                .accessibilityIdentifier("threads.density")
+            }
+        }
         .overlay {
             if !model.hasLoaded {
                 ProgressView()
@@ -577,11 +603,13 @@ struct ChatThreadsEntryRow: View {
     }
 }
 
-/// One thread: where it is, who started it with what (a named thread: its name instead of who
-/// started it), how many replies and who wrote last.
+/// One thread in the list: the thread card (ChatThreadCard), detailed or compact. On top the
+/// room and who started it (a pin for a pinned one), the name or, without one, the start post;
+/// the newest reply; the footer with the repliers and the count.
 struct ChatThreadRow: View {
     let entry: ChatThreadEntry
     let isUnread: Bool
+    var compact = false
     let mediaProvider: MediaProviderProtocol?
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
@@ -594,80 +622,42 @@ struct ChatThreadRow: View {
         return ChatThreadCount.replies(server: thread?.serverReplies, timeline: entry.replies, repliers: thread?.repliers.count ?? 0)
     }
 
+    private var repliers: [TimelineItemSender] {
+        let known = activity.thread(roomID: entry.roomID, rootEventID: entry.rootEventID)?.repliers ?? []
+        return Array((known.isEmpty ? [entry.latestSender].compactMap { $0 } : known).prefix(3))
+    }
+
     private var style: ChatKitStyle { ChatKitStyle.current }
 
+    private var room: String { entry.isDirect ? entry.roomName : ChatKitStrings.channel(entry.roomName) }
+
     var body: some View {
-        HStack(alignment: .top, spacing: style.metrics.avatarGap) {
-            ChatAvatar(sender: entry.rootSender, size: style.metrics.avatar, mediaProvider: mediaProvider)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(style.colors.accent)
-                            .accessibilityHidden(true)
-                    }
-                    Text(entry.isDirect ? entry.roomName : ChatKitStrings.channel(entry.roomName))
-                        .font(style.fonts.time.weight(.semibold))
-                        .foregroundStyle(style.colors.ink3)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(entry.lastActivity.formatted(.relative(presentation: .named)))
-                        .font(style.fonts.time)
-                        .foregroundStyle(style.colors.ink3)
-                    if isUnread {
-                        Circle().fill(style.colors.highlight).frame(width: 9, height: 9)
-                    }
-                }
-                let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
-                // Who started it only for an unnamed thread: a named one has its name as title and
-                // just the channel above it (Thorsten, 2026-12-04).
-                if name == nil {
-                    Text(entry.rootSender.displayName ?? entry.rootSender.id)
-                        .font(style.fonts.senderName)
-                        .foregroundStyle(style.colors.ink)
-                        .accessibilityIdentifier("thread.author")
-                }
-                if let name {
-                    // A named thread: the name is its title, the start post one line below.
-                    Text(name)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(style.colors.ink)
-                        .lineLimit(2)
-                        .accessibilityIdentifier("thread.name")
-                    entry.root.pillText(font: style.fonts.threadPreview)
-                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                        .font(style.fonts.threadPreview)
-                        .foregroundStyle(style.colors.ink3)
-                        .lineLimit(1)
-                } else {
-                    entry.root.pillText(font: .body)
-                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                        .foregroundStyle(style.colors.ink)
-                        .fontWeight(isUnread ? .semibold : .regular)
-                        .lineLimit(2)
-                }
-                HStack(spacing: 6) {
-                    Text(ChatKitStrings.replies(replies))
-                        .font(style.fonts.threadSummary)
-                        .foregroundStyle(style.colors.accent)
-                    if let latest = entry.latestSender, let text = entry.latest {
-                        Text("· \(latest.displayName ?? latest.id): \(text.pillText(font: style.fonts.threadPreview))")
-                            .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                            .font(style.fonts.threadPreview)
-                            .foregroundStyle(style.colors.ink3)
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.top, 2)
+        let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
+        let starter = entry.rootSender.displayName ?? entry.rootSender.id
+        let pin = isPinned ? "Angeheftet · " : ""
+        ChatThreadCard(density: compact ? .compact : .detailed,
+                       context: compact ? pin + room : pin + "\(room) · von \(starter)",
+                       time: entry.lastActivity.formatted(.relative(presentation: .named)),
+                       name: name,
+                       root: AnyView(entry.root.pillText(font: .system(size: 15))
+                           .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))),
+                       latest: latestText,
+                       count: replies,
+                       isUnread: isUnread) {
+            ForEach(repliers, id: \.id) { sender in
+                ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
+                    .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
             }
         }
-        .padding(.horizontal, style.metrics.page)
-        .padding(.vertical, 12)
-        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isUnread ? [.isButton, .updatesFrequently] : .isButton)
         .accessibilityValue(isPinned ? ChatKitStrings.pinned : "")
+        .accessibilityIdentifier(name == nil ? "thread.unnamed" : "thread.name")
         .onAppear { activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies) }
+    }
+
+    private var latestText: Text? {
+        guard let latest = entry.latestSender, let text = entry.latest else { return nil }
+        return Text("\(latest.displayName ?? latest.id): ").fontWeight(.semibold) + Text(text.text)
     }
 }
