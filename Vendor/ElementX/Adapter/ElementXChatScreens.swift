@@ -60,6 +60,9 @@ final class ElementXChatScreens: ChatScreenProviding {
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
         ChatThreadFollows.shared.followed = []
+        // Deleted accounts and erased thread replies (Konto löschen) of the last account.
+        ChatKitDeletedAccounts.ids = []
+        ChatErasedReplies.shared.reset()
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
@@ -133,6 +136,7 @@ final class ElementXChatScreens: ChatScreenProviding {
     }
 
     func setBots(_ ids: Set<String>) { ChatKitBots.ids = ids }
+    func setDeletedAccounts(_ ids: Set<String>) { ChatKitDeletedAccounts.ids = ids }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
     func setPinnableRooms(_ roomIDs: Set<String>) {
         if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }
@@ -214,6 +218,10 @@ final class HostAdapter: ChatKitHost {
     func refreshThreadMarks() { host?.refreshThreadMarks() }
     func followThread(roomID: String, rootEventID: String, on: Bool) {
         host?.followThread(roomID: roomID, rootEventID: rootEventID, on: on)
+    }
+    func erasedReplies(roomID: String, rootEventID: String) async -> [ChatErasedReply] {
+        await host?.erasedReplies(roomID: roomID, rootEventID: rootEventID)
+            .map { ChatErasedReply(eventID: $0.eventID, date: $0.date) } ?? []
     }
 }
 

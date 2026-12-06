@@ -540,6 +540,7 @@ class TimelineController: TimelineControllerProtocol {
     /// The cancellable used to update the timeline items.
     private var updateTimelineItemsCancellable: AnyCancellable?
     private var pendingRepliesCancellable: AnyCancellable?
+    private var erasedRepliesCancellable: AnyCancellable?
     /// The controller is switching the `activeTimelineItemProvider`.
     private var isSwitchingTimelines = false
     
@@ -575,10 +576,17 @@ class TimelineController: TimelineControllerProtocol {
         // the update stream above, each change carried an item snapshot from its own moment and
         // could put an older list back over a newer one: sent messages vanished (#88's CI).
         pendingRepliesCancellable = nil
-        if case .thread = activeTimelineItemProvider.kind {
+        erasedRepliesCancellable = nil
+        if case .thread(let rootEventID) = activeTimelineItemProvider.kind {
             pendingRepliesCancellable = ChatPendingReplies.shared.changes
                 .filter { [roomID] in $0 == roomID }
                 .sink { [weak self] _ in self?.refreshPendingReplies() }
+            // iphoneblog: the thread's replies the bot erased (Shim/ChatDeletedAccounts), placed
+            // on the items already built when they arrive.
+            erasedRepliesCancellable = ChatErasedReplies.shared.changes
+                .filter { [roomID] in $0 == ChatErasedReplies.key(roomID, rootEventID) }
+                .sink { [weak self] _ in self?.refreshErasedReplies() }
+            ChatErasedReplies.shared.request(roomID: roomID, rootEventID: rootEventID)
         }
         
         updateTimelineItemsCancellable = Task { [weak self] in
@@ -676,6 +684,19 @@ class TimelineController: TimelineControllerProtocol {
         callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
     }
 
+    /// iphoneblog: rows for the thread's erased replies (Shim/ChatDeletedAccounts).
+    private func insertErasedReplies(into items: inout [RoomTimelineItemProtocol]) {
+        guard case .thread(let rootEventID) = timelineKind else { return }
+        ChatErasedReplies.shared.insert(into: &items, roomID: roomID, rootEventID: rootEventID)
+    }
+
+    private func refreshErasedReplies() {
+        var items = timelineItems
+        insertErasedReplies(into: &items)
+        timelineItems = items
+        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
+    }
+
     /// The transaction behind a row ChatKit drew for a pending thread reply, once the send queue
     /// named it.
     private static func pendingTransactionID(_ itemID: TimelineItemIdentifier) -> String? {
@@ -750,6 +771,7 @@ class TimelineController: TimelineControllerProtocol {
         
         insertReadMarkerIfMissing(into: &newTimelineItems)
         appendPendingReplies(into: &newTimelineItems)
+        insertErasedReplies(into: &newTimelineItems)
         markEmptyHeaderThread(in: &newTimelineItems)
         
         // Check if we need to add anything to the top of the timeline.

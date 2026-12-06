@@ -1,6 +1,19 @@
 --- a/ElementX/Sources/Services/Timeline/TimelineItemSender.swift
 +++ b/ElementX/Sources/Services/Timeline/TimelineItemSender.swift
-@@ -47,10 +47,6 @@
+@@ -31,6 +31,12 @@
+     }
+     
+     init(senderID: String, senderProfile: ProfileDetails) {
++        // iphoneblog: a deleted account shows "Gelöschtes Konto" without a picture, whatever its
++        // old member event says (ChatKitDeletedAccounts).
++        if ChatKitDeletedAccounts.isDeleted(senderID) {
++            self.init(id: senderID, displayName: ChatKitDeletedAccounts.anonName)
++            return
++        }
+         switch senderProfile {
+         case let .ready(displayName, isDisplayNameAmbiguous, avatarURL, status, call):
+             self.init(id: senderID,
+@@ -47,10 +53,6 @@
      }
      
      var disambiguatedDisplayName: String? {

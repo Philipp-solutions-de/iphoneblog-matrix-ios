@@ -71,9 +71,9 @@ final class OwnTimelineController: UIViewController, UICollectionViewDelegate {
             collectionView.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
         }
 
-        timeline.$items.combineLatest(timeline.$focusedEventID)
+        timeline.$items.combineLatest(timeline.$focusedEventID, timeline.$tombstones)
             .receive(on: RunLoop.main)
-            .sink { [weak self] items, focused in self?.show(items, focused: focused) }
+            .sink { [weak self] items, focused, tombstones in self?.show(items, focused: focused, tombstones: tombstones) }
             .store(in: &watches)
         timeline.$scrollToNewest.dropFirst()
             .receive(on: RunLoop.main)
@@ -107,8 +107,8 @@ final class OwnTimelineController: UIViewController, UICollectionViewDelegate {
 
     // MARK: Updates
 
-    private func show(_ items: [OwnTimelineItem], focused: String?) {
-        let newRows = OwnTimelineLayout.rows(items, highlighted: focused).reversed()
+    private func show(_ items: [OwnTimelineItem], focused: String?, tombstones: [DeletedAccounts.Tombstone]) {
+        let newRows = OwnTimelineLayout.rows(items, highlighted: focused, tombstones: tombstones).reversed()
         var byID: [String: OwnTimelineRow] = [:]
         byID.reserveCapacity(newRows.count)
         var ids: [String] = []
