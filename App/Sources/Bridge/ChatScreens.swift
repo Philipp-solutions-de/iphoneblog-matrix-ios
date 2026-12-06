@@ -130,8 +130,10 @@ extension ChatScreenProviding {
     }
 }
 
+#if TWO
 /// Which conversation views the app uses outside the two chat tabs (Ich › Chat-Ansicht):
 /// Element X's (`Vendor/ElementX`) or our own (`App/Sources/OwnChat`). Element by default.
+/// Only with the compiler flag `TWO` (docs/two.md).
 enum ChatViewChoice: String, CaseIterable, Identifiable {
     case element
     case own
@@ -147,14 +149,18 @@ enum ChatViewChoice: String, CaseIterable, Identifiable {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
     }
 }
+#endif
 
-/// The two sets of conversation views, side by side while ours replace Element's
-/// (docs/architecture.md, "#two: our own chat views"). Tab "one" always shows `element`, tab
+/// The conversation views the app uses. Without the compiler flag `TWO` (every build by
+/// default) only Element X's: a stored "Eigen" from an earlier TestFlight build is ignored.
+/// With it, our own views (docs/two.md) sit beside them: tab "one" always shows `element`, tab
 /// "two" always `own`; everything else (Für dich, push, links, the blog's discussions, search)
 /// takes `current`, which follows Ich › Chat-Ansicht.
 @MainActor
 enum ChatScreens {
     static let element: ChatScreenProviding = ElementXChatScreens()
+
+    #if TWO
     static let own: ChatScreenProviding = OwnChatScreens()
     /// Both, for what every set needs: start, reset, bots, thread names.
     static var all: [ChatScreenProviding] { [element, own] }
@@ -173,4 +179,9 @@ enum ChatScreens {
         default: current
         }
     }
+    #else
+    static var all: [ChatScreenProviding] { [element] }
+    static var current: ChatScreenProviding { element }
+    static func provider(for tab: Router.Tab) -> ChatScreenProviding { element }
+    #endif
 }

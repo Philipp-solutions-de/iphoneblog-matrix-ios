@@ -62,6 +62,11 @@ common=(
     DEVELOPMENT_TEAM=
     COMPILER_INDEX_STORE_ENABLE=NO
 )
+# #two, our own chat views (docs/two.md), is in no build by default: IPHONEBLOG_TWO=1 adds the
+# compiler flag TWO, beside DEBUG in Debug ($(inherited) keeps each configuration's own).
+if [[ "${IPHONEBLOG_TWO:-}" == 1 ]]; then
+    common+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) TWO')
+fi
 # A self-hosted CI Mac keeps the Swift packages outside the checkout (build.yml, SPM_DIR).
 if [[ -n "${SPM_DIR:-}" ]]; then
     common+=(-clonedSourcePackagesDirPath "$SPM_DIR")

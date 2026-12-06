@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import XCTest
 
 /// Tab "two": #one's rooms on our own conversation views (docs/architecture.md, "#two: our own
@@ -71,3 +73,5 @@ final class TwoTabUITests: XCTestCase {
         add(shot)
     }
 }
+
+#endif

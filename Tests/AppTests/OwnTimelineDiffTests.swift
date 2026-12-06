@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import XCTest
 @testable import iphoneblog
 
@@ -140,3 +142,5 @@ final class OwnTimelineDiffTests: XCTestCase {
             threadRootEventID: nil, threadReplies: 0, inReplyToEventID: nil)))
     }
 }
+
+#endif

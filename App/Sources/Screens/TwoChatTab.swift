@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// Tab "two": the #one rooms on our own conversation views (App/Sources/OwnChat), beside "one" on
@@ -39,3 +41,5 @@ struct TwoChatTab: View {
         }
     }
 }
+
+#endif

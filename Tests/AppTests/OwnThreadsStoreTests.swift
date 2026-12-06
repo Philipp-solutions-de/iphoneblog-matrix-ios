@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import XCTest
 @testable import iphoneblog
 
@@ -142,3 +144,5 @@ final class OwnThreadsStoreTests: XCTestCase {
         XCTAssertEqual(preview.mentions.map(\.userID), ["@dominic:iphoneblog.de"])
     }
 }
+
+#endif

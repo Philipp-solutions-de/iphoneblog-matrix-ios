@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // A debug-only screen to try the media components by hand: launch a Debug build, signed in,
 // with the argument -IPHONEBLOG_MEDIA_PLAYGROUND. It uploads a test picture and a test GIF to
 // the server and shows them with OwnMediaImage, opens the viewer and the file preview, and
@@ -255,4 +257,6 @@ private struct OptionalViewer: ViewModifier {
         }
     }
 }
+#endif
+
 #endif

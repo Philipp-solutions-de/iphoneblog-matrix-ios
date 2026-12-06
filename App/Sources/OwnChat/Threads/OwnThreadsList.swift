@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 //
 // The Threads screen and the "Threads" row of #two: the same content, order and German texts
 // as tab "one", drawn in the app's own style (Theme). Data: OwnThreadsStore.
@@ -196,3 +198,5 @@ struct OwnThreadRow: View {
         .onAppear { store.loadReplyCount(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies) }
     }
 }
+
+#endif

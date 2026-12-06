@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// A deleted message: a quiet line where it was.
@@ -9,3 +11,5 @@ struct OwnDeletedRow: View {
             .accessibilityIdentifier("two.message.deleted")
     }
 }
+
+#endif

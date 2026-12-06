@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // Loads Matrix media through the SDK client for the #two chat.
 //
 // Three layers: decoded images in memory (NSCache), raw bytes on disk (Caches/OwnMedia), and
@@ -286,3 +288,5 @@ enum MediaDecoder {
         return Int(image.size.width * image.scale * image.size.height * image.scale * 4) * frames
     }
 }
+
+#endif

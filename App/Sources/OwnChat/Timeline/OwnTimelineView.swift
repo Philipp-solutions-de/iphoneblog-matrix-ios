@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import Combine
 import SwiftUI
 import UIKit
@@ -220,3 +222,5 @@ final class OwnTimelineController: UIViewController, UICollectionViewDelegate {
     /// at the bottom: off, as nobody expects that.
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool { false }
 }
+
+#endif

@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// A kind our rows do not draw yet (video, file, poll …): one quiet line naming it. two-media
@@ -12,3 +14,5 @@ struct OwnUnsupportedRow: View {
             .accessibilityIdentifier("two.message.unsupported")
     }
 }
+
+#endif

@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // QuickLook for a file or video from a #two message. The file comes down to a temporary file
 // first, with a progress bar, then QuickLook shows it with its own share button.
 // Present it with `.sheet(item:)` or `.fullScreenCover(item:)`, or `View.filePreview(item:loader:)`.
@@ -124,3 +126,5 @@ struct QuickLookView: UIViewControllerRepresentable {
         }
     }
 }
+
+#endif
