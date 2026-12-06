@@ -877,14 +877,7 @@ struct OneRooms: View {
     static func symbol(_ item: Item) -> String {
         if item.id == "videos" { return "play.rectangle.on.rectangle" }
         if item.threads { return "bubble.left.and.text.bubble.right" }
-        switch item.name.lowercased() {
-        case "allgemein": return "bubble.left.and.bubble.right"
-        case "entertainment": return "face.smiling"
-        case "market": return "tag"
-        case "bugs": return "ladybug"
-        case "releases": return "shippingbox"
-        default: return "number"
-        }
+        return OneRoomIcon.symbol(forRoom: item.name)
     }
 
     /// "09:12" today, "gestern", else the day ("17. Nov.").
