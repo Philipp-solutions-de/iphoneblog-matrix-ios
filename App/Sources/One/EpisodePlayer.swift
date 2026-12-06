@@ -207,6 +207,15 @@ final class EpisodePlayer: ObservableObject {
     }
 }
 
+/// The player a landscape turn opens over the episode page; closing it, by turning back or with
+/// its own button, goes back to portrait.
+final class RotatedFullScreen: AVPlayerViewController {
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        EpisodePlayerView.Coordinator.endFullScreen()
+    }
+}
+
 /// The system player view, with the captions in its content overlay so they stay in full
 /// screen, which turns to landscape (OrientationGate).
 struct EpisodePlayerView: UIViewControllerRepresentable {
@@ -221,6 +230,7 @@ struct EpisodePlayerView: UIViewControllerRepresentable {
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.speeds = EpisodePlayer.speeds.map { AVPlaybackSpeed(rate: $0, localizedName: EpisodePlayer.speedLabel($0)) }
         controller.delegate = context.coordinator
+        context.coordinator.attach(controller, isAudio: model.episode?.isAudio == true)
         controller.view.backgroundColor = .black
         let label = context.coordinator.label
         label.numberOfLines = 0
@@ -275,6 +285,47 @@ struct EpisodePlayerView: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
         let label = UILabel()
+        private weak var inline: AVPlayerViewController?
+        private weak var full: AVPlayerViewController?
+        private var isAudio = false
+        private var observer: NSObjectProtocol?
+
+        /// Turning the iPhone to landscape opens the video full screen, turning it back closes
+        /// it (Thorsten, 2026-12-06). Not for a podcast, and only while the episode page shows.
+        func attach(_ controller: AVPlayerViewController, isAudio: Bool) {
+            inline = controller
+            self.isAudio = isAudio
+            guard observer == nil else { return }
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            observer = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification,
+                                                              object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.orientationChanged() }
+            }
+        }
+
+        deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+        }
+
+        private func orientationChanged() {
+            guard !isAudio, let inline, inline.view.window != nil else { return }
+            let orientation = UIDevice.current.orientation
+            if orientation.isLandscape, full == nil, inline.presentedViewController == nil {
+                let full = RotatedFullScreen()
+                full.player = inline.player
+                full.speeds = inline.speeds
+                full.modalPresentationStyle = .fullScreen
+                full.modalTransitionStyle = .crossDissolve
+                OrientationGate.allowLandscape = true
+                self.full = full
+                inline.present(full, animated: true) {
+                    let mask: UIInterfaceOrientationMask = orientation == .landscapeLeft ? .landscapeRight : .landscapeLeft
+                    inline.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
+                }
+            } else if orientation == .portrait, let full {
+                full.dismiss(animated: true)
+            }
+        }
 
         nonisolated func playerViewController(_ controller: AVPlayerViewController,
                                   willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
