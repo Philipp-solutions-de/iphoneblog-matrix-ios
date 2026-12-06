@@ -71,12 +71,7 @@ struct VideosView: View {
             }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(filter == .podcast ? "Podcasts" : "Videos").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
-                    // The route counts every item; a filter's count would be only the pages loaded.
-                    Text(filter == .all ? "Gewusst wie · \(max(episodes.total, episodes.episodes.count)) Folgen"
-                         : filter == .podcast ? "Kalenderwochen" : "Gewusst wie")
-                        .font(.system(size: 12)).foregroundStyle(Theme.ink3)
-                        .accessibilityIdentifier("videos.subtitle")
+                    Text(filter == .podcast ? "Podcasts" : filter == .video ? "Videos" : "Alle Videos und Folgen").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
                 }
             }
         }
@@ -146,27 +141,21 @@ private struct VideoRow: View {
                 }
             }
                 .frame(width: 132)
-                .overlay(alignment: .topTrailing) {
-                    if entry?.finished == true {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.white, Theme.teal)
-                            .padding(5)
-                    }
-                }
             VStack(alignment: .leading, spacing: 3) {
-                if let number = episode.kindLabel {
-                    Text(number).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.teal)
-                }
+                // One line on top: "Folge 527 · Gesehen", "Podcast · KW 42 · So., 18. Okt.", so the
+                // status takes no line of its own (Thorsten, 2026-12-06).
+                (Text(episode.kindLabel.map { $0 + " · " } ?? "").foregroundStyle(Theme.teal)
+                 + Text(status ?? episode.dateLabel)
+                    .foregroundStyle(status?.hasPrefix("Weiter") == true ? Theme.teal : Theme.ink3)
+                    .fontWeight(status?.hasPrefix("Weiter") == true ? .bold : .medium))
+                    .font(.system(size: 12, weight: .bold))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("videos.row.status")
                 Text(episode.title)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
-                Text(status ?? episode.dateLabel)
-                    .font(.system(size: 13, weight: status?.hasPrefix("Weiter") == true ? .semibold : .regular))
-                    .foregroundStyle(status?.hasPrefix("Weiter") == true ? Theme.teal : Theme.ink3)
-                    .accessibilityIdentifier("videos.row.status")
             }
             Spacer(minLength: 0)
         }
@@ -175,9 +164,8 @@ private struct VideoRow: View {
     }
 }
 
-/// A podcast in the list: its square cover in the middle of the video column, over the same
-/// picture blurred, a headphones mark top left and the length bottom right where a video has
-/// its own. Calm, and a podcast at a glance (Thorsten, 2026-12-06).
+/// A podcast in the list: its cover filling the video column, a headphones mark top left and the
+/// length bottom right where a video has its own (Thorsten, 2026-12-06).
 private struct PodcastThumb: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
@@ -186,23 +174,16 @@ private struct PodcastThumb: View {
     var body: some View {
         Rectangle().fill(Theme.surface)
             .aspectRatio(16 / 9, contentMode: .fit)
+            // The cover filling the column, cut to 16:9 (Thorsten, 2026-12-06: "zoom das Bild
+            // rein auf Vollbild"); the headphones mark says podcast.
             .overlay {
+                // The blog's podcast picture holds the square cover in the middle of a wide white
+                // field: zoomed to the cover's width (Thorsten: "volle Breite Zoom").
                 if let poster = episode.poster {
-                    CachedPoster(url: poster).blur(radius: 14).opacity(0.55)
+                    CachedPoster(url: poster).scaleEffect(16 / 9)
+                } else {
+                    Image(systemName: "waveform").font(.system(size: 24)).foregroundStyle(accent)
                 }
-            }
-            .overlay {
-                Group {
-                    if let poster = episode.poster {
-                        CachedPoster(url: poster)
-                    } else {
-                        Image(systemName: "waveform").font(.system(size: 24)).foregroundStyle(accent)
-                    }
-                }
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-                .padding(.vertical, 6)
-                .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
             }
             .overlay(alignment: .topLeading) {
                 Image(systemName: "headphones")
@@ -214,17 +195,7 @@ private struct PodcastThumb: View {
                     .accessibilityLabel("Podcast")
             }
             .overlay(alignment: .bottomTrailing) { PodcastLength(episode: episode, entry: entry).padding(5) }
-            .overlay(alignment: .bottom) {
-                if let entry, entry.started {
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Rectangle().fill(.white.opacity(0.35))
-                            Rectangle().fill(accent).frame(width: proxy.size.width * entry.fraction)
-                        }
-                    }
-                    .frame(height: 3)
-                }
-            }
+            .overlay(alignment: .bottom) { EpisodeProgressBar(entry: entry) }
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 8))
     }

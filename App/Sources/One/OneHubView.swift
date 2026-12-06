@@ -181,6 +181,25 @@ extension HubSection where Accessory == EmptyView {
 }
 
 /// The poster, 16:9, with the duration, "Neu" while unwatched and a progress bar once started.
+/// How far an episode is watched, as YouTube shows it: a red bar along the picture's foot, full
+/// width once watched (Thorsten, 2026-12-06: taller, the iPhoneBlog red, watched = 100 %).
+struct EpisodeProgressBar: View {
+    let entry: PlaybackProgress.Entry?
+
+    var body: some View {
+        if let entry, entry.started || entry.finished {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.45))
+                    Rectangle().fill(Theme.coral).frame(width: proxy.size.width * (entry.finished ? 1 : entry.fraction))
+                }
+            }
+            .frame(height: 5)
+            .accessibilityIdentifier("episode.progress")
+        }
+    }
+}
+
 struct EpisodePoster: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
@@ -207,7 +226,9 @@ struct EpisodePoster: View {
             }
             .overlay {
                 if let poster = episode.poster {
-                    CachedPoster(url: poster)
+                    // A podcast's picture holds the square cover in the middle of a wide white
+                    // field: zoomed to the cover, so it fills the frame (Thorsten, 2026-12-06).
+                    CachedPoster(url: poster).scaleEffect(episode.isAudio ? min(ratio, 16 / 9) : 1)
                 }
             }
             .clipped()
@@ -220,7 +241,7 @@ struct EpisodePoster: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
                     .padding(8)
-                    .padding(.bottom, entry?.started == true ? 4 : 0)
+                    .padding(.bottom, entry?.started == true || entry?.finished == true ? 5 : 0)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -234,18 +255,7 @@ struct EpisodePoster: View {
                     .accessibilityIdentifier("episode.new")
             }
         }
-        .overlay(alignment: .bottom) {
-            if let entry, entry.started {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Rectangle().fill(.white.opacity(0.35))
-                        Rectangle().fill(accent).frame(width: proxy.size.width * entry.fraction)
-                    }
-                }
-                .frame(height: 4)
-                .accessibilityIdentifier("episode.progress")
-            }
-        }
+        .overlay(alignment: .bottom) { EpisodeProgressBar(entry: entry) }
         .clipShape(RoundedRectangle(cornerRadius: corner))
         .contentShape(RoundedRectangle(cornerRadius: corner))
     }
@@ -267,6 +277,8 @@ struct EpisodeCoverFlow: View {
     /// Posters decoded into memory ahead of the centre, either side (from the small copies on
     /// disk, a few milliseconds each).
     static let prefetchAhead = 30
+    /// Cards drawn either side of the centre: more than a screen and a fast frame's travel.
+    static let liveCards = 8
     /// How far a flick carries, against where the scroll view would stop it: a picker wheel's
     /// free momentum, and a flick while it still spins adds to it (Thorsten, 2026-12-04:
     /// "multiple flicks to keep it running … like a wheel of fortune"). 1.8 flew too far on a
@@ -333,6 +345,14 @@ struct EpisodeCoverFlow: View {
                 // the snap and the centre counted, so the row stopped between covers (2026-12-04).
                 HStack(spacing: stride - Self.cardWidth) {
                     ForEach(Array(episodes.enumerated()), id: \.element.id) { index, episode in
+                        // Real cards only around the centre; the rest are empty boxes of the
+                        // same size, so the positions and the snap stay as they are. Each cover
+                        // passing the centre redrew all 61 cards (their order and front flag
+                        // change), 37 to 53 frames a second on the iPhone 15 (Instruments,
+                        // 2026-12-06). VoiceOver reads them all.
+                        if abs(index - centre) > Self.liveCards, !voiceOver {
+                            Color.clear.frame(width: Self.cardWidth, height: EpisodeCard.height)
+                        } else {
                         Button {
                             // A card at the side comes to the front first, as in Cover Flow.
                             if index == centre || voiceOver || flat {
@@ -355,6 +375,7 @@ struct EpisodeCoverFlow: View {
                         .modifier(CoverFlowPlacement(flat: flat, width: width, margin: margin, stride: stride))
                         // The centred card in front, each further one behind the one before.
                         .zIndex(-Double(abs(index - centre)))
+                        }
                     }
                     let last = episodes.count
                     Button {
@@ -656,7 +677,22 @@ struct EpisodeCard: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false, ratio: Self.ratio, caption: AnyView(caption))
+            // A podcast square, a video 3:2: audio and video tell apart by their shape (Thorsten,
+            // 2026-12-06: "unterschiedliche Aspect Ratio").
+            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false,
+                          ratio: episode.isAudio ? 1 : Self.ratio, caption: AnyView(caption))
+                .frame(width: width)
+                // Audio or video at a glance (Thorsten, 2026-12-06): a podcast carries the
+                // headphones, as in the list; a video the play mark.
+                .overlay(alignment: .topLeading) {
+                    Image(systemName: episode.isAudio ? "headphones" : "play.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(.black.opacity(0.55), in: Circle())
+                        .padding(7)
+                        .accessibilityLabel(episode.isAudio ? "Podcast" : "Video")
+                }
             reflection
         }
         .frame(height: Self.height, alignment: .top)
@@ -693,13 +729,17 @@ struct EpisodeCard: View {
         .animation(.easeOut(duration: 0.15), value: front)
     }
 
+    /// A podcast's card is square, a video's 3:2.
+    private var width: CGFloat { episode.isAudio ? Self.posterHeight : EpisodeCoverFlow.cardWidth }
+
     /// The poster upside down under the card, fading to nothing.
     private var reflection: some View {
         Rectangle().fill(Theme.coralSoft)
-            .frame(width: EpisodeCoverFlow.cardWidth, height: Self.posterHeight)
+            .frame(width: width, height: Self.posterHeight)
             .overlay {
                 if let poster = episode.poster { CachedPoster(url: poster) }
             }
+            .clipped()
             .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner))
             .scaleEffect(x: 1, y: -1)
             .frame(height: Self.reflectionHeight, alignment: .top)
@@ -821,7 +861,7 @@ struct OneRooms: View {
                 }
             }
             Spacer(minLength: 8)
-            (item.threads ? Text(item.name) : Text("#").foregroundStyle(Theme.ink3) + Text(item.name))
+            (item.threads ? Text(item.name) : Text("#" + item.name))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)

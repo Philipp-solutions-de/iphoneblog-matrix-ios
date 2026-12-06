@@ -245,6 +245,7 @@ struct OneRoomView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            RoomBar(rooms: session.oneRooms, current: current, summary: summary) { router.openRoom($0) }
             if let current {
                 screens.roomScreenUnderBar(roomID: current, host: session)
                     .id(current)
@@ -256,10 +257,14 @@ struct OneRoomView: View {
         .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // The room chips where "Chat" stood (Thorsten, 2026-12-06: "das Wort Chat weg, nutze
-            // den Platz besser"): a whole row more for the messages, and the bar names the room.
+            // The open room as the title, the chips back under the bar (Thorsten, 2026-12-06: the
+            // chips beside back and search did not look right; "#allgemein" on top instead of "Chat").
             ToolbarItem(placement: .principal) {
-                RoomBar(rooms: session.oneRooms, current: current, summary: summary) { router.openRoom($0) }
+                Text(session.oneRooms.first { $0.id == current }.map { "#" + $0.name } ?? "Chat")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { router.openSearch(in: session.oneRooms.map(\.id), current: current) } label: {
