@@ -630,6 +630,9 @@ enum ChatKitStrings {
         count == 0 ? "Noch keine Antworten" : count == 1 ? "1 Antwort" : "\(count) Antworten"
     }
 
+    /// A thread's card before its count is known.
+    static let repliesUnknown = "Antworten"
+
     /// Composer placeholder in a channel and in a thread.
     static func messageTo(_ roomName: String) -> String { "Nachricht an \(roomName)" }
 
