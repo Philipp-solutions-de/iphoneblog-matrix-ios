@@ -61,17 +61,15 @@ final class ModerationUITests: XCTestCase {
         app.buttons["Abbrechen"].tap()
     }
 
-    /// Ich › #one without #one: no video feed rows, even when an address is at hand (the fixture
-    /// answers one). The test user has no #one (SessionUITests). The rows for a member, and the
-    /// route's answers, are VideoFeedTests.
-    func testIchShowsNoVideoFeedWithoutOne() throws {
+    /// Ich › #one for a member (the test user is one; there is no Ich without #one): the video
+    /// feed's two rows above "Wiedergabeverlauf löschen", from the fixture's address. When the
+    /// rows show and what the route answers is VideoFeedTests.
+    func testIchOneShowsTheVideoFeedForAMember() throws {
         let app = try launch(["IPHONEBLOG_START_TAB": "me", "IPHONEBLOG_VIDEO_FEED_FIXTURE": "1"])
         openPage(app, "me.page.one")
-        let clear = app.buttons["me.clearProgress"]
-        XCTAssertTrue(clear.waitForExistence(timeout: 20), "no Wiedergabeverlauf row on Ich › #one")
-        // The feed is asked for as Ich opens; give it the time a route would take.
-        XCTAssertFalse(app.buttons["me.videoFeed.subscribe"].waitForExistence(timeout: 3), "a feed row for a non-member")
-        XCTAssertFalse(app.buttons["me.videoFeed.copy"].exists, "a feed row for a non-member")
+        XCTAssertTrue(app.buttons["me.clearProgress"].waitForExistence(timeout: 20), "no Wiedergabeverlauf row on Ich › #one")
+        XCTAssertTrue(app.buttons["me.videoFeed.subscribe"].waitForExistence(timeout: 30), "no feed row for a member")
+        XCTAssertTrue(app.buttons["me.videoFeed.copy"].exists, "no copy row for a member")
     }
 
     /// Ich › Über die App: "Impressum" opens the imprint page as "Datenschutz" does, and
