@@ -235,8 +235,8 @@ final class OneHubUITests: XCTestCase {
         let all = app.buttons["one.videos.all"]
         XCTAssertTrue(all.waitForExistence(timeout: 120))
         all.tap()
-        XCTAssertTrue(app.staticTexts["videos.subtitle"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["videos.subtitle"].label, "Gewusst wie · 525 Folgen")
+        // No subtitle under the title any more (Thorsten, 2026-12-06); "Alle" names the list.
+        XCTAssertTrue(app.staticTexts["Alle Videos und Folgen"].waitForExistence(timeout: 10), "the list is not titled Alle Videos und Folgen")
         let rows = app.buttons.matching(identifier: "videos.row")
         XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 10), "fewer than three rows")
         XCTAssertTrue(rows.element(boundBy: 0).label.contains("Folge 527") && rows.element(boundBy: 0).label.contains("Weiter ab 6:12"),
@@ -261,10 +261,10 @@ final class OneHubUITests: XCTestCase {
         let screen = app.windows.firstMatch.frame
         let play = app.buttons["episode.play"]
         // The poster loads after the page: give it time to widen the page, as it did.
-        _ = app.buttons["player.forward"].waitForExistence(timeout: 5)
+        _ = play.waitForExistence(timeout: 5)
         sleep(2)
-        for (name, element) in [("title", title), ("poster", play), ("forward", app.buttons["player.forward"]),
-                                ("back", app.buttons["player.back"])] {
+        // ±10 s and speed are the system player's own now (2026-12-06), not buttons of the page.
+        for (name, element) in [("title", title), ("poster", play)] {
             XCTAssertGreaterThanOrEqual(element.frame.minX, screen.minX - 1, "\(name) starts left of the screen")
             XCTAssertLessThanOrEqual(element.frame.maxX, screen.maxX + 1, "\(name) ends right of the screen")
         }
@@ -281,7 +281,7 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
         let filter = app.segmentedControls["videos.filter"]
         XCTAssertTrue(filter.exists, "no filter on top")
-        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Video", "Podcast", "Alle"])
+        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Alle", "Video", "Podcast"])
         XCTAssertTrue(filter.buttons["Alle"].isSelected, "Alle is not the start")
         let total = rows.count
         filter.buttons["Podcast"].tap()
@@ -335,14 +335,11 @@ final class OneHubUITests: XCTestCase {
         let caption = app.staticTexts["player.caption"]
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "no caption over the picture")
         XCTAssertTrue(caption.label.contains("Gewusst wie") || caption.label.contains("Fokus-Modi"), caption.label)
-        // Speed and captions under the picture.
-        app.buttons["player.speed"].tap()
-        XCTAssertTrue(app.buttons["player.speed"].label.contains("1,25×"), app.buttons["player.speed"].label)
+        // CC in the navigation bar (2026-12-06; speed and ±10 s are the system player's).
         app.buttons["player.captions"].tap()
         XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "UT does not hide the captions")
         app.buttons["player.captions"].tap()
-        app.buttons["player.forward"].tap()
-        sleep(3)
+        sleep(4)
         save(app, "episode-playing")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
@@ -355,8 +352,8 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: 120))
         XCTAssertTrue(again.label.contains("Weiter ab 0:"), "progress lost after relaunch: \(again.label)")
         again.tap()
-        XCTAssertTrue(app.staticTexts["episode.status"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["episode.status"].label.hasPrefix("Weiter ab 0:"), app.staticTexts["episode.status"].label)
+        // The page no longer repeats "Weiter ab" under the title; the play button says it.
+        XCTAssertTrue(app.buttons["episode.play"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["episode.play"].label.hasPrefix("Weiter ab"), app.buttons["episode.play"].label)
     }
 

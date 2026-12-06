@@ -41,13 +41,15 @@ struct MainView: View {
         // The selected tab in teal, the selected "one" in the #one red (Philip's point, approved;
         // Thorsten's #one tint, 2026-11-20). Only the selected item takes the tint.
         .tint(isOneTab ? Theme.coral : Theme.teal)
+        // The episode that plays, above the tab bar on every tab (MiniPlayer).
+        .modifier(MiniPlayerHost(players: EpisodePlayers.shared, router: router))
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
         .background(TabBadgeTint(isOne: isOneTab))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
-                // Blog, one, two, Für dich: the fourth slot.
-                TabLongPress(index: 3) {
+                // Blog, one, (two,) Für dich: the third slot, the fourth with tab two.
+                TabLongPress(index: Self.forYouSlot) {
                     guard router.forYouBadge > 0 else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     confirmReadAll = true
@@ -146,7 +148,8 @@ struct MainView: View {
         #endif
     }
 
-    /// Blog, one, two, Für dich, Ich and, at the end, the search (iOS 26's search tab).
+    /// Blog, one, (two,) Für dich, Ich and, at the end, the search (iOS 26's search tab). Never
+    /// more than 5 (Router.Tab).
     private var tabs: some View {
         TabView(selection: $router.tab) {
             Tab("Blog", systemImage: "doc.richtext", value: Router.Tab.blog) {
@@ -160,11 +163,13 @@ struct MainView: View {
             }
             .badge(router.chatBadge)
             if let session, router.isMember {
+                #if TWO
                 // "two": the same rooms on our own conversation views, to compare with "one"
-                // (docs/architecture.md, "#two: our own chat views"). Members only.
+                // (docs/two.md). Members only, and only with the compiler flag TWO.
                 Tab("two", systemImage: "number.square", value: Router.Tab.two) {
                     LazyTab(.two, router: router) { TwoChatTab(router: router, session: session) }
                 }
+                #endif
                 Tab("Für dich", systemImage: "bell", value: Router.Tab.forYou) {
                     LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                 }
@@ -180,7 +185,20 @@ struct MainView: View {
     }
 
     /// "one" and "two" both show #one's rooms, in the #one red.
-    private var isOneTab: Bool { router.tab == .chat || router.tab == .two }
+    private var isOneTab: Bool {
+        #if TWO
+        router.tab == .chat || router.tab == .two
+        #else
+        router.tab == .chat
+        #endif
+    }
+
+    /// Für dich's place in the tab bar, counted from 0.
+    #if TWO
+    private static let forYouSlot = 3
+    #else
+    private static let forYouSlot = 2
+    #endif
 
     private func openSearchTarget() {
         guard let target = searchTarget else { return }

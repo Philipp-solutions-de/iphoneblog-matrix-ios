@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import Foundation
 import MatrixRustSDK
 
@@ -183,3 +185,5 @@ extension OwnTimelineItem {
         }
     }
 }
+
+#endif

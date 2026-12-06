@@ -104,6 +104,8 @@ final class EpisodePlayer: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 if rate > 0 { self.started = true; if Self.speeds.contains(rate) { self.speed = rate } }
+                // Paused, or played to the end: the place goes to the other devices now.
+                else if self.started { self.record(); self.progress.flush() }
                 if (rate > 0) != self.playing { self.playing = rate > 0 }
             }
         }
@@ -148,6 +150,8 @@ final class EpisodePlayer: ObservableObject {
         Task {
             await prepare()
             await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            record()
+            progress.flush()
             updateCaption()
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
             try? AVAudioSession.sharedInstance().setActive(true)
@@ -188,7 +192,15 @@ final class EpisodePlayer: ObservableObject {
         position = target
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         record()
+        progress.flush()
         updateCaption()
+    }
+
+    /// A speed from the player's menu.
+    func setSpeed(_ value: Float) {
+        speed = value
+        player.defaultRate = value
+        if player.rate > 0 { player.rate = value }
     }
 
     /// 1× → 1,25× → 1,5× → 2× → 1×.
@@ -203,7 +215,8 @@ final class EpisodePlayer: ObservableObject {
         speed == 1 ? "1×" : (speed.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(0...2))) + "×")
     }
 
-    /// Saves where it stands; called on every tick and when the page goes.
+    /// Saves where it stands; called once a second while playing and when the page goes.
+    /// PlaybackProgress hands it to ProgressSync, which sends at most every 15 s.
     func record() {
         guard duration > 0, position > 0 else { return }
         progress.record(videoID, position: position, duration: duration)
@@ -211,6 +224,7 @@ final class EpisodePlayer: ObservableObject {
 
     func stop() {
         record()
+        progress.flush()
         player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -398,21 +412,49 @@ enum OrientationGate {
 /// redraw on its own changes inside the tab's NavigationStack).
 @MainActor
 final class EpisodePlayers: ObservableObject {
+    /// One for the app: an episode started on its page plays on after the page closes, in the
+    /// mini player above the tab bar (Thorsten, 2026-12-06: "wie in Spotify").
+    static let shared = EpisodePlayers()
+
     private var players: [String: EpisodePlayer] = [:]
     private var watches: [String: AnyCancellable] = [:]
+    /// The episode that plays, or was paused, since it was started; the mini player shows it.
+    @Published private(set) var nowPlaying: EpisodePlayer?
 
     func player(for episode: Episode) -> EpisodePlayer {
         if let known = players[episode.videoID] { return known }
         let player = EpisodePlayer(episode: episode, progress: .shared)
         players[episode.videoID] = player
-        watches[episode.videoID] = player.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        watches[episode.videoID] = player.objectWillChange.sink { [weak self, weak player] _ in
+            self?.objectWillChange.send()
+            // Started: it becomes the one the mini player shows; another one stops.
+            DispatchQueue.main.async {
+                guard let self, let player, player.started, self.nowPlaying !== player else { return }
+                if let previous = self.nowPlaying, let episode = previous.episode { self.stopAndForget(episode) }
+                self.nowPlaying = player
+            }
+        }
         return player
     }
 
-    /// The page closed: save, stop, forget.
+    /// The page closed: an episode that was started plays on in the mini player; any other
+    /// is saved, stopped and forgotten.
     func close(_ episode: Episode) {
+        guard let player = players[episode.videoID], player !== nowPlaying else { return }
+        stopAndForget(episode)
+    }
+
+    /// The mini player's ×: save, stop, gone.
+    func dismissNowPlaying() {
+        guard let episode = nowPlaying?.episode else { nowPlaying = nil; return }
+        nowPlaying = nil
+        stopAndForget(episode)
+    }
+
+    private func stopAndForget(_ episode: Episode) {
         players[episode.videoID]?.stop()
         players[episode.videoID] = nil
         watches[episode.videoID] = nil
+        if nowPlaying?.episode?.videoID == episode.videoID { nowPlaying = nil }
     }
 }

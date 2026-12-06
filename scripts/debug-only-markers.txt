@@ -12,6 +12,3 @@ iphoneblog/test-gate-beta
 beta test gate cookie set
 # TestStart.swift: the UI tests' start link
 iphoneblog-ui-test-start
-# OwnChat/Media/MediaPlayground.swift: its launch argument and its autosend switch
-IPHONEBLOG_MEDIA_PLAYGROUND
-IPHONEBLOG_MEDIA_AUTOSEND

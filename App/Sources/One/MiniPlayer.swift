@@ -1,0 +1,140 @@
+import CoreImage
+import SwiftUI
+
+/// The episode that plays, as a card above the tab bar on every tab, as in Spotify (Thorsten,
+/// 2026-12-06, with Spotify's screen as the model): full width, its background the cover's colour
+/// darkened, the cover left, title and "Folge 527" in white, AirPlay and play or pause right, a
+/// thin line along the foot for how far it is. A tap opens its page in #one; a swipe down ends it.
+struct MiniPlayerHost: ViewModifier {
+    @ObservedObject var players: EpisodePlayers
+    let router: Router
+
+    /// Above the floating tab bar (iOS 26: about 62 pt over the bottom safe area).
+    private static let overTabBar: CGFloat = 66
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottom) {
+            if let player = players.nowPlaying {
+                MiniPlayer(player: player, router: router, players: players)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, Self.overTabBar)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.35), value: players.nowPlaying != nil)
+    }
+}
+
+struct MiniPlayer: View {
+    @ObservedObject var player: EpisodePlayer
+    let router: Router
+    let players: EpisodePlayers
+    @State private var tint = Color(white: 0.22)
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        if let episode = player.episode {
+            HStack(spacing: 12) {
+                Button { open(episode) } label: {
+                    HStack(spacing: 12) {
+                        Rectangle().fill(.white.opacity(0.1))
+                            .overlay { if let poster = episode.poster { CachedPoster(url: poster) } }
+                            .frame(width: 46, height: 46)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(episode.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(episode.kindLabel ?? "")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.72))
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(episode.title), öffnen")
+
+                AirPlayButton(tint: .white)
+                    .frame(width: 34, height: 34)
+
+                Button { player.togglePlay() } label: {
+                    Image(systemName: player.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(player.playing ? "Pause" : "Abspielen")
+                .accessibilityIdentifier("miniplayer.play")
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 6)
+            .frame(height: 62)
+            .background(tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .bottom) { MiniProgress(player: player).padding(.horizontal, 10) }
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+            .offset(y: max(0, drag))
+            .gesture(DragGesture(minimumDistance: 12)
+                .onChanged { drag = $0.translation.height }
+                .onEnded { value in
+                    if value.translation.height > 50 { players.dismissNowPlaying() }
+                    withAnimation(.spring(duration: 0.3)) { drag = 0 }
+                })
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("miniplayer")
+            .accessibilityAction(named: Text("Wiedergabe beenden")) { players.dismissNowPlaying() }
+            .task(id: episode.poster) { await tintFromCover(episode) }
+        }
+    }
+
+    /// Its page in #one, on top of what #one shows, unless it is open there already.
+    private func open(_ episode: Episode) {
+        router.tab = .chat
+        if router.chatPath.last != .episode(episode) { router.chatPath.append(.episode(episode)) }
+    }
+
+    /// The cover's average colour, darkened so white text reads on it.
+    private func tintFromCover(_ episode: Episode) async {
+        guard let poster = episode.poster, let image = await PosterCache.shared.image(poster),
+              let color = await Task.detached(priority: .utility, operation: { Self.average(image) }).value else { return }
+        withAnimation(.easeOut(duration: 0.3)) { tint = color }
+    }
+
+    nonisolated private static func average(_ image: UIImage) -> Color? {
+        guard let input = CIImage(image: image),
+              let filter = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: input, kCIInputExtentKey: CIVector(cgRect: input.extent)]),
+              let output = filter.outputImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        CIContext(options: [.workingColorSpace: NSNull()]).render(output, toBitmap: &pixel, rowBytes: 4,
+                                                                  bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
+        // Darkened to at most 45 % brightness: the text stays white and readable.
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1)
+            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        return Color(hue: hue, saturation: min(saturation * 1.1, 0.8), brightness: min(brightness, 0.45))
+    }
+}
+
+/// The thin line along the card's foot: how much has played.
+private struct MiniProgress: View {
+    @ObservedObject var player: EpisodePlayer
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.25))
+                    Capsule().fill(.white)
+                        .frame(width: proxy.size.width * (player.duration > 0 ? min(1, player.position / player.duration) : 0))
+                }
+            }
+            .frame(height: 2)
+        }
+        .accessibilityHidden(true)
+    }
+}

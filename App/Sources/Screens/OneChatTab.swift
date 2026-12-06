@@ -161,7 +161,7 @@ struct OneChatTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
     @StateObject private var episodes: EpisodesModel
-    @StateObject private var players = EpisodePlayers()
+    @ObservedObject private var players = EpisodePlayers.shared
     @ObservedObject private var connection = ConnectionStatus.shared
 
     init(router: Router, session: ChatSession) {
@@ -183,6 +183,8 @@ struct OneChatTab: View {
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }
+        // Opening #one fetches the places watched on other devices (ADR-0001 §7).
+        .task { await ProgressSync.shared.sync(force: false) }
         // Back online, or "Nochmal": the videos and rooms that did not load try again.
         .onChange(of: connection.cameBack) {
             Task {

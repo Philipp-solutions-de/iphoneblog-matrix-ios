@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// What a row may ask of its timeline. two-rows adds the menu's actions here (reply, edit,
@@ -117,3 +119,5 @@ struct OwnMessageRow: View {
         }
     }
 }
+
+#endif

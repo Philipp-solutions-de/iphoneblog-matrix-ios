@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import Combine
 import MatrixRustSDK
 import XCTest
@@ -143,3 +145,5 @@ private final class HostSpy: ChatHost {
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {}
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool { false }
 }
+
+#endif

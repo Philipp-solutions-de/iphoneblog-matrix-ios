@@ -28,6 +28,11 @@ struct MessageSwipe<Leading: View, Trailing: View>: ViewModifier {
     var allowsRight: () -> Bool = { true }
     /// The left swipe's action only while it would do something (the Threads list's "Gelesen").
     var allowsLeft: () -> Bool = { true }
+    /// Coloured bands that fill the gap the row leaves, as in Mail (the Threads list,
+    /// 2026-12-05: "deutlich auffälliger"); none for messages.
+    var bands: (leading: Color, trailing: Color)? = nil
+    /// The room an action's icon and word get beside the row.
+    var labelWidth: CGFloat = 50
     let leading: () -> Leading
     let trailing: () -> Trailing
     let swipedRight: () -> Void
@@ -41,17 +46,23 @@ struct MessageSwipe<Leading: View, Trailing: View>: ViewModifier {
             .contentShape(Rectangle())
             .offset(x: reduceMotion ? 0 : xOffset)
             .animation(reduceMotion ? nil : .interactiveSpring().speed(0.5), value: xOffset)
+            .background(alignment: .leading) {
+                if let bands { bands.leading.frame(width: max(0, xOffset)).animation(reduceMotion ? nil : .interactiveSpring().speed(0.5), value: xOffset) }
+            }
+            .background(alignment: .trailing) {
+                if let bands { bands.trailing.frame(width: max(0, -xOffset)).animation(reduceMotion ? nil : .interactiveSpring().speed(0.5), value: xOffset) }
+            }
             .overlay(alignment: .leading) {
                 leading()
-                    .frame(maxWidth: actionThreshold)
+                    .frame(maxWidth: labelWidth)
                     .opacity(max(0, xOffset) / actionThreshold)
-                    .offset(x: reduceMotion ? 0 : -actionThreshold + min(max(0, xOffset), actionThreshold))
+                    .offset(x: reduceMotion ? 0 : -labelWidth + min(max(0, xOffset), labelWidth))
             }
             .overlay(alignment: .trailing) {
                 trailing()
-                    .frame(maxWidth: actionThreshold)
+                    .frame(maxWidth: labelWidth)
                     .opacity(max(0, -xOffset) / actionThreshold)
-                    .offset(x: reduceMotion ? 0 : actionThreshold - min(max(0, -xOffset), actionThreshold))
+                    .offset(x: reduceMotion ? 0 : labelWidth - min(max(0, -xOffset), labelWidth))
             }
             .gesture(HorizontalPan(edgeMargin: Self.edgeMargin, isEnabled: isEnabled) { recognizer in
                 switch recognizer.state {
@@ -95,11 +106,14 @@ extension View {
     func messageSwipe(isEnabled: @escaping () -> Bool,
                       allowsRight: @escaping () -> Bool = { true },
                       allowsLeft: @escaping () -> Bool = { true },
+                      bands: (leading: Color, trailing: Color)? = nil,
+                      labelWidth: CGFloat = 50,
                       leading: @escaping () -> some View,
                       trailing: @escaping () -> some View,
                       swipedRight: @escaping () -> Void,
                       swipedLeft: @escaping () -> Void) -> some View {
-        modifier(MessageSwipe(isEnabled: isEnabled, allowsRight: allowsRight, allowsLeft: allowsLeft, leading: leading, trailing: trailing,
+        modifier(MessageSwipe(isEnabled: isEnabled, allowsRight: allowsRight, allowsLeft: allowsLeft, bands: bands,
+                              labelWidth: labelWidth, leading: leading, trailing: trailing,
                               swipedRight: swipedRight, swipedLeft: swipedLeft))
     }
 }

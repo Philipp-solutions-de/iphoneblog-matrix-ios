@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// A picture, for now a box of its size with its caption: two-media loads and shows the picture
@@ -31,3 +33,5 @@ struct OwnImageRow: View {
         return CGSize(width: max(CGFloat(width) * scale, 60), height: max(CGFloat(height) * scale, 60))
     }
 }
+
+#endif

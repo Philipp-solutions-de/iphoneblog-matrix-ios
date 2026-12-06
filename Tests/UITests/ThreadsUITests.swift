@@ -277,9 +277,9 @@ final class ThreadsUITests: XCTestCase {
         let app = try openChannel(inRoom: false)
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
         app.tabBars.buttons["Für dich"].tap()
-        let threads = app.segmentedControls.buttons["Threads"]
-        XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads filter in Für dich")
-        threads.tap()
+        // Für dich is an inbox (design A2, 2026-12-06): read entries fold under "Gelesen".
+        let fold = app.buttons["foryou.readToggle"]
+        if fold.waitForExistence(timeout: 30) { fold.tap() }
         // Newest activity first, so the thread just written is on top.
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Viel los \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "your thread is not listed")
@@ -289,9 +289,10 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-list")
     }
 
-    /// In the threads list a named thread shows its channel and its name, not who started it; an
-    /// unnamed one keeps who started it above its first line (Thorsten, 2026-12-04).
-    func testNamedThreadRowLeavesOutTheAuthor() throws {
+    /// Threads list cards (design A2, Thorsten 2026-12-06, with #183's pins): a named thread shows
+    /// its name and not its start post, an unnamed one its start post in the name's place; both
+    /// give the channel and the count.
+    func testThreadCardsShowNameOrStartPost() throws {
         let anna = try TestServer.signIn(2), me = try TestServer.signIn(1)
         addTeardownBlock { anna.signOut(); me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -311,9 +312,11 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(namedRow.waitForExistence(timeout: 60), "the named thread is not listed with its name")
         XCTAssertTrue(unnamedRow.waitForExistence(timeout: 30), "the unnamed thread is not listed")
         sleep(1)
-        XCTAssertTrue(namedRow.label.contains("#"), "the named row shows no channel: \(namedRow.label)")
-        XCTAssertFalse(namedRow.label.contains("Anna K."), "the named row still shows who started it: \(namedRow.label)")
-        XCTAssertTrue(unnamedRow.label.contains("Anna K."), "the unnamed row does not show who started it: \(unnamedRow.label)")
+        for row in [namedRow, unnamedRow] {
+            XCTAssertTrue(row.label.contains("#"), "a row shows no channel: \(row.label)")
+            XCTAssertTrue(row.label.contains("1 Antwort"), "a row shows no count: \(row.label)")
+        }
+        XCTAssertFalse(namedRow.label.contains("Mit Namen \(stamp)"), "the named row shows its start post too: \(namedRow.label)")
         for (row, name) in [(namedRow, "thread-row-named"), (unnamedRow, "thread-row-unnamed")] {
             let shot = XCTAttachment(screenshot: row.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
         }
@@ -345,7 +348,7 @@ final class ThreadsUITests: XCTestCase {
     }
 
     /// A swipe to the right pins a thread: it moves to the top, says "angepinnt", and the pin is
-    /// in the account data the web reads; a second swipe unpins it (Kyrios, 2026-12-05).
+    /// in the account data the web reads; a second swipe unpins it (asked for on 2026-12-05).
     func testASwipePinsAThreadOnTop() throws {
         let me = try TestServer.signIn(1)
         addTeardownBlock { me.signOut() }
@@ -373,10 +376,22 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(pins.contains { $0["event_id"] as? String == older && $0["room_id"] as? String == room }, "\(data)")
         attach(app, "thread-pinned")
 
-        row.swipeRight()
+        XCTAssertTrue(app.descendants(matching: .any)["threads.pinnedDivider"].exists, "no line between the pinned thread and the others")
+
+        // Either direction (asked for on 2026-12-05): a read thread swiped left unpins too.
+        row.swipeLeft()
         let unpinned = NSPredicate(format: "value != %@", "angepinnt")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: unpinned, object: row)], timeout: 15), .completed,
-                       "the second swipe did not unpin it")
+                       "a swipe to the left did not unpin it")
+
+        // The same from a long press.
+        row.press(forDuration: 1.0)
+        let pin = app.buttons["Anpinnen"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 5), "no Anpinnen in the long press menu")
+        pin.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
+                       "the long press menu did not pin it")
+        row.swipeRight()
     }
 
     /// #one-Chat lists the #one rooms in order; a tap opens one.

@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // Picking attachments for #two: photos and videos (several at once), files, and the camera,
 // from one menu. Everything picked arrives as `PickedAttachment`s, copied into the app's
 // temporary folder, ready for `MediaPreparer`.
@@ -192,3 +194,5 @@ struct CameraPicker: UIViewControllerRepresentable {
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { onDone(nil) }
     }
 }
+
+#endif

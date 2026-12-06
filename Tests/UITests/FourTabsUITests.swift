@@ -222,8 +222,10 @@ final class FourTabsUITests: XCTestCase {
         save(app, "fuer-dich-mention-pills")
     }
 
-    /// Alles · Erwähnungen · Threads, the badge, and "Alle gelesen" for exactly the filter.
-    func testFuerDichFiltersBadgeAndAlleGelesen() throws {
+    /// Für dich is an inbox without filters (design A2, Thorsten 2026-12-06): a mention and a
+    /// reply in my thread both wait there, the tab's badge counts them; "Alle gelesen" reads both,
+    /// and they fold under "Gelesen".
+    func testFuerDichInboxBadgeAndAlleGelesen() throws {
         closeRunningApp()
         let me = try TestServer.signIn(1)
         let other = try TestServer.signIn(2)
@@ -236,23 +238,19 @@ final class FourTabsUITests: XCTestCase {
 
         let app = launch(tab: "foryou")
         let mentionRow = row(app, "Fd Erwähnung \(stamp)"), threadRow = row(app, "Fd Thread \(stamp)")
-        XCTAssertTrue(mentionRow.waitForExistence(timeout: 120) && threadRow.waitForExistence(timeout: 30), "Alles lacks a mention or a thread")
+        XCTAssertTrue(mentionRow.waitForExistence(timeout: 120) && threadRow.waitForExistence(timeout: 30), "the inbox lacks a mention or a thread")
         XCTAssertTrue(waitForBadge(app, atLeast: 2), "the badge does not count mention and thread: \(badge(app) ?? 0)")
-        save(app, "fuer-dich-alles")
+        XCTAssertFalse(app.segmentedControls["foryou.filter"].exists, "Für dich still has filters")
+        save(app, "fuer-dich-inbox")
 
-        app.segmentedControls.buttons["Erwähnungen"].tap()
-        XCTAssertTrue(mentionRow.waitForExistence(timeout: 5))
-        XCTAssertFalse(threadRow.exists, "a thread under Erwähnungen")
-        app.segmentedControls.buttons["Threads"].tap()
-        XCTAssertTrue(threadRow.waitForExistence(timeout: 5))
-        XCTAssertFalse(mentionRow.exists, "a mention under Threads")
-
-        // "Alle gelesen" under Threads clears the threads, not the mentions.
         app.buttons["foryou.markAllRead"].tap()
-        let read = NSPredicate(format: "NOT (label CONTAINS 'ungelesen')")
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: read, evaluatedWith: threadRow)], timeout: 15), .completed, "the thread is still new")
-        app.segmentedControls.buttons["Erwähnungen"].tap()
-        XCTAssertTrue(mentionRow.label.contains("ungelesen"), "Alle gelesen under Threads cleared a mention")
+        XCTAssertTrue(waitForBadge(app, atMost: 0), "Alle gelesen left something unread: \(badge(app) ?? 0)")
+        // Read entries fold under "Gelesen"; opened, neither says "ungelesen".
+        let fold = app.buttons["foryou.readToggle"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 15), "no Gelesen fold after Alle gelesen")
+        if !threadRow.exists { fold.tap() }
+        XCTAssertTrue(threadRow.waitForExistence(timeout: 10) && mentionRow.waitForExistence(timeout: 10), "the read entries are not under Gelesen")
+        XCTAssertFalse(threadRow.label.contains("ungelesen") || mentionRow.label.contains("ungelesen"), "an entry is still new after Alle gelesen")
     }
 
     /// A long press on the Für dich tab asks, then marks everything read; cancelling keeps it.

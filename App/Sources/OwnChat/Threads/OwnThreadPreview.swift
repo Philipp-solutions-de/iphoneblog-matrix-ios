@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 //
 // A message as one line or two of plain text for the threads list, with its mentions as names
 // drawn as pills. Moved from our shim in Vendor (ChatPreviewText) so #two needs no Element framework:
@@ -176,3 +178,5 @@ enum OwnThreadPill {
         }
     }
 }
+
+#endif

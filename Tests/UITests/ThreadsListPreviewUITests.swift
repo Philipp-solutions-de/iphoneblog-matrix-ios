@@ -49,9 +49,9 @@ final class ThreadsListPreviewUITests: XCTestCase {
         SharedApp.launch(app)
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
         app.tabBars.buttons["Für dich"].tap()
-        let threads = app.segmentedControls.buttons["Threads"]
-        XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads filter in Für dich")
-        threads.tap()
+        // Für dich is an inbox (design A2, 2026-12-06): read entries fold under "Gelesen".
+        let fold = app.buttons["foryou.readToggle"]
+        if fold.waitForExistence(timeout: 30) { fold.tap() }
 
         let pillRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pilltest \(stamp)")).firstMatch
         XCTAssertTrue(pillRow.waitForExistence(timeout: 30), "the pill thread is not listed")

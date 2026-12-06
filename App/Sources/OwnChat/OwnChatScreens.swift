@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import Combine
 import MatrixRustSDK
 import SwiftUI
@@ -137,3 +139,5 @@ final class OwnChatStyle: ObservableObject {
     static let shared = OwnChatStyle()
     @Published var bots: Set<String> = []
 }
+
+#endif
