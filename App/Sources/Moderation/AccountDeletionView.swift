@@ -50,7 +50,7 @@ struct AccountDeletionView: View {
                     .font(Theme.Font.body).foregroundStyle(Theme.ink2)
                 VStack(alignment: .leading, spacing: 8) {
                     bullet("Dein Konto auf iphoneblog.de wird gelöscht. Du kannst dich nicht mehr anmelden.")
-                    bullet("Dein Chat-Konto wird gelöscht: Name und Bild verschwinden, deine Nachrichten werden entfernt. Das ist spätestens am nächsten Morgen abgeschlossen.")
+                    bullet("Dein Chat-Konto wird gelöscht: Name und Bild verschwinden. Deine Nachrichten bleiben unter „Gelöschtes Konto“ stehen, außer du wählst auf der nächsten Seite, sie auch zu löschen. Das ist spätestens am nächsten Morgen abgeschlossen.")
                     bullet("Ein laufendes #one-Abo endet zum Ende des bezahlten Zeitraums. Es gibt keine Erstattung und keine weitere Abbuchung.")
                     bullet("Das lässt sich nicht rückgängig machen.")
                 }

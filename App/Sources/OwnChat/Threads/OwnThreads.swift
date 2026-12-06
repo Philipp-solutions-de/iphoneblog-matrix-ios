@@ -15,6 +15,7 @@ enum OwnThreads {
     private static var userID: String?
     private static var names: [String: String] = [:]
     private static var bots: Set<String> = []
+    private static var deleted: Set<String> = []
 
     /// Call from the provider's `start(host:)`: one store per account.
     static func start(host: ChatHost) {
@@ -22,6 +23,7 @@ enum OwnThreads {
         let new = OwnThreadsStore(client: host.client, ownUserID: host.userID)
         new.names = names
         new.bots = bots
+        new.deleted = deleted
         store = new
         userID = host.userID
         current.send(new)
@@ -31,6 +33,7 @@ enum OwnThreads {
     static func use(_ new: OwnThreadsStore?) {
         new?.names = names
         new?.bots = bots
+        new?.deleted = deleted
         store = new
         userID = nil
         current.send(new)
@@ -103,6 +106,12 @@ enum OwnThreads {
     }
 
     static func isBot(_ userID: String) -> Bool { bots.contains(userID) }
+
+    /// `setDeletedAccounts(_:)`: accounts their owners deleted, "Gelöschtes Konto" in the list.
+    static func setDeleted(_ ids: Set<String>) {
+        deleted = ids
+        store?.deleted = ids
+    }
 
     /// The app's way to fetch a thread's name (`setThreadNameLoader`); the name comes back
     /// through `setNames`.

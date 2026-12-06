@@ -133,6 +133,7 @@ final class ChatSession: ObservableObject, ChatHost {
         Task { [weak self] in
             guard let self else { return }
             await loadBots()
+            await loadDeletedAccounts()
             displayName = try? await client.displayName()
             await loadAvatar()
         }
@@ -448,11 +449,13 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     func openUser(userID: String) {
+        // A deleted account has no profile to show: no sheet, so its ID never appears.
+        guard !DeletedAccounts.isDeleted(userID) else { return }
         router.profile = Router.Person(userID: userID, shareNow: false)
     }
 
     func shareContact(userID: String) {
-        guard router.isMember, ContactShare.canShare(with: userID, me: self.userID) else { return }
+        guard router.isMember, !DeletedAccounts.isDeleted(userID), ContactShare.canShare(with: userID, me: self.userID) else { return }
         router.profile = Router.Person(userID: userID, shareNow: true)
     }
 
@@ -600,6 +603,22 @@ final class ChatSession: ObservableObject, ChatHost {
               let bots = json["bots"] as? [String] else { return }
         for screens in ChatScreens.all { screens.setBots(Set(bots)) }
         SharedStorage.bots = Set(bots)
+    }
+
+    // MARK: - Deleted accounts
+
+    /// The accounts their owners deleted (`de.iphoneblog.deleted`, DeletedAccounts): shown as
+    /// "Gelöschtes Konto" in every conversation view. Read again at most every ten minutes.
+    func loadDeletedAccounts(force: Bool = false) async {
+        let store = DeletedAccountsStore.shared
+        store.onChange = { ids in for screens in ChatScreens.all { screens.setDeletedAccounts(ids) } }
+        await store.load(session: self, force: force)
+    }
+
+    func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone] {
+        // A thread opening also refreshes the list, when it is older than ten minutes.
+        Task { await loadDeletedAccounts() }
+        return await DeletedAccountsStore.shared.tombstones(roomID: roomID, rootEventID: rootEventID, session: self)
     }
 
     // MARK: - Push

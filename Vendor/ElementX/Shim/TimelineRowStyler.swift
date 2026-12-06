@@ -110,6 +110,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
             if isThreadRoot { threadRootFooter }
         }
+        // An erased thread reply's row (ChatErasedReplies) is display only: no taps, no menu.
+        .allowsHitTesting(!timelineItem.id.uniqueID.value.hasPrefix(ChatErasedReplies.prefix))
     }
 
     // MARK: - Parts
@@ -289,7 +291,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
             ChatThreadSummary(roomID: context.viewState.roomID,
                               rootEventID: timelineItem.id.eventID ?? "",
                               latestSender: sender,
-                              preview: latestEventContent.plainPreview,
+                              preview: latestEventContent == .redacted
+                                  ? ChatKitDeletedAccounts.redactedText(senderID: sender.id, otherwise: "")
+                                  : latestEventContent.plainPreview,
                               numberOfReplies: numberOfReplies,
                               mediaProvider: context.mediaProvider) {
                 context.send(viewAction: .displayThread(itemID: timelineItem.id))

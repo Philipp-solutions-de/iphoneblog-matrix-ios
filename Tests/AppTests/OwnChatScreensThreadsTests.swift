@@ -142,6 +142,7 @@ private final class HostSpy: ChatHost {
     func gifNeedsTags(sha256: String) async -> Bool { false }
     func tagGIF(sha256: String, tags: [String]) async {}
     func parseGIFTags(_ text: String) -> (tags: [String], problem: String?) { ([], nil) }
+    func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone] { [] }
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {}
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool { false }
 }

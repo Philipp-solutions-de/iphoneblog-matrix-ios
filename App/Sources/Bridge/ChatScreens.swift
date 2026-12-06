@@ -64,6 +64,9 @@ protocol ChatHost: AnyObject {
     func tagGIF(sha256: String, tags: [String]) async
     /// "jubeln, facepalm" as tags, or why not, by the server's rules.
     func parseGIFTags(_ text: String) -> (tags: [String], problem: String?)
+    /// The replies the bot erased from a thread (DeletedAccounts, state key = the root), oldest
+    /// first: the thread view shows "Account wurde gelöscht" at each one's time.
+    func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone]
     /// A timeline showed the reader up to `eventID` (in a thread when `threadRootEventID` is set)
     /// and sent its read receipt, private when `isPrivate`.
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
@@ -97,6 +100,9 @@ protocol ChatScreenProviding: AnyObject {
     func markThreadsSeen(_ threads: [InvolvedThread])
     /// The accounts the chat server lists as bots, marked "Bot" in the conversation views.
     func setBots(_ ids: Set<String>)
+    /// The accounts their owners deleted (DeletedAccounts): "Gelöschtes Konto" and the letter
+    /// avatar, whatever name the SDK gives.
+    func setDeletedAccounts(_ ids: Set<String>)
     /// Thread names by `roomID|rootEventID` (ThreadNames): the title of the thread in the
     /// Threads list. A thread without a name has no key.
     func setThreadNames(_ names: [String: String])

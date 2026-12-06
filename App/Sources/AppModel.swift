@@ -244,6 +244,7 @@ final class AppModel: ObservableObject {
         pendingClient = nil
         router.reset()
         AvatarStore.shared.reset()
+        DeletedAccountsStore.shared.reset()
         state = .signedOut
     }
 
@@ -263,6 +264,7 @@ final class AppModel: ObservableObject {
         pendingClient = nil
         router.reset()
         AvatarStore.shared.reset()
+        DeletedAccountsStore.shared.reset()
         state = .signedOut
         router.notice = String(localized: "Du wurdest abgemeldet. Bitte melde dich wieder an.")
         await PushCenter.shared.detach()

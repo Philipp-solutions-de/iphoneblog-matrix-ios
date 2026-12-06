@@ -268,10 +268,10 @@ final class ChatThreadsListModel: ObservableObject {
                                               isDirect: info.isDirect,
                                               rootEventID: root.eventId,
                                               rootSender: person(root, roomID: roomID),
-                                              root: title.map { ChatPreviewText(text: $0, mentions: []) } ?? preview(root.content, roomID: roomID),
+                                              root: title.map { ChatPreviewText(text: $0, mentions: []) } ?? preview(root.content, sender: root.sender, roomID: roomID),
                                               replies: Int(item.numReplies),
                                               latestSender: latest.map { person($0, roomID: roomID) },
-                                              latest: latest.map { preview($0.content, roomID: roomID) },
+                                              latest: latest.map { preview($0.content, sender: $0.sender, roomID: roomID) },
                                               latestIsOwn: latest?.isOwn ?? root.isOwn,
                                               lastActivity: Self.date(latest?.timestamp ?? root.timestamp),
                                               isMine: isMine,
@@ -329,7 +329,11 @@ final class ChatThreadsListModel: ObservableObject {
         var senders: [TimelineItemSender] = []
         for userID in seen {
             let profile = try? await client.getProfile(userId: userID)
-            senders.append(TimelineItemSender(id: userID, displayName: profile?.displayName, avatarURL: profile?.avatarUrl.flatMap(URL.init(string:))))
+            if ChatKitDeletedAccounts.isDeleted(userID) {
+                senders.append(TimelineItemSender(id: userID, displayName: ChatKitDeletedAccounts.anonName))
+            } else {
+                senders.append(TimelineItemSender(id: userID, displayName: profile?.displayName, avatarURL: profile?.avatarUrl.flatMap(URL.init(string:))))
+            }
         }
         return (senders, count)
     }
@@ -410,9 +414,12 @@ final class ChatThreadsListModel: ObservableObject {
 
     /// The message as the list shows it: formatted_body first, mentions as "@Name" (a client may
     /// write the bare Matrix ID in `body`; phlp, 2026-11-30), names looked up like senders'.
-    private func preview(_ content: TimelineItemContent?, roomID: String) -> ChatPreviewText {
+    private func preview(_ content: TimelineItemContent?, sender: String, roomID: String) -> ChatPreviewText {
         guard case let .msgLike(content)? = content else { return ChatPreviewText(text: "", mentions: []) }
         switch content.kind {
+        case .redacted:
+            // An erased account's message (ChatKitDeletedAccounts); other deleted ones stay empty.
+            return ChatPreviewText(text: ChatKitDeletedAccounts.redactedText(senderID: sender, otherwise: ""), mentions: [])
         case .message(let message):
             var html: String?
             switch message.msgType {
@@ -422,6 +429,7 @@ final class ChatThreadsListModel: ObservableObject {
             default: break
             }
             return ChatPreviewText.make(body: message.body, html: html, ownUserID: ownUserID) { userID in
+                if ChatKitDeletedAccounts.isDeleted(userID) { return ChatKitDeletedAccounts.anonName }
                 if let name = people[userID]?.displayName { return name }
                 lookUpPerson(userID, roomID: roomID)
                 return nil

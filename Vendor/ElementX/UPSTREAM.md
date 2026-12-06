@@ -8,7 +8,7 @@ Why we reuse it and how it fits the app: docs/architecture.md, "Reuse before wri
 |---|---|
 | Upstream | https://github.com/element-hq/element-x-ios, tag in `UPSTREAM.tag` (today `release/26.11.0`) |
 | Copied | the paths in `paths.txt` (427 Swift files, about 48,000 lines, plus Compound, strings and assets) |
-| Our edits | `patches/` (one patch per upstream file, 13 today) and `Shim/` (our own files) |
+| Our edits | `patches/` (one patch per upstream file, 41 today) and `Shim/` (our own files) |
 | App side | `Adapter/ElementXChatScreens.swift`, the one file the app target compiles |
 
 ## The layout
@@ -78,6 +78,12 @@ controller, media provider) do the rest.
 | `Services/Room/JoinedRoomProxy.swift` | `reportUtds: false`: no encryption, so no undecryptable events and no hook to report them; membership, name, topic, avatar and other room-setting events hidden in every timeline (the bot runs the rooms) |
 | `Services/Session/UserSessionProtocol.swift` | without calls, notifications and app hooks |
 | `Services/Timeline/TimelineItemProxy.swift` | without the SDK mocks import and a mock send handle; hands each local echo's upload progress to `Shim/ChatUploadProgress.swift` |
+| `Services/Timeline/TimelineItemSender.swift` | a deleted account (`Shim/ChatDeletedAccounts.swift`) shows "Gelöschtes Konto" without a picture |
+| `Services/Timeline/TimelineItems/RoomTimelineItemFactory.swift` | a message the bot erased (redaction reason "Account wurde gelöscht") reads so, from "Gelöschtes Konto" |
+| `Services/Timeline/TimelineController/TimelineController.swift` | (also) a thread shows its erased replies at their time (`ChatErasedReplies`) |
+| `Screens/Timeline/View/Replies/TimelineReplyView.swift` | a quoted, redacted message of a deleted account reads "Account wurde gelöscht" |
+| `Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift` | (also) no menu on an erased reply's row |
+| `Screens/Timeline/TimelineViewModel.swift` | (also) a mention of a deleted account reads "@Gelöschtes Konto", never the ID |
 
 ## Left out (paths.txt, "!" lines) and what replaces it
 

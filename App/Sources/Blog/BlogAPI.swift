@@ -61,6 +61,33 @@ enum GuestAPI {
         let formattedBody: String?
         /// A picture, copied by the server to a public address (EXIF stripped, max 800×600).
         let media: Media?
+        /// A reply the bot erased with its account (DeletedAccounts): `{"event_id", "ts",
+        /// "deleted": true}`, no sender and no body. It reads "Account wurde gelöscht".
+        let deleted: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case eventId, ts, senderName, body, msgtype, formattedBody, media, deleted
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            eventId = try c.decode(String.self, forKey: .eventId)
+            ts = try c.decode(Int64.self, forKey: .ts)
+            deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
+            if deleted {
+                senderName = DeletedAccounts.anonName
+                body = DeletedAccounts.placeholder
+                msgtype = nil
+                formattedBody = nil
+                media = nil
+            } else {
+                senderName = try c.decode(String.self, forKey: .senderName)
+                body = try c.decode(String.self, forKey: .body)
+                msgtype = try c.decodeIfPresent(String.self, forKey: .msgtype)
+                formattedBody = try c.decodeIfPresent(String.self, forKey: .formattedBody)
+                media = try c.decodeIfPresent(Media.self, forKey: .media)
+            }
+        }
     }
 
     struct Media: Decodable, Equatable {

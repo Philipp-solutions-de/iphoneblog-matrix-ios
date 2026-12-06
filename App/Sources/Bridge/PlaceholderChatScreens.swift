@@ -30,6 +30,7 @@ extension ChatScreenProviding {
     func involvedThreads() -> AnyPublisher<[InvolvedThread], Never> { Just([]).eraseToAnyPublisher() }
     func markThreadsSeen(_ threads: [InvolvedThread]) {}
     func setBots(_ ids: Set<String>) {}
+    func setDeletedAccounts(_ ids: Set<String>) {}
     func setThreadNames(_ names: [String: String]) {}
     func reset() {}
 

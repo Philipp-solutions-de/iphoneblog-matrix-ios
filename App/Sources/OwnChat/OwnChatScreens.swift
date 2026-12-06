@@ -33,6 +33,7 @@ final class OwnChatScreens: ChatScreenProviding {
         host = nil
         userID = nil
         OwnChatStyle.shared.bots = []
+        OwnChatStyle.shared.deleted = []
         OwnThreads.reset()
     }
 
@@ -74,6 +75,11 @@ final class OwnChatScreens: ChatScreenProviding {
     func setBots(_ ids: Set<String>) {
         OwnChatStyle.shared.bots = ids
         OwnThreads.setBots(ids)
+    }
+
+    func setDeletedAccounts(_ ids: Set<String>) {
+        OwnChatStyle.shared.deleted = ids
+        OwnThreads.setDeleted(ids)
     }
 
     // MARK: Threads (App/Sources/OwnChat/Threads/)
@@ -138,6 +144,13 @@ final class OwnChatScreens: ChatScreenProviding {
 final class OwnChatStyle: ObservableObject {
     static let shared = OwnChatStyle()
     @Published var bots: Set<String> = []
+    /// Accounts their owners deleted: "Gelöschtes Konto" and the letter avatar (DeletedAccounts).
+    @Published var deleted: Set<String> = []
+
+    /// The name a row shows for a sender.
+    func name(_ userID: String, given: String?) -> String? {
+        DeletedAccounts.name(for: userID, given: given, deleted: deleted)
+    }
 }
 
 #endif
