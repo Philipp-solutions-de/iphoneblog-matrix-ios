@@ -20,7 +20,7 @@ struct SearchVideoPage: View {
     var body: some View {
         Group {
             if let episode {
-                EpisodeView(episode: episode, player: players.player(for: episode)) { [players, router] in
+                EpisodeView(episode: episode, player: players.player(for: episode), router: router) { [players, router] in
                     if !router.chatPath.contains(where: { if case .video = $0 { return true }; return false }) { players.close(episode) }
                 }
             } else if missing {

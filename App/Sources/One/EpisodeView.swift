@@ -6,6 +6,7 @@ import SwiftUI
 struct EpisodeView: View {
     let episode: Episode
     @ObservedObject var player: EpisodePlayer
+    let router: Router
     let close: () -> Void
 
     var body: some View {
@@ -13,7 +14,7 @@ struct EpisodeView: View {
             if episode.isAudio {
                 AudioEpisodePage(episode: episode, player: player)
             } else {
-                EpisodePage(episode: episode, player: player)
+                EpisodePage(episode: episode, player: player, router: router)
             }
         }
         .onDisappear(perform: close)
@@ -24,6 +25,7 @@ struct EpisodeView: View {
 private struct EpisodePage: View {
     let episode: Episode
     @ObservedObject var player: EpisodePlayer
+    let router: Router
     @ObservedObject private var progress = PlaybackProgress.shared
 
     var body: some View {
@@ -65,6 +67,9 @@ private struct EpisodePage: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("episode.title")
+                    // The post's discussion, between the title and the notes (Thorsten, 2026-12-06).
+                    EpisodeDiscussionCard(episode: episode, router: router)
+                        .padding(.top, 6)
                     if let notes = ShowNotes.text(episode.notesHTML) {
                         Text(notes)
                             .font(Theme.Font.reading)
