@@ -21,7 +21,7 @@
  "DiscussionUITests/testReaderWithoutThreadIsOfferedSignIn": 13.3,
  "FourTabsUITests/testBotBadgeOnlyForListedBots": 27.0,
  "FourTabsUITests/testDotForANewsRoomOutOfSight": 14.7,
- "FourTabsUITests/testFuerDichFiltersBadgeAndAlleGelesen": 21.2,
+ "FourTabsUITests/testFuerDichInboxBadgeAndAlleGelesen": 21.2,
  "FourTabsUITests/testFuerDichMentionsAreRoundPills": 12.9,
  "FourTabsUITests/testLongPressOnFuerDichReadsEverything": 31.8,
  "FourTabsUITests/testNeuDividerWithoutJumpPill": 31.9,

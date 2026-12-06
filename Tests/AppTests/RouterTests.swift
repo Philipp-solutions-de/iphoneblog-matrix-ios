@@ -3,6 +3,13 @@ import XCTest
 
 @MainActor
 final class RouterTests: XCTestCase {
+    /// Never more than 5 tabs, the search included: a sixth would go behind "Mehr" (Thorsten,
+    /// 2026-12-06: "Max 5, drop a tab"). Fails with the compiler flag TWO on: when "two" comes
+    /// back, Thorsten decides which tab gives way.
+    func testNeverMoreThanFiveTabs() {
+        XCTAssertLessThanOrEqual(Router.Tab.allCases.count, 5, "a sixth tab goes behind \"Mehr\"")
+    }
+
     /// The app opens on the Blog tab, signed in or not.
     func testStartsOnBlog() {
         XCTAssertEqual(Router().tab, .blog)
@@ -135,13 +142,11 @@ final class RouterTests: XCTestCase {
     /// A start link clears what the last test left open and lands where a launch would.
     func testStartLinkClearsTheLastTestsScreens() {
         let router = Router()
-        router.tab = .me
-        router.showSiteSearch = true
+        router.tab = .search
         router.profile = .init(userID: "@a:x", shareNow: false)
         router.blogPath = [.thread(rootEventID: "$a")]
         router.applyStart(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "!r:x|$root"])
         XCTAssertEqual(router.tab, .chat)
-        XCTAssertFalse(router.showSiteSearch)
         XCTAssertNil(router.profile)
         XCTAssertEqual(router.blogPath, [])
         XCTAssertEqual(router.currentRoomID, "!r:x")

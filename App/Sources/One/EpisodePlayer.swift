@@ -35,6 +35,13 @@ final class EpisodePlayer: ObservableObject {
     @Published private(set) var speed: Float = 1
     @Published private(set) var caption: String?
     @Published private(set) var hasCaptions = false
+    /// Playing now (the audio page's play/pause).
+    @Published private(set) var playing = false
+    /// The captions' lines, for the audio page's transcript.
+    @Published private(set) var cues: [WebVTT.Cue] = []
+    /// When the sleep timer stops playing; nil without one.
+    @Published private(set) var sleepAt: Date?
+    private var sleepTask: Task<Void, Never>?
     private var vtt: WebVTT?
     private var lastRecorded = -1
     private var timeObserver: Any?
@@ -99,6 +106,7 @@ final class EpisodePlayer: ObservableObject {
                 if rate > 0 { self.started = true; if Self.speeds.contains(rate) { self.speed = rate } }
                 // Paused, or played to the end: the place goes to the other devices now.
                 else if self.started { self.record(); self.progress.flush() }
+                if (rate > 0) != self.playing { self.playing = rate > 0 }
             }
         }
         if let captionURL {
@@ -151,6 +159,30 @@ final class EpisodePlayer: ObservableObject {
         }
     }
 
+    /// Play or pause (the audio page's big button).
+    func togglePlay() {
+        if player.rate > 0 { player.pause(); record() } else { play() }
+    }
+
+    /// To a second: the scrubber, a transcript line.
+    func seek(to seconds: Double) {
+        Task { await prepare(); jump(seconds - position) }
+    }
+
+    /// Pauses after the given minutes; nil clears the timer.
+    func sleep(after minutes: Int?) {
+        sleepTask?.cancel()
+        guard let minutes else { sleepAt = nil; return }
+        sleepAt = .now.addingTimeInterval(Double(minutes) * 60)
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(minutes * 60))
+            guard !Task.isCancelled, let self else { return }
+            self.player.pause()
+            self.record()
+            self.sleepAt = nil
+        }
+    }
+
     func skip(_ seconds: Double) {
         Task { await prepare(); jump(seconds) }
     }
@@ -162,6 +194,13 @@ final class EpisodePlayer: ObservableObject {
         record()
         progress.flush()
         updateCaption()
+    }
+
+    /// A speed from the player's menu.
+    func setSpeed(_ value: Float) {
+        speed = value
+        player.defaultRate = value
+        if player.rate > 0 { player.rate = value }
     }
 
     /// 1× → 1,25× → 1,5× → 2× → 1×.
@@ -205,12 +244,22 @@ final class EpisodePlayer: ObservableObject {
     private func loadCaptions(_ url: URL) async {
         guard let (data, _) = try? await URLSession.shared.data(from: url), let text = String(data: data, encoding: .utf8) else { return }
         vtt = WebVTT(text)
+        cues = vtt?.cues ?? []
         updateCaption()
     }
 
     private func updateCaption() {
         let text = captionsOn ? vtt?.cue(at: position)?.text : nil
         if text != caption { caption = text }
+    }
+}
+
+/// The player a landscape turn opens over the episode page; closing it, by turning back or with
+/// its own button, goes back to portrait.
+final class RotatedFullScreen: AVPlayerViewController {
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        EpisodePlayerView.Coordinator.endFullScreen()
     }
 }
 
@@ -228,6 +277,7 @@ struct EpisodePlayerView: UIViewControllerRepresentable {
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.speeds = EpisodePlayer.speeds.map { AVPlaybackSpeed(rate: $0, localizedName: EpisodePlayer.speedLabel($0)) }
         controller.delegate = context.coordinator
+        context.coordinator.attach(controller, isAudio: model.episode?.isAudio == true)
         controller.view.backgroundColor = .black
         let label = context.coordinator.label
         label.numberOfLines = 0
@@ -282,6 +332,47 @@ struct EpisodePlayerView: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
         let label = UILabel()
+        private weak var inline: AVPlayerViewController?
+        private weak var full: AVPlayerViewController?
+        private var isAudio = false
+        private var observer: NSObjectProtocol?
+
+        /// Turning the iPhone to landscape opens the video full screen, turning it back closes
+        /// it (Thorsten, 2026-12-06). Not for a podcast, and only while the episode page shows.
+        func attach(_ controller: AVPlayerViewController, isAudio: Bool) {
+            inline = controller
+            self.isAudio = isAudio
+            guard observer == nil else { return }
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            observer = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification,
+                                                              object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.orientationChanged() }
+            }
+        }
+
+        deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+        }
+
+        private func orientationChanged() {
+            guard !isAudio, let inline, inline.view.window != nil else { return }
+            let orientation = UIDevice.current.orientation
+            if orientation.isLandscape, full == nil, inline.presentedViewController == nil {
+                let full = RotatedFullScreen()
+                full.player = inline.player
+                full.speeds = inline.speeds
+                full.modalPresentationStyle = .fullScreen
+                full.modalTransitionStyle = .crossDissolve
+                OrientationGate.allowLandscape = true
+                self.full = full
+                inline.present(full, animated: true) {
+                    let mask: UIInterfaceOrientationMask = orientation == .landscapeLeft ? .landscapeRight : .landscapeLeft
+                    inline.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
+                }
+            } else if orientation == .portrait, let full {
+                full.dismiss(animated: true)
+            }
+        }
 
         nonisolated func playerViewController(_ controller: AVPlayerViewController,
                                   willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
@@ -321,21 +412,49 @@ enum OrientationGate {
 /// redraw on its own changes inside the tab's NavigationStack).
 @MainActor
 final class EpisodePlayers: ObservableObject {
+    /// One for the app: an episode started on its page plays on after the page closes, in the
+    /// mini player above the tab bar (Thorsten, 2026-12-06: "wie in Spotify").
+    static let shared = EpisodePlayers()
+
     private var players: [String: EpisodePlayer] = [:]
     private var watches: [String: AnyCancellable] = [:]
+    /// The episode that plays, or was paused, since it was started; the mini player shows it.
+    @Published private(set) var nowPlaying: EpisodePlayer?
 
     func player(for episode: Episode) -> EpisodePlayer {
         if let known = players[episode.videoID] { return known }
         let player = EpisodePlayer(episode: episode, progress: .shared)
         players[episode.videoID] = player
-        watches[episode.videoID] = player.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        watches[episode.videoID] = player.objectWillChange.sink { [weak self, weak player] _ in
+            self?.objectWillChange.send()
+            // Started: it becomes the one the mini player shows; another one stops.
+            DispatchQueue.main.async {
+                guard let self, let player, player.started, self.nowPlaying !== player else { return }
+                if let previous = self.nowPlaying, let episode = previous.episode { self.stopAndForget(episode) }
+                self.nowPlaying = player
+            }
+        }
         return player
     }
 
-    /// The page closed: save, stop, forget.
+    /// The page closed: an episode that was started plays on in the mini player; any other
+    /// is saved, stopped and forgotten.
     func close(_ episode: Episode) {
+        guard let player = players[episode.videoID], player !== nowPlaying else { return }
+        stopAndForget(episode)
+    }
+
+    /// The mini player's ×: save, stop, gone.
+    func dismissNowPlaying() {
+        guard let episode = nowPlaying?.episode else { nowPlaying = nil; return }
+        nowPlaying = nil
+        stopAndForget(episode)
+    }
+
+    private func stopAndForget(_ episode: Episode) {
         players[episode.videoID]?.stop()
         players[episode.videoID] = nil
         watches[episode.videoID] = nil
+        if nowPlaying?.episode?.videoID == episode.videoID { nowPlaying = nil }
     }
 }

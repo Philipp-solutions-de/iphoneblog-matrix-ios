@@ -36,11 +36,17 @@ struct OneHubView: View {
     /// Threads (when there are any) and the #one rooms, for `OneRooms`.
     private var roomItems: [OneRooms.Item] {
         var items: [OneRooms.Item] = []
+        // "Alle Videos und Folgen" always first, a full-width tile at half height; then Threads
+        // the same; then the rooms two by two (Thorsten, 2026-12-06).
+        if !episodes.episodes.isEmpty {
+            items.append(.init(id: "videos", name: "Alle Videos und Folgen", threads: true, wide: true,
+                               badge: 0, mention: false, accessibilityID: "one.videos.all") { [router] in router.chatPath.append(.videos) })
+        }
         // Threads once there are yours or named ones in #one (every named thread is listed).
         let rooms = Set(session.oneRooms.map(\.id))
         let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
         if !threads.isEmpty || named {
-            items.append(.init(id: "threads", name: "Threads", threads: true,
+            items.append(.init(id: "threads", name: "Threads", threads: true, wide: true,
                                badge: threads.filter(\.isUnread).count, mention: false,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
@@ -64,29 +70,6 @@ struct OneHubView: View {
                         router.chatPath.append(.episode(episode))
                     } showAll: {
                         router.chatPath.append(.videos)
-                    }
-                    // In the cover flow's reflection, in front of it (Thorsten, 2026-12-04,
-                    // design A: "in der Spiegelung des Coverflows … im Vordergrund"), at its lower
-                    // edge and slim, so the upper, clearest part of the mirrored cover stays in
-                    // sight (phlp: "verdeckt die wunderschöne Spiegelung"; Kyrios 2026-12-05: "a)").
-                    .overlay(alignment: .bottom) {
-                        Button { router.chatPath.append(.videos) } label: {
-                            HStack(spacing: 5) {
-                                Text("Alle Videos und Folgen")
-                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
-                            }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.teal)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 5)
-                            .background(Theme.teal.opacity(0.2), in: Capsule())
-                            .background(Theme.background.opacity(0.8), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Alle Videos und Folgen, \(max(episodes.total, episodes.episodes.count)) Folgen")
-                        .accessibilityIdentifier("one.videos.all")
-                        // Its lower half below the reflection's end: the gap to the rooms takes it.
-                        .offset(y: 10)
                     }
                     // A turned neighbour's near edge grows in perspective and reached up into
                     // "Videos" and "Alle" (Thorsten, 2026-12-02): room for it above the row.
@@ -119,9 +102,8 @@ struct OneHubView: View {
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
                 // rooms; "a layout that maybe even avoids the headline altogether").
                 OneRooms(items: roomItems)
-                    // The videos button hangs 10 pt below the reflection: room for it, and as much
-                    // again to the rooms (phlp, build 569: "zu den Channel-Kacheln zu gering").
-                    .padding(.top, episodes.episodes.isEmpty ? 12 : 34)
+                    // "Alle Videos und Folgen" is the first tile now (Thorsten, 2026-12-06).
+                    .padding(.top, episodes.episodes.isEmpty ? 12 : 16)
             }
             .padding(.bottom, 24)
             // With "#one" in the navigation bar the content began 8 pt lower than with the old
@@ -131,7 +113,7 @@ struct OneHubView: View {
         .background(Theme.background)
         .navigationTitle("#one")
         .navigationBarTitleDisplayMode(.inline)
-        // The root keeps a navigation bar, with "#one" and the search in it. Hidden here and
+        // The root keeps a navigation bar, with "#one" in it. Hidden here and
         // shown on the next screen, the bar made the back button jump to the screen's edge when a
         // back swipe was let go (Philip, 2026-11-20); with a bar on both it moves as the system's.
         .toolbar {
@@ -143,12 +125,6 @@ struct OneHubView: View {
                 ToolbarItem(placement: .topBarLeading) { hubTitle }
             }
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            // The search keeps its own small circle, not the bar's glass button.
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarTrailing) { hubSearch }.sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarTrailing) { hubSearch }
-            }
         }
         .task { await episodes.load() }
         .refreshable { await episodes.load() }
@@ -162,22 +138,10 @@ extension OneHubView {
             .font(.system(size: 34, weight: .heavy))
             .accessibilityLabel("#one")
             .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("hub.title")
             .fixedSize()
     }
 
-    fileprivate var hubSearch: some View {
-        // The search over blog and #one (ADR-0010); a room's own magnifier keeps Matrix's search.
-        Button { router.showSiteSearch = true } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 36, height: 36)
-                .background(Theme.surface, in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Suchen")
-        .accessibilityIdentifier("hub.search")
-    }
 
 }
 
@@ -211,6 +175,25 @@ extension HubSection where Accessory == EmptyView {
 }
 
 /// The poster, 16:9, with the duration, "Neu" while unwatched and a progress bar once started.
+/// How far an episode is watched, as YouTube shows it: a red bar along the picture's foot, full
+/// width once watched (Thorsten, 2026-12-06: taller, the iPhoneBlog red, watched = 100 %).
+struct EpisodeProgressBar: View {
+    let entry: PlaybackProgress.Entry?
+
+    var body: some View {
+        if let entry, entry.started || entry.finished {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.45))
+                    Rectangle().fill(Theme.coral).frame(width: proxy.size.width * (entry.finished ? 1 : entry.fraction))
+                }
+            }
+            .frame(height: 5)
+            .accessibilityIdentifier("episode.progress")
+        }
+    }
+}
+
 struct EpisodePoster: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
@@ -237,7 +220,9 @@ struct EpisodePoster: View {
             }
             .overlay {
                 if let poster = episode.poster {
-                    CachedPoster(url: poster)
+                    // A podcast's picture holds the square cover in the middle of a wide white
+                    // field: zoomed to the cover, so it fills the frame (Thorsten, 2026-12-06).
+                    CachedPoster(url: poster).scaleEffect(episode.isAudio ? min(ratio, 16 / 9) : 1)
                 }
             }
             .clipped()
@@ -250,7 +235,7 @@ struct EpisodePoster: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
                     .padding(8)
-                    .padding(.bottom, entry?.started == true ? 4 : 0)
+                    .padding(.bottom, entry?.started == true || entry?.finished == true ? 5 : 0)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -264,18 +249,7 @@ struct EpisodePoster: View {
                     .accessibilityIdentifier("episode.new")
             }
         }
-        .overlay(alignment: .bottom) {
-            if let entry, entry.started {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Rectangle().fill(.white.opacity(0.35))
-                        Rectangle().fill(accent).frame(width: proxy.size.width * entry.fraction)
-                    }
-                }
-                .frame(height: 4)
-                .accessibilityIdentifier("episode.progress")
-            }
-        }
+        .overlay(alignment: .bottom) { EpisodeProgressBar(entry: entry) }
         .clipShape(RoundedRectangle(cornerRadius: corner))
         .contentShape(RoundedRectangle(cornerRadius: corner))
     }
@@ -297,6 +271,8 @@ struct EpisodeCoverFlow: View {
     /// Posters decoded into memory ahead of the centre, either side (from the small copies on
     /// disk, a few milliseconds each).
     static let prefetchAhead = 30
+    /// Cards drawn either side of the centre: more than a screen and a fast frame's travel.
+    static let liveCards = 8
     /// How far a flick carries, against where the scroll view would stop it: a picker wheel's
     /// free momentum, and a flick while it still spins adds to it (Thorsten, 2026-12-04:
     /// "multiple flicks to keep it running … like a wheel of fortune"). 1.8 flew too far on a
@@ -363,6 +339,14 @@ struct EpisodeCoverFlow: View {
                 // the snap and the centre counted, so the row stopped between covers (2026-12-04).
                 HStack(spacing: stride - Self.cardWidth) {
                     ForEach(Array(episodes.enumerated()), id: \.element.id) { index, episode in
+                        // Real cards only around the centre; the rest are empty boxes of the
+                        // same size, so the positions and the snap stay as they are. Each cover
+                        // passing the centre redrew all 61 cards (their order and front flag
+                        // change), 37 to 53 frames a second on the iPhone 15 (Instruments,
+                        // 2026-12-06). VoiceOver reads them all.
+                        if abs(index - centre) > Self.liveCards, !voiceOver {
+                            Color.clear.frame(width: Self.cardWidth, height: EpisodeCard.height)
+                        } else {
                         Button {
                             // A card at the side comes to the front first, as in Cover Flow.
                             if index == centre || voiceOver || flat {
@@ -385,6 +369,7 @@ struct EpisodeCoverFlow: View {
                         .modifier(CoverFlowPlacement(flat: flat, width: width, margin: margin, stride: stride))
                         // The centred card in front, each further one behind the one before.
                         .zIndex(-Double(abs(index - centre)))
+                        }
                     }
                     let last = episodes.count
                     Button {
@@ -676,7 +661,8 @@ struct CoverFlowSnap: ScrollTargetBehavior {
 struct EpisodeCard: View {
     static let posterHeight: CGFloat = 147
     static let ratio = EpisodeCoverFlow.cardWidth / posterHeight
-    static let reflectionHeight: CGFloat = 56
+    /// Shorter, so the cover flow takes less height (Thorsten, 2026-12-06; was 56).
+    static let reflectionHeight: CGFloat = 34
     static let height: CGFloat = posterHeight + 2 + reflectionHeight
     let episode: Episode
     let entry: PlaybackProgress.Entry?
@@ -685,7 +671,22 @@ struct EpisodeCard: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false, ratio: Self.ratio, caption: AnyView(caption))
+            // A podcast square, a video 3:2: audio and video tell apart by their shape (Thorsten,
+            // 2026-12-06: "unterschiedliche Aspect Ratio").
+            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false,
+                          ratio: episode.isAudio ? 1 : Self.ratio, caption: AnyView(caption))
+                .frame(width: width)
+                // Audio or video at a glance (Thorsten, 2026-12-06): a podcast carries the
+                // headphones, as in the list; a video the play mark.
+                .overlay(alignment: .topLeading) {
+                    Image(systemName: episode.isAudio ? "headphones" : "play.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(.black.opacity(0.55), in: Circle())
+                        .padding(7)
+                        .accessibilityLabel(episode.isAudio ? "Podcast" : "Video")
+                }
             reflection
         }
         .frame(height: Self.height, alignment: .top)
@@ -722,13 +723,17 @@ struct EpisodeCard: View {
         .animation(.easeOut(duration: 0.15), value: front)
     }
 
+    /// A podcast's card is square, a video's 3:2.
+    private var width: CGFloat { episode.isAudio ? Self.posterHeight : EpisodeCoverFlow.cardWidth }
+
     /// The poster upside down under the card, fading to nothing.
     private var reflection: some View {
         Rectangle().fill(Theme.coralSoft)
-            .frame(width: EpisodeCoverFlow.cardWidth, height: Self.posterHeight)
+            .frame(width: width, height: Self.posterHeight)
             .overlay {
                 if let poster = episode.poster { CachedPoster(url: poster) }
             }
+            .clipped()
             .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner))
             .scaleEffect(x: 1, y: -1)
             .frame(height: Self.reflectionHeight, alignment: .top)
@@ -764,6 +769,8 @@ struct OneRooms: View {
         let id: String
         let name: String
         let threads: Bool
+        /// Full width at half height, above the rooms (videos, Threads).
+        var wide = false
         let badge: Int
         let mention: Bool
         let accessibilityID: String
@@ -773,14 +780,58 @@ struct OneRooms: View {
     let items: [Item]
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
-            ForEach(items) { item in
-                Button(action: item.open) { tile(item) }
+        // A wider gap after each wide tile, so they stand apart from the rooms (2026-12-06).
+        VStack(spacing: 16) {
+            ForEach(items.filter(\.wide)) { item in
+                Button(action: item.open) { wideTile(item) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(item.accessibilityID)
             }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+                ForEach(items.filter { !$0.wide }) { item in
+                    Button(action: item.open) { tile(item) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(item.accessibilityID)
+                }
+            }
         }
         .padding(.horizontal, Theme.Space.page)
+    }
+
+    /// A full-width tile at half a room tile's height: icon, name, badge, chevron.
+    private func wideTile(_ item: Item) -> some View {
+        let unread = item.badge > 0
+        return HStack(spacing: 12) {
+            Image(systemName: Self.symbol(item))
+                .font(.system(size: 20))
+                .foregroundStyle(Theme.coral)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            Text(item.name)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if unread {
+                Text(item.badge > 99 ? "99+" : "\(item.badge)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .frame(minWidth: 22, minHeight: 22)
+                    .background(Theme.teal, in: Capsule())
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.ink3)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        // 20 % above half a room tile (Thorsten, 2026-12-06).
+        .frame(maxWidth: .infinity, minHeight: 55, maxHeight: 55)
+        .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.name + (unread ? ", \(item.badge) ungelesen" : ""))
     }
 
     private func tile(_ item: Item) -> some View {
@@ -789,7 +840,8 @@ struct OneRooms: View {
             HStack(alignment: .top) {
                 Image(systemName: Self.symbol(item))
                     .font(.system(size: 22))
-                    .foregroundStyle(unread || item.threads ? Theme.teal : Theme.ink3)
+                    // The tiles' icons in the #one red, their "#" grey (Thorsten, 2026-12-06).
+                    .foregroundStyle(Theme.coral)
                     .frame(height: 26)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
@@ -803,14 +855,14 @@ struct OneRooms: View {
                 }
             }
             Spacer(minLength: 8)
-            (item.threads ? Text(item.name) : Text("#").foregroundStyle(Theme.teal) + Text(item.name))
+            (item.threads ? Text(item.name) : Text("#" + item.name))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 83, maxHeight: 83, alignment: .topLeading)
         .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
         .contentShape(RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .ignore)
@@ -820,6 +872,7 @@ struct OneRooms: View {
 
     /// Philip's icons per room; a plain number sign for a room he named none for.
     static func symbol(_ item: Item) -> String {
+        if item.id == "videos" { return "play.rectangle.on.rectangle" }
         if item.threads { return "bubble.left.and.text.bubble.right" }
         switch item.name.lowercased() {
         case "allgemein": return "bubble.left.and.bubble.right"

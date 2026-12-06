@@ -44,6 +44,9 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
     var discussionCount: Int = 0
     var discussionLink: URL?
     var discussionRoot: String?
+    /// A post that is a #one episode: "video" or "podcast" from the server (ADR-0010,
+    /// "Episodes"), or "video" for a post merged with its own video. nil for an article.
+    var episode: String?
 
     /// "Im Video ab 12:34" under a merged post; empty without a video.
     var videoLine: String {
@@ -165,6 +168,8 @@ struct SiteSearchResponse: Decodable {
         let more: Int?
         /// A post merged with its own video and discussion (ADR-0010, "one thing"); null otherwise.
         let video: MergedVideo?
+        /// "video" or "podcast" on an episode's hit (ADR-0010, "Episodes").
+        let episode: String?
         let discussion: MergedDiscussion?
     } // swiftlint:enable identifier_name
 
@@ -268,7 +273,8 @@ extension SiteSearchPage {
                 videoLink: hit.video?.deep_link.flatMap(URL.init(string:)),
                 discussionCount: hit.discussion?.count ?? 0,
                 discussionLink: hit.discussion?.deep_link.flatMap(URL.init(string:)),
-                discussionRoot: hit.discussion?.thread_root)
+                discussionRoot: hit.discussion?.thread_root,
+                episode: hit.episode ?? (hit.video != nil ? "video" : nil))
         }
         return SiteSearchPage(total: response.total, counts: response.counts ?? [:], hits: hits)
     }

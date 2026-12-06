@@ -61,14 +61,6 @@ struct CardVideoView: View {
     var body: some View {
         VStack(spacing: 0) {
             videoArea
-            // "CC" under the playing video, when it has captions: off by default, remembered.
-            if let player, player.hasCaptions {
-                HStack {
-                    Spacer()
-                    CaptionsButton(player: player)
-                }
-                .foregroundStyle(Theme.ink)
-            }
         }
         .onDisappear { player?.stop() }
     }
@@ -76,7 +68,9 @@ struct CardVideoView: View {
     private var videoArea: some View {
         ZStack {
             if let player {
-                EpisodePlayerView(model: player)
+                BrandVideoPlayer(model: player)
+                    // A container, so its controls keep their own ids (player.captions …).
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("card.video.player")
             } else {
                 Button(action: start) {

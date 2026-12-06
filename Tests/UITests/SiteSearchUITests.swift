@@ -12,9 +12,10 @@ final class SiteSearchUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(appearance: String = "") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
+            "IPHONEBLOG_APPEARANCE": appearance,
             "IPHONEBLOG_SIGNED_OUT": "1",
             "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
@@ -26,15 +27,22 @@ final class SiteSearchUITests: XCTestCase {
         return app
     }
 
+    /// The search tab at the tab bar's end (iOS 26's search tab).
+    private func searchTab(_ app: XCUIApplication) -> XCUIElement {
+        app.tabBars.buttons.matching(NSPredicate(format: "label IN {'Suchen', 'Suche', 'Search'}")).firstMatch
+    }
+
     private func search(_ app: XCUIApplication, _ text: String) {
-        let button = app.buttons["blog.search"]
-        XCTAssertTrue(button.waitForExistence(timeout: 60), "no search in the Blog tab")
-        button.tap()
+        let tab = searchTab(app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 60), "no search tab: \(app.tabBars.buttons.allElementsBoundByIndex.map(\.label))")
+        tab.tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
-        // The field is focused when the search opens (with a hardware keyboard the simulator
-        // shows no on-screen one, so the focus itself is checked).
-        XCTAssertTrue(waitFor(5) { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }, "the field is not focused")
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
+        // Whatever the last test typed goes first.
+        if let old = field.value as? String, !old.isEmpty, old != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
+        }
         field.typeText(text)
     }
 
@@ -68,29 +76,29 @@ final class SiteSearchUITests: XCTestCase {
         let field = app.searchFields.firstMatch
         if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
         XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
-        for _ in 0..<10 { drag(app, from: 0.8, to: 0.3) }
+        let list = app.descendants(matching: .any)["site-search.list"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "no list of hits")
+        for _ in 0..<10 { drag(list, from: 0.8, to: 0.3) }
         XCTAssertTrue(waitFor(10) { (try? self.searches().contains { $0["page"] as? Int == 2 }) ?? false }, "no second page")
 
-        app.buttons["site-search.filter.videos"].tap()
+        // The filters are the search's scope bar.
+        app.buttons.matching(NSPredicate(format: "label == 'Videos'")).firstMatch.tap()
         XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["video"] }, "the chip did not ask for videos")
         XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "a post under Videos")
         let video = hits(app, containing: "Video").firstMatch
         XCTAssertTrue(video.waitForExistence(timeout: 10))
         attach(app, "site-search-videos")
 
-        // The filter's list starts at the top: the hit sits below the chips, where a finger
-        // reaches it. XCUITest's own scroll-to-visible ignores the chips' inset and taps them.
-        let chips = app.buttons["site-search.filter.videos"]
-        XCTAssertTrue(waitFor(10) { video.isHittable && video.frame.minY >= chips.frame.maxY }, "the video hit is under the chips: \(video.frame), chips \(chips.frame)")
+        XCTAssertTrue(waitFor(10) { video.isHittable }, "the video hit is out of reach: \(video.frame)")
         let loads = try articleLoads().count
         video.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
         let opened = try XCTUnwrap(articleLoads().last)
         XCTAssertTrue(opened.contains("/video-") && opened.contains("t=") && opened.contains("app=1"), opened)
-        XCTAssertFalse(app.searchFields.firstMatch.exists, "the search stayed open")
+        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
 
         // Opened again, it shows what it showed.
-        app.buttons["blog.search"].tap()
+        searchTab(app).tap()
         XCTAssertTrue(hits(app, containing: "Video").firstMatch.waitForExistence(timeout: 5), "the search forgot its hits")
     }
 
@@ -105,8 +113,8 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the post did not open")
         XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/post-1/"))
 
-        app.buttons["blog.search"].tap()
-        app.buttons["site-search.filter.chat"].tap()
+        searchTab(app).tap()
+        app.buttons.matching(NSPredicate(format: "label == 'Chat'")).firstMatch.tap()
         XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["chat", "discussion"] }, "the chip did not ask for chat")
         XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "posts under Chat")
         let reply = hits(app, containing: "Diskussion").firstMatch
@@ -116,10 +124,105 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-discussion")
     }
 
+    /// The row of an article merged with its discussion opens the article, not the discussion:
+    /// in a List row plain buttons all fired on one tap (Thorsten, 2026-12-06, signed out).
+    func testAnArticleRowWithADiscussionLineOpensTheArticle() throws {
+        let app = launch()
+        search(app, "folge")
+        let article = hits(app, containing: "Artikel über").firstMatch
+        XCTAssertTrue(article.waitForExistence(timeout: 15), "no article")
+        XCTAssertTrue(app.buttons["search.discussion"].waitForExistence(timeout: 5), "no discussion line under the article")
+        let loads = try articleLoads().count
+        article.tap()
+        XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
+        XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/artikel-folge/"))
+        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
+        sleep(2)
+        XCTAssertFalse(app.staticTexts["DISKUSSION"].exists, "the discussion opened over the article")
+        attach(app, "site-search-article-not-discussion")
+    }
+
+    /// Dark mode, few hits and many (screenshots for the design round).
+    func testDarkMode() throws {
+        let app = launch(appearance: "dark")
+        search(app, "zwei")
+        XCTAssertTrue(waitFor(15) { self.hits(app).count == 2 }, "not two hits")
+        attach(app, "site-search-two-dark")
+        search(app, "akku")
+        XCTAssertTrue(waitFor(15) { self.hits(app).count > 2 }, "not many hits")
+        attach(app, "site-search-many-dark")
+    }
+
     func testNoHitsSaysSo() throws {
         let app = launch()
         search(app, "nichts")
         XCTAssertTrue(app.staticTexts["Keine Treffer"].waitForExistence(timeout: 15))
+        attach(app, "site-search-none")
+    }
+
+    /// Signed in as a member: Blog, one, Für dich, Ich and the search tab, five and no "Mehr"
+    /// (Thorsten, 2026-12-06: "Max 5"); its hits come from blog and #one, and a video post opens
+    /// its episode page, not the article (Thorsten, 2026-12-06), while an article stays one.
+    func testAMemberSeesFiveTabsAndAVideoPostOpensItsEpisode() throws {
+        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
+              let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
+            throw XCTSkip("no test homeserver configured")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
+            "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
+            "IPHONEBLOG_BLOG_API": "\(fixture)/api",
+            "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
+            "IPHONEBLOG_START_TAB": "blog",
+            "IPHONEBLOG_EPISODES_FIXTURE": "1",
+            "IPHONEBLOG_HOMESERVER": server,
+            "IPHONEBLOG_DEV_USER": user,
+            "IPHONEBLOG_DEV_PASSWORD": password,
+            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
+            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
+            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
+        ]
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        SharedApp.launch(app)
+        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in as a member")
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 10), "no search tab beside four tabs")
+        for tab in ["Blog", "one", "Für dich", "Ich"] {
+            XCTAssertTrue(app.tabBars.buttons.matching(NSPredicate(format: "label == %@", tab)).firstMatch.isHittable, "\(tab) is not in the tab bar")
+        }
+        XCTAssertEqual(app.tabBars.buttons.count, 5, "not five tabs: \(app.tabBars.buttons.allElementsBoundByIndex.map(\.label))")
+        XCTAssertFalse(app.tabBars.buttons["Mehr"].exists, "a sixth tab behind Mehr")
+        attach(app, "site-search-tabbar-member")
+        search(app, "akku")
+        // A member's search carries the token, so the server adds #one's chat.
+        XCTAssertTrue(waitFor(15) { (try? self.searches().last?["auth"] as? Bool) == true }, "the search went without the member's token")
+        XCTAssertTrue(hits(app).firstMatch.waitForExistence(timeout: 15), "no hits for a member")
+        attach(app, "site-search-member")
+
+        // A video post: the episode page in #one, not the article.
+        search(app, "folge")
+        XCTAssertTrue(waitFor(15) { (try? self.searches().last?["q"] as? String) == "folge" },
+                      "no search for folge: \(app.searchFields.firstMatch.value ?? "")")
+        let video = hits(app, containing: "Videobeitrag").firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 15), "no video post: \(hits(app).allElementsBoundByIndex.prefix(3).map(\.label))")
+        XCTAssertTrue(waitFor(10) { video.isHittable }, "the video post is out of reach: \(video.frame)")
+        let loads = try articleLoads().count
+        video.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        let title = app.staticTexts["episode.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "the video post did not open its episode page")
+        XCTAssertEqual(title.label, "Fokus-Modi, die wirklich helfen")
+        XCTAssertTrue(app.tabBars.buttons["one"].isSelected, "the episode opened, but not in #one")
+        XCTAssertEqual(try articleLoads().count, loads, "the article opened as well")
+        attach(app, "site-search-video-post")
+
+        // An article stays an article.
+        search(app, "folge")
+        let article = hits(app, containing: "Artikel über").firstMatch
+        XCTAssertTrue(article.waitForExistence(timeout: 15), "no article")
+        XCTAssertTrue(waitFor(10) { article.isHittable }, "the article is out of reach: \(article.frame)")
+        article.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
+        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
     }
 
     // MARK: Helpers
@@ -142,10 +245,10 @@ final class SiteSearchUITests: XCTestCase {
         return condition()
     }
 
-    /// A finger drag over the middle of the screen, from one height to another (0 top, 1 bottom).
-    private func drag(_ app: XCUIApplication, from: CGFloat, to: CGFloat) {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to))
+    /// A finger drag over the middle of an element, from one height to another (0 top, 1 bottom).
+    private func drag(_ element: XCUIElement, from: CGFloat, to: CGFloat) {
+        let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+        let end = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 1500, thenHoldForDuration: 0)
     }
 

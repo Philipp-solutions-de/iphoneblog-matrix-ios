@@ -20,7 +20,7 @@ struct SearchVideoPage: View {
     var body: some View {
         Group {
             if let episode {
-                EpisodeView(episode: episode, player: players.player(for: episode)) { [players, router] in
+                EpisodeView(episode: episode, player: players.player(for: episode), router: router) { [players, router] in
                     if !router.chatPath.contains(where: { if case .video = $0 { return true }; return false }) { players.close(episode) }
                 }
             } else if missing {
@@ -50,7 +50,9 @@ struct SearchVideoPage: View {
         while true {
             if let found = episodes.episodes.first(where: { $0.postID == postID }) {
                 episode = found
-                players.player(for: found).play(from: Double(seconds))
+                // A passage plays from its second; a video or podcast post (second 0) opens as
+                // the hub opens it, with "Weiter ab" where the reader left off.
+                if seconds > 0 { players.player(for: found).play(from: Double(seconds)) }
                 return
             }
             let before = episodes.episodes.count

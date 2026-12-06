@@ -225,30 +225,34 @@ final class PerformanceTests: XCTestCase {
         app.launchEnvironment["IPHONEBLOG_SEARCH_URL"] = "\(fixture)/_iphoneblog/v1/search"
         app.launch()
         allowLocalNetwork()
-        let button = app.buttons["blog.search"]
-        XCTAssertTrue(button.waitForExistence(timeout: 60), "no search in the Blog tab")
-        button.tap()
+        // The search tab at the tab bar's end (iOS 26's search tab).
+        let tab = app.tabBars.buttons.matching(NSPredicate(format: "label IN {'Suchen', 'Suche', 'Search'}")).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 60), "no search tab")
+        tab.tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
         // "Suchen" closes the keyboard, which would otherwise take the lower half's drags.
         field.typeText("akku\n")
         let hit = app.descendants(matching: .any).matching(identifier: "site-search-hit").firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 20), "no hits")
-        // Drags from the window's own points, flung at 2500 pt/s. Down to the end first, so all three pages are in before the
+        // Drags inside the list of hits, flung at 2500 pt/s. Down to the end first, so all three pages are in before the
         // measuring starts.
+        let list = app.descendants(matching: .any)["site-search.list"]
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "no list of hits")
         func fling(_ from: CGFloat, _ to: CGFloat) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+                .press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
                        withVelocity: 2500, thenHoldForDuration: 0)
         }
-        for _ in 0..<16 { fling(0.8, 0.3) }
-        for _ in 0..<16 { fling(0.3, 0.8) }
+        for _ in 0..<16 { fling(0.85, 0.15) }
+        for _ in 0..<16 { fling(0.15, 0.85) }
         measure(metrics: [HitchMetric(statsPath: statsPath), XCTOSSignpostMetric.scrollDecelerationMetric, XCTOSSignpostMetric.scrollDraggingMetric],
                 options: options) {
-            fling(0.8, 0.3)
-            fling(0.8, 0.3)
-            fling(0.3, 0.8)
-            fling(0.3, 0.8)
+            fling(0.85, 0.15)
+            fling(0.85, 0.15)
+            fling(0.15, 0.85)
+            fling(0.15, 0.85)
         }
     }
 

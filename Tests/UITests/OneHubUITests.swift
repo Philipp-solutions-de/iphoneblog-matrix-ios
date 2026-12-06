@@ -172,6 +172,10 @@ final class OneHubUITests: XCTestCase {
         pictures += app.descendants(matching: .any).matching(identifier: "one.coverflow").allElementsBoundByIndex
             .map { $0.frame.insetBy(dx: -4, dy: -34) }
         pictures += app.descendants(matching: .any).matching(identifier: "episode.play").allElementsBoundByIndex.map(\.frame)
+        // The hub tiles' icons are in the #one red (Thorsten, 2026-12-06, design round): the
+        // icon's corner of each tile, 48 pt from its leading edge, the top of a room tile.
+        pictures += app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.videos.all', 'one.threads'}"))
+            .allElementsBoundByIndex.map { CGRect(x: $0.frame.minX, y: $0.frame.minY, width: 52, height: min($0.frame.height, 52)) }
         pictures += app.buttons.matching(identifier: "videos.row").allElementsBoundByIndex
             .map { CGRect(x: $0.frame.minX, y: $0.frame.minY - 4, width: 170, height: $0.frame.height + 8) }
         guard let image = shot.image.cgImage else { return }
@@ -235,9 +239,10 @@ final class OneHubUITests: XCTestCase {
         let all = app.buttons["one.videos.all"]
         XCTAssertTrue(all.waitForExistence(timeout: 120))
         all.tap()
-        XCTAssertTrue(app.staticTexts["videos.subtitle"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["videos.subtitle"].label, "525 Folgen")
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Videos und Folgen")
+        // No subtitle under the title any more (Thorsten, 2026-12-06); "Alle" names the list.
+        XCTAssertTrue(app.staticTexts["videos.title"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Alle Videos und Folgen")
+        XCTAssertFalse(app.staticTexts["videos.subtitle"].exists, "a subtitle under the title")
         let rows = app.buttons.matching(identifier: "videos.row")
         XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 10), "fewer than three rows")
         XCTAssertTrue(rows.element(boundBy: 0).label.contains("Folge 527") && rows.element(boundBy: 0).label.contains("Weiter ab 6:12"),
@@ -262,10 +267,10 @@ final class OneHubUITests: XCTestCase {
         let screen = app.windows.firstMatch.frame
         let play = app.buttons["episode.play"]
         // The poster loads after the page: give it time to widen the page, as it did.
-        _ = app.buttons["player.forward"].waitForExistence(timeout: 5)
+        _ = play.waitForExistence(timeout: 5)
         sleep(2)
-        for (name, element) in [("title", title), ("poster", play), ("forward", app.buttons["player.forward"]),
-                                ("back", app.buttons["player.back"])] {
+        // ±10 s and speed are the system player's own now (2026-12-06), not buttons of the page.
+        for (name, element) in [("title", title), ("poster", play)] {
             XCTAssertGreaterThanOrEqual(element.frame.minX, screen.minX - 1, "\(name) starts left of the screen")
             XCTAssertLessThanOrEqual(element.frame.maxX, screen.maxX + 1, "\(name) ends right of the screen")
         }
@@ -284,12 +289,11 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(filter.exists, "no filter on top")
         XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Alle", "Video", "Podcast"])
         XCTAssertTrue(filter.buttons["Alle"].isSelected, "Alle is not the start")
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Videos und Folgen", "Alle is titled for videos only")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Alle Videos und Folgen", "Alle is titled for videos only")
         let total = rows.count
         filter.buttons["Podcast"].tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Podcast") }, "a video under Podcast")
-        XCTAssertEqual(app.staticTexts["videos.subtitle"].label, "Kalenderwochen", "the title does not follow the filter")
         XCTAssertEqual(app.staticTexts["videos.title"].label, "Podcasts", "the title does not follow the filter")
         save(app, "videos-podcast")
         filter.buttons["Video"].tap()
@@ -311,12 +315,14 @@ final class OneHubUITests: XCTestCase {
         let title = app.staticTexts["episode.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10), "no episode page")
         XCTAssertEqual(title.label, "von Vision Pro bis Weihnachtsbaum")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Podcast")).firstMatch.exists,
+        // The podcast page (AudioEpisodePage, 2026-12-06) says it in small capitals over the title.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Podcast")).firstMatch.exists,
                       "the page does not say Podcast")
-        app.buttons["episode.play"].tap()
-        XCTAssertTrue(app.images["player.audioPoster"].waitForExistence(timeout: 15)
-                      || app.descendants(matching: .any)["player.audioPoster"].waitForExistence(timeout: 5),
-                      "no poster in the player while the podcast plays")
+        // Its cover stands on the page itself; the play button turns to pause while it plays.
+        let play = app.buttons["episode.play"]
+        play.tap()
+        XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
+                      "the podcast does not play: \(play.label)")
         save(app, "podcast-playing")
     }
 
@@ -338,14 +344,11 @@ final class OneHubUITests: XCTestCase {
         let caption = app.staticTexts["player.caption"]
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "no caption over the picture")
         XCTAssertTrue(caption.label.contains("Gewusst wie") || caption.label.contains("Fokus-Modi"), caption.label)
-        // Speed and captions under the picture.
-        app.buttons["player.speed"].tap()
-        XCTAssertTrue(app.buttons["player.speed"].label.contains("1,25×"), app.buttons["player.speed"].label)
+        // CC in the navigation bar (2026-12-06; speed and ±10 s are the system player's).
         app.buttons["player.captions"].tap()
         XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "UT does not hide the captions")
         app.buttons["player.captions"].tap()
-        app.buttons["player.forward"].tap()
-        sleep(3)
+        sleep(4)
         save(app, "episode-playing")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
@@ -358,8 +361,8 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: 120))
         XCTAssertTrue(again.label.contains("Weiter ab 0:"), "progress lost after relaunch: \(again.label)")
         again.tap()
-        XCTAssertTrue(app.staticTexts["episode.status"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["episode.status"].label.hasPrefix("Weiter ab 0:"), app.staticTexts["episode.status"].label)
+        // The page no longer repeats "Weiter ab" under the title; the play button says it.
+        XCTAssertTrue(app.buttons["episode.play"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["episode.play"].label.hasPrefix("Weiter ab"), app.buttons["episode.play"].label)
     }
 

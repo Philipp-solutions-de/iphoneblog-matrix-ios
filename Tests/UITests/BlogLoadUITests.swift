@@ -39,7 +39,7 @@ final class BlogLoadUITests: XCTestCase {
         try post("/gate/reset")
         let gateBefore = try count("gate_starts"), gatedBefore = try count("episodes_gated")
         var app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true)
-        XCTAssertTrue(app.descendants(matching: .any)["hub.search"].waitForExistence(timeout: 120), "no hub")
+        XCTAssertTrue(app.descendants(matching: .any)["hub.title"].waitForExistence(timeout: 120), "no hub")
         XCTAssertTrue(waitFor(30) { (try? self.count("episodes_gated")) ?? 0 > gatedBefore }, "the hub did not ask for episodes")
         sleep(2)
         XCTAssertFalse(app.buttons.matching(identifier: "one.episode").firstMatch.exists, "episodes without a gate session")

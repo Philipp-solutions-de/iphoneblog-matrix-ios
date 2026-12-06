@@ -161,7 +161,7 @@ struct OneChatTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
     @StateObject private var episodes: EpisodesModel
-    @StateObject private var players = EpisodePlayers()
+    @ObservedObject private var players = EpisodePlayers.shared
     @ObservedObject private var connection = ConnectionStatus.shared
 
     init(router: Router, session: ChatSession) {
@@ -202,7 +202,7 @@ struct OneChatTab: View {
         case .videos:
             VideosView(episodes: episodes, router: router)
         case .episode(let episode):
-            EpisodeView(episode: episode, player: players.player(for: episode)) { [players] in
+            EpisodeView(episode: episode, player: players.player(for: episode), router: router) { [players] in
                 // Only when the page left the stack, not when something covers it.
                 if !router.chatPath.contains(.episode(episode)) { players.close(episode) }
             }
@@ -259,10 +259,14 @@ struct OneRoomView: View {
         .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // "Chat" alone: the app shows no room topic anywhere (Thorsten, 2026-11-19); the bar
-            // names the room.
+            // The open room as the title, the chips back under the bar (Thorsten, 2026-12-06: the
+            // chips beside back and search did not look right; "#allgemein" on top instead of "Chat").
             ToolbarItem(placement: .principal) {
-                Text("Chat").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(session.oneRooms.first { $0.id == current }.map { "#" + $0.name } ?? "Chat")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { router.openSearch(in: session.oneRooms.map(\.id), current: current) } label: {

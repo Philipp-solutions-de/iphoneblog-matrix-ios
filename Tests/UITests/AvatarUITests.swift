@@ -72,7 +72,8 @@ final class AvatarUITests: XCTestCase {
         XCTAssertTrue(try avatarURL(server: server, user: user).isEmpty, "the server still has a picture")
     }
 
-    /// Another member's picture in @Mentions (Thorsten, 2026-11-17: only letters showed).
+    /// Another member's picture in Für dich (Thorsten, 2026-11-17: only letters showed), in the
+    /// footer of a thread's card.
     func testMentionsShowTheSendersPicture() throws {
         let other = try TestServer.signIn(2)
         let me = try TestServer.signIn(1)
@@ -80,7 +81,10 @@ final class AvatarUITests: XCTestCase {
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         try other.setAvatar(colored: .systemPink)
         let stamp = Int(Date().timeIntervalSince1970)
-        try other.send("Bildtest \(stamp)", in: room, mention: me.userID)
+        // In a thread of mine: since design A2 (2026-12-06) Für dich draws the people of a
+        // thread in its card's footer; a mention alone is a card without pictures.
+        let root = try me.send("Bildtest Wurzel \(stamp)", in: room)
+        try other.send("Bildtest \(stamp)", in: room, mention: me.userID, thread: root)
 
         let app = XCUIApplication()
         app.launchEnvironment = [
