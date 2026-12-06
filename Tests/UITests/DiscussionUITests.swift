@@ -51,10 +51,13 @@ final class DiscussionUITests: XCTestCase {
         try playCardVideo(app)
         let caption = app.staticTexts["player.caption"]
         let toggle = app.buttons["player.captions"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no UT switch under the card's video")
-        XCTAssertEqual(toggle.label, "Untertitel an", "captions are on by default")
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the video although off")
+        // The controls go three seconds into playing: shown again right before each look.
+        revealControls(app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no CC in the card video's controls")
+        XCTAssertEqual(toggle.label, "Untertitel an", "captions are on by default")
         attach(app, "card-video-captions-off")
+        revealControls(app)
         toggle.tap()
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "UT did not turn the captions on")
         attach(app, "card-video-captions-on")
@@ -63,12 +66,23 @@ final class DiscussionUITests: XCTestCase {
         app.terminate()
         app = try launch(member: false)
         try playCardVideo(app)
+        revealControls(app)
+        XCTAssertTrue(app.buttons["player.captions"].waitForExistence(timeout: 10), "no CC in the card video's controls")
         XCTAssertEqual(app.buttons["player.captions"].label, "Untertitel aus", "the captions choice was not kept")
         XCTAssertTrue(app.staticTexts["player.caption"].waitForExistence(timeout: 20), "no captions after turning them on before")
 
         app.buttons["discussion.title"].tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 10), "the title does not open the article")
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10), "not back in the Blog tab")
+    }
+
+    /// The card's player (BrandVideoPlayer, 2026-12-06) hides its controls three seconds into
+    /// playing; a tap on the picture brings them back.
+    private func revealControls(_ app: XCUIApplication) {
+        let toggle = app.buttons["player.captions"]
+        if toggle.exists { return }
+        app.descendants(matching: .any)["card.video.player"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
     }
 
     private func playCardVideo(_ app: XCUIApplication) throws {

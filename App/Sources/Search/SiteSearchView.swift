@@ -7,8 +7,10 @@ struct SiteSearchHitCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // Borderless, not plain: in a List row, plain buttons all fire on one tap, so a tap
+            // on the article opened its discussion as well (Thorsten, 2026-12-06).
             Button { open(hit) } label: { SiteSearchRow(hit: hit) }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
             if let video = hit.videoHit {
                 SiteSearchSubline(text: hit.videoLine, systemImage: "play.circle", id: "search.video") { open(video) }
             }
@@ -68,7 +70,8 @@ struct SiteSearchSubline: View {
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // Borderless: see SiteSearchHitCell.
+        .buttonStyle(.borderless)
         .accessibilityIdentifier(id)
     }
 }

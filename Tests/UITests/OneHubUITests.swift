@@ -172,6 +172,10 @@ final class OneHubUITests: XCTestCase {
         pictures += app.descendants(matching: .any).matching(identifier: "one.coverflow").allElementsBoundByIndex
             .map { $0.frame.insetBy(dx: -4, dy: -34) }
         pictures += app.descendants(matching: .any).matching(identifier: "episode.play").allElementsBoundByIndex.map(\.frame)
+        // The hub tiles' icons are in the #one red (Thorsten, 2026-12-06, design round): the
+        // icon's corner of each tile, 48 pt from its leading edge, the top of a room tile.
+        pictures += app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.videos.all', 'one.threads'}"))
+            .allElementsBoundByIndex.map { CGRect(x: $0.frame.minX, y: $0.frame.minY, width: 52, height: min($0.frame.height, 52)) }
         pictures += app.buttons.matching(identifier: "videos.row").allElementsBoundByIndex
             .map { CGRect(x: $0.frame.minX, y: $0.frame.minY - 4, width: 170, height: $0.frame.height + 8) }
         guard let image = shot.image.cgImage else { return }
@@ -311,12 +315,14 @@ final class OneHubUITests: XCTestCase {
         let title = app.staticTexts["episode.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10), "no episode page")
         XCTAssertEqual(title.label, "von Vision Pro bis Weihnachtsbaum")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Podcast")).firstMatch.exists,
+        // The podcast page (AudioEpisodePage, 2026-12-06) says it in small capitals over the title.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Podcast")).firstMatch.exists,
                       "the page does not say Podcast")
-        app.buttons["episode.play"].tap()
-        XCTAssertTrue(app.images["player.audioPoster"].waitForExistence(timeout: 15)
-                      || app.descendants(matching: .any)["player.audioPoster"].waitForExistence(timeout: 5),
-                      "no poster in the player while the podcast plays")
+        // Its cover stands on the page itself; the play button turns to pause while it plays.
+        let play = app.buttons["episode.play"]
+        play.tap()
+        XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
+                      "the podcast does not play: \(play.label)")
         save(app, "podcast-playing")
     }
 

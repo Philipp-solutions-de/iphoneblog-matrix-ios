@@ -59,7 +59,8 @@ LABELS = {"post": "Beitrag", "one": "#one", "video": "Video", "link": "Link", "c
 
 def episode_hits(word):
     """For "folge": a video post (merged with its video, the first episode of
-    episodes-fixture.json) and a plain article; the post opens the episode page."""
+    episodes-fixture.json) and an article merged with its discussion; the post opens the
+    episode page, the article's row the article (its discussion line the discussion)."""
     common = {"t": None, "room_id": None, "event_id": None, "thread_root": None, "room_name": None,
               "sender_name": None, "domain": None, "mentions": None, "published": "2026-11-20T12:00:00Z"}
     video_url = "https://www.iphoneblog.de/2026/11/20/fokus-modi/"
@@ -70,7 +71,8 @@ def episode_hits(word):
              score=0.9, video={"t": 754, "deep_link": video_url + "?t=754", "more": 0}),
         dict(common, id="post:70001", type="post", label="Beitrag", title=f"Artikel über {word}",
              snippet=f"die <mark>{word}</mark> ohne Video", url=article_url, deep_link=article_url, post_id=70001,
-             score=0.8),
+             score=0.8, discussion={"count": 22, "deep_link": "https://chat.iphoneblog.de/#/room/!blog/$folge-reply",
+                                    "thread_root": "$existing"}),
     ]
 
 def search_hits(q, signed_in):

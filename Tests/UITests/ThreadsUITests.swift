@@ -379,7 +379,7 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["threads.pinnedDivider"].exists, "no line between the pinned thread and the others")
 
         // Either direction (asked for on 2026-12-05): a read thread swiped left unpins too.
-        row.swipeLeft()
+        drag(row, from: 0.9, to: 0.05)
         let unpinned = NSPredicate(format: "value != %@", "angepinnt")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: unpinned, object: row)], timeout: 15), .completed,
                        "a swipe to the left did not unpin it")
@@ -412,5 +412,13 @@ final class ThreadsUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    /// A swipe across most of the card: XCUITest's swipeLeft from the middle stopped just short
+    /// of the action on the inset cards (design A2), leaving the card 55 pt aside.
+    private func drag(_ row: XCUIElement, from: CGFloat, to: CGFloat) {
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)),
+                    withVelocity: .default, thenHoldForDuration: 0.05)
     }
 }

@@ -124,6 +124,24 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-discussion")
     }
 
+    /// The row of an article merged with its discussion opens the article, not the discussion:
+    /// in a List row plain buttons all fired on one tap (Thorsten, 2026-12-06, signed out).
+    func testAnArticleRowWithADiscussionLineOpensTheArticle() throws {
+        let app = launch()
+        search(app, "folge")
+        let article = hits(app, containing: "Artikel über").firstMatch
+        XCTAssertTrue(article.waitForExistence(timeout: 15), "no article")
+        XCTAssertTrue(app.buttons["search.discussion"].waitForExistence(timeout: 5), "no discussion line under the article")
+        let loads = try articleLoads().count
+        article.tap()
+        XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
+        XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/artikel-folge/"))
+        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
+        sleep(2)
+        XCTAssertFalse(app.staticTexts["DISKUSSION"].exists, "the discussion opened over the article")
+        attach(app, "site-search-article-not-discussion")
+    }
+
     /// Dark mode, few hits and many (screenshots for the design round).
     func testDarkMode() throws {
         let app = launch(appearance: "dark")

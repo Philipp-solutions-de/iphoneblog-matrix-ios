@@ -69,6 +69,8 @@ struct CardVideoView: View {
         ZStack {
             if let player {
                 BrandVideoPlayer(model: player)
+                    // A container, so its controls keep their own ids (player.captions …).
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("card.video.player")
             } else {
                 Button(action: start) {

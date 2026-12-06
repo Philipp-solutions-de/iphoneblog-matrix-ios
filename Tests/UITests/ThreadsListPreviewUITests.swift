@@ -1,6 +1,6 @@
 import XCTest
 
-/// Für dich › Threads reads like the rest of the app (Philip, 2026-11-17): a mention in a root's
+/// #one › Threads reads like the rest of the app (Philip, 2026-11-17): a mention in a root's
 /// body as "@Name", not "[Name](https://matrix.to/…)"; a sender by name, not by ID; an article
 /// root by the article's title, not its URL.
 final class ThreadsListPreviewUITests: XCTestCase {
@@ -39,7 +39,7 @@ final class ThreadsListPreviewUITests: XCTestCase {
 
         let app = XCUIApplication()
         app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat",
+            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
             "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
             "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
             "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
@@ -48,10 +48,11 @@ final class ThreadsListPreviewUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         SharedApp.launch(app)
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
-        app.tabBars.buttons["Für dich"].tap()
-        // Für dich is an inbox (design A2, 2026-12-06): read entries fold under "Gelesen".
-        let fold = app.buttons["foryou.readToggle"]
-        if fold.waitForExistence(timeout: 30) { fold.tap() }
+        // Every thread is in #one › Threads (design A2, 2026-12-06); Für dich keeps only what
+        // waits for you, and these two threads end with my own reply.
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 60), "no Threads in #one")
+        threads.tap()
 
         let pillRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pilltest \(stamp)")).firstMatch
         XCTAssertTrue(pillRow.waitForExistence(timeout: 30), "the pill thread is not listed")
