@@ -697,13 +697,16 @@ struct ChatThreadsListView: View {
         }
         .background(style.colors.background)
         .toolbar {
+            // A plain toolbar button: the toolbar draws the glass; a segmented picker drew a second
+            // capsule inside it (Thorsten, 2026-12-06: "irgendwie doppelt"). It shows the view a
+            // tap switches to.
             ToolbarItem(placement: .topBarTrailing) {
-                Picker("Ansicht", selection: $compact) {
-                    Image(systemName: "rectangle.grid.1x2").tag(false).accessibilityLabel("Ausführlich")
-                    Image(systemName: "list.bullet").tag(true).accessibilityLabel("Kompakt")
+                Button {
+                    compact.toggle()
+                } label: {
+                    Image(systemName: compact ? "rectangle.grid.1x2" : "list.bullet")
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 92)
+                .accessibilityLabel(compact ? "Ausführlich anzeigen" : "Kompakt anzeigen")
                 .accessibilityIdentifier("threads.density")
             }
         }
@@ -732,8 +735,8 @@ struct ChatThreadsListView: View {
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) { open.wrappedValue.toggle() }
             } label: {
-                // The whole row is the target, at least 44 pt high (Thorsten, 2026-12-06: the arrows
-                // were too small to hit).
+                // The whole row is the target, 56 pt high, the label centred (Thorsten, 2026-12-06:
+                // "einfach höher, sodass man es leichter tappen kann").
                 HStack(spacing: 6) {
                     Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(style.colors.ink2)
                     Text("\(items.count)").font(.system(size: 14, weight: .semibold)).foregroundStyle(style.colors.ink3)
@@ -742,13 +745,15 @@ struct ChatThreadsListView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(style.colors.ink2)
                         .rotationEffect(.degrees(open.wrappedValue ? 90 : 0))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44, height: 56)
                 }
                 .padding(.leading, 4)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // A section break above every section but the first.
+            .padding(.top, kind == .pinned ? 0 : 10)
             .accessibilityElement(children: .combine)
             .accessibilityValue(open.wrappedValue ? "geöffnet" : "zugeklappt")
             .accessibilityIdentifier("threads.section.\(kind.rawValue)")
