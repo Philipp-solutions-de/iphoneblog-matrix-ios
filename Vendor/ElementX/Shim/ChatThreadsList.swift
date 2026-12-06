@@ -257,7 +257,7 @@ final class ChatThreadsListModel: ObservableObject {
                     repliers: item.latestEvent.map { [Self.sender($0)] } ?? [])
                 // Yours if you started it, wrote the latest reply, or the server says you wrote in it;
                 // a named thread belongs in the list either way (Thorsten, 2026-12-04), and so
-                // does a pinned one (Kyrios, 2026-12-05).
+                // does a pinned one (asked for on 2026-12-05).
                 let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
                 guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil
                     || ChatThreadPins.shared.isPinned(roomID: roomID, rootEventID: root.eventId) else { continue }
@@ -483,6 +483,28 @@ struct ChatThreadsListView: View {
 
     private var style: ChatKitStyle { ChatKitStyle.current }
 
+    private func isPinnedEntry(_ entry: ChatThreadEntry) -> Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+    private func pinTitle(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? ChatKitStrings.unpin : ChatKitStrings.pin }
+    private func pinSymbol(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? "pin.slash.fill" : "pin.fill" }
+    private func canMarkRead(_ entry: ChatThreadEntry) -> Bool {
+        entry.latestEventID != nil && ChatThreadSeen.isUnread(key: entry.id, lastActivity: entry.lastActivity)
+    }
+    /// The last pinned thread, with others after it: the divider goes under it.
+    private func isLastPinned(_ entry: ChatThreadEntry) -> Bool {
+        guard isPinnedEntry(entry), let index = model.entries.firstIndex(of: entry), index + 1 < model.entries.count else { return false }
+        return !isPinnedEntry(model.entries[index + 1])
+    }
+
+    private func swipeLabel(_ title: String, symbol: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
+            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(.white)
+        .frame(width: 96)
+        .accessibilityHidden(true)
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -494,28 +516,48 @@ struct ChatThreadsListView: View {
                         ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), mediaProvider: mediaProvider)
                     }
                     .buttonStyle(.plain)
-                    // Right: pin or unpin; left: read (Kyrios, 2026-12-05). VoiceOver has both as actions.
-                    // "Gelesen" only while it would do something: an unread thread with a reply.
+                    // Asked for twice on 2026-12-05: a swipe in either direction, plainly visible, and
+                    // the same in a long press. Right: pin or unpin. Left: "Gelesen" while the
+                    // thread is unread, else pin or unpin as well. VoiceOver has them as actions.
                     .messageSwipe(isEnabled: { pins.canPin(roomID: entry.roomID) },
-                                  allowsLeft: { entry.latestEventID != nil && ChatThreadSeen.isUnread(key: entry.id, lastActivity: entry.lastActivity) }) {
-                        Image(systemName: pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) ? "pin.slash" : "pin")
-                            .foregroundStyle(style.colors.accent)
+                                  bands: (leading: style.colors.accent, trailing: canMarkRead(entry) ? style.colors.ink2 : style.colors.accent),
+                                  labelWidth: 96) {
+                        swipeLabel(pinTitle(entry), symbol: pinSymbol(entry))
                     } trailing: {
-                        Image(systemName: "checkmark.circle")
-                            .foregroundStyle(style.colors.ink2)
+                        canMarkRead(entry) ? swipeLabel(ChatKitStrings.markReadShort, symbol: "checkmark.circle")
+                                           : swipeLabel(pinTitle(entry), symbol: pinSymbol(entry))
                     } swipedRight: {
                         Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
                     } swipedLeft: {
-                        Task { await model.markRead(entry) }
+                        if canMarkRead(entry) { Task { await model.markRead(entry) } }
+                        else { Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) } }
                     }
-                    .accessibilityAction(named: Text(pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) ? ChatKitStrings.unpin : ChatKitStrings.pin)) {
+                    .contextMenu {
+                        if pins.canPin(roomID: entry.roomID) {
+                            Button { Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) } } label: {
+                                Label(pinTitle(entry), systemImage: pinSymbol(entry))
+                            }
+                        }
+                        if canMarkRead(entry) {
+                            Button { Task { await model.markRead(entry) } } label: {
+                                Label(ChatKitStrings.markRead, systemImage: "checkmark.circle")
+                            }
+                        }
+                    }
+                    .accessibilityAction(named: Text(pinTitle(entry))) {
                         Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
                     }
                     .accessibilityAction(named: Text(ChatKitStrings.markRead)) {
                         Task { await model.markRead(entry) }
                     }
+                    if isLastPinned(entry) {
+                        // A quiet line between the pinned threads and the rest (asked for on 2026-12-05).
+                        Rectangle().fill(style.colors.accentSoft.opacity(0.5)).frame(height: 8)
+                            .accessibilityIdentifier("threads.pinnedDivider")
+                    } else {
                     Rectangle().fill(style.colors.line).frame(height: 1)
-                        .padding(.leading, style.metrics.page + style.metrics.avatar + style.metrics.avatarGap)
+                        .padding(.leading, style.metrics.page)
+                    }
                 }
             }
         }
@@ -596,11 +638,35 @@ struct ChatThreadRow: View {
 
     private var style: ChatKitStyle { ChatKitStyle.current }
 
+    /// "vor 9 Min.", "vor 21 Std.", "vor 3 Tagen".
+    private var shortTime: String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: entry.lastActivity, relativeTo: .now)
+    }
+
+    /// V1, "Nur Titel und eine Zeile" (asked for on 2026-12-05): the title, up to two lines and the
+    /// only bold text; under it one grey line with the channel, the replies in teal and the time.
+    /// An unnamed thread has its start post in the title's place, in regular weight. No avatar,
+    /// no author, no last reply. A pinned thread has a small teal pin before the grey line.
     var body: some View {
-        HStack(alignment: .top, spacing: style.metrics.avatarGap) {
-            ChatAvatar(sender: entry.rootSender, size: style.metrics.avatar, mediaProvider: mediaProvider)
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID) {
+                    Text(name)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(style.colors.ink)
+                        .lineLimit(2)
+                        .accessibilityIdentifier("thread.name")
+                } else {
+                    entry.root.pillText(font: .system(size: 17))
+                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
+                        .font(.system(size: 17))
+                        .foregroundStyle(style.colors.ink2)
+                        .lineLimit(2)
+                }
+                HStack(spacing: 5) {
                     if isPinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 11, weight: .semibold))
@@ -608,58 +674,22 @@ struct ChatThreadRow: View {
                             .accessibilityHidden(true)
                     }
                     Text(entry.isDirect ? entry.roomName : ChatKitStrings.channel(entry.roomName))
-                        .font(style.fonts.time.weight(.semibold))
                         .foregroundStyle(style.colors.ink3)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(entry.lastActivity.formatted(.relative(presentation: .named)))
-                        .font(style.fonts.time)
-                        .foregroundStyle(style.colors.ink3)
-                    if isUnread {
-                        Circle().fill(style.colors.highlight).frame(width: 9, height: 9)
-                    }
-                }
-                let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
-                // Who started it only for an unnamed thread: a named one has its name as title and
-                // just the channel above it (Thorsten, 2026-12-04).
-                if name == nil {
-                    Text(entry.rootSender.displayName ?? entry.rootSender.id)
-                        .font(style.fonts.senderName)
-                        .foregroundStyle(style.colors.ink)
-                        .accessibilityIdentifier("thread.author")
-                }
-                if let name {
-                    // A named thread: the name is its title, the start post one line below.
-                    Text(name)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(style.colors.ink)
-                        .lineLimit(2)
-                        .accessibilityIdentifier("thread.name")
-                    entry.root.pillText(font: style.fonts.threadPreview)
-                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                        .font(style.fonts.threadPreview)
-                        .foregroundStyle(style.colors.ink3)
-                        .lineLimit(1)
-                } else {
-                    entry.root.pillText(font: .body)
-                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                        .foregroundStyle(style.colors.ink)
-                        .fontWeight(isUnread ? .semibold : .regular)
-                        .lineLimit(2)
-                }
-                HStack(spacing: 6) {
+                    Text("·").foregroundStyle(style.colors.ink3)
                     Text(ChatKitStrings.replies(replies))
-                        .font(style.fonts.threadSummary)
+                        .fontWeight(.semibold)
                         .foregroundStyle(style.colors.accent)
-                    if let latest = entry.latestSender, let text = entry.latest {
-                        Text("· \(latest.displayName ?? latest.id): \(text.pillText(font: style.fonts.threadPreview))")
-                            .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                            .font(style.fonts.threadPreview)
-                            .foregroundStyle(style.colors.ink3)
-                            .lineLimit(1)
-                    }
+                    Text("·").foregroundStyle(style.colors.ink3)
+                    Text(shortTime)
+                        .foregroundStyle(style.colors.ink3)
                 }
-                .padding(.top, 2)
+                .font(.system(size: 13))
+                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if isUnread {
+                Circle().fill(style.colors.accent).frame(width: 9, height: 9)
+                    .accessibilityLabel(ChatKitStrings.unread)
             }
         }
         .padding(.horizontal, style.metrics.page)
