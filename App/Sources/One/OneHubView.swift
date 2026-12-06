@@ -543,17 +543,18 @@ final class PickerClick: @unchecked Sendable {
     @MainActor static let shared = PickerClick()
 
     // The knobs, for tuning after Thorsten has felt it.
-    /// The tock's tone: low, a knock rather than a tick.
-    static let frequency: Double = 220
+    /// The tock's tone: low, a knock rather than a tick (220 Hz could be lower, Thorsten
+    /// 2026-12-06).
+    static let frequency: Double = 160
     /// From the first sample to silence: short and dry, no ring.
     static let length: Double = 0.012
     /// The attack, so the tock does not snap.
     static let attack: Double = 0.0008
     /// How much of the tock is noise rather than tone: a little gives the dry, woody edge.
     static let noise: Double = 0.25
-    /// Peak amplitude, full scale 1: 0.25 is 12 dB under full scale, about 12 dB under the
-    /// system tick it replaces.
-    static let gain: Float = 0.25
+    /// Peak amplitude, full scale 1: 0.06 is 24 dB under full scale. 0.25 was "way too loud"
+    /// (Thorsten, 2026-12-06).
+    static let gain: Float = 0.06
     /// The tap of the Taptic Engine with each tock.
     static let hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .soft
     static let hapticIntensity: CGFloat = 0.6
