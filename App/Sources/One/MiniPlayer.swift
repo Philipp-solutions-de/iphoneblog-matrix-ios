@@ -4,7 +4,7 @@ import SwiftUI
 /// The episode that plays, as a card above the tab bar on every tab, as in Spotify (Thorsten,
 /// 2026-12-06, with Spotify's screen as the model): full width, its background the cover's colour
 /// darkened, the cover left, title and "Folge 527" in white, AirPlay and play or pause right, a
-/// thin line along the foot for how far it is. A tap opens its page in #one; a swipe down ends it.
+/// thin line along the foot for how far it is. A tap opens its page in #one; the × or a swipe down ends it.
 struct MiniPlayerHost: ViewModifier {
     @ObservedObject var players: EpisodePlayers
     let router: Router
@@ -71,6 +71,18 @@ struct MiniPlayer: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(player.playing ? "Pause" : "Abspielen")
                 .accessibilityIdentifier("miniplayer.play")
+
+                // Ends it, as a swipe down does (Thorsten, 2026-12-06: a small ×, as YouTube has).
+                Button { players.dismissNowPlaying() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 32, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Wiedergabe beenden")
+                .accessibilityIdentifier("miniplayer.close")
             }
             .padding(.leading, 8)
             .padding(.trailing, 6)
