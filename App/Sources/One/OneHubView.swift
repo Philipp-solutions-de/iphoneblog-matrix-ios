@@ -603,11 +603,7 @@ final class PickerClick: @unchecked Sendable {
         if EpisodePlayer.holdsSession, AVAudioSession.sharedInstance().category != .ambient { return }
         queue.async { [self] in
             load()
-            let session = AVAudioSession.sharedInstance()
-            if session.category != .ambient {
-                engine?.stop()
-                try? session.setCategory(.ambient, options: .mixWithOthers)
-            }
+            Self.takeAmbient(AVAudioSession.sharedInstance(), stopping: engine)
             guard let buffer, let engine, !players.isEmpty, start(engine) else { return }
             let player = players[next]
             next = (next + 1) % players.count
@@ -615,8 +611,15 @@ final class PickerClick: @unchecked Sendable {
         }
     }
 
-    /// Waits until every click handed to the queue has run (tests: the session changes there).
-    func settle() { queue.sync {} }
+    /// A video or podcast left the session in .playback, which ignores the silent switch: back
+    /// to .ambient before the tock, the engine stopped first (a category change under a running
+    /// engine stops it anyway). On `queue`; a test calls it without an engine, since a simulator's
+    /// audio server on a loaded CI Mac deadlocks the engine.
+    static func takeAmbient(_ session: AVAudioSession, stopping engine: AVAudioEngine?) {
+        guard session.category != .ambient else { return }
+        engine?.stop()
+        try? session.setCategory(.ambient, options: .mixWithOthers)
+    }
 
     /// The tock and the engine with a dozen players, once. On `queue`.
     private func load() {
