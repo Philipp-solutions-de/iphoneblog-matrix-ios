@@ -347,6 +347,14 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-every-named")
     }
 
+    /// A thread row's swipe (ThreadRowSwipe): a swipe reveals the button, a tap on it acts. An
+    /// XCUITest swipe may go past half the row and act at once; then there is no button to tap.
+    private func swipeAction(_ row: XCUIElement, right: Bool, in app: XCUIApplication) {
+        right ? row.swipeRight() : row.swipeLeft()
+        let button = app.buttons[right ? "threads.swipe.leading" : "threads.swipe.trailing"]
+        if button.waitForExistence(timeout: 2) { button.tap() }
+    }
+
     /// A swipe to the right pins a thread: it moves to the top, says "angepinnt", and the pin is
     /// in the account data the web reads (asked for on 2026-12-05); a swipe to the left hides it.
     func testASwipePinsAThreadOnTop() throws {
@@ -365,7 +373,7 @@ final class ThreadsUITests: XCTestCase {
         threads.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pinnen alt \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
-        row.swipeRight()
+        swipeAction(row, right: true, in: app)
         let pinned = NSPredicate(format: "value == %@", "angepinnt")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
                        "the swipe did not pin the thread")
@@ -380,7 +388,7 @@ final class ThreadsUITests: XCTestCase {
 
         // A read thread swiped left is hidden (Thorsten, 2026-12-06): unpinned, in the account
         // data, and under "Ausgeblendet" (folded by default); a long press shows it again.
-        row.swipeLeft()
+        swipeAction(row, right: false, in: app)
         let gone = NSPredicate(format: "exists == false")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: row)], timeout: 15), .completed,
                        "a swipe to the left did not hide it")
@@ -407,7 +415,7 @@ final class ThreadsUITests: XCTestCase {
         pin.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
                        "the long press menu did not pin it")
-        row.swipeRight()
+        swipeAction(row, right: true, in: app)
     }
 
     /// #one-Chat lists the #one rooms in order; a tap opens one.

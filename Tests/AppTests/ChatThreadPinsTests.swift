@@ -113,3 +113,30 @@ final class ChatThreadSectionsTests: XCTestCase {
         XCTAssertEqual(ChatThreadSections.pageSize(.hidden), 25)
     }
 }
+
+/// The Threads list's swipe (Thorsten, 2026-12-06): a short swipe only reveals, half the row acts.
+final class ThreadRowSwipeTests: XCTestCase {
+    private let width: CGFloat = 390
+    private let reveal: CGFloat = 104
+
+    func testAShortSwipeOnlyReveals() {
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: 80, width: width, reveal: reveal), .open(leading: true))
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -120, width: width, reveal: reveal), .open(leading: false))
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -194, width: width, reveal: reveal), .open(leading: false))
+    }
+
+    func testHalfTheRowActs() {
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: 195, width: width, reveal: reveal), .swipedRight)
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -260, width: width, reveal: reveal), .swipedLeft)
+    }
+
+    func testATinySwipeCloses() {
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: 30, width: width, reveal: reveal), .closed)
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -51, width: width, reveal: reveal), .closed)
+    }
+
+    /// On a narrow row acting still needs the button plus a margin.
+    func testNarrowRowsKeepAMargin() {
+        XCTAssertEqual(ThreadSwipeMath.fullThreshold(width: 200, reveal: reveal), 144)
+    }
+}
