@@ -193,6 +193,52 @@ final class ProgressSyncTests: XCTestCase {
         await sync.push()
         XCTAssertEqual(progress.pending, ["v"])
     }
+
+    /// A trigger that arrives while a request runs queues its own work: a sync during a PUT
+    /// still fetches (it used to rerun the PUT and fetch nothing).
+    func testASyncDuringAPutStillFetches() async {
+        let (progress, sync) = make()
+        progress.record("v", position: 100, duration: 1000)
+        ProgressStub.handler = { request in
+            if request.httpMethod == "PUT", ProgressStub.requests.count == 1 { Self.trigger { await sync.sync() } }
+            return (200, self.json(["items": [:], "now": 1]))
+        }
+        await sync.push()
+        XCTAssertEqual(ProgressStub.requests.map(\.httpMethod), ["PUT", "GET"])
+        XCTAssertTrue(progress.pending.isEmpty)
+    }
+
+    /// A pause during the launch GET still sends its PUT, and the caller waits for it (the
+    /// background task must not end before its PUT went out).
+    func testAPushDuringAGetStillSends() async {
+        let (progress, sync) = make()
+        let pushed = expectation(description: "the queued push returned after its PUT")
+        ProgressStub.handler = { request in
+            if request.httpMethod == "GET" {
+                Self.trigger {
+                    await MainActor.run { progress.record("v", position: 100, duration: 1000) }
+                    await sync.push()
+                    // By the time push() returns, its PUT has gone out.
+                    XCTAssertEqual(ProgressStub.requests.last?.httpMethod, "PUT")
+                    pushed.fulfill()
+                }
+            }
+            return (200, self.json(["items": [:], "now": 1]))
+        }
+        await sync.sync()
+        await fulfillment(of: [pushed], timeout: 5)
+        XCTAssertEqual(ProgressStub.requests.map(\.httpMethod), ["GET", "PUT"])
+        XCTAssertTrue(progress.pending.isEmpty)
+    }
+
+    /// Starts `work` on the main actor from the stub's thread and gives it time to queue
+    /// itself before the stub answers.
+    nonisolated private static func trigger(_ work: @escaping @MainActor () async -> Void) {
+        let queued = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async { Task { @MainActor in queued.signal(); await work() } }
+        queued.wait()
+        Thread.sleep(forTimeInterval: 0.3)
+    }
 }
 
 /// Answers the client's requests from a closure; records what it sent.

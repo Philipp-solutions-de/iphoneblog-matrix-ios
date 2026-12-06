@@ -16,10 +16,31 @@ struct ForYouView: View {
     /// What was new when "Für dich" opened stays under "Neu" until it opens again: a read entry
     /// does not jump away under the finger (variant B, 2026-12-02).
     @State private var newWhenOpened: Set<String> = []
+    /// A thread was pushed from here: its `onAppear` on the way back is not a new visit.
+    @State private var backFromThread = false
 
     private var conversations: [ForYouModel.Conversation] { model.conversations(filter, me: session.userID) }
 
+    /// A thread opens on top of the list (`Router.forYouPath`): back returns here, at the same
+    /// place and filter, not into the thread's room.
     var body: some View {
+        NavigationStack(path: $router.forYouPath) {
+            list
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: Router.ChatRoute.self) { route in
+                    if case .thread(let thread) = route {
+                        ResolvedThreadScreen(thread: thread, screens: ChatScreens.provider(for: .forYou),
+                                             session: session, router: router)
+                            .toolbarBackground(Theme.background, for: .navigationBar)
+                            .toolbarBackground(.visible, for: .navigationBar)
+                            // The thread is #one's: the #one red, as in the chat tab.
+                            .environment(\.oneTint, true)
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder private var list: some View {
         let all = conversations
         let fresh = all.filter { $0.unread > 0 || newWhenOpened.contains($0.id) }
         let read = all.filter { $0.unread == 0 && !newWhenOpened.contains($0.id) }
@@ -82,11 +103,15 @@ struct ForYouView: View {
         // chosen again (since the search tab, 2026-12-06): what was read elsewhere stayed "ungelesen"
         // (ReadStateUITests). So the tab's selection reloads too.
         .onChange(of: router.tab) { _, tab in if tab == .forYou { shown() } }
+        .onChange(of: router.forYouPath.isEmpty) { _, empty in if !empty { backFromThread = true } }
     }
 
     /// The list is shown: reload, and what is new now stays under "Neu" until it shows again.
+    /// Back from a thread the list stays as it was: the entry just read keeps its place under
+    /// "Neu", so nothing moves under the reader's thumb.
     private func shown() {
         session.mentions.reload()
+        if backFromThread { backFromThread = false; return }
         newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id))
     }
 

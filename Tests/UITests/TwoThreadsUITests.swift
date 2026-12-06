@@ -3,8 +3,8 @@
 import XCTest
 
 /// Threads on our own views (tab "two"): the "Threads" row above the room opens the list, a tap
-/// there opens the thread with its start post on top; "Für dich" opens the same thread in "two"
-/// when Ich › Chat-Ansicht is on "Eigen". Each test writes its own thread just before.
+/// there opens the thread with its start post on top; "Für dich" opens the same thread on our
+/// views when Ich › Chat-Ansicht is on "Eigen". Each test writes its own thread just before.
 final class TwoThreadsUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -49,8 +49,8 @@ final class TwoThreadsUITests: XCTestCase {
     }
 
     /// The thread screen of "two": the start post above the reply, our composer below.
-    private func assertThreadOpen(_ app: XCUIApplication, root: String, reply: String, _ how: String) {
-        XCTAssertTrue(app.tabBars.buttons["two"].isSelected, "\(how): the thread did not open in two")
+    private func assertThreadOpen(_ app: XCUIApplication, root: String, reply: String, _ how: String, in tab: String = "two") {
+        XCTAssertTrue(app.tabBars.buttons[tab].isSelected, "\(how): the thread did not open in \(tab)")
         let timeline = app.collectionViews["two.timeline"]
         XCTAssertTrue(timeline.waitForExistence(timeout: 30), "\(how): no thread timeline")
         let rootText = timeline.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", root)).firstMatch
@@ -92,7 +92,8 @@ final class TwoThreadsUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", thread.text)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not in Für dich")
         row.tap()
-        assertThreadOpen(app, root: thread.text, reply: thread.reply, "from Für dich")
+        // On top of "Für dich", so back returns there; on our views, as Ich › Chat-Ansicht says.
+        assertThreadOpen(app, root: thread.text, reply: thread.reply, "from Für dich", in: "Für dich")
         attach(app, "two-thread-from-fuer-dich")
     }
 

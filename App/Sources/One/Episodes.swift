@@ -183,7 +183,10 @@ struct LiveEpisodesSource: EpisodesSource {
     let token: @Sendable () async -> String?
     var limit = 60
 
-    static var endpoint: URL? {
+    static var endpoint: URL? { blogEndpoint(path: "/wp-json/iphoneblog/v1/one/episodes") }
+
+    /// A route on the blog the Blog tab shows (the episodes, the video feed).
+    static func blogEndpoint(path: String) -> URL? {
         // The blog the Blog tab shows: as BlogTab.startURL, which a debug run may point at the
         // test fixture.
         var blog = Brand.blogWebURL
@@ -196,12 +199,12 @@ struct LiveEpisodesSource: EpisodesSource {
         endpoint.scheme = components.scheme ?? "https"
         endpoint.host = host
         endpoint.port = components.port
-        endpoint.path = "/wp-json/iphoneblog/v1/one/episodes"
+        endpoint.path = path
         return endpoint.url
     }
 
     /// No redirects, no cookie jar of its own: the gate's cookies are set by hand.
-    private static let session: URLSession = {
+    static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
