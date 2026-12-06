@@ -72,8 +72,10 @@ struct MeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
+                #if TWO
                 // Whose conversation views open from Für dich, pushes, links, the blog and the
                 // search: Element X's or our own. "one" and "two" keep theirs (ChatScreens).
+                // Only with the compiler flag TWO (docs/two.md).
                 GroupHeader("Chat")
                 SettingsGroup {
                     SettingsRow(label: "Chat-Ansicht") {
@@ -85,6 +87,7 @@ struct MeView: View {
                         .accessibilityIdentifier("me.chatViews")
                     }
                 }
+                #endif
 
                 GroupHeader("Konto")
                 SettingsGroup {

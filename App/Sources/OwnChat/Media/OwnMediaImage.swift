@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // One picture in a #two timeline row: placeholder, then the thumbnail, then the full image.
 // It reserves its frame from the size in the event before anything loads, so the list never
 // jumps when the picture arrives. Animated GIFs play; with Reduce Motion they show their first
@@ -136,3 +138,5 @@ struct MediaImageView: UIViewRepresentable {
         if view.image !== shown { view.image = shown }
     }
 }
+
+#endif

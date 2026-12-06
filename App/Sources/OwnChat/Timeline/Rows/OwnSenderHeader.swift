@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// The name and time over the first message of a sender's run; a bot's name in the bot teal
@@ -31,3 +33,5 @@ struct OwnSenderHeader: View {
         }
     }
 }
+
+#endif

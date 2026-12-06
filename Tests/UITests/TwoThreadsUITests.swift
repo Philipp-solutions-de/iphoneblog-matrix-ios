@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import XCTest
 
 /// Threads on our own views (tab "two"): the "Threads" row above the room opens the list, a tap
@@ -114,3 +116,5 @@ final class TwoThreadsUITests: XCTestCase {
         add(shot)
     }
 }
+
+#endif

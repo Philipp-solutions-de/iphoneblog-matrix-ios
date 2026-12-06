@@ -394,7 +394,8 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
   a red build after an SDK bump may need a re-sync of the matching Element X release, which
   pins the same SDK line.
 
-**#two: our own chat views** (Thorsten, 2026-12-04). The conversation views from Element X are
+**#two: our own chat views** (Thorsten, 2026-12-04; paused 2026-12-06, behind the compiler flag
+`TWO` and in no build by default: docs/two.md). The conversation views from Element X are
 AGPL, and that licence is the open question before the App Store. So we write our own, on the
 same SDK layer (`matrix-sdk-ui`, Apache-2.0), and run both side by side until ours can replace
 Element's. Tab "two", right after "one" and for members only, shows the same room bar and the same

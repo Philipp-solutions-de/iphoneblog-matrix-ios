@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// The composer of our own views: a text field that grows to six lines and a send button.
@@ -51,3 +53,5 @@ extension OwnComposer where Leading == EmptyView {
         self.init(placeholder: placeholder, onSend: onSend) { EmptyView() }
     }
 }
+
+#endif

@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // The sheet between picking and sending: the picked photos, videos or files, a caption field
 // and the send button. It prepares every attachment while it is open (MediaPreparer), so a
 // tap on Senden hands over ready files. The caption goes with the first attachment.
@@ -173,3 +175,5 @@ struct AttachmentThumbnail: View {
         }
     }
 }
+
+#endif

@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// A text message: the plain body for now. two-rows brings the formatted body (bold, links,
@@ -18,3 +20,5 @@ struct OwnTextRow: View {
             .accessibilityIdentifier("two.message.text")
     }
 }
+
+#endif

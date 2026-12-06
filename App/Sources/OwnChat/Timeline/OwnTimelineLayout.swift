@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import Foundation
 
 /// One cell of the timeline: an item and how it sits among its neighbours.
@@ -40,3 +42,5 @@ enum OwnTimelineLayout {
         return rows
     }
 }
+
+#endif
