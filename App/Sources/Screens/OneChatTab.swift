@@ -181,6 +181,10 @@ struct OneChatTab: View {
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }
+        // A room the bar hides (#releases) is never the room the tab comes back to: once the chat
+        // left the stack, or at launch, the bar's first room is the last one read.
+        .onChange(of: session.oneRooms, initial: true) { forgetHiddenRoom() }
+        .onChange(of: router.chatPath) { forgetHiddenRoom() }
         // Opening #one fetches the places watched on other devices (ADR-0001 §7).
         .task { await ProgressSync.shared.sync(force: false) }
         // Back online, or "Nochmal": the videos and rooms that did not load try again.
@@ -190,6 +194,12 @@ struct OneChatTab: View {
                 if session.oneRooms.isEmpty { await session.loadOneRooms() }
             }
         }
+    }
+
+    private func forgetHiddenRoom() {
+        guard !router.chatPath.contains(.chat), let id = router.currentRoomID,
+              let room = session.oneRooms.first(where: { $0.id == id }), !OneRoomBar.shows(room) else { return }
+        router.currentRoomID = session.oneRooms.first(where: OneRoomBar.shows)?.id
     }
 
     @ViewBuilder
