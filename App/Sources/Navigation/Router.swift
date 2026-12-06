@@ -347,8 +347,8 @@ final class Router: ObservableObject {
         showRoom(in: target, with: [thread])
     }
 
-    /// Where a search hit opens (ADR-0010): a post in the Blog tab's web view, a video in its
-    /// episode page at the passage, a chat message in its room or thread, a discussion reply in
+    /// Where a search hit opens (ADR-0010): a post in the Blog tab's web view (a video or podcast
+    /// post in its episode page), a video in its episode page at the passage, a chat message in its room or thread, a discussion reply in
     /// the article's discussion, a link in Safari. Pure, so it is tested without screens.
     enum SearchTarget: Equatable {
         case blogPage(URL)
@@ -365,6 +365,12 @@ final class Router: ObservableObject {
     static func target(for hit: SiteSearchHit, chat: Bool) -> SearchTarget {
         switch hit.kind {
         case .post, .one:
+            // A video or podcast post opens its episode page, not the article (Thorsten,
+            // 2026-12-06: "sollte der mich in die Video-View leiten und nicht zum Blogartikel").
+            // Its second 0: the page as the hub opens it, no forced start.
+            if chat, hit.episode != nil, let postID = hit.postID {
+                return .video(postID: postID, seconds: 0, page: hit.url)
+            }
             return hit.url.map(SearchTarget.blogPage) ?? .nothing
         case .video:
             let page = hit.deepLink ?? hit.url

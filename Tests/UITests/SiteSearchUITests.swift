@@ -142,9 +142,10 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-none")
     }
 
-    /// Signed in as a member, with five tabs: the search tab still sits at the tab bar's end,
-    /// and its hits come from blog and #one.
-    func testTheSearchTabBesideFiveTabs() throws {
+    /// Signed in as a member: Blog, one, Für dich, Ich and the search tab, five and no "Mehr"
+    /// (Thorsten, 2026-12-06: "Max 5"); its hits come from blog and #one, and a video post opens
+    /// its episode page, not the article (Thorsten, 2026-12-06), while an article stays one.
+    func testAMemberSeesFiveTabsAndAVideoPostOpensItsEpisode() throws {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
@@ -156,6 +157,7 @@ final class SiteSearchUITests: XCTestCase {
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
             "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
             "IPHONEBLOG_START_TAB": "blog",
+            "IPHONEBLOG_EPISODES_FIXTURE": "1",
             "IPHONEBLOG_HOMESERVER": server,
             "IPHONEBLOG_DEV_USER": user,
             "IPHONEBLOG_DEV_PASSWORD": password,
@@ -166,14 +168,43 @@ final class SiteSearchUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         SharedApp.launch(app)
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in as a member")
-        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 10), "no search tab beside five tabs")
-        for tab in ["Blog", "one", "two", "Für dich", "Ich"] {
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 10), "no search tab beside four tabs")
+        for tab in ["Blog", "one", "Für dich", "Ich"] {
             XCTAssertTrue(app.tabBars.buttons.matching(NSPredicate(format: "label == %@", tab)).firstMatch.isHittable, "\(tab) is not in the tab bar")
         }
+        XCTAssertEqual(app.tabBars.buttons.count, 5, "not five tabs: \(app.tabBars.buttons.allElementsBoundByIndex.map(\.label))")
+        XCTAssertFalse(app.tabBars.buttons["Mehr"].exists, "a sixth tab behind Mehr")
         attach(app, "site-search-tabbar-member")
         search(app, "akku")
-        XCTAssertTrue(hits(app, containing: "Chat").firstMatch.waitForExistence(timeout: 15), "no chat hit for a member")
+        // A member's search carries the token, so the server adds #one's chat.
+        XCTAssertTrue(waitFor(15) { (try? self.searches().last?["auth"] as? Bool) == true }, "the search went without the member's token")
+        XCTAssertTrue(hits(app).firstMatch.waitForExistence(timeout: 15), "no hits for a member")
         attach(app, "site-search-member")
+
+        // A video post: the episode page in #one, not the article.
+        search(app, "folge")
+        XCTAssertTrue(waitFor(15) { (try? self.searches().last?["q"] as? String) == "folge" },
+                      "no search for folge: \(app.searchFields.firstMatch.value ?? "")")
+        let video = hits(app, containing: "Videobeitrag").firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 15), "no video post: \(hits(app).allElementsBoundByIndex.prefix(3).map(\.label))")
+        XCTAssertTrue(waitFor(10) { video.isHittable }, "the video post is out of reach: \(video.frame)")
+        let loads = try articleLoads().count
+        video.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        let title = app.staticTexts["episode.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "the video post did not open its episode page")
+        XCTAssertEqual(title.label, "Fokus-Modi, die wirklich helfen")
+        XCTAssertTrue(app.tabBars.buttons["one"].isSelected, "the episode opened, but not in #one")
+        XCTAssertEqual(try articleLoads().count, loads, "the article opened as well")
+        attach(app, "site-search-video-post")
+
+        // An article stays an article.
+        search(app, "folge")
+        let article = hits(app, containing: "Artikel über").firstMatch
+        XCTAssertTrue(article.waitForExistence(timeout: 15), "no article")
+        XCTAssertTrue(waitFor(10) { article.isHittable }, "the article is out of reach: \(article.frame)")
+        article.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
+        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
     }
 
     // MARK: Helpers

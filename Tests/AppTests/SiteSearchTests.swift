@@ -163,6 +163,33 @@ final class SiteSearchTests: XCTestCase {
                        .outside(try XCTUnwrap(URL(string: "https://apple.com/x"))))
     }
 
+    /// A video or podcast post opens its episode page, not the article (Thorsten, 2026-12-06):
+    /// the server's `episode` field, or a post merged with its own video. An article stays an
+    /// article; outside #one the episode list is closed, so the article.
+    func testAVideoOrPodcastPostOpensItsEpisodePage() throws {
+        let page = try SiteSearchPage.prepare(Data("""
+            {"total":4,"counts":{"post":4},"hits":[
+              {"id":"post:7","type":"post","title":"V","snippet":"a","url":"https://www.iphoneblog.de/v/","post_id":7,
+               "video":{"t":754,"deep_link":"https://www.iphoneblog.de/v/?t=754"}},
+              {"id":"post:8","type":"post","title":"P","snippet":"b","url":"https://www.iphoneblog.de/p/","post_id":8,"episode":"podcast"},
+              {"id":"post:9","type":"post","title":"W","snippet":"c","url":"https://www.iphoneblog.de/w/","post_id":9,"episode":"video"},
+              {"id":"post:10","type":"post","title":"A","snippet":"d","url":"https://www.iphoneblog.de/a/","post_id":10}
+            ]}
+            """.utf8))
+        let (video, podcast, episode, article) = (page.hits[0], page.hits[1], page.hits[2], page.hits[3])
+        XCTAssertEqual(Router.target(for: video, chat: true),
+                       .video(postID: 7, seconds: 0, page: URL(string: "https://www.iphoneblog.de/v/")))
+        XCTAssertEqual(Router.target(for: podcast, chat: true),
+                       .video(postID: 8, seconds: 0, page: URL(string: "https://www.iphoneblog.de/p/")))
+        XCTAssertEqual(Router.target(for: episode, chat: true),
+                       .video(postID: 9, seconds: 0, page: URL(string: "https://www.iphoneblog.de/w/")))
+        XCTAssertEqual(Router.target(for: article, chat: true), .blogPage(try XCTUnwrap(URL(string: "https://www.iphoneblog.de/a/"))))
+        XCTAssertEqual(Router.target(for: video, chat: false), .blogPage(try XCTUnwrap(URL(string: "https://www.iphoneblog.de/v/"))))
+        // The passage line still opens at its second.
+        XCTAssertEqual(Router.target(for: try XCTUnwrap(video.videoHit), chat: true),
+                       .video(postID: 7, seconds: 754, page: URL(string: "https://www.iphoneblog.de/v/?t=754")))
+    }
+
     func testOpeningMovesTheTabs() throws {
         let router = Router()
         router.tab = .search

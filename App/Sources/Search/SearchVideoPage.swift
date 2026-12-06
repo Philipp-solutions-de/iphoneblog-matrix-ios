@@ -50,7 +50,9 @@ struct SearchVideoPage: View {
         while true {
             if let found = episodes.episodes.first(where: { $0.postID == postID }) {
                 episode = found
-                players.player(for: found).play(from: Double(seconds))
+                // A passage plays from its second; a video or podcast post (second 0) opens as
+                // the hub opens it, with "Weiter ab" where the reader left off.
+                if seconds > 0 { players.player(for: found).play(from: Double(seconds)) }
                 return
             }
             let before = episodes.episodes.count

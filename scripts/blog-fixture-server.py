@@ -22,7 +22,8 @@
 /_iphoneblog/v1/search
                 the search API of ADR-0010 (SiteSearchUITests, testScrollSearch): 60 mixed hits
                 for any query of two letters or more, chat only with a token, none for "nichts",
-                one for "eins" and two for "zwei" (the panel as tall as its hits);
+                one for "eins" and two for "zwei" (the panel as tall as its hits), a video post
+                and an article for "folge" (the post opens its episode page);
                 each request is counted in /calls ("search")
 /20…/           an article page, as a search hit opens it; counted in /calls ("article_loads")
 """
@@ -55,6 +56,22 @@ def page():
 
 SEARCH_KINDS = ["post", "video", "link", "discussion", "one", "post", "chat", "video", "post", "link"]
 LABELS = {"post": "Beitrag", "one": "#one", "video": "Video", "link": "Link", "chat": "Chat", "discussion": "Diskussion"}
+
+def episode_hits(word):
+    """For "folge": a video post (merged with its video, the first episode of
+    episodes-fixture.json) and a plain article; the post opens the episode page."""
+    common = {"t": None, "room_id": None, "event_id": None, "thread_root": None, "room_name": None,
+              "sender_name": None, "domain": None, "mentions": None, "published": "2026-11-20T12:00:00Z"}
+    video_url = "https://www.iphoneblog.de/2026/11/20/fokus-modi/"
+    article_url = "https://www.iphoneblog.de/2026/11/19/artikel-folge/"
+    return [
+        dict(common, id="post:91234", type="post", label="Beitrag", title=f"Videobeitrag über {word}",
+             snippet=f"die <mark>{word}</mark> mit Video", url=video_url, deep_link=video_url, post_id=91234,
+             score=0.9, video={"t": 754, "deep_link": video_url + "?t=754", "more": 0}),
+        dict(common, id="post:70001", type="post", label="Beitrag", title=f"Artikel über {word}",
+             snippet=f"die <mark>{word}</mark> ohne Video", url=article_url, deep_link=article_url, post_id=70001,
+             score=0.8),
+    ]
 
 def search_hits(q, signed_in):
     """60 hits of every kind, as search-api answers them; the query is marked in each snippet."""
@@ -97,7 +114,8 @@ def search(query, headers):
     calls.setdefault("search", []).append({"q": q, "types": types, "page": page, "auth": signed_in})
     if not 1 <= len(q) <= 200 or not 1 <= page <= 5 or not 1 <= limit <= 20:
         return 400, {"code": "search_query"}
-    hits = [] if q.lower() == "nichts" or len(q) < 2 else search_hits(q, signed_in)
+    hits = ([] if q.lower() == "nichts" or len(q) < 2
+            else episode_hits(html.escape(q)) if q.lower() == "folge" else search_hits(q, signed_in))
     few = {"eins": 1, "zwei": 2}.get(q.lower())
     if few:
         hits = hits[:few]
