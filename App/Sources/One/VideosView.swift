@@ -12,8 +12,21 @@ struct VideosView: View {
     @State private var order: EpisodeOrder = .newest
 
     private var shown: [Episode] {
-        let list = episodes.episodes.filter(filter.includes)
-        return order == .oldest ? list.reversed() : list
+        switch order {
+        case .newest: episodes.episodes.filter(filter.includes)
+        case .oldest: episodes.episodes.filter(filter.includes).reversed()
+        case .popular: episodes.popular.filter(filter.includes)
+        }
+    }
+
+    /// More pages behind the ones loaded, in the order shown.
+    private var hasMore: Bool { order == .popular ? episodes.hasMorePopular : episodes.hasMore }
+
+    /// The order's list has come: by plays, its first page.
+    private var loaded: Bool { order != .popular || episodes.popularLoaded }
+
+    private func loadMore() async {
+        if order == .popular { await episodes.loadMorePopular() } else { await episodes.loadMore() }
     }
 
     var body: some View {
@@ -26,7 +39,7 @@ struct VideosView: View {
             .listRowInsets(EdgeInsets(top: 4, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
-            if shown.isEmpty, !episodes.hasMore {
+            if shown.isEmpty, !hasMore, loaded {
                 Text(filter == .podcast ? "Noch keine Podcasts." : "Noch keine Videos.")
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.ink3)
@@ -42,18 +55,21 @@ struct VideosView: View {
                 .listRowInsets(EdgeInsets(top: 8, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
                 .listRowBackground(Theme.background)
                 .accessibilityIdentifier("videos.row")
-                .onAppear { if episode == shown.last { Task { await episodes.loadMore() } } }
+                .onAppear { if episode == shown.last { Task { await loadMore() } } }
             }
         }
         // A filter with few of its kind among the loaded pages loads more until there are some.
-        .task(id: filter) { await fill() }
+        .task(id: FillKey(filter: filter, order: order)) {
+            if order == .popular, !episodes.popularLoaded { await episodes.loadPopular() }
+            await fill()
+        }
         .listStyle(.plain)
         .background(Theme.background)
         .scrollContentBackground(.hidden)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // Sorting (Thorsten, 2026-12-06: "nach Datum, nach Popularität"). Popularity needs
-            // the server's play counts; until the route has them, the date alone.
+            // Sorting (Thorsten, 2026-12-06: "nach Datum, nach Popularität"). By plays is the
+            // route's `sort=popular` (WordPress #408), paged on its own.
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Sortieren", selection: $order) {
@@ -78,28 +94,37 @@ struct VideosView: View {
             }
         }
         .navigationTitle(filter.heading)
-        .refreshable { await episodes.load() }
+        .refreshable {
+            if order == .popular { await episodes.loadPopular() } else { await episodes.load() }
+        }
     }
 
     /// Pages until the filter shows a screenful, or there are no more.
     private func fill() async {
         var pages = 0
-        while shown.count < 8, episodes.hasMore, pages < 10 {
-            await episodes.loadMore()
+        while shown.count < 8, hasMore, pages < 10 {
+            await loadMore()
             pages += 1
         }
     }
 }
 
+private struct FillKey: Hashable {
+    let filter: EpisodeFilter
+    let order: EpisodeOrder
+}
+
 /// The list's order. Older pages load as the list reaches its end, so "älteste zuerst" shows the
-/// oldest of the pages loaded so far.
+/// oldest of the pages loaded so far. "Beliebteste zuerst" is most played in 30 days first, a tie
+/// newest first: until the server holds play counts, the date order.
 enum EpisodeOrder: String, CaseIterable, Identifiable {
-    case newest, oldest
+    case newest, oldest, popular
     var id: String { rawValue }
     var title: String {
         switch self {
         case .newest: "Neueste zuerst"
         case .oldest: "Älteste zuerst"
+        case .popular: "Beliebteste zuerst"
         }
     }
 }

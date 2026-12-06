@@ -44,6 +44,9 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     let kind: String?
     /// A podcast's calendar week ("Kalenderwoche 42: …"), from the route.
     let week: Int?
+    /// How many listeners played it in the last 30 days (WordPress #408); nil before the server
+    /// holds any numbers, or from a route without them.
+    let plays30d: Int?
 
     var id: String { videoID }
 
@@ -58,6 +61,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     enum CodingKeys: String, CodingKey {
         case postID = "post_id", number, title, published, durationS = "duration_s", videoID = "video_id"
         case poster, link, notesHTML = "notes_html", manifest, files, captions, chapters, kind, week
+        case plays30d = "plays_30d"
     }
 
     init(from decoder: Decoder) throws {
@@ -77,6 +81,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         chapters = try c.decodeIfPresent(URL.self, forKey: .chapters)
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
         week = try c.decodeIfPresent(Int.self, forKey: .week)
+        plays30d = try c.decodeIfPresent(Int.self, forKey: .plays30d)
     }
 
     var publishedDate: Date? { Self.iso.date(from: published) }
@@ -146,11 +151,40 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     }
 }
 
-/// The route's answer: newest first; `next` goes back unchanged as `before=`.
+/// The route's answer: newest first; `next` goes back unchanged as `before=`. By plays
+/// (`sort=popular`), `next` is null and `next_offset` says where the next page starts.
 struct EpisodesPage: Decodable, Equatable {
     let total: Int
     let next: String?
     let episodes: [Episode]
+    var nextOffset: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case total, next, episodes, nextOffset = "next_offset"
+    }
+
+    init(total: Int, next: String?, episodes: [Episode], nextOffset: Int? = nil) {
+        self.total = total
+        self.next = next
+        self.episodes = episodes
+        self.nextOffset = nextOffset
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        total = try c.decode(Int.self, forKey: .total)
+        next = try c.decodeIfPresent(String.self, forKey: .next)
+        episodes = try c.decode([Episode].self, forKey: .episodes)
+        nextOffset = try c.decodeIfPresent(Int.self, forKey: .nextOffset)
+    }
+
+    /// The entries by plays, most first, a tie newest first (the list is newest first, the sort
+    /// stable), as WordPress orders `sort=popular`. All nil or 0 keeps the date order.
+    static func byPlays(_ list: [Episode]) -> [Episode] {
+        list.enumerated()
+            .sorted { ($0.element.plays30d ?? 0, $1.offset) > ($1.element.plays30d ?? 0, $0.offset) }
+            .map(\.element)
+    }
 }
 
 /// A refusal with WordPress's message, when its answer carries one (`{"code","message"}`).
@@ -181,6 +215,8 @@ enum EpisodesError: Error, Equatable {
 /// Where the episode list comes from: the WordPress route, or the bundled fixture.
 protocol EpisodesSource: Sendable {
     func page(before: String?) async throws -> EpisodesPage
+    /// A page by plays (`sort=popular`), from `offset` entries in.
+    func popularPage(offset: Int) async throws -> EpisodesPage
     /// The first page as it last came, kept on disk; nil when there is none.
     func cachedFirstPage() -> EpisodesPage?
     /// Forgets the kept page: the account may no longer see the episodes.
@@ -188,6 +224,13 @@ protocol EpisodesSource: Sendable {
 }
 
 extension EpisodesSource {
+    /// A source holding its whole list in one page (the fixture): sorted here, in pages of 20.
+    func popularPage(offset: Int) async throws -> EpisodesPage {
+        let all = EpisodesPage.byPlays(try await page(before: nil).episodes)
+        let start = min(offset, all.count), end = min(start + 20, all.count)
+        return EpisodesPage(total: all.count, next: nil, episodes: Array(all[start..<end]), nextOffset: end < all.count ? end : nil)
+    }
+
     func cachedFirstPage() -> EpisodesPage? { nil }
     func clearCache() {}
 }
@@ -244,11 +287,22 @@ struct LiveEpisodesSource: EpisodesSource {
     }
 
     func page(before: String?) async throws -> EpisodesPage {
+        let (page, data) = try await fetch(before.map { [URLQueryItem(name: "before", value: $0)] } ?? [])
+        if before == nil, let file = Self.cacheFile { try? data.write(to: file, options: .atomic) }
+        return page
+    }
+
+    /// `sort=popular&offset=N` (WordPress #408): most played first, paged by offset. Not kept on
+    /// disk: the hub's cover flow shows the newest.
+    func popularPage(offset: Int) async throws -> EpisodesPage {
+        try await fetch([URLQueryItem(name: "sort", value: "popular"), URLQueryItem(name: "offset", value: String(offset))]).page
+    }
+
+    private func fetch(_ query: [URLQueryItem]) async throws -> (page: EpisodesPage, data: Data) {
         guard let endpoint = Self.endpoint, var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
             throw EpisodesError.failed
         }
-        components.queryItems = [URLQueryItem(name: "limit", value: String(limit))]
-            + (before.map { [URLQueryItem(name: "before", value: $0)] } ?? [])
+        components.queryItems = [URLQueryItem(name: "limit", value: String(limit))] + query
         guard let url = components.url, let token = await token() else { throw EpisodesError.signedOut }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -258,11 +312,7 @@ struct LiveEpisodesSource: EpisodesSource {
         }
         let (data, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 200 {
-            let page = try JSONDecoder().decode(EpisodesPage.self, from: data)
-            if before == nil, let file = Self.cacheFile { try? data.write(to: file, options: .atomic) }
-            return page
-        }
+        if status == 200 { return (try JSONDecoder().decode(EpisodesPage.self, from: data), data) }
         let kind: EpisodesError
         switch status {
         // The gate, without a session: no episodes, and no sign-in started from here.
@@ -463,6 +513,43 @@ final class EpisodesModel: ObservableObject {
 
     /// More pages behind the ones loaded.
     var hasMore: Bool { next != nil }
+
+    // MARK: By plays ("nach Beliebtheit", Thorsten, 2026-12-06)
+
+    /// The list by plays, its own pages beside the date list (the hub keeps the newest).
+    @Published private(set) var popular: [Episode] = []
+    /// The first page by plays came: before that the list shows no empty state.
+    @Published private(set) var popularLoaded = false
+    private var popularNext: Int?
+
+    var hasMorePopular: Bool { popularNext != nil }
+
+    /// The first page by plays. A route without `sort=popular` (an older WordPress answers it as
+    /// the date list, without `next_offset`) or a failure: the loaded date list, by its plays,
+    /// so the list never stands empty. While nobody has played anything every count is 0 and
+    /// the order is the date's, newest first.
+    func loadPopular() async {
+        do {
+            let page = try await source.popularPage(offset: 0)
+            popular = page.episodes
+            popularNext = page.nextOffset
+        } catch {
+            popular = EpisodesPage.byPlays(episodes)
+            popularNext = nil
+        }
+        popularLoaded = true
+    }
+
+    /// The next page by plays, when the list reaches its end.
+    func loadMorePopular() async {
+        guard let offset = popularNext, !loadingMore else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        guard let page = try? await source.popularPage(offset: offset) else { return }
+        let known = Set(popular.map(\.id))
+        popular += page.episodes.filter { !known.contains($0.id) }
+        popularNext = page.nextOffset
+    }
 
     /// The next page, when the list reaches its end.
     func loadMore() async {

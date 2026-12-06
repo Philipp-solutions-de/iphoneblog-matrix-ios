@@ -110,6 +110,64 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertEqual(routed.videoID, "podcast-65766")
     }
 
+    /// `sort=popular` (WordPress #408): each entry's `plays_30d`, possibly null, and the page's
+    /// `next_offset` instead of a date cursor.
+    func testPopularPageDecodes() throws {
+        let page = try JSONDecoder().decode(EpisodesPage.self, from: Data(#"""
+            {"total": 548, "next": null, "next_offset": 30, "plays": {"from": "2026-11-06", "to": "2026-12-05", "days": 30},
+             "episodes": [{"post_id": 65744, "title": "A", "published": "2026-11-17T06:00:00Z", "video_id": "a", "plays_30d": 214},
+                          {"post_id": 65745, "title": "B", "published": "2026-11-10T06:00:00Z", "video_id": "b", "plays_30d": null}]}
+            """#.utf8))
+        XCTAssertEqual(page.total, 548)
+        XCTAssertNil(page.next)
+        XCTAssertEqual(page.nextOffset, 30)
+        XCTAssertEqual(page.episodes.map(\.plays30d), [214, nil])
+        let dated = try JSONDecoder().decode(EpisodesPage.self, from: Data(#"{"total": 1, "next": "2026-11-03T18:30:00Z", "episodes": []}"#.utf8))
+        XCTAssertNil(dated.nextOffset, "the date list has no offset")
+    }
+
+    /// Most played first, a tie newest first; with no plays at all (before the counts reach
+    /// beta) the date order, never an empty list.
+    func testByPlaysOrder() async throws {
+        let page = try await FixtureEpisodesSource().page(before: nil)
+        XCTAssertEqual(EpisodesPage.byPlays(page.episodes).map(\.postID), [90876, 91234, 91102])
+        let unplayed = try (0..<4).map { i in
+            try JSONDecoder().decode(Episode.self, from: Data(#"{"post_id": \#(i), "title": "T", "published": "2026-11-17T06:00:00Z", "video_id": "v\#(i)", "plays_30d": \#(i == 2 ? "null" : "0")}"#.utf8))
+        }
+        XCTAssertEqual(EpisodesPage.byPlays(unplayed).map(\.postID), [0, 1, 2, 3], "a tie does not keep the date order")
+    }
+
+    /// The list by plays pages by offset until `next_offset` is null, apart from the date list.
+    func testPopularPagesByOffset() async throws {
+        let source = OffsetSource(count: 45, pageSize: 20)
+        let model = EpisodesModel(source: source)
+        await model.load()
+        XCTAssertFalse(model.popularLoaded)
+        await model.loadPopular()
+        XCTAssertTrue(model.popularLoaded)
+        XCTAssertEqual(model.popular.count, 20)
+        XCTAssertTrue(model.hasMorePopular)
+        await model.loadMorePopular()
+        await model.loadMorePopular()
+        XCTAssertEqual(model.popular.map(\.postID), Array((0..<45).reversed()), "not most played first, or a page lost")
+        XCTAssertFalse(model.hasMorePopular)
+        await model.loadMorePopular()
+        XCTAssertEqual(model.popular.count, 45, "a page after the last")
+        let offsets = await source.offsets
+        XCTAssertEqual(offsets, [0, 20, 40])
+        XCTAssertEqual(model.episodes.map(\.postID), Array(0..<45), "the date list changed")
+    }
+
+    /// A route that refuses `sort=popular`: the loaded date list by its plays, not an empty list.
+    func testPopularFallsBackToTheDateList() async {
+        let model = EpisodesModel(source: OffsetSource(count: 3, pageSize: 20, refusesPopular: true))
+        await model.load()
+        await model.loadPopular()
+        XCTAssertTrue(model.popularLoaded)
+        XCTAssertEqual(model.popular.map(\.postID), [2, 1, 0])
+        XCTAssertFalse(model.hasMorePopular)
+    }
+
     func testFileByHeightNeverByName() throws {
         let wifi = try episode(files: [(1080, true, "remux.mp4"), (720, true, "720.mp4"), (2160, true, "2160.mp4"), (360, false, "360.mp4")])
         XCTAssertEqual(wifi.file(cellular: false)?.height, 1080)
@@ -174,5 +232,31 @@ final class OneEpisodesTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         XCTAssertEqual(session.category, .ambient)
+    }
+}
+
+/// A route of `count` episodes, newest first by post ID 0…, the higher the ID the more played,
+/// answering `sort=popular` in pages of `pageSize` by offset.
+private actor OffsetSource: EpisodesSource {
+    let all: [Episode]
+    let pageSize: Int
+    let refusesPopular: Bool
+    private(set) var offsets: [Int] = []
+
+    init(count: Int, pageSize: Int, refusesPopular: Bool = false) {
+        all = (0..<count).map { i in
+            try! JSONDecoder().decode(Episode.self, from: Data(#"{"post_id": \#(i), "title": "T\#(i)", "published": "2026-11-17T06:00:00Z", "video_id": "v\#(i)", "plays_30d": \#(i)}"#.utf8))
+        }
+        self.pageSize = pageSize
+        self.refusesPopular = refusesPopular
+    }
+
+    func page(before: String?) async throws -> EpisodesPage { EpisodesPage(total: all.count, next: nil, episodes: all) }
+
+    func popularPage(offset: Int) async throws -> EpisodesPage {
+        if refusesPopular { throw EpisodesRefusal(kind: .failed, message: "sort ist new oder popular.") }
+        offsets.append(offset)
+        let sorted = Array(all.reversed()), end = min(offset + pageSize, sorted.count)
+        return EpisodesPage(total: all.count, next: nil, episodes: Array(sorted[offset..<end]), nextOffset: end < sorted.count ? end : nil)
     }
 }
