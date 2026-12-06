@@ -163,6 +163,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         // pushed the scroll position back on every change and made the page jitter while
         // scrolling (Alex O., 17:15). Zooming in still pans.
         configuration.userContentController.addUserScript(BlogLayout.clipSideways)
+        DislikeJoke.install(in: configuration.userContentController) // temporary joke, remove later
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         let background = UIColor(Theme.background)
