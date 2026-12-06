@@ -46,28 +46,19 @@ private struct EpisodePage: View {
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .background(.black)
 
-                controls
-
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(([episode.isAudio ? episode.kindLabel : "Video", episode.numberLabel, episode.dateLabel] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.teal)
+                    // One quiet line, nothing the player shows already (Thorsten, 2026-12-06: the
+                    // page was "super redundant"): "Folge 524 · Mi., 23. Sept. · 6:06".
+                    Text(([episode.isAudio ? episode.kindLabel : episode.numberLabel, episode.dateLabel, length] as [String?])
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.ink3)
                     Text(episode.title)
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("episode.title")
-                    HStack(spacing: 6) {
-                        if player.duration > 0 { Text(Episode.duration(player.duration)) }
-                        if let status = progress.label(episode.videoID) {
-                            Text("·")
-                            Text(status).foregroundStyle(status.hasPrefix("Weiter") ? Theme.teal : Theme.ink3)
-                                .accessibilityIdentifier("episode.status")
-                        }
-                    }
-                    .font(Theme.Font.footnote)
-                    .foregroundStyle(Theme.ink3)
                     if let notes = ShowNotes.text(episode.notesHTML) {
                         Text(notes)
                             .font(Theme.Font.reading)
@@ -83,46 +74,30 @@ private struct EpisodePage: View {
             }
         }
         .background(Theme.background)
+        // No title in the bar: the number stands over the episode's title; the bar keeps back and,
+        // for an episode with captions, CC (the player has ±10 s and speed itself).
         .navigationTitle(episode.isAudio ? episode.week.map { "KW \($0)" } ?? "Podcast" : episode.numberLabel ?? "Folge")
+        .toolbar {
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            // Whenever the episode has captions, before it plays too (Thorsten, 2026-12-06: the
+            // CC control was missing; it showed only once the player had loaded them).
+            if player.hasCaptions || episode.caption != nil {
+                ToolbarItem(placement: .topBarTrailing) { CaptionsButton(player: player) }
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// The length: the player's once known, else the route's or the last playback's.
+    private var length: String? {
+        let seconds = player.duration > 0 ? player.duration
+            : progress.entry(episode.videoID)?.duration ?? episode.durationS.map(Double.init) ?? 0
+        return seconds > 0 ? Episode.duration(seconds) : nil
     }
 
     private var resumeLabel: String {
         if let entry = progress.entry(episode.videoID), entry.started { return "Weiter ab \(Episode.duration(entry.position))" }
         return "Ansehen"
-    }
-
-    /// ±10 s, speed and captions under the picture (spec-ios.md "Player").
-    private var controls: some View {
-        HStack(spacing: 0) {
-            control("gobackward.10", "10 Sekunden zurück", "player.back") { player.skip(-10) }
-            Spacer()
-            Button { player.nextSpeed() } label: {
-                Text(EpisodePlayer.speedLabel(player.speed))
-                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                    .frame(minWidth: 52, minHeight: 44)
-            }
-            .accessibilityLabel("Geschwindigkeit \(EpisodePlayer.speedLabel(player.speed))")
-            .accessibilityIdentifier("player.speed")
-            Spacer()
-            if player.hasCaptions {
-                CaptionsButton(player: player)
-                Spacer()
-            }
-            control("goforward.10", "10 Sekunden vor", "player.forward") { player.skip(10) }
-        }
-        .foregroundStyle(Theme.ink)
-        .padding(.horizontal, Theme.Space.page)
-        .padding(.top, 4)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
-    }
-
-    private func control(_ icon: String, _ label: String, _ id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 20, weight: .medium)).frame(minWidth: 52, minHeight: 44)
-        }
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(id)
     }
 }
 
