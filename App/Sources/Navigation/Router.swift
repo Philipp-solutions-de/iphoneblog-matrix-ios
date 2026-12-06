@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Where the app is: the tab, the open channel, the open thread, the sign-in sheet.
 /// One per app, signed in or not; the signed-in session borrows it.
@@ -73,8 +74,16 @@ final class Router: ObservableObject {
     var blogRoomID: String?
 
     @Published var presentedURL: URL?
-    /// The search over blog and #one (SiteSearchView), a sheet over either tab.
+    /// The search over blog and #one (SiteSearchOverlay), a field and its results over any tab.
     @Published var showSiteSearch = false
+    /// Where the magnifier that opened the search sits, in the window's points: the field grows
+    /// leftwards out of it. Zero when the search was opened another way.
+    var siteSearchAnchor: CGRect = .zero
+
+    func openSiteSearch(from anchor: CGRect) {
+        siteSearchAnchor = anchor
+        showSiteSearch = true
+    }
     /// A blog page for the Blog tab's web view to load (a search hit); BlogTab loads it and
     /// clears it.
     @Published var blogPageRequest: URL?

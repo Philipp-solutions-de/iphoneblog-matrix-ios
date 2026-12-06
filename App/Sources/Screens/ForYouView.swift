@@ -26,7 +26,7 @@ struct ForYouView: View {
         VStack(spacing: 0) {
             ScreenTitle("Für dich")
                 .overlay(alignment: .trailing) {
-                    SiteSearchButton(id: "foryou.search") { router.showSiteSearch = true }
+                    SiteSearchButton(id: "foryou.search") { router.openSiteSearch(from: $0) }
                         .padding(.trailing, Theme.Space.page)
                 }
             HStack(alignment: .firstTextBaseline) {

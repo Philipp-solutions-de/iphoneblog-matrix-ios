@@ -127,10 +127,10 @@ struct OneHubView: View {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
             // The magnifier as on every tab (SiteSearchButton); not the bar's glass button.
             if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarTrailing) { SiteSearchButton(id: "hub.search") { router.showSiteSearch = true } }
+                ToolbarItem(placement: .topBarTrailing) { SiteSearchButton(id: "hub.search") { router.openSiteSearch(from: $0) } }
                     .sharedBackgroundVisibility(.hidden)
             } else {
-                ToolbarItem(placement: .topBarTrailing) { SiteSearchButton(id: "hub.search") { router.showSiteSearch = true } }
+                ToolbarItem(placement: .topBarTrailing) { SiteSearchButton(id: "hub.search") { router.openSiteSearch(from: $0) } }
             }
         }
         .task { await episodes.load() }

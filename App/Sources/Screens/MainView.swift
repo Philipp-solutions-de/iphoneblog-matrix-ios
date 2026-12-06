@@ -23,8 +23,7 @@ struct MainView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmReadAll = false
-    /// A search hit's place, opened once the search sheet has gone: a navigation push while the
-    /// sheet was still closing was dropped.
+    /// A search hit's place, opened as the search overlay closes.
     @State private var searchTarget: Router.SearchTarget?
     @ObservedObject var router: Router
     /// Nil while signed out.
@@ -121,12 +120,17 @@ struct MainView: View {
         .sheet(item: $router.moderation) { request in
             if let session { ModerationSheet(request: request, session: session) }
         }
-        // The search over blog and #one, from the Blog tab and the #one hub. A hit closes it and
-        // opens where it lives; a link goes to Safari, as links from the blog do.
-        .sheet(isPresented: $router.showSiteSearch, onDismiss: openSearchTarget) {
-            SiteSearchView(model: model.siteSearch) { hit in
-                searchTarget = Router.target(for: hit, chat: session != nil && router.isMember)
-                router.showSiteSearch = false
+        // The search over blog and #one, from the magnifier on every tab: a field and its hits
+        // over the page (SiteSearchOverlay). A hit closes it and opens where it lives; a link
+        // goes to Safari, as links from the blog do.
+        .overlay {
+            if router.showSiteSearch {
+                SiteSearchOverlay(model: model.siteSearch, anchor: router.siteSearchAnchor,
+                                  close: { router.showSiteSearch = false }) { hit in
+                    searchTarget = Router.target(for: hit, chat: session != nil && router.isMember)
+                    router.showSiteSearch = false
+                    openSearchTarget()
+                }
             }
         }
         // The search sends the reader's token: the server decides what they may see.

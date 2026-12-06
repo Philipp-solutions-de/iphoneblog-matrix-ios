@@ -1,88 +1,229 @@
 import SwiftUI
 
-/// The search over the blog and #one: a field that searches as you type, the filter chips with
-/// their counts, one mixed list ranked by the server. Opened from the Blog tab and the #one hub
-/// as a sheet; a tap closes it and opens the hit where it lives (MainView).
-struct SiteSearchView: View {
+/// The search over the blog and #one (ADR-0010), opened in place over any tab (Thorsten,
+/// 2026-12-06: "nicht eine komplett neue View"). A tap on the magnifier grows a field leftwards
+/// out of it, keyboard up; typing shows the hits in a panel right under the field, over the page.
+/// The panel is as tall as its hits, up to about two thirds of the screen, then scrolls. The x
+/// where the magnifier was, a tap beside the panel or VoiceOver's escape close it; a hit closes
+/// it and opens where it lives (MainView). The query and its hits stay for the next time.
+struct SiteSearchOverlay: View {
     @ObservedObject var model: SiteSearchModel
+    /// The magnifier's frame in the window; zero puts the field top right.
+    let anchor: CGRect
+    let close: () -> Void
     let open: (SiteSearchHit) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var fieldActive = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @FocusState private var focused: Bool
+    /// The field is out (animated from the magnifier's width to the full width).
+    @State private var expanded = false
+    /// The hits' own height, so one or two hits make a small panel.
+    @State private var listHeight: CGFloat = 0
+
+    private static let barHeight: CGFloat = 36
+
+    private var hasQuery: Bool { !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var motion: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
 
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(model.hits) { hit in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Button { open(hit) } label: { SiteSearchRow(hit: hit) }
-                            .buttonStyle(.plain)
-                        // A post merged with its video and discussion: each opens on its own.
-                        if let video = hit.videoHit {
-                            SiteSearchSubline(text: hit.videoLine, systemImage: "play.circle", id: "search.video") { open(video) }
-                        }
-                        if let discussion = hit.discussionHit {
-                            SiteSearchSubline(text: hit.discussionLine, systemImage: "bubble.left.and.bubble.right",
-                                              id: "search.discussion") { open(discussion) }
-                        }
-                    }
-                        .listRowInsets(EdgeInsets(top: 12, leading: Theme.Space.page, bottom: 12, trailing: Theme.Space.page))
-                        .listRowBackground(Theme.background)
-                        .onAppear { if hit.id == model.hits.last?.id { model.loadMore() } }
-                }
-                if model.loadingMore {
-                    ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
-                }
-            }
-            // A new filter starts its list at the top, not where the last one was scrolled to.
-            .id(model.filter)
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .scrollDismissesKeyboard(.immediately)
-            .accessibilityIdentifier("site-search.list")
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    SiteSearchChips(filter: $model.filter, counts: model.counts)
+        GeometryReader { geo in
+            // This reader keeps out of the keyboard: its height ends where the keyboard begins.
+            let origin = geo.frame(in: .global).origin
+            let screen = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let right = anchor == .zero ? geo.size.width - Theme.Space.page : anchor.maxX - origin.x
+            let top = anchor == .zero ? 8 : anchor.midY - origin.y - Self.barHeight / 2
+            let width = max(right - Theme.Space.page, Self.barHeight)
+            // The hits take the page's full width, also where the magnifier sits further in
+            // (Für dich, beside "Alle gelesen").
+            let panelWidth = max(geo.size.width - 2 * Theme.Space.page, width)
+            let panelTop = top + Self.barHeight + 8
+            // About two thirds of the screen, and never under the keyboard.
+            let maxPanel = max(min(screen * 2 / 3, geo.size.height - panelTop - 12), 120)
+
+            ZStack(alignment: .topLeading) {
+                // The page stays behind, dimmed a little; a tap on it closes the search.
+                Color.black.opacity(expanded ? (colorScheme == .dark ? 0.45 : 0.22) : 0)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
+                    .accessibilityHidden(true)
+
+                bar(width: width)
+                    .frame(width: width, alignment: .trailing)
+                    .offset(x: Theme.Space.page, y: top)
+                if expanded && hasQuery {
+                    panel(maxHeight: maxPanel)
+                        .frame(width: panelWidth)
+                        .offset(x: Theme.Space.page, y: panelTop)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
             }
-            .overlay { emptyState }
-            .searchable(text: $model.query, isPresented: $fieldActive,
-                        placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen")
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .navigationTitle("Suche")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Fertig") { dismiss() }
-                        .accessibilityIdentifier("site-search.done")
-                }
-            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { dismiss() }
+        .onAppear {
+            if reduceMotion { expanded = true } else { withAnimation(motion) { expanded = true } }
+            focused = true
         }
     }
 
-    @ViewBuilder
-    private var emptyState: some View {
-        if model.hits.isEmpty {
-            switch model.state {
-            case .searching:
-                ProgressView().accessibilityIdentifier("site-search.loading")
-            case .done:
-                ContentUnavailableView("Keine Treffer", systemImage: "magnifyingglass",
-                                       description: Text(model.filter == .all ? "Versuch ein anderes Wort." : "Unter „Alle“ gibt es vielleicht mehr."))
-            case .failed(.rate):
-                ContentUnavailableView("Zu viele Suchen auf einmal", systemImage: "hourglass",
-                                       description: Text("Einen Moment warten, dann geht es weiter."))
-            case .failed:
-                ContentUnavailableView("Die Suche ist gerade nicht erreichbar", systemImage: "wifi.exclamationmark")
-            case .idle:
-                ContentUnavailableView(model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen", systemImage: "magnifyingglass",
-                                       description: Text(model.signedIn
-                                                         ? "Beiträge, Videos, Links und Chat."
-                                                         : "Beiträge, Links und Diskussionen."))
+    // MARK: The field
+
+    /// The field and, where the magnifier was, an x; collapsed it is only the circle.
+    private func bar(width: CGFloat) -> some View {
+        HStack(spacing: 8) {
+            if expanded {
+                field
+                    .transition(.opacity)
+            }
+            Button(action: dismiss) {
+                Image(systemName: expanded ? "xmark" : "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: Self.barHeight, height: Self.barHeight)
+                    .background(Theme.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Suche schließen")
+            .accessibilityIdentifier("site-search.done")
+        }
+        .frame(width: expanded ? width : Self.barHeight, height: Self.barHeight, alignment: .trailing)
+    }
+
+    private var field: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.ink3)
+                .accessibilityHidden(true)
+            TextField(model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen", text: $model.query)
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.ink)
+                .focused($focused)
+                .submitLabel(.search)
+                .onSubmit { focused = false }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("site-search.field")
+            if !model.query.isEmpty {
+                Button { model.query = ""; focused = true } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.ink3)
+                        .frame(width: 28, height: Self.barHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Suchtext löschen")
+                .accessibilityIdentifier("site-search.clear")
             }
         }
+        .padding(.leading, 12)
+        .padding(.trailing, model.query.isEmpty ? 12 : 4)
+        .frame(maxWidth: .infinity, minHeight: Self.barHeight, maxHeight: Self.barHeight)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1 / 3))
+    }
+
+    // MARK: The hits
+
+    private func panel(maxHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            SiteSearchChips(filter: $model.filter, counts: model.counts, inset: 12)
+            if model.hits.isEmpty {
+                status
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+                    .padding(.horizontal, 16)
+            } else {
+                // The chips' height (about 49 pt) comes off the room the hits may take.
+                list
+                    .frame(height: min(max(listHeight, 1), maxHeight - 49))
+            }
+        }
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1 / 3))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.5 : 0.16), radius: 18, y: 8)
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(model.hits) { hit in
+                    cell(hit)
+                        .onAppear { if hit.id == model.hits.last?.id { model.loadMore() } }
+                    if hit.id != model.hits.last?.id {
+                        Rectangle().fill(Theme.line).frame(height: 1 / 3).padding(.leading, 16)
+                    }
+                }
+                if model.loadingMore {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+        }
+        // A new word or filter starts its list at the top, not where the last one was scrolled
+        // to, and measures afresh: a lazy stack that went from 60 hits to 2 kept part of the old
+        // height, an empty strip under the two.
+        .id("\(model.filter.rawValue)|\(model.query.trimmingCharacters(in: .whitespaces))")
+        .scrollDismissesKeyboard(.immediately)
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("site-search.list")
+    }
+
+    private func cell(_ hit: SiteSearchHit) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { open(hit) } label: { SiteSearchRow(hit: hit) }
+                .buttonStyle(.plain)
+            // A post merged with its video and discussion: each opens on its own.
+            if let video = hit.videoHit {
+                SiteSearchSubline(text: hit.videoLine, systemImage: "play.circle", id: "search.video") { open(video) }
+            }
+            if let discussion = hit.discussionHit {
+                SiteSearchSubline(text: hit.discussionLine, systemImage: "bubble.left.and.bubble.right",
+                                  id: "search.discussion") { open(discussion) }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    /// What the panel says while it has no hits: small, in the panel, not a page of its own.
+    @ViewBuilder
+    private var status: some View {
+        switch model.state {
+        case .searching, .idle:
+            ProgressView().accessibilityIdentifier("site-search.loading")
+        case .done:
+            message("Keine Treffer", model.filter == .all ? "Versuch ein anderes Wort." : "Unter „Alle“ gibt es vielleicht mehr.")
+        case .failed(.rate):
+            message("Zu viele Suchen auf einmal", "Einen Moment warten, dann geht es weiter.")
+        case .failed:
+            message("Die Suche ist gerade nicht erreichbar", nil)
+        }
+    }
+
+    private func message(_ title: String, _ detail: String?) -> some View {
+        VStack(spacing: 4) {
+            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+            if let detail {
+                Text(detail).font(.system(size: 14)).foregroundStyle(Theme.ink2)
+            }
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    // MARK: Closing
+
+    /// The field folds back into the magnifier, then the overlay goes.
+    private func dismiss() {
+        focused = false
+        guard let motion else { close(); return }
+        withAnimation(motion) { expanded = false } completion: { close() }
     }
 }
 
@@ -90,13 +231,14 @@ struct SiteSearchView: View {
 struct SiteSearchChips: View {
     @Binding var filter: SiteSearchFilter
     let counts: [String: Int]
+    var inset: CGFloat = Theme.Space.page
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(SiteSearchFilter.allCases) { chip($0) }
             }
-            .padding(.horizontal, Theme.Space.page)
+            .padding(.horizontal, inset)
             .padding(.vertical, 8)
         }
         .background(Theme.background)
