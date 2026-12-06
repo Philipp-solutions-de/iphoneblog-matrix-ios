@@ -257,7 +257,7 @@ final class ChatThreadsListModel: ObservableObject {
                     repliers: item.latestEvent.map { [Self.sender($0)] } ?? [])
                 // Yours if you started it, wrote the latest reply, or the server says you wrote in it;
                 // a named thread belongs in the list either way (Thorsten, 2026-12-04), and so
-                // does a pinned one (Kyrios, 2026-12-05).
+                // does a pinned one (asked for on 2026-12-05).
                 let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
                 guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil
                     || ChatThreadPins.shared.isPinned(roomID: roomID, rootEventID: root.eventId) else { continue }
@@ -516,7 +516,7 @@ struct ChatThreadsListView: View {
                         ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), mediaProvider: mediaProvider)
                     }
                     .buttonStyle(.plain)
-                    // Kyrios, 2026-12-05 (twice): a swipe in either direction, plainly visible, and
+                    // Asked for twice on 2026-12-05: a swipe in either direction, plainly visible, and
                     // the same in a long press. Right: pin or unpin. Left: "Gelesen" while the
                     // thread is unread, else pin or unpin as well. VoiceOver has them as actions.
                     .messageSwipe(isEnabled: { pins.canPin(roomID: entry.roomID) },
@@ -551,7 +551,7 @@ struct ChatThreadsListView: View {
                         Task { await model.markRead(entry) }
                     }
                     if isLastPinned(entry) {
-                        // A quiet line between the pinned threads and the rest (Kyrios, 2026-12-05).
+                        // A quiet line between the pinned threads and the rest (asked for on 2026-12-05).
                         Rectangle().fill(style.colors.accentSoft.opacity(0.5)).frame(height: 8)
                             .accessibilityIdentifier("threads.pinnedDivider")
                     } else {
@@ -646,7 +646,7 @@ struct ChatThreadRow: View {
         return formatter.localizedString(for: entry.lastActivity, relativeTo: .now)
     }
 
-    /// V1, "Nur Titel und eine Zeile" (Kyrios, 2026-12-05): the title, up to two lines and the
+    /// V1, "Nur Titel und eine Zeile" (asked for on 2026-12-05): the title, up to two lines and the
     /// only bold text; under it one grey line with the channel, the replies in teal and the time.
     /// An unnamed thread has its start post in the title's place, in regular weight. No avatar,
     /// no author, no last reply. A pinned thread has a small teal pin before the grey line.

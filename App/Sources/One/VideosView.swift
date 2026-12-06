@@ -72,7 +72,7 @@ struct VideosView: View {
     }
 }
 
-/// The list's filter, in Kyrios' order (2026-12-05: "Erst „alle“").
+/// The list's filter, in the order asked for on 2026-12-05 ("Erst „alle“").
 enum EpisodeFilter: String, CaseIterable, Identifiable {
     case all, video, podcast
     var id: String { rawValue }

@@ -28,7 +28,7 @@ struct MessageSwipe<Leading: View, Trailing: View>: ViewModifier {
     var allowsRight: () -> Bool = { true }
     /// The left swipe's action only while it would do something (the Threads list's "Gelesen").
     var allowsLeft: () -> Bool = { true }
-    /// Coloured bands that fill the gap the row leaves, as in Mail (the Threads list, Kyrios
+    /// Coloured bands that fill the gap the row leaves, as in Mail (the Threads list,
     /// 2026-12-05: "deutlich auffälliger"); none for messages.
     var bands: (leading: Color, trailing: Color)? = nil
     /// The room an action's icon and word get beside the row.

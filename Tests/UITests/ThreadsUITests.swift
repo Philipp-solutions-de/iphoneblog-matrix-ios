@@ -289,9 +289,9 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-list")
     }
 
-    /// In the threads list a named thread shows its channel and its name, not who started it; an
-    /// unnamed one keeps who started it above its first line (Thorsten, 2026-12-04).
-    func testNamedThreadRowLeavesOutTheAuthor() throws {
+    /// Threads list rows, V1 (2026-12-05): a named thread shows its name, an unnamed one its start
+    /// post; neither shows who started it. One line under it gives the channel and the count.
+    func testThreadRowsShowTitleOrStartPostWithoutAuthor() throws {
         let anna = try TestServer.signIn(2), me = try TestServer.signIn(1)
         addTeardownBlock { anna.signOut(); me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -311,9 +311,12 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(namedRow.waitForExistence(timeout: 60), "the named thread is not listed with its name")
         XCTAssertTrue(unnamedRow.waitForExistence(timeout: 30), "the unnamed thread is not listed")
         sleep(1)
-        XCTAssertTrue(namedRow.label.contains("#"), "the named row shows no channel: \(namedRow.label)")
-        XCTAssertFalse(namedRow.label.contains("Anna K."), "the named row still shows who started it: \(namedRow.label)")
-        XCTAssertTrue(unnamedRow.label.contains("Anna K."), "the unnamed row does not show who started it: \(unnamedRow.label)")
+        for row in [namedRow, unnamedRow] {
+            XCTAssertTrue(row.label.contains("#"), "a row shows no channel: \(row.label)")
+            XCTAssertTrue(row.label.contains("1 Antwort"), "a row shows no count: \(row.label)")
+            XCTAssertFalse(row.label.contains("Anna K."), "a row still shows who started it: \(row.label)")
+        }
+        XCTAssertFalse(namedRow.label.contains("Mit Namen \(stamp)"), "the named row shows its start post too: \(namedRow.label)")
         for (row, name) in [(namedRow, "thread-row-named"), (unnamedRow, "thread-row-unnamed")] {
             let shot = XCTAttachment(screenshot: row.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
         }
@@ -345,7 +348,7 @@ final class ThreadsUITests: XCTestCase {
     }
 
     /// A swipe to the right pins a thread: it moves to the top, says "angepinnt", and the pin is
-    /// in the account data the web reads; a second swipe unpins it (Kyrios, 2026-12-05).
+    /// in the account data the web reads; a second swipe unpins it (asked for on 2026-12-05).
     func testASwipePinsAThreadOnTop() throws {
         let me = try TestServer.signIn(1)
         addTeardownBlock { me.signOut() }
@@ -375,7 +378,7 @@ final class ThreadsUITests: XCTestCase {
 
         XCTAssertTrue(app.descendants(matching: .any)["threads.pinnedDivider"].exists, "no line between the pinned thread and the others")
 
-        // Either direction (Kyrios, 2026-12-05): a read thread swiped left unpins too.
+        // Either direction (asked for on 2026-12-05): a read thread swiped left unpins too.
         row.swipeLeft()
         let unpinned = NSPredicate(format: "value != %@", "angepinnt")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: unpinned, object: row)], timeout: 15), .completed,
