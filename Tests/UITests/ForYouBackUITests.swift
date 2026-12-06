@@ -2,8 +2,8 @@ import XCTest
 
 /// Back from a thread returns where it was opened (Thorsten, 2026-12-06: from "Für dich" a back
 /// swipe landed in the thread's room). From "Für dich" the thread sits on top of the list, so a
-/// swipe and the back button both return to it, with its filter; from the Threads list back
-/// returns to the list.
+/// swipe and the back button both return to it; from the Threads list in #one back returns to
+/// the list. Für dich has no filters since design A2.
 final class ForYouBackUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -31,14 +31,16 @@ final class ForYouBackUITests: XCTestCase {
         return app
     }
 
-    /// A thread I started, with a reply from Anna: mine, so it is in "Für dich" and the list.
+    /// A thread I started, with a reply from Anna that mentions me: the mention keeps it in
+    /// "Für dich" once read, folded under "Gelesen" (a read thread without one leaves, design
+    /// A2), and it is in the list.
     private func makeThread(_ label: String) throws -> String {
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         let text = "\(label) \(Int.random(in: 10000...99999))"
         let root = try me.send(text, in: room)
-        try anna.send("Antwort von Anna", in: room, thread: root)
+        try anna.send("Antwort von Anna", in: room, mention: me.userID, thread: root)
         return text
     }
 
@@ -50,13 +52,20 @@ final class ForYouBackUITests: XCTestCase {
         app.descendants(matching: .any)["thread.header"].firstMatch
     }
 
-    /// "Für dich" on screen with the Threads filter and the thread's row, no room behind it.
+    /// The row, on top or, once read, under the "Gelesen" fold (design A2).
+    private func reveal(_ app: XCUIApplication, _ text: String) -> Bool {
+        if row(app, text).waitForExistence(timeout: 5) { return true }
+        let fold = app.buttons["foryou.readToggle"]
+        if fold.waitForExistence(timeout: 10) { fold.tap() }
+        return row(app, text).waitForExistence(timeout: 10)
+    }
+
+    /// "Für dich" on screen with the thread's row, no room behind it.
     private func assertBackInForYou(_ app: XCUIApplication, _ text: String, _ how: String) {
         XCTAssertTrue(threadHeader(app).waitForNonExistence(timeout: 10), "\(how): the thread is still open")
         XCTAssertTrue(app.tabBars.buttons["Für dich"].isSelected, "\(how): not in Für dich")
         XCTAssertTrue(app.staticTexts["Für dich"].waitForExistence(timeout: 10), "\(how): no Für dich title")
-        XCTAssertTrue(app.segmentedControls.buttons["Threads"].isSelected, "\(how): the filter changed")
-        XCTAssertTrue(row(app, text).waitForExistence(timeout: 10), "\(how): the thread's row is gone")
+        XCTAssertTrue(reveal(app, text), "\(how): the thread's row is gone")
         XCTAssertFalse(app.buttons["room-send_button"].exists, "\(how): landed in the room")
     }
 
@@ -66,9 +75,6 @@ final class ForYouBackUITests: XCTestCase {
         let forYou = app.tabBars.buttons["Für dich"]
         XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
         forYou.tap()
-        let threads = app.segmentedControls.buttons["Threads"]
-        XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads filter in Für dich")
-        threads.tap()
         let entry = row(app, text)
         XCTAssertTrue(entry.waitForExistence(timeout: 60), "the thread is not in Für dich")
 
