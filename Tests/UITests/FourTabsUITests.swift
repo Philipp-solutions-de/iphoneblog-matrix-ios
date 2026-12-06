@@ -226,8 +226,8 @@ final class FourTabsUITests: XCTestCase {
     }
 
     /// Für dich is an inbox without filters (design A2, Thorsten 2026-12-06): a mention and a
-    /// reply in my thread both wait there, the tab's badge counts them; "Alle gelesen" reads both,
-    /// and they fold under "Gelesen".
+    /// reply in my thread both wait there, the tab's badge counts them; "Alle gelesen" reads both:
+    /// the mention folds under "Gelesen", the thread leaves (it stays in #one › Threads).
     func testFuerDichInboxBadgeAndAlleGelesen() throws {
         closeRunningApp()
         let me = try TestServer.signIn(1)
@@ -251,9 +251,12 @@ final class FourTabsUITests: XCTestCase {
         // Read entries fold under "Gelesen"; opened, neither says "ungelesen".
         let fold = app.buttons["foryou.readToggle"]
         XCTAssertTrue(fold.waitForExistence(timeout: 15), "no Gelesen fold after Alle gelesen")
-        if !threadRow.exists { fold.tap() }
-        XCTAssertTrue(threadRow.waitForExistence(timeout: 10) && mentionRow.waitForExistence(timeout: 10), "the read entries are not under Gelesen")
-        XCTAssertFalse(threadRow.label.contains("ungelesen") || mentionRow.label.contains("ungelesen"), "an entry is still new after Alle gelesen")
+        if !mentionRow.exists { fold.tap() }
+        XCTAssertTrue(mentionRow.waitForExistence(timeout: 10), "the read mention is not under Gelesen")
+        XCTAssertFalse(mentionRow.label.contains("ungelesen"), "the mention is still new after Alle gelesen")
+        // A read thread without a mention leaves the inbox: every thread is in #one › Threads
+        // (ForYouModel.conversations, .all).
+        XCTAssertTrue(threadRow.waitForNonExistence(timeout: 10) || !threadRow.label.contains("ungelesen"), "the thread is still new after Alle gelesen")
     }
 
     /// A long press on the Für dich tab asks, then marks everything read; cancelling keeps it.

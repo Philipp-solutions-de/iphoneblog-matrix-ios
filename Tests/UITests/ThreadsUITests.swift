@@ -437,4 +437,12 @@ final class ThreadsUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
     }
+
+    /// A swipe across most of the card: XCUITest's swipeLeft from the middle stopped just short
+    /// of the action on the inset cards (design A2), leaving the card 55 pt aside.
+    private func drag(_ row: XCUIElement, from: CGFloat, to: CGFloat) {
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)),
+                    withVelocity: .default, thenHoldForDuration: 0.05)
+    }
 }

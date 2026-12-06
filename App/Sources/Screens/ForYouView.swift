@@ -98,15 +98,21 @@ struct ForYouView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.background)
-        .onAppear {
-            session.mentions.reload()
-            // Back from a thread the list stays as it was: the entry just read keeps its place
-            // under "Neu", so nothing moves under the reader's thumb.
-            if backFromThread { backFromThread = false; return }
-            newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id))
-        }
+        .onAppear { shown() }
+        // iOS 26's Tab keeps a tab's view alive and does not call onAppear again when the tab is
+        // chosen again (since the search tab, 2026-12-06): what was read elsewhere stayed "ungelesen"
+        // (ReadStateUITests). So the tab's selection reloads too.
+        .onChange(of: router.tab) { _, tab in if tab == .forYou { shown() } }
         .onChange(of: router.forYouPath.isEmpty) { _, empty in if !empty { backFromThread = true } }
-        .onChange(of: filter) { newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id)) }
+    }
+
+    /// The list is shown: reload, and what is new now stays under "Neu" until it shows again.
+    /// Back from a thread the list stays as it was: the entry just read keeps its place under
+    /// "Neu", so nothing moves under the reader's thumb.
+    private func shown() {
+        session.mentions.reload()
+        if backFromThread { backFromThread = false; return }
+        newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id))
     }
 
     private func section(_ title: String, _ count: String?) -> some View {

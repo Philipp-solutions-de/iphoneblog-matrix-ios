@@ -28,6 +28,8 @@ struct ChatThreadCard<Avatars: View>: View {
     /// The start post, for a thread without a name in a list (a pill text, so any view).
     var root: AnyView?
     let count: Int
+    /// In place of "n Antworten": "Antworten" while the count is not known yet (#188).
+    var countText: String?
     /// Replies new since you last read the thread: "N neu" in a list, a dot inline. Zero with
     /// `isUnread` (count not known yet): "neu" alone.
     var newCount = 0
@@ -124,7 +126,7 @@ struct ChatThreadCard<Avatars: View>: View {
         HStack(spacing: 8) {
             if icon { ChatThreadCardIcon(size: 15) }
             if showAvatars { HStack(spacing: -6) { avatars() } }
-            Text(ChatKitStrings.replies(count))
+            Text(countText ?? ChatKitStrings.replies(count))
                 .font(.system(size: density == .compact ? 13 : 14, weight: .bold))
                 .foregroundStyle(style.colors.accent)
                 .lineLimit(1)

@@ -422,7 +422,7 @@ struct ChatThreadSummary: View {
         // name one line, since the start post above is the content.
         Button(action: action) {
             ChatThreadCard(density: .inline, time: thread?.lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
-                           count: count, isUnread: isUnread) {
+                           count: count, countText: countText, isUnread: isUnread) {
                 ForEach(repliers, id: \.id) { sender in
                     ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
                         .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))

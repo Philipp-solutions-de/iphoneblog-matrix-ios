@@ -36,7 +36,7 @@ final class ReadStateUITests: XCTestCase {
         app.terminate()
         app = launch(tab: "mentions")
         let again = self.row(app, "Lesetest Thread \(stamp)")
-        XCTAssertTrue(again.waitForExistence(timeout: 120), "the mention left @Mentions")
+        XCTAssertTrue(reveal(again, timeout: 120), "the mention left @Mentions")
         sleep(3)
         XCTAssertFalse(again.label.contains("ungelesen"), "unread again after a relaunch")
     }
@@ -69,7 +69,7 @@ final class ReadStateUITests: XCTestCase {
         app.terminate()
         app = launch(tab: "mentions")
         let again = self.row(app, "Lesetest Raum \(stamp)")
-        XCTAssertTrue(again.waitForExistence(timeout: 120), "the mention left @Mentions")
+        XCTAssertTrue(reveal(again, timeout: 120), "the mention left @Mentions")
         sleep(3)
         XCTAssertFalse(again.label.contains("ungelesen"), "unread again after a relaunch")
     }
@@ -145,9 +145,9 @@ final class ReadStateUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 30), "the thread did not open")
         sleep(2)
         app.tabBars.buttons["Für dich"].tap()
-        XCTAssertTrue(threadRow.waitForExistence(timeout: 10), "the thread left Für dich › Threads")
-        let read = NSPredicate(format: "NOT (label CONTAINS 'ungelesen')")
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: read, evaluatedWith: threadRow)], timeout: 10), .completed,
+        // Read, it leaves the inbox (design A2: every thread is in #one › Threads), or shows read.
+        let readOrGone = NSPredicate(format: "exists == false OR NOT (label CONTAINS 'ungelesen')")
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: readOrGone, evaluatedWith: threadRow)], timeout: 20), .completed,
                        "the thread is still marked new")
         XCTAssertTrue(waitForBadge(app, atMost: before - 1), "the badge did not drop")
     }
@@ -188,7 +188,7 @@ final class ReadStateUITests: XCTestCase {
 
         app.terminate()
         app = launch(tab: "mentions")
-        XCTAssertTrue(row(app, "Alle Thread \(stamp)").waitForExistence(timeout: 120), "the mentions left the list")
+        XCTAssertTrue(reveal(row(app, "Alle Thread \(stamp)"), timeout: 120), "the mentions left the list")
         sleep(4)
         XCTAssertFalse(anyUnread.exists, "a dot is back after a relaunch")
         XCTAssertTrue(waitForBadge(app, atMost: 0), "the badge is back after a relaunch")
@@ -226,9 +226,30 @@ final class ReadStateUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// Read: the row shows without "ungelesen". Für dich is an inbox (design A2, 2026-12-06): a
+    /// read entry moves under the folded "Gelesen" once the tab shows again, so the fold opens
+    /// (once) when the row is gone.
     private func waitUntilRead(_ row: XCUIElement, timeout: TimeInterval = 20) -> Bool {
-        let read = NSPredicate(format: "exists == true AND NOT (label CONTAINS 'ungelesen')")
-        return XCTWaiter.wait(for: [expectation(for: read, evaluatedWith: row)], timeout: timeout) == .completed
+        let end = Date().addingTimeInterval(timeout)
+        var opened = false
+        while Date() < end {
+            if row.exists {
+                if !row.label.contains("ungelesen") { return true }
+            } else if !opened {
+                let fold = XCUIApplication().buttons["foryou.readToggle"]
+                if fold.exists { fold.tap(); opened = true }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
+    }
+
+    /// The row in the list, opening the folded "Gelesen" if it is not among the new ones.
+    private func reveal(_ row: XCUIElement, timeout: TimeInterval) -> Bool {
+        if row.waitForExistence(timeout: min(timeout, 5)) { return true }
+        let fold = XCUIApplication().buttons["foryou.readToggle"]
+        if fold.waitForExistence(timeout: timeout) { fold.tap() }
+        return row.waitForExistence(timeout: timeout)
     }
 
     private func mentionsBadge(_ app: XCUIApplication) -> Int? {
