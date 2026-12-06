@@ -282,15 +282,17 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .onTapGesture { } // stops the message's long press from taking the reaction's touch
         }
 
+        // Every message with a thread gets its card, also while the SDK has not loaded the
+        // thread's newest reply (.notLoaded, .loading, .error): the card then takes the count and
+        // the repliers from the server. Before, only .loaded showed one, and a thread whose
+        // replies came hours later had no card at all in the channel (#bugs, 2026-12-06).
         if context.viewState.areThreadsEnabled,
            !context.viewState.timelineKind.isThread,
-           let summary = timelineItem.properties.threadSummary,
-           case let .loaded(_, sender, latestEventContent, numberOfReplies) = summary {
+           let summary = timelineItem.properties.threadSummary {
             ChatThreadSummary(roomID: context.viewState.roomID,
                               rootEventID: timelineItem.id.eventID ?? "",
-                              latestSender: sender,
-                              preview: latestEventContent.plainPreview,
-                              numberOfReplies: numberOfReplies,
+                              latestSender: summary.latestSender,
+                              numberOfReplies: summary.numberOfReplies,
                               mediaProvider: context.mediaProvider) {
                 context.send(viewAction: .displayThread(itemID: timelineItem.id))
             }
@@ -389,8 +391,9 @@ struct ThreadRootCount: View {
 struct ChatThreadSummary: View {
     let roomID: String
     let rootEventID: String
-    let latestSender: TimelineItemSender
-    let preview: String
+    /// The newest reply's sender, when the SDK has it loaded.
+    let latestSender: TimelineItemSender?
+    /// The timeline's count; 0 while the SDK has not loaded the thread.
     let numberOfReplies: Int
     let mediaProvider: MediaProviderProtocol?
     let action: () -> Void
@@ -405,7 +408,7 @@ struct ChatThreadSummary: View {
     private var isUnread: Bool { activity.isUnread(roomID: roomID, rootEventID: rootEventID) }
     private var repliers: [TimelineItemSender] {
         let known = thread?.repliers ?? []
-        return Array((known.isEmpty ? [latestSender] : known).prefix(3))
+        return Array((known.isEmpty ? (latestSender.map { [$0] } ?? []) : known).prefix(3))
     }
     /// The thread's name (ThreadNames, the same the thread screen and "Für dich" show).
     private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
@@ -462,7 +465,7 @@ struct ChatThreadSummary: View {
                         .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
                 }
             }
-            Text(ChatKitStrings.replies(count))
+            Text(countText)
                 .font(style.fonts.threadSummary.weight(isUnread ? .bold : .semibold))
                 .foregroundStyle(style.colors.accent)
                 .lineLimit(1)
@@ -483,34 +486,19 @@ struct ChatThreadSummary: View {
         }
     }
 
+    /// "4 Antworten"; while the SDK has not loaded the thread and the server has not answered
+    /// yet, no "Noch keine Antworten" for a thread that has replies: only "Antworten".
+    private var countText: String {
+        count == 0 && latestSender == nil && thread?.serverReplies == nil ? ChatKitStrings.repliesUnknown : ChatKitStrings.replies(count)
+    }
+
     /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, ungelesen, Letzte Antwort vor 5 Min."
     private var accessibilityText: String {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
-                     ChatKitStrings.replies(count)]
+                     countText]
         if isUnread { parts.append(ChatKitStrings.unread) }
         if let last = thread?.lastReply { parts.append(ChatKitStrings.lastReply(last)) }
         return parts.joined(separator: ", ")
-    }
-}
-
-private extension TimelineEventContent {
-    /// One line of the last reply, for the thread summary.
-    var plainPreview: String {
-        switch self {
-        case .message(let content):
-            switch content {
-            case .text(let content): content.body
-            case .emote(let content): content.body
-            case .notice(let content): content.body
-            case .image(let content): content.caption ?? L10n.commonImage
-            case .video(let content): content.caption ?? L10n.commonVideo
-            case .file(let content): content.caption ?? content.filename
-            case .audio(let content): content.caption ?? content.filename
-            default: ""
-            }
-        default:
-            ""
-        }
     }
 }
 
@@ -551,5 +539,17 @@ struct ChatFocusFlash: ViewModifier {
     private func flash() {
         visible = true
         withAnimation(.easeOut(duration: 1.5).delay(0.3)) { visible = false }
+    }
+}
+
+private extension TimelineItemThreadSummary {
+    var latestSender: TimelineItemSender? {
+        if case let .loaded(_, sender, _, _) = self { return sender }
+        return nil
+    }
+
+    var numberOfReplies: Int {
+        if case let .loaded(_, _, _, count) = self { return count }
+        return 0
     }
 }
