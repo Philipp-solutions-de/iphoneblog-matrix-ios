@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import Combine
 import Foundation
 import MatrixRustSDK
@@ -248,3 +250,5 @@ private final class PaginationListener: PaginationStatusListener {
     init(_ handler: @escaping @Sendable (PaginationStatus) -> Void) { self.handler = handler }
     func onUpdate(status: PaginationStatus) { handler(status) }
 }
+
+#endif

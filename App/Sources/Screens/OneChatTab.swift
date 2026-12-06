@@ -183,6 +183,8 @@ struct OneChatTab: View {
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }
+        // Opening #one fetches the places watched on other devices (ADR-0001 §7).
+        .task { await ProgressSync.shared.sync(force: false) }
         // Back online, or "Nochmal": the videos and rooms that did not load try again.
         .onChange(of: connection.cameBack) {
             Task {

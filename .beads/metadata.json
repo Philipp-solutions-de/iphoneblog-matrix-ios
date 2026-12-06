@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "ios",
+  "project_id": "b516c990-5a96-42e9-9ede-38758d286a66"
+}

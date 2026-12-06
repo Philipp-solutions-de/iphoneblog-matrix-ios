@@ -128,6 +128,28 @@ final class RouterTests: XCTestCase {
 
     // MARK: Ich › Chat-Ansicht (#two)
 
+    #if !TWO
+    /// Without the flag `TWO` the app is #one alone: Element everywhere, even with an "Eigen"
+    /// stored by an earlier TestFlight build, and a push, a link or Für dich opens in "one".
+    func testWithoutTheFlagEverythingOpensInOne() {
+        let key = "chat.views"
+        let before = UserDefaults.standard.string(forKey: key)
+        defer { UserDefaults.standard.set(before, forKey: key) }
+        UserDefaults.standard.set("own", forKey: key)
+        XCTAssertTrue(ChatScreens.current === ChatScreens.element)
+        XCTAssertEqual(ChatScreens.all.count, 1)
+        let router = Router()
+        router.isMember = true
+        router.tab = .forYou
+        router.openThread(roomID: "!a", rootEventID: "$root", outside: true)
+        XCTAssertEqual(router.tab, .chat)
+        XCTAssertEqual(router.chatPath, [.chat, .thread(.init(roomID: "!a", rootEventID: "$root"))])
+        XCTAssertEqual(Router.tab(named: "two"), .blog, "no tab two to start in")
+    }
+    #endif
+
+    #if TWO
+
     /// With "Eigen", a tap in Für dich opens the thread in "two" on our own views; with
     /// "Element" in "one". The switch is kept.
     func testTheSwitchDecidesWhereFuerDichOpens() {
@@ -186,4 +208,5 @@ final class RouterTests: XCTestCase {
         router.openRoom("!a")
         XCTAssertEqual(router.tab, .chat)
     }
+    #endif
 }

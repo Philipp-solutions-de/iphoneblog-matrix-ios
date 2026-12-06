@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // Getting picked media ready to send, the way the share extension does it (SharedImage):
 // - pictures at most 2560 px on the long side, turned upright and written anew, so no
 //   metadata goes along (no camera location); HEIC and everything else become JPEG, a PNG
@@ -264,3 +266,5 @@ enum Blurhash {
         copysign(pow(abs(value), exp), value)
     }
 }
+
+#endif

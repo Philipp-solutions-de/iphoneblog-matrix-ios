@@ -10,6 +10,7 @@ struct MeView: View {
     @ObservedObject var router: Router
     @ObservedObject private var push = PushCenter.shared
     @State private var confirmSignOut = false
+    @State private var confirmClearProgress = false
     @State private var showLicenses = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var avatarBusy = false
@@ -76,8 +77,10 @@ struct MeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
+                #if TWO
                 // Whose conversation views open from Für dich, pushes, links, the blog and the
                 // search: Element X's or our own. "one" and "two" keep theirs (ChatScreens).
+                // Only with the compiler flag TWO (docs/two.md).
                 GroupHeader("Chat")
                 SettingsGroup {
                     SettingsRow(label: "Chat-Ansicht") {
@@ -89,6 +92,7 @@ struct MeView: View {
                         .accessibilityIdentifier("me.chatViews")
                     }
                 }
+                #endif
 
                 GroupHeader("Konto")
                 SettingsGroup {
@@ -108,6 +112,16 @@ struct MeView: View {
                         .accessibilityIdentifier("me.licenses")
                 }
                 MeModerationRows(session: session, router: router)
+
+                // Where each #one episode stopped, kept for the account (ADR-0001 §8).
+                GroupHeader("#one")
+                SettingsGroup {
+                    Button { confirmClearProgress = true } label: {
+                        SettingsRow(label: "Wiedergabeverlauf löschen", labelColor: Theme.coralText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("me.clearProgress")
+                }
 
                 SettingsGroup {
                     Button { confirmSignOut = true } label: {
@@ -152,6 +166,17 @@ struct MeView: View {
                 LicensesView()
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showLicenses = false } } }
             }
+        }
+        .confirmationDialog("Wiedergabeverlauf löschen?", isPresented: $confirmClearProgress, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                Task {
+                    let confirmed = await ProgressSync.shared.deleteAll()
+                    router.notice = confirmed ? "Wiedergabeverlauf gelöscht."
+                        : "Auf diesem Gerät gelöscht. Auf dem Server, sobald er erreichbar ist."
+                }
+            }
+        } message: {
+            Text("Alle Videos und Podcasts in #one starten wieder von vorn, auf allen Geräten.")
         }
         .confirmationDialog("Auf diesem Gerät abmelden?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) { Task { await model.signOut() } }

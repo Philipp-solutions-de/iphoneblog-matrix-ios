@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import MatrixRustSDK
 import SwiftUI
 
@@ -37,3 +39,5 @@ struct OwnRoomScreen: View {
         timeline.threadRootEventID != nil ? "Antworten…" : "Nachricht an \(roomName)"
     }
 }
+
+#endif

@@ -281,7 +281,7 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
         let filter = app.segmentedControls["videos.filter"]
         XCTAssertTrue(filter.exists, "no filter on top")
-        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Video", "Podcast", "Alle"])
+        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Alle", "Video", "Podcast"])
         XCTAssertTrue(filter.buttons["Alle"].isSelected, "Alle is not the start")
         let total = rows.count
         filter.buttons["Podcast"].tap()

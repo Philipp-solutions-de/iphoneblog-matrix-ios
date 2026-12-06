@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// The reactions under a message as chips: the key and its count, the reader's own outlined in
@@ -58,3 +60,5 @@ struct OwnFlowLayout: Layout {
         }
     }
 }
+
+#endif

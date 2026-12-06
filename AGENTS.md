@@ -1,0 +1,35 @@
+# AGENTS.md
+
+Rules for agents changing this repository. [README.md](README.md) explains the app; this file
+says how to work on it.
+
+## This repository is public
+
+Everything here, issues and pull requests included, is visible to anyone. An issue or a pull
+request carries no names of members or testers, no Matrix user or room IDs, no mail addresses,
+no internal hostnames, no screenshots of real chats and no secrets. Describe the behaviour, not
+the person who reported it. The report itself stays in the private hub repository.
+
+## Issues and Beads
+
+Open work is GitHub issues. The rules for all five iPhoneblog repositories are one page in the
+private hub repository `Philipp-solutions-de/iphoneblog`, `docs/issues.md`, checked out at
+`~/localprojects/iphoneblog/docs/issues.md`. Read it before you open, take or close an issue. The
+loop in short:
+
+1. **Find:** `~/localprojects/iphoneblog/tools/issues ready ios` (the app's issues) or without
+   `ios` (all repositories); `bd ready --json` for steps left by earlier sessions.
+2. **Take:** `~/localprojects/iphoneblog/tools/issues start ios#<n>`, then
+   `GITHUB_TOKEN=$(gh auth token) bd github pull <n>` and `bd update <bead> --claim`.
+3. **Work** in beads under it (`bd create "<step>" --parent <bead> -t task`). Something a person
+   should know, or that belongs to another repository, is a new GitHub issue instead.
+4. **Finish:** the pull request says `Fixes #<n>`; after the merge,
+   `GITHUB_TOKEN=$(gh auth token) bd github pull <n>` closes the bead. Stopping early:
+   `tools/issues stop ios#<n>` and one comment with what is left.
+
+This repository's beads: prefix `ios`. They are kept in `refs/dolt/data` on the private hub
+repository, not here, so agents' notes stay private (`.beads/config.yaml`, `sync.remote`). The
+database lives in the main checkout (`~/localprojects/iphoneblog-matrix-ios/.beads/`) and every
+worktree uses it. If `bd` finds no database there, run `bd bootstrap` in the main checkout. Never
+`bd github sync` or `bd github push` without `--issues` (they publish every local step), and
+never `bd hooks install`.

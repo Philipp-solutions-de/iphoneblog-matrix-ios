@@ -61,7 +61,12 @@ final class TabsUITests: XCTestCase {
     func testMemberSeesAllFour() throws {
         let app = try signIn(env["IPHONEBLOG_TEST_USER"], env["IPHONEBLOG_TEST_PASSWORD"])
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "no member tabs")
+        #if TWO
         XCTAssertEqual(tabs(app), ["Blog", "one", "two", "Für dich", "Ich"])
+        #else
+        // No tab "two" without the compiler flag TWO (docs/two.md).
+        XCTAssertEqual(tabs(app), ["Blog", "one", "Für dich", "Ich"])
+        #endif
         attach(app, "tabs-member")
     }
 

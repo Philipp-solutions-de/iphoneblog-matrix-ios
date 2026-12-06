@@ -637,10 +637,11 @@ enum ChatKitStrings {
     static func channel(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
     static let replyPlaceholder = "Antworten…"
     static let unread = "ungelesen"
-    /// The Threads list's swipe actions (Kyrios, 2026-12-05).
+    /// The Threads list's swipe actions (asked for on 2026-12-05).
     static let pin = "Anpinnen"
     static let unpin = "Lösen"
     static let markRead = "Als gelesen markieren"
+    static let markReadShort = "Gelesen"
     static let pinned = "angepinnt"
     /// The title of a thread card for a thread without a name (design C+), and VoiceOver's word for it.
     static let unnamedThread = "Thread"

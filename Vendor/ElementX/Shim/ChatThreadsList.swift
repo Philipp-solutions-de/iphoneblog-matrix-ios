@@ -257,7 +257,7 @@ final class ChatThreadsListModel: ObservableObject {
                     repliers: item.latestEvent.map { [Self.sender($0)] } ?? [])
                 // Yours if you started it, wrote the latest reply, or the server says you wrote in it;
                 // a named thread belongs in the list either way (Thorsten, 2026-12-04), and so
-                // does a pinned one (Kyrios, 2026-12-05).
+                // does a pinned one (asked for on 2026-12-05).
                 let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
                 guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil
                     || ChatThreadPins.shared.isPinned(roomID: roomID, rootEventID: root.eventId) else { continue }
@@ -488,6 +488,28 @@ struct ChatThreadsListView: View {
     private var style: ChatKitStyle { ChatKitStyle.current }
     private var shown: [ChatThreadEntry] { mineOnly ? model.entries.filter(\.isMine) : model.entries }
 
+    private func isPinnedEntry(_ entry: ChatThreadEntry) -> Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+    private func pinTitle(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? ChatKitStrings.unpin : ChatKitStrings.pin }
+    private func pinSymbol(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? "pin.slash.fill" : "pin.fill" }
+    private func canMarkRead(_ entry: ChatThreadEntry) -> Bool {
+        entry.latestEventID != nil && ChatThreadSeen.isUnread(key: entry.id, lastActivity: entry.lastActivity)
+    }
+    /// The last pinned thread, with others after it: the divider goes under it.
+    private func isLastPinned(_ entry: ChatThreadEntry) -> Bool {
+        guard isPinnedEntry(entry), let index = model.entries.firstIndex(of: entry), index + 1 < model.entries.count else { return false }
+        return !isPinnedEntry(model.entries[index + 1])
+    }
+
+    private func swipeLabel(_ title: String, symbol: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
+            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(.white)
+        .frame(width: 96)
+        .accessibilityHidden(true)
+    }
+
     var body: some View {
         ScrollView {
             Picker("Threads", selection: $mineOnly) {
@@ -509,25 +531,46 @@ struct ChatThreadsListView: View {
                                       mediaProvider: mediaProvider)
                     }
                     .buttonStyle(.plain)
-                    // Right: pin or unpin; left: read (Kyrios, 2026-12-05). VoiceOver has both as actions.
-                    // "Gelesen" only while it would do something: an unread thread with a reply.
+                    // Asked for twice on 2026-12-05: a swipe in either direction, plainly visible, and
+                    // the same in a long press. Right: pin or unpin. Left: "Gelesen" while the
+                    // thread is unread, else pin or unpin as well. VoiceOver has them as actions.
                     .messageSwipe(isEnabled: { pins.canPin(roomID: entry.roomID) },
-                                  allowsLeft: { entry.latestEventID != nil && ChatThreadSeen.isUnread(key: entry.id, lastActivity: entry.lastActivity) }) {
-                        Image(systemName: pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) ? "pin.slash" : "pin")
-                            .foregroundStyle(style.colors.accent)
+                                  bands: (leading: style.colors.accent, trailing: canMarkRead(entry) ? style.colors.ink2 : style.colors.accent),
+                                  labelWidth: 96) {
+                        swipeLabel(pinTitle(entry), symbol: pinSymbol(entry))
                     } trailing: {
-                        Image(systemName: "checkmark.circle")
-                            .foregroundStyle(style.colors.ink2)
+                        canMarkRead(entry) ? swipeLabel(ChatKitStrings.markReadShort, symbol: "checkmark.circle")
+                                           : swipeLabel(pinTitle(entry), symbol: pinSymbol(entry))
                     } swipedRight: {
                         Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
                     } swipedLeft: {
-                        Task { await model.markRead(entry) }
+                        if canMarkRead(entry) { Task { await model.markRead(entry) } }
+                        else { Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) } }
                     }
-                    .accessibilityAction(named: Text(pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) ? ChatKitStrings.unpin : ChatKitStrings.pin)) {
+                    .contextMenu {
+                        if pins.canPin(roomID: entry.roomID) {
+                            Button { Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) } } label: {
+                                Label(pinTitle(entry), systemImage: pinSymbol(entry))
+                            }
+                        }
+                        if canMarkRead(entry) {
+                            Button { Task { await model.markRead(entry) } } label: {
+                                Label(ChatKitStrings.markRead, systemImage: "checkmark.circle")
+                            }
+                        }
+                    }
+                    .accessibilityAction(named: Text(pinTitle(entry))) {
                         Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
                     }
                     .accessibilityAction(named: Text(ChatKitStrings.markRead)) {
                         Task { await model.markRead(entry) }
+                    }
+                    if isLastPinned(entry) {
+                        // A quiet band between the pinned threads and the rest (asked for on
+                        // 2026-12-05); between cards no hairline.
+                        Rectangle().fill(style.colors.accentSoft.opacity(0.5)).frame(height: 8)
+                            .padding(.vertical, 2)
+                            .accessibilityIdentifier("threads.pinnedDivider")
                     }
                 }
             }

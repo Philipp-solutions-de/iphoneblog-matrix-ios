@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// One thread on #two's views: the start post on top, the replies below it, the composer at the
@@ -52,3 +54,5 @@ struct OwnThreadScreen: View {
         }
     }
 }
+
+#endif
