@@ -1,7 +1,7 @@
 # The App Store
 
 What Apple needs before this app goes to the App Store, and where each answer lives. The open
-work is in iphoneblog-wordpress `docs/TODO.md`, "App Store readiness"; this page is how things
+work is the plan https://github.com/Philipp-solutions-de/iphoneblog/issues/5; this page is how things
 are. Apple's texts quoted here were read on 2026-11-16.
 
 ## The app's own answers

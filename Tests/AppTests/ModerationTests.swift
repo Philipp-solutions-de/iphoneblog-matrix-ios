@@ -3,7 +3,7 @@ import UserNotifications
 @testable import iphoneblog
 
 /// Report, block, account deletion and the push primer: the decisions behind the App Review
-/// items of iphoneblog-wordpress docs/TODO.md, "App Store readiness".
+/// items of the App Store plan (https://github.com/Philipp-solutions-de/iphoneblog/issues/5).
 final class ModerationTests: XCTestCase {
     func testReportUserPathEscapesTheMatrixID() {
         XCTAssertEqual(Moderation.reportUserPath("@anna.mueller:iphoneblog.de"),
