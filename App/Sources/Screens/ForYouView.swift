@@ -25,10 +25,6 @@ struct ForYouView: View {
         let read = all.filter { $0.unread == 0 && !newWhenOpened.contains($0.id) }
         VStack(spacing: 0) {
             ScreenTitle("Für dich")
-                .overlay(alignment: .trailing) {
-                    SiteSearchButton(id: "foryou.search") { router.openSiteSearch(from: $0) }
-                        .padding(.trailing, Theme.Space.page)
-                }
             HStack(alignment: .firstTextBaseline) {
                 Text(fresh.isEmpty ? "Nichts wartet auf dich" : fresh.count == 1 ? "1 Ding wartet auf dich" : "\(fresh.count) Dinge warten auf dich")
                     .font(.system(size: 15))

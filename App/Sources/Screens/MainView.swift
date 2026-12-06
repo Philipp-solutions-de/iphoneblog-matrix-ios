@@ -30,36 +30,12 @@ struct MainView: View {
     let session: ChatSession?
 
     var body: some View {
-        TabView(selection: $router.tab) {
-            LazyTab(.blog, router: router) { BlogTab(router: router, session: session, web: model.blogWeb) }
-                .tabItem { Label("Blog", systemImage: "doc.richtext") }
-                .tag(Router.Tab.blog)
-
-            // #one for everyone: the rooms for members, otherwise sign-in or "Nur für
-            // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
-            LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
-                // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
-                .tabItem { Label("one", systemImage: "number") }
-                .tag(Router.Tab.chat)
-                .badge(router.chatBadge)
-
-            if let session, router.isMember {
-                #if TWO
-                // "two": the same rooms on our own conversation views, to compare with "one"
-                // (docs/two.md). Members only, and only with the compiler flag TWO.
-                LazyTab(.two, router: router) { TwoChatTab(router: router, session: session) }
-                    .tabItem { Label("two", systemImage: "number.square") }
-                    .tag(Router.Tab.two)
-                #endif
-
-                LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
-                    .tabItem { Label("Für dich", systemImage: "bell") }
-                    .tag(Router.Tab.forYou)
-                    .badge(router.forYouBadge)
-
-                LazyTab(.me, router: router) { MeView(session: session, prefs: session.notificationPrefs, router: router) }
-                    .tabItem { Label("Ich", systemImage: "person") }
-                    .tag(Router.Tab.me)
+        tabs
+        // A hit opens where it lives (its tab); a link goes to Safari, as links from the blog do.
+        .onAppear {
+            router.openSearchHit = { [router] hit in
+                searchTarget = Router.target(for: hit, chat: session != nil && router.isMember)
+                openSearchTarget()
             }
         }
         // The selected tab in teal, the selected "one" in the #one red (Philip's point, approved;
@@ -124,19 +100,6 @@ struct MainView: View {
         .sheet(item: $router.moderation) { request in
             if let session { ModerationSheet(request: request, session: session) }
         }
-        // The search over blog and #one, from the magnifier on every tab: a field and its hits
-        // over the page (SiteSearchOverlay). A hit closes it and opens where it lives; a link
-        // goes to Safari, as links from the blog do.
-        .overlay {
-            if router.showSiteSearch {
-                SiteSearchOverlay(model: model.siteSearch, anchor: router.siteSearchAnchor,
-                                  close: { router.showSiteSearch = false }) { hit in
-                    searchTarget = Router.target(for: hit, chat: session != nil && router.isMember)
-                    router.showSiteSearch = false
-                    openSearchTarget()
-                }
-            }
-        }
         // The search sends the reader's token: the server decides what they may see.
         .task(id: session?.userID) {
             if let session {
@@ -183,6 +146,42 @@ struct MainView: View {
             }
         }
         #endif
+    }
+
+    /// Blog, one, (two,) Für dich, Ich and, at the end, the search (iOS 26's search tab). Never
+    /// more than 5 (Router.Tab).
+    private var tabs: some View {
+        TabView(selection: $router.tab) {
+            Tab("Blog", systemImage: "doc.richtext", value: Router.Tab.blog) {
+                LazyTab(.blog, router: router) { BlogTab(router: router, session: session, web: model.blogWeb) }
+            }
+            // #one for everyone: the rooms for members, otherwise sign-in or "Nur für
+            // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
+            // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
+            Tab("one", systemImage: "number", value: Router.Tab.chat) {
+                LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
+            }
+            .badge(router.chatBadge)
+            if let session, router.isMember {
+                #if TWO
+                // "two": the same rooms on our own conversation views, to compare with "one"
+                // (docs/two.md). Members only, and only with the compiler flag TWO.
+                Tab("two", systemImage: "number.square", value: Router.Tab.two) {
+                    LazyTab(.two, router: router) { TwoChatTab(router: router, session: session) }
+                }
+                #endif
+                Tab("Für dich", systemImage: "bell", value: Router.Tab.forYou) {
+                    LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
+                }
+                .badge(router.forYouBadge)
+                Tab("Ich", systemImage: "person", value: Router.Tab.me) {
+                    LazyTab(.me, router: router) { MeView(session: session, prefs: session.notificationPrefs, router: router) }
+                }
+            }
+            Tab(value: Router.Tab.search, role: .search) {
+                SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
+            }
+        }
     }
 
     /// "one" and "two" both show #one's rooms, in the #one red.

@@ -1,5 +1,4 @@
 import Foundation
-import CoreGraphics
 
 /// Where the app is: the tab, the open channel, the open thread, the sign-in sheet.
 /// One per app, signed in or not; the signed-in session borrows it.
@@ -7,11 +6,17 @@ import CoreGraphics
 final class Router: ObservableObject {
     /// `two` is #one's rooms on our own conversation views, beside `chat` on Element's
     /// (docs/two.md). Only with the compiler flag `TWO`: not in any build by default.
-    enum Tab: Hashable {
+    /// `search`: the search over blog and #one, iOS 26's search tab at the tab bar's end
+    /// (Thorsten, 2026-12-06: variant 3).
+    /// Every case is one tab in the bar, and there are never more than 5: a sixth goes behind
+    /// "Mehr" (Thorsten, 2026-12-06: "Max 5, drop a tab"). RouterTests checks it; when "two"
+    /// comes back, Thorsten decides which tab gives way.
+    enum Tab: Hashable, CaseIterable {
         case blog, chat, forYou, me
         #if TWO
         case two
         #endif
+        case search
     }
 
     struct ThreadRoute: Hashable {
@@ -84,16 +89,9 @@ final class Router: ObservableObject {
     var blogRoomID: String?
 
     @Published var presentedURL: URL?
-    /// The search over blog and #one (SiteSearchOverlay), a field and its results over any tab.
-    @Published var showSiteSearch = false
-    /// Where the magnifier that opened the search sits, in the window's points: the field grows
-    /// leftwards out of it. Zero when the search was opened another way.
-    var siteSearchAnchor: CGRect = .zero
+    /// Opens a hit where it lives; MainView sets it (the search styles' lists call it).
+    var openSearchHit: (SiteSearchHit) -> Void = { _ in }
 
-    func openSiteSearch(from anchor: CGRect) {
-        siteSearchAnchor = anchor
-        showSiteSearch = true
-    }
     /// A blog page for the Blog tab's web view to load (a search hit); BlogTab loads it and
     /// clears it.
     @Published var blogPageRequest: URL?
@@ -142,7 +140,6 @@ final class Router: ObservableObject {
     func applyStart(_ env: [String: String], atLaunch: Bool = false) {
         if !atLaunch {
             presentedURL = nil
-            showSiteSearch = false
             blogPageRequest = nil
             profile = nil
             moderation = nil
@@ -193,6 +190,7 @@ final class Router: ObservableObject {
         #endif
         case "mentions", "foryou": return .forYou
         case "me": return .me
+        case "search": return .search
         default: return .blog
         }
     }
@@ -352,8 +350,8 @@ final class Router: ObservableObject {
         showRoom(in: target, with: [thread])
     }
 
-    /// Where a search hit opens (ADR-0010): a post in the Blog tab's web view, a video in its
-    /// episode page at the passage, a chat message in its room or thread, a discussion reply in
+    /// Where a search hit opens (ADR-0010): a post in the Blog tab's web view (a video or podcast
+    /// post in its episode page), a video in its episode page at the passage, a chat message in its room or thread, a discussion reply in
     /// the article's discussion, a link in Safari. Pure, so it is tested without screens.
     enum SearchTarget: Equatable {
         case blogPage(URL)
@@ -370,6 +368,12 @@ final class Router: ObservableObject {
     static func target(for hit: SiteSearchHit, chat: Bool) -> SearchTarget {
         switch hit.kind {
         case .post, .one:
+            // A video or podcast post opens its episode page, not the article (Thorsten,
+            // 2026-12-06: "sollte der mich in die Video-View leiten und nicht zum Blogartikel").
+            // Its second 0: the page as the hub opens it, no forced start.
+            if chat, hit.episode != nil, let postID = hit.postID {
+                return .video(postID: postID, seconds: 0, page: hit.url)
+            }
             return hit.url.map(SearchTarget.blogPage) ?? .nothing
         case .video:
             let page = hit.deepLink ?? hit.url
@@ -414,7 +418,6 @@ final class Router: ObservableObject {
 
     /// Back to a clean state after signing out; the Blog tab stays readable.
     func reset() {
-        showSiteSearch = false
         currentRoomID = nil
         tab = .blog
         chatPath = []

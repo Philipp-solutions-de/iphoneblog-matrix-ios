@@ -225,17 +225,18 @@ final class PerformanceTests: XCTestCase {
         app.launchEnvironment["IPHONEBLOG_SEARCH_URL"] = "\(fixture)/_iphoneblog/v1/search"
         app.launch()
         allowLocalNetwork()
-        let button = app.buttons["blog.search"]
-        XCTAssertTrue(button.waitForExistence(timeout: 60), "no search in the Blog tab")
-        button.tap()
-        let field = app.textFields["site-search.field"]
+        // The search tab at the tab bar's end (iOS 26's search tab).
+        let tab = app.tabBars.buttons.matching(NSPredicate(format: "label IN {'Suchen', 'Suche', 'Search'}")).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 60), "no search tab")
+        tab.tap()
+        let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
         // "Suchen" closes the keyboard, which would otherwise take the lower half's drags.
         field.typeText("akku\n")
         let hit = app.descendants(matching: .any).matching(identifier: "site-search-hit").firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 20), "no hits")
-        // The hits scroll in their panel under the field (SiteSearchOverlay): drags inside it,
-        // flung at 2500 pt/s. Down to the end first, so all three pages are in before the
+        // Drags inside the list of hits, flung at 2500 pt/s. Down to the end first, so all three pages are in before the
         // measuring starts.
         let list = app.descendants(matching: .any)["site-search.list"]
         XCTAssertTrue(list.waitForExistence(timeout: 10), "no list of hits")

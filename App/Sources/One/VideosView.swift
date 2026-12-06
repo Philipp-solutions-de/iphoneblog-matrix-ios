@@ -71,11 +71,13 @@ struct VideosView: View {
             }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(filter == .podcast ? "Podcasts" : filter == .video ? "Videos" : "Alle Videos und Folgen").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                    // No subtitle under the title any more (Thorsten, 2026-12-06).
+                    Text(filter.heading).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .accessibilityIdentifier("videos.title")
                 }
             }
         }
-        .navigationTitle("Videos")
+        .navigationTitle(filter.heading)
         .refreshable { await episodes.load() }
     }
 
@@ -111,6 +113,15 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
         case .video: "Video"
         case .podcast: "Podcast"
         case .all: "Alle"
+        }
+    }
+    /// The screen's title: "Alle" holds videos and podcasts, so it says both (#bugs, 2026-12-06:
+    /// "beim Filter „Alle“ in der Überschrift nur „Videos“. Das ergibt keinen Sinn").
+    var heading: String {
+        switch self {
+        case .video: "Videos"
+        case .podcast: "Podcasts"
+        case .all: "Alle Videos und Folgen"
         }
     }
     func includes(_ episode: Episode) -> Bool {
