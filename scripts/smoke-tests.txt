@@ -21,6 +21,7 @@ ReactionsUITests/testReactButtonAddsAReaction
 ThreadsUITests/testTapOnMessageOpensItsThread
 ReadStateUITests/testRoomMentionTurnsReadAndStaysRead
 FourTabsUITests/testFuerDichFiltersBadgeAndAlleGelesen
+ForYouBackUITests/testBackFromAThreadReturnsToFuerDich
 
 # Blog and discussions
 DiscussionUITests/testReaderOpensDiscussionAndSwipesBack
