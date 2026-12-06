@@ -202,7 +202,7 @@ struct OneChatTab: View {
         case .videos:
             VideosView(episodes: episodes, router: router)
         case .episode(let episode):
-            EpisodeView(episode: episode, player: players.player(for: episode)) { [players] in
+            EpisodeView(episode: episode, player: players.player(for: episode), router: router) { [players] in
                 // Only when the page left the stack, not when something covers it.
                 if !router.chatPath.contains(.episode(episode)) { players.close(episode) }
             }
