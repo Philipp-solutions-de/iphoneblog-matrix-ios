@@ -265,10 +265,12 @@ private struct TranscriptList: View {
 }
 
 /// The system's AirPlay button.
-private struct AirPlayButton: UIViewRepresentable {
+struct AirPlayButton: UIViewRepresentable {
+    var tint: Color = Theme.ink
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
-        view.tintColor = UIColor(Theme.ink)
+        view.tintColor = UIColor(tint)
         view.activeTintColor = UIColor(Theme.coral)
         view.prioritizesVideoDevices = false
         return view
