@@ -121,6 +121,11 @@ final class OwnThreadsStore: ObservableObject {
     }
     /// The accounts the chat server lists as bots.
     @Published var bots: Set<String> = []
+    /// Accounts their owners deleted (DeletedAccounts): "Gelöschtes Konto", and their erased
+    /// messages read "Account wurde gelöscht".
+    @Published var deleted: Set<String> = [] {
+        didSet { if deleted != oldValue { rebuild() } }
+    }
     /// `entries` for the app's own lists ("Für dich"), with server counts and unread state.
     @Published private(set) var involved: [InvolvedThread] = []
 
@@ -333,11 +338,21 @@ final class OwnThreadsStore: ObservableObject {
     private func event(_ event: ThreadListItemEvent, roomID: String) -> OwnThreadSource.Event {
         OwnThreadSource.Event(eventID: event.eventId, senderID: event.sender, senderName: senderName(event, roomID: roomID),
                               isOwn: event.isOwn, time: Date(timeIntervalSince1970: TimeInterval(event.timestamp) / 1000),
-                              preview: preview(event.content, roomID: roomID))
+                              preview: Self.isErased(event.content, sender: event.sender, deleted: deleted)
+                                  ? OwnThreadPreview(text: DeletedAccounts.placeholder, mentions: [])
+                                  : preview(event.content, roomID: roomID))
+    }
+
+    /// A redacted message of a deleted account. The SDK gives a list item no redaction reason;
+    /// the bot redacts such an account's messages only when it erases them.
+    nonisolated static func isErased(_ content: TimelineItemContent?, sender: String, deleted: Set<String>) -> Bool {
+        guard deleted.contains(sender), case let .msgLike(like)? = content, case .redacted = like.kind else { return false }
+        return true
     }
 
     /// The SDK's profile name when it has one, else what was looked up (and a lookup started).
     private func senderName(_ event: ThreadListItemEvent, roomID: String) -> String? {
+        if deleted.contains(event.sender) { return DeletedAccounts.anonName }
         if case let .ready(displayName, _, _, _, _) = event.senderProfile, let displayName { return displayName }
         if let known = people[event.sender] { return known }
         lookUpPerson(event.sender, roomID: roomID)
@@ -357,6 +372,7 @@ final class OwnThreadsStore: ObservableObject {
             default: break
             }
             return OwnThreadPreview.make(body: message.body, html: html, ownUserID: ownUserID) { userID in
+                if deleted.contains(userID) { return DeletedAccounts.anonName }
                 if let name = people[userID] { return name }
                 lookUpPerson(userID, roomID: roomID)
                 return nil

@@ -138,8 +138,12 @@ struct DiscussionView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(page?.replies ?? [], id: \.eventId) { reply in
-                    ReplyRow(name: reply.senderName, date: Date(milliseconds: reply.ts), text: reply.body, html: reply.formattedBody,
-                             media: reply.media) { fullPicture = FullPicture(url: $0) }
+                    if reply.deleted {
+                        DeletedReplyRow(date: Date(milliseconds: reply.ts))
+                    } else {
+                        ReplyRow(name: reply.senderName, date: Date(milliseconds: reply.ts), text: reply.body, html: reply.formattedBody,
+                                 media: reply.media) { fullPicture = FullPicture(url: $0) }
+                    }
                 }
                 if page?.replies.isEmpty ?? true {
                     Text("Noch keine Antworten.")
@@ -267,6 +271,31 @@ struct ReplyRow: View {
             return date.formatted(.dateTime.weekday(.abbreviated)) + ", " + time
         }
         return date.formatted(.dateTime.day().month(.twoDigits)) + ", " + time
+    }
+}
+
+/// A reply the bot erased with its account: a quiet "Account wurde gelöscht" in its place,
+/// from "Gelöschtes Konto" (DeletedAccounts).
+struct DeletedReplyRow: View {
+    let date: Date
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Space.rowGap) {
+            InitialsAvatar(name: DeletedAccounts.anonName, size: Theme.Size.avatar)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(DeletedAccounts.anonName).font(Theme.Font.name).foregroundStyle(Theme.ink3)
+                    Text(ReplyRow.format(date)).font(Theme.Font.time).foregroundStyle(Theme.ink3)
+                }
+                Label(DeletedAccounts.placeholder, systemImage: "person.crop.circle.badge.xmark")
+                    .font(Theme.Font.body.italic())
+                    .foregroundStyle(Theme.ink3)
+            }
+        }
+        .padding(.horizontal, Theme.Space.page)
+        .padding(.vertical, Theme.Space.row)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("discussion.reply.deleted")
     }
 }
 

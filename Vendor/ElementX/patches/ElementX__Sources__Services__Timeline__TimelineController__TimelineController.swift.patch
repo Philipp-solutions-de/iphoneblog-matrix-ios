@@ -47,7 +47,7 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot abort sending on \(itemID).")
              return
-@@ -340,11 +357,26 @@
+@@ -340,12 +357,27 @@
      
      // MARK: - Sending
      
@@ -64,16 +64,17 @@
                       inReplyToEventID: String?,
                       intentionalMentions: IntentionalMentions) async {
          MXLog.info("Send message in \(roomID)")
-+        
+         
 +        // iphoneblog: a reply in a thread shows at once (Shim/ChatPendingReplies): the SDK's
 +        // thread timeline has no local echo.
 +        var pendingID: String?
 +        if case .thread(let rootEventID) = timelineKind {
 +            pendingID = ChatPendingReplies.shared.add(roomID: roomID, threadRootID: rootEventID, body: message, html: html)
 +        }
-         
++        
          switch await activeTimeline.sendMessage(message,
                                                  html: html,
+                                                 inReplyToEventID: inReplyToEventID,
 @@ -356,6 +388,7 @@
              await donateSendMessageIntent()
          case .failure(let error):
@@ -82,15 +83,16 @@
          }
      }
      
-@@ -495,6 +528,7 @@
+@@ -495,6 +528,8 @@
      
      /// The cancellable used to update the timeline items.
      private var updateTimelineItemsCancellable: AnyCancellable?
 +    private var pendingRepliesCancellable: AnyCancellable?
++    private var erasedRepliesCancellable: AnyCancellable?
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -516,14 +550,111 @@
+@@ -516,13 +551,130 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -108,10 +110,17 @@
 +        // the update stream above, each change carried an item snapshot from its own moment and
 +        // could put an older list back over a newer one: sent messages vanished (#88's CI).
 +        pendingRepliesCancellable = nil
-+        if case .thread = activeTimelineItemProvider.kind {
++        erasedRepliesCancellable = nil
++        if case .thread(let rootEventID) = activeTimelineItemProvider.kind {
 +            pendingRepliesCancellable = ChatPendingReplies.shared.changes
 +                .filter { [roomID] in $0 == roomID }
 +                .sink { [weak self] _ in self?.refreshPendingReplies() }
++            // iphoneblog: the thread's replies the bot erased (Shim/ChatDeletedAccounts), placed
++            // on the items already built when they arrive.
++            erasedRepliesCancellable = ChatErasedReplies.shared.changes
++                .filter { [roomID] in $0 == ChatErasedReplies.key(roomID, rootEventID) }
++                .sink { [weak self] _ in self?.refreshErasedReplies() }
++            ChatErasedReplies.shared.request(roomID: roomID, rootEventID: rootEventID)
 +        }
 +        
          updateTimelineItemsCancellable = Task { [weak self] in
@@ -153,7 +162,7 @@
 +                                              canBeRepliedTo: false, sender: sender,
 +                                              content: .init(body: reply.body), properties: properties))
 +        }
-     }
++    }
 +
 +    /// The unique IDs of ChatKit's own rows for pending thread replies start so
 +    /// (TimelineTableViewController swaps such a row for its event without animating).
@@ -169,6 +178,19 @@
 +        }
 +        appendPendingReplies(into: &items)
 +        if let indicator { items.append(indicator) }
++        timelineItems = items
++        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
++    }
++
++    /// iphoneblog: rows for the thread's erased replies (Shim/ChatDeletedAccounts).
++    private func insertErasedReplies(into items: inout [RoomTimelineItemProtocol]) {
++        guard case .thread(let rootEventID) = timelineKind else { return }
++        ChatErasedReplies.shared.insert(into: &items, roomID: roomID, rootEventID: rootEventID)
++    }
++
++    private func refreshErasedReplies() {
++        var items = timelineItems
++        insertErasedReplies(into: &items)
 +        timelineItems = items
 +        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
 +    }
@@ -198,16 +220,16 @@
 +        let later = items[(index + 1)...]
 +        guard later.contains(where: { ($0 as? EventBasedTimelineItemProtocol)?.isOutgoing == false }) else { return }
 +        items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index + 1)
-+    }
+     }
      
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
-         let isNewTimeline = isSwitchingTimelines
-@@ -570,6 +701,9 @@
+@@ -570,6 +722,10 @@
              return newTimelineItems
          }.value
          
 +        insertReadMarkerIfMissing(into: &newTimelineItems)
 +        appendPendingReplies(into: &newTimelineItems)
++        insertErasedReplies(into: &newTimelineItems)
 +        
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {

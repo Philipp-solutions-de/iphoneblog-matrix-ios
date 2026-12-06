@@ -20,6 +20,9 @@ struct OwnTimelineItem: Identifiable, Equatable {
         case readMarker
         /// The room's first event is loaded: nothing older exists.
         case timelineStart
+        /// A thread reply the bot erased for a deleted account: Synapse took it out of the
+        /// thread, so the thread view puts this row at its time (DeletedAccounts). Display only.
+        case tombstone(DeletedAccounts.Tombstone)
     }
 
     var message: OwnMessage? {
@@ -63,6 +66,8 @@ enum OwnMessageContent: Equatable {
     case image(OwnImage)
     /// A deleted (redacted) message.
     case deleted
+    /// A message the bot erased with its account ("Account wurde gelöscht", DeletedAccounts).
+    case deletedAccount
     /// Anything our rows do not draw yet (video, file, poll, sticker …): a quiet line.
     case unsupported(String)
 
@@ -125,7 +130,7 @@ extension OwnTimelineItem {
             case .eventId(let id): eventID = id
             case .transactionId(let id): transactionID = id
             }
-            let (content, edited) = Self.content(like.kind)
+            let (content, edited) = Self.content(like.kind, redactionReason: event.redactionReason)
             let state: OwnSendState
             switch event.localSendState {
             case .sendingFailed?: state = .failed
@@ -143,20 +148,20 @@ extension OwnTimelineItem {
                 },
                 sendState: state, threadRootEventID: like.threadRoot, threadReplies: replies, inReplyToEventID: replyTo))
         case .roomMembership(let userID, let displayName, let change, _):
-            let who = displayName ?? userID
+            let who = DeletedAccounts.shownName(userID, given: displayName)
             switch change {
             case .joined?, .invitationAccepted?: return .state("\(who) ist beigetreten")
             case .left?: return .state("\(who) hat den Raum verlassen")
             default: return .state("\(who): Mitgliedschaft geändert")
             }
         case .profileChange:
-            return .state("\(name ?? event.sender) hat das Profil geändert")
+            return .state("\(DeletedAccounts.shownName(event.sender, given: name)) hat das Profil geändert")
         default:
             return .state("Raumeinstellung geändert")
         }
     }
 
-    private nonisolated static func content(_ kind: MsgLikeKind) -> (OwnMessageContent, edited: Bool) {
+    nonisolated static func content(_ kind: MsgLikeKind, redactionReason: String? = nil) -> (OwnMessageContent, edited: Bool) {
         switch kind {
         case .message(let message):
             switch message.msgType {
@@ -177,7 +182,9 @@ extension OwnTimelineItem {
             case .location: return (.unsupported("Standort"), message.isEdited)
             case .other: return (.unsupported("Nachricht"), message.isEdited)
             }
-        case .redacted: return (.deleted, false)
+        case .redacted:
+            // The bot's reason for an erased account's message; the server lets no one else use it.
+            return (DeletedAccounts.isPlaceholder(reason: redactionReason) ? .deletedAccount : .deleted, false)
         case .sticker: return (.unsupported("Sticker"), false)
         case .poll: return (.unsupported("Umfrage"), false)
         case .unableToDecrypt: return (.unsupported("Verschlüsselte Nachricht"), false)

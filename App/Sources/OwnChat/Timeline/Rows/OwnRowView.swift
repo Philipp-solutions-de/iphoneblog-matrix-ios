@@ -27,6 +27,8 @@ struct OwnRowView: View {
             OwnDateSeparatorRow(date: date)
         case .state(let text):
             OwnStateRow(text: text)
+        case .tombstone(let tombstone):
+            OwnTombstoneRow(tombstone: tombstone)
         case .readMarker, .timelineStart:
             EmptyView()
         }
@@ -40,12 +42,23 @@ struct OwnMessageRow: View {
     let startsGroup: Bool
     let isHighlighted: Bool
     let actions: OwnRowActions
+    @ObservedObject private var style = OwnChatStyle.shared
+
+    /// A deleted account (DeletedAccounts): its erased message, or any message of an account
+    /// the bot lists. The letter avatar, never a picture.
+    private var isDeletedAccount: Bool {
+        message.content == .deletedAccount || style.deleted.contains(message.senderID)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             if startsGroup {
                 Button { actions.openUser(message.senderID) } label: {
-                    MemberAvatar(userID: message.senderID, name: message.senderName ?? message.senderID)
+                    if isDeletedAccount {
+                        InitialsAvatar(name: DeletedAccounts.anonName, size: Theme.Size.chatAvatar)
+                    } else {
+                        MemberAvatar(userID: message.senderID, name: DeletedAccounts.shownName(message.senderID, given: message.senderName))
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityHidden(true)
@@ -80,11 +93,13 @@ struct OwnMessageRow: View {
     private var content: some View {
         switch message.content {
         case .text(let body, _, let style):
-            OwnTextRow(text: body, style: style, senderName: message.senderName ?? message.senderID)
+            OwnTextRow(text: body, style: style, senderName: DeletedAccounts.shownName(message.senderID, given: message.senderName, deleted: self.style.deleted))
         case .image(let image):
             OwnImageRow(image: image)
         case .deleted:
             OwnDeletedRow()
+        case .deletedAccount:
+            OwnDeletedAccountRow()
         case .unsupported(let what):
             OwnUnsupportedRow(what: what)
         }

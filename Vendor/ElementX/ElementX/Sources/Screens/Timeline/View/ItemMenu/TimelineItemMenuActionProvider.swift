@@ -32,6 +32,11 @@ struct TimelineItemMenuActionProvider {
             return nil
         }
         
+        // iphoneblog: the row for an erased thread reply is display only (Shim/ChatDeletedAccounts).
+        if item.id.uniqueID.value.hasPrefix(ChatErasedReplies.prefix) {
+            return nil
+        }
+        
         if timelineItem is EncryptedRoomTimelineItem {
             return makeEncryptedItemActions()
         }

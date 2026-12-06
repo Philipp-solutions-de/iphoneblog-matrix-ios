@@ -1,0 +1,22 @@
+--- a/ElementX/Sources/Services/Timeline/TimelineItems/RoomTimelineItemFactory.swift
++++ b/ElementX/Sources/Services/Timeline/TimelineItems/RoomTimelineItemFactory.swift
+@@ -572,13 +572,16 @@
+     private func buildRedactedTimelineItem(_ eventItemProxy: EventTimelineItemProxy,
+                                            _ messageLikeContent: MsgLikeContent,
+                                            _ isOutgoing: Bool) -> RoomTimelineItemProtocol {
+-        RedactedRoomTimelineItem(id: eventItemProxy.id,
+-                                 body: L10n.commonMessageRemoved,
++        // iphoneblog: the bot's erasure of a deleted account reads "Account wurde gelöscht", from
++        // "Gelöschtes Konto" (ChatKitDeletedAccounts). Only the bot may give that reason.
++        let erased = ChatKitDeletedAccounts.isPlaceholder(reason: eventItemProxy.item.redactionReason)
++        return RedactedRoomTimelineItem(id: eventItemProxy.id,
++                                 body: erased ? ChatKitDeletedAccounts.placeholder : L10n.commonMessageRemoved,
+                                  timestamp: eventItemProxy.timestamp,
+                                  isOutgoing: isOutgoing,
+                                  isEditable: eventItemProxy.isEditable,
+                                  canBeRepliedTo: eventItemProxy.canBeRepliedTo,
+-                                 sender: eventItemProxy.sender,
++                                 sender: erased ? TimelineItemSender(id: eventItemProxy.sender.id, displayName: ChatKitDeletedAccounts.anonName) : eventItemProxy.sender,
+                                  properties: .init(replyDetails: buildTimelineItemReplyDetails(messageLikeContent.inReplyTo),
+                                                    isThreaded: messageLikeContent.threadRoot != nil,
+                                                    threadSummary: buildTimelineItemThreadSummary(messageLikeContent.threadSummary)))

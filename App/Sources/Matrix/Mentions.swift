@@ -252,8 +252,9 @@ final class MentionsModel: ObservableObject {
     }
 
     func name(of userID: String, session: ChatSession) async -> String {
+        if DeletedAccountsStore.shared.isDeleted(userID) { return DeletedAccounts.anonName }
         if let known = names[userID] { return known }
-        let name = (try? await session.client.getProfile(userId: userID))?.displayName ?? Self.localpart(userID)
+        let name = DeletedAccounts.shownName(userID, given: (try? await session.client.getProfile(userId: userID))?.displayName)
         names[userID] = name
         return name
     }

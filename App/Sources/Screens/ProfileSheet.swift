@@ -12,7 +12,7 @@ struct ProfileSheet: View {
     @State private var path: [String] = []
     @State private var detent: PresentationDetent = .medium
 
-    private var displayName: String { name ?? MentionsModel.localpart(person.userID) }
+    private var displayName: String { DeletedAccounts.shownName(person.userID, given: name) }
     /// Another person, not oneself and not the room bot: block and report.
     private var isOther: Bool { ContactShare.canShare(with: person.userID, me: session.userID) }
     @State private var blocked = false

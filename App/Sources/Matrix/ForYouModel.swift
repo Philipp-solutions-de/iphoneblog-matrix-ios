@@ -235,7 +235,7 @@ final class ForYouModel: ObservableObject {
         var people: [Conversation.Person] = []
         func add(_ id: String?, _ name: String?) {
             guard let id, id != me, !people.contains(where: { $0.id == id }) else { return }
-            people.append(.init(id: id, name: name ?? MentionsModel.localpart(id)))
+            people.append(.init(id: id, name: DeletedAccounts.shownName(id, given: name)))
         }
         // The newest speaker first.
         let threadIsNewer = (thread?.lastActivity ?? .distantPast) >= (newest?.date ?? .distantPast)
@@ -246,11 +246,11 @@ final class ForYouModel: ObservableObject {
 
         let latest: (name: String, text: String)?
         if threadIsNewer, let thread, let text = thread.latestText {
-            latest = (thread.latestSenderName ?? MentionsModel.localpart(thread.latestSenderID ?? ""), text)
+            latest = (DeletedAccounts.shownName(thread.latestSenderID ?? "", given: thread.latestSenderName), text)
         } else if let newest {
             latest = (newest.senderName, newest.body)
         } else if let thread {
-            latest = (thread.rootSenderName ?? MentionsModel.localpart(thread.rootSenderID), thread.rootText)
+            latest = (DeletedAccounts.shownName(thread.rootSenderID, given: thread.rootSenderName), thread.rootText)
         } else if let room, let line = room.lastLine, !shownElsewhere.contains(line) {
             latest = (room.lastSender ?? "", line)
         } else {

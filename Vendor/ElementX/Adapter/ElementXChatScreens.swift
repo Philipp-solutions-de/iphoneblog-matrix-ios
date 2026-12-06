@@ -44,6 +44,11 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatGIFLibrary.needsTags = { [weak host] sha256 in await host?.gifNeedsTags(sha256: sha256) ?? false }
         ChatGIFLibrary.addTags = { [weak host] sha256, tags in await host?.tagGIF(sha256: sha256, tags: tags) }
         ChatGIFLibrary.parseTags = { [weak host] text in host?.parseGIFTags(text) ?? ([], nil) }
+        ChatErasedReplies.shared.reset()
+        ChatErasedReplies.shared.load = { [weak host] roomID, rootEventID in
+            await host?.erasedReplies(roomID: roomID, rootEventID: rootEventID)
+                .map { ChatErasedReply(eventID: $0.eventID, date: $0.date) } ?? []
+        }
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
@@ -100,6 +105,7 @@ final class ElementXChatScreens: ChatScreenProviding {
     }
 
     func setBots(_ ids: Set<String>) { ChatKitBots.ids = ids }
+    func setDeletedAccounts(_ ids: Set<String>) { ChatKitDeletedAccounts.ids = ids }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
     func setPinnableRooms(_ roomIDs: Set<String>) {
         if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }

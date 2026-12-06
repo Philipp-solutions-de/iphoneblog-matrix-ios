@@ -1087,6 +1087,11 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         switch pillContext.data.type {
         case let .user(id):
             let isOwnMention = id == state.ownUserID
+            // iphoneblog: a deleted account is "@Gelöschtes Konto", never its ID (ChatKitDeletedAccounts).
+            if ChatKitDeletedAccounts.isDeleted(id) {
+                pillContext.viewState = .mention(isOwnMention: isOwnMention, displayText: "@" + ChatKitDeletedAccounts.anonName, statusEmoji: nil)
+                return
+            }
             if let profile = state.members[id] {
                 pillContext.viewState = .mention(isOwnMention: isOwnMention,
                                                  displayText: PillUtilities.userPillDisplayText(username: profile.displayName, userID: id),
