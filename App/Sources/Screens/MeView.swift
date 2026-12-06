@@ -1,8 +1,9 @@
 import PhotosUI
 import SwiftUI
 
-/// Ich, signed in (preview 5a): profile, the notification switches, the account with
-/// Datenschutz, Impressum and Lizenzen, sign out.
+/// Ich, signed in: the profile, then five rows that each open a page (variant B, Thorsten
+/// 2026-12-06, MePages.swift), sign out, and the version. Every row's summary says what its page
+/// holds or how it is set.
 struct MeView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var session: ChatSession
@@ -10,8 +11,6 @@ struct MeView: View {
     @ObservedObject var router: Router
     @ObservedObject private var push = PushCenter.shared
     @State private var confirmSignOut = false
-    @State private var confirmClearProgress = false
-    @State private var showLicenses = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var avatarBusy = false
     /// The picked picture while the person places it (AvatarCropView).
@@ -31,58 +30,41 @@ struct MeView: View {
     }
 
     var body: some View {
+        NavigationStack(path: $router.mePath) {
+            overview
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: Router.MePage.self) { page in
+                    MePageView(page: page, session: session, prefs: prefs, router: router, videoFeed: videoFeed)
+                }
+        }
+        .task { await push.refreshAuthorization() }
+        // The #one rooms for the Mitteilungen page and its summary: only the #one tab loaded
+        // them, so someone who went to Ich first saw no rooms there.
+        .task(id: session.isOneMember) { await session.loadOneRooms() }
+        .task(id: session.oneRooms.map(\.id)) { await prefs.load() }
+        // Asked each time Ich opens: the address is the member's, and a lapsed one loses it.
+        .task(id: session.isOneMember) {
+            if session.isOneMember { await videoFeed.load() } else { videoFeed.clear() }
+        }
+    }
+
+    private var overview: some View {
         ScrollView {
             VStack(spacing: 0) {
                 ScreenTitle("Ich")
                 profile
 
-                GroupHeader("Mitteilungen")
                 SettingsGroup {
-                    SettingsRow(label: "Neue Artikel") {
-                        Toggle("", isOn: Binding(get: { prefs.newArticles }, set: prefs.setNewArticles)).labelsHidden()
-                    }
-                    SettingsRow(label: "Antworten auf meine Beiträge") {
-                        // A reply names whom it answers, so it arrives as a mention: the same rule.
-                        Toggle("", isOn: Binding(get: { prefs.mentions }, set: prefs.setMentions)).labelsHidden()
-                    }
-                    SettingsRow(label: "@Mentions") {
-                        Toggle("", isOn: Binding(get: { prefs.mentions }, set: prefs.setMentions)).labelsHidden()
-                    }
-                    // One row per #one room (testers: too many pushes). "Nur Erwähnungen" is the
-                    // default; "Alle" pushes every message there, "Aus" not even mentions.
-                    if session.isOneMember {
-                        ForEach(session.oneRooms) { room in
-                            SettingsRow(label: "#one · \(room.name)") {
-                                Menu {
-                                    Picker(room.name, selection: Binding(get: { prefs.roomModes[room.id] ?? .mentions },
-                                                                         set: { prefs.setMode($0, roomID: room.id) })) {
-                                        ForEach(NotificationPrefs.ChannelMode.allCases) { Text($0.rawValue).tag($0) }
-                                    }
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text((prefs.roomModes[room.id] ?? .mentions).rawValue)
-                                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
-                                    }
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(Theme.ink3)
-                                }
-                                .accessibilityIdentifier("me.roomMode.\(room.name)")
-                            }
-                        }
-                    }
+                    MePageRow(page: .notifications, detail: notificationsSummary)
+                    MePageRow(page: .one, detail: MeSummary.one(hasFeed: session.isOneMember && videoFeed.feed != nil))
+                    MePageRow(page: .privacy, detail: "Blockiert, Moderation")
                 }
-                .tint(Theme.tealBright)
-                .disabled(!prefs.hasLoaded)
-                if push.authorization == .denied {
-                    Button("Mitteilungen sind in den Einstellungen aus. Dort erlauben") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
-                    .font(Theme.Font.footnote)
-                    .foregroundStyle(Theme.teal)
-                    .padding(.horizontal, Theme.Space.page + 14)
-                    .padding(.top, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 22)
+                SettingsGroup {
+                    MePageRow(page: .account, detail: "iphoneblog.de, Konto löschen")
+                    MePageRow(page: .about, detail: "Datenschutz, Impressum, Lizenzen")
                 }
+                .padding(.top, 12)
 
                 #if TWO
                 // Whose conversation views open from Für dich, pushes, links, the blog and the
@@ -100,38 +82,6 @@ struct MeView: View {
                     }
                 }
                 #endif
-
-                GroupHeader("Konto")
-                SettingsGroup {
-                    LinkRow(label: "Konto auf iphoneblog.de", external: true) {
-                        Task { if let url = await session.accountURL() { router.presentedURL = url } }
-                    }
-                    LinkRow(label: "Datenschutz") {
-                        if let url = URL(string: Brand.oauthPolicyURI) { router.presentedURL = url }
-                    }
-                    .accessibilityIdentifier("me.privacy")
-                    // As LegalLinks has it for those signed out (Thorsten, 2026-12-04).
-                    LinkRow(label: "Impressum") {
-                        if let url = URL(string: Brand.imprintURL) { router.presentedURL = url }
-                    }
-                    .accessibilityIdentifier("me.imprint")
-                    LinkRow(label: "Lizenzen") { showLicenses = true }
-                        .accessibilityIdentifier("me.licenses")
-                }
-                MeModerationRows(session: session, router: router)
-
-                // Where each #one episode stopped, kept for the account (ADR-0001 §8).
-                GroupHeader("#one")
-                SettingsGroup {
-                    if session.isOneMember, let feed = videoFeed.feed {
-                        VideoFeedRows(feed: feed, router: router)
-                    }
-                    Button { confirmClearProgress = true } label: {
-                        SettingsRow(label: "Wiedergabeverlauf löschen", labelColor: Theme.coralText)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("me.clearProgress")
-                }
 
                 SettingsGroup {
                     Button { confirmSignOut = true } label: {
@@ -166,37 +116,19 @@ struct MeView: View {
             }
         }
         .background(Theme.group)
-        .task { await push.refreshAuthorization() }
-        // The room rows under Mitteilungen need the #one list, which only the #one tab loaded:
-        // someone who went to Ich first saw no rooms there.
-        .task(id: session.isOneMember) { await session.loadOneRooms() }
-        .task(id: session.oneRooms.map(\.id)) { await prefs.load() }
-        // Asked each time Ich opens: the address is the member's, and a lapsed one loses it.
-        .task(id: session.isOneMember) {
-            if session.isOneMember { await videoFeed.load() } else { videoFeed.clear() }
-        }
-        .sheet(isPresented: $showLicenses) {
-            NavigationStack {
-                LicensesView()
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showLicenses = false } } }
-            }
-        }
-        .confirmationDialog("Wiedergabeverlauf löschen?", isPresented: $confirmClearProgress, titleVisibility: .visible) {
-            Button("Löschen", role: .destructive) {
-                Task {
-                    let confirmed = await ProgressSync.shared.deleteAll()
-                    router.notice = confirmed ? "Wiedergabeverlauf gelöscht."
-                        : "Auf diesem Gerät gelöscht. Auf dem Server, sobald er erreichbar ist."
-                }
-            }
-        } message: {
-            Text("Alle Videos und Podcasts in #one starten wieder von vorn, auf allen Geräten.")
-        }
         .confirmationDialog("Auf diesem Gerät abmelden?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) { Task { await model.signOut() } }
         } message: {
             Text("Deine Nachrichten bleiben auf dem Server. Du meldest dich mit deinem Blog-Konto wieder an.")
         }
+    }
+
+    private var notificationsSummary: String {
+        if push.authorization == .denied { return "In den iOS-Einstellungen aus" }
+        guard prefs.hasLoaded else { return " " }
+        let rooms = session.isOneMember ? session.oneRooms : []
+        return MeSummary.notifications(newArticles: prefs.newArticles, mentions: prefs.mentions,
+                                       rooms: rooms.map { ($0.name, prefs.roomModes[$0.id] ?? .mentions) })
     }
 
     /// The old picture stays until the new one is on the server; the progress shows meanwhile.

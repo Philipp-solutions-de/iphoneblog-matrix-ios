@@ -9,7 +9,7 @@ final class AlleNotifyUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// "Alle" chosen on Ich writes the underride; then a message counts and lands in the
+    /// "Alle" chosen on Ich › Mitteilungen writes the underride; then a message counts and lands in the
     /// notification list, a reaction and an edit do neither. The server pushes exactly what it
     /// counts there, so no count means no push.
     func testAlleCountsMessagesNotReactionsOrEdits() throws {
@@ -26,7 +26,7 @@ final class AlleNotifyUITests: XCTestCase {
 
         let app = launch()
         let menu = roomRow(app)
-        XCTAssertTrue(menu.waitForExistence(timeout: 120), "no Raum 2 row under Mitteilungen: \(rows(app))")
+        XCTAssertTrue(menu.waitForExistence(timeout: 120), "no Raum 2 row on Ich › Mitteilungen: \(rows(app))")
         XCTAssertTrue(waitFor(30) { menu.isEnabled && menu.label.contains("Nur Erwähnungen") }, "Raum 2 does not start at Nur Erwähnungen: \(menu.label)")
         menu.tap()
         let choice = app.buttons["Alle"].firstMatch
@@ -75,7 +75,7 @@ final class AlleNotifyUITests: XCTestCase {
         XCTAssertTrue(waitFor(120) { (try? me.pushRules("underride")[alle]) != nil }, "the app did not write the underride")
         XCTAssertTrue(waitFor(30) { (try? me.pushRules("room")[room]) == nil }, "the old room rule is still there")
         let menu = roomRow(app)
-        XCTAssertTrue(menu.waitForExistence(timeout: 30), "no Raum 2 row under Mitteilungen: \(rows(app))")
+        XCTAssertTrue(menu.waitForExistence(timeout: 30), "no Raum 2 row on Ich › Mitteilungen: \(rows(app))")
         XCTAssertTrue(waitFor(10) { menu.label.contains("Alle") }, "the row does not read Alle: \(menu.label)")
     }
 
@@ -92,6 +92,9 @@ final class AlleNotifyUITests: XCTestCase {
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         SharedApp.launch(app)
+        // The room rows sit on Ich › Mitteilungen (MePages.swift).
+        let page = app.buttons["me.page.notifications"]
+        if page.waitForExistence(timeout: 120) { page.tap() }
         return app
     }
 

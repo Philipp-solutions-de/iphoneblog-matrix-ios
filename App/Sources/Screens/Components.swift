@@ -75,11 +75,19 @@ struct SettingsGroup<Content: View>: View {
 struct SettingsRow<Accessory: View>: View {
     let label: String
     var labelColor: Color = Theme.ink
+    /// A grey second line under the label: what the switch does, or what a page holds.
+    var detail: String? = nil
     @ViewBuilder var accessory: () -> Accessory
 
     var body: some View {
         HStack {
-            Text(label).font(.system(size: 16)).foregroundStyle(labelColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.system(size: 16)).foregroundStyle(labelColor)
+                if let detail {
+                    Text(detail).font(.system(size: 13)).foregroundStyle(Theme.ink3)
+                }
+            }
+            .padding(.vertical, detail == nil ? 0 : 8)
             Spacer()
             accessory()
         }
@@ -90,8 +98,8 @@ struct SettingsRow<Accessory: View>: View {
 }
 
 extension SettingsRow where Accessory == EmptyView {
-    init(label: String, labelColor: Color = Theme.ink) {
-        self.init(label: label, labelColor: labelColor) { EmptyView() }
+    init(label: String, labelColor: Color = Theme.ink, detail: String? = nil) {
+        self.init(label: label, labelColor: labelColor, detail: detail) { EmptyView() }
     }
 }
 

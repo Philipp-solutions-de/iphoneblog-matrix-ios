@@ -1,7 +1,7 @@
 import XCTest
 
-/// App Review's items in the running app, against scripts/test-homeserver.sh: Ich holds the
-/// blocked list, the moderation contact and "Konto löschen", and the push primer asks on
+/// App Review's items in the running app, against scripts/test-homeserver.sh: Ich › Privatsphäre
+/// holds the blocked list and the moderation contact, Ich › Konto "Konto löschen", and the push primer asks on
 /// #one instead of at sign-in. "Melden" on a message is ReportUITests.
 final class ModerationUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -30,15 +30,30 @@ final class ModerationUITests: XCTestCase {
         return app
     }
 
-    /// Ich: the blocked list opens (empty for the test user), the moderation contact and
-    /// "Konto löschen" are there, and the deletion screen says what goes before it opens the page.
+    /// One of the pages under Ich's overview (MePages.swift).
+    private func openPage(_ app: XCUIApplication, _ identifier: String) {
+        let row = app.buttons[identifier]
+        XCTAssertTrue(row.waitForExistence(timeout: 120), "no \(identifier) row on Ich")
+        row.tap()
+    }
+
+    private func back(_ app: XCUIApplication) {
+        app.navigationBars.buttons.firstMatch.tap()
+    }
+
+    /// Ich › Privatsphäre: the blocked list opens (empty for the test user) and the moderation
+    /// contact is there. Ich › Konto: the deletion screen says what goes before it opens the page.
     func testIchHasBlockedListContactAndDeletion() throws {
         let app = try launch(["IPHONEBLOG_START_TAB": "me"])
-        XCTAssertTrue(app.buttons["me.blocked"].waitForExistence(timeout: 120), "no Blockiert row")
+        openPage(app, "me.page.privacy")
+        XCTAssertTrue(app.buttons["me.blocked"].waitForExistence(timeout: 20), "no Blockiert row")
         XCTAssertTrue(app.buttons["me.moderation"].exists, "no moderation contact")
         app.buttons["me.blocked"].tap()
         XCTAssertTrue(app.staticTexts["Du hast niemanden blockiert."].waitForExistence(timeout: 20))
         app.buttons["Fertig"].tap()
+        back(app)
+        openPage(app, "me.page.account")
+        XCTAssertTrue(app.buttons["me.deleteAccount"].waitForExistence(timeout: 20), "no Konto löschen row")
         app.buttons["me.deleteAccount"].tap()
         XCTAssertTrue(app.buttons["me.deleteAccount.continue"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'keine Erstattung'")).firstMatch.exists)
@@ -46,30 +61,31 @@ final class ModerationUITests: XCTestCase {
         app.buttons["Abbrechen"].tap()
     }
 
-    /// Ich without #one: no video feed rows, even when an address is at hand (the fixture
+    /// Ich › #one without #one: no video feed rows, even when an address is at hand (the fixture
     /// answers one). The test user has no #one (SessionUITests). The rows for a member, and the
     /// route's answers, are VideoFeedTests.
     func testIchShowsNoVideoFeedWithoutOne() throws {
         let app = try launch(["IPHONEBLOG_START_TAB": "me", "IPHONEBLOG_VIDEO_FEED_FIXTURE": "1"])
+        openPage(app, "me.page.one")
         let clear = app.buttons["me.clearProgress"]
-        XCTAssertTrue(clear.waitForExistence(timeout: 120), "no #one group on Ich")
+        XCTAssertTrue(clear.waitForExistence(timeout: 20), "no Wiedergabeverlauf row on Ich › #one")
         // The feed is asked for as Ich opens; give it the time a route would take.
         XCTAssertFalse(app.buttons["me.videoFeed.subscribe"].waitForExistence(timeout: 3), "a feed row for a non-member")
         XCTAssertFalse(app.buttons["me.videoFeed.copy"].exists, "a feed row for a non-member")
     }
 
-    /// Ich: "Impressum" opens the imprint page as "Datenschutz" does, and "Lizenzen" shows the
-    /// licence, the notices and the way to the source, offline from the bundle.
+    /// Ich › Über die App: "Impressum" opens the imprint page as "Datenschutz" does, and
+    /// "Lizenzen" shows the licence, the notices and the way to the source, offline from the bundle.
     func testIchHasImprintAndLicenses() throws {
         let app = try launch(["IPHONEBLOG_START_TAB": "me"])
+        openPage(app, "me.page.about")
         let imprint = app.buttons["me.imprint"]
-        XCTAssertTrue(imprint.waitForExistence(timeout: 120), "no Impressum row")
+        XCTAssertTrue(imprint.waitForExistence(timeout: 20), "no Impressum row")
         XCTAssertTrue(app.buttons["me.privacy"].exists, "no Datenschutz row")
         imprint.tap()
         // The in-app Safari runs in its own process: its buttons are not in the app's tree, so
         // the check is that its sheet covers Ich. No screenshot: the page names a person.
-        // Ich's own Impressum row is covered while the sheet is open and free again after (the
-        // Lizenzen row sits under the tab bar since the Chat section came above it).
+        // The page's own Impressum row is covered while the sheet is open and free again after.
         XCTAssertTrue(waitUntil(20) { !imprint.isHittable }, "Impressum did not open")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
             .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
