@@ -14,3 +14,13 @@ enum OneRoomIcon {
         }
     }
 }
+
+/// Which #one rooms the room bar above a room offers (Thorsten, 2026-12-06): not #bugs, which the
+/// live app will not have, and not #releases, which opens only from its tile on the #one hub.
+enum OneRoomBar {
+    private static let hidden: Set<String> = ["bugs", "releases"]
+
+    static func shows(_ room: ChatSession.OneRoom) -> Bool {
+        !hidden.contains(room.name.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "#")))
+    }
+}
