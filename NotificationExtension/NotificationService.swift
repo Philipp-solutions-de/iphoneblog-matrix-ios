@@ -27,6 +27,9 @@ final class NotificationService: UNNotificationServiceExtension {
             return deliver()
         }
         content.threadIdentifier = roomID
+        // Antworten, 👍 and Gelesen from the start: a push the extension cannot fill still has
+        // its room and event, which is all an action needs.
+        content.categoryIdentifier = PushActions.messageCategory
 
         task = Task {
             let viaSDK = await Self.within(seconds: 12) { await Self.fillViaSDK(roomID: roomID, eventID: eventID) }
@@ -86,6 +89,8 @@ final class NotificationService: UNNotificationServiceExtension {
             if !fromBot { fill.subtitle = sender }
         }
         fill.threadID = item.threadId
+        fill.fromBot = fromBot
+        if case .timeline(let event) = item.event { fill.senderID = event.senderId() }
         if case .timeline(let event) = item.event,
            case .messageLike(let messageLike) = try? event.content(),
            case .roomMessage(let type, _) = messageLike {
@@ -117,6 +122,8 @@ final class NotificationService: UNNotificationServiceExtension {
         let fromBot = SharedStorage.bots.contains(sender)
         let threadID = PushText.threadRoot(ofContent: content)
         var fill = PushFill(threadID: threadID)
+        fill.fromBot = fromBot
+        fill.senderID = sender
         if let roomName, !roomName.isEmpty {
             fill.title = PushText.title(room: roomName, inThread: threadID != nil)
             if !fromBot { fill.subtitle = senderName }
@@ -174,13 +181,19 @@ struct PushFill: Sendable {
     var subtitle: String?
     var body: String?
     var threadID: String?
+    /// Who wrote it, so an answer from the push mentions them (PushActions).
+    var senderID: String?
+    /// The blog's bot: an article push, with "Gelesen" only.
+    var fromBot = false
 
     func apply(to content: UNMutableNotificationContent) {
+        if let senderID { content.userInfo[PushActions.senderKey] = senderID }
+        content.categoryIdentifier = PushActions.category(fromBot: fromBot)
         if let title { content.title = title }
         if let subtitle { content.subtitle = subtitle }
         if let body { content.body = body }
         if let threadID {
-            content.userInfo["thread_root"] = threadID
+            content.userInfo[PushActions.threadRootKey] = threadID
             content.threadIdentifier = threadID
         }
     }

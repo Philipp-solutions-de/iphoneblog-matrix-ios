@@ -67,8 +67,24 @@ room list loads in one round trip whatever the number of rooms.
 `<BUNDLE_ID>.ios.prod` (`de.iphoneblog.app.ios.prod`, Thorsten's team; see apple-setup.md) and the gateway `https://chat.iphoneblog.de/_matrix/push/v1/notify`.
 A notification service extension (second target, shared app group) receives each push,
 fetches the event with the SDK's notification client and writes "Name in #channel: text".
-A tap opens the channel or the thread. Unencrypted rooms make this simple: no keys to share
-with the extension. Apple's notification-filtering entitlement can be requested for Thorsten's
+A tap opens the channel or the thread. Pushes group by thread, or by room outside threads.
+Unencrypted rooms make this simple: no keys to share with the extension.
+
+**Buttons under a push** (`PushActions`, `PushActionHandler`): "Antworten" (text input, so the
+Apple Watch answers by dictation in the mirrored push), "👍 Gefällt mir" and "Gelesen"; an
+article from the blog's bot has "Gelesen" only. The extension sets the category, and the
+pusher's default payload carries `"category":"message"` for a push the extension cannot fill.
+iOS starts the app in the background for a button. Running and signed in, the session's client
+sends; otherwise a short-lived client opens the shared store from the keychain under its own
+cross-process lock holder (`push-action`), as the extension does. An answer is a reply to the
+pushed message (in its thread for a thread reply) that mentions its sender, followed by a read
+receipt; "Gelesen" is the receipt alone, and both clear the group's other pushes. An answer
+that fails comes back as a local notification "Antwort nicht gesendet" with its text. No
+server change: Sygnal's `event_id_only` push already holds room and event.
+
+**Skip buttons on the lock screen** (`NowPlayingSkip`): 15 s back and 30 s forward in Control
+Center, on the lock screen and in the Apple Watch's "Jetzt läuft", for whichever player last
+started. The system shows one interval per direction; the player page keeps its ±10 s. Apple's notification-filtering entitlement can be requested for Thorsten's
 team so the extension may drop pushes it cannot show.
 
 **Ich is an overview with five pages** (Thorsten, 2026-12-06, variant B of three drafts): the

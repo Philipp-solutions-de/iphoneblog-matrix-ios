@@ -123,7 +123,8 @@ final class EpisodePlayer: ObservableObject {
             let rate = player.rate
             Task { @MainActor in
                 guard let self else { return }
-                if rate > 0 { self.started = true; if Self.speeds.contains(rate) { self.speed = rate } }
+                // Started from the system controls too: the lock screen's skip buttons follow it.
+                if rate > 0 { self.started = true; NowPlayingSkip.activate(self); if Self.speeds.contains(rate) { self.speed = rate } }
                 // Paused, or played to the end: the place goes to the other devices now.
                 else if self.started { self.record(); self.progress.flush() }
                 if (rate > 0) != self.playing { self.playing = rate > 0 }
@@ -175,6 +176,7 @@ final class EpisodePlayer: ObservableObject {
 
     func play() {
         started = true
+        NowPlayingSkip.activate(self)
         Task {
             await prepare()
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
@@ -186,6 +188,7 @@ final class EpisodePlayer: ObservableObject {
     /// Plays from a given second: a video passage the search found.
     func play(from seconds: Double) {
         started = true
+        NowPlayingSkip.activate(self)
         position = max(0, seconds)
         Task {
             await prepare()
