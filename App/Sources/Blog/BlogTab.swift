@@ -70,6 +70,7 @@ private struct BlogHome: View {
     var body: some View {
         BlogWebView(model: web)
             .ignoresSafeArea(edges: .bottom)
+
             .background(Theme.background)
             .overlay {
                 switch web.phase {
@@ -102,11 +103,7 @@ private struct BlogHome: View {
                     .accessibilityLabel("iPhoneBlog.de, zum Anfang")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: search) {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .accessibilityLabel("Suchen")
-                    .accessibilityIdentifier("blog.search")
+                    SiteSearchButton(id: "blog.search", action: search)
                 }
             }
             .toolbarBackground(Theme.background, for: .navigationBar)

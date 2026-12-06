@@ -19,6 +19,28 @@ struct InitialsAvatar: View {
 }
 
 /// The large title at the top of a tab ("@Mentions", "Ich").
+/// The search over blog and #one (ADR-0010): a magnifier in a circle, top right, the same on
+/// every tab (Thorsten, 2026-12-06: "auf allen Tabs gleich … als Lupe, nicht als Suchfeld").
+/// A room's own magnifier keeps Matrix's search.
+struct SiteSearchButton: View {
+    /// The UI tests' handle on each tab ("blog.search", "hub.search", …).
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 36, height: 36)
+                .background(Theme.surface, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Suchen")
+        .accessibilityIdentifier(id)
+    }
+}
+
 struct ScreenTitle: View {
     let text: String
     init(_ text: String) { self.text = text }

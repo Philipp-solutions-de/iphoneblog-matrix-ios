@@ -245,7 +245,6 @@ struct OneRoomView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RoomBar(rooms: session.oneRooms, current: current, summary: summary) { router.openRoom($0) }
             if let current {
                 screens.roomScreenUnderBar(roomID: current, host: session)
                     .id(current)
@@ -257,10 +256,10 @@ struct OneRoomView: View {
         .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // "Chat" alone: the app shows no room topic anywhere (Thorsten, 2026-11-19); the bar
-            // names the room.
+            // The room chips where "Chat" stood (Thorsten, 2026-12-06: "das Wort Chat weg, nutze
+            // den Platz besser"): a whole row more for the messages, and the bar names the room.
             ToolbarItem(placement: .principal) {
-                Text("Chat").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                RoomBar(rooms: session.oneRooms, current: current, summary: summary) { router.openRoom($0) }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { router.openSearch(in: session.oneRooms.map(\.id), current: current) } label: {

@@ -22,6 +22,10 @@ struct MeView: View {
         ScrollView {
             VStack(spacing: 0) {
                 ScreenTitle("Ich")
+                    .overlay(alignment: .trailing) {
+                        SiteSearchButton(id: "me.search") { router.showSiteSearch = true }
+                            .padding(.trailing, Theme.Space.page)
+                    }
                 profile
 
                 GroupHeader("Mitteilungen")

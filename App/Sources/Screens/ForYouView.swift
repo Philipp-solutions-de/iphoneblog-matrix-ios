@@ -23,6 +23,10 @@ struct ForYouView: View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 ScreenTitle("Für dich")
+                    .overlay(alignment: .trailing) {
+                        SiteSearchButton(id: "foryou.search") { router.showSiteSearch = true }
+                            .padding(.trailing, Theme.Space.page)
+                    }
                 if model.unreadCount(filter) > 0 {
                     Button("Alle gelesen") { Task { await model.markAllRead(filter) } }
                         .font(.system(size: 15, weight: .medium))

@@ -36,11 +36,17 @@ struct OneHubView: View {
     /// Threads (when there are any) and the #one rooms, for `OneRooms`.
     private var roomItems: [OneRooms.Item] {
         var items: [OneRooms.Item] = []
+        // "Alle Videos und Folgen" always first, a full-width tile at half height; then Threads
+        // the same; then the rooms two by two (Thorsten, 2026-12-06).
+        if !episodes.episodes.isEmpty {
+            items.append(.init(id: "videos", name: "Alle Videos und Folgen", threads: true, wide: true,
+                               badge: 0, mention: false, accessibilityID: "one.videos.all") { [router] in router.chatPath.append(.videos) })
+        }
         // Threads once there are yours or named ones in #one (every named thread is listed).
         let rooms = Set(session.oneRooms.map(\.id))
         let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
         if !threads.isEmpty || named {
-            items.append(.init(id: "threads", name: "Threads", threads: true,
+            items.append(.init(id: "threads", name: "Threads", threads: true, wide: true,
                                badge: threads.filter(\.isUnread).count, mention: false,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
@@ -64,29 +70,6 @@ struct OneHubView: View {
                         router.chatPath.append(.episode(episode))
                     } showAll: {
                         router.chatPath.append(.videos)
-                    }
-                    // In the cover flow's reflection, in front of it (Thorsten, 2026-12-04,
-                    // design A: "in der Spiegelung des Coverflows … im Vordergrund"), at its lower
-                    // edge and slim, so the upper, clearest part of the mirrored cover stays in
-                    // sight (phlp: "verdeckt die wunderschöne Spiegelung"; Kyrios 2026-12-05: "a)").
-                    .overlay(alignment: .bottom) {
-                        Button { router.chatPath.append(.videos) } label: {
-                            HStack(spacing: 5) {
-                                Text("Alle Videos und Folgen")
-                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
-                            }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.teal)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 5)
-                            .background(Theme.teal.opacity(0.2), in: Capsule())
-                            .background(Theme.background.opacity(0.8), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Alle Videos und Folgen, \(max(episodes.total, episodes.episodes.count)) Folgen")
-                        .accessibilityIdentifier("one.videos.all")
-                        // Its lower half below the reflection's end: the gap to the rooms takes it.
-                        .offset(y: 10)
                     }
                     // A turned neighbour's near edge grows in perspective and reached up into
                     // "Videos" and "Alle" (Thorsten, 2026-12-02): room for it above the row.
@@ -119,9 +102,8 @@ struct OneHubView: View {
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
                 // rooms; "a layout that maybe even avoids the headline altogether").
                 OneRooms(items: roomItems)
-                    // The videos button hangs 10 pt below the reflection: room for it, and as much
-                    // again to the rooms (phlp, build 569: "zu den Channel-Kacheln zu gering").
-                    .padding(.top, episodes.episodes.isEmpty ? 12 : 34)
+                    // "Alle Videos und Folgen" is the first tile now (Thorsten, 2026-12-06).
+                    .padding(.top, episodes.episodes.isEmpty ? 12 : 16)
             }
             .padding(.bottom, 24)
             // With "#one" in the navigation bar the content began 8 pt lower than with the old
@@ -143,11 +125,12 @@ struct OneHubView: View {
                 ToolbarItem(placement: .topBarLeading) { hubTitle }
             }
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            // The search keeps its own small circle, not the bar's glass button.
+            // The magnifier as on every tab (SiteSearchButton); not the bar's glass button.
             if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarTrailing) { hubSearch }.sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) { SiteSearchButton(id: "hub.search") { router.showSiteSearch = true } }
+                    .sharedBackgroundVisibility(.hidden)
             } else {
-                ToolbarItem(placement: .topBarTrailing) { hubSearch }
+                ToolbarItem(placement: .topBarTrailing) { SiteSearchButton(id: "hub.search") { router.showSiteSearch = true } }
             }
         }
         .task { await episodes.load() }
@@ -165,19 +148,6 @@ extension OneHubView {
             .fixedSize()
     }
 
-    fileprivate var hubSearch: some View {
-        // The search over blog and #one (ADR-0010); a room's own magnifier keeps Matrix's search.
-        Button { router.showSiteSearch = true } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 36, height: 36)
-                .background(Theme.surface, in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Suchen")
-        .accessibilityIdentifier("hub.search")
-    }
 
 }
 
@@ -764,6 +734,8 @@ struct OneRooms: View {
         let id: String
         let name: String
         let threads: Bool
+        /// Full width at half height, above the rooms (videos, Threads).
+        var wide = false
         let badge: Int
         let mention: Bool
         let accessibilityID: String
@@ -773,14 +745,56 @@ struct OneRooms: View {
     let items: [Item]
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
-            ForEach(items) { item in
-                Button(action: item.open) { tile(item) }
+        VStack(spacing: 10) {
+            ForEach(items.filter(\.wide)) { item in
+                Button(action: item.open) { wideTile(item) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(item.accessibilityID)
             }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+                ForEach(items.filter { !$0.wide }) { item in
+                    Button(action: item.open) { tile(item) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(item.accessibilityID)
+                }
+            }
         }
         .padding(.horizontal, Theme.Space.page)
+    }
+
+    /// A full-width tile at half a room tile's height: icon, name, badge, chevron.
+    private func wideTile(_ item: Item) -> some View {
+        let unread = item.badge > 0
+        return HStack(spacing: 12) {
+            Image(systemName: Self.symbol(item))
+                .font(.system(size: 20))
+                .foregroundStyle(Theme.coral)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            Text(item.name)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if unread {
+                Text(item.badge > 99 ? "99+" : "\(item.badge)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .frame(minWidth: 22, minHeight: 22)
+                    .background(Theme.teal, in: Capsule())
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.ink3)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
+        .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.name + (unread ? ", \(item.badge) ungelesen" : ""))
     }
 
     private func tile(_ item: Item) -> some View {
@@ -789,7 +803,8 @@ struct OneRooms: View {
             HStack(alignment: .top) {
                 Image(systemName: Self.symbol(item))
                     .font(.system(size: 22))
-                    .foregroundStyle(unread || item.threads ? Theme.teal : Theme.ink3)
+                    // The tiles' icons in the #one red, their "#" grey (Thorsten, 2026-12-06).
+                    .foregroundStyle(Theme.coral)
                     .frame(height: 26)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
@@ -803,7 +818,7 @@ struct OneRooms: View {
                 }
             }
             Spacer(minLength: 8)
-            (item.threads ? Text(item.name) : Text("#").foregroundStyle(Theme.teal) + Text(item.name))
+            (item.threads ? Text(item.name) : Text("#").foregroundStyle(Theme.ink3) + Text(item.name))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
@@ -820,6 +835,7 @@ struct OneRooms: View {
 
     /// Philip's icons per room; a plain number sign for a room he named none for.
     static func symbol(_ item: Item) -> String {
+        if item.id == "videos" { return "play.rectangle.on.rectangle" }
         if item.threads { return "bubble.left.and.text.bubble.right" }
         switch item.name.lowercased() {
         case "allgemein": return "bubble.left.and.bubble.right"
