@@ -10,6 +10,7 @@ struct MeView: View {
     @ObservedObject var router: Router
     @ObservedObject private var push = PushCenter.shared
     @State private var confirmSignOut = false
+    @State private var confirmClearProgress = false
     @State private var showLicenses = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var avatarBusy = false
@@ -108,6 +109,16 @@ struct MeView: View {
                 }
                 MeModerationRows(session: session, router: router)
 
+                // Where each #one episode stopped, kept for the account (ADR-0001 §8).
+                GroupHeader("#one")
+                SettingsGroup {
+                    Button { confirmClearProgress = true } label: {
+                        SettingsRow(label: "Wiedergabeverlauf löschen", labelColor: Theme.coralText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("me.clearProgress")
+                }
+
                 SettingsGroup {
                     Button { confirmSignOut = true } label: {
                         SettingsRow(label: "Abmelden", labelColor: Theme.coralText)
@@ -151,6 +162,17 @@ struct MeView: View {
                 LicensesView()
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showLicenses = false } } }
             }
+        }
+        .confirmationDialog("Wiedergabeverlauf löschen?", isPresented: $confirmClearProgress, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                Task {
+                    let confirmed = await ProgressSync.shared.deleteAll()
+                    router.notice = confirmed ? "Wiedergabeverlauf gelöscht."
+                        : "Auf diesem Gerät gelöscht. Auf dem Server, sobald er erreichbar ist."
+                }
+            }
+        } message: {
+            Text("Alle Videos und Podcasts in #one starten wieder von vorn, auf allen Geräten.")
         }
         .confirmationDialog("Auf diesem Gerät abmelden?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) { Task { await model.signOut() } }

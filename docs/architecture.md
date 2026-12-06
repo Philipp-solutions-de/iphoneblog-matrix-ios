@@ -140,6 +140,16 @@ message line; Threads first when there are any (`OneRooms` in `OneHubView.swift`
 opens its page, Threads the list, a room the Chat screen below on that room. Without episodes
 from the route the rooms show alone.
 
+**"Weiter ab" follows the account** (infra ADR-0001, Thorsten 2026-12-06, replacing the
+device-only rule of 2026-11-19). `PlaybackProgress` keeps each episode's place on the device,
+which every screen reads; `ProgressSync` carries it to the progress service on the homeserver,
+`/_iphoneblog/v1/progress`, with the Matrix token: `GET ?since=` on launch, on opening #one and
+in the foreground, `PUT` of the pending keys every 15 s while playing and at once on pause,
+seek, the end, closing and the background; the newer `at` wins. Signed out, or while the
+service does not answer, the places stay on the device and go up later. A start counts from
+5 s, "Gesehen" from 95 %, as on the web. Ich → #one → "Wiedergabeverlauf löschen" sends
+`DELETE`. Card videos in the Blog stay on the device.
+
 **#one: a room bar, variant A.** Under the title "#one" (with the open room's topic) a bar of
 chips holds every #one room from the server, each with its unread count, "@" for a mention and
 99+ as the cap; tap only, no swipe; a teal dot at the bar's edge marks a room with news out of
