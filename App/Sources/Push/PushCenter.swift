@@ -68,6 +68,10 @@ final class PushCenter: NSObject, ObservableObject {
         log.error("APNs registration failed: \(error.localizedDescription, privacy: .public)")
     }
 
+    fileprivate func handleAction(_ response: UNNotificationResponse) async -> Bool {
+        await PushActionHandler.handle(response, session: session)
+    }
+
     fileprivate func open(userInfo: [AnyHashable: Any]) {
         guard let roomID = userInfo["room_id"] as? String else { return }
         guard session != nil else {
@@ -92,6 +96,9 @@ extension PushCenter: UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
+        // A button under the push (Antworten, 👍, Gelesen) works in the background and opens
+        // nothing; a tap on the push itself opens its room or thread.
+        if await PushCenter.shared.handleAction(response) { return }
         let userInfo = response.notification.request.content.userInfo
         await MainActor.run { PushCenter.shared.open(userInfo: userInfo) }
     }
@@ -104,6 +111,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // Set before launch ends, so a tap that started the app reaches us.
         UNUserNotificationCenter.current().delegate = PushCenter.shared
+        // The buttons under a push; the notification extension names the category per push.
+        UNUserNotificationCenter.current().setNotificationCategories(PushActions.categories)
         return true
     }
 

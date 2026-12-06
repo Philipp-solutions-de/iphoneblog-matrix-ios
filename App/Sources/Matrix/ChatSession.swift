@@ -610,8 +610,9 @@ final class ChatSession: ObservableObject, ChatHost {
         pushToken = token
         let identifiers = PusherIdentifiers(pushkey: token.base64EncodedString(), appId: Brand.pusherAppID)
         // Sygnal sends only the event and room id; the notification extension fetches the
-        // message and writes the text. mutable-content wakes the extension.
-        let payload = #"{"aps":{"mutable-content":1,"alert":{"loc-key":"Notification","loc-args":[]}}}"#
+        // message and writes the text. mutable-content wakes the extension. The category gives
+        // the push its buttons (PushActions) even when the extension cannot run.
+        let payload = #"{"aps":{"mutable-content":1,"category":"message","alert":{"loc-key":"Notification","loc-args":[]}}}"#
         do {
             try await client.setPusher(identifiers: identifiers,
                                        kind: .http(data: HttpPusherData(url: Brand.pushGatewayURL,
