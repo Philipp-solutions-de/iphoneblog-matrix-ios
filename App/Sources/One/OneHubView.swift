@@ -29,38 +29,10 @@ struct OneHubView: View {
         forYou = session.forYou
     }
 
-    private func summary(_ id: String) -> RoomSummary? { roomList.rooms.first { $0.id == id } }
-
-    /// The threads you take part in, in #one's rooms, newest first.
-    private var threads: [InvolvedThread] {
-        let rooms = Set(session.oneRooms.map(\.id))
-        return forYou.threads.filter { rooms.contains($0.roomID) }.sorted { $0.lastActivity > $1.lastActivity }
-    }
-
-    /// Threads (when there are any) and the #one rooms, for `OneRooms`.
+    /// "Alle Videos und Folgen", Threads and the #one rooms, for `OneRooms`.
     private var roomItems: [OneRooms.Item] {
-        var items: [OneRooms.Item] = []
-        // "Alle Videos und Folgen" always first, a full-width tile at half height; then Threads
-        // the same; then the rooms two by two (Thorsten, 2026-12-06).
-        if !episodes.episodes.isEmpty {
-            items.append(.init(id: "videos", name: "Alle Videos und Folgen", threads: true, wide: true,
-                               badge: 0, mention: false, accessibilityID: "one.videos.all") { [router] in router.chatPath.append(.videos) })
-        }
-        // Threads once there are yours or named ones in #one (every named thread is listed).
-        let rooms = Set(session.oneRooms.map(\.id))
-        let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
-        if !threads.isEmpty || named {
-            items.append(.init(id: "threads", name: "Threads", threads: true, wide: true,
-                               badge: threads.filter(\.isUnread).count, mention: false,
-                               accessibilityID: "one.threads") { [router] in router.openThreadsList() })
-        }
-        for room in session.oneRooms {
-            let found = summary(room.id)
-            items.append(.init(id: room.id, name: room.name, threads: false,
-                               badge: found?.unreadMessages ?? 0, mention: (found?.unreadMentions ?? 0) > 0,
-                               accessibilityID: "one.room.\(room.name)") { [router] in router.openChat(roomID: room.id) })
-        }
-        return items
+        OneRooms.items(session: session, roomList: roomList, forYou: forYou, router: router,
+                       videos: !episodes.episodes.isEmpty, wide: true)
     }
 
     var body: some View {
@@ -120,24 +92,32 @@ struct OneHubView: View {
         // The root keeps a navigation bar, with "#one" in it. Hidden here and
         // shown on the next screen, the bar made the back button jump to the screen's edge when a
         // back swipe was let go (Philip, 2026-11-20); with a bar on both it moves as the system's.
-        .toolbar {
-            // "#one" large on the left, as Music and Podcasts name their tabs (Thorsten,
-            // 2026-12-04: design A), now on every tab (#200). Not `.tabTitle`: this title carries
-            // the debug menu. A title, not a button: no glass capsule behind it (iOS 26).
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarLeading) { hubTitle }.sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarLeading) { hubTitle }
-            }
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-        }
+        .modifier(OneHubTitleBar())
         .task { await episodes.load() }
         .refreshable { await episodes.load() }
     }
 }
 
-extension OneHubView {
-    fileprivate var hubTitle: some View {
+/// "#one" large on the left, as Music and Podcasts name their tabs (Thorsten, 2026-12-04: design A),
+/// now on every tab (#200), here on the hub and on the iPad's Mediathek. Not `.tabTitle`: this
+/// title carries the debug menu. A title, not a button: no glass capsule behind it (iOS 26).
+struct OneHubTitleBar: ViewModifier {
+    #if DEBUG
+    @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.standard.rawValue
+    #endif
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .topBarLeading) { title }.sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarLeading) { title }
+            }
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+        }
+    }
+
+    private var title: some View {
         // The one red word in the tab (Thorsten, 2026-12-04): everything else is teal.
         // The tab title every tab has (#200); "#one" keeps its red.
         TabTitleLabel(text: "#one", id: "one", color: Theme.coral)
@@ -152,8 +132,6 @@ extension OneHubView {
             }
             #endif
     }
-
-
 }
 
 /// A small section title, with an optional action on the right ("Alle").
@@ -1132,6 +1110,38 @@ struct EpisodeCard: View {
 /// (Thorsten, 2026-12-02: live has three rooms, "a layout that avoids the headline"; the design
 /// canvas, "Kacheln 2×2"). Each tile: Philip's icon, "#name", the unread count; no message line.
 /// A tile with unread messages is red-tinted, its icon red.
+extension OneRooms {
+    /// "Alle Videos und Folgen" (when there are episodes), Threads (once there are yours or named
+    /// ones in #one) and the rooms. On the hub the first two are full-width tiles at half height
+    /// above the rooms two by two (Thorsten, 2026-12-06); the iPad's Mediathek lists Threads as a
+    /// tile among the rooms and names "Alle" in its shelves instead (`videos: false, wide: false`).
+    @MainActor
+    static func items(session: ChatSession, roomList: RoomListModel, forYou: ForYouModel, router: Router,
+                      videos: Bool, wide: Bool) -> [Item] {
+        var items: [Item] = []
+        if videos {
+            items.append(.init(id: "videos", name: "Alle Videos und Folgen", threads: true, wide: wide,
+                               badge: 0, mention: false, accessibilityID: "one.videos.all") { [router] in router.chatPath.append(.videos) })
+        }
+        // Every named thread is listed.
+        let rooms = Set(session.oneRooms.map(\.id))
+        let threads = forYou.threads.filter { rooms.contains($0.roomID) }
+        let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
+        if !threads.isEmpty || named {
+            items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
+                               badge: threads.filter(\.isUnread).count, mention: false,
+                               accessibilityID: "one.threads") { [router] in router.openThreadsList() })
+        }
+        for room in session.oneRooms {
+            let found = roomList.rooms.first { $0.id == room.id }
+            items.append(.init(id: room.id, name: room.name, threads: false,
+                               badge: found?.unreadMessages ?? 0, mention: (found?.unreadMentions ?? 0) > 0,
+                               accessibilityID: "one.room.\(room.name)") { [router] in router.openChat(roomID: room.id) })
+        }
+        return items
+    }
+}
+
 struct OneRooms: View {
     struct Item: Identifiable {
         let id: String
@@ -1146,6 +1156,8 @@ struct OneRooms: View {
     }
 
     let items: [Item]
+    /// Two by two on the iPhone; the iPad's Mediathek fills its width with tiles of 200 pt or more.
+    var columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)
 
     var body: some View {
         // A wider gap after each wide tile, so they stand apart from the rooms (2026-12-06).
@@ -1155,7 +1167,7 @@ struct OneRooms: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(item.accessibilityID)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+            LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(items.filter { !$0.wide }) { item in
                     Button(action: item.open) { tile(item) }
                         .buttonStyle(.plain)

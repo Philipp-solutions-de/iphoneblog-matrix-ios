@@ -163,6 +163,8 @@ struct OneChatTab: View {
     @ObservedObject private var episodes: EpisodesModel
     @ObservedObject private var players = EpisodePlayers.shared
     @ObservedObject private var connection = ConnectionStatus.shared
+    /// Regular on an iPad's full screen and wide windows: the Mediathek (MediathekLayout).
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     init(router: Router, session: ChatSession) {
         self.router = router
@@ -172,7 +174,7 @@ struct OneChatTab: View {
 
     var body: some View {
         NavigationStack(path: $router.chatPath) {
-            OneHubView(session: session, router: router, episodes: episodes)
+            root
                 .safeAreaInset(edge: .top) { PushPrimerSlot() }
                 .modifier(OneNavigationBar())
                 .navigationDestination(for: Router.ChatRoute.self) { route in
@@ -200,6 +202,18 @@ struct OneChatTab: View {
         guard !router.chatPath.contains(.chat), let id = router.currentRoomID,
               let room = session.oneRooms.first(where: { $0.id == id }), !OneRoomBar.shows(room) else { return }
         router.currentRoomID = session.oneRooms.first(where: OneRoomBar.shows)?.id
+    }
+
+    /// The Mediathek on an iPad in a regular-width window, else the hub with the cover flow. A
+    /// window that turns compact (Split View, Stage Manager) changes the root and keeps what is
+    /// pushed on it.
+    @ViewBuilder
+    private var root: some View {
+        if MediathekLayout.applies(sizeClass) {
+            OneMediathekView(session: session, router: router, episodes: episodes)
+        } else {
+            OneHubView(session: session, router: router, episodes: episodes)
+        }
     }
 
     @ViewBuilder
