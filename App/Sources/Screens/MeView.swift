@@ -18,6 +18,8 @@ struct MeView: View {
     @State private var cropping: PickedImage?
     /// The upload's share, 0 to 1, while it runs (Alex: the web gave no feedback at all).
     @State private var uploadProgress: Double?
+    /// Captions in every video (CaptionsSetting); a CC tap in a player changes it too.
+    @AppStorage(CaptionsSetting.key) private var captionsOn = false
 
     var body: some View {
         ScrollView {
@@ -89,6 +91,16 @@ struct MeView: View {
                     }
                 }
                 #endif
+
+                GroupHeader("Videos")
+                SettingsGroup {
+                    SettingsRow(label: "Untertitel") {
+                        Toggle("", isOn: Binding(get: { captionsOn }, set: { CaptionsSetting.isOn = $0 }))
+                            .labelsHidden()
+                            .accessibilityIdentifier("me.captions")
+                    }
+                }
+                .tint(Theme.tealBright)
 
                 GroupHeader("Konto")
                 SettingsGroup {
