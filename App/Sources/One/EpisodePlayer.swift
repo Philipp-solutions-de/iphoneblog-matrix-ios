@@ -16,6 +16,9 @@ final class EpisodePlayer: ObservableObject {
     /// Every player the app made, to know whether one plays (PickerClick keeps quiet then).
     private static let all = NSHashTable<AVPlayer>.weakObjects()
     static var anyPlaying: Bool { all.allObjects.contains { $0.rate > 0 } }
+    /// The app holds the playback session: one plays, or one is paused in the mini player and
+    /// the lock screen (the cover flow's click must not take the session away then).
+    @MainActor static var holdsSession: Bool { anyPlaying || EpisodePlayers.shared.nowPlaying != nil || NowPlaying.current != nil }
     @Published private(set) var started = false
     /// Not published: it moves four times a second; what the page shows (caption, labels) is.
     private(set) var position: Double = 0
@@ -52,6 +55,12 @@ final class EpisodePlayer: ObservableObject {
     /// from its manifest, which changes while the encode goes on.
     private let resolveFile: @MainActor () async -> URL?
     private var preparing: Task<Void, Never>?
+    /// A card video's article title, for the lock screen.
+    var cardTitle: String?
+    /// A card video's poster, for the lock screen.
+    var cardPoster: URL?
+    /// The lock screen's cover.
+    var artworkURL: URL? { episode?.poster ?? cardPoster }
 
     init(episode: Episode, progress: PlaybackProgress) {
         self.episode = episode
@@ -92,8 +101,6 @@ final class EpisodePlayer: ObservableObject {
     private func load() async {
         guard let url = await resolveFile() else { return }
         let item = AVPlayerItem(url: url)
-        // Title and picture for the lock screen and Control Center (a podcast plays on there).
-        if let episode { item.externalMetadata = await Self.nowPlaying(episode) }
         player.replaceCurrentItem(with: item)
         if position > 0 { player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in } }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
@@ -107,6 +114,13 @@ final class EpisodePlayer: ObservableObject {
                 // Paused, or played to the end: the place goes to the other devices now.
                 else if self.started { self.record(); self.progress.flush() }
                 if (rate > 0) != self.playing { self.playing = rate > 0 }
+                if rate > 0 {
+                    // One at a time (Thorsten, 2026-12-06): another of the app's players pauses.
+                    Self.pauseOthers(than: self.player)
+                    NowPlaying.take(self)
+                } else {
+                    NowPlaying.update(self)
+                }
             }
         }
         if let captionURL {
@@ -117,20 +131,24 @@ final class EpisodePlayer: ObservableObject {
     /// A podcast is speech; a video is a film.
     private var sessionMode: AVAudioSession.Mode { episode?.isAudio == true ? .spokenAudio : .moviePlayback }
 
-    private static func nowPlaying(_ episode: Episode) async -> [AVMetadataItem] {
-        func item(_ identifier: AVMetadataIdentifier, _ value: NSCopying & NSObjectProtocol) -> AVMutableMetadataItem {
-            let item = AVMutableMetadataItem()
-            item.identifier = identifier
-            item.value = value
-            item.extendedLanguageTag = "und"
-            return item
-        }
-        var items = [item(.commonIdentifierTitle, episode.title as NSString),
-                     item(.iTunesMetadataTrackSubTitle, (episode.isAudio ? "Kalenderwochen" : "Gewusst wie") as NSString)]
-        if let poster = episode.poster, let (data, _) = try? await URLSession.shared.data(from: poster) {
-            items.append(item(.commonIdentifierArtwork, data as NSData))
-        }
-        return items
+    /// The lock screen's title: the episode's, or a card video's article.
+    var title: String { episode?.title ?? cardTitle ?? "iPhoneBlog" }
+    /// The lock screen's second line.
+    var show: String? { episode.map { $0.isAudio ? "Kalenderwochen" : "Gewusst wie" } }
+    /// Where it stands now, from the player itself (`position` lags by up to a tick).
+    var currentSeconds: Double {
+        let now = player.currentTime().seconds
+        return now.isFinite && now > 0 ? now : position
+    }
+
+    /// Pauses every other player of the app.
+    private static func pauseOthers(than player: AVPlayer) {
+        for other in all.allObjects where other !== player && other.rate > 0 { other.pause() }
+    }
+
+    func pause() {
+        player.pause()
+        record()
     }
 
     func play() {
@@ -161,7 +179,7 @@ final class EpisodePlayer: ObservableObject {
 
     /// Play or pause (the audio page's big button).
     func togglePlay() {
-        if player.rate > 0 { player.pause(); record() } else { play() }
+        if player.rate > 0 { pause() } else { play() }
     }
 
     /// To a second: the scrubber, a transcript line.
@@ -194,6 +212,7 @@ final class EpisodePlayer: ObservableObject {
         record()
         progress.flush()
         updateCaption()
+        NowPlaying.update(self)
     }
 
     /// A speed from the player's menu.
@@ -201,6 +220,7 @@ final class EpisodePlayer: ObservableObject {
         speed = value
         player.defaultRate = value
         if player.rate > 0 { player.rate = value }
+        NowPlaying.update(self)
     }
 
     /// 1× → 1,25× → 1,5× → 2× → 1×.
@@ -209,6 +229,7 @@ final class EpisodePlayer: ObservableObject {
         speed = Self.speeds[(index + 1) % Self.speeds.count]
         player.defaultRate = speed
         if player.rate > 0 { player.rate = speed }
+        NowPlaying.update(self)
     }
 
     static func speedLabel(_ speed: Float) -> String {
@@ -226,6 +247,7 @@ final class EpisodePlayer: ObservableObject {
         record()
         progress.flush()
         player.pause()
+        NowPlaying.release(self)
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         rateObserver = nil
@@ -233,7 +255,7 @@ final class EpisodePlayer: ObservableObject {
 
     private func tick(_ seconds: Double) {
         guard seconds.isFinite else { return }
-        if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0, itemDuration != duration { duration = itemDuration }
+        if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0, itemDuration != duration { duration = itemDuration; NowPlaying.update(self) }
         // Before the first frame the player reports 0; the saved position stays until it moves.
         if seconds > 0 || started { position = seconds }
         updateCaption()

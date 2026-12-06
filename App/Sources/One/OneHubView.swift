@@ -530,7 +530,8 @@ struct AllVideosCard: View {
             break
         }
         guard let buffer else { log.error("no click sound found"); return }
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+        // Not while an episode holds the session: .ambient would drop it from the lock screen.
+        if !EpisodePlayer.holdsSession { try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers) }
         // A dozen, so even a race of 40 covers a second never cuts a click short.
         for _ in 0..<12 {
             let player = AVAudioPlayerNode()
@@ -546,7 +547,9 @@ struct AllVideosCard: View {
     func play() {
         let session = AVAudioSession.sharedInstance()
         if session.category != .ambient {
-            guard !EpisodePlayer.anyPlaying else { haptic.selectionChanged(); return }
+            // Playing or paused in the mini player: the session stays the episode's (else the
+            // lock screen loses it, and its play button with it); a tap of the Taptic Engine.
+            guard !EpisodePlayer.holdsSession else { haptic.selectionChanged(); return }
             engine.stop()
             try? session.setCategory(.ambient, options: .mixWithOthers)
         }
