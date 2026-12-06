@@ -22,13 +22,16 @@ struct InitialsAvatar: View {
 /// The search over blog and #one (ADR-0010): a magnifier in a circle, top right, the same on
 /// every tab (Thorsten, 2026-12-06: "auf allen Tabs gleich … als Lupe, nicht als Suchfeld").
 /// A room's own magnifier keeps Matrix's search.
+/// A tap hands over where the magnifier sits, so the search field grows out of it
+/// (SiteSearchOverlay).
 struct SiteSearchButton: View {
     /// The UI tests' handle on each tab ("blog.search", "hub.search", …).
     let id: String
-    let action: () -> Void
+    let action: (CGRect) -> Void
+    @State private var frame: CGRect = .zero
 
     var body: some View {
-        Button(action: action) {
+        Button { action(frame) } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.ink)
@@ -36,6 +39,7 @@ struct SiteSearchButton: View {
                 .background(Theme.surface, in: Circle())
         }
         .buttonStyle(.plain)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .accessibilityLabel("Suchen")
         .accessibilityIdentifier(id)
     }

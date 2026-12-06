@@ -21,7 +21,8 @@
                 as the real gate answers (BlogLoadUITests)
 /_iphoneblog/v1/search
                 the search API of ADR-0010 (SiteSearchUITests, testScrollSearch): 60 mixed hits
-                for any query of two letters or more, chat only with a token, none for "nichts";
+                for any query of two letters or more, chat only with a token, none for "nichts",
+                one for "eins" and two for "zwei" (the panel as tall as its hits);
                 each request is counted in /calls ("search")
 /20…/           an article page, as a search hit opens it; counted in /calls ("article_loads")
 """
@@ -97,6 +98,9 @@ def search(query, headers):
     if not 1 <= len(q) <= 200 or not 1 <= page <= 5 or not 1 <= limit <= 20:
         return 400, {"code": "search_query"}
     hits = [] if q.lower() == "nichts" or len(q) < 2 else search_hits(q, signed_in)
+    few = {"eins": 1, "zwei": 2}.get(q.lower())
+    if few:
+        hits = hits[:few]
     counts = {k: sum(1 for h in hits if h["type"] == k) for k in LABELS}
     if types:
         hits = [h for h in hits if h["type"] in types]
