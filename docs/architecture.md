@@ -482,9 +482,11 @@ API change small, which costs less than a monthly jump over eight releases.
 - `scripts/build.sh build|test|integration` builds for the arm64 simulator (the SDK ships no
   x86_64 simulator slice), ad-hoc signed.
 - **Lowest CPU priority on Thorsten's Mac** (Thorsten, 2026-11-21): `scripts/build.sh` and
-  `scripts/perf.sh` start xcodebuild with `taskpolicy -b` and, every 20 s while it runs, lower
-  the test simulator's process tree and the build services (`scripts/low-priority.sh`). The
-  performance tests measure at normal priority and say so. GitHub's hosted runners keep normal
+  `scripts/perf.sh` start xcodebuild with `nice -n 20` and, every 20 s while it runs, renice
+  the test simulator's process tree and the build services to 20 (`scripts/low-priority.sh`);
+  not the background QoS class (`taskpolicy -b`), which starved builds on a busy Mac (Thorsten,
+  2026-12-06). The performance tests measure at normal priority and say so: perf.sh lowers only
+  the build services. GitHub's hosted runners keep normal
   priority; `IPHONEBLOG_PRIORITY=normal` turns it off anywhere.
 - CI builds once, then runs the unit, sign-in and UI smoke tests on one simulator for every pull
   request and push; the full UI suite in four shards, balanced by measured test time

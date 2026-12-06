@@ -89,12 +89,12 @@ common=(
 )
 
 build() {
-    lower_start "$device"
+    # The build services only: a reniced simulator cannot be raised again, and it is measured
+    # at normal priority.
+    lower_start
     lowprio xcodebuild "${common[@]}" build-for-testing 2>&1 | tee build/perf-build.log \
         | grep -E 'error:|\*\* (BUILD|TEST) ' || true
     lower_stop
-    # The simulator may have been lowered during the build; it is measured at normal priority.
-    raise_simulator "$device"
     grep -q '\*\* TEST BUILD SUCCEEDED \*\*' build/perf-build.log
 }
 
