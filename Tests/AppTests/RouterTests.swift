@@ -8,15 +8,39 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(Router().tab, .blog)
     }
 
-    /// A thread opens over Chat in #one, from any tab, so back leads into the room under the
-    /// room bar, and back again to the hub.
+    /// A thread opens over Chat in #one, from any tab but "Für dich", so back leads into the
+    /// room under the room bar, and back again to the hub.
     func testOpenThreadPutsItOverItsRoom() {
         let router = Router()
-        router.tab = .forYou
+        router.tab = .me
         router.openThread(roomID: "!a", rootEventID: "$root")
         XCTAssertEqual(router.tab, .chat)
         XCTAssertEqual(router.chatPath, [.chat, .thread(Router.ThreadRoute(roomID: "!a", rootEventID: "$root"))])
         XCTAssertEqual(router.selectedRoomID, "!a")
+    }
+
+    /// From "Für dich" the thread goes on top of it, so back returns to "Für dich", not into the
+    /// room (Thorsten, 2026-12-06). Its read receipts count it on screen there; a push still
+    /// opens the chat tab.
+    func testThreadFromFuerDichStaysInFuerDich() {
+        let router = Router()
+        router.tab = .forYou
+        let roomBefore = router.currentRoomID
+        router.openThread(roomID: "!a", rootEventID: "$root")
+        XCTAssertEqual(router.tab, .forYou)
+        XCTAssertEqual(router.forYouPath, [.thread(.init(roomID: "!a", rootEventID: "$root"))])
+        XCTAssertEqual(router.chatPath, [])
+        XCTAssertEqual(router.currentRoomID, roomBefore, "#one's room changed")
+        XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"))
+        XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
+
+        router.correctThread(roomID: "!a", from: "$root", to: "$real")
+        XCTAssertEqual(router.forYouPath, [.thread(.init(roomID: "!a", rootEventID: "$real"))])
+
+        router.forYouPath = []
+        router.openThread(roomID: "!a", rootEventID: "$root", outside: true)
+        XCTAssertEqual(router.tab, .chat)
+        XCTAssertEqual(router.forYouPath, [])
     }
 
     /// A room opens in Chat, under the room bar, and is remembered as the last room read.
@@ -150,8 +174,8 @@ final class RouterTests: XCTestCase {
 
     #if TWO
 
-    /// With "Eigen", a tap in Für dich opens the thread in "two" on our own views; with
-    /// "Element" in "one". The switch is kept.
+    /// With "Eigen", a push opens the thread in "two" on our own views; a tap in Für dich keeps
+    /// it in Für dich. With "Element" a room opens in "one". The switch is kept.
     func testTheSwitchDecidesWhereFuerDichOpens() {
         let before = ChatViewChoice.stored
         defer { ChatViewChoice.stored = before }
@@ -161,7 +185,7 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(ChatViewChoice.stored, .own)
         XCTAssertTrue(ChatScreens.current === ChatScreens.own)
         router.tab = .forYou
-        router.openThread(roomID: "!a", rootEventID: "$root")
+        router.openThread(roomID: "!a", rootEventID: "$root", outside: true)
         XCTAssertEqual(router.tab, .two)
         XCTAssertEqual(router.twoPath, [.thread(.init(roomID: "!a", rootEventID: "$root"))])
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"))
