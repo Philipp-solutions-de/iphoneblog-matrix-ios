@@ -235,17 +235,23 @@ struct OneRoomView: View {
         roomList = session.rooms
     }
 
-    /// The open room: the last one read, else the first room.
+    /// The open room: the last one read, else the bar's first room.
     private var current: String? {
         if let id = router.currentRoomID, session.oneRooms.contains(where: { $0.id == id }) { return id }
-        return session.oneRooms.first?.id
+        return barRooms.first?.id ?? session.oneRooms.first?.id
     }
+
+    /// The rooms the bar offers (`OneRoomBar`); a room outside it, #releases opened from the hub,
+    /// shows no bar at all.
+    private var barRooms: [ChatSession.OneRoom] { session.oneRooms.filter(OneRoomBar.shows) }
 
     private func summary(_ id: String) -> RoomSummary? { roomList.rooms.first { $0.id == id } }
 
     var body: some View {
         VStack(spacing: 0) {
-            RoomBar(rooms: session.oneRooms, current: current, summary: summary) { router.openRoom($0) }
+            if barRooms.contains(where: { $0.id == current }) {
+                RoomBar(rooms: barRooms, current: current, summary: summary) { router.openRoom($0) }
+            }
             if let current {
                 screens.roomScreenUnderBar(roomID: current, host: session)
                     .id(current)
