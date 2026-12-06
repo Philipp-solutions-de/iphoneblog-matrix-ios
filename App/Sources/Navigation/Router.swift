@@ -1,5 +1,4 @@
 import Foundation
-import CoreGraphics
 
 /// Where the app is: the tab, the open channel, the open thread, the sign-in sheet.
 /// One per app, signed in or not; the signed-in session borrows it.
@@ -7,7 +6,9 @@ import CoreGraphics
 final class Router: ObservableObject {
     /// `two` is #one's rooms on our own conversation views, beside `chat` on Element's
     /// (docs/architecture.md, "#two: our own chat views").
-    enum Tab: Hashable { case blog, chat, two, forYou, me }
+    /// `search`: the search over blog and #one, iOS 26's search tab at the tab bar's end
+    /// (Thorsten, 2026-12-06: variant 3).
+    enum Tab: Hashable { case blog, chat, two, forYou, me, search }
 
     struct ThreadRoute: Hashable {
         let roomID: String
@@ -74,19 +75,9 @@ final class Router: ObservableObject {
     var blogRoomID: String?
 
     @Published var presentedURL: URL?
-    /// The search over blog and #one (SiteSearchOverlay), a field and its results over any tab.
-    @Published var showSiteSearch = false
-    /// Where the magnifier that opened the search sits, in the window's points: the field grows
-    /// leftwards out of it. Zero when the search was opened another way.
-    var siteSearchAnchor: CGRect = .zero
-
     /// Opens a hit where it lives; MainView sets it (the search styles' lists call it).
     var openSearchHit: (SiteSearchHit) -> Void = { _ in }
 
-    func openSiteSearch(from anchor: CGRect) {
-        siteSearchAnchor = anchor
-        showSiteSearch = true
-    }
     /// A blog page for the Blog tab's web view to load (a search hit); BlogTab loads it and
     /// clears it.
     @Published var blogPageRequest: URL?
@@ -132,7 +123,6 @@ final class Router: ObservableObject {
     func applyStart(_ env: [String: String], atLaunch: Bool = false) {
         if !atLaunch {
             presentedURL = nil
-            showSiteSearch = false
             blogPageRequest = nil
             profile = nil
             moderation = nil
@@ -174,6 +164,7 @@ final class Router: ObservableObject {
         case "two": return .two
         case "mentions", "foryou": return .forYou
         case "me": return .me
+        case "search": return .search
         default: return .blog
         }
     }
@@ -369,7 +360,6 @@ final class Router: ObservableObject {
 
     /// Back to a clean state after signing out; the Blog tab stays readable.
     func reset() {
-        showSiteSearch = false
         currentRoomID = nil
         tab = .blog
         chatPath = []

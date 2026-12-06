@@ -113,7 +113,7 @@ struct OneHubView: View {
         .background(Theme.background)
         .navigationTitle("#one")
         .navigationBarTitleDisplayMode(.inline)
-        // The root keeps a navigation bar, with "#one" and the search in it. Hidden here and
+        // The root keeps a navigation bar, with "#one" in it. Hidden here and
         // shown on the next screen, the bar made the back button jump to the screen's edge when a
         // back swipe was let go (Philip, 2026-11-20); with a bar on both it moves as the system's.
         .toolbar {
@@ -125,13 +125,6 @@ struct OneHubView: View {
                 ToolbarItem(placement: .topBarLeading) { hubTitle }
             }
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            // The magnifier as on every tab (SiteSearchButton); not the bar's glass button.
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarTrailing) { SiteSearchButton(id: "hub.search") { router.openSiteSearch(from: $0) } }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarTrailing) { SiteSearchButton(id: "hub.search") { router.openSiteSearch(from: $0) } }
-            }
         }
         .task { await episodes.load() }
         .refreshable { await episodes.load() }
@@ -145,6 +138,7 @@ extension OneHubView {
             .font(.system(size: 34, weight: .heavy))
             .accessibilityLabel("#one")
             .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("hub.title")
             .fixedSize()
     }
 

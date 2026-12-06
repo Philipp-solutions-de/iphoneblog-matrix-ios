@@ -165,7 +165,7 @@ final class SiteSearchTests: XCTestCase {
 
     func testOpeningMovesTheTabs() throws {
         let router = Router()
-        router.showSiteSearch = true
+        router.tab = .search
         let page = try XCTUnwrap(URL(string: "https://www.iphoneblog.de/x/"))
         router.open(.video(postID: 7, seconds: 90, page: page))
         XCTAssertEqual(router.tab, .chat)

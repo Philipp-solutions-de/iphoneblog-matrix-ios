@@ -7,7 +7,6 @@ import WebKit
 /// discussion natively, with Back. Links that leave the blog open in Safari.
 /// 2026-11-14_interfaces.md, "Blog app view (WordPress PR #274)".
 struct BlogTab: View {
-    @EnvironmentObject private var model: AppModel
     @ObservedObject var router: Router
     /// Nil while signed out.
     let session: ChatSession?
@@ -17,9 +16,7 @@ struct BlogTab: View {
 
     var body: some View {
         NavigationStack(path: $router.blogPath) {
-            BlogHome(web: web) { router.openSiteSearch(from: $0) }
-                // Design round: the system search in this bar (IPHONEBLOG_SEARCH_STYLE=nav).
-                .modifier(SiteSearchNavStyle(model: model.siteSearch, router: router))
+            BlogHome(web: web)
                 // The logo sits in the navigation bar: a bar on both the blog and the discussion
                 // keeps the system back button where it belongs during a back swipe (Philip,
                 // 2026-11-20). The title is what that button says; the button keeps the edge swipe.
@@ -68,7 +65,6 @@ struct BlogTab: View {
 /// or when it cannot.
 private struct BlogHome: View {
     @ObservedObject var web: BlogWebModel
-    let search: (CGRect) -> Void
 
     var body: some View {
         BlogWebView(model: web)
@@ -104,9 +100,6 @@ private struct BlogHome: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("iPhoneBlog.de, zum Anfang")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    SiteSearchButton(id: "blog.search", action: search)
                 }
             }
             .toolbarBackground(Theme.background, for: .navigationBar)

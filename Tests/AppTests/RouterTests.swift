@@ -111,13 +111,11 @@ final class RouterTests: XCTestCase {
     /// A start link clears what the last test left open and lands where a launch would.
     func testStartLinkClearsTheLastTestsScreens() {
         let router = Router()
-        router.tab = .me
-        router.showSiteSearch = true
+        router.tab = .search
         router.profile = .init(userID: "@a:x", shareNow: false)
         router.blogPath = [.thread(rootEventID: "$a")]
         router.applyStart(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "!r:x|$root"])
         XCTAssertEqual(router.tab, .chat)
-        XCTAssertFalse(router.showSiteSearch)
         XCTAssertNil(router.profile)
         XCTAssertEqual(router.blogPath, [])
         XCTAssertEqual(router.currentRoomID, "!r:x")
