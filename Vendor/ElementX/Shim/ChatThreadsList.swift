@@ -697,13 +697,16 @@ struct ChatThreadsListView: View {
         }
         .background(style.colors.background)
         .toolbar {
+            // A plain toolbar button: the toolbar draws the glass; a segmented picker drew a second
+            // capsule inside it (Thorsten, 2026-12-06: "irgendwie doppelt"). It shows the view a
+            // tap switches to.
             ToolbarItem(placement: .topBarTrailing) {
-                Picker("Ansicht", selection: $compact) {
-                    Image(systemName: "rectangle.grid.1x2").tag(false).accessibilityLabel("Ausführlich")
-                    Image(systemName: "list.bullet").tag(true).accessibilityLabel("Kompakt")
+                Button {
+                    compact.toggle()
+                } label: {
+                    Image(systemName: compact ? "rectangle.grid.1x2" : "list.bullet")
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 92)
+                .accessibilityLabel(compact ? "Ausführlich anzeigen" : "Kompakt anzeigen")
                 .accessibilityIdentifier("threads.density")
             }
         }
