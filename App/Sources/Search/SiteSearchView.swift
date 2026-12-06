@@ -7,8 +7,11 @@ struct SiteSearchHitCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // Borderless, not plain: in a List row with several buttons, plain ones all fire on one
+            // tap, so an article hit opened its discussion line's target too (Thorsten,
+            // 2026-12-06: the discussion instead of the article).
             Button { open(hit) } label: { SiteSearchRow(hit: hit) }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
             if let video = hit.videoHit {
                 SiteSearchSubline(text: hit.videoLine, systemImage: "play.circle", id: "search.video") { open(video) }
             }
@@ -68,7 +71,7 @@ struct SiteSearchSubline: View {
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderless)
         .accessibilityIdentifier(id)
     }
 }

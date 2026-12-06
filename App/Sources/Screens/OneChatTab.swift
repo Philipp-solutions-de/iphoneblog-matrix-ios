@@ -112,12 +112,12 @@ struct OneMembersOnly: View {
     }
 }
 
-/// The large title "#one" at the top of the gates, as the hub has it.
+/// The large title "#one" at the top of the gates, in the #one red, as the hub has it (Thorsten, 2026-12-06).
 private struct OneGateTitle: View {
     var body: some View {
         Text("#one")
             .font(Theme.Font.screenTitle)
-            .foregroundStyle(Theme.teal)
+            .foregroundStyle(Theme.coral)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Space.page)
             .padding(.top, 6)
@@ -125,14 +125,14 @@ private struct OneGateTitle: View {
     }
 }
 
-/// The "#" mark in the #one colour.
+/// The "#" mark in the #one red (Thorsten, 2026-12-06: it was teal).
 private struct OneMark: View {
     var body: some View {
         Text("#")
             .font(.system(size: 40, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: Theme.Size.lockCircle, height: Theme.Size.lockCircle)
-            .background(Theme.teal, in: RoundedRectangle(cornerRadius: 20))
+            .background(Theme.coral, in: RoundedRectangle(cornerRadius: 20))
             .accessibilityHidden(true)
     }
 }
