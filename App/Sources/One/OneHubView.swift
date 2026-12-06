@@ -326,6 +326,9 @@ struct EpisodeCoverFlow: View {
                 PosterCache.shared.keepOnDisk(posters)
                 PosterCache.shared.prefetch(posters)
             }
+            // The click's engine ready before the first swipe, off the main thread (PickerClick).
+            .onAppear { if !reduceMotion { PickerClick.shared.warmUp() } }
+            .onDisappear { PickerClick.shared.rest() }
     }
 
     private var row: some View {
@@ -503,17 +506,79 @@ struct AllVideosCard: View {
 /// the session to .playback, which ignores the switch, and the clicks sounded on silent after
 /// any video (Kyrios, #bugs 2026-12-05): each click puts .ambient back first, and while one of
 /// the app's players plays, it is a tap of the Taptic Engine instead.
-@MainActor final class PickerClick {
-    static let shared = PickerClick()
+///
+/// **Off the main thread, and warm before the first swipe.** Reading the sound, building the
+/// engine, activating the session and starting the engine took the main thread for tens of
+/// milliseconds when the first cover crossed the centre, so the first swipe after a launch
+/// hitched and the later ones did not (Thorsten, 2026-12-06; docs/performance.md, "The first
+/// swipe"). The cover flow calls `warmUp()` when it appears and `rest()` when it goes; every
+/// engine and session call runs on the click's own serial queue, the main thread only hands
+/// it the click.
+final class PickerClick: @unchecked Sendable {
+    @MainActor static let shared = PickerClick()
     /// iOS's own tick sounds, the picker's first; the first one this iPhone has is used.
     private static let candidates = ["wheels_of_time.caf", "nano/TimerWheelHoursDetent_Haptic.caf", "Tock.caf", "key_press_click.caf"]
-    private let engine = AVAudioEngine()
+    /// Every engine and session call, in order. User-interactive: a click is due on this frame.
+    private let queue = DispatchQueue(label: "de.iphoneblog.picker-click", qos: .userInteractive)
+    // The engine's state below is touched on `queue` only.
+    private var engine: AVAudioEngine?
     private var players: [AVAudioPlayerNode] = []
     private var buffer: AVAudioPCMBuffer?
+    private var loaded = false
     private var next = 0
     private let log = Logger(subsystem: Brand.bundleID, category: "picker-click")
+    /// Main thread only.
+    private let haptic: UISelectionFeedbackGenerator
 
-    private init() {
+    @MainActor private init() {
+        haptic = UISelectionFeedbackGenerator()
+    }
+
+    /// Loads the sound, builds the engine and starts it, off the main thread, so the first
+    /// click costs a swipe nothing. Not while an episode holds the session: .ambient would drop
+    /// it from the lock screen; the first click then waits for its session as before.
+    @MainActor func warmUp() {
+        haptic.prepare()
+        let holds = EpisodePlayer.holdsSession
+        queue.async { [self] in
+            load()
+            guard !holds, let engine else { return }
+            try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+            start(engine)
+        }
+    }
+
+    /// Stops the engine once the cover flow is off screen: no audio running for nothing.
+    @MainActor func rest() {
+        queue.async { [self] in engine?.stop() }
+    }
+
+    @MainActor func play() {
+        // Playing or paused in the mini player: the session stays the episode's (else the
+        // lock screen loses it, and its play button with it); a tap of the Taptic Engine.
+        if EpisodePlayer.holdsSession, AVAudioSession.sharedInstance().category != .ambient {
+            haptic.selectionChanged()
+            return
+        }
+        queue.async { [self] in
+            load()
+            let session = AVAudioSession.sharedInstance()
+            if session.category != .ambient {
+                engine?.stop()
+                try? session.setCategory(.ambient, options: .mixWithOthers)
+            }
+            guard let buffer, let engine, !players.isEmpty else { AudioServicesPlaySystemSound(1157); return }
+            guard start(engine) else { return }
+            let player = players[next]
+            next = (next + 1) % players.count
+            player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+        }
+    }
+
+    /// The sound and the engine with a dozen players, once. On `queue`.
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
         for name in Self.candidates {
             let url = URL(fileURLWithPath: "/System/Library/Audio/UISounds/" + name)
             guard let file = try? AVAudioFile(forReading: url),
@@ -524,8 +589,7 @@ struct AllVideosCard: View {
             break
         }
         guard let buffer else { log.error("no click sound found"); return }
-        // Not while an episode holds the session: .ambient would drop it from the lock screen.
-        if !EpisodePlayer.holdsSession { try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers) }
+        let engine = AVAudioEngine()
         // A dozen, so even a race of 40 covers a second never cuts a click short.
         for _ in 0..<12 {
             let player = AVAudioPlayerNode()
@@ -534,27 +598,16 @@ struct AllVideosCard: View {
             players.append(player)
         }
         engine.prepare()
+        self.engine = engine
     }
 
-    private let haptic = UISelectionFeedbackGenerator()
-
-    func play() {
-        let session = AVAudioSession.sharedInstance()
-        if session.category != .ambient {
-            // Playing or paused in the mini player: the session stays the episode's (else the
-            // lock screen loses it, and its play button with it); a tap of the Taptic Engine.
-            guard !EpisodePlayer.holdsSession else { haptic.selectionChanged(); return }
-            engine.stop()
-            try? session.setCategory(.ambient, options: .mixWithOthers)
-        }
-        guard let buffer, !players.isEmpty else { AudioServicesPlaySystemSound(1157); return }
-        if !engine.isRunning {
-            do { try AVAudioSession.sharedInstance().setActive(true); try engine.start() } catch { return }
-            players.forEach { $0.play() }
-        }
-        let player = players[next]
-        next = (next + 1) % players.count
-        player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+    /// The session active and the engine running, its players ready. On `queue`.
+    @discardableResult
+    private func start(_ engine: AVAudioEngine) -> Bool {
+        guard !engine.isRunning else { return true }
+        do { try AVAudioSession.sharedInstance().setActive(true); try engine.start() } catch { return false }
+        players.forEach { $0.play() }
+        return true
     }
 }
 
