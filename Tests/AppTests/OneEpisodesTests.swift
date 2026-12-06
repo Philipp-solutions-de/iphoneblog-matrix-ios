@@ -149,6 +149,12 @@ final class OneEpisodesTests: XCTestCase {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .moviePlayback)
         PickerClick.shared.play()
+        // The click sets the session on its own queue, off the main thread (the first-swipe
+        // hitch, 7bc9773), so the category changes a moment later.
+        let deadline = Date().addingTimeInterval(3)
+        while session.category != .ambient, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
         XCTAssertEqual(session.category, .ambient)
     }
 }
