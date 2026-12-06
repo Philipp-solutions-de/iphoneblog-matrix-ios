@@ -199,11 +199,16 @@ final class ChatThreadsListModel: ObservableObject {
 
     private var namesWatch: AnyCancellable?
     private var pinsWatch: AnyCancellable?
+    private var hiddenWatch: AnyCancellable?
 
     init(client: Client, ownUserID: String) {
         self.client = client
         self.ownUserID = ownUserID
         ChatThreadPins.shared.attach(client)
+        ChatThreadHidden.shared.attach(client)
+        // A hidden thread no longer counts as unread in the Threads row.
+        hiddenWatch = ChatThreadHidden.shared.$list.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
         // A pin moves its thread to the top, and keeps it in the list (ChatThreadPins).
         pinsWatch = ChatThreadPins.shared.$list.removeDuplicates().map { _ in () }
             .merge(with: ChatThreadPins.shared.$pinnableRooms.removeDuplicates().map { _ in () })
@@ -239,6 +244,7 @@ final class ChatThreadsListModel: ObservableObject {
 
     func start() async {
         Task { await ChatThreadPins.shared.load() }
+        Task { await ChatThreadHidden.shared.load() }
         ChatThreadActivity.shared.ownUserID = ownUserID
         ChatThreadActivity.shared.fetchRepliers = { [weak self] room, root in
             await self?.repliers(roomID: room, rootEventID: root)
@@ -345,7 +351,10 @@ final class ChatThreadsListModel: ObservableObject {
             }
         }
         for entry in entries where articleTitles[entry.rootEventID] == nil { lookUpArticle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
-        let unread = entries.filter { $0.isMine && ChatThreadSeen.isUnread($0) }
+        let hidden = ChatThreadHidden.shared
+        let unread = entries.filter {
+            $0.isMine && ChatThreadSeen.isUnread($0) && !hidden.isHidden(roomID: $0.roomID, rootEventID: $0.rootEventID)
+        }
         ChatThreadActivity.shared.update(activity, unreadInvolved: unread.count,
                                          involved: Dictionary(unread.map { ($0.id, $0.lastActivity) }, uniquingKeysWith: { a, _ in a }))
     }
@@ -582,29 +591,73 @@ enum ChatThreadSeen {
 
 // MARK: - View
 
+/// The Threads list's three sections (Thorsten, 2026-12-06): "Angeheftet" on top (the pins, newest
+/// pin first, 5 at a time), "Neueste" (the rest by newest message, 25 at a time), "Ausgeblendet"
+/// at the end (hidden threads, folded by default, 25 at a time). A hidden thread is only there,
+/// even when the web still has it pinned. Tested in AppTests (ChatThreadSectionsTests).
+nonisolated enum ChatThreadSections {
+    enum Kind: String, CaseIterable { case pinned, recent, hidden }
+
+    static func pageSize(_ kind: Kind) -> Int { kind == .pinned ? 5 : 25 }
+
+    static func split<T>(_ items: [T], pinRank: (T) -> Int?, isHidden: (T) -> Bool,
+                         lastActivity: (T) -> Date) -> [Kind: [T]] {
+        var pinned: [(Int, T)] = []
+        var recent: [T] = []
+        var hidden: [T] = []
+        for item in items {
+            if isHidden(item) { hidden.append(item) }
+            else if let rank = pinRank(item) { pinned.append((rank, item)) }
+            else { recent.append(item) }
+        }
+        return [.pinned: pinned.sorted { $0.0 < $1.0 }.map(\.1),
+                .recent: recent.sorted { lastActivity($0) > lastActivity($1) },
+                .hidden: hidden.sorted { lastActivity($0) > lastActivity($1) }]
+    }
+}
+
 struct ChatThreadsListView: View {
     @StateObject var model: ChatThreadsListModel
     @ObservedObject private var pins = ChatThreadPins.shared
+    @ObservedObject private var hidden = ChatThreadHidden.shared
     let mediaProvider: MediaProviderProtocol?
     let open: (ChatThreadEntry) -> Void
     /// Cards or two-line rows, switched in place and kept (Thorsten, 2026-12-06, design A2).
     @AppStorage("threads.compact") private var compact = false
     /// "Alle" or "Meine": every listed thread, or those you wrote in.
     @State private var mineOnly = false
+    /// Each section open or folded, kept on this device.
+    @AppStorage("threads.section.pinned.open") private var pinnedOpen = true
+    @AppStorage("threads.section.recent.open") private var recentOpen = true
+    @AppStorage("threads.section.hidden.open") private var hiddenOpen = false
+    /// How many of each section show; "Mehr anzeigen" adds a page.
+    @State private var limits: [ChatThreadSections.Kind: Int] = [:]
 
     private var style: ChatKitStyle { ChatKitStyle.current }
     private var shown: [ChatThreadEntry] { mineOnly ? model.entries.filter(\.isMine) : model.entries }
 
     private func isPinnedEntry(_ entry: ChatThreadEntry) -> Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+    private func isHiddenEntry(_ entry: ChatThreadEntry) -> Bool { hidden.isHidden(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     private func pinTitle(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? ChatKitStrings.unpin : ChatKitStrings.pin }
     private func pinSymbol(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? "pin.slash.fill" : "pin.fill" }
+    private func hideTitle(_ entry: ChatThreadEntry) -> String { isHiddenEntry(entry) ? ChatKitStrings.unhide : ChatKitStrings.hide }
+    private func hideSymbol(_ entry: ChatThreadEntry) -> String { isHiddenEntry(entry) ? "eye" : "eye.slash" }
     private func canMarkRead(_ entry: ChatThreadEntry) -> Bool {
         entry.latestEventID != nil && ChatThreadSeen.isUnread(key: entry.id, lastActivity: entry.lastActivity)
     }
-    /// The last pinned thread, with others after it: the divider goes under it.
-    private func isLastPinned(_ entry: ChatThreadEntry) -> Bool {
-        guard isPinnedEntry(entry), let index = model.entries.firstIndex(of: entry), index + 1 < model.entries.count else { return false }
-        return !isPinnedEntry(model.entries[index + 1])
+
+    /// Pin or unpin; pinning a hidden thread shows it again.
+    private func togglePin(_ entry: ChatThreadEntry) async {
+        let wasHidden = isHiddenEntry(entry)
+        await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID)
+        if wasHidden, isPinnedEntry(entry) { await hidden.set(false, roomID: entry.roomID, rootEventID: entry.rootEventID) }
+    }
+
+    /// Hide or show again; hiding a pinned thread unpins it.
+    private func toggleHidden(_ entry: ChatThreadEntry) async {
+        let hide = !isHiddenEntry(entry)
+        await hidden.set(hide, roomID: entry.roomID, rootEventID: entry.rootEventID)
+        if hide, isHiddenEntry(entry), isPinnedEntry(entry) { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     }
 
     private func swipeLabel(_ title: String, symbol: String) -> some View {
@@ -618,6 +671,10 @@ struct ChatThreadsListView: View {
     }
 
     var body: some View {
+        let sections = ChatThreadSections.split(shown,
+                                                pinRank: { pins.rank(roomID: $0.roomID, rootEventID: $0.rootEventID) },
+                                                isHidden: isHiddenEntry,
+                                                lastActivity: \.lastActivity)
         ScrollView {
             Picker("Threads", selection: $mineOnly) {
                 Text("Alle").tag(false)
@@ -629,58 +686,9 @@ struct ChatThreadsListView: View {
             .padding(.bottom, 10)
             .accessibilityIdentifier("threads.filter")
             LazyVStack(alignment: .leading, spacing: compact ? 8 : 10) {
-                ForEach(shown) { entry in
-                    Button {
-                        // Through the activity, so the card's "N neu" clears at once.
-                        ChatThreadActivity.shared.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
-                        open(entry)
-                    } label: {
-                        ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), compact: compact,
-                                      mediaProvider: mediaProvider)
-                    }
-                    .buttonStyle(.plain)
-                    // Asked for twice on 2026-12-05: a swipe in either direction, plainly visible, and
-                    // the same in a long press. Right: pin or unpin. Left: "Gelesen" while the
-                    // thread is unread, else pin or unpin as well. VoiceOver has them as actions.
-                    .messageSwipe(isEnabled: { pins.canPin(roomID: entry.roomID) },
-                                  bands: (leading: style.colors.accent, trailing: canMarkRead(entry) ? style.colors.ink2 : style.colors.accent),
-                                  labelWidth: 96) {
-                        swipeLabel(pinTitle(entry), symbol: pinSymbol(entry))
-                    } trailing: {
-                        canMarkRead(entry) ? swipeLabel(ChatKitStrings.markReadShort, symbol: "checkmark.circle")
-                                           : swipeLabel(pinTitle(entry), symbol: pinSymbol(entry))
-                    } swipedRight: {
-                        Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
-                    } swipedLeft: {
-                        if canMarkRead(entry) { Task { await model.markRead(entry) } }
-                        else { Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) } }
-                    }
-                    .contextMenu {
-                        if pins.canPin(roomID: entry.roomID) {
-                            Button { Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) } } label: {
-                                Label(pinTitle(entry), systemImage: pinSymbol(entry))
-                            }
-                        }
-                        if canMarkRead(entry) {
-                            Button { Task { await model.markRead(entry) } } label: {
-                                Label(ChatKitStrings.markRead, systemImage: "checkmark.circle")
-                            }
-                        }
-                    }
-                    .accessibilityAction(named: Text(pinTitle(entry))) {
-                        Task { await pins.toggle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
-                    }
-                    .accessibilityAction(named: Text(ChatKitStrings.markRead)) {
-                        Task { await model.markRead(entry) }
-                    }
-                    if isLastPinned(entry) {
-                        // A quiet band between the pinned threads and the rest (asked for on
-                        // 2026-12-05); between cards no hairline.
-                        Rectangle().fill(style.colors.accentSoft.opacity(0.5)).frame(height: 8)
-                            .padding(.vertical, 2)
-                            .accessibilityIdentifier("threads.pinnedDivider")
-                    }
-                }
+                section(.pinned, title: ChatKitStrings.sectionPinned, items: sections[.pinned] ?? [], open: $pinnedOpen)
+                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: $recentOpen)
+                section(.hidden, title: ChatKitStrings.sectionHidden, items: sections[.hidden] ?? [], open: $hiddenOpen)
             }
             .padding(.horizontal, style.metrics.page - 4)
             .padding(.bottom, 16)
@@ -706,8 +714,109 @@ struct ChatThreadsListView: View {
             }
         }
         .task { await model.start() }
-        // The web or another device may have pinned something since.
-        .onAppear { Task { await pins.load() } }
+        // The web or another device may have pinned or hidden something since.
+        .onAppear {
+            Task { await pins.load() }
+            Task { await hidden.load() }
+        }
+    }
+
+    /// One section: a header with its count that folds it, its threads a page at a time, and
+    /// "Mehr anzeigen" while there are more. An empty section shows nothing.
+    @ViewBuilder
+    private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>) -> some View {
+        if !items.isEmpty {
+            let limit = limits[kind] ?? ChatThreadSections.pageSize(kind)
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { open.wrappedValue.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(title).font(.system(size: 13, weight: .bold)).foregroundStyle(style.colors.ink2)
+                    Text("\(items.count)").font(.system(size: 13, weight: .semibold)).foregroundStyle(style.colors.ink3)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(style.colors.ink3)
+                        .rotationEffect(.degrees(open.wrappedValue ? 90 : 0))
+                }
+                .padding(.horizontal, 4)
+                .padding(.top, kind == .pinned ? 0 : 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(open.wrappedValue ? "geöffnet" : "zugeklappt")
+            .accessibilityIdentifier("threads.section.\(kind.rawValue)")
+            if open.wrappedValue {
+                ForEach(items.prefix(limit)) { entry in row(entry) }
+                if items.count > limit {
+                    Button {
+                        limits[kind] = limit + ChatThreadSections.pageSize(kind)
+                    } label: {
+                        Text(ChatKitStrings.showMore)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(style.colors.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("threads.more.\(kind.rawValue)")
+                }
+            }
+        }
+    }
+
+    private func row(_ entry: ChatThreadEntry) -> some View {
+        Button {
+            // Through the activity, so the card's "N neu" clears at once.
+            ChatThreadActivity.shared.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
+            open(entry)
+        } label: {
+            ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), compact: compact,
+                          mediaProvider: mediaProvider)
+        }
+        .buttonStyle(.plain)
+        // Right: pin or unpin (#one's rooms). Left: "Gelesen" while the thread is unread, else hide
+        // or show again (Thorsten, 2026-12-06). A long press has all three; VoiceOver has them as actions.
+        .messageSwipe(isEnabled: { true },
+                      allowsRight: { pins.canPin(roomID: entry.roomID) },
+                      bands: (leading: style.colors.accent, trailing: style.colors.ink2),
+                      labelWidth: 96) {
+            swipeLabel(pinTitle(entry), symbol: pinSymbol(entry))
+        } trailing: {
+            canMarkRead(entry) ? swipeLabel(ChatKitStrings.markReadShort, symbol: "checkmark.circle")
+                               : swipeLabel(hideTitle(entry), symbol: hideSymbol(entry))
+        } swipedRight: {
+            Task { await togglePin(entry) }
+        } swipedLeft: {
+            if canMarkRead(entry) { Task { await model.markRead(entry) } }
+            else { Task { await toggleHidden(entry) } }
+        }
+        .contextMenu {
+            if pins.canPin(roomID: entry.roomID) {
+                Button { Task { await togglePin(entry) } } label: {
+                    Label(pinTitle(entry), systemImage: pinSymbol(entry))
+                }
+            }
+            if canMarkRead(entry) {
+                Button { Task { await model.markRead(entry) } } label: {
+                    Label(ChatKitStrings.markRead, systemImage: "checkmark.circle")
+                }
+            }
+            Button { Task { await toggleHidden(entry) } } label: {
+                Label(hideTitle(entry), systemImage: hideSymbol(entry))
+            }
+        }
+        .accessibilityAction(named: Text(pinTitle(entry))) {
+            Task { await togglePin(entry) }
+        }
+        .accessibilityAction(named: Text(ChatKitStrings.markRead)) {
+            Task { await model.markRead(entry) }
+        }
+        .accessibilityAction(named: Text(hideTitle(entry))) {
+            Task { await toggleHidden(entry) }
+        }
     }
 }
 
@@ -766,7 +875,9 @@ struct ChatThreadRow: View {
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
     @ObservedObject private var pins = ChatThreadPins.shared
+    @ObservedObject private var hidden = ChatThreadHidden.shared
     private var isPinned: Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+    private var isHidden: Bool { hidden.isHidden(roomID: entry.roomID, rootEventID: entry.rootEventID) }
 
     /// The server's count once fetched; the SDK's thread list count can be off.
     private var replies: Int {
@@ -803,7 +914,7 @@ struct ChatThreadRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isUnread ? [.isButton, .updatesFrequently] : .isButton)
-        .accessibilityValue(isPinned ? ChatKitStrings.pinned : "")
+        .accessibilityValue(isHidden ? ChatKitStrings.hidden : isPinned ? ChatKitStrings.pinned : "")
         .accessibilityIdentifier(name == nil ? "thread.unnamed" : "thread.name")
         .onAppear { activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies) }
         // A reply arriving while the list is open: fetch again, so "N neu" follows.

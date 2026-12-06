@@ -643,6 +643,15 @@ enum ChatKitStrings {
     static let markRead = "Als gelesen markieren"
     static let markReadShort = "Gelesen"
     static let pinned = "angepinnt"
+    /// Hiding a thread from the Threads list, and back (Thorsten, 2026-12-06).
+    static let hide = "Ausblenden"
+    static let unhide = "Einblenden"
+    static let hidden = "ausgeblendet"
+    /// The Threads list's three sections, each folds open and shut.
+    static let sectionPinned = "Angeheftet"
+    static let sectionRecent = "Neueste"
+    static let sectionHidden = "Ausgeblendet"
+    static let showMore = "Mehr anzeigen"
     /// The title of a thread card for a thread without a name (design C+), and VoiceOver's word for it.
     static let unnamedThread = "Thread"
 
