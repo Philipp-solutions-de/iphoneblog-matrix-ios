@@ -16,6 +16,10 @@ struct OneHubView: View {
     @ObservedObject private var roomList: RoomListModel
     @ObservedObject private var forYou: ForYouModel
     @ObservedObject private var progress = PlaybackProgress.shared
+    #if DEBUG
+    /// The hidden "Coverflow-Stil" switch: a long press on "#one" (debug builds only).
+    @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.heute.rawValue
+    #endif
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
         self.session = session
@@ -140,6 +144,16 @@ extension OneHubView {
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("hub.title")
             .fixedSize()
+            #if DEBUG
+            // Design variants for audio against video in the cover flow (Thorsten, 2026-12-06),
+            // to compare on the phone: a long press on "#one" picks one.
+            .contextMenu {
+                Picker("Coverflow-Stil", selection: $coverflowStyle) {
+                    ForEach(CoverFlowStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.inline)
+            }
+            #endif
     }
 
 
@@ -657,6 +671,25 @@ struct CoverFlowSnap: ScrollTargetBehavior {
     }
 }
 
+/// How the cover flow tells a podcast from a video (Thorsten, 2026-12-06: "3 Designvarianten").
+/// Debug builds pick one with a long press on "#one" (or `-coverflowStyle <raw value>` at launch);
+/// every other build shows `.heute`.
+enum CoverFlowStyle: String, CaseIterable, Identifiable {
+    case heute, farbe, mitte, badge, dauer, film
+    static let key = "coverflowStyle"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .heute: "Heute · Form + Kreis"
+        case .farbe: "A · Video-Icon rot"
+        case .mitte: "B · Play-Button mittig"
+        case .badge: "C · Badge in der Ecke"
+        case .dauer: "D · Dauer mit Icon"
+        case .film: "E · Filmstreifen"
+        }
+    }
+}
+
 /// One episode in the cover flow: the poster with "Folge N", the title and "Weiter ab", "Gesehen"
 /// or the date laid over its lower part (Thorsten, 2026-12-02: the text as an overlay over the
 /// video, not under it), and the poster mirrored below it, fading out, as in the original Cover
@@ -672,29 +705,149 @@ struct EpisodeCard: View {
     /// The centred card in the cover flow: only it shows its text, the ones behind just the poster.
     var front = true
 
+    @AppStorage(CoverFlowStyle.key) private var storedStyle = CoverFlowStyle.heute.rawValue
+
+    /// Debug builds follow the hidden switch; every other build shows today's style.
+    private var style: CoverFlowStyle {
+        #if DEBUG
+        CoverFlowStyle(rawValue: storedStyle) ?? .heute
+        #else
+        .heute
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 2) {
-            // A podcast square, a video 3:2: audio and video tell apart by their shape (Thorsten,
-            // 2026-12-06: "unterschiedliche Aspect Ratio").
-            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false,
-                          ratio: episode.isAudio ? 1 : Self.ratio, caption: AnyView(caption))
-                .frame(width: width)
-                // Audio or video at a glance (Thorsten, 2026-12-06): a podcast carries the
-                // headphones, as in the list; a video the play mark.
-                .overlay(alignment: .topLeading) {
-                    Image(systemName: episode.isAudio ? "headphones" : "play.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 26, height: 26)
-                        .background(.black.opacity(0.55), in: Circle())
-                        .padding(7)
-                        .accessibilityLabel(episode.isAudio ? "Podcast" : "Video")
-                }
+            poster
             reflection
         }
         .frame(height: Self.height, alignment: .top)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var poster: some View {
+        if style == .film && !episode.isAudio {
+            filmStrip
+        } else {
+            // A podcast square, a video 3:2: audio and video tell apart by their shape (Thorsten,
+            // 2026-12-06: "unterschiedliche Aspect Ratio").
+            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false,
+                          ratio: episode.isAudio ? 1 : Self.ratio, caption: AnyView(caption))
+                .frame(width: width)
+                .overlay { centrePlay }
+                // Audio or video at a glance (Thorsten, 2026-12-06): a podcast carries the
+                // headphones, as in the list; a video the play mark.
+                .overlay(alignment: .topLeading) { cornerMark }
+                .overlay(alignment: .topTrailing) { durationPill }
+        }
+    }
+
+    private var typeSymbol: String { episode.isAudio ? "headphones" : "play.fill" }
+    private var typeName: String { episode.isAudio ? "Podcast" : "Video" }
+
+    /// The mark in the top-left corner: today's dark circle, A's coloured one, C's corner badge.
+    @ViewBuilder private var cornerMark: some View {
+        switch style {
+        case .heute, .film:
+            circleMark(fill: .black.opacity(0.55), size: 26)
+        case .farbe:
+            // A: the video's mark in the #one red, larger; the podcast's stays dark.
+            circleMark(fill: episode.isAudio ? .black.opacity(0.55) : Theme.coral, size: 32)
+                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+        case .mitte:
+            // B: the video carries the play button in the middle; only the podcast a corner mark.
+            if episode.isAudio { circleMark(fill: .black.opacity(0.55), size: 26) }
+        case .badge:
+            // C: a badge that sits in the card's corner, as the App Store's and Photos' do.
+            HStack(spacing: 4) {
+                Image(systemName: typeSymbol).font(.system(size: 10, weight: .bold))
+                Text(typeName.uppercased()).font(.system(size: 11, weight: .heavy)).tracking(0.4)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(episode.isAudio ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(Theme.coral),
+                        in: UnevenRoundedRectangle(bottomTrailingRadius: 10))
+            .accessibilityLabel(typeName)
+        case .dauer:
+            EmptyView()
+        }
+    }
+
+    private func circleMark(fill: Color, size: CGFloat) -> some View {
+        Image(systemName: typeSymbol)
+            .font(.system(size: size * 0.46, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(fill, in: Circle())
+            .padding(7)
+            .accessibilityLabel(typeName)
+    }
+
+    /// B: a frosted play button in the middle of a video, as Photos and the TV app show one.
+    @ViewBuilder private var centrePlay: some View {
+        if style == .mitte && !episode.isAudio {
+            Image(systemName: "play.fill")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+                .offset(x: 2)
+                .frame(width: 48, height: 48)
+                .background(.ultraThinMaterial, in: Circle())
+                // A shade under the frost, so the button holds on a light picture too.
+                .background(.black.opacity(0.3), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+                .environment(\.colorScheme, .dark)
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                // Above the caption on the centred card; in the middle on the ones behind.
+                .offset(y: front ? -28 : 0)
+                .animation(.easeOut(duration: 0.15), value: front)
+                .accessibilityLabel("Video")
+        }
+    }
+
+    /// D: the length with the type's symbol in the top-right corner, "▶ 25:32" or "🎧 45 Min".
+    @ViewBuilder private var durationPill: some View {
+        if style == .dauer {
+            let seconds = entry?.duration ?? episode.durationS.map(Double.init) ?? 0
+            HStack(spacing: 4) {
+                Image(systemName: typeSymbol).font(.system(size: 10, weight: .bold))
+                if seconds > 0 {
+                    Text(episode.isAudio ? "\(Int((seconds / 60).rounded())) Min" : Episode.duration(seconds))
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(episode.isAudio ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(Theme.coral), in: Capsule())
+            .padding(7)
+            .accessibilityLabel(typeName)
+        }
+    }
+
+    /// E: a video framed as a strip of film, perforated along the top and the foot.
+    private var filmStrip: some View {
+        let band: CGFloat = 12
+        return VStack(spacing: 0) {
+            sprockets(band)
+            EpisodePoster(episode: episode, entry: entry, showsNew: false, corner: 0, showsDuration: false,
+                          ratio: width / (Self.posterHeight - 2 * band), caption: AnyView(caption))
+            sprockets(band)
+        }
+        .frame(width: width)
+        .background(Color(white: 0.07))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner))
+        .accessibilityLabel("Video")
+    }
+
+    private func sprockets(_ band: CGFloat) -> some View {
+        HStack(spacing: 7) {
+            ForEach(0..<14, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.8)).frame(width: 8, height: 5)
+            }
+        }
+        .frame(width: width, height: band)
+        .clipped()
+        .accessibilityHidden(true)
     }
 
     private var caption: some View {
