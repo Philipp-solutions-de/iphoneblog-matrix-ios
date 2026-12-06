@@ -552,11 +552,11 @@ struct ChatThreadsListView: View {
                     }
                     if isLastPinned(entry) {
                         // A quiet line between the pinned threads and the rest (Kyrios, 2026-12-05).
-                        Rectangle().fill(style.colors.ink3.opacity(0.35)).frame(height: 2)
+                        Rectangle().fill(style.colors.accentSoft.opacity(0.5)).frame(height: 8)
                             .accessibilityIdentifier("threads.pinnedDivider")
                     } else {
                     Rectangle().fill(style.colors.line).frame(height: 1)
-                        .padding(.leading, style.metrics.page + style.metrics.avatar + style.metrics.avatarGap)
+                        .padding(.leading, style.metrics.page)
                     }
                 }
             }
@@ -638,11 +638,35 @@ struct ChatThreadRow: View {
 
     private var style: ChatKitStyle { ChatKitStyle.current }
 
+    /// "vor 9 Min.", "vor 21 Std.", "vor 3 Tagen".
+    private var shortTime: String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: entry.lastActivity, relativeTo: .now)
+    }
+
+    /// V1, "Nur Titel und eine Zeile" (Kyrios, 2026-12-05): the title, up to two lines and the
+    /// only bold text; under it one grey line with the channel, the replies in teal and the time.
+    /// An unnamed thread has its start post in the title's place, in regular weight. No avatar,
+    /// no author, no last reply. A pinned thread has a small teal pin before the grey line.
     var body: some View {
-        HStack(alignment: .top, spacing: style.metrics.avatarGap) {
-            ChatAvatar(sender: entry.rootSender, size: style.metrics.avatar, mediaProvider: mediaProvider)
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID) {
+                    Text(name)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(style.colors.ink)
+                        .lineLimit(2)
+                        .accessibilityIdentifier("thread.name")
+                } else {
+                    entry.root.pillText(font: .system(size: 17))
+                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
+                        .font(.system(size: 17))
+                        .foregroundStyle(style.colors.ink2)
+                        .lineLimit(2)
+                }
+                HStack(spacing: 5) {
                     if isPinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 11, weight: .semibold))
@@ -650,58 +674,22 @@ struct ChatThreadRow: View {
                             .accessibilityHidden(true)
                     }
                     Text(entry.isDirect ? entry.roomName : ChatKitStrings.channel(entry.roomName))
-                        .font(style.fonts.time.weight(.semibold))
                         .foregroundStyle(style.colors.ink3)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(entry.lastActivity.formatted(.relative(presentation: .named)))
-                        .font(style.fonts.time)
-                        .foregroundStyle(style.colors.ink3)
-                    if isUnread {
-                        Circle().fill(style.colors.highlight).frame(width: 9, height: 9)
-                    }
-                }
-                let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
-                // Who started it only for an unnamed thread: a named one has its name as title and
-                // just the channel above it (Thorsten, 2026-12-04).
-                if name == nil {
-                    Text(entry.rootSender.displayName ?? entry.rootSender.id)
-                        .font(style.fonts.senderName)
-                        .foregroundStyle(style.colors.ink)
-                        .accessibilityIdentifier("thread.author")
-                }
-                if let name {
-                    // A named thread: the name is its title, the start post one line below.
-                    Text(name)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(style.colors.ink)
-                        .lineLimit(2)
-                        .accessibilityIdentifier("thread.name")
-                    entry.root.pillText(font: style.fonts.threadPreview)
-                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                        .font(style.fonts.threadPreview)
-                        .foregroundStyle(style.colors.ink3)
-                        .lineLimit(1)
-                } else {
-                    entry.root.pillText(font: .body)
-                        .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                        .foregroundStyle(style.colors.ink)
-                        .fontWeight(isUnread ? .semibold : .regular)
-                        .lineLimit(2)
-                }
-                HStack(spacing: 6) {
+                    Text("·").foregroundStyle(style.colors.ink3)
                     Text(ChatKitStrings.replies(replies))
-                        .font(style.fonts.threadSummary)
+                        .fontWeight(.semibold)
                         .foregroundStyle(style.colors.accent)
-                    if let latest = entry.latestSender, let text = entry.latest {
-                        Text("· \(latest.displayName ?? latest.id): \(text.pillText(font: style.fonts.threadPreview))")
-                            .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))
-                            .font(style.fonts.threadPreview)
-                            .foregroundStyle(style.colors.ink3)
-                            .lineLimit(1)
-                    }
+                    Text("·").foregroundStyle(style.colors.ink3)
+                    Text(shortTime)
+                        .foregroundStyle(style.colors.ink3)
                 }
-                .padding(.top, 2)
+                .font(.system(size: 13))
+                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if isUnread {
+                Circle().fill(style.colors.accent).frame(width: 9, height: 9)
+                    .accessibilityLabel(ChatKitStrings.unread)
             }
         }
         .padding(.horizontal, style.metrics.page)
