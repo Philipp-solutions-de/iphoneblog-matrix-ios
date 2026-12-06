@@ -26,9 +26,22 @@ final class ChatThreadActivity: ObservableObject {
         var repliers: [TimelineItemSender] = []
         /// The server's reply count, from the relations call; the SDK's counts can be off.
         var serverReplies: Int?
+        /// The newest replies (at most 100), from the same relations call; the "N neu" count.
+        var replyLog: [ChatThreadCount.Reply]?
+        /// The newest message this account's read receipts (any device) cover in this thread.
+        var receiptRead: Date?
+    }
+
+    /// The result of one relations fetch.
+    struct Fetched {
+        var senders: [TimelineItemSender]
+        var count: Int
+        var log: [ChatThreadCount.Reply]
+        var readUpTo: Date?
     }
 
     static let shared = ChatThreadActivity()
+    var ownUserID = ""
 
     @Published private(set) var threads: [String: Thread] = [:]
     /// Threads you take part in that have news for you; the Threads row's count.
@@ -36,8 +49,11 @@ final class ChatThreadActivity: ObservableObject {
     /// Fetches the newest repliers of one thread (room, root) from the server.
     /// Nil when the server did not answer: then nothing changes (a failed fetch once stored 0,
     /// and the row read "Noch keine Antworten" under three repliers, Thorsten 2026-11-17).
-    var fetchRepliers: ((String, String) async -> (senders: [TimelineItemSender], count: Int)?)?
+    var fetchRepliers: ((String, String) async -> Fetched?)?
+    /// Where this account's read receipts stand in one thread (room, root); nil without one.
+    var fetchReadMark: ((String, String) async -> Date?)?
     private var fetched: [String: Int] = [:]
+    private var markChecked: [String: Date] = [:]
 
     static func key(_ roomID: String, _ rootEventID: String) -> String { "\(roomID)|\(rootEventID)" }
 
@@ -59,6 +75,8 @@ final class ChatThreadActivity: ObservableObject {
         for (key, thread) in new {
             merged[key]?.repliers = threads[key]?.repliers ?? thread.repliers
             merged[key]?.serverReplies = threads[key]?.serverReplies
+            merged[key]?.replyLog = threads[key]?.replyLog
+            merged[key]?.receiptRead = threads[key]?.receiptRead
         }
         if merged != threads { threads = merged }
         if unreadInvolved != self.unreadInvolved { self.unreadInvolved = unreadInvolved }
@@ -68,8 +86,12 @@ final class ChatThreadActivity: ObservableObject {
     /// `hint` is the timeline's own count; a change in it means a new reply to fetch.
     func loadRepliers(roomID: String, rootEventID: String, hint: Int) {
         let key = Self.key(roomID, rootEventID)
-        guard fetched[key] != hint, let fetchRepliers else { return }
+        guard fetched[key] != hint, let fetchRepliers else {
+            refreshReadMark(roomID: roomID, rootEventID: rootEventID)
+            return
+        }
         fetched[key] = hint
+        markChecked[key] = .now
         Task {
             guard let result = await fetchRepliers(roomID, rootEventID) else {
                 fetched[key] = nil // try again when the row next appears
@@ -78,8 +100,36 @@ final class ChatThreadActivity: ObservableObject {
             var thread = threads[key] ?? Thread(replies: result.count, lastReply: nil, latestIsOwn: false)
             if !result.senders.isEmpty { thread.repliers = result.senders }
             thread.serverReplies = result.count
+            thread.replyLog = result.log
+            thread.receiptRead = result.readUpTo
             threads[key] = thread
         }
+    }
+
+    /// The web or another device may have read the thread since: its receipts again, at most
+    /// every 20 seconds per thread (they come from the local store; an event's time may be fetched).
+    private func refreshReadMark(roomID: String, rootEventID: String) {
+        let key = Self.key(roomID, rootEventID)
+        guard let fetchReadMark, threads[key]?.replyLog != nil,
+              markChecked[key].map({ Date.now.timeIntervalSince($0) > 20 }) ?? true else { return }
+        markChecked[key] = .now
+        Task {
+            let mark = await fetchReadMark(roomID, rootEventID)
+            if var thread = threads[key], thread.receiptRead != mark {
+                thread.receiptRead = mark
+                threads[key] = thread
+            }
+        }
+    }
+
+    /// How many replies are new since you last read the thread: nil until its replies are fetched.
+    /// `followed`: you started it or took part (a thread you never opened then counts all of
+    /// others' replies).
+    func newReplies(roomID: String, rootEventID: String, followed: Bool) -> Int? {
+        let key = Self.key(roomID, rootEventID)
+        guard let thread = threads[key], let log = thread.replyLog else { return nil }
+        let readUpTo = [ChatThreadSeen.seen(key: key), thread.receiptRead].compactMap { $0 }.max()
+        return ChatThreadCount.newReplies(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: followed)
     }
 
     /// A thread was opened: its replies are seen now.
@@ -189,8 +239,12 @@ final class ChatThreadsListModel: ObservableObject {
 
     func start() async {
         Task { await ChatThreadPins.shared.load() }
+        ChatThreadActivity.shared.ownUserID = ownUserID
         ChatThreadActivity.shared.fetchRepliers = { [weak self] room, root in
             await self?.repliers(roomID: room, rootEventID: root)
+        }
+        ChatThreadActivity.shared.fetchReadMark = { [weak self] room, root in
+            await self?.readMark(roomID: room, rootEventID: root)
         }
         let rooms = client.rooms().filter { $0.membership() == .joined }
         for room in rooms {
@@ -297,7 +351,7 @@ final class ChatThreadsListModel: ObservableObject {
     }
 
     /// The newest distinct repliers of a thread, at most three, from the server's thread relations.
-    func repliers(roomID: String, rootEventID: String) async -> (senders: [TimelineItemSender], count: Int)? {
+    func repliers(roomID: String, rootEventID: String) async -> ChatThreadActivity.Fetched? {
         guard let session = try? client.session(),
               let room = roomID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "!:"))),
               let root = rootEventID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "$:"))),
@@ -316,11 +370,18 @@ final class ChatThreadsListModel: ObservableObject {
             var rootRequest = URLRequest(url: rootURL)
             rootRequest.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
             if let (data, _) = try? await URLSession.shared.data(for: rootRequest),
-               let event = try? JSONDecoder().decode(RootEvent.self, from: data),
-               let bundled = event.unsigned?.relations?.thread?.count {
-                count = bundled
+               let event = try? JSONDecoder().decode(RootEvent.self, from: data) {
+                if let bundled = event.unsigned?.relations?.thread?.count { count = bundled }
+                if let time = event.origin_server_ts { eventTimes[rootEventID] = Self.date(time) }
             }
         }
+        var log: [ChatThreadCount.Reply] = []
+        for event in body.chunk {
+            guard let time = event.origin_server_ts else { continue }
+            if let id = event.event_id { eventTimes[id] = Self.date(time) }
+            log.append(.init(senderID: event.sender, date: Self.date(time)))
+        }
+        let readUpTo = await readMark(roomID: roomID, rootEventID: rootEventID)
         var seen: [String] = []
         for event in body.chunk where !seen.contains(event.sender) {
             seen.append(event.sender)
@@ -331,7 +392,42 @@ final class ChatThreadsListModel: ObservableObject {
             let profile = try? await client.getProfile(userId: userID)
             senders.append(TimelineItemSender(id: userID, displayName: profile?.displayName, avatarURL: profile?.avatarUrl.flatMap(URL.init(string:))))
         }
-        return (senders, count)
+        return .init(senders: senders, count: count, log: log, readUpTo: readUpTo)
+    }
+
+    /// Server times of events, by ID: the thread replies fetched, the roots, receipted events.
+    private var eventTimes: [String: Date] = [:]
+
+    /// The newest message this account has read in a thread, from its read receipts (public or
+    /// private, any device, as Mentions does): the thread's own receipt or the unthreaded one,
+    /// which covers everything up to its event's time. Stock Matrix (MSC3771, Matrix 1.4).
+    func readMark(roomID: String, rootEventID: String) async -> Date? {
+        guard let room = try? client.getRoom(roomId: roomID) else { return nil }
+        var best: Date?
+        for thread in [ReceiptThread.thread(threadRootEventId: rootEventID), .unthreaded] {
+            for type in [ReceiptType.read, .readPrivate] {
+                guard let receipt = try? await room.loadUserReceipt(receiptType: type, thread: thread, userId: ownUserID),
+                      let time = await eventTime(roomID: roomID, eventID: receipt.eventId) else { continue }
+                best = max(best ?? time, time)
+            }
+        }
+        return best
+    }
+
+    private func eventTime(roomID: String, eventID: String) async -> Date? {
+        if let known = eventTimes[eventID] { return known }
+        guard let session = try? client.session(),
+              let room = roomID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "!:"))),
+              let event = eventID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "$:"))),
+              let url = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v3/rooms/\(room)/event/\(event)") else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let time = (try? JSONDecoder().decode(RootEvent.self, from: data))?.origin_server_ts else { return nil }
+        let date = Self.date(time)
+        eventTimes[eventID] = date
+        return date
     }
 
     private struct RootEvent: Decodable {
@@ -345,10 +441,15 @@ final class ChatThreadsListModel: ObservableObject {
             enum CodingKeys: String, CodingKey { case relations = "m.relations" }
         }
         let unsigned: Unsigned?
+        let origin_server_ts: UInt64? // swiftlint:disable:this identifier_name
     }
 
     private struct RelationsResponse: Decodable {
-        struct Event: Decodable { let sender: String }
+        struct Event: Decodable {
+            let sender: String
+            let event_id: String? // swiftlint:disable:this identifier_name
+            let origin_server_ts: UInt64? // swiftlint:disable:this identifier_name
+        }
         let chunk: [Event]
     }
 
@@ -466,6 +567,12 @@ enum ChatThreadSeen {
         return isUnread(key: entry.id, lastActivity: entry.lastActivity)
     }
 
+    /// When the thread `roomID|rootEventID` was last opened (or marked read) here.
+    static func seen(key entryKey: String) -> Date? {
+        let all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
+        return all[entryKey].map { Date(timeIntervalSince1970: $0) }
+    }
+
     static func isUnread(key entryKey: String, lastActivity: Date) -> Bool {
         let all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
         guard let seen = all[entryKey] else { return true }
@@ -524,7 +631,8 @@ struct ChatThreadsListView: View {
             LazyVStack(alignment: .leading, spacing: compact ? 8 : 10) {
                 ForEach(shown) { entry in
                     Button {
-                        ChatThreadSeen.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
+                        // Through the activity, so the card's "N neu" clears at once.
+                        ChatThreadActivity.shared.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
                         open(entry)
                     } label: {
                         ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), compact: compact,
@@ -648,7 +756,8 @@ struct ChatThreadsEntryRow: View {
 
 /// One thread in the list: the thread card (ChatThreadCard), detailed or compact. On top the
 /// room and who started it (a pin for a pinned one), the name or, without one, the start post;
-/// the newest reply; the footer with the repliers and the count.
+/// the footer with the repliers, the count and how many are new. No newest reply: name and
+/// metadata are enough (Thorsten, 2026-12-06).
 struct ChatThreadRow: View {
     let entry: ChatThreadEntry
     let isUnread: Bool
@@ -684,9 +793,9 @@ struct ChatThreadRow: View {
                        name: name,
                        root: AnyView(entry.root.pillText(font: .system(size: 15))
                            .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))),
-                       latest: latestText,
                        count: replies,
-                       isUnread: isUnread) {
+                       newCount: newCount ?? 0,
+                       isUnread: newCount.map { $0 > 0 } ?? isUnread) {
             ForEach(repliers, id: \.id) { sender in
                 ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
                     .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
@@ -697,10 +806,15 @@ struct ChatThreadRow: View {
         .accessibilityValue(isPinned ? ChatKitStrings.pinned : "")
         .accessibilityIdentifier(name == nil ? "thread.unnamed" : "thread.name")
         .onAppear { activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies) }
+        // A reply arriving while the list is open: fetch again, so "N neu" follows.
+        .onChange(of: entry.replies) { _, count in
+            activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: count)
+        }
     }
 
-    private var latestText: Text? {
-        guard let latest = entry.latestSender, let text = entry.latest else { return nil }
-        return Text("\(latest.displayName ?? latest.id): ").fontWeight(.semibold) + Text(text.text)
+    /// New replies since you last read it (opened here, "Gelesen", a receipt from another device,
+    /// or your own reply); nil until the thread's replies are fetched, then the "neu" tag stands alone.
+    private var newCount: Int? {
+        activity.newReplies(roomID: entry.roomID, rootEventID: entry.rootEventID, followed: entry.isMine)
     }
 }
