@@ -433,7 +433,9 @@ struct EpisodeCoverFlow: View {
                 if new == .idle { scroll.boost = 1 }
                 if new == .idle, old == .decelerating, !flat { landings += 1 }
             }
-            .sensoryFeedback(.selection, trigger: centre)
+            // The detent's tap comes with its tock (PickerClick), not a second one here; a flat
+            // row (Reduce Motion) has no tock and keeps the selection tap.
+            .sensoryFeedback(trigger: centre) { _, _ in flat ? .selection : nil }
             .sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: landings)
         }
         .frame(height: EpisodeCard.height)
@@ -497,52 +499,70 @@ struct AllVideosCard: View {
     }
 }
 
-/// The date picker's click for every cover that passes the centre (Thorsten, 2026-12-04).
-/// AudioServicesPlaySystemSound came late and dropped clicks on a fast spin, and a limit of one
-/// click per 30 ms dropped more ("out of sync … late and/or lost"). So the click is loaded once
-/// into an audio engine and played at once, every time, on one of several players so quick
-/// clicks overlap instead of cutting each other off. The ambient session leaves other audio
-/// playing and goes quiet with the silent switch, as the picker does. A video or podcast sets
-/// the session to .playback, which ignores the switch, and the clicks sounded on silent after
-/// any video (Kyrios, #bugs 2026-12-05): each click puts .ambient back first, and while one of
-/// the app's players plays, it is a tap of the Taptic Engine instead.
+/// The detent for every cover that passes the centre: a short, low, dry "tock" with a soft tap of
+/// the Taptic Engine on the same frame, as a better Haptic Touch would sound and feel (Thorsten,
+/// 2026-12-06: "Der Klick muss klingen wie ein verbesserter Haptic Touch, Haptic Tap"). iOS's own
+/// picker tick was too high and too loud ("zu hoch und zu laut").
 ///
-/// **Off the main thread, and warm before the first swipe.** Reading the sound, building the
-/// engine, activating the session and starting the engine took the main thread for tens of
-/// milliseconds when the first cover crossed the centre, so the first swipe after a launch
-/// hitched and the later ones did not (Thorsten, 2026-12-06; docs/performance.md, "The first
-/// swipe"). The cover flow calls `warmUp()` when it appears and `rest()` when it goes; every
-/// engine and session call runs on the click's own serial queue, the main thread only hands
-/// it the click.
+/// **Synthesized, not a system sound.** A few milliseconds of a low sine with a little noise,
+/// a fast attack and an exponential decay, rendered once into a buffer at the hardware's rate.
+/// No file to find, no fallback to the system tick, and no pitch trick that depends on how the
+/// mixer converts (a system tick played at a lowered sample rate did not reliably sound lower).
+///
+/// **One engine, several players.** AudioServicesPlaySystemSound came late and dropped clicks on
+/// a fast spin, and a limit of one click per 30 ms dropped more (2026-12-04: "out of sync …
+/// late and/or lost"). So the tock is played at once, every time, on one of a dozen players, so
+/// quick clicks overlap instead of cutting each other off. The ambient session leaves other
+/// audio playing and goes quiet with the silent switch, as the picker does. A video or podcast
+/// sets the session to .playback, which ignores the switch, and the clicks sounded on silent
+/// after any video (Kyrios, #bugs 2026-12-05): each click puts .ambient back first, and while
+/// one of the app's players holds the session, the tap alone. An iPad has no Taptic Engine and
+/// gets the sound alone.
+///
+/// **Off the main thread, and warm before the first swipe.** Building the engine, activating the
+/// session and starting the engine took the main thread for tens of milliseconds when the first
+/// cover crossed the centre, so the first swipe after a launch hitched and the later ones did
+/// not (Thorsten, 2026-12-06; docs/performance.md, "The first swipe"). The cover flow calls
+/// `warmUp()` when it appears and `rest()` when it goes; every engine and session call runs on
+/// the click's own serial queue, the main thread only hands it the click and plays the tap.
 final class PickerClick: @unchecked Sendable {
     @MainActor static let shared = PickerClick()
-    /// iOS's own tick sounds, the picker's first; the first one this iPhone has is used.
-    private static let candidates = ["wheels_of_time.caf", "nano/TimerWheelHoursDetent_Haptic.caf", "Tock.caf", "key_press_click.caf"]
-    /// The sound played slower than recorded, a share of its speed: 0.5 is an octave lower and
-    /// twice as long. iOS's tick was too high (Thorsten, 2026-12-06: "zu hoch … tiefere
-    /// Frequenz"); still a short detent, not a thud.
-    static let pitch: Double = 0.5
-    /// Each click's gain: 0.5 is 6 dB under the recording (Thorsten, 2026-12-06: "zu laut").
-    static let volume: Float = 0.5
+
+    // The knobs, for tuning after Thorsten has felt it.
+    /// The tock's tone: low, a knock rather than a tick.
+    static let frequency: Double = 220
+    /// From the first sample to silence: short and dry, no ring.
+    static let length: Double = 0.012
+    /// The attack, so the tock does not snap.
+    static let attack: Double = 0.0008
+    /// How much of the tock is noise rather than tone: a little gives the dry, woody edge.
+    static let noise: Double = 0.25
+    /// Peak amplitude, full scale 1: 0.25 is 12 dB under full scale, about 12 dB under the
+    /// system tick it replaces.
+    static let gain: Float = 0.25
+    /// The tap of the Taptic Engine with each tock.
+    static let hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .soft
+    static let hapticIntensity: CGFloat = 0.6
+
     /// Every engine and session call, in order. User-interactive: a click is due on this frame.
     private let queue = DispatchQueue(label: "de.iphoneblog.picker-click", qos: .userInteractive)
     // The engine's state below is touched on `queue` only.
     private var engine: AVAudioEngine?
     private var players: [AVAudioPlayerNode] = []
     private var buffer: AVAudioPCMBuffer?
-    private var loaded = false
     private var next = 0
+    private var configurationObserver: NSObjectProtocol?
     private let log = Logger(subsystem: Brand.bundleID, category: "picker-click")
     /// Main thread only.
-    private let haptic: UISelectionFeedbackGenerator
+    private let haptic: UIImpactFeedbackGenerator
 
     @MainActor private init() {
-        haptic = UISelectionFeedbackGenerator()
+        haptic = UIImpactFeedbackGenerator(style: Self.hapticStyle)
     }
 
-    /// Loads the sound, builds the engine and starts it, off the main thread, so the first
-    /// click costs a swipe nothing. Not while an episode holds the session: .ambient would drop
-    /// it from the lock screen; the first click then waits for its session as before.
+    /// Builds the tock and the engine and starts it, off the main thread, so the first click
+    /// costs a swipe nothing. Not while an episode holds the session: .ambient would drop it
+    /// from the lock screen; the first click then waits for its session as before.
     @MainActor func warmUp() {
         haptic.prepare()
         let holds = EpisodePlayer.holdsSession
@@ -560,12 +580,12 @@ final class PickerClick: @unchecked Sendable {
     }
 
     @MainActor func play() {
-        // Playing or paused in the mini player: the session stays the episode's (else the
-        // lock screen loses it, and its play button with it); a tap of the Taptic Engine.
-        if EpisodePlayer.holdsSession, AVAudioSession.sharedInstance().category != .ambient {
-            haptic.selectionChanged()
-            return
-        }
+        // The tap at once, on this frame; the next one prepared.
+        haptic.impactOccurred(intensity: Self.hapticIntensity)
+        haptic.prepare()
+        // Playing or paused in the mini player: the session stays the episode's (else the lock
+        // screen loses it, and its play button with it); the tap alone.
+        if EpisodePlayer.holdsSession, AVAudioSession.sharedInstance().category != .ambient { return }
         queue.async { [self] in
             load()
             let session = AVAudioSession.sharedInstance()
@@ -573,67 +593,82 @@ final class PickerClick: @unchecked Sendable {
                 engine?.stop()
                 try? session.setCategory(.ambient, options: .mixWithOthers)
             }
-            guard let buffer, let engine, !players.isEmpty else { AudioServicesPlaySystemSound(1157); return }
-            guard start(engine) else { return }
+            guard let buffer, let engine, !players.isEmpty, start(engine) else { return }
             let player = players[next]
             next = (next + 1) % players.count
             player.scheduleBuffer(buffer, at: nil, options: .interrupts)
         }
     }
 
-    /// The sound and the engine with a dozen players, once. On `queue`.
+    /// The tock and the engine with a dozen players, once. On `queue`.
     private func load() {
-        guard !loaded else { return }
-        loaded = true
-        for name in Self.candidates {
-            let url = URL(fileURLWithPath: "/System/Library/Audio/UISounds/" + name)
-            guard let file = try? AVAudioFile(forReading: url),
-                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
-                  (try? file.read(into: buffer)) != nil else { continue }
-            // The same samples at a lower sample rate: lower and longer, at no cost per click
-            // (a pitch unit in the chain would delay every click).
-            self.buffer = Self.slowed(buffer, by: Self.pitch) ?? buffer
-            log.info("click from \(name, privacy: .public)")
-            break
-        }
-        guard let buffer else { log.error("no click sound found"); return }
+        guard engine == nil else { return }
+        // The hardware's own rate, so the mixer has nothing to convert; 48 kHz before a session.
+        let rate = AVAudioSession.sharedInstance().sampleRate > 0 ? AVAudioSession.sharedInstance().sampleRate : 48_000
+        guard let buffer = Self.tock(sampleRate: rate) else { log.error("click: no buffer for the tock"); return }
+        self.buffer = buffer
         let engine = AVAudioEngine()
         // A dozen, so even a race of 40 covers a second never cuts a click short.
         for _ in 0..<12 {
             let player = AVAudioPlayerNode()
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
-            player.volume = Self.volume
             players.append(player)
         }
         engine.prepare()
         self.engine = engine
+        log.notice("click: tock of \(buffer.frameLength, privacy: .public) frames at \(rate, privacy: .public) Hz")
+        // A route or sample-rate change (a video, headphones) stops the engine. Its players are
+        // connected again, and the next click starts it.
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async {
+                guard let engine = self.engine, let buffer = self.buffer else { return }
+                self.log.notice("click: audio configuration changed, players reconnected")
+                engine.stop()
+                for player in self.players { engine.connect(player, to: engine.mainMixerNode, format: buffer.format) }
+                engine.prepare()
+            }
+        }
     }
 
-    /// A copy of `buffer` that claims `rate` times its sample rate, so the mixer plays it that
-    /// much slower and lower. nil when the format does not allow it.
-    private static func slowed(_ buffer: AVAudioPCMBuffer, by rate: Double) -> AVAudioPCMBuffer? {
-        let format = buffer.format
-        guard rate != 1,
-              let slow = AVAudioFormat(commonFormat: format.commonFormat, sampleRate: format.sampleRate * rate,
-                                       channels: format.channelCount, interleaved: format.isInterleaved),
-              let copy = AVAudioPCMBuffer(pcmFormat: slow, frameCapacity: buffer.frameLength) else { return nil }
-        copy.frameLength = buffer.frameLength
-        let from = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: buffer.audioBufferList))
-        let to = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
-        guard from.count == to.count else { return nil }
-        for (source, target) in zip(from, to) {
-            guard let data = source.mData, let into = target.mData else { return nil }
-            memcpy(into, data, Int(min(source.mDataByteSize, target.mDataByteSize)))
+    /// The tock, mono: a sine at `frequency` mixed with a share of noise, rising over `attack`
+    /// and decaying exponentially to -60 dB at `length`, its peak at `gain`.
+    static func tock(sampleRate rate: Double) -> AVAudioPCMBuffer? {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return nil }
+        let frames = AVAudioFrameCount((length * rate).rounded(.up))
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+              let samples = buffer.floatChannelData?[0] else { return nil }
+        buffer.frameLength = frames
+        // -60 dB at the end: e^(-length / tau) = 0.001.
+        let tau = length / Foundation.log(1000)
+        var seed: UInt32 = 0x9E37_79B9
+        for i in 0..<Int(frames) {
+            let t = Double(i) / rate
+            let rise = min(t / attack, 1)
+            let envelope = rise * exp(-t / tau)
+            // A fixed seed: the same tock every time and in every build.
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            let white = Double(seed >> 8) / Double(1 << 24) * 2 - 1
+            let wave = (1 - noise) * sin(2 * .pi * frequency * t) + noise * white
+            samples[i] = Float(envelope * wave)
         }
-        return copy
+        // `gain` is the peak, whatever the shape.
+        var peak: Float = 0
+        for i in 0..<Int(frames) { peak = max(peak, abs(samples[i])) }
+        if peak > 0 { for i in 0..<Int(frames) { samples[i] *= gain / peak } }
+        return buffer
     }
 
     /// The session active and the engine running, its players ready. On `queue`.
     @discardableResult
     private func start(_ engine: AVAudioEngine) -> Bool {
         guard !engine.isRunning else { return true }
-        do { try AVAudioSession.sharedInstance().setActive(true); try engine.start() } catch { return false }
+        do { try AVAudioSession.sharedInstance().setActive(true); try engine.start() } catch {
+            log.error("click: engine did not start: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
         players.forEach { $0.play() }
         return true
     }
