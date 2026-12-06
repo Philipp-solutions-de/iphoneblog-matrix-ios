@@ -131,9 +131,10 @@ final class ReadStateUITests: XCTestCase {
         try other.send("Neue Antwort zwei", in: room, thread: root)
 
         let app = launch(tab: "foryou")
-        let threads = app.segmentedControls.buttons["Threads"]
-        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads filter in Für dich")
-        threads.tap()
+        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
+        // Für dich is an inbox (design A2, 2026-12-06): read entries fold under "Gelesen".
+        let fold = app.buttons["foryou.readToggle"]
+        if fold.waitForExistence(timeout: 30) { fold.tap() }
         let threadRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mein Thread \(stamp)")).firstMatch
         XCTAssertTrue(threadRow.waitForExistence(timeout: 30), "the thread is not in Für dich › Threads")
         let unread = NSPredicate(format: "label CONTAINS 'ungelesen'")

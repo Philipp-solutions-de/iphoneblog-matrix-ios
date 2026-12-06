@@ -277,9 +277,9 @@ final class ThreadsUITests: XCTestCase {
         let app = try openChannel(inRoom: false)
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
         app.tabBars.buttons["Für dich"].tap()
-        let threads = app.segmentedControls.buttons["Threads"]
-        XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads filter in Für dich")
-        threads.tap()
+        // Für dich is an inbox (design A2, 2026-12-06): read entries fold under "Gelesen".
+        let fold = app.buttons["foryou.readToggle"]
+        if fold.waitForExistence(timeout: 30) { fold.tap() }
         // Newest activity first, so the thread just written is on top.
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Viel los \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "your thread is not listed")
@@ -289,9 +289,10 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-list")
     }
 
-    /// Threads list rows, V1 (2026-12-05): a named thread shows its name, an unnamed one its start
-    /// post; neither shows who started it. One line under it gives the channel and the count.
-    func testThreadRowsShowTitleOrStartPostWithoutAuthor() throws {
+    /// Threads list cards (design A2, Thorsten 2026-12-06, with #183's pins): a named thread shows
+    /// its name and not its start post, an unnamed one its start post in the name's place; both
+    /// give the channel and the count.
+    func testThreadCardsShowNameOrStartPost() throws {
         let anna = try TestServer.signIn(2), me = try TestServer.signIn(1)
         addTeardownBlock { anna.signOut(); me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -314,7 +315,6 @@ final class ThreadsUITests: XCTestCase {
         for row in [namedRow, unnamedRow] {
             XCTAssertTrue(row.label.contains("#"), "a row shows no channel: \(row.label)")
             XCTAssertTrue(row.label.contains("1 Antwort"), "a row shows no count: \(row.label)")
-            XCTAssertFalse(row.label.contains("Anna K."), "a row still shows who started it: \(row.label)")
         }
         XCTAssertFalse(namedRow.label.contains("Mit Namen \(stamp)"), "the named row shows its start post too: \(namedRow.label)")
         for (row, name) in [(namedRow, "thread-row-named"), (unnamedRow, "thread-row-unnamed")] {

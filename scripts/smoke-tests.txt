@@ -20,7 +20,7 @@ ReactionsUITests/testReactButtonAddsAReaction
 # Threads, read state, Für dich
 ThreadsUITests/testTapOnMessageOpensItsThread
 ReadStateUITests/testRoomMentionTurnsReadAndStaysRead
-FourTabsUITests/testFuerDichFiltersBadgeAndAlleGelesen
+FourTabsUITests/testFuerDichInboxBadgeAndAlleGelesen
 
 # Blog and discussions
 DiscussionUITests/testReaderOpensDiscussionAndSwipesBack
