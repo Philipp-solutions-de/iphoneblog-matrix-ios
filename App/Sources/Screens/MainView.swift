@@ -65,6 +65,8 @@ struct MainView: View {
         // The selected tab in teal, the selected "one" in the #one red (Philip's point, approved;
         // Thorsten's #one tint, 2026-11-20). Only the selected item takes the tint.
         .tint(isOneTab ? Theme.coral : Theme.teal)
+        // The episode that plays, above the tab bar on every tab (MiniPlayer).
+        .modifier(MiniPlayerHost(players: EpisodePlayers.shared, router: router))
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
         .background(TabBadgeTint(isOne: isOneTab))
         // A long press on "Für dich": everything read, while there is something (haptic).

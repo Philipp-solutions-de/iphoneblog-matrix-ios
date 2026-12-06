@@ -161,7 +161,7 @@ struct OneChatTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
     @StateObject private var episodes: EpisodesModel
-    @StateObject private var players = EpisodePlayers()
+    @ObservedObject private var players = EpisodePlayers.shared
     @ObservedObject private var connection = ConnectionStatus.shared
 
     init(router: Router, session: ChatSession) {
