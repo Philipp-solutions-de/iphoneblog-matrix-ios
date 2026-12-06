@@ -278,9 +278,9 @@ struct OneRoomView: View {
     }
 }
 
-/// The #one rooms as chips, tap only (no swipe between rooms). Each shows its unread count, with
-/// "@" for a mention and 99+ as the cap. A room with news that is scrolled out of sight leaves a
-/// teal dot at that edge.
+/// The #one rooms as pills, tap only (no swipe between rooms): the open room with icon and name,
+/// the others as icons. Each shows its unread count, with "@" for a mention and 99+ as the cap.
+/// A room with news that is scrolled out of sight (many rooms) leaves a teal dot at that edge.
 private struct RoomBar: View {
     let rooms: [ChatSession.OneRoom]
     let current: String?
@@ -306,7 +306,7 @@ private struct RoomBar: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     ForEach(rooms) { room in
                         chip(room)
                             .id(room.id)
@@ -337,35 +337,59 @@ private struct RoomBar: View {
             .accessibilityIdentifier("one.roomBar.moreNews")
     }
 
+    /// Like the category tabs in Apple Mail (Thorsten, 2026-12-06): the open room's pill shows
+    /// its icon and name in the #one red, every other room only its icon, with its unread count
+    /// as a badge on the corner. Switching rooms grows the new pill and shrinks the old one.
     private func chip(_ room: ChatSession.OneRoom) -> some View {
         let selected = room.id == current
         let count = unread(room.id)
         let mentions = summary(room.id)?.unreadMentions ?? 0
         return Button { select(room.id) } label: {
             HStack(spacing: 6) {
-                Text("#\(room.name)")
-                    .font(.system(size: 15, weight: selected || count > 0 ? .semibold : .regular))
-                if count > 0 {
-                    HStack(spacing: 2) {
-                        if mentions > 0 { Text("@") }
-                        Text(count > 99 ? "99+" : "\(count)")
-                    }
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(selected ? Theme.teal : .white)
-                    .padding(.horizontal, 6)
-                    .frame(minWidth: 20, minHeight: 20)
-                    .background(selected ? Color.white : Theme.teal, in: Capsule())
+                Image(systemName: OneRoomIcon.symbol(forRoom: room.name))
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 20)
+                if selected {
+                    Text("#\(room.name)")
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
+                    if count > 0 { badge(count: count, mentions: mentions, selected: true) }
                 }
             }
             .foregroundStyle(selected ? .white : Theme.ink)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 34)
-            .background(selected ? Theme.teal : Theme.line.opacity(0.5), in: Capsule())
+            .padding(.horizontal, selected ? 12 : 7)
+            .frame(minWidth: 34, minHeight: 34)
+            .background(selected ? Theme.coral : Theme.line.opacity(0.5), in: Capsule())
+            .overlay(alignment: .topTrailing) {
+                if !selected && count > 0 {
+                    badge(count: count, mentions: mentions, selected: false)
+                        .scaleEffect(0.85)
+                        .offset(x: 6, y: -5)
+                }
+            }
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: selected)
         .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions > 0 ? ", Erwähnung" : "") : room.name)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("one-room")
+    }
+
+    /// The unread count, "@" first for a mention, 99+ as the cap.
+    private func badge(count: Int, mentions: Int, selected: Bool) -> some View {
+        HStack(spacing: 2) {
+            if mentions > 0 { Text("@") }
+            Text(count > 99 ? "99+" : "\(count)")
+        }
+        .font(.system(size: 12, weight: .bold))
+        .foregroundStyle(selected ? Theme.coralText : .white)
+        .padding(.horizontal, 6)
+        .frame(minWidth: 20, minHeight: 20)
+        .background(selected ? Color.white : Theme.teal, in: Capsule())
+        .overlay { if !selected { Capsule().stroke(Theme.background, lineWidth: 2) } }
     }
 }
 

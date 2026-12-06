@@ -76,7 +76,10 @@ final class FourTabsUITests: XCTestCase {
         defer { me.signOut(); other.signOut() }
         let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
         var last = ""
-        for (n, name) in ["Entertainment und Kultur", "Technik und Zubehör", "Market und Kleinanzeigen"].enumerated() {
+        // The other rooms show only their icons, so it takes many rooms to fill the bar.
+        let names = ["Entertainment und Kultur", "Technik und Zubehör", "Market und Kleinanzeigen", "Fotos",
+                     "Podcasts", "Apps", "Zubehör", "Reisen"]
+        for (n, name) in names.enumerated() {
             let id = try me.createRoom(name)
             try me.addChild(id, toSpace: space, order: "z\(n)")
             sleep(1) // Synapse limits how fast rooms are made
@@ -87,7 +90,7 @@ final class FourTabsUITests: XCTestCase {
         try other.join(last)
         try other.send("Ganz hinten \(Int(Date().timeIntervalSince1970))", in: last)
         let app = launch(tab: "chat", room: room)
-        XCTAssertTrue(app.buttons.matching(identifier: "one-room").element(boundBy: 4).waitForExistence(timeout: 120), "the new rooms are not in the bar")
+        XCTAssertTrue(app.buttons.matching(identifier: "one-room").element(boundBy: 9).waitForExistence(timeout: 120), "the new rooms are not in the bar")
         let dot = app.descendants(matching: .any)["one.roomBar.moreNews"]
         if !dot.waitForExistence(timeout: 30) { save(app, "debug-dot") }
         XCTAssertTrue(dot.exists, "no dot for the room with news out of sight")
