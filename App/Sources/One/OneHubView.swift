@@ -807,21 +807,9 @@ struct EpisodeCard: View {
     }
 
     /// D: the length with the type's symbol in the top-right corner, "▶ 25:32" or "🎧 45 Min".
+    /// D: the length with the type's symbol in the top-right corner (EpisodeLengthBadge).
     @ViewBuilder private var durationPill: some View {
-        // No length known, no badge: a lone symbol said nothing (Thorsten, 2026-12-06: "nur das
-        // Kopfhörersymbol").
-        if style == .dauer, let seconds = Self.length(episode, entry) {
-            HStack(spacing: 4) {
-                Image(systemName: typeSymbol).font(.system(size: 10, weight: .bold))
-                Text(episode.isAudio ? "\(max(1, Int((seconds / 60).rounded()))) Min" : Episode.duration(seconds))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(episode.isAudio ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(Theme.coral), in: Capsule())
-            .padding(7)
-            .accessibilityLabel(typeName)
-        }
+        if style == .dauer { EpisodeLengthBadge(episode: episode, entry: entry).padding(7) }
     }
 
     /// The length for D's badge: what the player measured (kept and synced with the progress),
