@@ -97,6 +97,8 @@ final class EpisodePlayer: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 if rate > 0 { self.started = true; if Self.speeds.contains(rate) { self.speed = rate } }
+                // Paused, or played to the end: the place goes to the other devices now.
+                else if self.started { self.record(); self.progress.flush() }
             }
         }
         if let captionURL {
@@ -140,6 +142,8 @@ final class EpisodePlayer: ObservableObject {
         Task {
             await prepare()
             await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            record()
+            progress.flush()
             updateCaption()
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
             try? AVAudioSession.sharedInstance().setActive(true)
@@ -156,6 +160,7 @@ final class EpisodePlayer: ObservableObject {
         position = target
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         record()
+        progress.flush()
         updateCaption()
     }
 
@@ -171,7 +176,8 @@ final class EpisodePlayer: ObservableObject {
         speed == 1 ? "1×" : (speed.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(0...2))) + "×")
     }
 
-    /// Saves where it stands; called on every tick and when the page goes.
+    /// Saves where it stands; called once a second while playing and when the page goes.
+    /// PlaybackProgress hands it to ProgressSync, which sends at most every 15 s.
     func record() {
         guard duration > 0, position > 0 else { return }
         progress.record(videoID, position: position, duration: duration)
@@ -179,6 +185,7 @@ final class EpisodePlayer: ObservableObject {
 
     func stop() {
         record()
+        progress.flush()
         player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil

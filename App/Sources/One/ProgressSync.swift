@@ -1,0 +1,271 @@
+import Foundation
+import OSLog
+import UIKit
+
+/// Carries PlaybackProgress to the account's progress service on the homeserver, so the web
+/// chat and another device resume at the same place (infra ADR-0001, §3 and §7).
+///
+/// - `GET /_iphoneblog/v1/progress?since=<ms>` on launch, on opening #one and on coming back to
+///   the foreground; what is newer than this device's copy wins.
+/// - `PUT /_iphoneblog/v1/progress` with every pending key, at most 200 a request: every 15 s
+///   while playing, and at once on pause, seek, the end, closing the page and going to the
+///   background.
+/// - `DELETE /_iphoneblog/v1/progress` for "Wiedergabeverlauf löschen".
+///
+/// Signed out it does nothing and progress stays on the device. Any failure keeps the local
+/// copy and its pending keys and tries again later, with a growing pause; a 404 (the service is
+/// not there yet) pauses ten minutes. Playback never waits for it.
+@MainActor
+final class ProgressSync {
+    struct Account: Equatable {
+        /// The homeserver's base URL, as the client knows it.
+        let base: URL
+        let token: String
+        /// The Matrix user, to keep `since` per account.
+        let user: String
+    }
+
+    static let shared = ProgressSync(progress: .shared)
+    nonisolated static let path = "/_iphoneblog/v1/progress"
+    /// While playing, one PUT at most this often.
+    static let interval: TimeInterval = 15
+    /// The service takes at most this many entries a request.
+    static let batch = 200
+
+    /// The signed-in account, read at each call so a refreshed token counts; nil signed out.
+    var account: @MainActor () async -> Account? = { nil }
+
+    private let progress: PlaybackProgress
+    private let session: URLSession
+    private let defaults: UserDefaults
+    private let now: () -> Date
+    private var lastPush: Date = .distantPast
+    private var lastPull: Date = .distantPast
+    /// No request before this, after a failure.
+    private var pausedUntil: Date = .distantPast
+    private var failures = 0
+    private var running = false
+    private var again = false
+    private var observers: [NSObjectProtocol] = []
+    private let log = Logger(subsystem: Brand.bundleID, category: "progress")
+    private static let sinceKey = "one.playback.since"
+    private static let deleteKey = "one.playback.deleteAll"
+
+    init(progress: PlaybackProgress, session: URLSession = .shared, defaults: UserDefaults = .standard,
+         now: @escaping () -> Date = Date.init, observeApp: Bool = true) {
+        self.progress = progress
+        self.session = session
+        self.defaults = defaults
+        self.now = now
+        progress.flushHook = { [weak self] urgent in self?.changed(urgent: urgent) }
+        guard observeApp else { return }
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.enterBackground() }
+        })
+        observers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { Task { await self?.sync() } }
+        })
+    }
+
+    // MARK: - Triggers
+
+    /// A place changed. Urgent (pause, seek, end, close): send now; else at most every 15 s.
+    func changed(urgent: Bool) {
+        guard urgent || now().timeIntervalSince(lastPush) >= Self.interval else { return }
+        Task { await push() }
+    }
+
+    /// Launch, opening #one, the foreground: fetch what is newer, then send what is pending.
+    func sync(force: Bool = true) async {
+        guard force || now().timeIntervalSince(lastPull) >= 10 else { return }
+        await run { account in
+            try await self.sendDeleteIfPending(account)
+            try await self.pull(account)
+            try await self.pushPending(account)
+        }
+    }
+
+    func push() async {
+        await run { account in
+            try await self.sendDeleteIfPending(account)
+            try await self.pushPending(account)
+        }
+    }
+
+    /// "Wiedergabeverlauf löschen". The device forgets at once; the service when it answers.
+    /// True when the service confirmed it, false when it waits for the next sync.
+    func deleteAll() async -> Bool {
+        progress.clearSynced()
+        defaults.set(true, forKey: Self.deleteKey)
+        clearSince()
+        pausedUntil = .distantPast
+        guard let account = await account() else { return false }
+        do {
+            try await sendDeleteIfPending(account)
+            return true
+        } catch {
+            log.info("progress delete waits: \(String(describing: error), privacy: .public)")
+            return false
+        }
+    }
+
+    private func enterBackground() {
+        let task = UIApplication.shared.beginBackgroundTask(withName: "progress")
+        Task {
+            await push()
+            if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+        }
+    }
+
+    // MARK: - Requests
+
+    enum Failure: Error, Equatable {
+        case status(Int)
+        case body
+    }
+
+    /// One request chain at a time; a trigger while one runs runs it once more afterwards.
+    private func run(_ body: @escaping (Account) async throws -> Void) async {
+        guard now() >= pausedUntil, let account = await account() else { return }
+        if running { again = true; return }
+        running = true
+        defer { running = false }
+        repeat {
+            again = false
+            do {
+                try await body(account)
+                failures = 0
+            } catch {
+                failures += 1
+                let pause: TimeInterval
+                if case Failure.status(404) = error { pause = 600 } else { pause = min(600, Self.interval * pow(2, Double(failures - 1))) }
+                pausedUntil = now().addingTimeInterval(pause)
+                log.info("progress sync failed, next try in \(Int(pause)) s: \(String(describing: error), privacy: .public)")
+                return
+            }
+        } while again
+    }
+
+    private func sendDeleteIfPending(_ account: Account) async throws {
+        guard defaults.bool(forKey: Self.deleteKey) else { return }
+        var request = Self.request(account, method: "DELETE")
+        request.timeoutInterval = 20
+        let (_, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw Failure.status(status) }
+        defaults.removeObject(forKey: Self.deleteKey)
+    }
+
+    private func pull(_ account: Account) async throws {
+        var request = Self.request(account, method: "GET", since: since(account))
+        request.timeoutInterval = 20
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        lastPull = now()
+        if status == 304 { return }
+        guard status == 200 else { throw Failure.status(status) }
+        guard let answer = try? JSONDecoder().decode(ProgressWire.Answer.self, from: data) else { throw Failure.body }
+        progress.merge(answer.items.mapValues(\.entry))
+        if let serverNow = answer.now { setSince(serverNow, account) }
+    }
+
+    private func pushPending(_ account: Account) async throws {
+        let all = progress.pendingEntries()
+        guard !all.isEmpty else { return }
+        lastPush = now()
+        let keys = all.keys.sorted()
+        for start in stride(from: 0, to: keys.count, by: Self.batch) {
+            let slice = Dictionary(uniqueKeysWithValues: keys[start..<min(start + Self.batch, keys.count)].map { ($0, all[$0]!) })
+            // An entry the service would refuse (over 6 h, no time) stays on the device only.
+            let items = slice.compactMapValues(ProgressWire.Item.init)
+            let refused = slice.filter { items[$0.key] == nil }
+            if !refused.isEmpty { progress.markSent(refused) }
+            guard !items.isEmpty else { continue }
+            var request = Self.request(account, method: "PUT")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(ProgressWire.Body(items: items))
+            request.timeoutInterval = 30
+            let (data, response) = try await session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 400 {
+                // Our body is wrong; sending it again cannot help. The device keeps the places.
+                log.error("progress PUT refused (400); \(slice.count) entries stay local")
+                progress.markSent(slice)
+                continue
+            }
+            guard status == 200 else { throw Failure.status(status) }
+            progress.markSent(slice)
+            // The entries as stored: another device's newer place wins here too.
+            if let answer = try? JSONDecoder().decode(ProgressWire.Answer.self, from: data) {
+                progress.merge(answer.items.mapValues(\.entry))
+            }
+        }
+    }
+
+    nonisolated static func request(_ account: Account, method: String, since: Int64? = nil) -> URLRequest {
+        var components = URLComponents(url: account.base, resolvingAgainstBaseURL: false) ?? URLComponents()
+        components.path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty
+            ? path : "/" + components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path
+        if let since { components.queryItems = [URLQueryItem(name: "since", value: String(since))] }
+        var request = URLRequest(url: components.url ?? account.base)
+        request.httpMethod = method
+        request.setValue("Bearer \(account.token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        return request
+    }
+
+    // MARK: - since, per account
+
+    private func since(_ account: Account) -> Int64? {
+        (defaults.dictionary(forKey: Self.sinceKey)?[account.user] as? NSNumber)?.int64Value
+    }
+
+    private func setSince(_ value: Int64, _ account: Account) {
+        defaults.set([account.user: NSNumber(value: value)], forKey: Self.sinceKey)
+    }
+
+    private func clearSince() { defaults.removeObject(forKey: Self.sinceKey) }
+}
+
+/// The service's JSON (ADR-0001 §3): `pos` and `dur` in seconds, `done`, `at` in ms.
+enum ProgressWire {
+    struct Item: Codable, Equatable {
+        let pos: Double
+        let dur: Double
+        let done: Bool
+        let at: Int64
+
+        /// Nil when the service would refuse it: no length, over 6 h, or no time.
+        init?(_ entry: PlaybackProgress.Entry) {
+            guard let at = entry.at, entry.duration > 0, entry.duration <= 6 * 3600, entry.position.isFinite else { return nil }
+            dur = entry.duration
+            pos = min(max(0, entry.position), entry.duration)
+            done = entry.finished
+            self.at = Int64(at)
+        }
+
+        var entry: PlaybackProgress.Entry {
+            PlaybackProgress.Entry(position: done ? 0 : pos, duration: dur, finished: done, at: Double(at))
+        }
+    }
+
+    struct Body: Encodable {
+        let items: [String: Item]
+    }
+
+    struct Answer: Decodable {
+        let items: [String: Item]
+        let now: Int64?
+    }
+}
+
+extension ChatSession {
+    /// The account the progress service knows: the homeserver the client talks to, its current
+    /// access token (refreshed by the SDK) and the Matrix user.
+    func progressAccount() -> ProgressSync.Account? {
+        guard let base = URL(string: client.homeserver()), let token = try? client.session().accessToken else { return nil }
+        return ProgressSync.Account(base: base, token: token, user: userID)
+    }
+}
