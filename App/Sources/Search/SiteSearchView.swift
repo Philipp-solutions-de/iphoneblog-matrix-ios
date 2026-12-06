@@ -22,6 +22,9 @@ struct SiteSearchOverlay: View {
     @State private var listHeight: CGFloat = 0
 
     private static let barHeight: CGFloat = 36
+    /// Design round: Liquid Glass and the system's materials instead of our own card
+    /// (IPHONEBLOG_SEARCH_STYLE=glass, SiteSearchStyle).
+    private let glass = SiteSearchStyle.current == .glass
 
     private var hasQuery: Bool { !model.query.trimmingCharacters(in: .whitespaces).isEmpty }
     private var motion: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
@@ -42,8 +45,14 @@ struct SiteSearchOverlay: View {
             let maxPanel = max(min(screen * 2 / 3, geo.size.height - panelTop - 12), 120)
 
             ZStack(alignment: .topLeading) {
-                // The page stays behind, dimmed a little; a tap on it closes the search.
-                Color.black.opacity(expanded ? (colorScheme == .dark ? 0.45 : 0.22) : 0)
+                // The page stays behind, dimmed a little (glass: blurred); a tap on it closes the search.
+                Group {
+                    if glass {
+                        Rectangle().fill(.ultraThinMaterial).opacity(expanded ? 1 : 0)
+                    } else {
+                        Color.black.opacity(expanded ? (colorScheme == .dark ? 0.45 : 0.22) : 0)
+                    }
+                }
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
@@ -84,7 +93,7 @@ struct SiteSearchOverlay: View {
                     .foregroundStyle(Theme.ink)
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: Self.barHeight, height: Self.barHeight)
-                    .background(Theme.surface, in: Circle())
+                    .modifier(SearchChrome(glass: glass, shape: Circle(), fill: Theme.surface))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Suche schließen")
@@ -124,17 +133,17 @@ struct SiteSearchOverlay: View {
         .padding(.leading, 12)
         .padding(.trailing, model.query.isEmpty ? 12 : 4)
         .frame(maxWidth: .infinity, minHeight: Self.barHeight, maxHeight: Self.barHeight)
-        .background(Theme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1 / 3))
+        .modifier(SearchChrome(glass: glass, shape: Capsule(), fill: Theme.surface))
+        .overlay { if !glass { Capsule().strokeBorder(Theme.line, lineWidth: 1 / 3) } }
     }
 
     // MARK: The hits
 
     private func panel(maxHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
-            SiteSearchChips(filter: $model.filter, counts: model.counts, inset: 12)
+            SiteSearchChips(filter: $model.filter, counts: model.counts, inset: 12, onGlass: glass)
             if model.hits.isEmpty {
-                status
+                SiteSearchStatus(model: model)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 20)
                     .padding(.horizontal, 16)
@@ -144,17 +153,14 @@ struct SiteSearchOverlay: View {
                     .frame(height: min(max(listHeight, 1), maxHeight - 49))
             }
         }
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1 / 3))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.5 : 0.16), radius: 18, y: 8)
+        .modifier(SearchPanelChrome(glass: glass, dark: colorScheme == .dark))
     }
 
     private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(model.hits) { hit in
-                    cell(hit)
+                    SiteSearchHitCell(hit: hit, open: open)
                         .onAppear { if hit.id == model.hits.last?.id { model.loadMore() } }
                     if hit.id != model.hits.last?.id {
                         Rectangle().fill(Theme.line).frame(height: 1 / 3).padding(.leading, 16)
@@ -175,11 +181,25 @@ struct SiteSearchOverlay: View {
         .accessibilityIdentifier("site-search.list")
     }
 
-    private func cell(_ hit: SiteSearchHit) -> some View {
+    // MARK: Closing
+
+    /// The field folds back into the magnifier, then the overlay goes.
+    private func dismiss() {
+        focused = false
+        guard let motion else { close(); return }
+        withAnimation(motion) { expanded = false } completion: { close() }
+    }
+}
+
+/// One hit with, for a post merged with its video and discussion, a line for each.
+struct SiteSearchHitCell: View {
+    let hit: SiteSearchHit
+    let open: (SiteSearchHit) -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button { open(hit) } label: { SiteSearchRow(hit: hit) }
                 .buttonStyle(.plain)
-            // A post merged with its video and discussion: each opens on its own.
             if let video = hit.videoHit {
                 SiteSearchSubline(text: hit.videoLine, systemImage: "play.circle", id: "search.video") { open(video) }
             }
@@ -191,10 +211,13 @@ struct SiteSearchOverlay: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
+}
 
-    /// What the panel says while it has no hits: small, in the panel, not a page of its own.
-    @ViewBuilder
-    private var status: some View {
+/// What the search says while it has no hits: small, not a page of its own.
+struct SiteSearchStatus: View {
+    @ObservedObject var model: SiteSearchModel
+
+    var body: some View {
         switch model.state {
         case .searching, .idle:
             ProgressView().accessibilityIdentifier("site-search.loading")
@@ -216,15 +239,6 @@ struct SiteSearchOverlay: View {
         }
         .multilineTextAlignment(.center)
     }
-
-    // MARK: Closing
-
-    /// The field folds back into the magnifier, then the overlay goes.
-    private func dismiss() {
-        focused = false
-        guard let motion else { close(); return }
-        withAnimation(motion) { expanded = false } completion: { close() }
-    }
 }
 
 /// Alle · Beiträge · Videos · Links · Chat, each with its count from the server.
@@ -232,6 +246,8 @@ struct SiteSearchChips: View {
     @Binding var filter: SiteSearchFilter
     let counts: [String: Int]
     var inset: CGFloat = Theme.Space.page
+    /// On Liquid Glass: no background of their own, the chips on the system's fill.
+    var onGlass = false
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -241,8 +257,8 @@ struct SiteSearchChips: View {
             .padding(.horizontal, inset)
             .padding(.vertical, 8)
         }
-        .background(Theme.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1 / 3) }
+        .background(onGlass ? Color.clear : Theme.background)
+        .overlay(alignment: .bottom) { if !onGlass { Rectangle().fill(Theme.line).frame(height: 1 / 3) } }
     }
 
     private func chip(_ option: SiteSearchFilter) -> some View {
@@ -260,7 +276,7 @@ struct SiteSearchChips: View {
             .foregroundStyle(selected ? .white : Theme.ink2)
             .padding(.horizontal, 12)
             .frame(minHeight: 32)
-            .background(selected ? Theme.teal : Theme.surface, in: Capsule())
+            .background(selected ? AnyShapeStyle(Theme.teal) : (onGlass ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Theme.surface)), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(counts.isEmpty ? option.title : "\(option.title), \(count)")

@@ -31,6 +31,11 @@ struct SiteSearchButton: View {
     @State private var frame: CGRect = .zero
 
     var body: some View {
+        // Design round: with iOS 26's search tab the magnifiers go (IPHONEBLOG_SEARCH_STYLE=tab).
+        if SiteSearchStyle.current != .tab { button }
+    }
+
+    private var button: some View {
         Button { action(frame) } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 16, weight: .semibold))

@@ -80,6 +80,9 @@ final class Router: ObservableObject {
     /// leftwards out of it. Zero when the search was opened another way.
     var siteSearchAnchor: CGRect = .zero
 
+    /// Opens a hit where it lives; MainView sets it (the search styles' lists call it).
+    var openSearchHit: (SiteSearchHit) -> Void = { _ in }
+
     func openSiteSearch(from anchor: CGRect) {
         siteSearchAnchor = anchor
         showSiteSearch = true
