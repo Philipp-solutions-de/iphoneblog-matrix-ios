@@ -90,6 +90,20 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         return Self.dateFormat.string(from: date)
     }
 
+    /// "3. Nov.": the short date in the cover flow's caption, without the weekday (Thorsten,
+    /// 2026-12-06, design D).
+    var shortDateLabel: String {
+        guard let date = publishedDate else { return "" }
+        return Self.shortDateFormat.string(from: date)
+    }
+
+    /// The title without a leading "Kalenderwoche 48:", where "KW 48" already stands above it.
+    var titleWithoutWeek: String {
+        guard let range = title.range(of: #"^Kalenderwoche\s+\d+\s*:\s*"#, options: .regularExpression) else { return title }
+        let rest = title[range.upperBound...]
+        return rest.isEmpty ? title : String(rest)
+    }
+
     /// German captions first, else the first listed.
     var caption: Caption? { captions.first { $0.lang == "de" } ?? captions.first }
 
@@ -115,6 +129,13 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         // A fixed pattern: the template "EEE d MMM" comes out as "Di. 17. Nov." or "Di., 17. Nov."
         // depending on the OS's ICU data, and CI and the phones differ.
         format.dateFormat = "EEE, d. MMM"
+        return format
+    }()
+
+    private static let shortDateFormat: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "de_DE")
+        format.dateFormat = "d. MMM"
         return format
     }()
 
