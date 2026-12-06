@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// One episode (spec-ios.md "Episode page"): the player inline at the top, the poster until it
-/// plays; then title, date, duration and the show notes. "Im Chat besprechen" waits for an
-/// episode's chat thread, which does not exist yet (open item in the spec).
+/// plays; then number, date, duration and title, the post's discussion, and the show notes.
 struct EpisodeView: View {
     let episode: Episode
     @ObservedObject var player: EpisodePlayer
@@ -67,21 +66,28 @@ private struct EpisodePage: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("episode.title")
-                    // The post's discussion, between the title and the notes (Thorsten, 2026-12-06).
-                    EpisodeDiscussionCard(episode: episode, router: router)
-                        .padding(.top, 6)
-                    if let notes = ShowNotes.text(episode.notesHTML) {
-                        Text(notes)
-                            .font(Theme.Font.reading)
-                            .foregroundStyle(Theme.ink2)
-                            .tint(Theme.teal)
-                            .padding(.top, 6)
-                            .accessibilityIdentifier("episode.notes")
-                    }
                 }
                 .padding(.horizontal, Theme.Space.page)
                 .padding(.top, 14)
-                .padding(.bottom, 30)
+
+                // Under the video: the metadata above, then the post's discussion, then the
+                // article text (Thorsten, 2026-12-06). The discussion pads its own rows.
+                EpisodeDiscussionCard(episode: episode, router: router)
+                    .padding(.top, 20)
+
+                if let notes = ShowNotes.text(episode.notesHTML) {
+                    Divider().overlay(Theme.line)
+                        .padding(.horizontal, Theme.Space.page)
+                        .padding(.top, 10)
+                    Text(notes)
+                        .font(Theme.Font.reading)
+                        .foregroundStyle(Theme.ink2)
+                        .tint(Theme.teal)
+                        .padding(.horizontal, Theme.Space.page)
+                        .padding(.top, 16)
+                        .accessibilityIdentifier("episode.notes")
+                }
+                Color.clear.frame(height: 30)
             }
         }
         .background(Theme.background)
