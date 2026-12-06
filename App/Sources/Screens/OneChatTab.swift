@@ -294,46 +294,120 @@ struct OneRoomView: View {
     }
 }
 
-/// The #one rooms as pills, tap only (no swipe between rooms): the open room with icon and name,
-/// the others as icons with a dot for news; the open one counts its unread, with "@" for a
-/// mention and 99+ as the cap. A room with news that is scrolled out of sight (many rooms) leaves
-/// a teal dot at that edge.
+/// The #one rooms as pills, tap only (no swipe between rooms), like the category tabs in Apple
+/// Mail (Thorsten, 2026-12-06): the open room's pill shows icon and name in teal and takes the rest
+/// of the row; every other room is a light capsule of one width with its icon in grey and, with
+/// news, a dot at the icon's corner. The open one counts its unread, with "@" for a mention and
+/// 99+ as the cap. A room with news scrolled out of sight (many rooms) leaves a teal dot at that edge.
+///
+/// Smooth on a tap (Thorsten: "der Resize ruckelt"): every pill's width is computed here, not
+/// measured, so nothing re-measures while it animates; one spring moves the teal capsule
+/// (matchedGeometryEffect), resizes the pills and scrolls to the new one in one transaction; the
+/// room below, a whole timeline to build, changes only as the spring arrives (0.28 s), so building
+/// it never stalls the animation. No state is written per frame: the edge dots follow visibility
+/// changes, not frames.
 private struct RoomBar: View {
     let rooms: [ChatSession.OneRoom]
     let current: String?
     let summary: (String) -> RoomSummary?
     let select: (String) -> Void
 
-    @State private var frames: [String: CGRect] = [:]
+    /// The pill shown as open: moves at once on a tap; `current` follows after the spring.
+    @State private var shown: String?
     @State private var width: CGFloat = 0
+    @State private var visible: Set<String> = []
+    @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let spring = Animation.spring(duration: 0.32, bounce: 0.12)
+    private static let roomDelay: TimeInterval = 0.28
+    private static let height: CGFloat = 36
+    private static let spacing: CGFloat = 8
+    /// The other rooms' pills: twice the icon-only 48 when there is room, never under 64.
+    private static let inactive: ClosedRange<CGFloat> = 64...96
+    private static let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+    private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
+
+    private var open: String? { shown ?? current }
     private func unread(_ id: String) -> Int { summary(id)?.unreadMessages ?? 0 }
+    private func mentions(_ id: String) -> Int { summary(id)?.unreadMentions ?? 0 }
+
+    // MARK: Widths
+
+    private static func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    /// Icon, label and padding of a room's open pill, without its count.
+    private static func labelWidth(_ room: ChatSession.OneRoom) -> CGFloat {
+        14 + 20 + 6 + textWidth("#\(room.name)", font) + 14
+    }
+
+    private func badgeWidth(_ id: String) -> CGFloat {
+        let count = unread(id)
+        guard count > 0 else { return 0 }
+        let text = (mentions(id) > 0 ? "@" : "") + (count > 99 ? "99+" : "\(count)")
+        return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
+    }
+
+    /// One width for every other room, the same whichever room is open, so a tap resizes only the
+    /// two pills that swap: what the widest open pill leaves, within `inactive`.
+    private var inactiveWidth: CGFloat {
+        guard rooms.count > 1 else { return Self.inactive.upperBound }
+        let widest = rooms.map(Self.labelWidth).max() ?? 0
+        let others = CGFloat(rooms.count - 1)
+        let free = width - 2 * Theme.Space.page - others * Self.spacing - widest
+        return min(Self.inactive.upperBound, max(Self.inactive.lowerBound, (free / others).rounded(.down)))
+    }
+
+    /// The open pill: the rest of the row, at least its label and count.
+    private var openWidth: CGFloat {
+        guard let open, let room = rooms.first(where: { $0.id == open }) else { return 0 }
+        let others = CGFloat(rooms.count - 1)
+        let rest = width - 2 * Theme.Space.page - others * (inactiveWidth + Self.spacing)
+        return max(Self.labelWidth(room) + badgeWidth(open), rest.rounded(.down))
+    }
+
+    // MARK: Edge dots
 
     private var hiddenNews: (left: Bool, right: Bool) {
+        let ids = rooms.map(\.id)
+        guard let first = ids.firstIndex(where: visible.contains),
+              let last = ids.lastIndex(where: visible.contains) else { return (false, false) }
         var left = false, right = false
-        for room in rooms where unread(room.id) > 0 && room.id != current {
-            guard let frame = frames[room.id] else { continue }
-            if frame.minX < 0 { left = true }
-            if frame.maxX > width { right = true }
+        for (index, id) in ids.enumerated() where id != open && unread(id) > 0 && !visible.contains(id) {
+            if index < first { left = true }
+            if index > last { right = true }
         }
         return (left, right)
     }
 
+    // MARK: Views
+
     var body: some View {
-        // One row across the width, as in Mail; with more rooms than fit, the row scrolls.
-        ViewThatFits(in: .horizontal) {
-            row.accessibilityIdentifier("one.roomBar")
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) { row }
-                    .accessibilityIdentifier("one.roomBar")
-                    .onChange(of: current) { _, id in
-                        guard let id else { return }
-                        if reduceMotion { proxy.scrollTo(id) } else { withAnimation { proxy.scrollTo(id) } }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Self.spacing) {
+                    ForEach(rooms) { room in
+                        chip(room, proxy: proxy)
+                            .id(room.id)
+                            .onScrollVisibilityChange(threshold: 0.6) { seen in
+                                if seen { visible.insert(room.id) } else { visible.remove(room.id) }
+                            }
                     }
+                }
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.vertical, 8)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .accessibilityIdentifier("one.roomBar")
+            .onChange(of: current) { _, id in
+                // Opened elsewhere (the hub, a mention): no spring, the pill is simply there.
+                guard id != shown else { return }
+                shown = id
+                if let id { proxy.scrollTo(id) }
             }
         }
-        .coordinateSpace(name: "roomBar")
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .leading) { if hiddenNews.left { edgeDot.padding(.leading, 3) } }
         .overlay(alignment: .trailing) { if hiddenNews.right { edgeDot.padding(.trailing, 3) } }
@@ -341,17 +415,21 @@ private struct RoomBar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
-    private var row: some View {
-        HStack(spacing: 8) {
-            ForEach(rooms) { room in
-                chip(room)
-                    .id(room.id)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("roomBar")) } action: { frames[room.id] = $0 }
-            }
+    private func tap(_ id: String, proxy: ScrollViewProxy) {
+        guard id != open else { return }
+        if reduceMotion {
+            shown = id
+            proxy.scrollTo(id)
+            select(id)
+            return
         }
-        .padding(.horizontal, Theme.Space.page)
-        .padding(.vertical, 8)
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: current)
+        withAnimation(Self.spring) {
+            shown = id
+            proxy.scrollTo(id)
+        }
+        // The room once the pill has (almost) arrived: the spring's completion came 0.6 s after
+        // the tap, too late for the room; at 0.28 s the last frames move a pixel or two.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.roomDelay) { select(id) }
     }
 
     private var edgeDot: some View {
@@ -361,16 +439,10 @@ private struct RoomBar: View {
             .accessibilityIdentifier("one.roomBar.moreNews")
     }
 
-    /// Like the category tabs in Apple Mail (Thorsten, 2026-12-06): the open room's pill shows
-    /// its icon and name on the darker #one red (coralButton, 4.6:1 for the white text) and takes
-    /// the rest of the row; every other room is a
-    /// light capsule of one width with only its icon in grey and, with news, a dot at the icon's
-    /// corner. Switching rooms grows the new pill and shrinks the old one.
-    private func chip(_ room: ChatSession.OneRoom) -> some View {
-        let selected = room.id == current
+    private func chip(_ room: ChatSession.OneRoom, proxy: ScrollViewProxy) -> some View {
+        let selected = room.id == open
         let count = unread(room.id)
-        let mentions = summary(room.id)?.unreadMentions ?? 0
-        return Button { select(room.id) } label: {
+        return Button { tap(room.id, proxy: proxy) } label: {
             HStack(spacing: 6) {
                 Image(systemName: OneRoomIcon.symbol(forRoom: room.name))
                     .font(.system(size: 15, weight: .semibold))
@@ -381,6 +453,7 @@ private struct RoomBar: View {
                                 .frame(width: 7, height: 7)
                                 .overlay(Circle().stroke(Theme.roomPill, lineWidth: 1.5))
                                 .offset(x: 3, y: -2)
+                                .transition(.opacity)
                         }
                     }
                 if selected {
@@ -388,20 +461,25 @@ private struct RoomBar: View {
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
                         .fixedSize()
-                        .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
-                    if count > 0 { badge(count: count, mentions: mentions) }
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    if count > 0 { badge(count: count, mentions: mentions(room.id)).transition(.opacity) }
                 }
             }
             .foregroundStyle(selected ? .white : Theme.ink3)
-            .padding(.horizontal, selected ? 14 : 0)
-            .frame(width: selected ? nil : 48, height: 36)
-            .frame(maxWidth: selected ? .infinity : nil)
-            .background(selected ? Theme.coralButton : Theme.roomPill, in: Capsule())
+            .frame(width: selected ? openWidth : inactiveWidth, height: Self.height)
+            .background {
+                ZStack {
+                    Capsule().fill(Theme.roomPill)
+                    if selected {
+                        Capsule().fill(Theme.roomPillOpen)
+                            .matchedGeometryEffect(id: "open", in: pill)
+                    }
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .layoutPriority(selected ? 1 : 0)
-        .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions > 0 ? ", Erwähnung" : "") : room.name)
+        .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions(room.id) > 0 ? ", Erwähnung" : "") : room.name)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("one-room")
     }
@@ -413,7 +491,7 @@ private struct RoomBar: View {
             Text(count > 99 ? "99+" : "\(count)")
         }
         .font(.system(size: 12, weight: .bold))
-        .foregroundStyle(Theme.coralText)
+        .foregroundStyle(Theme.roomPillOpen)
         .padding(.horizontal, 6)
         .frame(minWidth: 20, minHeight: 20)
         .background(Color.white, in: Capsule())
