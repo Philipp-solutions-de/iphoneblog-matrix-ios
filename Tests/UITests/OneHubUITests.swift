@@ -229,14 +229,10 @@ final class OneHubUITests: XCTestCase {
 
         let threads = app.buttons["one.threads"]
         if threads.waitForExistence(timeout: 10) {
-            // On CI's slower Mac the first tap right after back sometimes did nothing (PR #192,
-            // twice in shard 1; never locally): wait until the tile takes taps, and tap once more
-            // if the list is not there after 5 s.
-            let hittable = Date().addingTimeInterval(10)
-            while !threads.isHittable, Date() < hittable { usleep(200_000) }
             threads.tap()
-            if !app.navigationBars["Threads"].waitForExistence(timeout: 5) { threads.tap() }
-            XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "the Threads row does not open the list")
+            // The list's own filter, not the navigation bar: on CI's Mac the list opened on the
+            // first tap (PR #192's recording) while `navigationBars["Threads"]` stayed unfound.
+            XCTAssertTrue(app.segmentedControls["threads.filter"].waitForExistence(timeout: 10), "the Threads row does not open the list")
         }
     }
 
