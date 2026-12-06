@@ -30,6 +30,17 @@ struct OwnRoomScreen: View {
             roomName = name.isEmpty || name.hasPrefix("#") ? name : "#" + name
         }
         .onDisappear { timeline.left() }
+        #if DEBUG
+        // UI tests read how long a sent message took to show (IPHONEBLOG_EXPOSE_ECHO=1): the
+        // runner's own queries take seconds on CI, so a stopwatch in the test measures the runner.
+        .overlay(alignment: .topLeading) {
+            if ProcessInfo.processInfo.environment["IPHONEBLOG_EXPOSE_ECHO"] == "1", let delay = timeline.echoDelay {
+                Text("echo=\(Int(delay * 1000))")
+                    .font(.system(size: 1)).opacity(0.02)
+                    .accessibilityIdentifier("two.debug.echo")
+            }
+        }
+        #endif
     }
 
     /// As in "one": "Nachricht an #name" in a room, "Antworten…" in a thread.

@@ -171,6 +171,9 @@ final class OwnTimeline: ObservableObject {
     func send(_ content: RoomMessageEventContentWithoutRelation) {
         guard let timeline else { return }
         scrollToNewest += 1
+        #if DEBUG
+        echoWatch = (Date(), Set(items.compactMap { $0.message?.transactionID != nil ? $0.id : nil }))
+        #endif
         Task {
             do { _ = try await timeline.send(msg: content) } catch {
                 log.error("send failed: \(error.localizedDescription, privacy: .public)")
@@ -178,6 +181,23 @@ final class OwnTimeline: ObservableObject {
             }
         }
     }
+
+    #if DEBUG
+    /// UI tests: when the reader last sent, and the local echoes already there then. The view
+    /// reports when the new echo is on screen (`echoShown`).
+    private(set) var echoWatch: (started: Date, before: Set<String>)?
+    /// Seconds from the send to its local echo on screen, for TwoTabUITests (debug builds only).
+    @Published private(set) var echoDelay: TimeInterval?
+
+    /// The view drew these rows: a new local echo ends the watch.
+    func echoShown(rowIDs: [String]) {
+        guard let watch = echoWatch else { return }
+        let echoes = items.filter { $0.message?.transactionID != nil && !watch.before.contains($0.id) }.map(\.id)
+        guard echoes.contains(where: rowIDs.contains) else { return }
+        echoDelay = Date().timeIntervalSince(watch.started)
+        echoWatch = nil
+    }
+    #endif
 
     /// A failed message, tapped: try again.
     func retry(_ message: OwnMessage) {

@@ -132,6 +132,9 @@ final class OwnTimelineController: UIViewController, UICollectionViewDelegate {
             if let focused { self.scroll(toEvent: focused) }
             self.reportNewestVisible()
             self.loadOlderIfShort()
+            #if DEBUG
+            self.timeline.echoShown(rowIDs: ids)
+            #endif
         }
         appliedOnce = true
     }

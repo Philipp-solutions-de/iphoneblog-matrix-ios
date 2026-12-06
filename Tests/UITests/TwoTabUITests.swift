@@ -33,7 +33,8 @@ final class TwoTabUITests: XCTestCase {
     /// The tab bar's "two" opens the room bar and a room on our views; a message sent there
     /// shows at the end at once and turns sent.
     func testSendInTwoShowsAtTheEnd() throws {
-        let app = try launch(["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_ROOM": env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? ""])
+        let app = try launch(["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_ROOM": env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "",
+                              "IPHONEBLOG_EXPOSE_ECHO": "1"])
         let tab = app.tabBars.buttons["two"]
         XCTAssertTrue(tab.waitForExistence(timeout: 120), "no tab two")
         tab.tap()
@@ -47,12 +48,17 @@ final class TwoTabUITests: XCTestCase {
         composer.tap()
         let marker = "two\(Int.random(in: 10000...99999))"
         composer.typeText("Hallo aus two \(marker)")
-        let started = Date()
         app.buttons["two.send"].tap()
 
+        // "At once" is measured in the app, from the send to its local echo on screen: one query
+        // of the timeline takes 4 to 6 s on the CI Macs (runs 47502478899, 47504297564), so a
+        // stopwatch here timed the runner, not the app.
+        let echo = app.descendants(matching: .any)["two.debug.echo"]
+        XCTAssertTrue(echo.waitForExistence(timeout: 30), "the local echo never showed")
+        let millis = Int(echo.label.replacingOccurrences(of: "echo=", with: "")) ?? .max
+        XCTAssertLessThan(millis, 2000, "the message took \(millis) ms to show")
         let text = timeline.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", marker)).firstMatch
-        XCTAssertTrue(text.waitForExistence(timeout: 5), "the message did not show at once")
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertTrue(text.waitForExistence(timeout: 30), "the message is not in the timeline")
         // At the end: the lowest message on screen, just above the composer.
         XCTAssertTrue(text.isHittable, "the new message is not in view")
         XCTAssertGreaterThan(text.frame.maxY, composer.frame.minY - 200, "the new message is not at the end")

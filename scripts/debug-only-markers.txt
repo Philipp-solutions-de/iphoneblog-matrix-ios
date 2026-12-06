@@ -15,3 +15,5 @@ iphoneblog-ui-test-start
 # OwnChat/Media/MediaPlayground.swift: its launch argument and its autosend switch
 IPHONEBLOG_MEDIA_PLAYGROUND
 IPHONEBLOG_MEDIA_AUTOSEND
+# OwnChat/Timeline/OwnRoomScreen.swift: the send-to-echo time for TwoTabUITests
+IPHONEBLOG_EXPOSE_ECHO
