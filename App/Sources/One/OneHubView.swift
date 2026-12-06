@@ -518,6 +518,12 @@ final class PickerClick: @unchecked Sendable {
     @MainActor static let shared = PickerClick()
     /// iOS's own tick sounds, the picker's first; the first one this iPhone has is used.
     private static let candidates = ["wheels_of_time.caf", "nano/TimerWheelHoursDetent_Haptic.caf", "Tock.caf", "key_press_click.caf"]
+    /// The sound played slower than recorded, a share of its speed: 0.5 is an octave lower and
+    /// twice as long. iOS's tick was too high (Thorsten, 2026-12-06: "zu hoch … tiefere
+    /// Frequenz"); still a short detent, not a thud.
+    static let pitch: Double = 0.5
+    /// Each click's gain: 0.5 is 6 dB under the recording (Thorsten, 2026-12-06: "zu laut").
+    static let volume: Float = 0.5
     /// Every engine and session call, in order. User-interactive: a click is due on this frame.
     private let queue = DispatchQueue(label: "de.iphoneblog.picker-click", qos: .userInteractive)
     // The engine's state below is touched on `queue` only.
@@ -584,7 +590,9 @@ final class PickerClick: @unchecked Sendable {
             guard let file = try? AVAudioFile(forReading: url),
                   let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
                   (try? file.read(into: buffer)) != nil else { continue }
-            self.buffer = buffer
+            // The same samples at a lower sample rate: lower and longer, at no cost per click
+            // (a pitch unit in the chain would delay every click).
+            self.buffer = Self.slowed(buffer, by: Self.pitch) ?? buffer
             log.info("click from \(name, privacy: .public)")
             break
         }
@@ -595,10 +603,30 @@ final class PickerClick: @unchecked Sendable {
             let player = AVAudioPlayerNode()
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
+            player.volume = Self.volume
             players.append(player)
         }
         engine.prepare()
         self.engine = engine
+    }
+
+    /// A copy of `buffer` that claims `rate` times its sample rate, so the mixer plays it that
+    /// much slower and lower. nil when the format does not allow it.
+    private static func slowed(_ buffer: AVAudioPCMBuffer, by rate: Double) -> AVAudioPCMBuffer? {
+        let format = buffer.format
+        guard rate != 1,
+              let slow = AVAudioFormat(commonFormat: format.commonFormat, sampleRate: format.sampleRate * rate,
+                                       channels: format.channelCount, interleaved: format.isInterleaved),
+              let copy = AVAudioPCMBuffer(pcmFormat: slow, frameCapacity: buffer.frameLength) else { return nil }
+        copy.frameLength = buffer.frameLength
+        let from = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: buffer.audioBufferList))
+        let to = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        guard from.count == to.count else { return nil }
+        for (source, target) in zip(from, to) {
+            guard let data = source.mData, let into = target.mData else { return nil }
+            memcpy(into, data, Int(min(source.mDataByteSize, target.mDataByteSize)))
+        }
+        return copy
     }
 
     /// The session active and the engine running, its players ready. On `queue`.
