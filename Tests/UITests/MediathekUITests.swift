@@ -63,6 +63,7 @@ final class MediathekUITests: XCTestCase {
         XCTAssertLessThanOrEqual(mini.frame.width, 401, "the mini player spans the width: \(mini.frame)")
         XCTAssertGreaterThan(mini.frame.minX, window.midX, "the mini player is not on the trailing side: \(mini.frame)")
         XCTAssertGreaterThan(mini.frame.maxY, window.maxY - 120, "the mini player is not at the foot: \(mini.frame)")
+        sleep(1) // the card slides in
         save(app, "mediathek-miniplayer")
     }
 
@@ -79,8 +80,12 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(any["mediathek.videos"].exists, "no Videos shelf")
         XCTAssertTrue(any["mediathek.weeks"].exists, "no Kalenderwochen shelf")
         let room = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch
-        if !room.exists { app.swipeUp() }
-        XCTAssertTrue(room.waitForExistence(timeout: 30), "no room tiles")
+        // Below the shelves: in landscape two or three swipes down the page, on the hero's left
+        // edge so no shelf takes the swipe.
+        for _ in 0..<5 where !room.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.2)))
+        }
+        XCTAssertTrue(room.waitForExistence(timeout: 30) && room.isHittable, "no room tiles")
     }
 
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {

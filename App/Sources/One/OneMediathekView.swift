@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// #one's start screen on an iPad in a regular-width window, design B "Mediathek" (Thorsten,
-/// 2026-12-06): the newest episode as a hero across the full width, under the tab bar; then
+/// 2026-12-06): the newest episode as a hero across the full width, below the tab bar; then
 /// shelves that scroll sideways (Weiterschauen, Videos, Kalenderwochen) and the rooms as tiles
 /// across the width. A compact window shows `OneHubView` instead (`MediathekLayout`).
 struct OneMediathekView: View {
@@ -24,20 +24,19 @@ struct OneMediathekView: View {
 
     var body: some View {
         GeometryReader { window in
-            let top = window.safeAreaInsets.top
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     let shelves = shelves
                     if let hero = shelves.hero {
-                        MediathekHero(episode: hero, entry: progress.entry(hero.videoID), topInset: top,
-                                      height: MediathekLayout.heroHeight(width: window.size.width, height: window.size.height + top)) {
+                        MediathekHero(episode: hero, entry: progress.entry(hero.videoID),
+                                      height: MediathekLayout.heroHeight(width: window.size.width, height: window.size.height)) {
                             router.chatPath.append(.episode(hero))
                         } play: {
                             router.chatPath.append(.episode(hero))
                             EpisodePlayers.shared.player(for: hero).play()
                         }
                     } else {
-                        notice.padding(.top, top + 16)
+                        notice.padding(.top, 16)
                     }
                     if !shelves.continueWatching.isEmpty {
                         shelf("Weiterschauen", id: "continue", episodes: shelves.continueWatching, width: 300)
@@ -55,14 +54,11 @@ struct OneMediathekView: View {
                 }
                 .padding(.bottom, 96)
             }
-            .ignoresSafeArea(.container, edges: .top)
             .accessibilityIdentifier("one.mediathek")
         }
         .background(Theme.background)
         .navigationTitle("#one")
         .navigationBarTitleDisplayMode(.inline)
-        // The bar stands over the hero's picture; the title "#one" stays red on it.
-        .toolbarBackground(.hidden, for: .navigationBar)
         .modifier(OneHubTitleBar())
         .task { await episodes.load() }
         .refreshable { await episodes.load() }
@@ -130,67 +126,70 @@ struct OneMediathekView: View {
 private struct MediathekHero: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
-    let topInset: CGFloat
     let height: CGFloat
     let open: () -> Void
     let play: () -> Void
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            Color.black
-            if let poster = episode.poster {
-                // The small cached copy at once, the full picture over it once loaded: the hero
-                // is three times the cover flow's card.
-                CachedPoster(url: poster)
-                AsyncImage(url: poster, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() }
+        // The picture lies over a frame of the hero's size and cannot size it: filled, a poster
+        // grew the stack past the frame and pushed the buttons out of the clipped area.
+        Color.black
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                if let poster = episode.poster {
+                    // The small cached copy at once, the full picture over it once loaded: the
+                    // hero is three times the cover flow's card.
+                    CachedPoster(url: poster)
+                    AsyncImage(url: poster, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() }
+                    }
                 }
             }
-            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.78)], startPoint: .center, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(MediathekShelves.kicker(episode, entry: entry).uppercased())
-                    .font(.system(size: 13, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(Theme.coral)
-                Text(episode.title)
-                    .font(.system(size: 34, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                Text(MediathekShelves.meta(episode))
-                    .font(.system(size: 15))
-                    .foregroundStyle(.white.opacity(0.8))
-                HStack(spacing: 10) {
-                    Button(action: play) {
-                        Label(MediathekShelves.playLabel(episode, entry: entry), systemImage: "play.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 20)
-                            .frame(height: 44)
-                            .background(.white, in: Capsule())
+            .clipped()
+            .overlay { LinearGradient(colors: [.black.opacity(0), .black.opacity(0.78)], startPoint: .center, endPoint: .bottom) }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(MediathekShelves.kicker(episode, entry: entry).uppercased())
+                        .font(.system(size: 13, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(Theme.coral)
+                    Text(episode.title)
+                        .font(.system(size: 34, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                    Text(MediathekShelves.meta(episode))
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.8))
+                    HStack(spacing: 10) {
+                        Button(action: play) {
+                            Label(MediathekShelves.playLabel(episode, entry: entry), systemImage: "play.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 20)
+                                .frame(height: 44)
+                                .background(.white, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("mediathek.hero.play")
+                        Button(action: open) {
+                            Text("Zur Folge")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .frame(height: 44)
+                                .overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("mediathek.hero.open")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("mediathek.hero.play")
-                    Button(action: open) {
-                        Text("Zur Folge")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 18)
-                            .frame(height: 44)
-                            .overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("mediathek.hero.open")
+                    .padding(.top, 6)
                 }
-                .padding(.top, 6)
+                .padding(.horizontal, Theme.Space.page + 6)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 720, alignment: .leading)
             }
-            .padding(.horizontal, Theme.Space.page + 6)
-            .padding(.bottom, 24)
-            .frame(maxWidth: 720, alignment: .leading)
-        }
-        .frame(height: height + topInset)
-        .frame(maxWidth: .infinity)
-        .clipped()
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .accessibilityElement(children: .contain)
@@ -207,11 +206,10 @@ private struct MediathekCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             EpisodePoster(episode: episode, entry: entry)
-            if let kind = episode.kindLabel {
-                Text(kind)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.ink3)
-            }
+            // The line stays when empty, so every card's title stands at the same height.
+            Text(episode.kindLabel ?? " ")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.ink3)
             Text(episode.title)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.ink)
