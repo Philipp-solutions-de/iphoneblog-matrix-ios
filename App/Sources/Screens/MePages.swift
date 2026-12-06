@@ -112,6 +112,8 @@ struct MePageView: View {
     @ObservedObject private var push = PushCenter.shared
     @State private var confirmClearProgress = false
     @State private var showLicenses = false
+    /// Captions in every video (CaptionsSetting); a CC tap in a player changes it too.
+    @AppStorage(CaptionsSetting.key) private var captionsOn = false
 
     var body: some View {
         ScrollView {
@@ -200,6 +202,12 @@ struct MePageView: View {
         // Where each #one episode stopped, kept for the account (ADR-0001 §8).
         GroupHeader("Wiedergabe")
         SettingsGroup {
+            SettingsRow(label: "Untertitel") {
+                Toggle("", isOn: Binding(get: { captionsOn }, set: { CaptionsSetting.isOn = $0 }))
+                    .labelsHidden()
+                    .accessibilityIdentifier("me.captions")
+            }
+            .tint(Theme.coral)
             Button { confirmClearProgress = true } label: {
                 SettingsRow(label: "Wiedergabeverlauf löschen", labelColor: Theme.coralText)
             }

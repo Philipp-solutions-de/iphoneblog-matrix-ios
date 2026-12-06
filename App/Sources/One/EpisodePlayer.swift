@@ -23,18 +23,19 @@ final class EpisodePlayer: ObservableObject {
     /// Not published: it moves four times a second; what the page shows (caption, labels) is.
     private(set) var position: Double = 0
     @Published private(set) var duration: Double = 0
-    @Published var captionsOn = true {
+    /// Captions on or off: the one setting for every video, episode and card alike (Ich ›
+    /// Videos › Untertitel). Off until someone turns them on; a tap on CC in any player changes
+    /// the setting, and every open player follows (Thorsten, 2026-12-06: "Closed Captions in
+    /// Videos sollten defaultmäßig aus sein … Wenn man sie in einem Video ändert, ändert sich
+    /// aber auch der globale Schalter").
+    @Published var captionsOn = CaptionsSetting.isOn {
         didSet {
+            guard captionsOn != oldValue else { return }
             updateCaption()
-            // A card video's choice is kept for the next one (property observers do not run in
-            // init, so only a tap saves it).
-            if episode == nil { UserDefaults.standard.set(captionsOn, forKey: Self.cardCaptionsKey) }
+            CaptionsSetting.isOn = captionsOn
         }
     }
-    /// Captions in an article card's video: off until the reader turns them on, then on for
-    /// every card video on this device until turned off (Thorsten, 2026-11-21: "CC sollen
-    /// default off sein und brauchen einen toggle").
-    static let cardCaptionsKey = "cardCaptionsOn"
+    private var captionsWatch: AnyCancellable?
     @Published private(set) var speed: Float = 1
     @Published private(set) var caption: String?
     @Published private(set) var hasCaptions = false
@@ -72,6 +73,18 @@ final class EpisodePlayer: ObservableObject {
         duration = Double(episode.durationS ?? 0)
         if let entry = progress.entry(episode.videoID), entry.started { position = entry.position }
         hasCaptions = captionURL != nil
+        followCaptionsSetting()
+    }
+
+    /// The setting changed elsewhere (Ich or another player): this player follows.
+    private func followCaptionsSetting() {
+        captionsWatch = NotificationCenter.default.publisher(for: CaptionsSetting.changed)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.captionsOn != CaptionsSetting.isOn else { return }
+                    self.captionsOn = CaptionsSetting.isOn
+                }
+            }
     }
 
     /// An article's video in its Blog card: the same player, controls and captions.
@@ -86,7 +99,7 @@ final class EpisodePlayer: ObservableObject {
         duration = durationS ?? 0
         if let entry = progress.entry(videoID), entry.started { position = entry.position }
         hasCaptions = captions != nil
-        captionsOn = UserDefaults.standard.bool(forKey: Self.cardCaptionsKey)
+        followCaptionsSetting()
     }
 
     /// Loads the chosen file, seeks to "Weiter ab", fetches the captions. Once.
@@ -435,6 +448,24 @@ enum OrientationGate {
     @MainActor static var mask: UIInterfaceOrientationMask {
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }
         return allowLandscape ? .allButUpsideDown : .portrait
+    }
+}
+
+/// Captions on or off for every video in the app, kept on this device. Off by default.
+enum CaptionsSetting {
+    /// The stored name keeps the card videos' earlier choice (it was theirs alone until
+    /// 2026-12-06).
+    static let key = "cardCaptionsOn"
+    /// Posted on the main thread when the setting changes.
+    static let changed = Notification.Name("CaptionsSettingChanged")
+
+    @MainActor static var isOn: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set {
+            guard newValue != isOn else { return }
+            UserDefaults.standard.set(newValue, forKey: key)
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
     }
 }
 

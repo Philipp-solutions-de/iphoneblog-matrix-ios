@@ -336,9 +336,12 @@ final class OneHubUITests: XCTestCase {
 
         app.buttons["episode.play"].tap()
         let caption = app.staticTexts["player.caption"]
+        // Captions are off until CC turns them on (Thorsten, 2026-12-06), in the navigation
+        // bar (speed and ±10 s are the system player's).
+        XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the picture although off")
+        app.buttons["player.captions"].tap()
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "no caption over the picture")
         XCTAssertTrue(caption.label.contains("Gewusst wie") || caption.label.contains("Fokus-Modi"), caption.label)
-        // CC in the navigation bar (2026-12-06; speed and ±10 s are the system player's).
         app.buttons["player.captions"].tap()
         XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "UT does not hide the captions")
         app.buttons["player.captions"].tap()

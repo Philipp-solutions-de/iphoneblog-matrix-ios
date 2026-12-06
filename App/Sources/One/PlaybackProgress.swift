@@ -52,8 +52,8 @@ final class PlaybackProgress: ObservableObject {
             entries = [:]
             pending = []
             save()
-            // And the card videos' captions back to their default, off.
-            defaults.removeObject(forKey: EpisodePlayer.cardCaptionsKey)
+            // And the captions back to their default, off.
+            defaults.removeObject(forKey: CaptionsSetting.key)
         }
         // UI tests: IPHONEBLOG_PLAYBACK_SEED="video_id=position/duration;…" sets progress before launch.
         if let seed = ProcessInfo.processInfo.environment["IPHONEBLOG_PLAYBACK_SEED"], !seed.isEmpty {
