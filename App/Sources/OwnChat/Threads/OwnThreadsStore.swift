@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 //
 // The threads you take part in, for #two and "Für dich": every thread across the joined
 // channels that you started, wrote the latest reply in, or wrote in at all (the server's
@@ -463,3 +465,5 @@ private final class OwnThreadItemsListener: ThreadListEntriesListener, @unchecke
     init(_ onChange: @escaping () -> Void) { self.onChange = onChange }
     func onUpdate(diff: [ThreadListUpdate]) { onChange() }
 }
+
+#endif

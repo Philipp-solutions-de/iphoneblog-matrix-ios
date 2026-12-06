@@ -219,7 +219,7 @@ while coasting:
 
 Single passes still spike to 190 to 210 ms/s while dragging, and the thread opens slower since a
 photo row first shows its placeholder and lays out again when the decoded image arrives. Both
-are open in the WordPress `docs/TODO.md`.
+are open in [#171](https://github.com/Philipp-solutions-de/iphoneblog-matrix-ios/issues/171).
 
 Hitches in the timeline, threads, @Mentions and the session code are the chat views' owners' to
 fix; the list with causes went to them with these numbers.

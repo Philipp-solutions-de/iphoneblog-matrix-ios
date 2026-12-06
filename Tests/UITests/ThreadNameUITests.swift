@@ -115,6 +115,8 @@ final class ThreadNameUITests: XCTestCase {
         header.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.25)).withOffset(CGVector(dx: 50, dy: 0)).tap()
         let field = renameField(app)
         XCTAssertTrue(field.waitForExistence(timeout: 10), "a tap on the title did not make it editable")
+        // The field takes the focus a moment after it shows: the keyboard says it did.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the title field got no keyboard")
         XCTAssertFalse(app.alerts.firstMatch.exists, "the tap opened an alert instead of editing in place")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "title-editing"; shot.lifetime = .keepAlways; add(shot)
         field.typeText("Per Titel \(stamp)\n")
@@ -193,6 +195,7 @@ final class ThreadNameUITests: XCTestCase {
         XCTAssertTrue(waitForHeader(app, containing: "Mit Startpost \(stamp)", timeout: 120), "the thread did not open")
         let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Antwort \(stamp)")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "the reply is missing")
+        let shown = XCTAttachment(screenshot: app.screenshot()); shown.name = "thread-opened"; shown.lifetime = .keepAlways; add(shown)
         let start = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Startpost \(stamp)")).firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 10), "the thread does not show its start post")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "start-post"; shot.lifetime = .keepAlways; add(shot)

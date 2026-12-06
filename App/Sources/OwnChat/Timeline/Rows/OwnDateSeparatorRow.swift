@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// The day between two messages: "Heute", "Gestern", else the date.
@@ -34,3 +36,5 @@ struct OwnDateSeparatorRow: View {
             : date.formatted(style)
     }
 }
+
+#endif

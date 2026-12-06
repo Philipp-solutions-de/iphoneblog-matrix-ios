@@ -30,6 +30,3 @@ DiscussionUITests/testMemberSeesTheRepliesOnTheFirstOpen
 OneHubUITests/testRoomsAndThreadsRows
 OneHubUITests/testVideosListsEveryEpisodeWithItsState
 SearchUITests/testChannelMessageJumpsIntoTheChannel
-
-# #two: our own chat views
-TwoTabUITests/testSendInTwoShowsAtTheEnd

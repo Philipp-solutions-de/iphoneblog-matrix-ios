@@ -3,6 +3,7 @@ import SwiftUI
 /// The tab bar (preview 1): Blog, #one-Chat, @Mentions (signed in only), Ich.
 /// The app opens on Blog, readable without an account; sign-in is offered where writing starts.
 struct MainView: View {
+    @ObservedObject private var connection = ConnectionStatus.shared
     /// Unread counts on the tabs in teal, not the system red: red is only for #one
     /// (Theme.swift, the colour rule); with "one" selected they turn red (TabBadgeTint).
     init(router: Router, session: ChatSession?) {
@@ -44,11 +45,13 @@ struct MainView: View {
                 .badge(router.chatBadge)
 
             if let session, router.isMember {
+                #if TWO
                 // "two": the same rooms on our own conversation views, to compare with "one"
-                // (docs/architecture.md, "#two: our own chat views"). Members only.
+                // (docs/two.md). Members only, and only with the compiler flag TWO.
                 LazyTab(.two, router: router) { TwoChatTab(router: router, session: session) }
                     .tabItem { Label("two", systemImage: "number.square") }
                     .tag(Router.Tab.two)
+                #endif
 
                 LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                     .tabItem { Label("Für dich", systemImage: "bell") }
@@ -68,8 +71,8 @@ struct MainView: View {
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
-                // Blog, one, two, Für dich: the fourth slot.
-                TabLongPress(index: 3) {
+                // Blog, one, (two,) Für dich: the third slot, the fourth with tab two.
+                TabLongPress(index: Self.forYouSlot) {
                     guard router.forYouBadge > 0 else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     confirmReadAll = true
@@ -142,13 +145,19 @@ struct MainView: View {
                 .environmentObject(model)
                 .presentationDragIndicator(.visible)
         }
+        // No network or a weak one: said above the tab bar on every tab (phlp, 2026-12-05).
+        .overlay(alignment: .bottom) {
+            ConnectionBanner { ConnectionStatus.shared.retryNow() }
+                .padding(.bottom, 90)
+                .animation(.default, value: connection.state)
+        }
         .overlay(alignment: .bottom) {
             if let notice = router.notice {
                 Text(notice)
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, 90)
+                    .padding(.bottom, connection.state == .good ? 90 : 160)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task {
                         try? await Task.sleep(for: .seconds(2.5))
@@ -171,7 +180,20 @@ struct MainView: View {
     }
 
     /// "one" and "two" both show #one's rooms, in the #one red.
-    private var isOneTab: Bool { router.tab == .chat || router.tab == .two }
+    private var isOneTab: Bool {
+        #if TWO
+        router.tab == .chat || router.tab == .two
+        #else
+        router.tab == .chat
+        #endif
+    }
+
+    /// Für dich's place in the tab bar, counted from 0.
+    #if TWO
+    private static let forYouSlot = 3
+    #else
+    private static let forYouSlot = 2
+    #endif
 
     private func openSearchTarget() {
         guard let target = searchTarget else { return }

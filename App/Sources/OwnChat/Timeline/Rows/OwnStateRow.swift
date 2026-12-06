@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import SwiftUI
 
 /// An event that is not a message (someone joined, a profile changed): one quiet, centred line.
@@ -15,3 +17,5 @@ struct OwnStateRow: View {
             .accessibilityIdentifier("two.state")
     }
 }
+
+#endif

@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 import Foundation
 import MatrixRustSDK
 import OSLog
@@ -77,3 +79,5 @@ extension Array {
         return false
     }
 }
+
+#endif

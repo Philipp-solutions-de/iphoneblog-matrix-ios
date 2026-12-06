@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // Sends one prepared attachment through an SDK timeline, with progress and cancel.
 //
 // The SDK's send queue does the upload: the local echo shows at once and the queue retries
@@ -253,3 +255,5 @@ private final class EchoProgressListener: TimelineListener, @unchecked Sendable 
         }
     }
 }
+
+#endif

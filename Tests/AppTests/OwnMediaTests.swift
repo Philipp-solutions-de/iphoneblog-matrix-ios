@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 @testable import iphoneblog
 import ImageIO
 import MatrixRustSDK
@@ -323,3 +325,5 @@ private final class CountingFetcher: MediaFetching, @unchecked Sendable {
         return data
     }
 }
+
+#endif

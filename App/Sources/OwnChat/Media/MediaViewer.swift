@@ -1,3 +1,5 @@
+// #two: only with the compiler flag TWO (docs/two.md).
+#if TWO
 // The full-screen picture viewer for #two: pinch and double-tap zoom, pan, swipe down to
 // close, share and save, with the sender and time on top.
 // Present it with `.fullScreenCover(item:)` and `.mediaViewerBackground()` inside, or use
@@ -321,3 +323,5 @@ extension MediaSizing {
         return CGSize(width: size.width * scale, height: size.height * scale)
     }
 }
+
+#endif

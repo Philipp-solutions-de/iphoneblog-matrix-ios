@@ -152,6 +152,8 @@ enum EpisodesError: Error, Equatable {
     case notMember
     /// 404: the chat switch is off, or the route is not deployed yet.
     case unavailable
+    /// No network, or it broke off (phlp, 2026-12-05): the list loads again when it is back.
+    case offline
     case failed
 }
 
@@ -375,7 +377,7 @@ final class EpisodesModel: ObservableObject {
         }
         // A route that refuses, as beta's did for every member (IPHONEBLOG_EPISODES_FAIL=403).
         if let status = env["IPHONEBLOG_EPISODES_FAIL"] {
-            return FailingEpisodesSource(error: status == "403" ? .notMember : status == "401" ? .signedOut : .unavailable,
+            return FailingEpisodesSource(error: status == "offline" ? .offline : status == "403" ? .notMember : status == "401" ? .signedOut : .unavailable,
                                          message: env["IPHONEBLOG_EPISODES_FAIL_MESSAGE"])
         }
         #endif
@@ -389,6 +391,7 @@ final class EpisodesModel: ObservableObject {
             total = page.total
             next = page.next
             error = nil
+            ConnectionStatus.shared.reportSuccess()
             prefetchPosters()
         } catch let refusal as EpisodesRefusal {
             error = refusal.kind
@@ -399,7 +402,8 @@ final class EpisodesModel: ObservableObject {
             serverMessage = nil
             forgetIfRefused()
         } catch {
-            self.error = .failed
+            self.error = ConnectionStatus.isNetwork(error) ? .offline : .failed
+            ConnectionStatus.shared.report(error)
         }
         hasLoaded = true
     }
@@ -423,6 +427,7 @@ final class EpisodesModel: ObservableObject {
         case .notMember?: return "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."
         case .signedOut?: return "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an."
         case .unavailable?: return "Die Videos sind gerade nicht erreichbar."
+        case .offline?: return "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist."
         case .failed?: return "Die Videos ließen sich nicht laden."
         case nil: return "Noch keine Videos."
         }
@@ -460,6 +465,10 @@ final class NetworkKind: @unchecked Sendable {
 struct FailingEpisodesSource: EpisodesSource {
     let error: EpisodesError
     var message: String?
-    func page(before: String?) async throws -> EpisodesPage { throw EpisodesRefusal(kind: error, message: message) }
+    func page(before: String?) async throws -> EpisodesPage {
+        // No network, as a URLSession reports it (IPHONEBLOG_EPISODES_FAIL=offline).
+        if error == .offline { throw URLError(.notConnectedToInternet) }
+        throw EpisodesRefusal(kind: error, message: message)
+    }
 }
 #endif

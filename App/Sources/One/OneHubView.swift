@@ -119,8 +119,9 @@ struct OneHubView: View {
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
                 // rooms; "a layout that maybe even avoids the headline altogether").
                 OneRooms(items: roomItems)
-                    // The videos button hangs 10 pt below the reflection: room for it.
-                    .padding(.top, episodes.episodes.isEmpty ? 12 : 20)
+                    // The videos button hangs 10 pt below the reflection: room for it, and as much
+                    // again to the rooms (phlp, build 569: "zu den Channel-Kacheln zu gering").
+                    .padding(.top, episodes.episodes.isEmpty ? 12 : 34)
             }
             .padding(.bottom, 24)
             // With "#one" in the navigation bar the content began 8 pt lower than with the old
@@ -232,6 +233,7 @@ struct EpisodePoster: View {
             .aspectRatio(ratio, contentMode: .fit)
             .overlay {
                 Image(systemName: "play.rectangle.fill").font(.system(size: 34)).foregroundStyle(accent.opacity(0.5))
+                    .accessibilityHidden(true)
             }
             .overlay {
                 if let poster = episode.poster {
@@ -370,10 +372,16 @@ struct EpisodeCoverFlow: View {
                             }
                         } label: {
                             EpisodeCard(episode: episode, entry: progress.entry(episode.videoID), front: flat || index == centre)
+                                // The caption is an overlay, which the button does not read: its own
+                                // label was the placeholder symbol's "Diashow" (the nightly run).
+                                .accessibilityLabel(EpisodeCard.label(episode, progress.entry(episode.videoID)))
                         }
                         .buttonStyle(.plain)
                         .frame(width: Self.cardWidth)
                         .accessibilityIdentifier("one.episode")
+                        // In the row's order, the front card first: by position alone a turned
+                        // neighbour, whose 3D frame reaches higher, came before it (the nightly run).
+                        .accessibilitySortPriority(Double(episodes.count - index + 1))
                         .modifier(CoverFlowPlacement(flat: flat, width: width, margin: margin, stride: stride))
                         // The centred card in front, each further one behind the one before.
                         .zIndex(-Double(abs(index - centre)))
@@ -691,7 +699,6 @@ struct EpisodeCard: View {
                 Text(label)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
-                    .accessibilityIdentifier(episode.isAudio ? "episode.podcastLabel" : "episode.number")
             }
             // Larger (Thorsten, 2026-12-04: "Episodetitel Font-Size bitte größer"; was 15).
             Text(episode.title)
@@ -731,7 +738,14 @@ struct EpisodeCard: View {
     }
 
     /// "Weiter ab 6:12", "Gesehen" (from 95 %), else the date, then the length.
-    private var status: String {
+    /// What VoiceOver reads for a card: "Folge 527, Fokus-Modi, die wirklich helfen, Di., 17. Nov. · 25:32".
+    static func label(_ episode: Episode, _ entry: PlaybackProgress.Entry?) -> String {
+        ([episode.kindLabel, episode.title, status(episode, entry)] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private var status: String { Self.status(episode, entry) }
+
+    private static func status(_ episode: Episode, _ entry: PlaybackProgress.Entry?) -> String {
         var parts: [String] = []
         if let entry, entry.started { parts.append("Weiter ab \(Episode.duration(entry.position))") }
         else if entry?.finished == true { parts.append("Gesehen") }
