@@ -632,6 +632,8 @@ struct ChatThreadsListView: View {
     @AppStorage("threads.section.hidden.open") private var hiddenOpen = false
     /// How many of each section show; "Mehr anzeigen" adds a page.
     @State private var limits: [ChatThreadSections.Kind: Int] = [:]
+    /// The row whose swipe action stands revealed, if any (ThreadRowSwipe).
+    @State private var openSwipe: ThreadSwipeOpen?
 
     private var style: ChatKitStyle { ChatKitStyle.current }
     private var shown: [ChatThreadEntry] { mineOnly ? model.entries.filter(\.isMine) : model.entries }
@@ -730,17 +732,20 @@ struct ChatThreadsListView: View {
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) { open.wrappedValue.toggle() }
             } label: {
+                // The whole row is the target, at least 44 pt high (Thorsten, 2026-12-06: the arrows
+                // were too small to hit).
                 HStack(spacing: 6) {
-                    Text(title).font(.system(size: 13, weight: .bold)).foregroundStyle(style.colors.ink2)
-                    Text("\(items.count)").font(.system(size: 13, weight: .semibold)).foregroundStyle(style.colors.ink3)
+                    Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(style.colors.ink2)
+                    Text("\(items.count)").font(.system(size: 14, weight: .semibold)).foregroundStyle(style.colors.ink3)
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(style.colors.ink3)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(style.colors.ink2)
                         .rotationEffect(.degrees(open.wrappedValue ? 90 : 0))
+                        .frame(width: 44, height: 44)
                 }
-                .padding(.horizontal, 4)
-                .padding(.top, kind == .pinned ? 0 : 6)
+                .padding(.leading, 4)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -756,8 +761,7 @@ struct ChatThreadsListView: View {
                         Text(ChatKitStrings.showMore)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(style.colors.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -778,11 +782,12 @@ struct ChatThreadsListView: View {
         }
         .buttonStyle(.plain)
         // Right: pin or unpin (#one's rooms). Left: "Gelesen" while the thread is unread, else hide
-        // or show again (Thorsten, 2026-12-06). A long press has all three; VoiceOver has them as actions.
-        .messageSwipe(isEnabled: { true },
-                      allowsRight: { pins.canPin(roomID: entry.roomID) },
-                      bands: (leading: style.colors.accent, trailing: style.colors.ink2),
-                      labelWidth: 96) {
+        // or show again (Thorsten, 2026-12-06). A short swipe reveals the button, a tap on it acts;
+        // only a swipe past half the row acts at once. A long press has all three; VoiceOver has
+        // them as actions.
+        .threadSwipe(id: entry.id, open: $openSwipe,
+                     allowsRight: { pins.canPin(roomID: entry.roomID) },
+                     bands: (leading: style.colors.accent, trailing: style.colors.ink2)) {
             swipeLabel(pinTitle(entry), symbol: pinSymbol(entry))
         } trailing: {
             canMarkRead(entry) ? swipeLabel(ChatKitStrings.markReadShort, symbol: "checkmark.circle")
