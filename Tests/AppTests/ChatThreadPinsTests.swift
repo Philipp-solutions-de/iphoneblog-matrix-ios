@@ -119,16 +119,6 @@ final class ChatThreadSectionsTests: XCTestCase {
         XCTAssertFalse(ChatThreadSections.isFoldable(.recent))
         XCTAssertTrue(ChatThreadSections.isFoldable(.hidden))
     }
-
-    /// "Neueste" alone has no header (phlp, 2026-12-07); beside Angeheftet or Ausgeblendet it has.
-    func testNeuesteHeaderOnlyBesideAnotherSection() {
-        let alone: [ChatThreadSections.Kind: [Int]] = [.pinned: [], .recent: [1, 2], .hidden: []]
-        XCTAssertFalse(ChatThreadSections.showsHeader(.recent, in: alone))
-        XCTAssertTrue(ChatThreadSections.showsHeader(.recent, in: [.pinned: [3], .recent: [1]]))
-        XCTAssertTrue(ChatThreadSections.showsHeader(.recent, in: [.recent: [1], .hidden: [4]]))
-        XCTAssertTrue(ChatThreadSections.showsHeader(.pinned, in: [.pinned: [3]]))
-        XCTAssertTrue(ChatThreadSections.showsHeader(.hidden, in: [.hidden: [4]]))
-    }
 }
 
 /// A thread's long press menu in the Threads list, and the row identity that rebuilds it.

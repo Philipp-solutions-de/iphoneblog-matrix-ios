@@ -12,9 +12,19 @@ struct MiniPlayerHost: ViewModifier {
     /// Above the floating tab bar (iOS 26: about 62 pt over the bottom safe area).
     private static let overTabBar: CGFloat = 66
 
+    /// The room the tabs keep clear for it above the tab bar while it shows (#203, Kyrios
+    /// 2026-12-07: "Der überdeckt auch an vielen Stellen die UI"): its 62 pt and a gap.
+    static let room: CGFloat = 70
+
+    /// Whether it shows over the selected tab: something plays and its own page is not open.
+    static func isShown(_ players: EpisodePlayers, router: Router) -> Bool {
+        guard let player = players.nowPlaying else { return false }
+        return !showsOwnPage(player, router: router)
+    }
+
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
-            if let player = players.nowPlaying, !showsOwnPage(player) {
+            if let player = players.nowPlaying, !Self.showsOwnPage(player, router: router) {
                 MiniPlayer(player: player, router: router, players: players)
                     .padding(.horizontal, 8)
                     .padding(.bottom, Self.overTabBar)
@@ -22,12 +32,12 @@ struct MiniPlayerHost: ViewModifier {
             }
         }
         .animation(.spring(duration: 0.35), value: players.nowPlaying != nil)
-        .animation(.spring(duration: 0.35), value: players.nowPlaying.map(showsOwnPage))
+        .animation(.spring(duration: 0.35), value: players.nowPlaying.map { Self.showsOwnPage($0, router: router) })
     }
 
     /// Its own page is open, with the full controls: no mini player over them (Thorsten,
     /// 2026-12-06; as Spotify hides it under the open player). A search's video page too.
-    private func showsOwnPage(_ player: EpisodePlayer) -> Bool {
+    private static func showsOwnPage(_ player: EpisodePlayer, router: Router) -> Bool {
         guard let episode = player.episode else { return false }
         switch router.tab {
         case .chat:
@@ -40,6 +50,18 @@ struct MiniPlayerHost: ViewModifier {
         default:
             return false
         }
+    }
+}
+
+/// A tab's content keeps the mini player's room clear at the bottom while it shows: lists end
+/// above it, a composer or the search field sits above it, the blog page's end clears it
+/// (BlogHome reads the safe area). On every tab, from MainView.
+struct MiniPlayerRoom: ViewModifier {
+    @ObservedObject var players: EpisodePlayers
+    @ObservedObject var router: Router
+
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.bottom, MiniPlayerHost.isShown(players, router: router) ? MiniPlayerHost.room : 0)
     }
 }
 
