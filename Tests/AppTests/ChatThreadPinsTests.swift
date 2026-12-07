@@ -112,6 +112,13 @@ final class ChatThreadSectionsTests: XCTestCase {
         XCTAssertEqual(ChatThreadSections.pageSize(.recent), 25)
         XCTAssertEqual(ChatThreadSections.pageSize(.hidden), 25)
     }
+
+    /// Folding "Neueste" left an empty screen (phlp, 2026-12-07); only the other two fold.
+    func testOnlyPinnedAndHiddenFold() {
+        XCTAssertTrue(ChatThreadSections.isFoldable(.pinned))
+        XCTAssertFalse(ChatThreadSections.isFoldable(.recent))
+        XCTAssertTrue(ChatThreadSections.isFoldable(.hidden))
+    }
 }
 
 /// The Threads list's swipe (Thorsten, 2026-12-06): a short swipe only reveals, half the row acts.
