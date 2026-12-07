@@ -32,7 +32,7 @@ struct MeView: View {
     var body: some View {
         NavigationStack(path: $router.mePath) {
             overview
-                .toolbar(.hidden, for: .navigationBar)
+                .tabTitle("Ich", id: "me")
                 .navigationDestination(for: Router.MePage.self) { page in
                     MePageView(page: page, session: session, prefs: prefs, router: router, videoFeed: videoFeed)
                 }
@@ -51,7 +51,6 @@ struct MeView: View {
     private var overview: some View {
         ScrollView {
             VStack(spacing: 0) {
-                ScreenTitle("Ich")
                 profile
 
                 SettingsGroup {

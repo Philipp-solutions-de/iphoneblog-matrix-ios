@@ -12,7 +12,7 @@ struct SiteSearchTabScreen: View {
     var body: some View {
         NavigationStack {
             SiteSearchResultsList(model: model, open: open)
-                .navigationTitle("Suche")
+                .tabTitle("Suche", id: "search")
                 // The field on this tab only: on the tab view it showed on every tab and stayed
                 // over the article a hit opened.
                 .modifier(SiteSearchField(model: model))

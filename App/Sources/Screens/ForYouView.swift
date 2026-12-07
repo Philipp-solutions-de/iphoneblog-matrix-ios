@@ -26,7 +26,7 @@ struct ForYouView: View {
     var body: some View {
         NavigationStack(path: $router.forYouPath) {
             list
-                .toolbar(.hidden, for: .navigationBar)
+                .tabTitle("Für dich", id: "foryou")
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     if case .thread(let thread) = route {
                         ResolvedThreadScreen(thread: thread, screens: ChatScreens.provider(for: .forYou),
@@ -45,20 +45,11 @@ struct ForYouView: View {
         let fresh = all.filter { $0.unread > 0 || newWhenOpened.contains($0.id) }
         let read = all.filter { $0.unread == 0 && !newWhenOpened.contains($0.id) }
         VStack(spacing: 0) {
-            ScreenTitle("Für dich")
-            HStack(alignment: .firstTextBaseline) {
-                Text(fresh.isEmpty ? "Nichts wartet auf dich" : fresh.count == 1 ? "1 Ding wartet auf dich" : "\(fresh.count) Dinge warten auf dich")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.ink2)
-                Spacer()
-                if model.unreadCount(filter) > 0 {
-                    Button("Alle gelesen") { Task { await model.markAllRead(filter) } }
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.teal)
-                        .accessibilityIdentifier("foryou.markAllRead")
-                }
-            }
-            .padding(.horizontal, Theme.Space.page)
+            Text(fresh.isEmpty ? "Nichts wartet auf dich" : fresh.count == 1 ? "1 Ding wartet auf dich" : "\(fresh.count) Dinge warten auf dich")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.ink2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.page)
             .padding(.bottom, 10)
 
             if all.isEmpty {
@@ -98,6 +89,19 @@ struct ForYouView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.background)
+        // "Alle gelesen" as the tab's glass button on the right of its title (#200).
+        .toolbar {
+            if model.unreadCount(filter) > 0 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await model.markAllRead(filter) } } label: {
+                        Image(systemName: "checkmark")
+                    }
+                    .tint(Theme.teal)
+                    .accessibilityLabel("Alle gelesen")
+                    .accessibilityIdentifier("foryou.markAllRead")
+                }
+            }
+        }
         .onAppear { shown() }
         // iOS 26's Tab keeps a tab's view alive and does not call onAppear again when the tab is
         // chosen again (since the search tab, 2026-12-06): what was read elsewhere stayed "ungelesen"

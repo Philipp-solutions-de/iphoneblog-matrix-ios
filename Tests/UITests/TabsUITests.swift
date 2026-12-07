@@ -71,6 +71,31 @@ final class TabsUITests: XCTestCase {
         attach(app, "tabs-member")
     }
 
+    /// Every tab but Blog names itself on the left in its bar, at one height (#200, variant B):
+    /// switching tabs moves no headline.
+    func testTabTitlesSitAtOneHeight() throws {
+        var extra = ["IPHONEBLOG_START_HUB": "1"]
+        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
+              let password = env["IPHONEBLOG_TEST_PASSWORD"] else { throw XCTSkip("no test homeserver configured") }
+        extra.merge(["IPHONEBLOG_HOMESERVER": server, "IPHONEBLOG_DEV_USER": user, "IPHONEBLOG_DEV_PASSWORD": password]) { _, new in new }
+        let app = launch(extra)
+        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "no member tabs")
+        var frames: [String: CGRect] = [:]
+        for (tab, id) in [("one", "one"), ("Für dich", "foryou"), ("Suche", "search"), ("Ich", "me")] {
+            app.tabBars.buttons[tab].tap()
+            let title = app.descendants(matching: .any)["tab.title.\(id)"].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 30), "no title on \(tab)")
+            frames[tab] = title.frame
+        }
+        attach(app, "tab-title-ich")
+        let one = try XCTUnwrap(frames["one"])
+        for (tab, frame) in frames {
+            XCTAssertEqual(frame.midY, one.midY, accuracy: 1, "\(tab)'s title is not at #one's height")
+            XCTAssertEqual(frame.minX, one.minX, accuracy: 1, "\(tab)'s title does not start where #one's does")
+            XCTAssertEqual(frame.height, one.height, accuracy: 1, "\(tab)'s title is not #one's size")
+        }
+    }
+
     /// No price, no buy hint, no "Mitglied werden", no link to the offer.
     private func assertNoBuyWording(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let words = ["abonnieren", "werden", "kaufen", "Preis", "€", "Angebot", "Mitgliedschaft"]

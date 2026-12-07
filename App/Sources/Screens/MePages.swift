@@ -127,7 +127,8 @@ struct MePageView: View {
         }
         .background(Theme.group)
         .navigationTitle(page.title)
-        .navigationBarTitleDisplayMode(.large)
+        // A small centred title, as every subpage has; the tab's own title is the large one (#200).
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     // MARK: Mitteilungen

@@ -122,7 +122,8 @@ struct OneHubView: View {
         // back swipe was let go (Philip, 2026-11-20); with a bar on both it moves as the system's.
         .toolbar {
             // "#one" large on the left, as Music and Podcasts name their tabs (Thorsten,
-            // 2026-12-04: design A). A title, not a button: no glass capsule behind it (iOS 26).
+            // 2026-12-04: design A), now on every tab (#200). Not `.tabTitle`: this title carries
+            // the debug menu. A title, not a button: no glass capsule behind it (iOS 26).
             if #available(iOS 26.0, *) {
                 ToolbarItem(placement: .topBarLeading) { hubTitle }.sharedBackgroundVisibility(.hidden)
             } else {
@@ -138,12 +139,8 @@ struct OneHubView: View {
 extension OneHubView {
     fileprivate var hubTitle: some View {
         // The one red word in the tab (Thorsten, 2026-12-04): everything else is teal.
-        Text("#one").foregroundStyle(Theme.coral)
-            .font(.system(size: 34, weight: .heavy))
-            .accessibilityLabel("#one")
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("hub.title")
-            .fixedSize()
+        // The tab title every tab has (#200); "#one" keeps its red.
+        TabTitleLabel(text: "#one", id: "one", color: Theme.coral)
             #if DEBUG
             // Design variants for audio against video in the cover flow (Thorsten, 2026-12-06),
             // to compare on the phone: a long press on "#one" picks one.
