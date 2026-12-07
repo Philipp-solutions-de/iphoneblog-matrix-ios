@@ -4,7 +4,8 @@ import XCTest
 
 final class SessionStoreTests: XCTestCase {
     func testBrandPointsAtOurServer() {
-        XCTAssertEqual(Brand.serverName, "iphoneblog.de")
+        // The live chat's server name, or the test chat's under it (the beta app).
+        XCTAssertTrue(Brand.serverName == "iphoneblog.de" || Brand.serverName.hasSuffix(".iphoneblog.de"), Brand.serverName)
         XCTAssertTrue(Brand.homeserverURL.hasPrefix("https://"))
         XCTAssertTrue(Brand.oauthRedirectURI.hasPrefix(Brand.oauthRedirectScheme + ":"))
         XCTAssertEqual(Brand.pusherAppID, Brand.bundleID + ".ios.prod")
