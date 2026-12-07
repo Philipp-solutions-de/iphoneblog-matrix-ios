@@ -25,6 +25,9 @@ id="$("$here/scripts/bundle-id.sh")"
 mkdir -p "$out"
 rm -f "$out"/*.png
 
+# A simulator slot before the simulator boots (scripts/session-slot.sh).
+. "$here/scripts/session-slot.sh"
+session_slot_take "$dev" "store-screenshots.sh"
 xcrun simctl boot "$dev" 2>/dev/null || true
 xcrun simctl bootstatus "$dev" -b >/dev/null
 xcrun simctl ui "$dev" appearance light
