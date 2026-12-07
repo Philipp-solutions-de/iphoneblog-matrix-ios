@@ -180,6 +180,7 @@ struct OneChatTab: View {
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     destination(route)
                         .modifier(OneNavigationBar())
+                        .miniPlayerRoom(router)
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }

@@ -105,7 +105,90 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertTrue(older.isHittable)
     }
 
+    /// Screens pushed inside #one clear the mini player too, and Ich shows none (#242, Thorsten
+    /// 2026-12-07: it covered a room's composer, the Threads list's end and "Abmelden"). The
+    /// padding on a tab's stack reached only its root.
+    func testPushedScreensClearTheMiniPlayerAndIchHidesIt() throws {
+        let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
+                             extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
+                                     "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
+        let mini = try playPodcastFromTheHub(app)
+
+        // A room: its composer sits above the mini player.
+        let room = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch
+        XCTAssertTrue(room.waitForExistence(timeout: 60), "no room on the hub")
+        room.tap()
+        let send = app.buttons["room-send_button"]
+        let composer = app.textViews.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Nachricht' OR label BEGINSWITH 'Nachricht'")).firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer in the room")
+        sleep(1)
+        attach(app, "room-composer-above-mini-player")
+        XCTAssertTrue(mini.exists, "no mini player in the room")
+        XCTAssertLessThanOrEqual(composer.frame.maxY, mini.frame.minY,
+                                 "the composer ends at \(composer.frame.maxY), under the mini player from \(mini.frame.minY)")
+        XCTAssertTrue(composer.isHittable, "the composer cannot be tapped")
+        if send.exists { XCTAssertLessThanOrEqual(send.frame.maxY, mini.frame.minY) }
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // Threads: the list's last card scrolls free above the mini player.
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads row on the hub")
+        threads.tap()
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Antworten'"))
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 60), "no thread in the list")
+        for _ in 0..<10 { app.swipeUp(velocity: .fast) }
+        sleep(2)
+        attach(app, "threads-end-above-mini-player")
+        let window = app.windows.firstMatch.frame
+        let lowest = cards.allElementsBoundByIndex.map(\.frame).filter { $0.minY < window.maxY && $0.height > 0 }.map(\.maxY).max() ?? 0
+        XCTAssertGreaterThan(lowest, 0, "no card on screen at the list's end")
+        XCTAssertLessThanOrEqual(lowest, mini.frame.minY,
+                                 "the last card ends at \(lowest), under the mini player from \(mini.frame.minY)")
+
+        // A thread: its reply field sits above the mini player.
+        cards.firstMatch.tap()
+        let reply = app.textViews["Antworten…"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 60), "no reply field in the thread")
+        sleep(1)
+        attach(app, "thread-reply-above-mini-player")
+        XCTAssertLessThanOrEqual(reply.frame.maxY, mini.frame.minY,
+                                 "the reply field ends at \(reply.frame.maxY), under the mini player from \(mini.frame.minY)")
+        XCTAssertTrue(reply.isHittable, "the reply field cannot be tapped")
+
+        // Ich: no mini player; back on another tab it is there again.
+        app.tabBars.buttons["Ich"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Abmelden"].waitForExistence(timeout: 20) || app.staticTexts["Abmelden"].exists, "no Ich page")
+        sleep(1)
+        attach(app, "ich-without-mini-player")
+        XCTAssertFalse(mini.exists, "the mini player shows in Ich")
+        app.tabBars.buttons["Blog"].firstMatch.tap()
+        XCTAssertTrue(mini.waitForExistence(timeout: 10), "the mini player did not come back after Ich")
+    }
+
     // MARK: Helpers
+
+    /// Plays the hub's first episode (the fixture's podcast) and leaves its page: the mini player.
+    private func playPodcastFromTheHub(_ app: XCUIApplication) throws -> XCUIElement {
+        let episode = app.buttons.matching(identifier: "one.episode").firstMatch
+        XCTAssertTrue(episode.waitForExistence(timeout: 120), "no episode on the hub")
+        episode.tap()
+        let play = app.buttons["episode.play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
+        play.tap()
+        XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
+                      "the podcast does not play")
+        app.navigationBars.buttons.firstMatch.tap()
+        let mini = app.descendants(matching: .any)["miniplayer"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after leaving the page")
+        return mini
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 
     /// The #one tab; its label is "one" since Thorsten's request of 2026-11-20 (#58).
     private func oneTab(_ app: XCUIApplication) -> XCUIElement {

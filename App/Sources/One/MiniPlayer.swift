@@ -21,16 +21,18 @@ struct MiniPlayerHost: ViewModifier {
     /// 2026-12-07: "Der überdeckt auch an vielen Stellen die UI"): its 62 pt and a gap.
     static let room: CGFloat = 70
 
-    /// Whether it shows over the selected tab: something plays and its own page is not open.
+    /// Whether it shows over the selected tab: something plays, its own page is not open, and
+    /// the tab is not Ich. In Ich it never shows (Thorsten, 2026-12-07: it covered "Abmelden");
+    /// the episode plays on and the card is back on the next tab.
     static func isShown(_ players: EpisodePlayers, router: Router) -> Bool {
-        guard let player = players.nowPlaying else { return false }
+        guard let player = players.nowPlaying, router.tab != .me else { return false }
         return !showsOwnPage(player, router: router)
     }
 
     func body(content: Content) -> some View {
         let corner = MediathekLayout.applies(sizeClass)
         return content.overlay(alignment: corner ? .bottomTrailing : .bottom) {
-            if let player = players.nowPlaying, !Self.showsOwnPage(player, router: router) {
+            if let player = players.nowPlaying, Self.isShown(players, router: router) {
                 MiniPlayer(player: player, router: router, players: players)
                     .frame(maxWidth: corner ? Self.cornerWidth : .infinity)
                     .padding(.horizontal, corner ? 20 : 8)
@@ -39,7 +41,7 @@ struct MiniPlayerHost: ViewModifier {
             }
         }
         .animation(.spring(duration: 0.35), value: players.nowPlaying != nil)
-        .animation(.spring(duration: 0.35), value: players.nowPlaying.map { Self.showsOwnPage($0, router: router) })
+        .animation(.spring(duration: 0.35), value: Self.isShown(players, router: router))
     }
 
     /// Its own page is open, with the full controls: no mini player over them (Thorsten,
@@ -62,13 +64,22 @@ struct MiniPlayerHost: ViewModifier {
 
 /// A tab's content keeps the mini player's room clear at the bottom while it shows: lists end
 /// above it, a composer or the search field sits above it, the blog page's end clears it
-/// (BlogHome reads the safe area). On every tab, from MainView.
+/// (BlogHome reads the safe area). On every tab's root, from MainView, and on every screen a
+/// tab's NavigationStack pushes (`miniPlayerRoom`): the padding on the stack reaches only its
+/// root, so a room's composer and the Threads list's end stayed under the card (#242).
 struct MiniPlayerRoom: ViewModifier {
     @ObservedObject var players: EpisodePlayers
     @ObservedObject var router: Router
 
     func body(content: Content) -> some View {
         content.safeAreaPadding(.bottom, MiniPlayerHost.isShown(players, router: router) ? MiniPlayerHost.room : 0)
+    }
+}
+
+extension View {
+    /// The mini player's room on a screen a tab's NavigationStack pushes (MiniPlayerRoom).
+    func miniPlayerRoom(_ router: Router) -> some View {
+        modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 }
 

@@ -29,6 +29,7 @@ struct BlogTab: View {
                         }
                     } else {
                         DiscussionView(route: route, session: session, router: router)
+                            .miniPlayerRoom(router)
                     }
                 }
         }
