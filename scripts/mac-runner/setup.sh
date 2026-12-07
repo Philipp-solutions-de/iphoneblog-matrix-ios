@@ -28,7 +28,8 @@
 #   5. a daily root job that keeps Xcode's licence, first launch and iOS runtime in step
 #   6. downloads the Actions runner (checksum checked), registers the instances for this one
 #      repository with the machine's label, and starts each as a LaunchDaemon under `ci`, with
-#      the hooks that let one job at a time on this Mac boot a simulator (simulator-slot.sh)
+#      the hooks that let one job at a time on this Mac boot a simulator (simulator-slot.sh);
+#      on the Mac Studio the shared slot directory, CI's slot beside the sessions' two
 #   7. new simulators for the instances (reset-simulators.sh), none for removed ones
 #   8. on a Mac with a battery: the power switch (jobs only on power) and no sleep on power
 #   9. on a Mac without one: the runners stop at once while macOS Game Mode is on
@@ -287,6 +288,13 @@ hooks=/usr/local/libexec/ci-runner
 install -d -m 755 -o root -g wheel "$hooks"
 install -m 755 -o root -g wheel "$here/simulator-slot.sh" "$hooks/job-started.sh"
 install -m 755 -o root -g wheel "$here/simulator-slot.sh" "$hooks/job-completed.sh"
+# The Mac Studio's simulators are shared with the owner's Claude sessions: 3 slots in all, slot 1
+# for CI and 2 and 3 for the sessions' build.sh (the owner, 2026-12-07). With the shared
+# directory the hooks take slot 1 and ignore --slots; without it (the MacBook Pro) they keep
+# their own --slots under ~ci.
+if [[ "$machine" == mac-studio ]]; then
+    "$here/simulator-slot.sh" init "ci 1" "session 2 3"
+fi
 # From /, because the caller sits in a home ci may not read (getcwd warnings otherwise).
 as_ci() { (cd / && sudo -u "$user" -H "$@"); }
 as_ci mkdir -p "/Users/$user/Library/Logs"

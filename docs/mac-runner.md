@@ -115,7 +115,8 @@ erase, a first boot and the photo import cost 1 to 5 minutes per step before (CI
 Pro (`mbp`, `mbp-2`, LaunchDaemons `de.iphoneblog.ci-runner` and `-2`) and one on the Mac Studio
 (`mac-studio`, `de.iphoneblog.ci-runner`). With two on the Studio its load sat at 500 to 820 all
 afternoon with 21 GB of swap, and Thorsten's own builds were killed (2026-12-04); he chose "1
-runner only". One instance on each Mac boots a simulator at a time (Simulator slots, below), so
+runner only". One instance on each Mac boots a simulator at a time (Simulator slots, below; on the Studio the
+Claude sessions have two more), so
 two shards run side by side, and the MacBook Pro's free instance builds the next run meanwhile. The Mac Studio
 stops while Thorsten plays (The Mac Studio and
 Game Mode, below). `setup.sh` knows each Mac's numbers as its defaults.
@@ -123,22 +124,56 @@ Game Mode, below). `setup.sh` knows each Mac's numbers as its defaults.
 ### Simulator slots
 
 A booted simulator starts most of iOS, about 240 processes and up to 10 GB. Two at once filled
-the MacBook Pro's 16 GB (5.5 of 6 GB swap, load 335, 2026-12-02), and four put the Studio's load
-at 430 to 880 (2026-11-25). So each Mac has a fixed number of **simulator slots**, its runner
-`.env`'s `SIMULATOR_SLOTS` (`setup.sh --slots`, 1 on both Macs since 2026-12-04: two simulators at nice 20 on
-the Studio made each accessibility query of a UI test take 11 to 16 s):
-`scripts/mac-runner/simulator-slot.sh`, which `setup.sh` installs as every instance's runner
-hooks (`/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh`, named in each
+the MacBook Pro's 16 GB (5.5 of 6 GB swap, load 335, 2026-12-02), four put the Studio's load at
+430 to 880 (2026-11-25), and two session simulators beside CI's put its swap at 15.8 of 17.4 GB
+with a load up to 949 (2026-12-06). So each Mac has a fixed number of **simulator slots**, and
+nobody boots a simulator without one: whoever finds none free waits.
+`scripts/mac-runner/simulator-slot.sh` keeps them, for CI and for local sessions alike.
+
+**The Mac Studio: 3 slots, shared by CI and the Claude sessions** (the owner, 2026-12-07). They
+live in `/Users/Shared/ios-simulator-slots`, sticky and writable by everyone, so `ci` and
+the owner's user both take slots there and only the taker gives one back. Its file `slots` gives
+each class its numbers:
+
+```
+ci 1
+session 2 3
+```
+
+Slot 1 is CI's alone, 2 and 3 are the local sessions'; a class never takes another's, so a
+session never stands in CI's way and CI never in a session's. `setup.sh` writes the directory
+on the Mac Studio (`simulator-slot.sh init "ci 1" "session 2 3"`); `simulator-slot.sh status`
+shows who holds which.
+
+**The MacBook Pro: 1 slot, CI only.** It has no shared directory; its runner `.env`'s
+`SIMULATOR_SLOTS` (`setup.sh --slots`, 1) counts slots under `~ci/.ci-simulator-slot` (slot n:
+`…-n`). Local runs there take no slot.
+
+**CI** takes its slot in the runner's hooks: `setup.sh` installs `simulator-slot.sh` as every
+instance's `/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh` (named in each
 instance's `.env`). Before a job with the id `test` (build.yml's shards) or `perf` the hook waits
 for a free slot and takes it; after the job it shuts the simulator down (with one slot every
 simulator of `ci`, with more only the instance's own) and gives the slot back. "Build" and
-every other job run beside it. Slot 1 is `~ci/.ci-simulator-slot`, slot n `…-n`, each with the
-pid of the job's `Runner.Worker`; a holder whose worker is gone counts as gone. The hooks live
-on the Mac, not in the checkout, so runs started from older branches wait too. The job log shows
-the wait under "Set up runner" ("simulator slot: all 1 held (mbp run … job test); waiting").
-The wait counts against the job's `timeout-minutes`, so the `test` job's limit (240) only leaves
-room for it, and the steps that can hang carry their own limits (UI tests 90 minutes): v1.0.0-rc2's
-shard 4 waited 53 minutes on `mac-studio-2`, had 33 of its 90 left and was cancelled (2026-12-04).
+every other job run beside it. The hooks live on the Mac, not in the checkout, so runs started
+from older branches wait too. The job log shows the wait under "Set up runner" ("simulator
+slot: all 1 held (mbp run … job test); waiting"). The wait counts against the job's
+`timeout-minutes`, so the `test` job's limit (240) only leaves room for it, and the steps that
+can hang carry their own limits (UI tests 90 minutes): v1.0.0-rc2's shard 4 waited 53 minutes on
+`mac-studio-2`, had 33 of its 90 left and was cancelled (2026-12-04).
+
+**Local sessions** take theirs in `scripts/build.sh` (`scripts/session-slot.sh`): `test`, `ui`
+and `integration` take a session slot before the simulator boots, and when the script ends,
+also on a failure or Ctrl-C, shut that simulator down and give the slot back. A run that finds
+both session slots held prints one line ("simulator slot: all 2 session slots held (…); waiting
+for one") and waits. `build`, `build-for-testing` and device builds boot nothing and take no
+slot, so a build for the owner's iPhone never waits for one. `perf.sh` and `store-screenshots.sh`
+take a session slot the same way. A session boots a simulator only through these scripts, never
+with `xcrun simctl boot` by hand.
+
+Each slot is a directory (`mkdir` is atomic) holding the holder's pid and its start time: the
+job's `Runner.Worker`, or the `build.sh` that took it. A holder that is gone (a crashed runner, a
+killed job, a session's `kill -9`) counts as gone: the next taker shuts down the simulator it
+left booted and takes the slot over.
 Tests: `scripts/mac-runner/test-simulator-slot.sh`, in the workflow "Mac runner check".
 
 **One build at a time on a Mac.** Two runs on one Mac share the user `ci` and with it one Xcode
@@ -279,7 +314,8 @@ scripts/mac-runner/setup.sh --machine mbp      # the MacBook Pro
 `--machine` is the runner label and the instances' names, `--count` the number of instances
 (more are stopped and unregistered), `--slots` how many of them may boot a simulator at once
 (Simulator slots, above), `--priority` as in Priority, above. Each Mac's decided values are the
-defaults: 2 instances on the MacBook Pro and 1 on the Mac Studio, 1 slot, `normal` on every Mac. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
+defaults: 2 instances on the MacBook Pro and 1 on the Mac Studio, 1 slot (on the Studio the
+shared directory's slot 1), `normal` on every Mac. It fetches a registration token with his `gh` login, asks for the Mac password once, and then
 creates the user, the wall and the LaunchDaemons. While it replaces the runners' LaunchDaemons, it stops the power switch and the Game Mode switch, which would otherwise restart the old ones, and starts them again on exit, a failed run included. Run it while no job runs: a changed service
 definition restarts its runner.
 

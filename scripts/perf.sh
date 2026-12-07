@@ -21,6 +21,8 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 # The build at the lowest CPU priority on Thorsten's Mac; the measuring at normal (run, below).
 . scripts/low-priority.sh
+# A simulator slot before the simulator boots (scripts/session-slot.sh).
+. scripts/session-slot.sh
 mkdir -p build
 action="${1:-all}"
 port="${PERF_HOMESERVER_PORT:-8048}"
@@ -167,6 +169,7 @@ measure() {
         # **A clean app every run.** The session the last run left in the simulator's keychain names
         # a server this run rebuilt, and the app signs in by itself only when nothing is stored.
         bundle_id="$(scripts/bundle-id.sh)"
+        session_slot_take "$device" "$(basename "$here") perf.sh"
         xcrun simctl boot "$device" 2>/dev/null || true
         xcrun simctl uninstall "$device" "$bundle_id" 2>/dev/null || true
         # The keychain outlives the app; without this the app restores a token of the last run's
