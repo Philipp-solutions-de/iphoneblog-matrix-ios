@@ -73,6 +73,38 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertTrue(older.isHittable)
     }
 
+    /// With the mini player showing, the blog page's end clears it too (#203, Kyrios
+    /// 2026-12-07: the mini player covered the UI in many places). A podcast from the hub plays
+    /// on after its page closes; on Blog the last link ends above the mini player.
+    func testPageEndClearsTheMiniPlayer() throws {
+        let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
+                             extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
+                                     "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
+        let episode = app.buttons.matching(identifier: "one.episode").firstMatch
+        XCTAssertTrue(episode.waitForExistence(timeout: 120), "no episode on the hub")
+        episode.tap()
+        let play = app.buttons["episode.play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
+        play.tap()
+        XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
+                      "the podcast does not play")
+        app.navigationBars.buttons.firstMatch.tap()
+        let mini = app.descendants(matching: .any)["miniplayer"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after leaving the page")
+
+        app.tabBars.buttons["Blog"].firstMatch.tap()
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded")
+        let older = web.links["Ältere Artikel"]
+        for _ in 0..<20 { web.swipeUp(velocity: .fast) }
+        sleep(2)
+        XCTAssertTrue(older.waitForExistence(timeout: 10), "no \"Ältere Artikel\" at the page's end")
+        XCTAssertTrue(mini.exists, "the mini player went away")
+        XCTAssertLessThanOrEqual(older.frame.maxY, mini.frame.minY - 8,
+                                 "\"Ältere Artikel\" ends at \(older.frame.maxY), under the mini player from \(mini.frame.minY)")
+        XCTAssertTrue(older.isHittable)
+    }
+
     // MARK: Helpers
 
     /// The #one tab; its label is "one" since Thorsten's request of 2026-11-20 (#58).
@@ -80,7 +112,7 @@ final class BlogLoadUITests: XCTestCase {
         app.tabBars.buttons.matching(NSPredicate(format: "label IN {'#one', 'one'}")).firstMatch
     }
 
-    private func launch(tab: String, blog path: String, hub: Bool = false) throws -> XCUIApplication {
+    private func launch(tab: String, blog path: String, hub: Bool = false, extra: [String: String] = [:]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
@@ -98,7 +130,7 @@ final class BlogLoadUITests: XCTestCase {
             "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
             "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
+        ].merging(extra) { _, new in new }
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         SharedApp.launch(app)
         return app
