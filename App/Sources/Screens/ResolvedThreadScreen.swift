@@ -14,6 +14,8 @@ struct ResolvedThreadScreen: View {
     let screens: ChatScreenProviding
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
+    /// Opened from "Für dich": at the first reply not read yet, briefly tinted (issue 240).
+    var atFirstNew = false
     @State private var checked: String?
     /// Whether the reader may name this thread now (ThreadNames' rule): only then the menu.
     @State private var mayRename = false
@@ -60,6 +62,7 @@ struct ResolvedThreadScreen: View {
                     router.correctThread(roomID: thread.roomID, from: thread.rootEventID, to: root)
                     return
                 case .some:
+                    await focusFirstNew()
                     checked = thread.rootEventID
                     return
                 case nil:
@@ -67,7 +70,20 @@ struct ResolvedThreadScreen: View {
                     if Task.isCancelled { return }
                 }
             }
+            await focusFirstNew()
             checked = thread.rootEventID
         }
+    }
+
+    /// The thread screen opens on the first new reply instead of the read position: Element X
+    /// puts it at the top without a scroll animation (it is the opening position, so Reduce
+    /// Motion has nothing to calm), tints it once and moves VoiceOver to it. Nothing new: the
+    /// thread opens as before. A thread whose new replies all fit at its end stays at the end;
+    /// the table cannot scroll further.
+    private func focusFirstNew() async {
+        guard atFirstNew, !Task.isCancelled,
+              let eventID = await screens.firstNewReply(roomID: thread.roomID, rootEventID: thread.rootEventID),
+              !Task.isCancelled else { return }
+        screens.focus(roomID: thread.roomID, threadRootEventID: thread.rootEventID, eventID: eventID)
     }
 }

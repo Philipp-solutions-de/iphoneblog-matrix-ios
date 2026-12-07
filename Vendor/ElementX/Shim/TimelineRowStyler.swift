@@ -495,21 +495,23 @@ enum ChatTimeLabel {
     }
 }
 
-/// A brief tint on a message the reader was sent to, gone after a second and a half.
+/// A brief tint on a message the reader was sent to (a search hit, a link to a reply, the first
+/// new reply of a thread opened from "Für dich", issue 240): the soft teal, fading out over
+/// about a second and a half. Reduce Motion keeps it; a fade is no motion.
 struct ChatFocusFlash: ViewModifier {
     let isOn: Bool
     @State private var visible = false
 
     func body(content: Content) -> some View {
         content
-            .background(Color.compound.gradientSubtleStop1.opacity(visible ? 1 : 0))
+            .background(ChatKitStyle.current.colors.accentSoft.opacity(visible ? 1 : 0))
             .onAppear { if isOn { flash() } }
             .onChange(of: isOn) { _, on in if on { flash() } }
     }
 
     private func flash() {
         visible = true
-        withAnimation(.easeOut(duration: 1.5).delay(0.3)) { visible = false }
+        withAnimation(.easeOut(duration: 1.2).delay(0.3)) { visible = false }
     }
 }
 

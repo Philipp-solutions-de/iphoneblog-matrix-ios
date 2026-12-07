@@ -132,6 +132,35 @@ final class ChatThreadActivity: ObservableObject {
         return ChatThreadCount.newReplies(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: followed)
     }
 
+    /// The oldest reply of others since the reader last read the thread (issue 240): its replies
+    /// fetched fresh, so one that came in since the row loaded counts, else the ones known. The
+    /// fetch gets two seconds; the thread should not wait longer to open.
+    func firstNewReply(roomID: String, rootEventID: String) async -> String? {
+        let key = Self.key(roomID, rootEventID)
+        var log = threads[key]?.replyLog
+        var receiptRead = threads[key]?.receiptRead
+        if let fetchRepliers {
+            let fetch = Task { await fetchRepliers(roomID, rootEventID) }
+            let deadline = Task { try? await Task.sleep(for: .seconds(2)); fetch.cancel() }
+            let result = await fetch.value
+            deadline.cancel()
+            if let result {
+                log = result.log
+                receiptRead = result.readUpTo
+                var thread = threads[key] ?? Thread(replies: result.count, lastReply: nil, latestIsOwn: false)
+                if !result.senders.isEmpty { thread.repliers = result.senders }
+                thread.serverReplies = result.count
+                thread.replyLog = result.log
+                thread.receiptRead = result.readUpTo
+                threads[key] = thread
+            }
+        }
+        guard let log else { return nil }
+        let readUpTo = [ChatThreadSeen.seen(key: key), receiptRead].compactMap { $0 }.max()
+        // Opened from "Für dich": a thread you take part in, so one never read counts in full.
+        return ChatThreadCount.firstNew(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: true)
+    }
+
     /// A thread was opened: its replies are seen now.
     func markSeen(roomID: String, rootEventID: String) {
         ChatThreadSeen.markSeen(roomID: roomID, rootEventID: rootEventID)
@@ -397,7 +426,7 @@ final class ChatThreadsListModel: ObservableObject {
         for event in body.chunk {
             guard let time = event.origin_server_ts else { continue }
             if let id = event.event_id { eventTimes[id] = Self.date(time) }
-            log.append(.init(senderID: event.sender, date: Self.date(time)))
+            log.append(.init(senderID: event.sender, date: Self.date(time), eventID: event.event_id))
         }
         let readUpTo = await readMark(roomID: roomID, rootEventID: rootEventID)
         var seen: [String] = []
