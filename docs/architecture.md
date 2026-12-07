@@ -192,6 +192,9 @@ first; rows with the sender's picture and plain previews (`MemberAvatar`, `PushT
 gelesen" clears exactly what the filter shows; a long press on the tab clears everything, with a
 haptic, while the badge shows something. Threads come from ChatKit's thread lists
 (`ChatKitSession.involvedThreads`); their "new" is per device, like the Threads list was.
+What a row opens (a thread, an article's discussion, a room at a mention, a room with news)
+goes on top of the list (`Router.forYouPath`), so back and the edge swipe return to the list at
+the same place (issue 214); a push or a link still opens the place in its own tab.
 
 **Threads work as in Slack.** Under a message with replies, a row shows up to three repliers,
 "n Antworten" in teal and when the last reply came; unread replies make it bold with a dot. A

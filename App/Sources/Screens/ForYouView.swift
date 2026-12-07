@@ -21,22 +21,35 @@ struct ForYouView: View {
 
     private var conversations: [ForYouModel.Conversation] { model.conversations(filter, me: session.userID) }
 
-    /// A thread opens on top of the list (`Router.forYouPath`): back returns here, at the same
-    /// place and filter, not into the thread's room.
+    /// What a row opens goes on top of the list (`Router.forYouPath`): back returns here, at the
+    /// same place, not into the thread's room or the Blog tab (issue 214).
     var body: some View {
         NavigationStack(path: $router.forYouPath) {
             list
                 .tabTitle("Für dich", id: "foryou")
-                .navigationDestination(for: Router.ChatRoute.self) { route in
-                    if case .thread(let thread) = route {
-                        ResolvedThreadScreen(thread: thread, screens: ChatScreens.provider(for: .forYou),
-                                             session: session, router: router)
-                            .toolbarBackground(Theme.background, for: .navigationBar)
-                            .toolbarBackground(.visible, for: .navigationBar)
-                            // The thread is #one's: the #one red, as in the chat tab.
-                            .environment(\.oneTint, true)
-                    }
+                .navigationDestination(for: Router.ForYouRoute.self) { route in
+                    destination(route)
+                        .toolbarBackground(Theme.background, for: .navigationBar)
+                        .toolbarBackground(.visible, for: .navigationBar)
                 }
+        }
+    }
+
+    @ViewBuilder private func destination(_ route: Router.ForYouRoute) -> some View {
+        let screens = ChatScreens.provider(for: .forYou)
+        switch route {
+        case .thread(let thread):
+            ResolvedThreadScreen(thread: thread, screens: screens, session: session, router: router)
+                // The thread is #one's: the #one red, as in the chat tab.
+                .environment(\.oneTint, true)
+        case .message(let roomID, let eventID):
+            ForYouRoomScreen(roomID: roomID, eventID: eventID, screens: screens, session: session)
+                .environment(\.oneTint, true)
+        case .room(let roomID):
+            ForYouRoomScreen(roomID: roomID, eventID: nil, screens: screens, session: session)
+                .environment(\.oneTint, true)
+        case .discussion(let root):
+            DiscussionView(route: .thread(rootEventID: root), session: session, router: router)
         }
     }
 
@@ -146,8 +159,30 @@ struct ForYouView: View {
         switch conversation.open {
         case .thread(let roomID, let root): router.openThread(roomID: roomID, rootEventID: root)
         case .mention(let mention): router.open(mention)
-        case .room(let roomID): router.openRoom(roomID)
+        case .room(let roomID): router.openRoomFromForYou(roomID)
         }
+    }
+}
+
+/// A room opened from "Für dich", with its own header (no room bar), at a message if a mention
+/// named one. The message is asked for once the screen is up: the #one tab may hold the same
+/// room alive, and asked earlier, that screen took the request and this one opened where the
+/// reader stopped.
+private struct ForYouRoomScreen: View {
+    let roomID: String
+    let eventID: String?
+    let screens: ChatScreenProviding
+    let session: ChatSession
+    @State private var focused = false
+
+    var body: some View {
+        screens.roomScreen(roomID: roomID, host: session)
+            .id(roomID)
+            .task {
+                guard let eventID, !focused else { return }
+                focused = true
+                screens.focus(roomID: roomID, eventID: eventID)
+            }
     }
 }
 

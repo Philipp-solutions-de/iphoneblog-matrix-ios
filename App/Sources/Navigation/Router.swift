@@ -59,6 +59,19 @@ final class Router: ObservableObject {
         case video(postID: Int, seconds: Int, page: URL?)
     }
 
+    /// One step in "Für dich", on top of the list: whatever a row opens sits here, so back (the
+    /// button or the swipe) returns to the list at the same place (issue 214). A push or a link
+    /// still opens the place in its own tab.
+    enum ForYouRoute: Hashable {
+        case thread(ThreadRoute)
+        /// A room, scrolled to one message: a mention or a message outside a thread.
+        case message(roomID: String, eventID: String)
+        /// A room as the reader left it.
+        case room(String)
+        /// An article's discussion: a thread in the Blog room.
+        case discussion(rootEventID: String)
+    }
+
     @Published var tab: Tab = Router.startTab {
         didSet { if !visitedTabs.contains(tab) { visitedTabs.insert(tab) } }
     }
@@ -88,9 +101,8 @@ final class Router: ObservableObject {
     private static let lastRoomKey = "one.lastRoom"
     /// The room on screen in #one, if any.
     var selectedRoomID: String? { currentRoomID }
-    /// "Für dich": a thread opened from it, on top of the list, so back returns to the list at
-    /// the same place and filter. Only `.thread` is pushed here.
-    @Published var forYouPath: [ChatRoute] = []
+    /// "Für dich": what a row opened, on top of the list (`ForYouRoute`).
+    @Published var forYouPath: [ForYouRoute] = []
     /// Blog: the open discussion on top of the blog.
     @Published var blogPath: [DiscussionRoute] = []
     /// Ich: the overview at the root, one of its pages on top (variant B, Thorsten 2026-12-06).
@@ -263,18 +275,34 @@ final class Router: ObservableObject {
         chatPath.append(.threads)
     }
 
-    /// Where a mention was said, from @Mentions and "Für dich" alike: a thread reply opens its
-    /// thread, an article's discussion the Blog tab, a room message the room scrolled to it.
+    /// Where a mention was said: a thread reply opens its thread, an article's discussion the
+    /// discussion, a room message the room scrolled to it. From "Für dich" each goes on top of
+    /// the list (issue 214); elsewhere into the place's own tab.
     func open(_ mention: MentionsModel.Mention) {
         switch mention.place {
         case .channel(let roomID, let root?, _):
             openThread(roomID: roomID, rootEventID: root)
         case .channel(let roomID, nil, _), .room(let roomID, _):
+            if tab == .forYou, roomID != blogRoomID {
+                forYouPath.append(.message(roomID: roomID, eventID: mention.id))
+                return
+            }
             openMessage(roomID: roomID, eventID: mention.id)
         case .discussion(let root, _):
+            if tab == .forYou {
+                forYouPath.append(.discussion(rootEventID: root))
+                return
+            }
             tab = .blog
             blogPath = [.thread(rootEventID: root)]
         }
+    }
+
+    /// A room from a "Für dich" row: on top of the list, as the reader left it. The Blog room has
+    /// no room screen of its own; it opens the Blog tab as before.
+    func openRoomFromForYou(_ roomID: String) {
+        guard tab == .forYou, roomID != blogRoomID else { return openRoom(roomID) }
+        forYouPath.append(.room(roomID))
     }
 
     /// The timeline the reader sees: the top of the visible tab's stack. Only it sends read
@@ -290,10 +318,12 @@ final class Router: ObservableObject {
             default: return false
             }
         case .forYou:
-            if case .thread(let thread)? = forYouPath.last {
-                return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            switch forYouPath.last {
+            case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            case .message(let id, _)?, .room(let id)?: return threadRootEventID == nil && id == roomID
+            case .discussion(let root)?: return roomID == blogRoomID && root == threadRootEventID
+            case nil: return false
             }
-            return false
         #if TWO
         case .two:
             switch twoPath.last {
@@ -333,25 +363,32 @@ final class Router: ObservableObject {
             return route
         }
         chatPath = chatPath.map(correct)
-        forYouPath = forYouPath.map(correct)
+        forYouPath = forYouPath.map { route in
+            if case .thread(let thread) = route, thread.roomID == roomID, thread.rootEventID == wrong {
+                return .thread(ThreadRoute(roomID: roomID, rootEventID: root))
+            }
+            return route
+        }
         #if TWO
         twoPath = twoPath.map(correct)
         #endif
     }
 
     func openThread(roomID: String, rootEventID: String, outside: Bool = false) {
+        // From "Für dich" the thread goes on top of it, so back returns to "Für dich" (2026-12-06:
+        // back from a thread landed in the room; issue 214: from a discussion in the Blog tab).
+        // A push still opens the thread's own tab.
+        if !outside, tab == .forYou {
+            forYouPath.append(roomID == blogRoomID ? .discussion(rootEventID: rootEventID)
+                              : .thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID)))
+            return
+        }
         if roomID == blogRoomID {
             tab = .blog
             blogPath = [.thread(rootEventID: rootEventID)]
             return
         }
         let thread = ChatRoute.thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID))
-        // From "Für dich" the thread goes on top of it, so back returns to "Für dich" (Thorsten,
-        // 2026-12-06: back from a thread landed in the room). A push still opens the chat tab.
-        if !outside, tab == .forYou {
-            forYouPath.append(thread)
-            return
-        }
         let target = chatTab(outside: outside)
         // From the Threads list or a search, the thread goes on top, so back returns there.
         #if TWO
