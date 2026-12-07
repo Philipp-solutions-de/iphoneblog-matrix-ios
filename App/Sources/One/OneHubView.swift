@@ -539,6 +539,15 @@ struct AllVideosCard: View {
 /// not (Thorsten, 2026-12-06; docs/performance.md, "The first swipe"). The cover flow calls
 /// `warmUp()` when it appears and `rest()` when it goes; every engine and session call runs on
 /// the click's own serial queue, the main thread only hands it the click and plays the tap.
+///
+/// **Started once, not on every visit.** A stop or start of the engine is a round trip to the
+/// audio server, and CoreAudio aborts the app when the server does not answer in time ("Cleanup:
+/// RPC timeout. Apparently deadlocked. Aborting now."). That killed the app in CI when #one went
+/// to a room and came back (testRoomsAndThreadsRows) and could on a device too, under load or
+/// after the audio server restarts. So leaving the cover flow stops nothing: the engine pauses
+/// only after `idlePause` off screen, and a return before that finds it running. A click while
+/// the queue still waits on the server is dropped, not played late in a burst, and a reset of
+/// the audio server drops the engine for a new one.
 final class PickerClick: @unchecked Sendable {
     @MainActor static let shared = PickerClick()
 
@@ -558,6 +567,12 @@ final class PickerClick: @unchecked Sendable {
     /// The tap of the Taptic Engine with each tock.
     static let hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .soft
     static let hapticIntensity: CGFloat = 0.6
+    /// How long the cover flow is off screen before the engine pauses: a room visit and back
+    /// keeps it running, a longer stay does not spend audio for nothing.
+    static let idlePause: TimeInterval = 60
+    /// Clicks waiting on the queue beyond which a click plays its tap without the tock: the
+    /// queue is stuck on the audio server, and a tock late is worse than none.
+    static let maxPending = 2
 
     /// Every engine and session call, in order. User-interactive: a click is due on this frame.
     private let queue = DispatchQueue(label: "de.iphoneblog.picker-click", qos: .userInteractive)
@@ -567,6 +582,13 @@ final class PickerClick: @unchecked Sendable {
     private var buffer: AVAudioPCMBuffer?
     private var next = 0
     private var configurationObserver: NSObjectProtocol?
+    private var resetObserver: NSObjectProtocol?
+    /// Whether the cover flow is on screen, and which `rest()` an idle pause belongs to.
+    private var onScreen = false
+    private var restCount = 0
+    /// Clicks handed to `queue` and not yet done. Under `pendingLock`, from any thread.
+    private var pending = 0
+    private let pendingLock = NSLock()
     private let log = Logger(subsystem: Brand.bundleID, category: "picker-click")
     /// Main thread only.
     private let haptic: UIImpactFeedbackGenerator
@@ -595,17 +617,31 @@ final class PickerClick: @unchecked Sendable {
         guard Self.soundOn else { return }
         let holds = EpisodePlayer.holdsSession
         queue.async { [self] in
+            onScreen = true
             load()
-            guard !holds, let engine else { return }
-            try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+            guard !holds, let engine, !engine.isRunning else { return }
+            // Only when the category changes: setting it again is another call to the server.
+            let session = AVAudioSession.sharedInstance()
+            if session.category != .ambient { try? session.setCategory(.ambient, options: .mixWithOthers) }
             start(engine)
         }
     }
 
-    /// Stops the engine once the cover flow is off screen: no audio running for nothing.
+    /// The cover flow went off screen. The engine keeps running for `idlePause`, so a room
+    /// visit and back costs no stop and start; after that it pauses (keeping what prepare()
+    /// set up), unless the cover flow came back in between.
     @MainActor func rest() {
         guard Self.soundOn else { return }
-        queue.async { [self] in engine?.stop() }
+        queue.async { [self] in
+            onScreen = false
+            restCount += 1
+            let mine = restCount
+            queue.asyncAfter(deadline: .now() + Self.idlePause) { [self] in
+                guard !onScreen, restCount == mine, let engine, engine.isRunning else { return }
+                engine.pause()
+                log.notice("click: engine paused after \(Self.idlePause, privacy: .public) s off screen")
+            }
+        }
     }
 
     @MainActor func play() {
@@ -615,8 +651,9 @@ final class PickerClick: @unchecked Sendable {
         // Playing or paused in the mini player: the session stays the episode's (else the lock
         // screen loses it, and its play button with it); the tap alone.
         if EpisodePlayer.holdsSession, AVAudioSession.sharedInstance().category != .ambient { return }
-        guard Self.soundOn else { return }
+        guard Self.soundOn, enqueue() else { return }
         queue.async { [self] in
+            defer { dequeue() }
             load()
             Self.takeAmbient(AVAudioSession.sharedInstance(), stopping: engine)
             guard let buffer, let engine, !players.isEmpty, start(engine) else { return }
@@ -624,6 +661,18 @@ final class PickerClick: @unchecked Sendable {
             next = (next + 1) % players.count
             player.scheduleBuffer(buffer, at: nil, options: .interrupts)
         }
+    }
+
+    /// Counts a click in, or says no when `maxPending` already wait: the queue is stuck.
+    private func enqueue() -> Bool {
+        pendingLock.lock(); defer { pendingLock.unlock() }
+        guard pending < Self.maxPending else { return false }
+        pending += 1
+        return true
+    }
+
+    private func dequeue() {
+        pendingLock.lock(); pending -= 1; pendingLock.unlock()
     }
 
     /// A video or podcast left the session in .playback, which ignores the silent switch: back
@@ -662,11 +711,32 @@ final class PickerClick: @unchecked Sendable {
             self.queue.async {
                 guard let engine = self.engine, let buffer = self.buffer else { return }
                 self.log.notice("click: audio configuration changed, players reconnected")
-                engine.stop()
+                // The engine stopped itself; a stop on top is one more call to the server.
+                if engine.isRunning { engine.stop() }
                 for player in self.players { engine.connect(player, to: engine.mainMixerNode, format: buffer.format) }
                 engine.prepare()
             }
         }
+        // The audio server restarted: this engine is dead. The next click builds a new one.
+        resetObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async {
+                self.log.notice("click: audio server reset, engine dropped")
+                self.dropEngine()
+            }
+        }
+    }
+
+    /// Forgets the engine and its players without a call to the server. On `queue`.
+    private func dropEngine() {
+        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
+        if let resetObserver { NotificationCenter.default.removeObserver(resetObserver) }
+        configurationObserver = nil
+        resetObserver = nil
+        engine = nil
+        players = []
+        next = 0
     }
 
     /// The tock, mono: a sine at `frequency` mixed with a share of noise, rising over `attack`
