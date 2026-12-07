@@ -134,6 +134,37 @@ final class RichMessagesUITests: XCTestCase {
         XCTAssertNil(event["m.relates_to"], "a channel photo should not be in a thread: \(event)")
     }
 
+    /// Text typed in the composer before + › Fotos goes out with the picture as its caption, in
+    /// one message, and leaves the composer (#233: a picture and its text arrived as two posts).
+    func testComposerTextGoesWithThePhotoAsOneMessage() throws {
+        let app = try openChannel()
+        let stamp = Int(Date().timeIntervalSince1970)
+        let text = "Bild mit Text \(stamp)"
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer")
+        composer.tap()
+        composer.typeText(text)
+        let before = Date()
+        let event = try sendPhoto(app, shotPrefix: "composer-caption-", expectCaption: text)
+        XCTAssertEqual(event["body"] as? String, text, "the picture does not carry the composer's text: \(event)")
+        XCTAssertEqual(try ownMessageCount(containing: text, after: before), 1, "the text went out a second time")
+        let left = (composer.value as? String) ?? ""
+        XCTAssertFalse(left.contains(text), "the text stayed in the composer: \(left)")
+        attach(app, "composer-caption-after")
+
+        // Its long press has no caption entries (#233: no separate captions any more).
+        let posted = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text))
+            .allElementsBoundByIndex.first { $0.frame.height > 8 && app.frame.contains($0.frame) && $0.frame.minY > 100 }
+        let row = try XCTUnwrap(posted, "the picture's text is not in the channel")
+        row.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Kopieren"].firstMatch.waitForExistence(timeout: 5) || app.buttons["Bildunterschrift kopieren"].firstMatch.exists,
+                      "no long press menu")
+        attach(app, "composer-caption-menu")
+        for entry in ["Bildunterschrift hinzufügen", "Bildunterschrift bearbeiten", "Bildunterschrift entfernen"] {
+            XCTAssertFalse(app.buttons[entry].exists, "\(entry) in the picture's long press menu")
+        }
+    }
+
     /// One's own picture shows once it is on the server, even when the local copy the timeline
     /// showed while sending cannot be read (Philip's picture in #bugs, 2026-11-18, stayed a
     /// blurhash: the timeline kept loading the local copy and never asked the server). The app is
@@ -352,7 +383,8 @@ final class RichMessagesUITests: XCTestCase {
 
     /// + › Fotos, the first library picture, Senden in the upload preview; returns the server's event.
     private func sendPhoto(_ app: XCUIApplication, shotPrefix: String = "",
-                           caption typed: String? = nil, mention pick: String? = nil) throws -> [String: Any] {
+                           caption typed: String? = nil, mention pick: String? = nil,
+                           expectCaption: String? = nil) throws -> [String: Any] {
         let before = Date()
         app.buttons["composer_toolbar-open_compose_options"].tap()
         let photos = app.buttons["room-attachment_picker_photo_library"]
@@ -372,6 +404,9 @@ final class RichMessagesUITests: XCTestCase {
         // (room-send_button) waits behind the sheet with the same label.
         let caption = app.textViews["Bildunterschrift hinzufügen"]
         XCTAssertTrue(caption.waitForExistence(timeout: 60), "no upload preview")
+        if let expectCaption {
+            XCTAssertEqual(caption.value as? String, expectCaption, "the composer's text is not the caption")
+        }
         if let typed {
             caption.tap()
             caption.typeText(typed)
@@ -460,6 +495,27 @@ final class RichMessagesUITests: XCTestCase {
     }
 
     /// The newest message the tester sent to Allgemein that matches; waits up to 30 s for it.
+    /// How many of one's own messages in the channel since `after` have `text` in their body.
+    private func ownMessageCount(containing text: String, after: Date) throws -> Int {
+        sleep(3) // a second message would follow the picture closely
+        let server = try server()
+        let login = try call("/_matrix/client/v3/login", method: "POST", body: [
+            "type": "m.login.password", "identifier": ["type": "m.id.user", "user": server.user], "password": server.password,
+        ])
+        let token = try XCTUnwrap(login["access_token"] as? String)
+        defer { _ = try? call("/_matrix/client/v3/logout", method: "POST", token: token, body: [:]) }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"], "no channel room")
+        let encoded = try XCTUnwrap(room.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed))
+        let page = try call("/_matrix/client/v3/rooms/\(encoded)/messages?dir=b&limit=30", token: token)
+        return (page["chunk"] as? [[String: Any]] ?? []).filter { event in
+            guard event["type"] as? String == "m.room.message",
+                  (event["sender"] as? String)?.hasPrefix("@\(server.user):") == true,
+                  let content = event["content"] as? [String: Any],
+                  let ts = event["origin_server_ts"] as? Double, ts / 1000 >= after.timeIntervalSince1970 - 5 else { return false }
+            return (content["body"] as? String ?? "").contains(text)
+        }.count
+    }
+
     private func latestOwnMessage(containing text: String? = nil, msgtype: String? = nil, after: Date? = nil) throws -> [String: Any] {
         let server = try server()
         let login = try call("/_matrix/client/v3/login", method: "POST", body: [

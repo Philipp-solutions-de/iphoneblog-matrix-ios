@@ -61,11 +61,8 @@ struct TimelineItemMenuActionProvider {
         
         if item.isEditable, canCurrentUserSendMessage {
             if item.supportsMediaCaption {
-                if item.hasMediaCaption {
-                    actions.append(.editCaption)
-                } else {
-                    actions.append(.addCaption)
-                }
+                // iphoneblog: no "Bildunterschrift hinzufügen / bearbeiten" (#233, 2026-12-07: a
+                // picture's text is what was typed with it, in one post).
             } else if item is PollRoomTimelineItem {
                 actions.append(.editPoll)
             } else if !(item is VoiceMessageRoomTimelineItem) {
@@ -87,9 +84,7 @@ struct TimelineItemMenuActionProvider {
             actions.append(.copyCaption)
         }
         
-        if item.isEditable, item.hasMediaCaption {
-            actions.append(.removeCaption)
-        }
+        // iphoneblog: no "Bildunterschrift entfernen" (#233).
         
         if isViewSourceEnabled {
             actions.append(.viewSource)

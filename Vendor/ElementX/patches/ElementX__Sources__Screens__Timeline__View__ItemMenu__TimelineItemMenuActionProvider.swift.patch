@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift
 +++ b/ElementX/Sources/Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift
-@@ -48,22 +48,16 @@
+@@ -48,30 +48,21 @@
          }
          
          if item.canBeRepliedTo, canCurrentUserSendMessage {
@@ -28,7 +28,17 @@
          
          if item.isEditable, canCurrentUserSendMessage {
              if item.supportsMediaCaption {
-@@ -83,18 +77,12 @@
+-                if item.hasMediaCaption {
+-                    actions.append(.editCaption)
+-                } else {
+-                    actions.append(.addCaption)
+-                }
++                // iphoneblog: no "Bildunterschrift hinzufügen / bearbeiten" (#233, 2026-12-07: a
++                // picture's text is what was typed with it, in one post).
+             } else if item is PollRoomTimelineItem {
+                 actions.append(.editPoll)
+             } else if !(item is VoiceMessageRoomTimelineItem) {
+@@ -83,25 +74,17 @@
              actions.append(.copyPermalink)
          }
          
@@ -50,3 +60,11 @@
          } else if item.hasMediaCaption {
              actions.append(.copyCaption)
          }
+         
+-        if item.isEditable, item.hasMediaCaption {
+-            actions.append(.removeCaption)
+-        }
++        // iphoneblog: no "Bildunterschrift entfernen" (#233).
+         
+         if isViewSourceEnabled {
+             actions.append(.viewSource)
