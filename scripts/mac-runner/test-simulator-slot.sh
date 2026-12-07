@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Tests for simulator-slot.sh: one holder at a time, a build job skips the slot, the next job
 # gets it when the holder gives it back or dies, only the holder can give it back, and a Mac
-# with two slots lets two jobs hold one each.
+# with two slots lets two jobs hold one each; with the shared directory (the Mac Studio) CI takes
+# only its own slot and sessions only theirs, the third session waits, and a killed session's
+# slot is free again.
 #   scripts/mac-runner/test-simulator-slot.sh
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -9,6 +11,7 @@ tmp="$(mktemp -d)"
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; rm -rf "$tmp"' EXIT
 export SIMULATOR_SLOT="$tmp/slot" SIMULATOR_SLOT_NO_SHUTDOWN=1 GITHUB_JOB=test
+export SIMULATOR_SLOT_SHARED="$tmp/shared"   # none yet: own slots
 fails=0
 check() { # name, condition
     if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi
@@ -59,5 +62,33 @@ check "two slots: the third gets the slot given back" '[[ "$(cat "$SIMULATOR_SLO
 slot "$d" give >/dev/null; slot "$f" give >/dev/null
 check "two slots: both free again" '[[ ! -e "$SIMULATOR_SLOT" && ! -e "$SIMULATOR_SLOT-2" ]]'
 unset SIMULATOR_SLOTS
+
+# Shared slots: 1 for CI, 2 and 3 for local sessions.
+"$here/simulator-slot.sh" init "ci 1" "session 2 3" >/dev/null
+sh="$SIMULATOR_SLOT_SHARED"
+check "init: a sticky directory everyone can write" '[[ "$(stat -c %a "$sh" 2>/dev/null || stat -f %Mp%Lp "$sh")" == 1777 ]]'
+session() { SIMULATOR_SLOT_CLASS=session SLOT_WORKER_PID="$1" "$here/simulator-slot.sh" "$2"; }
+worker; s1=$!; worker; s2=$!; worker; s3=$!; worker; c1=$!; worker; c2=$!
+session "$s1" take >/dev/null; session "$s2" take >/dev/null
+check "shared: two sessions take slots 2 and 3" '[[ "$(cat "$sh/2/pid")" == "$s1" && "$(cat "$sh/3/pid")" == "$s2" && ! -e "$sh/1" ]]'
+session "$s3" take 2> "$tmp/s3.err" > /dev/null & waiter=$!
+sleep 7
+check "shared: the third session waits, CI's slot stays free" 'kill -0 "$waiter" 2>/dev/null && [[ ! -e "$sh/1" ]]'
+check "shared: the waiting session says so in one line" '[[ "$(grep -c waiting "$tmp/s3.err")" == 1 ]]'
+slot "$c1" take >/dev/null
+check "shared: CI takes slot 1 while the sessions hold theirs" '[[ "$(cat "$sh/1/pid")" == "$c1" ]]'
+slot "$c2" take > /dev/null & cwaiter=$!
+sleep 6
+check "shared: a second CI job waits for slot 1, never a session slot" 'kill -0 "$cwaiter" 2>/dev/null && [[ "$(cat "$sh/2/pid")" == "$s1" && "$(cat "$sh/3/pid")" == "$s2" ]]'
+kill "$s1"; wait "$s1" 2>/dev/null
+wait "$waiter"
+check "shared: a killed session's slot goes to the waiting one" '[[ "$(cat "$sh/2/pid")" == "$s3" ]]'
+session "$s2" give >/dev/null
+check "shared: a session gives its slot back" '[[ ! -e "$sh/3" ]]'
+slot "$c1" give >/dev/null
+wait "$cwaiter"
+check "shared: the waiting CI job gets slot 1" '[[ "$(cat "$sh/1/pid")" == "$c2" && ! -e "$sh/3" ]]'
+session "$s3" give >/dev/null; slot "$c2" give >/dev/null
+check "shared: all free again" '[[ -z "$(ls "$sh" | grep -v slots)" ]]'
 
 (( fails == 0 )) && echo "all simulator-slot tests passed" || { echo "$fails failed"; exit 1; }

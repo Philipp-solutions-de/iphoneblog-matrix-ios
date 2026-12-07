@@ -181,6 +181,7 @@ struct MainView: View {
             }
             Tab("Suche", systemImage: "magnifyingglass", value: Router.Tab.search) {
                 SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
+                    .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
             }
             if let session, router.isMember {
                 Tab("Ich", systemImage: "person", value: Router.Tab.me) {
@@ -236,6 +237,7 @@ private struct LazyTab<Content: View>: View {
     var body: some View {
         if router.visitedTabs.contains(tab) {
             content()
+                .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
         } else {
             Theme.background
         }

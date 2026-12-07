@@ -10,6 +10,15 @@ request carries no names of members or testers, no Matrix user or room IDs, no m
 no internal hostnames, no screenshots of real chats and no secrets. Describe the behaviour, not
 the person who reported it. The report itself stays in the private hub repository.
 
+## Simulators
+
+A session boots an iOS simulator only through `scripts/build.sh` (`test`, `ui`, `integration`),
+`scripts/perf.sh` or `scripts/store-screenshots.sh`, never with `xcrun simctl boot` by hand.
+They take a simulator slot first and give it back, with the simulator shut down, when they end:
+on the Mac Studio two slots for all local sessions together, one for CI, and a run that finds
+none free waits ([docs/mac-runner.md](docs/mac-runner.md), "Simulator slots"). Device builds
+take no slot.
+
 ## Issues and Beads
 
 Open work is GitHub issues. The rules for all five iPhoneblog repositories are one page in the

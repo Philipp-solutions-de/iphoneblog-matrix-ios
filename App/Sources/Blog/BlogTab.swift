@@ -75,6 +75,11 @@ struct BlogTab: View {
 /// or when it cannot.
 private struct BlogHome: View {
     @ObservedObject var web: BlogWebModel
+    /// The mini player over the page's end: the web view's own inset does not take the tab's
+    /// extra safe area (MiniPlayerRoom), so its room is added here (#203, Kyrios 2026-12-07).
+    @ObservedObject private var players = EpisodePlayers.shared
+
+    private var miniPlayer: CGFloat { players.nowPlaying == nil ? 0 : MiniPlayerHost.room }
 
     var body: some View {
         // The page runs on under the tab bar, so it shows through the glass; the reader that
@@ -83,8 +88,9 @@ private struct BlogHome: View {
         GeometryReader { proxy in
             BlogWebView(model: web)
                 .ignoresSafeArea(edges: .bottom)
-                .onAppear { web.setBottomBar(proxy.safeAreaInsets.bottom) }
-                .onChange(of: proxy.safeAreaInsets.bottom) { _, bar in web.setBottomBar(bar) }
+                .onAppear { web.setBottomBar(proxy.safeAreaInsets.bottom, miniPlayer: miniPlayer) }
+                .onChange(of: proxy.safeAreaInsets.bottom) { _, bar in web.setBottomBar(bar, miniPlayer: miniPlayer) }
+                .onChange(of: miniPlayer) { _, room in web.setBottomBar(proxy.safeAreaInsets.bottom, miniPlayer: room) }
         }
             .background(Theme.background)
             .overlay {
@@ -208,10 +214,11 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
 
 
     /// Room at the page's end for the tab bar (#203): what the bar covers, less what the web view
-    /// already keeps clear by itself.
-    func setBottomBar(_ bar: CGFloat) {
+    /// already keeps clear by itself, and the mini player's room while it shows.
+    func setBottomBar(_ bar: CGFloat, miniPlayer: CGFloat = 0) {
         let scrollView = webView.scrollView
         let extra = BlogLayout.bottomRoom(bar: bar, kept: scrollView.adjustedContentInset.bottom - scrollView.contentInset.bottom)
+            + miniPlayer
         guard scrollView.contentInset.bottom != extra else { return }
         scrollView.contentInset.bottom = extra
         scrollView.verticalScrollIndicatorInsets.bottom = extra

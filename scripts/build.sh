@@ -290,6 +290,16 @@ photo_library_settled() {
     return 1
 }
 
+# **A simulator slot before a simulator boots** (docs/mac-runner.md, "Simulator slots"): on the
+# Mac Studio the local sessions share two, and a run that finds none free waits. Given back, and
+# the simulator shut down, when this script ends, also on a failure or Ctrl-C. `build`,
+# `build-for-testing` and device builds boot none and take none; CI takes its slot in the
+# runner's hook.
+. scripts/session-slot.sh
+case "$action" in
+    test|ui|integration) session_slot_take "$device" "$(basename "$here") build.sh $action" ;;
+esac
+
 case "$action" in
     build-for-testing)
         for scheme in iphoneblog Integration UITests; do
@@ -371,7 +381,7 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         fi
         python3 scripts/blog-fixture-server.py "$fixture_port" "${IPHONEBLOG_TEST_ARTICLE_ROOT:-\$madebypost}" &
         fixture=$!
-        trap 'kill "$fixture" 2>/dev/null' EXIT
+        session_slot_exit_hook 'kill "$fixture" 2>/dev/null'
         sleep 1
         export TEST_RUNNER_IPHONEBLOG_FIXTURE="http://127.0.0.1:$fixture_port"
         for name in TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG; do
