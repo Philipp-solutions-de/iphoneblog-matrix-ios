@@ -92,7 +92,7 @@ private struct EpisodePage: View {
         }
         .background(Theme.background)
         // No title in the bar: the number stands over the episode's title; the bar keeps back and,
-        // for an episode with captions, CC (the player has ±10 s and speed itself).
+        // for an episode with captions, CC (the player has double tap ±10 s and speed itself).
         .navigationTitle(episode.isAudio ? episode.week.map { "KW \($0)" } ?? "Podcast" : episode.numberLabel ?? "Folge")
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }

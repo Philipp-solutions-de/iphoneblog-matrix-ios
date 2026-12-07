@@ -391,6 +391,9 @@ final class OneHubUITests: XCTestCase {
         // sits in the player's controls.
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the picture although off")
         tapCC()
+        // No ±10 s buttons beside play (Thorsten, 2026-12-07, #219): a double tap on either half
+        // jumps 10 s, and VoiceOver's swipe on the bar does the same.
+        XCTAssertFalse(app.buttons["player.back"].exists || app.buttons["player.forward"].exists, "±10 s buttons in the video player")
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "no caption over the picture")
         // Any cue of the fixture (App/Resources/Fixtures/sample-captions.de.vtt: 0–4 s, 4–9 s,
         // 9–40 s): after the 4 s check above and the tap that brings CC back, playback can be in

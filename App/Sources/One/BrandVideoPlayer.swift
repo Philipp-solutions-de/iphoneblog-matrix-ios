@@ -5,9 +5,11 @@ import SwiftUI
 /// The video player in the iPhoneBlog look, after YouTube's (Thorsten, 2026-12-06: "nicht die iOS
 /// native Controls … orientiere dich am YouTube-Player"). The picture alone; a tap shows the
 /// controls over a dimmed picture and they go again after three seconds of playing: play or pause
-/// in the middle with 10 s back and on beside it; CC, speed and AirPlay top right; the time and
-/// full screen at the foot, over a red bar to drag. A double tap on the left or right half jumps
-/// 10 s. Turning the iPhone, or the full-screen button, opens the same player full screen.
+/// in the middle; CC, speed and AirPlay top right; the time and full screen at the foot, over a
+/// red bar to drag. A double tap on the left or right half jumps 10 s, and VoiceOver's swipe on
+/// the bar does the same: no ±10 s buttons, as on YouTube (Thorsten, 2026-12-07, #219). Turning
+/// the iPhone, or the full-screen button, opens the same player full screen; that button, or
+/// turning back, closes it (no second close at the top, #219).
 struct BrandVideoPlayer: View {
     @ObservedObject var model: EpisodePlayer
     var fullScreen = false
@@ -48,7 +50,7 @@ struct BrandVideoPlayer: View {
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             orientationChanged()
         }
-        .fullScreenCover(isPresented: $presentFull, onDismiss: { EpisodePlayerView.Coordinator.endFullScreen() }) {
+        .fullScreenCover(isPresented: $presentFull, onDismiss: { OrientationGate.endFullScreen() }) {
             BrandVideoPlayer(model: model, fullScreen: true) { presentFull = false }
                 .ignoresSafeArea()
                 .statusBarHidden()
@@ -115,9 +117,6 @@ struct BrandVideoPlayer: View {
             Color.black.opacity(0.38).allowsHitTesting(false)
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    if let close {
-                        button("chevron.down", "Vollbild verlassen") { close() }
-                    }
                     Spacer()
                     if pip.possible {
                         button("pip.enter", "Bild in Bild") { pip.start() }
@@ -157,22 +156,16 @@ struct BrandVideoPlayer: View {
                 .padding(.top, fullScreen ? 16 : 4)
 
                 Spacer(minLength: 0)
-                HStack(spacing: fullScreen ? 72 : 48) {
-                    button("gobackward.10", "10 Sekunden zurück", size: 26) { model.skip(-10); scheduleHide() }
-                        .accessibilityIdentifier("player.back")
-                    Button { model.togglePlay(); scheduleHide() } label: {
-                        Image(systemName: model.playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: 34, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 66, height: 66)
-                            .background(.black.opacity(0.35), in: Circle())
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .accessibilityLabel(model.playing ? "Pause" : "Abspielen")
-                    .accessibilityIdentifier("player.playPause")
-                    button("goforward.10", "10 Sekunden vor", size: 26) { model.skip(10); scheduleHide() }
-                        .accessibilityIdentifier("player.forward")
+                Button { model.togglePlay(); scheduleHide() } label: {
+                    Image(systemName: model.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 66, height: 66)
+                        .background(.black.opacity(0.35), in: Circle())
+                        .contentTransition(.symbolEffect(.replace))
                 }
+                .accessibilityLabel(model.playing ? "Pause" : "Abspielen")
+                .accessibilityIdentifier("player.playPause")
                 Spacer(minLength: 0)
 
                 HStack {

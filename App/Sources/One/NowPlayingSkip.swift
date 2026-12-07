@@ -2,7 +2,7 @@ import MediaPlayer
 
 /// The skip buttons on the lock screen, in Control Center and in the Apple Watch's "Jetzt läuft":
 /// 15 s back and 30 s forward, as podcast apps have them. The system shows one interval per
-/// direction. They move whichever player last started; the page's own row keeps its ±10 s.
+/// direction. They move whichever player last started; in the player a double tap jumps 10 s.
 @MainActor
 enum NowPlayingSkip {
     static let back: Double = 15
