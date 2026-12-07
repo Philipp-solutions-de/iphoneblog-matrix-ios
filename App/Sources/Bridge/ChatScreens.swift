@@ -58,6 +58,11 @@ protocol ChatHost: AnyObject {
     /// Whether a room and its threads take text only: no + menu, no pasted pictures or files
     /// (the Blog room's discussions; #bugs, 2026-12-07).
     func isTextOnly(roomID: String) -> Bool
+    /// Whether a room's threads are article discussions, whose ＠ list offers only the people
+    /// who wrote in that discussion and the team (#236).
+    func isDiscussionRoom(roomID: String) -> Bool
+    /// Everyone who wrote in a discussion, its start post included.
+    func discussionParticipants(roomID: String, rootEventID: String) async -> Set<String>
     /// Shows "GIFs aus dem Chat"; `send` gets the picked GIF's mxc, width, height and size, and
     /// the views send it into the room or thread the composer belongs to (App/Sources/GIFs).
     func pickGIF(roomID: String, send: @escaping @MainActor (_ mxc: String, _ width: Int?, _ height: Int?, _ size: Int?) -> Void)

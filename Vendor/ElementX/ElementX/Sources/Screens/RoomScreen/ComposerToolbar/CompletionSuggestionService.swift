@@ -29,13 +29,22 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
     
     private var updateMembersTask: Task<Void, Never>?
     
+    /// iPhoneBlog: in an article discussion, the people who wrote in it (ChatMentionScope);
+    /// nil everywhere else.
+    private let threadRootEventID: String?
+    private let participantsSubject: CurrentValueSubject<Set<String>?, Never>
+    private var updateParticipantsTask: Task<Void, Never>?
+    
     init(roomProxy: JoinedRoomProxyProtocol,
-         roomListPublisher: AnyPublisher<[RoomSummary], Never>) {
+         roomListPublisher: AnyPublisher<[RoomSummary], Never>,
+         threadRootEventID: String? = nil) {
         self.roomProxy = roomProxy
+        self.threadRootEventID = threadRootEventID
+        participantsSubject = .init(ChatMentionScope.limits(roomID: roomProxy.id, threadRootEventID: threadRootEventID) ? [] : nil)
         
         suggestionsPublisher = suggestionTriggerSubject
-            .combineLatest(roomProxy.membersPublisher, roomListPublisher)
-            .map { [weak self, ownUserID = roomProxy.ownUserID] suggestionTrigger, members, roomSummaries -> [SuggestionItem] in
+            .combineLatest(roomProxy.membersPublisher, roomListPublisher, participantsSubject)
+            .map { [weak self, ownUserID = roomProxy.ownUserID] suggestionTrigger, members, roomSummaries, participants -> [SuggestionItem] in
                 guard let self,
                       let suggestionTrigger else {
                     return []
@@ -43,7 +52,7 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
                 
                 switch suggestionTrigger.type {
                 case .user:
-                    return membersSuggestions(suggestionTrigger: suggestionTrigger, members: members, ownUserID: ownUserID)
+                    return membersSuggestions(suggestionTrigger: suggestionTrigger, members: members, ownUserID: ownUserID, participants: participants)
                 case .room:
                     return roomSuggestions(suggestionTrigger: suggestionTrigger, roomSummaries: roomSummaries)
                 }
@@ -61,6 +70,7 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
             .store(in: &cancellables)
         
         updateRoomInfo(roomProxy.infoPublisher.value)
+        updateParticipants()
     }
     
     func processTextMessage(_ textMessage: String, selectedRange: NSRange) {
@@ -79,6 +89,18 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
             await roomProxy.updateMembers()
             self?.updateMembersTask = nil
         }
+        updateParticipants()
+    }
+    
+    /// iPhoneBlog: who wrote in the discussion so far, fetched again with each new ＠.
+    private func updateParticipants() {
+        guard participantsSubject.value != nil, let threadRootEventID, updateParticipantsTask == nil else { return }
+        updateParticipantsTask = Task { [weak self, roomID = roomProxy.id] in
+            let participants = await ChatMentionScope.participants(roomID, threadRootEventID)
+            guard let self else { return }
+            participantsSubject.value = participants
+            updateParticipantsTask = nil
+        }
     }
     
     // MARK: - Private
@@ -91,11 +113,21 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
     
     private func membersSuggestions(suggestionTrigger: SuggestionTrigger,
                                     members: [RoomMemberProxyProtocol],
-                                    ownUserID: String) -> [SuggestionItem] {
+                                    ownUserID: String,
+                                    participants: Set<String>?) -> [SuggestionItem] {
+        // iPhoneBlog: in an article discussion only those who wrote in it and the team.
+        let bots = ChatKitBots.ids
+        let team = ChatMentionScope.team(powerLevels: members.reduce(into: [:]) { levels, member in
+            switch member.powerLevel {
+            case .infinite: levels[member.userID] = .max
+            case .value(let value): levels[member.userID] = value
+            }
+        }, bots: bots)
         var membersSuggestion = members
             .compactMap { member -> SuggestionItem? in
                 guard member.userID != ownUserID,
                       member.membership == .join,
+                      ChatMentionScope.mayMention(member.userID, participants: participants, team: team, bots: bots),
                       Self.shouldIncludeMember(userID: member.userID, displayName: member.displayName, searchText: suggestionTrigger.text) else {
                     return nil
                 }
@@ -103,7 +135,14 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
                              range: suggestionTrigger.range, rawSuggestionText: suggestionTrigger.text)
             }
         
+        if participants != nil {
+            let order = ChatMentionScope.ordered(membersSuggestion.map(\.id), participants: participants)
+            let byID = Dictionary(membersSuggestion.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            membersSuggestion = order.compactMap { byID[$0] }
+        }
+        
         if canMentionAllUsers,
+           ChatMentionScope.mayMentionEveryone(participants: participants),
            !roomProxy.infoPublisher.value.isDM,
            Self.shouldIncludeMember(userID: PillUtilities.atRoom, displayName: PillUtilities.everyone, searchText: suggestionTrigger.text) {
             membersSuggestion

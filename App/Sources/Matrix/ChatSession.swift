@@ -574,6 +574,47 @@ final class ChatSession: ObservableObject, ChatHost {
         roomID == blogRoomID
     }
 
+    /// The Blog room's threads are the article discussions (#236).
+    func isDiscussionRoom(roomID: String) -> Bool {
+        roomID == blogRoomID
+    }
+
+    /// Who replied in a discussion, from the server's thread relations (complete, unlike the
+    /// loaded timeline); the bot's start post and deleted replies do not count, as on the web
+    /// (chat-web#79). A few pages at most.
+    func discussionParticipants(roomID: String, rootEventID: String) async -> Set<String> {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#&=+"))
+        guard let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed),
+              let root = rootEventID.addingPercentEncoding(withAllowedCharacters: allowed) else { return [] }
+        var senders = Set<String>()
+        var from: String?
+        for _ in 0..<10 {
+            var path = "/_matrix/client/v1/rooms/\(room)/relations/\(root)/m.thread?limit=100"
+            if let from, let token = from.addingPercentEncoding(withAllowedCharacters: allowed) { path += "&from=\(token)" }
+            guard let data = try? await api("GET", path) else { break }
+            let page = Self.threadSenders(data)
+            senders.formUnion(page.senders)
+            guard let next = page.next else { break }
+            from = next
+        }
+        return senders
+    }
+
+    /// The senders of the messages in a page of `GET /rooms/{room}/relations/{root}/m.thread`
+    /// (`chunk`; m.room.message only, deleted replies left out), and the page after it (`next_batch`).
+    nonisolated static func threadSenders(_ data: Data) -> (senders: Set<String>, next: String?) {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ([], nil) }
+        let chunk = json["chunk"] as? [[String: Any]] ?? []
+        let senders = chunk.compactMap { event -> String? in
+            let unsigned = event["unsigned"] as? [String: Any]
+            let content = event["content"] as? [String: Any]
+            guard event["type"] as? String == "m.room.message", unsigned?["redacted_because"] == nil,
+                  content.map({ !$0.isEmpty }) ?? true else { return nil }
+            return event["sender"] as? String
+        }
+        return (Set(senders), json["next_batch"] as? String)
+    }
+
     func pickGIF(roomID: String, send: @escaping @MainActor (_ mxc: String, _ width: Int?, _ height: Int?, _ size: Int?) -> Void) {
         router.gifPick = GIFPickRequest(roomID: roomID) { gif in send(gif.mxc, gif.width, gif.height, gif.size) }
     }
