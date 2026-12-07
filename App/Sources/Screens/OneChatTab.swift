@@ -274,7 +274,7 @@ struct OneRoomView: View {
             RoomBar(rooms: barRooms, current: current, summary: summary, style: pillStyle,
                     live: transition == .live && !reduceMotion,
                     anchor: { pillAnchor = UnitPoint(x: $0, y: 0) },
-                    preview: { previewID = $0 }) { router.openRoom($0) }
+                    preview: { previewID = $0 }, menu: openVariants) { router.openRoom($0) }
         }
     }
 
@@ -466,41 +466,55 @@ struct OneRoomView: View {
         .background(Theme.background)
         .onChange(of: target, initial: true) { _, id in show(id) }
         .onChange(of: previewID) { _, id in if let id { previewed = id } }
+        // The back button pushed onto the screens above this one.
         .navigationTitle("Chat")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            // The open room as the title, the chips back under the bar (Thorsten, 2026-12-06: the
-            // chips beside back and search did not look right; "#allgemein" on top instead of "Chat").
-            ToolbarItem(placement: .principal) {
-                Text(session.oneRooms.first { $0.id == current }.map { "#" + $0.name } ?? "Chat")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                    #if DEBUG
-                    // Design variants of the room bar (2026-12-06), to compare on the
-                    // phone: a long press on the room's title picks one.
-                    .contextMenu {
-                        Picker("Pill-Stil", selection: $storedPillStyle) {
-                            ForEach(RoomPillStyle.allCases) { Text($0.title).tag($0.rawValue) }
-                        }
-                        .pickerStyle(.inline)
-                        Picker("Raumwechsel", selection: $storedTransition) {
-                            ForEach(RoomTransition.allCases) { Text($0.title).tag($0.rawValue) }
-                        }
-                        .pickerStyle(.inline)
-                    }
-                    #endif
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { router.openSearch(in: session.oneRooms.map(\.id), current: current) } label: {
-                    Image(systemName: "magnifyingglass")
+        // No bar above the pills (2026-12-07: "remove the top line"): the pills sit right under
+        // the status bar, the open one naming the room; search is in the Suche tab, the hub one
+        // tap on the "one" tab away.
+        .toolbar(.hidden, for: .navigationBar)
+        // Hiding the bar turned UIKit's back swipe off (its edge swipe gets no touches here
+        // then): a swipe to the right from the left edge goes back to the hub.
+        .overlay(alignment: .leading) { BackSwipeEdge() }
+        #if DEBUG
+        .sheet(isPresented: $showVariants) { variants }
+        #endif
+        .onAppear { if router.currentRoomID == nil, let current { router.currentRoomID = current } }
+    }
+
+    // MARK: Design variants (debug builds)
+
+    #if DEBUG
+    @State private var showVariants = false
+
+    /// Pill style and room switch, to compare on the phone (2026-12-06). A long press on the open
+    /// pill opens it: the title it sat on is gone, and a context menu on the pills would take the
+    /// lens's long press.
+    private var variants: some View {
+        NavigationStack {
+            Form {
+                Picker("Pill-Stil", selection: $storedPillStyle) {
+                    ForEach(RoomPillStyle.allCases) { Text($0.title).tag($0.rawValue) }
                 }
-                .accessibilityLabel("In #one suchen")
-                .accessibilityIdentifier("chat-search")
+                .pickerStyle(.inline)
+                Picker("Raumwechsel", selection: $storedTransition) {
+                    ForEach(RoomTransition.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.inline)
+            }
+            .navigationTitle("Varianten")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showVariants = false } }
             }
         }
-        .onAppear { if router.currentRoomID == nil, let current { router.currentRoomID = current } }
+        .presentationDetents([.medium, .large])
+    }
+    #endif
+
+    private func openVariants() {
+        #if DEBUG
+        showVariants = true
+        #endif
     }
 }
 
@@ -527,6 +541,8 @@ private struct RoomBar: View {
     let anchor: (CGFloat) -> Void
     /// The room under the held lens as it moves, nil when it lets go (live only).
     let preview: (String?) -> Void
+    /// A long press on the open pill: the design variants (debug builds).
+    let menu: () -> Void
     let select: (String) -> Void
 
     /// The pill shown as open: moves at once on a tap; `current` follows after the spring.
@@ -539,6 +555,10 @@ private struct RoomBar: View {
     @State private var lensX: CGFloat?
     /// Lens: the room under it, to tell the room below only when that changes.
     @State private var lensRoom: String?
+    /// Lens: when it came up, and whether it ever left the open pill; held on the open pill
+    /// alone, it is a long press there (the variants).
+    @State private var lensSince: Date?
+    @State private var lensMoved = false
     /// True while the lens is held. Resets on release and also when the scroll view cancels the
     /// drag, where `onEnded` never comes; the room under the lens is picked on that reset.
     @GestureState private var lensHeld = false
@@ -559,6 +579,8 @@ private struct RoomBar: View {
     private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
     /// How much the lens magnifies the label under it.
     private static let lensZoom: CGFloat = 1.15
+    /// How long the lens stays on the open pill for the long press, after it came up (0.25 s).
+    private static let menuHold: TimeInterval = 0.45
 
     private var open: String? { shown ?? current }
     /// The lens and the gliding teal: Glass, without Reduce Motion.
@@ -682,7 +704,7 @@ private struct RoomBar: View {
         // pills read as a second bar (a thread card's capsule, 2026-12-07).
         .background {
             if style == .teal {
-                Theme.background
+                Theme.background.ignoresSafeArea(edges: .top)
             } else {
                 LinearGradient(stops: [.init(color: Theme.background.opacity(0.85), location: 0),
                                        .init(color: Theme.background.opacity(0.6), location: 0.7),
@@ -690,6 +712,8 @@ private struct RoomBar: View {
                                startPoint: .top, endPoint: .bottom)
                     .padding(.bottom, -8)
                     .allowsHitTesting(false)
+                    // Up under the status bar too: the messages run on behind both.
+                    .ignoresSafeArea(edges: .top)
             }
         }
         .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
@@ -778,8 +802,10 @@ private struct RoomBar: View {
             .onChanged { value in
                 guard case let .second(true, drag?) = value else { return }
                 let x = drag.location.x
+                if lensX == nil { lensSince = Date(); lensMoved = false }
                 withAnimation(lensX == nil ? .spring(duration: 0.25, bounce: 0.3) : .interactiveSpring) { lensX = x }
                 let under = room(at: x)
+                if under != open { lensMoved = true }
                 if under != lensRoom {
                     lensRoom = under
                     if live { preview(under) }
@@ -792,8 +818,11 @@ private struct RoomBar: View {
     private func releaseLens(_ proxy: ScrollViewProxy) {
         guard let x = lensX else { return }
         let id = room(at: x)
+        let held = lensSince.map { Date().timeIntervalSince($0) } ?? 0
         lensRoom = nil
+        lensSince = nil
         withAnimation(Self.glide) { lensX = nil }
+        if id == open, !lensMoved, held >= Self.menuHold { menu() }
         if let id { tap(id, proxy: proxy, now: live) }
         if live { preview(nil) }
     }
@@ -840,8 +869,12 @@ private struct RoomBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        // Without the lens (Teal, Reduce Motion), a plain long press on the open pill.
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in if room.id == open { menu() } },
+                             including: lensOn ? .subviews : .all)
         .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions(room.id) > 0 ? ", Erwähnung" : "") : room.name)
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        // The open pill is the screen's heading now that the title above it is gone.
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton, .isHeader] : .isButton)
         .accessibilityIdentifier("one-room")
     }
 
@@ -1049,6 +1082,23 @@ private struct PillSurface: ViewModifier {
                 }
             }
         }
+    }
+}
+
+/// Back from a room without the navigation bar (2026-12-07): a narrow strip at the screen's left
+/// edge, where a swipe to the right goes back, as the system's back swipe did with the bar. Not
+/// interactive: it goes back once the finger has moved far enough.
+private struct BackSwipeEdge: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Color.clear
+            .frame(width: 16)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 12).onEnded { drag in
+                if drag.translation.width > 60, abs(drag.translation.height) < drag.translation.width { dismiss() }
+            })
+            .accessibilityHidden(true)
     }
 }
 
