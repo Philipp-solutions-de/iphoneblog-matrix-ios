@@ -55,6 +55,23 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertGreaterThan(try count("episodes_ok"), okBefore)
     }
 
+    /// Scrolled to its end, the page's last link ("Ältere Artikel") clears the floating tab bar
+    /// and can be tapped (#203: it stayed under the bar).
+    func testPageEndClearsTheTabBar() throws {
+        let app = try launch(tab: "blog", blog: "/blog/?app=1")
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded")
+        let older = web.links["Ältere Artikel"]
+        for _ in 0..<20 { web.swipeUp(velocity: .fast) }
+        sleep(2)
+        XCTAssertTrue(older.waitForExistence(timeout: 10), "no \"Ältere Artikel\" at the page's end")
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.exists, "no tab bar")
+        XCTAssertLessThanOrEqual(older.frame.maxY, bar.frame.minY,
+                                 "\"Ältere Artikel\" ends at \(older.frame.maxY), under the tab bar from \(bar.frame.minY)")
+        XCTAssertTrue(older.isHittable)
+    }
+
     // MARK: Helpers
 
     /// The #one tab; its label is "one" since Thorsten's request of 2026-11-20 (#58).

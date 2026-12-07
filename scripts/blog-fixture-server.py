@@ -3,7 +3,8 @@
 
     scripts/blog-fixture-server.py <port> [root-event-id]
 
-/blog/          a long app-view page: twelve articles, each with its "Diskussion" link
+/blog/          a long app-view page: twelve articles, each with its "Diskussion" link, and
+                "Ältere Artikel" at its end
 /api/links.json the threads that exist (articles 2 and 6 have one)
 /api/threads/<root>.json
 /article-thread POST as on chat.iphoneblog.de (2026-11-14_interfaces.md): 401 without a token;
@@ -50,9 +51,14 @@ def page():
         text = " ".join(["Ein Absatz Text, damit die Seite lang wird."] * 12)
         body.append(f'<article><h2>{html.escape(title)}</h2><p>{text}</p>'
                     f'<p class="post__discussion"><a data-app-discussion href="{href}">Diskussion {i}</a></p></article>')
-    return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+    # The blog's own viewport, viewport-fit=cover included: with it the page runs under the tab
+    # bar unless the app gives it room (#203).
+    return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" '
+            'content="minimum-scale=1.0, initial-scale=1, width=device-width, viewport-fit=cover">'
             '<style>body{font:17px -apple-system;margin:16px}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}'
-            'a{color:#0f7d78}</style></head><body class="app-view">' + "".join(body) + "</body></html>")
+            'a{color:#0f7d78}</style></head><body class="app-view">' + "".join(body)
+            # The page's last link, as the blog's pagination ends a page (BlogLoadUITests, #203).
+            + '<p class="nav-previous"><a href="/blog/?app=1&amp;page=2">Ältere Artikel</a></p></body></html>')
 
 SEARCH_KINDS = ["post", "video", "link", "discussion", "one", "post", "chat", "video", "post", "link"]
 LABELS = {"post": "Beitrag", "one": "#one", "video": "Video", "link": "Link", "chat": "Chat", "discussion": "Diskussion"}

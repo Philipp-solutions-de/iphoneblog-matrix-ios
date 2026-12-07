@@ -65,6 +65,7 @@ enum Brand {
     static let blogWebURL = "$BLOG_WEB_URL"
     static let registerURL = "$REGISTER_URL"
     static let imprintURL = "$IMPRINT_URL"
+    static let privacyURL = "$PRIVACY_URL"
     static let blogAPIURL = "$BLOG_API_URL"
     static let oneOfferURL = "$ONE_OFFER_URL"
 

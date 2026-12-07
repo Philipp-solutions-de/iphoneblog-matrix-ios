@@ -246,12 +246,12 @@ struct MePageView: View {
     @ViewBuilder private var about: some View {
         SettingsGroup {
             LinkRow(label: "Datenschutz") {
-                if let url = URL(string: Brand.oauthPolicyURI) { router.presentedURL = url }
+                router.presentedURL = LegalPage.privacy.url
             }
             .accessibilityIdentifier("me.privacy")
             // As LegalLinks has it for those signed out (Thorsten, 2026-12-04).
             LinkRow(label: "Impressum") {
-                if let url = URL(string: Brand.imprintURL) { router.presentedURL = url }
+                router.presentedURL = LegalPage.imprint.url
             }
             .accessibilityIdentifier("me.imprint")
             LinkRow(label: "Lizenzen") { showLicenses = true }

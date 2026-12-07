@@ -143,8 +143,8 @@ private struct LegalLinks: View {
 
     var body: some View {
         HStack(spacing: 18) {
-            Button("Datenschutz") { if let url = URL(string: Brand.oauthPolicyURI) { router.presentedURL = url } }
-            Button("Impressum") { if let url = URL(string: Brand.imprintURL) { router.presentedURL = url } }
+            Button("Datenschutz") { router.presentedURL = LegalPage.privacy.url }
+            Button("Impressum") { router.presentedURL = LegalPage.imprint.url }
         }
         .font(Theme.Font.footnote)
         .foregroundStyle(Theme.ink3)

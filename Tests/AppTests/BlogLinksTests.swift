@@ -67,3 +67,21 @@ final class BlogLinksTests: XCTestCase {
                        "https://www.iphoneblog.de/2023/02/28/tipp-in-der-reader-darstellung/")
     }
 }
+
+/// Datenschutz and Impressum open in the blog's app view, like the Blog tab (#202).
+final class LegalPageTests: XCTestCase {
+    func testBothOpenInTheAppView() throws {
+        for page in [LegalPage.privacy, .imprint] {
+            let url = try XCTUnwrap(page.url)
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(items.filter { $0.name == "app" }.map(\.value), ["1"], "\(page) without app=1")
+            XCTAssertEqual(BlogLinks.classify(url, blogHost: nil), .blog(keepingAppView: nil), "\(page) is no blog page")
+        }
+    }
+
+    /// Not the OAuth policy address: its redirect to the blog drops app=1.
+    func testPrivacyIsTheBlogsOwnPage() throws {
+        let url = try XCTUnwrap(LegalPage.privacy.url)
+        XCTAssertNotEqual(url.host(), URL(string: Brand.oauthPolicyURI)?.host())
+    }
+}
