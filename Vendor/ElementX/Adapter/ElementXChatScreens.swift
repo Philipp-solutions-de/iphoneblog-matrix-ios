@@ -66,6 +66,12 @@ final class ElementXChatScreens: ChatScreenProviding {
         AnyView(roomScreenUnderBar(roomID: roomID, host: host).environment(\.chatTimelineTopInset, barHeight))
     }
 
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat,
+                                    onReady: @escaping () -> Void) -> AnyView {
+        AnyView(roomScreenUnderFloatingBar(roomID: roomID, host: host, barHeight: barHeight)
+            .environment(\.chatScreenReady, onReady))
+    }
+
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView {
         let screen = threadScreen(roomID: roomID, rootEventID: rootEventID, host: host)
             .environment(\.chatThreadHeaderHidden, true)
