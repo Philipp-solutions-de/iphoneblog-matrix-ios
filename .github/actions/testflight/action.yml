@@ -37,9 +37,13 @@ runs:
     - name: Generate the project
       shell: bash
       run: scripts/configure.sh
-    # One Xcode build at a time on a Mac: two share its build service and one hangs.
-    - name: Build and upload
+    # One Xcode build at a time on a Mac: two share its build service and one hangs. The lock
+    # covers the archive only; the upload below runs without it, so another job's build on this
+    # Mac can start while altool sends the app (docs/mac-runner.md, "Test shards").
+    - name: Build and sign
       shell: bash
-      env:
-        LANE: ${{ inputs.lane }}
-      run: scripts/mac-runner/one-build.sh bundle exec fastlane ios "$LANE"
+      run: scripts/mac-runner/one-build.sh bundle exec fastlane ios signed_build
+    - name: Upload to TestFlight
+      if: inputs.lane == 'testflight'
+      shell: bash
+      run: bundle exec fastlane ios upload_build

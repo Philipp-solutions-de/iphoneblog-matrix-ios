@@ -144,7 +144,11 @@ Tests: `scripts/mac-runner/test-simulator-slot.sh`, in the workflow "Mac runner 
 **One build at a time on a Mac.** Two runs on one Mac share the user `ci` and with it one Xcode
 build service; when two `build-for-testing` ran at once on the MacBook Pro on 2026-11-25, one
 waited 42 minutes for a service that no longer answered it. `scripts/mac-runner/one-build.sh`
-makes the second wait for the first. Shards do not build and need no lock.
+makes the second wait for the first. Shards do not build and need no lock. The TestFlight job
+holds it only while fastlane archives and signs (`signed_build`); its upload (`upload_build`)
+is a step of its own after the log line "build lock released", because altool needs no build
+service and holding the lock through it kept a second Build job on the same Mac waiting while
+the Mac sat idle.
 
 Each instance's `.env` gives it its own ports (`180n8` for the homeserver, `180n9` for the blog
 fixture) and its own simulator (`iPhone 17 Pro (CI n)`), so shards never meet each other or
