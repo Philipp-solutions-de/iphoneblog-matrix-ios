@@ -375,10 +375,14 @@ final class OneHubUITests: XCTestCase {
         // The player hides its controls 3 s into playback (BrandVideoPlayer.scheduleHide); a tap
         // on the picture brings them back, as a user does. Without it, CC was gone by the time
         // the 4 s check below ended, and the test failed whenever playback started quickly.
+        // The tap goes to the picture's left edge, not its middle: play/pause sits in the middle,
+        // and when the controls were still there (fading out as the check ran) a tap there paused
+        // the video, which then stayed in the first cue (nightly full runs, 2026-12-07).
         let cc = app.buttons["player.captions"]
         func tapCC() {
             if !cc.exists {
-                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: picture.midX, dy: picture.midY)).tap()
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
                 XCTAssertTrue(cc.waitForExistence(timeout: 3), "no CC after a tap on the picture")
             }
             cc.tap()
@@ -400,6 +404,9 @@ final class OneHubUITests: XCTestCase {
         // "Weiter ab" needs 5 s played (PlaybackProgress.startSeconds). A fixed sleep was not
         // enough on a slow runner (v1.0.0-rc4, mbp-2: still in the first cue when the test went
         // back). The third cue starts at 9 s, so once it shows, playback is past 5 s.
+        // Paused, the player always shows its controls; play/pause then reads "Abspielen".
+        let playPause = app.buttons["player.playPause"]
+        XCTAssertFalse(playPause.exists && playPause.label == "Abspielen", "the video stopped playing")
         let third = NSPredicate(format: "label CONTAINS %@", "Untertitel aus der Datei")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: third, object: caption)], timeout: 40), .completed,
                        "playback did not reach 9 s: \(caption.label)")
