@@ -303,6 +303,9 @@ final class ChatThreadsListModel: ObservableObject {
     private func rebuild() {
         var result: [ChatThreadEntry] = []
         var activity: [String: ChatThreadActivity.Thread] = [:]
+        // Each thread once: the SDK's list can hold a root twice for a moment, and two rows with
+        // one ID in the list's lazy stack can bring SwiftUI down.
+        var listed = Set<String>()
         for (roomID, items) in itemsByRoom {
             let info = roomInfo[roomID] ?? (roomID, false)
             // No direct messages in this app (Thorsten, 2026-11-16): their threads stay out.
@@ -321,6 +324,7 @@ final class ChatThreadsListModel: ObservableObject {
                 let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
                 guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil
                     || ChatThreadPins.shared.isPinned(roomID: roomID, rootEventID: root.eventId) else { continue }
+                guard listed.insert(ChatThreadActivity.key(roomID, root.eventId)).inserted else { continue }
                 let latest = item.latestEvent
                 let title = articleTitles[root.eventId].flatMap { $0.isEmpty ? nil : $0 }
                 result.append(ChatThreadEntry(roomID: roomID,
