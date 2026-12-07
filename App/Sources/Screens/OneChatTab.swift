@@ -315,11 +315,24 @@ struct OneRoomView: View {
 
     private static let fade = Animation.easeInOut(duration: 0.2)
     private static let soft = Animation.easeInOut(duration: 0.25)
+    /// +1: the new room's pill is right of the old one, so it comes in from the right.
+    @State private var direction: CGFloat = 1
+    @State private var roomWidth: CGFloat = 0
+    /// The room bar's spring, so the room moves with the pills.
+    private static let slideSpring = Animation.spring(duration: 0.32, bounce: 0.12)
+    /// How far a room slides, of the screen's width: enough to read as a direction.
+    private static let slideShare: CGFloat = 0.3
 
     private func show(_ id: String?) {
         guard let id else { layers = []; front = nil; return }
         guard let old = front else { layers = [id]; front = id; return } // the first: no transition
         guard id != old else { layers = [id]; return }
+        let order = barRooms.map(\.id)
+        if let from = order.firstIndex(of: old), let to = order.firstIndex(of: id) {
+            direction = to > from ? 1 : -1
+        } else {
+            direction = 1
+        }
         // A room still loading from an earlier tap is dropped; the one in front stays.
         layers = [old, id]
         if loaded.contains(id) { swap(to: id) }
@@ -335,6 +348,7 @@ struct OneRoomView: View {
         switch transition {
         case .none: front = id
         case .soft where !reduceMotion: withAnimation(Self.soft) { front = id }
+        case .slide where !reduceMotion: withAnimation(Self.slideSpring) { front = id }
         default: withAnimation(Self.fade) { front = id }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
@@ -347,12 +361,15 @@ struct OneRoomView: View {
     private func layer(_ id: String) -> some View {
         let inFront = id == front
         let soft = transition == .soft && !reduceMotion
+        let incoming = !inFront && id == layers.last && layers.count > 1
+        let shift = transition == .slide && !reduceMotion ? roomWidth * Self.slideShare * direction : 0
         let glassBar = pillStyle == .glass && barRooms.contains(where: { $0.id == id })
         return screens.roomScreenUnderFloatingBar(roomID: id, host: session, barHeight: glassBar ? floatingBarHeight : 0,
                                                   onReady: { ready(id) })
             .opacity(inFront ? 1 : 0)
             .blur(radius: soft && !inFront ? 6 : 0)
             .scaleEffect(soft && !inFront ? 0.98 : 1)
+            .offset(x: inFront ? 0 : incoming ? shift : -shift)
             .zIndex(inFront ? 1 : 0)
             .allowsHitTesting(inFront)
             .accessibilityHidden(!inFront)
@@ -364,6 +381,7 @@ struct OneRoomView: View {
                 ForEach(layers, id: \.self) { layer($0) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { roomWidth = $0 }
             .clipped()
         } else {
             ProgressView().frame(maxHeight: .infinity)
@@ -828,6 +846,9 @@ enum RoomTransition: String, CaseIterable, Identifiable {
     case fade
     /// A fade with a light blur and a 0.98 → 1 scale; Reduce Motion: the plain fade.
     case soft
+    /// The new room slides in from the side of its pill, with the room bar's spring;
+    /// Reduce Motion: the plain fade.
+    case slide
     static let key = "roomTransition"
     static let standard = RoomTransition.fade
     var id: String { rawValue }
@@ -836,6 +857,7 @@ enum RoomTransition: String, CaseIterable, Identifiable {
         case .none: "a · Ohne"
         case .fade: "b · Überblenden"
         case .soft: "c · Weich"
+        case .slide: "d · Schieben"
         }
         return "Raum: " + name + (self == .standard ? " (Standard)" : "")
     }
