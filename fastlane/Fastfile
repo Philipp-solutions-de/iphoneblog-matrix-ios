@@ -3,6 +3,7 @@
 #
 #   bundle exec fastlane ios register   identifiers and capabilities (Apple setup workflow)
 #   bundle exec fastlane ios testflight build, sign and upload to TestFlight
+#                                       (CI: signed_build under the build lock, then upload_build)
 #
 # Which app: IPHONEBLOG_APP, beta (default) or live, as for scripts/configure.sh
 # (docs/releasing.md).
@@ -425,15 +426,26 @@ platform :ios do
 
   desc "Build the app IPHONEBLOG_APP names and upload it to TestFlight"
   lane :testflight do
-    key = archive
+    archive
+    upload_build
+  end
+
+  # Upload the .ipa that `archive` left in build/ipa. CI runs it as a step of its own, outside
+  # the one-build lock: the upload needs no Xcode build service, and holding the lock through
+  # altool kept a second build on the same Mac waiting for minutes (docs/mac-runner.md, "Test shards").
+  desc "Upload the .ipa in build/ipa to TestFlight (after signed_build)"
+  lane :upload_build do
+    ipa = Dir[File.join(ROOT, "build/ipa/*.ipa")].first
+    UI.user_error!("no .ipa in build/ipa: run signed_build first") unless ipa
     # The simulator-only test-gate path (BlogTab.swift) must not ship.
-    sh(File.join(ROOT, "scripts/check-release-clean.sh"), Dir[File.join(ROOT, "build/ipa/*.ipa")].first.to_s)
+    sh(File.join(ROOT, "scripts/check-release-clean.sh"), ipa)
     # #two (our own chat views) only with the flag TWO, never in a TestFlight or App Store build.
-    sh(File.join(ROOT, "scripts/check-no-two.sh"), Dir[File.join(ROOT, "build/ipa/*.ipa")].first.to_s)
+    sh(File.join(ROOT, "scripts/check-no-two.sh"), ipa)
     # No changelog: with one, fastlane waits for Apple to list the build before setting it,
     # and a build Apple rejects never appears, so the job ran into its time limit.
     upload_to_testflight(
-      api_key: key,
+      api_key: api_key,
+      ipa: ipa,
       skip_waiting_for_build_processing: true
     )
   end
