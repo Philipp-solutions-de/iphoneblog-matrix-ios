@@ -78,6 +78,8 @@ enum Theme {
 
     enum Font {
         static let screenTitle = SwiftUI.Font.system(size: 30, weight: .semibold)
+        /// A tab's name in its navigation bar (TabTitleLabel, #200).
+        static let tabTitle = SwiftUI.Font.system(size: 34, weight: .bold)
         static let signInTitle = SwiftUI.Font.system(size: 30, weight: .semibold)
         /// "DISKUSSION", "MITTEILUNGEN": small capitals over a group.
         static let overline = SwiftUI.Font.system(size: 13, weight: .semibold)

@@ -18,19 +18,51 @@ struct InitialsAvatar: View {
     }
 }
 
-/// The large title at the top of a tab ("@Mentions", "Ich").
-struct ScreenTitle: View {
+/// A tab's name on the left in the navigation bar, the same on four tabs (#200, variant B,
+/// Thorsten 2026-12-07; Blog keeps its centred logo): it stays put while the page scrolls, the
+/// tab's buttons sit on the right. Only "#one" is red; the others are ink.
+struct TabTitleLabel: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    /// `tab.title.<id>` for the UI tests.
+    let id: String
+    var color: Color = Theme.ink
 
     var body: some View {
         Text(text)
-            .font(Theme.Font.screenTitle)
-            .foregroundStyle(Theme.ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.Space.page)
-            .padding(.top, 6)
-            .padding(.bottom, 8)
+            .font(Theme.Font.tabTitle)
+            .foregroundStyle(color)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("tab.title.\(id)")
+            .fixedSize()
+    }
+}
+
+extension View {
+    /// The root screen of a tab: its name on the left in the bar (TabTitleLabel), and the same
+    /// name as the navigation title, so the next screen's back button says it.
+    func tabTitle(_ text: String, id: String) -> some View {
+        modifier(TabTitleBar(text: text, id: id))
+    }
+}
+
+private struct TabTitleBar: ViewModifier {
+    let text: String
+    let id: String
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(text)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // A title, not a button: no glass capsule behind it (iOS 26).
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .topBarLeading) { TabTitleLabel(text: text, id: id) }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) { TabTitleLabel(text: text, id: id) }
+                }
+                // Keeps the system's small centred title out of the bar.
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            }
     }
 }
 
