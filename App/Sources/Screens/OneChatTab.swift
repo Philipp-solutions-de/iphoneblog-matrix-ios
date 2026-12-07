@@ -272,9 +272,7 @@ struct OneRoomView: View {
     @ViewBuilder private var bar: some View {
         if barRooms.contains(where: { $0.id == current }) {
             RoomBar(rooms: barRooms, current: current, summary: summary, style: pillStyle,
-                    live: transition == .live && !reduceMotion,
-                    anchor: { pillAnchor = UnitPoint(x: $0, y: 0) },
-                    preview: { previewID = $0 }, menu: openVariants) { router.openRoom($0) }
+                    menu: openVariants) { router.openRoom($0) }
         }
     }
 
@@ -283,73 +281,21 @@ struct OneRoomView: View {
 
     // MARK: Switching rooms
 
-    /// The hidden "Raumwechsel" switch, beside the pill style (debug builds only).
-    @AppStorage(RoomTransition.key) private var storedTransition = RoomTransition.standard.rawValue
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var transition: RoomTransition {
-        #if DEBUG
-        RoomTransition(rawValue: storedTransition) ?? .standard
-        #else
-        .standard
-        #endif
-    }
-
     /// The rooms on screen: the one shown and, while it loads, the next one, hidden. A switch
     /// used to throw the room away at once (`.id`), and the next one showed its spinner on a bare
     /// background before its messages popped in: the flash on every switch (2026-12-07). Now the
-    /// last room stays up until the next one is ready, then they swap.
+    /// last room stays up until the next one is ready, then they swap at once: no animation
+    /// (Thorsten tried ten on 2026-12-07 and kept none; the pills carry the motion).
     @State private var layers: [String] = []
     /// The room in front, nil until the first one is set.
     @State private var front: String?
     /// The rooms whose screen has loaded.
     @State private var loaded: Set<String> = []
-    /// "Live unter der Lupe": the room under the held lens, shown before it opens; nil otherwise.
-    @State private var previewID: String?
-    /// The last room shown under the lens: going back from it fades, it does not frost.
-    @State private var previewed: String?
-    /// "Aus der Pille": where the tapped pill sits along the bar, the new room's anchor.
-    @State private var pillAnchor = UnitPoint.top
-    /// "Milchglas": the blur over the rooms while they swap under it.
-    @State private var frost: CGFloat = 0
-    /// +1: the new room's pill is right of the old one, so it comes in from the right.
-    @State private var direction: CGFloat = 1
-    @State private var roomSize: CGSize = .zero
-
-    private static let fade = Animation.easeInOut(duration: 0.2)
-    private static let soft = Animation.easeInOut(duration: 0.25)
-    /// The room bar's spring, so the room moves with the pills.
-    private static let slideSpring = Animation.spring(duration: 0.32, bounce: 0.12)
-    /// How far a room slides, of the screen's width: enough to read as a direction.
-    private static let slideShare: CGFloat = 0.3
-    /// The pill's own spring: the room moves with the teal and the labels.
-    private static let pillSpring = RoomBar.glide
-    /// "Milchglas": blur in, swap under it, sharpen; about 0.3 s in all.
-    private static let frostIn: TimeInterval = 0.12
-    private static let frostOut = Animation.easeOut(duration: 0.18)
-    private static let frostRadius: CGFloat = 18
-
-    /// The room to show: the open one, or with "Live unter der Lupe" the one under the lens.
-    private var target: String? { transition == .live ? (previewID ?? current) : current }
-    /// A room under the lens is showing that is not (yet) the open one: it is dimmed.
-    private var previewing: Bool { transition == .live && previewID != nil && previewID != current }
-
-    /// The transition in effect: Reduce Motion makes every moving one a plain fade.
-    private var effect: RoomTransition {
-        guard reduceMotion else { return transition }
-        return transition == .none ? .none : .fade
-    }
 
     private func show(_ id: String?) {
         guard let id else { layers = []; front = nil; return }
-        guard let old = front else { layers = [id]; front = id; return } // the first: no transition
+        guard let old = front else { layers = [id]; front = id; return }
         guard id != old else { layers = [id]; return }
-        let order = barRooms.map(\.id)
-        if let from = order.firstIndex(of: old), let to = order.firstIndex(of: id) {
-            direction = to > from ? 1 : -1
-        } else {
-            direction = 1
-        }
         // A room still loading from an earlier tap is dropped; the one in front stays.
         layers = [old, id]
         if loaded.contains(id) { swap(to: id) }
@@ -361,67 +307,18 @@ struct OneRoomView: View {
     }
 
     private func swap(to id: String) {
-        let old = front
-        switch effect {
-        case .none: front = id
-        case .fade: withAnimation(Self.fade) { front = id }
-        case .soft: withAnimation(Self.soft) { front = id }
-        case .slide: withAnimation(Self.slideSpring) { front = id }
-        case .pill, .rise, .stack, .cascade: withAnimation(Self.pillSpring) { front = id }
-        case .frost, .live:
-            // Live: to and from a room under the lens only fades; everything else frosts.
-            if transition == .live && (previewID != nil || old == previewed) {
-                withAnimation(Self.fade) { front = id }
-            } else {
-                withAnimation(.easeIn(duration: Self.frostIn)) { frost = Self.frostRadius }
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.frostIn) {
-                    if layers.last == id { front = id }
-                    withAnimation(Self.frostOut) { frost = 0 }
-                }
-            }
-        }
-        if previewID == nil { previewed = nil }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            guard front == id, let old else { return }
-            layers.removeAll { $0 == old }
-            loaded.remove(old)
-        }
-    }
-
-    /// How far below its place a room waits to come in.
-    private static func lift(_ effect: RoomTransition, height: CGFloat) -> CGFloat {
-        switch effect {
-        case .rise: 16
-        case .stack: height
-        case .cascade: 12
-        default: 0
-        }
+        guard let old = front else { front = id; return }
+        front = id
+        layers.removeAll { $0 == old }
+        loaded.remove(old)
     }
 
     private func layer(_ id: String) -> some View {
-        let fx = effect
         let inFront = id == front
-        let incoming = !inFront && id == layers.last && layers.count > 1
-        let outgoing = !inFront && !incoming
-        let shift = fx == .slide ? roomSize.width * Self.slideShare * direction : 0
-        let scale: CGFloat = switch fx {
-        case .soft where !inFront: 0.98
-        case .pill where incoming: 0.92
-        case .stack where outgoing: 0.95
-        default: 1
-        }
         let glassBar = pillStyle == .glass && barRooms.contains(where: { $0.id == id })
         return screens.roomScreenUnderFloatingBar(roomID: id, host: session, barHeight: glassBar ? floatingBarHeight : 0,
                                                   onReady: { ready(id) })
-            // Opaque, so a room over another (Stapel) hides it.
-            .background(Theme.background)
-            .mask { if fx == .cascade { CascadeMask(shown: inFront) } else { Rectangle() } }
-            .overlay { Color.black.opacity(fx == .stack && outgoing ? 0.4 : 0).allowsHitTesting(false) }
-            .opacity(inFront || (fx == .stack && outgoing) ? 1 : 0)
-            .blur(radius: fx == .soft && !inFront ? 6 : 0)
-            .scaleEffect(scale, anchor: fx == .pill ? pillAnchor : .center)
-            .offset(x: inFront ? 0 : incoming ? shift : -shift,
-                    y: incoming ? Self.lift(fx, height: roomSize.height) : 0)
+            .opacity(inFront ? 1 : 0)
             .zIndex(inFront ? 1 : 0)
             .allowsHitTesting(inFront)
             .accessibilityHidden(!inFront)
@@ -433,13 +330,6 @@ struct OneRoomView: View {
                 ForEach(layers, id: \.self) { layer($0) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { roomSize = $0 }
-            .blur(radius: frost)
-            .overlay {
-                Color.black.opacity(previewing ? 0.35 : 0)
-                    .allowsHitTesting(false)
-                    .animation(Self.fade, value: previewing)
-            }
             .clipped()
         } else {
             ProgressView().frame(maxHeight: .infinity)
@@ -464,8 +354,7 @@ struct OneRoomView: View {
             }
         }
         .background(Theme.background)
-        .onChange(of: target, initial: true) { _, id in show(id) }
-        .onChange(of: previewID) { _, id in if let id { previewed = id } }
+        .onChange(of: current, initial: true) { _, id in show(id) }
         // The back button pushed onto the screens above this one.
         .navigationTitle("Chat")
         // No bar above the pills (2026-12-07: "remove the top line"): the pills sit right under
@@ -486,7 +375,7 @@ struct OneRoomView: View {
     #if DEBUG
     @State private var showVariants = false
 
-    /// Pill style and room switch, to compare on the phone (2026-12-06). A long press on the open
+    /// The pill style, to compare on the phone (2026-12-06). A long press on the open
     /// pill opens it: the title it sat on is gone, and a context menu on the pills would take the
     /// lens's long press.
     private var variants: some View {
@@ -494,10 +383,6 @@ struct OneRoomView: View {
             Form {
                 Picker("Pill-Stil", selection: $storedPillStyle) {
                     ForEach(RoomPillStyle.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                .pickerStyle(.inline)
-                Picker("Raumwechsel", selection: $storedTransition) {
-                    ForEach(RoomTransition.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 .pickerStyle(.inline)
             }
@@ -535,12 +420,6 @@ private struct RoomBar: View {
     let current: String?
     let summary: (String) -> RoomSummary?
     let style: RoomPillStyle
-    /// "Live unter der Lupe": the room under the held lens shows below before it opens.
-    let live: Bool
-    /// Where the tapped pill sits, as a share of the bar's width ("Aus der Pille").
-    let anchor: (CGFloat) -> Void
-    /// The room under the held lens as it moves, nil when it lets go (live only).
-    let preview: (String?) -> Void
     /// A long press on the open pill: the design variants (debug builds).
     let menu: () -> Void
     let select: (String) -> Void
@@ -553,8 +432,6 @@ private struct RoomBar: View {
     @State private var taps = 0
     /// Lens: where the finger is along the row while it holds and drags; nil otherwise.
     @State private var lensX: CGFloat?
-    /// Lens: the room under it, to tell the room below only when that changes.
-    @State private var lensRoom: String?
     /// Lens: when it came up, and whether it ever left the open pill; held on the open pill
     /// alone, it is a long press there (the variants).
     @State private var lensSince: Date?
@@ -701,32 +578,32 @@ private struct RoomBar: View {
         .overlay(alignment: .trailing) { if hiddenNews.right { edgeDot.padding(.trailing, 3) } }
         // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
         .padding(.top, 15)
-        // Teal: a solid bar with its hairline. Glass: no bar, the pills float over a fade, so a
-        // message running under them dims instead of showing its own outline, which beside the
-        // pills read as a second bar (a thread card's capsule, 2026-12-07).
+        // Teal: a solid bar with its hairline. Glass: "double glass" as in Mail's top area
+        // (2026-12-07): the system's bar material behind the status bar and the pills, so the
+        // messages blur and dim as they run under it and the pills' own glass sits on a calm
+        // strip, not on readable text. Its lower edge fades out. The material follows light and
+        // dark, and turns solid with Reduce Transparency. (UIKit's scroll edge effect draws
+        // nothing on the timeline: its table is flipped.)
         .background {
             if style == .teal {
                 Theme.background.ignoresSafeArea(edges: .top)
             } else {
-                LinearGradient(stops: [.init(color: Theme.background.opacity(0.85), location: 0),
-                                       .init(color: Theme.background.opacity(0.6), location: 0.7),
-                                       .init(color: Theme.background.opacity(0), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .padding(.bottom, -8)
+                Rectangle().fill(.bar)
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                                 .init(color: .black, location: 0.7),
+                                                 .init(color: .clear, location: 1)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .padding(.bottom, -12)
                     .allowsHitTesting(false)
-                    // Up under the status bar too: the messages run on behind both.
                     .ignoresSafeArea(edges: .top)
             }
         }
         .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
     }
 
-    /// `now`: the room opens at once (it is already showing, live under the lens).
-    private func tap(_ id: String, proxy: ScrollViewProxy, now: Bool = false) {
+    private func tap(_ id: String, proxy: ScrollViewProxy) {
         guard id != open else { return }
         if style.isGlass { taps += 1 } // the light tick
-        let pill = span(of: id, open: open)
-        if width > 0 { anchor((Theme.Space.page + (pill.lowerBound + pill.upperBound) / 2) / width) }
         if reduceMotion {
             shown = id
             proxy.scrollTo(id)
@@ -737,7 +614,6 @@ private struct RoomBar: View {
             shown = id
             proxy.scrollTo(id)
         }
-        if now { select(id); return }
         // The room once the pill has (almost) arrived: building a whole timeline during the
         // spring would stall it.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.roomDelay) { select(id) }
@@ -806,12 +682,7 @@ private struct RoomBar: View {
                 let x = drag.location.x
                 if lensX == nil { lensSince = Date(); lensMoved = false }
                 withAnimation(lensX == nil ? .spring(duration: 0.25, bounce: 0.3) : .interactiveSpring) { lensX = x }
-                let under = room(at: x)
-                if under != open { lensMoved = true }
-                if under != lensRoom {
-                    lensRoom = under
-                    if live { preview(under) }
-                }
+                if room(at: x) != open { lensMoved = true }
             }
     }
 
@@ -821,12 +692,10 @@ private struct RoomBar: View {
         guard let x = lensX else { return }
         let id = room(at: x)
         let held = lensSince.map { Date().timeIntervalSince($0) } ?? 0
-        lensRoom = nil
         lensSince = nil
         withAnimation(Self.glide) { lensX = nil }
         if id == open, !lensMoved, held >= Self.menuHold { menu() }
-        if let id { tap(id, proxy: proxy, now: live) }
-        if live { preview(nil) }
+        if let id { tap(id, proxy: proxy) }
     }
 
     private var edgeDot: some View {
@@ -947,73 +816,6 @@ enum RoomPillStyle: String, CaseIterable, Identifiable {
         switch self {
         case .teal: "1 · Teal"
         case .glass: "2 · Glass (Standard)"
-        }
-    }
-}
-
-/// How the room below changes on a switch (2026-12-07), in the debug menu beside the pill style,
-/// to try on the phone. Every one swaps only once the next room has its messages, so none
-/// flashes, and Reduce Motion makes every moving one a plain fade. No swipe between rooms:
-/// sideways belongs to swipe-to-reply.
-enum RoomTransition: String, CaseIterable, Identifiable {
-    /// The rooms swap at once.
-    case none
-    /// A short cross-fade.
-    case fade
-    /// A fade with a light blur and a 0.98 → 1 scale.
-    case soft
-    /// The new room slides in from the side of its pill, with the room bar's spring.
-    case slide
-    /// The new room grows out of the tapped pill (0.92 → 1, anchored there) as it fades in.
-    case pill
-    /// The new room rises 16 pt into place as it fades in, like a sheet settling.
-    case rise
-    /// The old room sinks back (0.95) and dims; the new one slides over it from below, a card.
-    case stack
-    /// Frosted glass: the rooms blur hard, swap under the blur and sharpen, about 0.3 s.
-    case frost
-    /// The new room comes in from the bottom band by band, 30 ms apart.
-    case cascade
-    /// While the lens is held, the room under it already shows below, dimmed; letting go opens
-    /// it, going back shows the open one again. A tap swaps under the frost.
-    case live
-    static let key = "roomTransition"
-    static let standard = RoomTransition.frost
-    var id: String { rawValue }
-    var title: String {
-        let name = switch self {
-        case .none: "a · Ohne"
-        case .fade: "b · Überblenden"
-        case .soft: "c · Weich"
-        case .slide: "d · Schieben"
-        case .pill: "e · Aus der Pille"
-        case .rise: "f · Heben"
-        case .stack: "g · Stapel"
-        case .frost: "h · Milchglas"
-        case .cascade: "i · Kaskade"
-        case .live: "j · Live unter der Lupe"
-        }
-        return "Raum: " + name + (self == .standard ? " (Standard)" : "")
-    }
-}
-
-/// Kaskade: the room shown in bands from the bottom up, 30 ms apart, so its lines come in one
-/// after another (the timeline is UIKit; its bubbles cannot be moved one by one from here).
-private struct CascadeMask: View {
-    let shown: Bool
-    private static let band: CGFloat = 56
-
-    var body: some View {
-        GeometryReader { geo in
-            let count = max(1, Int((geo.size.height / Self.band).rounded(.up)))
-            VStack(spacing: 0) {
-                ForEach(0..<count, id: \.self) { index in
-                    Rectangle()
-                        .opacity(shown ? 1 : 0)
-                        .animation(shown ? .easeOut(duration: 0.2).delay(Double(count - 1 - index) * 0.03)
-                                         : .easeOut(duration: 0.15), value: shown)
-                }
-            }
         }
     }
 }
