@@ -63,6 +63,12 @@ final class SwipeUITests: XCTestCase {
         swipe(app, on: row, from: 0.9, by: -0.6)
         let reaction = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reaktion' OR label CONTAINS '👍'")).firstMatch
         XCTAssertTrue(reaction.waitForExistence(timeout: 20), "swipe left did not offer reactions")
+        // The web chat's quick reactions first, 👍 👀 🙌, then the full picker's button.
+        let quick = app.buttons.matching(identifier: "quick-reaction").allElementsBoundByIndex.sorted { $0.frame.minX < $1.frame.minX }
+        guard quick.count == 3 else { return XCTFail("\(quick.count) quick reactions, not 3") }
+        XCTAssertTrue(quick[0].label.contains("👍") && quick[1].label.contains("👀") && quick[2].label.contains("🙌"), "not 👍 👀 🙌")
+        let addButton = app.buttons.matching(identifier: "add-reaction").firstMatch
+        XCTAssertTrue(addButton.exists && addButton.frame.minX > quick[2].frame.minX, "no add-reaction button after the quick reactions")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "swipe-left-menu"
         shot.lifetime = .keepAlways

@@ -1,0 +1,74 @@
+--- a/ElementX/Sources/Screens/Timeline/View/ItemMenu/TimelineItemMenu.swift
++++ b/ElementX/Sources/Screens/Timeline/View/ItemMenu/TimelineItemMenu.swift
+@@ -110,60 +110,22 @@
+         }
+     }
+     
++    // iphoneblog: 👍 👀 🙌, then the add-reaction button right beside them, as the web chat's
++    // bar (Shim/QuickReactions.swift); no scrolling row of recently used emoji.
+     private var reactionsSection: some View {
+-        HStack(spacing: 8) {
+-            ScrollView(.horizontal) {
+-                HStack(alignment: .center, spacing: 8) {
+-                    ForEach(actions.reactions, id: \.key) {
+-                        reactionButton(for: $0.key)
+-                    }
+-                }
+-                .padding(.horizontal)
+-                .frame(minWidth: reactionsFrame.width, maxWidth: .infinity, alignment: .center)
+-            }
+-            .scrollIndicators(.hidden)
+-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+-            .readFrame($reactionsFrame)
+-            .overlay {
+-                if horizontalSizeClass == .compact {
+-                    LinearGradient(stops: [.init(color: .clear, location: 0.0),
+-                                           .init(color: .clear, location: 0.9),
+-                                           .init(color: .compound.bgCanvasDefault, location: 1.0)],
+-                                   startPoint: .leading,
+-                                   endPoint: .trailing)
+-                        .allowsHitTesting(false)
+-                }
+-            }
+-            
+-            Button {
+-                dismiss()
+-                // Otherwise we get errors that a sheet is already presented
+-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+-                    context.send(viewAction: .displayEmojiPicker(itemID: item.id))
+-                }
+-            } label: {
+-                CompoundIcon(\.reactionAdd, size: .medium, relativeTo: .compound.headingLG)
+-                    .foregroundColor(.compound.iconSecondary)
+-                    .padding(10)
+-            }
+-            .accessibilityLabel(L10n.actionReact)
+-        }
+-    }
+-    
+-    private func reactionButton(for emoji: String) -> some View {
+-        Button {
++        QuickReactionBar(hasReacted: hasReacted(to:)) { emoji in
+             feedbackGenerator.impactOccurred()
+             dismiss()
+             context.send(viewAction: .toggleReaction(key: emoji, itemID: item.id))
+-        } label: {
+-            Text(emoji)
+-                .font(.compound.headingLG)
+-                .padding(8)
+-                .background(Circle()
+-                    .foregroundColor(reactionBackgroundColor(for: emoji)))
+-                .frame(maxWidth: .infinity, alignment: .leading)
++        } addReaction: {
++            dismiss()
++            // Otherwise we get errors that a sheet is already presented
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
++                context.send(viewAction: .displayEmojiPicker(itemID: item.id))
++            }
+         }
+-        .accessibilityLabel(hasReacted(to: emoji) ? L10n.a11yRemoveReaction(emoji) : L10n.a11yAddReaction(emoji))
++        .padding(.horizontal, 12)
++        .frame(maxWidth: .infinity, alignment: .leading)
+     }
+     
+     private func hasReacted(to emoji: String) -> Bool {

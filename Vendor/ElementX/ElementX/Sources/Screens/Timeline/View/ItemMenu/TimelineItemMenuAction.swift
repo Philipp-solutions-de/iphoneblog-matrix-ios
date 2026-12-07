@@ -26,17 +26,10 @@ struct TimelineItemMenuActions {
         self.actions = actions
         self.secondaryActions = secondaryActions
         
-        var frequentlyUsed: OrderedSet<TimelineItemMenuReaction> = [
-            .init(key: "👍️", symbol: .handThumbsup),
-            .init(key: "👎️", symbol: .handThumbsdown),
-            .init(key: "🎉", symbol: .partyPopper),
-            .init(key: "❤️", symbol: .heart)
-        ]
-        
-        frequentlyUsed.append(contentsOf: emojiProvider.frequentlyUsedSystemEmojis().map { TimelineItemMenuReaction(key: $0, symbol: .heart) })
-        
+        // iphoneblog: the web chat's three quick reactions, fixed (Shim/QuickReactions.swift);
+        // the full picker sits behind the add-reaction button next to them.
         reactions = if isReactable {
-            Array(frequentlyUsed.elements.prefix(10))
+            QuickReactions.keys.map { TimelineItemMenuReaction(key: $0, symbol: $0 == "👍" ? .handThumbsup : .heart) }
         } else {
             []
         }
