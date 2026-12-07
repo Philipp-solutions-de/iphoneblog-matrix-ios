@@ -260,17 +260,6 @@ struct OneRoomView: View {
     /// The hidden "Pill-Stil" switch: a long press on the room's title (debug builds only).
     @AppStorage(RoomPillStyle.key) private var storedPillStyle = RoomPillStyle.standard.rawValue
 
-    /// The pill animation, a third choice in the same menu (2026-12-07).
-    @AppStorage(PillMotion.key) private var storedMotion = PillMotion.standard.rawValue
-
-    private var pillMotion: PillMotion {
-        #if DEBUG
-        PillMotion(rawValue: storedMotion) ?? .standard
-        #else
-        .standard
-        #endif
-    }
-
     /// Debug builds follow the hidden switch; every other build shows the standard.
     private var pillStyle: RoomPillStyle {
         #if DEBUG
@@ -282,7 +271,10 @@ struct OneRoomView: View {
 
     @ViewBuilder private var bar: some View {
         if barRooms.contains(where: { $0.id == current }) {
-            RoomBar(rooms: barRooms, current: current, summary: summary, style: pillStyle, motion: pillMotion) { router.openRoom($0) }
+            RoomBar(rooms: barRooms, current: current, summary: summary, style: pillStyle,
+                    live: transition == .live && !reduceMotion,
+                    anchor: { pillAnchor = UnitPoint(x: $0, y: 0) },
+                    preview: { previewID = $0 }) { router.openRoom($0) }
         }
     }
 
@@ -312,16 +304,41 @@ struct OneRoomView: View {
     @State private var front: String?
     /// The rooms whose screen has loaded.
     @State private var loaded: Set<String> = []
+    /// "Live unter der Lupe": the room under the held lens, shown before it opens; nil otherwise.
+    @State private var previewID: String?
+    /// The last room shown under the lens: going back from it fades, it does not frost.
+    @State private var previewed: String?
+    /// "Aus der Pille": where the tapped pill sits along the bar, the new room's anchor.
+    @State private var pillAnchor = UnitPoint.top
+    /// "Milchglas": the blur over the rooms while they swap under it.
+    @State private var frost: CGFloat = 0
+    /// +1: the new room's pill is right of the old one, so it comes in from the right.
+    @State private var direction: CGFloat = 1
+    @State private var roomSize: CGSize = .zero
 
     private static let fade = Animation.easeInOut(duration: 0.2)
     private static let soft = Animation.easeInOut(duration: 0.25)
-    /// +1: the new room's pill is right of the old one, so it comes in from the right.
-    @State private var direction: CGFloat = 1
-    @State private var roomWidth: CGFloat = 0
     /// The room bar's spring, so the room moves with the pills.
     private static let slideSpring = Animation.spring(duration: 0.32, bounce: 0.12)
     /// How far a room slides, of the screen's width: enough to read as a direction.
     private static let slideShare: CGFloat = 0.3
+    /// The pill's own spring: the room moves with the teal and the labels.
+    private static let pillSpring = RoomBar.glide
+    /// "Milchglas": blur in, swap under it, sharpen; about 0.3 s in all.
+    private static let frostIn: TimeInterval = 0.12
+    private static let frostOut = Animation.easeOut(duration: 0.18)
+    private static let frostRadius: CGFloat = 18
+
+    /// The room to show: the open one, or with "Live unter der Lupe" the one under the lens.
+    private var target: String? { transition == .live ? (previewID ?? current) : current }
+    /// A room under the lens is showing that is not (yet) the open one: it is dimmed.
+    private var previewing: Bool { transition == .live && previewID != nil && previewID != current }
+
+    /// The transition in effect: Reduce Motion makes every moving one a plain fade.
+    private var effect: RoomTransition {
+        guard reduceMotion else { return transition }
+        return transition == .none ? .none : .fade
+    }
 
     private func show(_ id: String?) {
         guard let id else { layers = []; front = nil; return }
@@ -345,31 +362,66 @@ struct OneRoomView: View {
 
     private func swap(to id: String) {
         let old = front
-        switch transition {
+        switch effect {
         case .none: front = id
-        case .soft where !reduceMotion: withAnimation(Self.soft) { front = id }
-        case .slide where !reduceMotion: withAnimation(Self.slideSpring) { front = id }
-        default: withAnimation(Self.fade) { front = id }
+        case .fade: withAnimation(Self.fade) { front = id }
+        case .soft: withAnimation(Self.soft) { front = id }
+        case .slide: withAnimation(Self.slideSpring) { front = id }
+        case .pill, .rise, .stack, .cascade: withAnimation(Self.pillSpring) { front = id }
+        case .frost, .live:
+            // Live: to and from a room under the lens only fades; everything else frosts.
+            if transition == .live && (previewID != nil || old == previewed) {
+                withAnimation(Self.fade) { front = id }
+            } else {
+                withAnimation(.easeIn(duration: Self.frostIn)) { frost = Self.frostRadius }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.frostIn) {
+                    if layers.last == id { front = id }
+                    withAnimation(Self.frostOut) { frost = 0 }
+                }
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+        if previewID == nil { previewed = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             guard front == id, let old else { return }
             layers.removeAll { $0 == old }
             loaded.remove(old)
         }
     }
 
+    /// How far below its place a room waits to come in.
+    private static func lift(_ effect: RoomTransition, height: CGFloat) -> CGFloat {
+        switch effect {
+        case .rise: 16
+        case .stack: height
+        case .cascade: 12
+        default: 0
+        }
+    }
+
     private func layer(_ id: String) -> some View {
+        let fx = effect
         let inFront = id == front
-        let soft = transition == .soft && !reduceMotion
         let incoming = !inFront && id == layers.last && layers.count > 1
-        let shift = transition == .slide && !reduceMotion ? roomWidth * Self.slideShare * direction : 0
+        let outgoing = !inFront && !incoming
+        let shift = fx == .slide ? roomSize.width * Self.slideShare * direction : 0
+        let scale: CGFloat = switch fx {
+        case .soft where !inFront: 0.98
+        case .pill where incoming: 0.92
+        case .stack where outgoing: 0.95
+        default: 1
+        }
         let glassBar = pillStyle == .glass && barRooms.contains(where: { $0.id == id })
         return screens.roomScreenUnderFloatingBar(roomID: id, host: session, barHeight: glassBar ? floatingBarHeight : 0,
                                                   onReady: { ready(id) })
-            .opacity(inFront ? 1 : 0)
-            .blur(radius: soft && !inFront ? 6 : 0)
-            .scaleEffect(soft && !inFront ? 0.98 : 1)
-            .offset(x: inFront ? 0 : incoming ? shift : -shift)
+            // Opaque, so a room over another (Stapel) hides it.
+            .background(Theme.background)
+            .mask { if fx == .cascade { CascadeMask(shown: inFront) } else { Rectangle() } }
+            .overlay { Color.black.opacity(fx == .stack && outgoing ? 0.4 : 0).allowsHitTesting(false) }
+            .opacity(inFront || (fx == .stack && outgoing) ? 1 : 0)
+            .blur(radius: fx == .soft && !inFront ? 6 : 0)
+            .scaleEffect(scale, anchor: fx == .pill ? pillAnchor : .center)
+            .offset(x: inFront ? 0 : incoming ? shift : -shift,
+                    y: incoming ? Self.lift(fx, height: roomSize.height) : 0)
             .zIndex(inFront ? 1 : 0)
             .allowsHitTesting(inFront)
             .accessibilityHidden(!inFront)
@@ -381,7 +433,13 @@ struct OneRoomView: View {
                 ForEach(layers, id: \.self) { layer($0) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { roomWidth = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { roomSize = $0 }
+            .blur(radius: frost)
+            .overlay {
+                Color.black.opacity(previewing ? 0.35 : 0)
+                    .allowsHitTesting(false)
+                    .animation(Self.fade, value: previewing)
+            }
             .clipped()
         } else {
             ProgressView().frame(maxHeight: .infinity)
@@ -406,7 +464,8 @@ struct OneRoomView: View {
             }
         }
         .background(Theme.background)
-        .onChange(of: current, initial: true) { _, id in show(id) }
+        .onChange(of: target, initial: true) { _, id in show(id) }
+        .onChange(of: previewID) { _, id in if let id { previewed = id } }
         .navigationTitle("Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -424,10 +483,6 @@ struct OneRoomView: View {
                     .contextMenu {
                         Picker("Pill-Stil", selection: $storedPillStyle) {
                             ForEach(RoomPillStyle.allCases) { Text($0.title).tag($0.rawValue) }
-                        }
-                        .pickerStyle(.inline)
-                        Picker("Pillen-Animation", selection: $storedMotion) {
-                            ForEach(PillMotion.allCases) { Text($0.title).tag($0.rawValue) }
                         }
                         .pickerStyle(.inline)
                         Picker("Raumwechsel", selection: $storedTransition) {
@@ -466,51 +521,48 @@ private struct RoomBar: View {
     let current: String?
     let summary: (String) -> RoomSummary?
     let style: RoomPillStyle
-    let motion: PillMotion
+    /// "Live unter der Lupe": the room under the held lens shows below before it opens.
+    let live: Bool
+    /// Where the tapped pill sits, as a share of the bar's width ("Aus der Pille").
+    let anchor: (CGFloat) -> Void
+    /// The room under the held lens as it moves, nil when it lets go (live only).
+    let preview: (String?) -> Void
     let select: (String) -> Void
 
     /// The pill shown as open: moves at once on a tap; `current` follows after the spring.
     @State private var shown: String?
     @State private var width: CGFloat = 0
     @State private var visible: Set<String> = []
-    /// Glass: a count per room, raised when that room's pill is chosen, for its icon's hop.
-    @State private var hops: [String: Int] = [:]
+    /// Glass: raised on every pick, for the light tick.
     @State private var taps = 0
-    /// Jelly: a count per room, raised on its tap, for its squash.
-    @State private var jelly: [String: Int] = [:]
-    /// Splash: where the last tap landed, in its pill.
-    @State private var splash: Splash?
-    /// Drop: the span the teal stretches over on its way; nil when it rests on a pill.
-    @State private var stretch: ClosedRange<CGFloat>?
     /// Lens: where the finger is along the row while it holds and drags; nil otherwise.
     @State private var lensX: CGFloat?
+    /// Lens: the room under it, to tell the room below only when that changes.
+    @State private var lensRoom: String?
     /// True while the lens is held. Resets on release and also when the scroll view cancels the
     /// drag, where `onEnded` never comes; the room under the lens is picked on that reset.
     @GestureState private var lensHeld = false
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Teal: the pills' spring.
     private static let spring = Animation.spring(duration: 0.32, bounce: 0.12)
+    /// Glass: one spring for all of it (2026-12-07): the teal glides, the old pill's label folds
+    /// away while the new one's unfolds, and the lens settles, so width and text arrive together.
+    static let glide = Animation.spring(duration: 0.45, bounce: 0.2)
     private static let roomDelay: TimeInterval = 0.28
-    /// Glide and lens: the teal moves as one piece, softer than the pills' own spring.
-    private static let glide = Animation.spring(duration: 0.45, bounce: 0.2)
-    /// Drop: a fast pull over both pills, then a settle with an overshoot.
-    private static let pull = Animation.spring(duration: 0.16, bounce: 0)
-    private static let settle = Animation.spring(duration: 0.45, bounce: 0.35)
-    private static let pullTime: TimeInterval = 0.17
     private static let height: CGFloat = 36
     private static let spacing: CGFloat = 8
     /// The other rooms' pills: twice the icon-only 48 when there is room, never under 64.
     private static let inactive: ClosedRange<CGFloat> = 64...96
     private static let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
     private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
+    /// How much the lens magnifies the label under it.
+    private static let lensZoom: CGFloat = 1.15
 
     private var open: String? { shown ?? current }
-
-    /// The animation in effect: none with Reduce Motion, and the variants are for Glass only.
-    private var fx: PillMotion { reduceMotion || !style.isGlass ? .none : motion }
-    /// Glide, drop and lens move one teal capsule under the row instead of tinting a pill.
-    private var movingTeal: Bool { fx == .glide || fx == .drop || fx == .lens }
+    /// The lens and the gliding teal: Glass, without Reduce Motion.
+    private var lensOn: Bool { style.isGlass && !reduceMotion }
     private func unread(_ id: String) -> Int { summary(id)?.unreadMessages ?? 0 }
     private func mentions(_ id: String) -> Int { summary(id)?.unreadMentions ?? 0 }
 
@@ -530,6 +582,11 @@ private struct RoomBar: View {
         guard count > 0 else { return 0 }
         let text = (mentions(id) > 0 ? "@" : "") + (count > 99 ? "99+" : "\(count)")
         return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
+    }
+
+    /// What unfolds beside the icon: the gap, the name and the count.
+    private func revealWidth(_ room: ChatSession.OneRoom) -> CGFloat {
+        6 + Self.textWidth("#\(room.name)", Self.font) + badgeWidth(room.id)
     }
 
     /// One width for every other room, the same whichever room is open, so a tap resizes only the
@@ -597,12 +654,12 @@ private struct RoomBar: View {
                                 }
                         }
                     }
-                    .simultaneousGesture(lensGesture, including: fx == .lens ? .all : .subviews)
+                    .simultaneousGesture(lensGesture, including: lensOn ? .all : .subviews)
                     .onChange(of: lensHeld) { _, held in if !held { releaseLens(proxy) } }
                 }
                 // Outside the glass container, which draws its glass over what it holds: the teal
                 // under the row, the open pill's label on top of it; the lens over everything.
-                .background(alignment: .leading) { if movingTeal { movingTealCapsule } }
+                .background(alignment: .leading) { if lensOn { movingTealCapsule } }
                 .overlay(alignment: .leading) { if let lensX { lens(at: lensX) } }
                 .padding(.horizontal, Theme.Space.page)
                 .padding(.vertical, 8)
@@ -638,48 +695,31 @@ private struct RoomBar: View {
         .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
     }
 
-    private func tap(_ id: String, proxy: ScrollViewProxy) {
+    /// `now`: the room opens at once (it is already showing, live under the lens).
+    private func tap(_ id: String, proxy: ScrollViewProxy, now: Bool = false) {
         guard id != open else { return }
-        if style.isGlass { taps += 1 } // the light tick, in every variant
+        if style.isGlass { taps += 1 } // the light tick
+        let pill = span(of: id, open: open)
+        if width > 0 { anchor((Theme.Space.page + (pill.lowerBound + pill.upperBound) / 2) / width) }
         if reduceMotion {
             shown = id
             proxy.scrollTo(id)
             select(id)
             return
         }
-        switch fx {
-        case .drop:
-            // Out of the old pill and long over both, then into the new one.
-            let from = span(of: open, open: open), to = span(of: id, open: id)
-            withAnimation(Self.pull) { stretch = min(from.lowerBound, to.lowerBound)...max(from.upperBound, to.upperBound) }
-            withAnimation(Self.spring) {
-                shown = id
-                proxy.scrollTo(id)
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.pullTime) {
-                withAnimation(Self.settle) { stretch = nil }
-            }
-        case .glide, .lens:
-            withAnimation(Self.glide) {
-                shown = id
-                proxy.scrollTo(id)
-            }
-        default:
-            withAnimation(Self.spring) {
-                shown = id
-                proxy.scrollTo(id)
-            }
+        withAnimation(lensOn ? Self.glide : Self.spring) {
+            shown = id
+            proxy.scrollTo(id)
         }
-        if fx == .hop { hops[id, default: 0] += 1 }
-        if fx == .jelly { jelly[id, default: 0] += 1 }
-        // The room once the pill has (almost) arrived: the spring's completion came 0.6 s after
-        // the tap, too late for the room; at 0.28 s the last frames move a pixel or two.
+        if now { select(id); return }
+        // The room once the pill has (almost) arrived: building a whole timeline during the
+        // spring would stall it.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.roomDelay) { select(id) }
     }
 
-    /// Glide, drop, lens: the open pill's teal glass on its own under the row, so it can travel.
+    /// Glass: the open pill's teal glass on its own under the row, so it can glide.
     private var movingTealCapsule: some View {
-        let range = stretch ?? span(of: open, open: open)
+        let range = span(of: open, open: open)
         return Group {
             if #available(iOS 26, *) {
                 Color.clear.glassEffect(.regular.tint(Theme.roomPillOpen.opacity(PillSurface.openTint)), in: .capsule)
@@ -693,18 +733,36 @@ private struct RoomBar: View {
         .accessibilityHidden(true)
     }
 
-    /// Lens: a clear glass lens over the row where the finger is, as on the iOS 26 tab bar.
+    /// The lens, as on the iOS 26 tab bar: a glass capsule over the row where the finger is, with
+    /// the label of the pill under it magnified inside, so it reads where a release lands. The
+    /// pills under and beside it stay as they are.
     private func lens(at x: CGFloat) -> some View {
-        let w = inactiveWidth + 24, h = Self.height + 12
-        return Group {
+        let under = room(at: x).flatMap { id in rooms.first { $0.id == id } }
+        let w = max(inactiveWidth + 24, (under.map(Self.labelWidth) ?? 0) * Self.lensZoom + 8)
+        let h = Self.height + 12
+        let end = span(of: rooms.last?.id, open: open).upperBound
+        let left = min(max(x - w / 2, -Theme.Space.page + 4), end + Theme.Space.page - 4 - w)
+        return ZStack {
             if #available(iOS 26, *) {
-                Color.clear.glassEffect(.clear, in: .capsule)
+                Color.clear.glassEffect(.regular.tint(Theme.roomPillOpen.opacity(0.3)), in: .capsule)
             } else {
                 Capsule().fill(.ultraThinMaterial)
             }
+            if let under {
+                HStack(spacing: 6) {
+                    Image(systemName: OneRoomIcon.symbol(forRoom: under.name)).frame(width: 20)
+                    Text("#\(under.name)").lineLimit(1).fixedSize()
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.45), radius: 1.5, y: 0.5)
+                .scaleEffect(Self.lensZoom)
+                .id(under.id)
+                .transition(.opacity)
+            }
         }
         .frame(width: w, height: h)
-        .offset(x: x - w / 2)
+        .offset(x: left)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -719,15 +777,25 @@ private struct RoomBar: View {
             }
             .onChanged { value in
                 guard case let .second(true, drag?) = value else { return }
-                withAnimation(lensX == nil ? .spring(duration: 0.25, bounce: 0.3) : .interactiveSpring) { lensX = drag.location.x }
+                let x = drag.location.x
+                withAnimation(lensX == nil ? .spring(duration: 0.25, bounce: 0.3) : .interactiveSpring) { lensX = x }
+                let under = room(at: x)
+                if under != lensRoom {
+                    lensRoom = under
+                    if live { preview(under) }
+                }
             }
     }
 
-    /// The lens lets go: it shrinks away and the room under it opens, gliding like a tap.
+    /// The lens lets go: it settles on the glide spring while the room under it opens, the teal
+    /// and the labels moving on the same spring.
     private func releaseLens(_ proxy: ScrollViewProxy) {
         guard let x = lensX else { return }
-        withAnimation(.spring(duration: 0.3, bounce: 0.2)) { lensX = nil }
-        if let id = room(at: x) { tap(id, proxy: proxy) }
+        let id = room(at: x)
+        lensRoom = nil
+        withAnimation(Self.glide) { lensX = nil }
+        if let id { tap(id, proxy: proxy, now: live) }
+        if live { preview(nil) }
     }
 
     private var edgeDot: some View {
@@ -741,10 +809,10 @@ private struct RoomBar: View {
         let selected = room.id == open
         let count = unread(room.id)
         return Button { tap(room.id, proxy: proxy) } label: {
-            HStack(spacing: 6) {
+            PillLayout(unfolded: selected ? 1 : 0, closed: inactiveWidth, open: openWidth(room.id),
+                       label: revealWidth(room), height: Self.height) {
                 Image(systemName: OneRoomIcon.symbol(forRoom: room.name))
                     .font(.system(size: 15, weight: .semibold))
-                    .symbolEffect(.bounce, value: hops[room.id] ?? 0)
                     .frame(width: 20)
                     .overlay(alignment: .topTrailing) {
                         if !selected && count > 0 {
@@ -755,47 +823,23 @@ private struct RoomBar: View {
                                 .transition(.opacity)
                         }
                     }
-                if selected {
+            } text: {
+                HStack(spacing: 6) {
                     Text("#\(room.name)")
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                    if count > 0 { badge(count: count, mentions: mentions(room.id)).transition(.opacity) }
+                    if count > 0 { badge(count: count, mentions: mentions(room.id)) }
                 }
+                .padding(.leading, 6)
+                .accessibilityHidden(true)
             }
             .foregroundStyle(selected ? .white : style.isGlass ? Theme.ink2 : Theme.ink3)
             .shadow(color: selected && style.isGlass ? .black.opacity(0.45) : .clear, radius: 1.5, y: 0.5)
-            .frame(width: selected ? openWidth : inactiveWidth, height: Self.height)
-            .modifier(PillSurface(style: style, selected: selected, bare: movingTeal, id: room.id, namespace: pill))
-            .overlay {
-                if let splash, splash.id == room.id {
-                    Ripple(point: splash.point).id(splash.token).clipShape(Capsule())
-                }
-            }
-            .keyframeAnimator(initialValue: CGSize(width: 1, height: 1), trigger: jelly[room.id] ?? 0) { content, scale in
-                content.scaleEffect(x: scale.width, y: scale.height)
-            } keyframes: { _ in
-                // Squash wider and flatter, then back with a short wobble.
-                KeyframeTrack(\.width) {
-                    SpringKeyframe(1.12, duration: 0.09, spring: .snappy)
-                    SpringKeyframe(1, duration: 0.5, spring: .init(duration: 0.45, bounce: 0.55))
-                }
-                KeyframeTrack(\.height) {
-                    SpringKeyframe(0.84, duration: 0.09, spring: .snappy)
-                    SpringKeyframe(1, duration: 0.5, spring: .init(duration: 0.45, bounce: 0.55))
-                }
-            }
-            .scaleEffect(lensX.flatMap(room(at:)) == room.id ? 1.15 : 1)
-            .animation(.spring(duration: 0.25, bounce: 0.3), value: lensX.flatMap(room(at:)))
+            .clipShape(Capsule())
+            .modifier(PillSurface(style: style, selected: selected, bare: lensOn, id: room.id, namespace: pill))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        // Splash: where the finger landed. On the button, not in its label, where it took the tap.
-        .simultaneousGesture(SpatialTapGesture().onEnded { tapAt in
-            guard fx == .splash, room.id != open else { return }
-            splash = Splash(id: room.id, point: tapAt.location, token: (splash?.token ?? 0) + 1)
-        }, including: fx == .splash ? .all : .subviews)
         .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions(room.id) > 0 ? ", Erwähnung" : "") : room.name)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("one-room")
@@ -814,6 +858,42 @@ private struct RoomBar: View {
         .background(Color.white, in: Capsule())
     }
 }
+
+/// A pill: its icon and, beside it, its label, both laid out anew on every frame from one value,
+/// `unfolded` (0 closed, 1 open), which the pill's spring moves (2026-12-07: "how and when the
+/// text appears makes no sense yet"). The pill's width and the label's room come from it
+/// together, so the old pill's label folds away while the new one's unfolds, with the widths;
+/// the text fades in whole over the last 30 % only, never before the pill has room for it. (An
+/// implicit width animation next to a per-frame label slot drifted apart: the label slid over the
+/// icon.)
+private struct PillLayout<Icon: View, Label: View>: View, Animatable {
+    var unfolded: CGFloat
+    let closed: CGFloat
+    let open: CGFloat
+    let label: CGFloat
+    let height: CGFloat
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let text: Label
+
+    var animatableData: CGFloat {
+        get { unfolded }
+        set { unfolded = newValue }
+    }
+
+    var body: some View {
+        let share = min(max(unfolded, 0), 1)
+        HStack(spacing: 0) {
+            icon
+            text
+                .fixedSize()
+                .frame(width: label * share, alignment: .leading)
+                .opacity(Double(max(0, (share - 0.7) / 0.3)))
+        }
+        // The pill itself follows the spring with its overshoot.
+        .frame(width: max(closed, closed + (open - closed) * unfolded), height: height)
+    }
+}
+
 
 
 /// The room bar's design variants (2026-12-06). Debug builds pick one with a long press
@@ -836,21 +916,34 @@ enum RoomPillStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// How the room below changes on a switch (2026-12-07), in the debug menu beside the pill style.
-/// Every one swaps only once the next room has its messages, so none flashes. No slide: sideways
-/// belongs to swipes, which the messages already use (2026-12-07).
+/// How the room below changes on a switch (2026-12-07), in the debug menu beside the pill style,
+/// to try on the phone. Every one swaps only once the next room has its messages, so none
+/// flashes, and Reduce Motion makes every moving one a plain fade. No swipe between rooms:
+/// sideways belongs to swipe-to-reply.
 enum RoomTransition: String, CaseIterable, Identifiable {
     /// The rooms swap at once.
     case none
     /// A short cross-fade.
     case fade
-    /// A fade with a light blur and a 0.98 → 1 scale; Reduce Motion: the plain fade.
+    /// A fade with a light blur and a 0.98 → 1 scale.
     case soft
-    /// The new room slides in from the side of its pill, with the room bar's spring;
-    /// Reduce Motion: the plain fade.
+    /// The new room slides in from the side of its pill, with the room bar's spring.
     case slide
+    /// The new room grows out of the tapped pill (0.92 → 1, anchored there) as it fades in.
+    case pill
+    /// The new room rises 16 pt into place as it fades in, like a sheet settling.
+    case rise
+    /// The old room sinks back (0.95) and dims; the new one slides over it from below, a card.
+    case stack
+    /// Frosted glass: the rooms blur hard, swap under the blur and sharpen, about 0.3 s.
+    case frost
+    /// The new room comes in from the bottom band by band, 30 ms apart.
+    case cascade
+    /// While the lens is held, the room under it already shows below, dimmed; letting go opens
+    /// it, going back shows the open one again. A tap swaps under the frost.
+    case live
     static let key = "roomTransition"
-    static let standard = RoomTransition.fade
+    static let standard = RoomTransition.frost
     var id: String { rawValue }
     var title: String {
         let name = switch self {
@@ -858,67 +951,35 @@ enum RoomTransition: String, CaseIterable, Identifiable {
         case .fade: "b · Überblenden"
         case .soft: "c · Weich"
         case .slide: "d · Schieben"
+        case .pill: "e · Aus der Pille"
+        case .rise: "f · Heben"
+        case .stack: "g · Stapel"
+        case .frost: "h · Milchglas"
+        case .cascade: "i · Kaskade"
+        case .live: "j · Live unter der Lupe"
         }
         return "Raum: " + name + (self == .standard ? " (Standard)" : "")
     }
 }
 
-/// How the teal moves to the tapped pill (2026-12-07), Glass only, in the debug menu beside the
-/// pill style and the room switch, so every pair can be tried on the phone. The light tick comes
-/// with all of them; Reduce Motion makes every one "none".
-enum PillMotion: String, CaseIterable, Identifiable {
-    /// The teal jumps; the pills resize on their spring.
-    case none
-    /// The teal moves as one piece on a soft spring, like a segmented control.
-    case glide
-    /// The teal leaves as a drop, stretches over both pills, settles with an overshoot.
-    case drop
-    /// The tapped pill squashes wider and flatter, then springs back with a wobble.
-    case jelly
-    /// The new pill's icon hops (symbolEffect bounce); the teal jumps.
-    case hop
-    /// Hold and drag: a glass lens follows the finger and magnifies the pill under it; a tap glides.
-    case lens
-    /// A small ripple from where the finger landed.
-    case splash
-    static let key = "pillMotion"
-    static let standard = PillMotion.hop
-    var id: String { rawValue }
-    var title: String {
-        let name = switch self {
-        case .none: "1 · Keine"
-        case .glide: "2 · Gleiten"
-        case .drop: "3 · Tropfen"
-        case .jelly: "4 · Gelee"
-        case .hop: "5 · Icon-Hüpfer"
-        case .lens: "6 · Lupe"
-        case .splash: "7 · Spritzer"
-        }
-        return "Pille: " + name + (self == .standard ? " (Standard)" : "")
-    }
-}
-
-/// Splash: the tap that started the last ripple.
-private struct Splash: Equatable {
-    let id: String
-    let point: CGPoint
-    let token: Int
-}
-
-/// Splash: a light ring of white that grows from the tap and fades.
-private struct Ripple: View {
-    let point: CGPoint
-    @State private var grown = false
+/// Kaskade: the room shown in bands from the bottom up, 30 ms apart, so its lines come in one
+/// after another (the timeline is UIKit; its bubbles cannot be moved one by one from here).
+private struct CascadeMask: View {
+    let shown: Bool
+    private static let band: CGFloat = 56
 
     var body: some View {
-        Circle()
-            .fill(.white.opacity(grown ? 0 : 0.35))
-            .frame(width: 24, height: 24)
-            .scaleEffect(grown ? 14 : 0.2)
-            .position(point)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear { withAnimation(.easeOut(duration: 0.55)) { grown = true } }
+        GeometryReader { geo in
+            let count = max(1, Int((geo.size.height / Self.band).rounded(.up)))
+            VStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { index in
+                    Rectangle()
+                        .opacity(shown ? 1 : 0)
+                        .animation(shown ? .easeOut(duration: 0.2).delay(Double(count - 1 - index) * 0.03)
+                                         : .easeOut(duration: 0.15), value: shown)
+                }
+            }
+        }
     }
 }
 
@@ -955,13 +1016,24 @@ private struct PillSurface: ViewModifier {
     static let openTint = 0.45
 
     func body(content: Content) -> some View {
-        if bare, selected {
+        if style.isGlass, #available(iOS 26, *) {
+            if bare {
+                // Every pill keeps its glass modifier, the open one with no glass at all (the
+                // teal glides under it): taking the glass away made the container morph it from
+                // pill to pill with a copy of the label in it, ghosts in the glide (2026-12-07).
+                // The swap is not animated either: an animated change from none to glass faded
+                // the old pill's glass in as a blur over the row.
+                // No `.interactive()`: its glow under the finger blurred the row in the glide;
+                // the lens is the feedback.
+                content.animation(nil) { $0.glassEffect(selected ? .identity : .regular, in: .capsule) }
+            } else {
+                content
+                    // The teal translucent too, as glass: an opaque tint made a solid pill.
+                    .glassEffect(selected ? .regular.tint(Theme.roomPillOpen.opacity(Self.openTint)).interactive() : .regular.interactive(), in: .capsule)
+                    .glassEffectID(id, in: namespace)
+            }
+        } else if bare, selected {
             content
-        } else if style.isGlass, #available(iOS 26, *) {
-            content
-                // The teal translucent too, as glass: an opaque tint made a solid pill.
-                .glassEffect(selected ? .regular.tint(Theme.roomPillOpen.opacity(Self.openTint)).interactive() : .regular.interactive(), in: .capsule)
-                .glassEffectID(id, in: namespace)
         } else {
             content.background {
                 ZStack {
