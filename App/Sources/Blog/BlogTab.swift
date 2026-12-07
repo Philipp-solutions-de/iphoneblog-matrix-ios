@@ -77,9 +77,15 @@ private struct BlogHome: View {
     @ObservedObject var web: BlogWebModel
 
     var body: some View {
-        BlogWebView(model: web)
-            .ignoresSafeArea(edges: .bottom)
-
+        // The page runs on under the tab bar, so it shows through the glass; the reader that
+        // measures the bar (it keeps the safe area) gives the page that much room at its end, or
+        // "Ältere Artikel" stayed under the bar (#203).
+        GeometryReader { proxy in
+            BlogWebView(model: web)
+                .ignoresSafeArea(edges: .bottom)
+                .onAppear { web.setBottomBar(proxy.safeAreaInsets.bottom) }
+                .onChange(of: proxy.safeAreaInsets.bottom) { _, bar in web.setBottomBar(bar) }
+        }
             .background(Theme.background)
             .overlay {
                 switch web.phase {
@@ -201,6 +207,16 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.load(URLRequest(url: start))
     }
 
+
+    /// Room at the page's end for the tab bar (#203): what the bar covers, less what the web view
+    /// already keeps clear by itself.
+    func setBottomBar(_ bar: CGFloat) {
+        let scrollView = webView.scrollView
+        let extra = BlogLayout.bottomRoom(bar: bar, kept: scrollView.adjustedContentInset.bottom - scrollView.contentInset.bottom)
+        guard scrollView.contentInset.bottom != extra else { return }
+        scrollView.contentInset.bottom = extra
+        scrollView.verticalScrollIndicatorInsets.bottom = extra
+    }
 
     func retry() {
         phase = .loading
@@ -463,6 +479,10 @@ enum BlogLayout {
     /// Nothing wider than the screen: the page cannot slide sideways, and a too-wide picture is
     /// cut at the screen's edge instead of pushing the text out. The real fix is the theme's.
     static let css = "html, body { overflow-x: clip !important; max-width: 100vw; }"
+
+    /// The extra room at the page's end so its last link clears the tab bar (#203): the bar's
+    /// height (with the home indicator) less what the scroll view keeps clear by itself.
+    static func bottomRoom(bar: CGFloat, kept: CGFloat) -> CGFloat { max(0, bar - max(0, kept)) }
 
     static var clipSideways: WKUserScript {
         let source = """
