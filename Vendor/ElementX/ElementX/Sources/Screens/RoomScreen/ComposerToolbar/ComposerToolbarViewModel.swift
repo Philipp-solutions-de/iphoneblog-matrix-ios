@@ -454,6 +454,8 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         var shouldMakeAnotherPass = false
         var userIDs = Set<String>()
         var containsAtRoom = false
+        // iPhoneBlog: in an article discussion, a mention outside its set goes out as plain text.
+        let scope = completionSuggestionService as? CompletionSuggestionService
         
         repeat { // Don't enumerate and mutate at the same time, big no no
             shouldMakeAnotherPass = false
@@ -466,8 +468,10 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                 
                 if let userID = attributedString.attribute(.MatrixUserID, at: range.location, effectiveRange: nil) as? String {
                     let displayName = attributedString.attribute(.MatrixUserDisplayName, at: range.location, effectiveRange: nil)
-                    attributedString.replaceCharacters(in: range, with: "[\(displayName ?? userID)](\(value))")
-                    userIDs.insert(userID)
+                    let allowed = scope?.mayMention(userID: userID) ?? true
+                    attributedString.replaceCharacters(in: range, with: ChatMentionScope.sentText(name: displayName.map { "\($0)" } ?? userID,
+                                                                                                  link: "\(value)", allowed: allowed))
+                    if allowed { userIDs.insert(userID) }
                     stop.pointee = true
                 } else if let roomAlias = attributedString.attribute(.MatrixRoomAlias, at: range.location, effectiveRange: nil) as? String {
                     let displayName = attributedString.attribute(.MatrixRoomDisplayName, at: range.location, effectiveRange: nil)
@@ -489,8 +493,12 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                 // Remove the attribute so it doesn't get inherited by the new string
                 attributedString.removeAttribute(.MatrixAllUsersMention, range: range)
                 
-                attributedString.replaceCharacters(in: range, with: PillUtilities.atRoom)
-                containsAtRoom = true
+                if scope?.mayMentionEveryone ?? true {
+                    attributedString.replaceCharacters(in: range, with: PillUtilities.atRoom)
+                    containsAtRoom = true
+                } else {
+                    attributedString.replaceCharacters(in: range, with: PillUtilities.everyone)
+                }
                 
                 stop.pointee = true
             }

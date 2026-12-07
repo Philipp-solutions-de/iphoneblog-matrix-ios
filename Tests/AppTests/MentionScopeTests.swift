@@ -24,6 +24,19 @@ final class MentionScopeTests: XCTestCase {
         XCTAssertTrue(ChatMentionScope.mayMentionEveryone(participants: nil))
     }
 
+    /// At sending (a pill pasted in or kept in a draft): a mention outside the set goes out as
+    /// the bare name, which carries no m.mentions entry (ComposerText finds no link in it).
+    func testOutOfScopePillIsSentAsPlainName() {
+        let link = "https://matrix.to/#/@bystander:iphoneblog.de"
+        let kept = ChatMentionScope.sentText(name: "Alex", link: link, allowed: true)
+        XCTAssertEqual(kept, "[Alex](\(link))")
+        XCTAssertEqual(ComposerText.mentionedUserIDs(kept), ["@bystander:iphoneblog.de"])
+        let dropped = ChatMentionScope.sentText(name: "Alex", link: link, allowed: false)
+        XCTAssertEqual(dropped, "Alex")
+        XCTAssertFalse(ComposerText.hasMention("Hallo \(dropped)!"))
+        XCTAssertEqual(ComposerText.mentionedUserIDs(dropped), [])
+    }
+
     func testNoAtRoomInADiscussion() {
         XCTAssertFalse(ChatMentionScope.mayMentionEveryone(participants: []))
         XCTAssertFalse(ChatMentionScope.mayMentionEveryone(participants: ["@alex:iphoneblog.de"]))

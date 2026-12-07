@@ -51,6 +51,13 @@ public enum ChatMentionScope {
         return !bots.contains(userID) && (participants.contains(userID) || team.contains(userID))
     }
 
+    /// What a picked person becomes in the sent text: the markdown link that makes a mention, or,
+    /// for someone outside the discussion's set (a pill pasted in or kept in a draft), just the
+    /// name, with no m.mentions entry. Checked at sending, as the web chat does.
+    nonisolated public static func sentText(name: String, link: String, allowed: Bool) -> String {
+        allowed ? "[\(name)](\(link))" : name
+    }
+
     /// Whether the ＠ list may offer "@room" (everyone in the room): never in a discussion.
     nonisolated public static func mayMentionEveryone(participants: Set<String>?) -> Bool {
         participants == nil

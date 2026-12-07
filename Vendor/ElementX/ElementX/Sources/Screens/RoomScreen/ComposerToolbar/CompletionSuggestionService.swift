@@ -103,6 +103,29 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
         }
     }
     
+    /// iPhoneBlog: whether a mention may go out from this composer, checked again at sending
+    /// (a pill pasted in or kept in a draft). Everyone outside an article discussion.
+    func mayMention(userID: String) -> Bool {
+        guard let participants = participantsSubject.value else { return true }
+        let bots = ChatKitBots.ids
+        return ChatMentionScope.mayMention(userID, participants: participants,
+                                           team: Self.team(of: roomProxy.membersPublisher.value, bots: bots), bots: bots)
+    }
+    
+    /// iPhoneBlog: whether "@room" may go out from this composer.
+    var mayMentionEveryone: Bool {
+        ChatMentionScope.mayMentionEveryone(participants: participantsSubject.value)
+    }
+    
+    private static func team(of members: [RoomMemberProxyProtocol], bots: Set<String>) -> Set<String> {
+        ChatMentionScope.team(powerLevels: members.reduce(into: [:]) { levels, member in
+            switch member.powerLevel {
+            case .infinite: levels[member.userID] = .max
+            case .value(let value): levels[member.userID] = value
+            }
+        }, bots: bots)
+    }
+    
     // MARK: - Private
     
     private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
@@ -115,14 +138,9 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
                                     members: [RoomMemberProxyProtocol],
                                     ownUserID: String,
                                     participants: Set<String>?) -> [SuggestionItem] {
-        // iPhoneBlog: in an article discussion only those who wrote in it and the team.
+        // iPhoneBlog: in an article discussion only those who replied in it and the team.
         let bots = ChatKitBots.ids
-        let team = ChatMentionScope.team(powerLevels: members.reduce(into: [:]) { levels, member in
-            switch member.powerLevel {
-            case .infinite: levels[member.userID] = .max
-            case .value(let value): levels[member.userID] = value
-            }
-        }, bots: bots)
+        let team = Self.team(of: members, bots: bots)
         var membersSuggestion = members
             .compactMap { member -> SuggestionItem? in
                 guard member.userID != ownUserID,
