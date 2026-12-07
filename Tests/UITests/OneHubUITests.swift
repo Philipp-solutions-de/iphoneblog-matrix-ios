@@ -230,9 +230,7 @@ final class OneHubUITests: XCTestCase {
         let threads = app.buttons["one.threads"]
         if threads.waitForExistence(timeout: 10) {
             threads.tap()
-            // The list's own filter, not the navigation bar: on CI's Mac the list opened on the
-            // first tap (PR #192's recording) while `navigationBars["Threads"]` stayed unfound.
-            XCTAssertTrue(app.segmentedControls["threads.filter"].waitForExistence(timeout: 10), "the Threads row does not open the list")
+            XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "the Threads row does not open the list")
         }
     }
 

@@ -270,30 +270,6 @@ public enum ChatThreadCount {
     public static func replies(server: Int?, timeline: Int, repliers: Int) -> Int {
         max(server ?? timeline, repliers)
     }
-
-    /// One reply of a thread, as the server's thread relations list it.
-    public struct Reply: Equatable {
-        public let senderID: String
-        public let date: Date
-        public init(senderID: String, date: Date) {
-            self.senderID = senderID
-            self.date = date
-        }
-    }
-
-    /// "N neu" on a thread card (Thorsten, 2026-12-06): the replies of others after the point you
-    /// last read the thread. That point is the newest of `readUpTo` (opened here, "Gelesen", or a
-    /// read receipt of this account from any device) and your own newest reply, since you read
-    /// what you answered. A thread you never read nor wrote in counts only when it is `followed`
-    /// (you started it or the server says you took part); otherwise every reply would be "neu".
-    public static func newReplies(_ replies: [Reply], ownUserID: String, readUpTo: Date?, followed: Bool) -> Int {
-        let lastOwn = replies.filter { $0.senderID == ownUserID }.map(\.date).max()
-        let since = [readUpTo, lastOwn].compactMap { $0 }.max()
-        guard followed || since != nil else { return 0 }
-        return replies.filter { reply in
-            reply.senderID != ownUserID && since.map { reply.date > $0 } ?? true
-        }.count
-    }
 }
 
 /// One thread you take part in, as the app's own lists show it.

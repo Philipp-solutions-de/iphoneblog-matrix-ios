@@ -9,7 +9,7 @@ import SwiftUI
 /// icon in teal before the name, and the footer "avatars · N Antworten · neu · time ›". Its
 /// densities:
 /// - `.detailed` (lists without context): room and why on top, the name (or the start post),
-///   the footer. No latest reply: name and metadata are enough (Thorsten, 2026-12-06).
+///   the latest reply, the footer.
 /// - `.compact` (the list's other view): two lines, name or start post with the time, then the
 ///   footer with the room.
 /// - `.inline` (under the start post in a room): name and footer; without a name one line, the
@@ -27,11 +27,12 @@ struct ChatThreadCard<Avatars: View>: View {
     var name: String?
     /// The start post, for a thread without a name in a list (a pill text, so any view).
     var root: AnyView?
+    /// "Dominic: …", the newest reply (detailed).
+    var latest: Text?
     let count: Int
     /// In place of "n Antworten": "Antworten" while the count is not known yet (#188).
     var countText: String?
-    /// Replies new since you last read the thread: "N neu" in a list, a dot inline. Zero with
-    /// `isUnread` (count not known yet): "neu" alone.
+    /// New replies: "N neu" in a list, a dot inline.
     var newCount = 0
     var isUnread = false
     @ViewBuilder var avatars: () -> Avatars
@@ -59,6 +60,9 @@ struct ChatThreadCard<Avatars: View>: View {
                 } else if let root {
                     root.font(.system(size: 15)).foregroundStyle(style.colors.ink).lineLimit(2)
                         .multilineTextAlignment(.leading)
+                }
+                if let latest {
+                    latest.font(.system(size: 14)).foregroundStyle(isUnread ? style.colors.ink2 : style.colors.ink3).lineLimit(1)
                 }
                 footer(icon: name == nil, time: nil, room: nil)
             }
@@ -139,9 +143,8 @@ struct ChatThreadCard<Avatars: View>: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 1)
-                    .background(style.colors.accentBright, in: Capsule())
+                    .background(style.colors.accent, in: Capsule())
                     .lineLimit(1)
-                    .accessibilityIdentifier("thread.new")
             }
             if let room { Text("· \(room)").lineLimit(1) }
             if let time { Text(time).lineLimit(1) }

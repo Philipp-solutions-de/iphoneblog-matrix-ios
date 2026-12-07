@@ -347,16 +347,8 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-every-named")
     }
 
-    /// A thread row's swipe (ThreadRowSwipe): a swipe reveals the button, a tap on it acts. An
-    /// XCUITest swipe may go past half the row and act at once; then there is no button to tap.
-    private func swipeAction(_ row: XCUIElement, right: Bool, in app: XCUIApplication) {
-        right ? row.swipeRight() : row.swipeLeft()
-        let button = app.buttons[right ? "threads.swipe.leading" : "threads.swipe.trailing"]
-        if button.waitForExistence(timeout: 2) { button.tap() }
-    }
-
     /// A swipe to the right pins a thread: it moves to the top, says "angepinnt", and the pin is
-    /// in the account data the web reads (asked for on 2026-12-05); a swipe to the left hides it.
+    /// in the account data the web reads; a second swipe unpins it (asked for on 2026-12-05).
     func testASwipePinsAThreadOnTop() throws {
         let me = try TestServer.signIn(1)
         addTeardownBlock { me.signOut() }
@@ -373,7 +365,7 @@ final class ThreadsUITests: XCTestCase {
         threads.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pinnen alt \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
-        swipeAction(row, right: true, in: app)
+        row.swipeRight()
         let pinned = NSPredicate(format: "value == %@", "angepinnt")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
                        "the swipe did not pin the thread")
@@ -384,29 +376,13 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(pins.contains { $0["event_id"] as? String == older && $0["room_id"] as? String == room }, "\(data)")
         attach(app, "thread-pinned")
 
-        XCTAssertTrue(app.descendants(matching: .any)["threads.section.pinned"].exists, "no section Angeheftet over the pinned thread")
+        XCTAssertTrue(app.descendants(matching: .any)["threads.pinnedDivider"].exists, "no line between the pinned thread and the others")
 
-        // A read thread swiped left is hidden (Thorsten, 2026-12-06): unpinned, in the account
-        // data, and under "Ausgeblendet" (folded by default); a long press shows it again.
-        swipeAction(row, right: false, in: app)
-        let gone = NSPredicate(format: "exists == false")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: row)], timeout: 15), .completed,
-                       "a swipe to the left did not hide it")
-        let hidden = try XCTUnwrap(me.accountData("de.iphoneblog.hidden_threads"), "nothing hidden in the account data")
-        XCTAssertTrue((hidden["hidden"] as? [[String: Any]] ?? []).contains { $0["event_id"] as? String == older }, "\(hidden)")
-        let section = app.descendants(matching: .any)["threads.section.hidden"]
-        XCTAssertTrue(section.waitForExistence(timeout: 5), "no section Ausgeblendet")
-        if !row.exists { section.tap() }
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the hidden thread is not under Ausgeblendet")
-        XCTAssertEqual(row.value as? String, "ausgeblendet")
-        attach(app, "thread-hidden")
-        row.press(forDuration: 1.0)
-        let unhide = app.buttons["Einblenden"]
-        XCTAssertTrue(unhide.waitForExistence(timeout: 5), "no Einblenden in the long press menu")
-        unhide.tap()
-        let shown = NSPredicate(format: "value != %@", "ausgeblendet")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: shown, object: row)], timeout: 15), .completed,
-                       "Einblenden did not show it again")
+        // Either direction (asked for on 2026-12-05): a read thread swiped left unpins too.
+        drag(row, from: 0.9, to: 0.05)
+        let unpinned = NSPredicate(format: "value != %@", "angepinnt")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: unpinned, object: row)], timeout: 15), .completed,
+                       "a swipe to the left did not unpin it")
 
         // The same from a long press.
         row.press(forDuration: 1.0)
@@ -415,7 +391,7 @@ final class ThreadsUITests: XCTestCase {
         pin.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
                        "the long press menu did not pin it")
-        swipeAction(row, right: true, in: app)
+        row.swipeRight()
     }
 
     /// #one-Chat lists the #one rooms in order; a tap opens one.
