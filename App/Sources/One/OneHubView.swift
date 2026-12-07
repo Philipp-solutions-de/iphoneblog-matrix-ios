@@ -578,8 +578,21 @@ final class PickerClick: @unchecked Sendable {
     /// Builds the tock and the engine and starts it, off the main thread, so the first click
     /// costs a swipe nothing. Not while an episode holds the session: .ambient would drop it
     /// from the lock screen; the first click then waits for its session as before.
+    /// No sound in the simulator unless IPHONEBLOG_CLICK_SOUND=1: on the loaded CI Mac the
+    /// simulator's audio server stalled the engine ("Cleanup: RPC timeout. Apparently
+    /// deadlocked. Aborting now."), which ended the app in the UI test that leaves #one for a
+    /// room and comes back (PR #192, testRoomsAndThreadsRows). A device has the sound always.
+    static let soundOn: Bool = {
+        #if targetEnvironment(simulator)
+        ProcessInfo.processInfo.environment["IPHONEBLOG_CLICK_SOUND"] == "1"
+        #else
+        true
+        #endif
+    }()
+
     @MainActor func warmUp() {
         haptic.prepare()
+        guard Self.soundOn else { return }
         let holds = EpisodePlayer.holdsSession
         queue.async { [self] in
             load()
@@ -591,6 +604,7 @@ final class PickerClick: @unchecked Sendable {
 
     /// Stops the engine once the cover flow is off screen: no audio running for nothing.
     @MainActor func rest() {
+        guard Self.soundOn else { return }
         queue.async { [self] in engine?.stop() }
     }
 
@@ -601,6 +615,7 @@ final class PickerClick: @unchecked Sendable {
         // Playing or paused in the mini player: the session stays the episode's (else the lock
         // screen loses it, and its play button with it); the tap alone.
         if EpisodePlayer.holdsSession, AVAudioSession.sharedInstance().category != .ambient { return }
+        guard Self.soundOn else { return }
         queue.async { [self] in
             load()
             Self.takeAmbient(AVAudioSession.sharedInstance(), stopping: engine)
