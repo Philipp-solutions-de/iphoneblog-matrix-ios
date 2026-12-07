@@ -286,10 +286,9 @@ final class RichMessagesUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 10))
         composer.tap()
         composer.typeKey("v", modifierFlags: .command)
-        let caption = app.textViews["Bildunterschrift hinzufügen"]
-        XCTAssertTrue(caption.waitForExistence(timeout: 60), "the paste opened no upload preview")
+        XCTAssertTrue(app.buttons["upload.send"].waitForExistence(timeout: 60), "the paste opened no upload preview")
         attach(app, "gif-paste-preview")
-        app.buttons.matching(NSPredicate(format: "label == 'Senden' AND identifier != 'room-send_button'")).firstMatch.tap()
+        app.buttons["upload.send"].tap()
         let event = try latestOwnMessage(msgtype: "m.image", after: before)
         let info = event["info"] as? [String: Any] ?? [:]
         XCTAssertEqual(info["mimetype"] as? String, "image/gif", "the pasted GIF was sent as \(info["mimetype"] ?? "nothing"): \(event)")
@@ -343,7 +342,7 @@ final class RichMessagesUITests: XCTestCase {
         sleep(1)
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         app.buttons["Add"].tap()
-        XCTAssertTrue(app.textViews["Bildunterschrift hinzufügen"].waitForExistence(timeout: 60), "no upload preview")
+        XCTAssertTrue(app.buttons["upload.send"].waitForExistence(timeout: 60), "no upload preview")
 
         let markup = app.buttons["upload.markup"]
         XCTAssertTrue(markup.waitForExistence(timeout: 10), "no Markieren in the upload preview")
@@ -359,7 +358,7 @@ final class RichMessagesUITests: XCTestCase {
         attach(app, "markup-drawn")
         XCTAssertTrue(finish.isEnabled, "the stroke did not reach the canvas")
         finish.tap()
-        XCTAssertTrue(app.textViews["Bildunterschrift hinzufügen"].waitForExistence(timeout: 20), "not back in the upload preview")
+        XCTAssertTrue(app.buttons["upload.send"].waitForExistence(timeout: 20), "not back in the upload preview")
         attach(app, "markup-preview")
         app.buttons.matching(NSPredicate(format: "label == 'Senden' AND identifier != 'room-send_button'")).firstMatch.tap()
         let event = try latestOwnMessage(msgtype: "m.image", after: before)
@@ -386,6 +385,20 @@ final class RichMessagesUITests: XCTestCase {
                            caption typed: String? = nil, mention pick: String? = nil,
                            expectCaption: String? = nil) throws -> [String: Any] {
         let before = Date()
+        // The picture's text is typed in the message composer, before the picture (#233: the
+        // preview has no caption field); @ suggestions are the composer's own.
+        if let typed {
+            let composer = app.textViews["room-message_composer"].firstMatch
+            XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer")
+            composer.tap()
+            composer.typeText(typed)
+            if let pick {
+                let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", pick)).firstMatch
+                XCTAssertTrue(suggestion.waitForExistence(timeout: 15), "no @ suggestion for \(pick) in the composer")
+                attach(app, shotPrefix + "caption-suggestion")
+                suggestion.tap()
+            }
+        }
         app.buttons["composer_toolbar-open_compose_options"].tap()
         let photos = app.buttons["room-attachment_picker_photo_library"]
         XCTAssertTrue(photos.waitForExistence(timeout: 5), "no Fotos in the + menu")
@@ -400,26 +413,15 @@ final class RichMessagesUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5), "picker has no Fertig")
         add.tap()
 
-        // The upload preview: a caption field and its own Senden. The composer's send button
-        // (room-send_button) waits behind the sheet with the same label.
-        let caption = app.textViews["Bildunterschrift hinzufügen"]
-        XCTAssertTrue(caption.waitForExistence(timeout: 60), "no upload preview")
+        // The upload preview: the picture, the composer's text read only, and its own Senden.
+        // No caption field (#233, 2026-12-07).
+        let send = app.buttons["upload.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 60), "no upload preview")
+        XCTAssertFalse(app.textViews["Bildunterschrift hinzufügen"].exists, "a caption field in the upload preview")
         if let expectCaption {
-            XCTAssertEqual(caption.value as? String, expectCaption, "the composer's text is not the caption")
-        }
-        if let typed {
-            caption.tap()
-            caption.typeText(typed)
-            if let pick {
-                // The caption's @ suggestions, as in the message composer.
-                let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", pick)).firstMatch
-                XCTAssertTrue(suggestion.waitForExistence(timeout: 15), "no @ suggestion for \(pick) in the caption")
-                attach(app, shotPrefix + "caption-suggestion")
-                suggestion.tap()
-            }
+            XCTAssertEqual(app.staticTexts["upload.text"].label, expectCaption, "the composer's text is not shown with the picture")
         }
         attach(app, shotPrefix + "upload-preview")
-        let send = app.buttons.matching(NSPredicate(format: "label == 'Senden' AND identifier != 'room-send_button'")).firstMatch
         XCTAssertTrue(send.isHittable, "upload preview's Senden not hittable")
         send.tap()
         sleep(2)
