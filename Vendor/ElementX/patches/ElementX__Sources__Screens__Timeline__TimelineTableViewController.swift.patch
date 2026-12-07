@@ -1,11 +1,18 @@
 --- a/ElementX/Sources/Screens/Timeline/TimelineTableViewController.swift
 +++ b/ElementX/Sources/Screens/Timeline/TimelineTableViewController.swift
-@@ -262,6 +262,22 @@
-         tableView.contentOffset.y = -1
-         hasAppearedOnce = true
+@@ -197,6 +197,8 @@
+         tableView.allowsSelection = false
+         tableView.keyboardDismissMode = .onDrag
+         tableView.backgroundColor = .compound.bgCanvasDefault
++        // iPhoneBlog: no scroll bar in rooms and threads; scrolling is unchanged.
++        tableView.showsVerticalScrollIndicator = false
+         
+         // The tableview is flipped to display the newest items at the bottom.
+         tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
+@@ -264,6 +266,22 @@
          paginatePublisher.send()
-+    }
-+    
+     }
+     
 +    override func viewWillDisappear(_ animated: Bool) {
 +        super.viewWillDisappear(animated)
 +        recordReadPosition() // iPhoneBlog
@@ -20,10 +27,12 @@
 +            tableView.contentInset.bottom = topOverlayInset
 +            tableView.verticalScrollIndicatorInsets.bottom = topOverlayInset
 +        }
-     }
-     
++    }
++    
      override func viewWillLayoutSubviews() {
-@@ -361,7 +377,13 @@
+         super.viewWillLayoutSubviews()
+         
+@@ -361,7 +379,13 @@
          let newestItemIdentifier = snapshot.mainItemIdentifiers.first
          let currentNewestItemIdentifier = currentSnapshot.mainItemIdentifiers.first
          let newestItemIDChanged = snapshot.numberOfMainItems > 0 && currentSnapshot.numberOfMainItems > 0 && newestItemIdentifier != currentNewestItemIdentifier
@@ -38,7 +47,7 @@
          
          let layout: Layout? = if !isLive, newestItemIDChanged {
              snapshotLayout()
-@@ -399,6 +421,8 @@
+@@ -399,6 +423,8 @@
          }
          tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
          scrollDirectionPublisher.send(.bottom)
@@ -47,7 +56,7 @@
      }
      
      /// Scrolls to the oldest item in the timeline.
-@@ -432,7 +456,9 @@
+@@ -432,7 +458,9 @@
                  // Scrolling to the middle created a small bump in the timeline
                  // Using top, which is bottom in the reversed timeline helps with rendering
                  // in full long messages and images
@@ -58,7 +67,7 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -555,17 +581,47 @@
+@@ -555,17 +583,47 @@
          isDraggingScrollView = false
          if !decelerate {
              scrollViewIsScrolling = false
@@ -75,7 +84,7 @@
      func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
          sendLastVisibleItemReadReceipt()
 +        recordReadPosition() // iPhoneBlog
-     }
++    }
 +    
 +    /// iPhoneBlog: where the reader is, for ChatReadPositions: the event at the top of the screen,
 +    /// or nil at the newest message. Rooms and threads only.
@@ -89,7 +98,7 @@
 +        }
 +        guard !timelineItemsIDs.isEmpty else { return }
 +        ChatReadPositions.shared.record(topmostVisibleEventID(), user: state.ownUserID, room: state.roomID, thread: thread)
-+    }
+     }
 +    
 +    /// The topmost fully visible item with an event; the table is flipped, so the highest row.
 +    private func topmostVisibleEventID() -> String? {

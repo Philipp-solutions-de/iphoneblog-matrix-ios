@@ -100,7 +100,8 @@ final class OneHubUITests: XCTestCase {
                     app.navigationBars.buttons.firstMatch.tap()
                 }
             }
-            app.navigationBars.buttons.firstMatch.tap()
+            // A room has no navigation bar (2026-12-07): back to the hub by the "one" tab.
+            app.tabBars.buttons["one"].tap()
 
             let threads = app.buttons["one.threads"]
             if threads.waitForExistence(timeout: 10) {
@@ -224,7 +225,7 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("ungelesen"), "the tile does not count the new message: \(row.label)")
         row.tap()
         XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "the row does not open Allgemein")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.tabBars.buttons["one"].tap() // a room has no navigation bar (2026-12-07)
         XCTAssertTrue(row.waitForExistence(timeout: 10), "back does not return to #one")
 
         let threads = app.buttons["one.threads"]

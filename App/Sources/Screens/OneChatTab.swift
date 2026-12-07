@@ -699,6 +699,8 @@ private struct RoomBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .leading) { if hiddenNews.left { edgeDot.padding(.leading, 3) } }
         .overlay(alignment: .trailing) { if hiddenNews.right { edgeDot.padding(.trailing, 3) } }
+        // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
+        .padding(.top, 15)
         // Teal: a solid bar with its hairline. Glass: no bar, the pills float over a fade, so a
         // message running under them dims instead of showing its own outline, which beside the
         // pills read as a second bar (a thread card's capsule, 2026-12-07).

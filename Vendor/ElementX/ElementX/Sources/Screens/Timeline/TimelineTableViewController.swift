@@ -197,6 +197,8 @@ class TimelineTableViewController: UIViewController {
         tableView.allowsSelection = false
         tableView.keyboardDismissMode = .onDrag
         tableView.backgroundColor = .compound.bgCanvasDefault
+        // iPhoneBlog: no scroll bar in rooms and threads; scrolling is unchanged.
+        tableView.showsVerticalScrollIndicator = false
         
         // The tableview is flipped to display the newest items at the bottom.
         tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
