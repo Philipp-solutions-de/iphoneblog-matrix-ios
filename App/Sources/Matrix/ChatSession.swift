@@ -494,25 +494,38 @@ final class ChatSession: ObservableObject, ChatHost {
         let roomID: String
         if link.room.hasPrefix("#") {
             guard let resolved = await resolve(link.room) else {
-                router.notice = "Diesen Raum gibt es nicht."
+                router.notice = "Diesen Raum gibt es nicht, oder du kannst ihn nicht öffnen."
                 return
             }
             roomID = resolved.roomId
         } else {
             roomID = link.room
         }
-        guard let eventID = link.eventID else {
-            router.openRoom(roomID)
-            return
+        let isBlog = roomID == blogRoomID
+        let isJoined = (try? client.getRoom(roomId: roomID))?.membership() == .joined
+        // The event is read only in a room the reader is in; elsewhere the server refuses anyway.
+        let relation: String?? = if let eventID = link.eventID, isJoined || isBlog {
+            await threadRelation(of: eventID, in: roomID)
+        } else {
+            nil
         }
-        if let root = await threadRoot(of: eventID, in: roomID) {
+        switch ChatLinkTarget.decide(roomID: roomID, eventID: link.eventID, isJoined: isJoined, isBlog: isBlog,
+                                     relation: relation) {
+        case .noAccess:
+            router.notice = "Diesen Raum kannst du nicht öffnen. Vielleicht bist du dort nicht Mitglied."
+        case .room(let roomID):
+            router.openRoom(roomID)
+        case .message(let roomID, let eventID):
+            router.openMessage(roomID: roomID, eventID: eventID)
+        case .thread(let roomID, let root, let eventID):
             // The thread opens on the linked reply, not where the reader stopped.
             if !router.isOnScreen(roomID: roomID, threadRootEventID: root) {
                 ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID)
             }
             router.openThread(roomID: roomID, rootEventID: root)
-        } else {
-            router.openMessage(roomID: roomID, eventID: eventID)
+        case .discussion(let root):
+            // Router.openThread shows a Blog-room thread as the article's discussion.
+            router.openThread(roomID: roomID, rootEventID: root)
         }
     }
 

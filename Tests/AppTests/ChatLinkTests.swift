@@ -33,6 +33,32 @@ final class ChatLinkTests: XCTestCase {
         }
     }
 
+    /// Every message's link, as "Link kopieren" and "Link teilen" give it (iOS #238): a post,
+    /// a thread root and a Blog start post all have the same form.
+    func testSharedLinksOpenWhatTheyName() {
+        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/#/blog/%24root")!),
+                       ChatLink(room: "#blog:iphoneblog.de", eventID: "$root"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/#/one-chat/")!),
+                       ChatLink(room: "#one-chat:iphoneblog.de"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/?x=1#/%21abc/$ev")!),
+                       ChatLink(room: "!abc", eventID: "$ev"))
+    }
+
+    /// The path form agreed with the web for later (web #80): read now, written once the AASA
+    /// names /r/* and the release that reads it is out.
+    func testReadsThePathForm() {
+        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/r/blog/%24root")!),
+                       ChatLink(room: "#blog:iphoneblog.de", eventID: "$root"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/r/one-chat")!),
+                       ChatLink(room: "#one-chat:iphoneblog.de"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/r/%21abc/$ev")!),
+                       ChatLink(room: "!abc", eventID: "$ev"))
+        for string in ["https://chat.iphoneblog.de/r/", "https://chat.iphoneblog.de/r/one-chat/$ev/more",
+                       "https://chat.iphoneblog.de/r/%21abc%2F..%2Fevil/$ev", "https://chat.iphoneblog.de/rooms/one-chat/$ev"] {
+            XCTAssertNil(ChatLink.parse(URL(string: string)!), string)
+        }
+    }
+
     func testReadsEncodedDollar() {
         XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/#/one-chat/%24ev")!),
                        ChatLink(room: "#one-chat:iphoneblog.de", eventID: "$ev"))
@@ -51,7 +77,10 @@ final class ChatLinkTests: XCTestCase {
                        "https://chat.iphoneblog.de/#/one-chat/whatever",
                        "https://chat.iphoneblog.de/#/one-chat/t/one-chat:%24abc!/blog:%24def",
                        "https://chat.iphoneblog.de/#/one-chat/$..%2Fsecret",
-                       "https://chat.iphoneblog.de/#/%21abc%2F..%2Fevil/$ev"] {
+                       "https://chat.iphoneblog.de/#/%21abc%2F..%2Fevil/$ev",
+                       "https://chat.iphoneblog.de/#/", "https://chat.iphoneblog.de/#/one-chat/$ev/more",
+                       "https://chat.iphoneblog.de/#/one-chat/no-event", "https://chat.iphoneblog.de/x/#/one-chat/$ev",
+                       "http://chat.iphoneblog.de/#/one-chat/$ev"] {
             XCTAssertNil(ChatLink.parse(URL(string: string)!), string)
         }
     }
@@ -73,5 +102,33 @@ final class ChatLinkTests: XCTestCase {
         XCTAssertNil(DiscussionStore.threadURL(base: base, rootEventID: "$../../etc/passwd"))
         XCTAssertNil(DiscussionStore.threadURL(base: base, rootEventID: "$a/b"))
         XCTAssertNil(DiscussionStore.threadURL(base: base, rootEventID: "not-an-event"))
+    }
+
+    // MARK: Where an opened link leads (ChatLinkTarget)
+
+    func testPostOpensTheRoomAtTheMessage() {
+        XCTAssertEqual(ChatLinkTarget.decide(roomID: "!r", eventID: "$e", isJoined: true, isBlog: false, relation: .some(nil)),
+                       .message(roomID: "!r", eventID: "$e"))
+        // The event could not be read: still the room at the message, which says what it finds.
+        XCTAssertEqual(ChatLinkTarget.decide(roomID: "!r", eventID: "$e", isJoined: true, isBlog: false, relation: nil),
+                       .message(roomID: "!r", eventID: "$e"))
+    }
+
+    func testThreadReplyOpensItsThreadAtTheReply() {
+        XCTAssertEqual(ChatLinkTarget.decide(roomID: "!r", eventID: "$reply", isJoined: true, isBlog: false, relation: .some("$root")),
+                       .thread(roomID: "!r", rootEventID: "$root", eventID: "$reply"))
+    }
+
+    func testBlogPostsOpenTheirBeitragsdiskussion() {
+        XCTAssertEqual(ChatLinkTarget.decide(roomID: "!blog", eventID: "$article", isJoined: false, isBlog: true, relation: .some(nil)),
+                       .discussion(rootEventID: "$article"))
+        XCTAssertEqual(ChatLinkTarget.decide(roomID: "!blog", eventID: "$reply", isJoined: true, isBlog: true, relation: .some("$article")),
+                       .discussion(rootEventID: "$article"))
+    }
+
+    func testRoomLinkAndNoAccess() {
+        XCTAssertEqual(ChatLinkTarget.decide(roomID: "!r", eventID: nil, isJoined: true, isBlog: false, relation: nil), .room("!r"))
+        XCTAssertEqual(ChatLinkTarget.decide(roomID: "!r", eventID: "$e", isJoined: false, isBlog: false, relation: nil), .noAccess)
+        XCTAssertEqual(ChatLinkTarget.decide(roomID: "!r", eventID: nil, isJoined: false, isBlog: false, relation: nil), .noAccess)
     }
 }

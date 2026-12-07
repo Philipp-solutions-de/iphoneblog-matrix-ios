@@ -201,6 +201,11 @@ final class ChatThreadsListModel: ObservableObject {
     private var pinsWatch: AnyCancellable?
     private var hiddenWatch: AnyCancellable?
 
+    /// A room's canonical alias, for its readable link ("Link teilen").
+    func canonicalAlias(of roomID: String) -> String? {
+        (try? client.getRoom(roomId: roomID))?.canonicalAlias()
+    }
+
     init(client: Client, ownUserID: String) {
         self.client = client
         self.ownUserID = ownUserID
@@ -876,6 +881,17 @@ struct ChatThreadsListView: View {
                     }
                 }
             }
+            // The thread's link (its start post), as a message's menu has it (iOS #238).
+            if let link = link(entry) {
+                Section {
+                    Button { UIPasteboard.general.url = link } label: {
+                        Label("Link kopieren", systemImage: "link")
+                    }
+                    Button { ChatLinkShare.present(link) } label: {
+                        Label("Link teilen", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
         }
         .accessibilityAction(named: Text(pinTitle(entry))) {
             Task { await togglePin(entry) }
@@ -886,8 +902,15 @@ struct ChatThreadsListView: View {
         .accessibilityAction(named: Text(hideTitle(entry))) {
             Task { await toggleHidden(entry) }
         }
+        .accessibilityAction(named: Text("Link teilen")) {
+            if let link = link(entry) { ChatLinkShare.present(link) }
+        }
         // A new row for every state its menu shows (ChatThreadMenu).
         .id(ChatThreadMenu.identity(entry.id, items: menuItems(entry)))
+    }
+
+    private func link(_ entry: ChatThreadEntry) -> URL? {
+        ChatLinkShare.url(roomID: entry.roomID, alias: model.canonicalAlias(of: entry.roomID), eventID: entry.rootEventID)
     }
 
     private func menuItems(_ entry: ChatThreadEntry) -> [ChatThreadMenu.Item] {
