@@ -67,8 +67,9 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertTrue(older.waitForExistence(timeout: 10), "no \"Ältere Artikel\" at the page's end")
         let bar = app.tabBars.firstMatch
         XCTAssertTrue(bar.exists, "no tab bar")
-        XCTAssertLessThanOrEqual(older.frame.maxY, bar.frame.minY,
-                                 "\"Ältere Artikel\" ends at \(older.frame.maxY), under the tab bar from \(bar.frame.minY)")
+        // Clear of the bar with room to tap (phlp on build 658: "das muss noch höher").
+        XCTAssertLessThanOrEqual(older.frame.maxY, bar.frame.minY - 20,
+                                 "\"Ältere Artikel\" ends at \(older.frame.maxY), too close to the tab bar from \(bar.frame.minY)")
         XCTAssertTrue(older.isHittable)
     }
 

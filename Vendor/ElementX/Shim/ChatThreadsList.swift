@@ -617,6 +617,14 @@ nonisolated enum ChatThreadSections {
     /// 2026-12-07: "Dann kann man das auch gleich sein lassen"), so it is always open.
     static func isFoldable(_ kind: Kind) -> Bool { kind != .recent }
 
+    /// A section's header shows only beside another section: "Neueste" alone needs no title
+    /// (phlp, 2026-12-07: "Damit kann es auch ganz weg"). Angeheftet and Ausgeblendet keep theirs,
+    /// which fold them.
+    static func showsHeader<T>(_ kind: Kind, in sections: [Kind: [T]]) -> Bool {
+        guard kind == .recent else { return true }
+        return !(sections[.pinned] ?? []).isEmpty || !(sections[.hidden] ?? []).isEmpty
+    }
+
     static func split<T>(_ items: [T], pinRank: (T) -> Int?, isHidden: (T) -> Bool,
                          lastActivity: (T) -> Date) -> [Kind: [T]] {
         var pinned: [(Int, T)] = []
@@ -727,7 +735,8 @@ struct ChatThreadsListView: View {
             .accessibilityIdentifier("threads.filter")
             LazyVStack(alignment: .leading, spacing: compact ? 8 : 10) {
                 section(.pinned, title: ChatKitStrings.sectionPinned, items: sections[.pinned] ?? [], open: $pinnedOpen)
-                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: .constant(true))
+                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: .constant(true),
+                        header: ChatThreadSections.showsHeader(.recent, in: sections))
                 section(.hidden, title: ChatKitStrings.sectionHidden, items: sections[.hidden] ?? [], open: $hiddenOpen)
             }
             .padding(.horizontal, style.metrics.page - 4)
@@ -767,7 +776,8 @@ struct ChatThreadsListView: View {
     /// One section: a header with its count (that folds it, where the section folds), its threads
     /// a page at a time, and "Mehr anzeigen" while there are more. An empty section shows nothing.
     @ViewBuilder
-    private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>) -> some View {
+    private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>,
+                         header: Bool = true) -> some View {
         if !items.isEmpty {
             let limit = limits[kind] ?? ChatThreadSections.pageSize(kind)
             if ChatThreadSections.isFoldable(kind) {
@@ -794,7 +804,7 @@ struct ChatThreadsListView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(open.wrappedValue ? "geöffnet" : "zugeklappt")
                 .accessibilityIdentifier("threads.section.\(kind.rawValue)")
-            } else {
+            } else if header {
                 // Same height and break as a folding header, without the chevron and the tap.
                 HStack(spacing: 6) { sectionTitle(title, count: items.count) }
                     .padding(.leading, 4)
