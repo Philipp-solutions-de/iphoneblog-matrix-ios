@@ -389,9 +389,16 @@ final class ThreadsUITests: XCTestCase {
         // A read thread swiped left is hidden (Thorsten, 2026-12-06): unpinned, in the account
         // data, and under "Ausgeblendet" (folded by default); a long press shows it again.
         swipeAction(row, right: false, in: app)
-        let gone = NSPredicate(format: "exists == false")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: row)], timeout: 15), .completed,
-                       "a swipe to the left did not hide it")
+        // Hidden: gone with the folded section, or "ausgeblendet" under an open one. The section's
+        // fold is kept on the device, so a run after one that left it open (CI's retry,
+        // v1.0.0-rc3) sees the row move there instead of disappearing.
+        let deadline = Date.now.addingTimeInterval(15)
+        func isHidden() -> Bool {
+            guard let snapshot = try? row.snapshot() else { return true } // gone
+            return snapshot.value as? String == "ausgeblendet"
+        }
+        while !isHidden(), Date.now < deadline { usleep(500_000) }
+        XCTAssertTrue(isHidden(), "a swipe to the left did not hide it")
         let hidden = try XCTUnwrap(me.accountData("de.iphoneblog.hidden_threads"), "nothing hidden in the account data")
         XCTAssertTrue((hidden["hidden"] as? [[String: Any]] ?? []).contains { $0["event_id"] as? String == older }, "\(hidden)")
         let section = app.descendants(matching: .any)["threads.section.hidden"]

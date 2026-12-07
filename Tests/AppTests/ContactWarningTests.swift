@@ -35,6 +35,19 @@ final class ThreadCountTests: XCTestCase {
         XCTAssertEqual(ChatThreadCount.replies(server: nil, timeline: 0, repliers: 0), 0)
     }
 
+    /// v1.0.0-rc3: a message whose empty thread had been opened showed a card "Noch keine
+    /// Antworten" in the channel. No card once the server says 0 and nothing knows a reply.
+    func testNoCardForAThreadWithoutReplies() {
+        XCTAssertFalse(ChatThreadCount.hasThread(server: 0, timeline: 0, repliers: 0, latestReplyKnown: false))
+        // The server has not answered yet: the card stays (replies the SDK has not loaded).
+        XCTAssertTrue(ChatThreadCount.hasThread(server: nil, timeline: 0, repliers: 0, latestReplyKnown: false))
+        // Any sign of a reply keeps it.
+        XCTAssertTrue(ChatThreadCount.hasThread(server: 2, timeline: 0, repliers: 0, latestReplyKnown: false))
+        XCTAssertTrue(ChatThreadCount.hasThread(server: 0, timeline: 1, repliers: 0, latestReplyKnown: false))
+        XCTAssertTrue(ChatThreadCount.hasThread(server: 0, timeline: 0, repliers: 1, latestReplyKnown: false))
+        XCTAssertTrue(ChatThreadCount.hasThread(server: 0, timeline: 0, repliers: 0, latestReplyKnown: true))
+    }
+
     // MARK: "N neu"
 
     private let me = "@me:example.org"

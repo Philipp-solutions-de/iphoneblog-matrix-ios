@@ -388,7 +388,12 @@ final class OneHubUITests: XCTestCase {
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the picture although off")
         tapCC()
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "no caption over the picture")
-        XCTAssertTrue(caption.label.contains("Gewusst wie") || caption.label.contains("Fokus-Modi"), caption.label)
+        // Any cue of the fixture (App/Resources/Fixtures/sample-captions.de.vtt: 0–4 s, 4–9 s,
+        // 9–40 s): after the 4 s check above and the tap that brings CC back, playback can be in
+        // the third cue already (v1.0.0-rc3, both tries). The check is that the file's captions
+        // show, not which one.
+        let cues = ["Gewusst wie", "Fokus-Modi", "Untertitel aus der Datei"]
+        XCTAssertTrue(cues.contains { caption.label.contains($0) }, "not a cue of the caption file: \(caption.label)")
         tapCC()
         XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "UT does not hide the captions")
         tapCC()
