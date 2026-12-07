@@ -16,9 +16,10 @@ final class BlogLayoutTests: XCTestCase {
 /// The page's end clears the tab bar (#203).
 final class BlogBottomRoomTests: XCTestCase {
     func testTheBarsHeightIsAddedOnce() {
-        XCTAssertEqual(BlogLayout.bottomRoom(bar: 83, kept: 0), 83)
-        XCTAssertEqual(BlogLayout.bottomRoom(bar: 83, kept: 34), 49, "the home indicator counted twice")
+        XCTAssertGreaterThanOrEqual(BlogLayout.pageEndMargin, 24, "the last link too close to the tab bar")
+        XCTAssertEqual(BlogLayout.bottomRoom(bar: 83, kept: 0), 111)
+        XCTAssertEqual(BlogLayout.bottomRoom(bar: 83, kept: 34), 77, "the home indicator counted twice")
         XCTAssertEqual(BlogLayout.bottomRoom(bar: 0, kept: 34), 0)
-        XCTAssertEqual(BlogLayout.bottomRoom(bar: 83, kept: -5), 83)
+        XCTAssertEqual(BlogLayout.bottomRoom(bar: 83, kept: -5), 111)
     }
 }

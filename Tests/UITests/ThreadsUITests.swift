@@ -385,6 +385,8 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "thread-pinned")
 
         XCTAssertTrue(app.descendants(matching: .any)["threads.section.pinned"].exists, "no section Angeheftet over the pinned thread")
+        // Beside Angeheftet, "Neueste" has its header again (alone it has none, phlp 2026-12-07).
+        XCTAssertTrue(app.descendants(matching: .any)["threads.section.recent"].exists, "no header Neueste beside Angeheftet")
 
         // A read thread swiped left is hidden (Thorsten, 2026-12-06): unpinned, in the account
         // data, and under "Ausgeblendet" (folded by default); a long press shows it again.

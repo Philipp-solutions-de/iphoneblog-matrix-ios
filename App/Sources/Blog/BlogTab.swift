@@ -479,9 +479,14 @@ enum BlogLayout {
     /// cut at the screen's edge instead of pushing the text out. The real fix is the theme's.
     static let css = "html, body { overflow-x: clip !important; max-width: 100vw; }"
 
-    /// The extra room at the page's end so its last link clears the tab bar (#203): the bar's
-    /// height (with the home indicator) less what the scroll view keeps clear by itself.
-    static func bottomRoom(bar: CGFloat, kept: CGFloat) -> CGFloat { max(0, bar - max(0, kept)) }
+    /// Clear space between the page's last link and the tab bar, so it is easy to tap (#203,
+    /// phlp on build 658: clearing the bar alone sat too close to it).
+    static let pageEndMargin: CGFloat = 28
+
+    /// The extra room at the page's end so its last link clears the tab bar with a margin (#203):
+    /// the bar's height (with the home indicator) and the margin, less what the scroll view keeps
+    /// clear by itself.
+    static func bottomRoom(bar: CGFloat, kept: CGFloat) -> CGFloat { max(0, bar + pageEndMargin - max(0, kept)) }
 
     static var clipSideways: WKUserScript {
         let source = """
