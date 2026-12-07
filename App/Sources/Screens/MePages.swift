@@ -26,6 +26,10 @@ extension Router.MePage {
         }
     }
 
+    /// The app's provider, shown under Über die App (#209): the App Store names the developer
+    /// account, while the Impressum is the publication's. Address as on philipp-solutions.de.
+    static let appProvider = "Anbieter der App: Thorsten Philipp, Philipp Solutions, Dr.-Paul-Weinhart-Str. 6, 83209 Prien am Chiemsee"
+
     /// The UI tests' handle on the overview's row.
     var identifier: String {
         switch self {
@@ -257,6 +261,15 @@ struct MePageView: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showLicenses = false } } }
             }
         }
+        // Who provides the app itself; the Impressum above is the publication's (#209). The
+        // address is the one on the App Store's trader information.
+        Text(Router.MePage.appProvider)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.ink2)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Theme.Space.page + 14)
+            .padding(.top, 18)
+            .accessibilityIdentifier("me.provider")
         Text("Version \(Bundle.main.shortVersion) (\(Bundle.main.buildNumber))")
             .font(.system(size: 12))
             .foregroundStyle(Theme.ink3)

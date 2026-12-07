@@ -72,7 +72,7 @@ final class ModerationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["me.videoFeed.copy"].exists, "no copy row for a member")
     }
 
-    /// Ich › Über die App: "Impressum" opens the imprint page as "Datenschutz" does, and
+    /// Ich › Über die App: the provider line, "Impressum" opens the imprint page as "Datenschutz" does, and
     /// "Lizenzen" shows the licence, the notices and the way to the source, offline from the bundle.
     func testIchHasImprintAndLicenses() throws {
         let app = try launch(["IPHONEBLOG_START_TAB": "me"])
@@ -80,6 +80,13 @@ final class ModerationUITests: XCTestCase {
         let imprint = app.buttons["me.imprint"]
         XCTAssertTrue(imprint.waitForExistence(timeout: 20), "no Impressum row")
         XCTAssertTrue(app.buttons["me.privacy"].exists, "no Datenschutz row")
+        // Who provides the app (#209), below the rows.
+        let provider = app.staticTexts["me.provider"]
+        for _ in 0..<4 where !provider.exists { app.swipeUp() }
+        XCTAssertTrue(provider.waitForExistence(timeout: 5), "no provider line")
+        XCTAssertTrue(provider.label.hasPrefix("Anbieter der App: Thorsten Philipp, Philipp Solutions,"), "provider line reads \(provider.label)")
+        XCTAssertTrue(provider.label.contains("83209 Prien am Chiemsee"), "no address in the provider line")
+        for _ in 0..<4 where !imprint.isHittable { app.swipeDown() }
         imprint.tap()
         // The in-app Safari runs in its own process: its buttons are not in the app's tree, so
         // the check is that its sheet covers Ich. No screenshot: the page names a person.
