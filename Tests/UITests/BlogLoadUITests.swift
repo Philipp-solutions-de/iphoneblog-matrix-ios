@@ -1,3 +1,4 @@
+import AVKit
 import XCTest
 
 /// The Blog tab loads its page once, and the #one hub asks for episodes only with the staff
@@ -163,6 +164,35 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertFalse(mini.exists, "the mini player shows in Ich")
         app.tabBars.buttons["Blog"].firstMatch.tap()
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "the mini player did not come back after Ich")
+    }
+
+    /// A video left while it plays goes on in the system's Picture in Picture window, with no
+    /// mini player under it (#243: "wie wenn man die App verlässt"); a podcast keeps the mini
+    /// player (the test above).
+    func testLeavingAPlayingVideoStartsPictureInPicture() throws {
+        // The iOS 27.2 simulator has no Picture in Picture; a device has.
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            throw XCTSkip("no Picture in Picture on this simulator")
+        }
+        let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
+                             extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1",
+                                     "IPHONEBLOG_PLAYBACK_RESET": "1"])
+        let episode = app.buttons.matching(identifier: "one.episode").firstMatch
+        XCTAssertTrue(episode.waitForExistence(timeout: 120), "no episode on the hub")
+        episode.tap()
+        let play = app.buttons["episode.play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
+        play.tap()
+        // Playing, and the system's Picture in Picture ready for its layer.
+        sleep(4)
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(3)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "video-left-picture-in-picture"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertFalse(app.descendants(matching: .any)["miniplayer"].exists,
+                       "the mini player shows while the video is in Picture in Picture")
     }
 
     // MARK: Helpers

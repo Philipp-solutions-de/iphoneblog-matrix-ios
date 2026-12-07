@@ -18,7 +18,9 @@ struct BrandVideoPlayer: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var flash: Int?   // -1 back, 1 on: the double tap's mark
     @State private var presentFull = false
-    @StateObject private var pip = PictureInPicture()
+    /// The full-screen copy's own; inline, the episode's, which outlives the page (#243).
+    @StateObject private var ownPiP = PictureInPicture()
+    private var pip: PictureInPicture { fullScreen ? ownPiP : model.pictureInPicture }
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
@@ -118,10 +120,7 @@ struct BrandVideoPlayer: View {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
                     Spacer()
-                    if pip.possible {
-                        button("pip.enter", "Bild in Bild") { pip.start() }
-                            .accessibilityIdentifier("player.pip")
-                    }
+                    PiPButton(pip: pip)
                     if model.hasCaptions {
                         Button { model.captionsOn.toggle(); scheduleHide() } label: {
                             Text("CC")
@@ -261,16 +260,47 @@ private struct VideoScrubber: View {
     }
 }
 
-/// Picture in picture for one player layer: started by the button, or by iOS itself when the
-/// app goes to the background while the video plays.
+/// "Bild in Bild" among the player's controls, while the system allows it.
+private struct PiPButton: View {
+    @ObservedObject var pip: PictureInPicture
+
+    var body: some View {
+        if pip.possible {
+            Button { pip.start() } label: {
+                Image(systemName: "pip.enter")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Bild in Bild")
+            .accessibilityIdentifier("player.pip")
+        }
+    }
+}
+
+/// Picture in picture for one player layer: started by the button, by iOS itself when the app
+/// goes to the background while the video plays, or when the video's page is left while it plays
+/// (EpisodePlayers.pageMayHaveClosed, #243: "wie wenn man die App verlässt"). The inline player's lives on its
+/// EpisodePlayer, so the window outlives the page; its restore button opens the page again.
 @MainActor
 final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
     @Published private(set) var possible = false
+    @Published private(set) var active = false
+    /// The episode it shows, for the restore button; nil for a card video or the full-screen copy.
+    weak var owner: EpisodePlayer?
+    /// The tab its page was left in: restore opens it there. Nil: #one.
+    private var home: Router.Tab?
     private var controller: AVPictureInPictureController?
     private var observation: NSKeyValueObservation?
+    /// A new page's layer while the window still shows the old one: taken once the window closes.
+    private var pending: (layer: AVPlayerLayer, automatic: Bool)?
 
     func attach(_ layer: AVPlayerLayer, automatic: Bool) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        if active, controller?.playerLayer !== layer {
+            pending = (layer, automatic)
+            return
+        }
         if controller?.playerLayer !== layer {
             let controller = AVPictureInPictureController(playerLayer: layer)
             controller?.delegate = self
@@ -287,9 +317,46 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
 
     func start() { controller?.startPictureInPicture() }
 
+    func stop() {
+        if active { controller?.stopPictureInPicture() }
+    }
+
+    /// The page is left while it plays: on in the small window, if the system allows it now.
+    func startIfPossible(from tab: Router.Tab?) {
+        home = tab
+        guard let controller, controller.isPictureInPicturePossible, !controller.isPictureInPictureActive else { return }
+        controller.startPictureInPicture()
+    }
+
+    nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        Task { @MainActor in
+            self.active = true
+            EpisodePlayers.shared.pictureInPictureChanged()
+        }
+    }
+
+    nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        Task { @MainActor in
+            self.active = false
+            if let pending = self.pending {
+                self.pending = nil
+                self.attach(pending.layer, automatic: pending.automatic)
+            }
+            EpisodePlayers.shared.pictureInPictureChanged()
+        }
+    }
+
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
-        completion(true)
+        Task { @MainActor in
+            // Its page again, where the window was opened from (EpisodePlayers.restore); the
+            // window flies back once the page is there.
+            if let episode = self.owner?.episode, let restore = EpisodePlayers.shared.restore {
+                restore(episode, self.home == .blog ? .blog : .chat)
+                try? await Task.sleep(for: .milliseconds(450))
+            }
+            completion(true)
+        }
     }
 }
 

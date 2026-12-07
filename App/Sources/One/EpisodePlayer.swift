@@ -13,6 +13,13 @@ final class EpisodePlayer: ObservableObject {
     let episode: Episode?
     let videoID: String
     let player = AVPlayer()
+    /// The inline player's picture in picture: here, not on the page, so the window stays open
+    /// after the page is left (#243).
+    private(set) lazy var pictureInPicture: PictureInPicture = {
+        let pip = PictureInPicture()
+        pip.owner = self
+        return pip
+    }()
     /// Every player the app made, to know whether one plays (PickerClick keeps quiet then).
     private static let all = NSHashTable<AVPlayer>.weakObjects()
     static var anyPlaying: Bool { all.allObjects.contains { $0.rate > 0 } }
@@ -269,6 +276,7 @@ final class EpisodePlayer: ObservableObject {
     }
 
     func stop() {
+        pictureInPicture.stop()
         record()
         progress.flush()
         player.pause()
@@ -351,6 +359,32 @@ final class EpisodePlayers: ObservableObject {
     private var watches: [String: AnyCancellable] = [:]
     /// The episode that plays, or was paused, since it was started; the mini player shows it.
     @Published private(set) var nowPlaying: EpisodePlayer?
+    /// Opens an episode's page again, in the tab it was left from: the Picture in Picture
+    /// window's restore button (#243). Set by MainView.
+    var restore: ((Episode, Router.Tab) -> Void)?
+
+    /// Whether the episode that plays shows in the system's small window: no mini player then.
+    var nowPlayingInPictureInPicture: Bool { nowPlaying?.pictureInPicture.active == true }
+
+    func pictureInPictureChanged() { objectWillChange.send() }
+
+    /// After a route or tab change: if the playing video's page was on top before it and is
+    /// not now, its picture goes on in Picture in Picture (#243). Podcasts keep the mini player.
+    /// `before`: the tab and that tab's top route before the change.
+    func pageMayHaveClosed(_ router: Router, before tab: Router.Tab, chatTop: Router.ChatRoute?, blogTop: Router.DiscussionRoute?) {
+        guard let player = nowPlaying, player.playing, let episode = player.episode, !episode.isAudio else { return }
+        func onTop(_ tab: Router.Tab, _ chatTop: Router.ChatRoute?, _ blogTop: Router.DiscussionRoute?) -> Bool {
+            switch tab {
+            case .chat:
+                if case .video = chatTop { return true }
+                return chatTop == .episode(episode)
+            case .blog: return blogTop == .episode(episode)
+            default: return false
+            }
+        }
+        guard onTop(tab, chatTop, blogTop), !onTop(router.tab, router.chatPath.last, router.blogPath.last) else { return }
+        player.pictureInPicture.startIfPossible(from: tab)
+    }
 
     func player(for episode: Episode) -> EpisodePlayer {
         if let known = players[episode.videoID] { return known }
