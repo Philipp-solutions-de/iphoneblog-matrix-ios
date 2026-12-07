@@ -50,6 +50,66 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.forYouPath, [])
     }
 
+    /// Everything a "Für dich" row opens goes on top of the list, so back returns to it (issue
+    /// 214): a thread in the Blog room as its discussion, a room message as the room at that
+    /// message, a room as it was left. Each counts as on screen for read receipts there.
+    func testEverythingFromFuerDichStaysInFuerDich() {
+        let router = Router()
+        router.blogRoomID = "!blog"
+        router.tab = .forYou
+
+        router.openThread(roomID: "!blog", rootEventID: "$article")
+        XCTAssertEqual(router.forYouPath, [.discussion(rootEventID: "$article")])
+        XCTAssertTrue(router.isOnScreen(roomID: "!blog", threadRootEventID: "$article"))
+
+        router.forYouPath = []
+        router.open(mention("$d", place: .discussion(rootEventID: "$article", title: nil)))
+        XCTAssertEqual(router.forYouPath, [.discussion(rootEventID: "$article")])
+
+        router.forYouPath = []
+        router.open(mention("$m", place: .channel(roomID: "!a", threadRoot: nil, name: nil)))
+        XCTAssertEqual(router.forYouPath, [.message(roomID: "!a", eventID: "$m")])
+        XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
+        XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$m"))
+
+        router.forYouPath = []
+        router.open(mention("$r", place: .room(roomID: "!b", name: nil)))
+        XCTAssertEqual(router.forYouPath, [.message(roomID: "!b", eventID: "$r")])
+
+        router.forYouPath = []
+        router.openRoomFromForYou("!a")
+        XCTAssertEqual(router.forYouPath, [.room("!a")])
+        XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
+
+        XCTAssertEqual(router.tab, .forYou)
+        XCTAssertEqual(router.chatPath, [])
+        XCTAssertEqual(router.blogPath, [])
+    }
+
+    /// Outside "Für dich" the same places open in their own tabs, as before.
+    func testMentionsElsewhereOpenTheirOwnTab() {
+        let router = Router()
+        router.blogRoomID = "!blog"
+        router.tab = .search
+        router.open(mention("$d", place: .discussion(rootEventID: "$article", title: nil)))
+        XCTAssertEqual(router.tab, .blog)
+        XCTAssertEqual(router.blogPath, [.thread(rootEventID: "$article")])
+
+        router.tab = .forYou
+        router.openThread(roomID: "!blog", rootEventID: "$article", outside: true)
+        XCTAssertEqual(router.tab, .blog)
+        XCTAssertEqual(router.forYouPath, [])
+    }
+
+    private func mention(_ id: String, place: MentionsModel.Mention.Place) -> MentionsModel.Mention {
+        let room: String = switch place {
+        case .channel(let roomID, _, _), .room(let roomID, _): roomID
+        case .discussion: "!blog"
+        }
+        return MentionsModel.Mention(id: id, roomID: room, place: place, senderID: "@a:x", senderName: "A",
+                                     body: "hallo", date: Date(), threadRoot: nil, unread: true)
+    }
+
     /// A room opens in Chat, under the room bar, and is remembered as the last room read.
     func testOpenRoomBecomesTheCurrentRoom() {
         let router = Router()
@@ -93,11 +153,12 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.chatPath, [.chat])
     }
 
-    /// A push or link into an article thread opens it in the Blog tab, not in #one-Chat.
+    /// A push or link into an article thread opens it in the Blog tab, not in #one-Chat (from
+    /// "Für dich" a row's discussion stays there: testEverythingFromFuerDichStaysInFuerDich).
     func testBlogThreadOpensInBlogTab() {
         let router = Router()
         router.blogRoomID = "!blog"
-        router.tab = .forYou
+        router.tab = .chat
         let roomBefore = router.currentRoomID
         router.openThread(roomID: "!blog", rootEventID: "$article")
         XCTAssertEqual(router.tab, .blog)
