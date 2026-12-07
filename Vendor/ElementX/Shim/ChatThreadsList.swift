@@ -575,6 +575,15 @@ enum ChatThreadSeen {
         UserDefaults.standard.set(all, forKey: key)
     }
 
+    /// The left swipe offers "Gelesen" only where the row shows the thread unread (the row's
+    /// isUnread): your thread, with a newest reply that is not your own; else "Ausblenden".
+    /// Asked of a thread never opened here, the raw seen check says unread, so a read-looking row
+    /// offered "Gelesen" once its newest reply had loaded, and the first left swipe did not hide
+    /// it (ChatThreadSeenTests).
+    static func offersMarkRead(_ entry: ChatThreadEntry) -> Bool {
+        entry.latestEventID != nil && entry.isMine && isUnread(entry)
+    }
+
     static func isUnread(_ entry: ChatThreadEntry) -> Bool {
         guard !entry.latestIsOwn, entry.replies > 0 else { return false }
         return isUnread(key: entry.id, lastActivity: entry.lastActivity)
@@ -648,9 +657,7 @@ struct ChatThreadsListView: View {
     private func pinSymbol(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? "pin.slash.fill" : "pin.fill" }
     private func hideTitle(_ entry: ChatThreadEntry) -> String { isHiddenEntry(entry) ? ChatKitStrings.unhide : ChatKitStrings.hide }
     private func hideSymbol(_ entry: ChatThreadEntry) -> String { isHiddenEntry(entry) ? "eye" : "eye.slash" }
-    private func canMarkRead(_ entry: ChatThreadEntry) -> Bool {
-        entry.latestEventID != nil && ChatThreadSeen.isUnread(key: entry.id, lastActivity: entry.lastActivity)
-    }
+    private func canMarkRead(_ entry: ChatThreadEntry) -> Bool { ChatThreadSeen.offersMarkRead(entry) }
 
     /// Pin or unpin; pinning a hidden thread shows it again.
     private func togglePin(_ entry: ChatThreadEntry) async {

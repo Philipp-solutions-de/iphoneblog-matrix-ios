@@ -369,17 +369,29 @@ final class OneHubUITests: XCTestCase {
         XCTAssertFalse(notes.label.contains("<p>"), "HTML tags in the notes")
         save(app, "episode-poster")
 
+        let picture = app.buttons["episode.play"].frame
         app.buttons["episode.play"].tap()
         let caption = app.staticTexts["player.caption"]
-        // Captions are off until CC turns them on (Thorsten, 2026-12-06), in the navigation
-        // bar (speed and ±10 s are the system player's).
+        // The player hides its controls 3 s into playback (BrandVideoPlayer.scheduleHide); a tap
+        // on the picture brings them back, as a user does. Without it, CC was gone by the time
+        // the 4 s check below ended, and the test failed whenever playback started quickly.
+        let cc = app.buttons["player.captions"]
+        func tapCC() {
+            if !cc.exists {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: picture.midX, dy: picture.midY)).tap()
+                XCTAssertTrue(cc.waitForExistence(timeout: 3), "no CC after a tap on the picture")
+            }
+            cc.tap()
+        }
+        // Captions are off until CC turns them on (Thorsten, 2026-12-06); while it plays, CC
+        // sits in the player's controls.
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the picture although off")
-        app.buttons["player.captions"].tap()
+        tapCC()
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "no caption over the picture")
         XCTAssertTrue(caption.label.contains("Gewusst wie") || caption.label.contains("Fokus-Modi"), caption.label)
-        app.buttons["player.captions"].tap()
+        tapCC()
         XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "UT does not hide the captions")
-        app.buttons["player.captions"].tap()
+        tapCC()
         sleep(4)
         save(app, "episode-playing")
         app.navigationBars.buttons.firstMatch.tap()
