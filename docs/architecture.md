@@ -84,7 +84,7 @@ server change: Sygnal's `event_id_only` push already holds room and event.
 
 **Skip buttons on the lock screen** (`NowPlayingSkip`): 15 s back and 30 s forward in Control
 Center, on the lock screen and in the Apple Watch's "Jetzt läuft", for whichever player last
-started. The system shows one interval per direction; the player page keeps its ±10 s. Apple's notification-filtering entitlement can be requested for Thorsten's
+started. The system shows one interval per direction; in the player a double tap on either half jumps 10 s. Apple's notification-filtering entitlement can be requested for Thorsten's
 team so the extension may drop pushes it cannot show.
 
 **Ich is an overview with five pages** (Thorsten, 2026-12-06, variant B of three drafts): the

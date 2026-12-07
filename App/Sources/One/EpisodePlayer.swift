@@ -2,9 +2,9 @@ import AVKit
 import Combine
 import SwiftUI
 
-/// Plays one episode (spec-ios.md "Player"): the system controls for play, scrubbing, speed,
-/// picture-in-picture, AirPlay and full screen; the app's own row for ±10 s, speed and "CC";
-/// captions from captions.de.vtt, drawn by the app over the picture, inline and full screen.
+/// Plays one episode (spec-ios.md "Player"); BrandVideoPlayer draws its controls (play, the bar,
+/// double tap ±10 s, speed, "CC", picture-in-picture, AirPlay, full screen) and the captions
+/// from captions.de.vtt over the picture, inline and full screen.
 @MainActor
 final class EpisodePlayer: ObservableObject {
     static let speeds: [Float] = [1, 1.25, 1.5, 2]
@@ -301,153 +301,19 @@ final class EpisodePlayer: ObservableObject {
     }
 }
 
-/// The player a landscape turn opens over the episode page; closing it, by turning back or with
-/// its own button, goes back to portrait.
-final class RotatedFullScreen: AVPlayerViewController {
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        EpisodePlayerView.Coordinator.endFullScreen()
-    }
-}
-
-/// The system player view, with the captions in its content overlay so they stay in full
-/// screen, which turns to landscape (OrientationGate).
-struct EpisodePlayerView: UIViewControllerRepresentable {
-    @ObservedObject var model: EpisodePlayer
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
-        controller.player = model.player
-        controller.allowsPictureInPicturePlayback = true
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
-        controller.speeds = EpisodePlayer.speeds.map { AVPlaybackSpeed(rate: $0, localizedName: EpisodePlayer.speedLabel($0)) }
-        controller.delegate = context.coordinator
-        context.coordinator.attach(controller, isAudio: model.episode?.isAudio == true)
-        controller.view.backgroundColor = .black
-        let label = context.coordinator.label
-        label.numberOfLines = 0
-        label.textAlignment = .center
-        label.textColor = .white
-        label.font = .systemFont(ofSize: 17, weight: .semibold)
-        label.backgroundColor = UIColor.black.withAlphaComponent(0.6)
-        label.layer.cornerRadius = 4
-        label.layer.masksToBounds = true
-        label.accessibilityIdentifier = "player.caption"
-        label.translatesAutoresizingMaskIntoConstraints = false
-        if let overlay = controller.contentOverlayView {
-            // A podcast has no picture: its poster stands where the picture would be.
-            if let poster = model.episode?.isAudio == true ? model.episode?.poster : nil {
-                let image = UIImageView()
-                image.contentMode = .scaleAspectFill
-                image.clipsToBounds = true
-                image.accessibilityIdentifier = "player.audioPoster"
-                image.isAccessibilityElement = true
-                image.accessibilityLabel = model.episode?.title
-                image.translatesAutoresizingMaskIntoConstraints = false
-                overlay.addSubview(image)
-                NSLayoutConstraint.activate([
-                    image.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
-                    image.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-                    image.topAnchor.constraint(equalTo: overlay.topAnchor),
-                    image.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
-                ])
-                Task { @MainActor in
-                    if let (data, _) = try? await URLSession.shared.data(from: poster) { image.image = UIImage(data: data) }
-                }
-            }
-            overlay.addSubview(label)
-            NSLayoutConstraint.activate([
-                label.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
-                label.bottomAnchor.constraint(equalTo: overlay.bottomAnchor, constant: -14),
-                label.widthAnchor.constraint(lessThanOrEqualTo: overlay.widthAnchor, multiplier: 0.9),
-            ])
-        }
-        return controller
-    }
-
-    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        let label = context.coordinator.label
-        let text = model.caption ?? ""
-        // A little room around the words, as subtitles have.
-        label.text = text.isEmpty ? nil : " \(text.replacingOccurrences(of: "\n", with: " \n ")) "
-        label.isHidden = text.isEmpty
-        label.accessibilityLabel = text
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
-        let label = UILabel()
-        private weak var inline: AVPlayerViewController?
-        private weak var full: AVPlayerViewController?
-        private var isAudio = false
-        private var observer: NSObjectProtocol?
-
-        /// Turning the iPhone to landscape opens the video full screen, turning it back closes
-        /// it (Thorsten, 2026-12-06). Not for a podcast, and only while the episode page shows.
-        func attach(_ controller: AVPlayerViewController, isAudio: Bool) {
-            inline = controller
-            self.isAudio = isAudio
-            guard observer == nil else { return }
-            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-            observer = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification,
-                                                              object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.orientationChanged() }
-            }
-        }
-
-        deinit {
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-        }
-
-        private func orientationChanged() {
-            guard !isAudio, let inline, inline.view.window != nil else { return }
-            let orientation = UIDevice.current.orientation
-            if orientation.isLandscape, full == nil, inline.presentedViewController == nil {
-                let full = RotatedFullScreen()
-                full.player = inline.player
-                full.speeds = inline.speeds
-                full.modalPresentationStyle = .fullScreen
-                full.modalTransitionStyle = .crossDissolve
-                OrientationGate.allowLandscape = true
-                self.full = full
-                inline.present(full, animated: true) {
-                    let mask: UIInterfaceOrientationMask = orientation == .landscapeLeft ? .landscapeRight : .landscapeLeft
-                    inline.view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
-                }
-            } else if orientation == .portrait, let full {
-                full.dismiss(animated: true)
-            }
-        }
-
-        nonisolated func playerViewController(_ controller: AVPlayerViewController,
-                                  willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
-            MainActor.assumeIsolated { OrientationGate.allowLandscape = true }
-        }
-
-        nonisolated func playerViewController(_ controller: AVPlayerViewController,
-                                  willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
-            coordinator.animate(alongsideTransition: nil) { _ in
-                MainActor.assumeIsolated { Self.endFullScreen() }
-            }
-        }
-
-        /// Back to portrait when full screen ends.
-        static func endFullScreen() {
-            OrientationGate.allowLandscape = false
-            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
-                scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-            }
-        }
-    }
-}
-
 /// The app is portrait; a video in full screen may turn (spec: "full screen rotates to
 /// landscape"). AppDelegate asks this.
 enum OrientationGate {
     @MainActor static var allowLandscape = false
+
+    /// Back to portrait when full screen ends (BrandVideoPlayer's full-screen copy closing).
+    @MainActor static func endFullScreen() {
+        allowLandscape = false
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
+            scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+    }
     @MainActor static var mask: UIInterfaceOrientationMask {
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }
         return allowLandscape ? .allButUpsideDown : .portrait
