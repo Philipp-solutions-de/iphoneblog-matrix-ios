@@ -27,4 +27,4 @@ Ich → "Konto löschen" explains what is deleted and opens the website's deleti
 ENCRYPTION
 The connection is TLS. Messages are not end-to-end encrypted; the Matrix SDK contains its own standard cryptography (vodozemac), declared in export compliance.
 
-Contact for this review: Thorsten Philipp, CONTACT_PHONE.
+Contact for this review: see App Review Information.
