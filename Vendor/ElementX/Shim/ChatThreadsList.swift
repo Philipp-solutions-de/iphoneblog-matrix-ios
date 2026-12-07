@@ -629,6 +629,30 @@ nonisolated enum ChatThreadSections {
     }
 }
 
+/// A thread's long press menu in the Threads list: pin or unpin (#one's rooms), "Gelesen" while
+/// unread, hide or show again. Tested in AppTests (ChatThreadMenuTests).
+///
+/// **The row's identity carries the menu's state** (`identity`). SwiftUI kept showing the menu of
+/// an earlier state of the row: a thread pinned, then hidden, offered "Anpinnen" and
+/// "Ausblenden" under "Ausgeblendet", its value already "ausgeblendet" (v1.0.0-rc3 and locally,
+/// ThreadsUITests.testASwipePinsAThreadOnTop), so "Einblenden" was not there to tap. A new
+/// identity for every state the menu shows builds the menu anew.
+nonisolated enum ChatThreadMenu {
+    enum Item: String, Equatable { case pin, unpin, markRead, hide, unhide }
+
+    static func items(canPin: Bool, isPinned: Bool, canMarkRead: Bool, isHidden: Bool) -> [Item] {
+        var items: [Item] = []
+        if canPin { items.append(isPinned ? .unpin : .pin) }
+        if canMarkRead { items.append(.markRead) }
+        items.append(isHidden ? .unhide : .hide)
+        return items
+    }
+
+    static func identity(_ id: String, items: [Item]) -> String {
+        ([id] + items.map(\.rawValue)).joined(separator: "|")
+    }
+}
+
 struct ChatThreadsListView: View {
     @StateObject var model: ChatThreadsListModel
     @ObservedObject private var pins = ChatThreadPins.shared
@@ -815,18 +839,21 @@ struct ChatThreadsListView: View {
             else { Task { await toggleHidden(entry) } }
         }
         .contextMenu {
-            if pins.canPin(roomID: entry.roomID) {
-                Button { Task { await togglePin(entry) } } label: {
-                    Label(pinTitle(entry), systemImage: pinSymbol(entry))
+            ForEach(menuItems(entry), id: \.self) { item in
+                switch item {
+                case .pin, .unpin:
+                    Button { Task { await togglePin(entry) } } label: {
+                        Label(pinTitle(entry), systemImage: pinSymbol(entry))
+                    }
+                case .markRead:
+                    Button { Task { await model.markRead(entry) } } label: {
+                        Label(ChatKitStrings.markRead, systemImage: "checkmark.circle")
+                    }
+                case .hide, .unhide:
+                    Button { Task { await toggleHidden(entry) } } label: {
+                        Label(hideTitle(entry), systemImage: hideSymbol(entry))
+                    }
                 }
-            }
-            if canMarkRead(entry) {
-                Button { Task { await model.markRead(entry) } } label: {
-                    Label(ChatKitStrings.markRead, systemImage: "checkmark.circle")
-                }
-            }
-            Button { Task { await toggleHidden(entry) } } label: {
-                Label(hideTitle(entry), systemImage: hideSymbol(entry))
             }
         }
         .accessibilityAction(named: Text(pinTitle(entry))) {
@@ -838,6 +865,13 @@ struct ChatThreadsListView: View {
         .accessibilityAction(named: Text(hideTitle(entry))) {
             Task { await toggleHidden(entry) }
         }
+        // A new row for every state its menu shows (ChatThreadMenu).
+        .id(ChatThreadMenu.identity(entry.id, items: menuItems(entry)))
+    }
+
+    private func menuItems(_ entry: ChatThreadEntry) -> [ChatThreadMenu.Item] {
+        ChatThreadMenu.items(canPin: pins.canPin(roomID: entry.roomID), isPinned: isPinnedEntry(entry),
+                             canMarkRead: canMarkRead(entry), isHidden: isHiddenEntry(entry))
     }
 }
 

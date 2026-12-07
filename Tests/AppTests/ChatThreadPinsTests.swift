@@ -114,6 +114,29 @@ final class ChatThreadSectionsTests: XCTestCase {
     }
 }
 
+/// A thread's long press menu in the Threads list, and the row identity that rebuilds it.
+final class ChatThreadMenuTests: XCTestCase {
+    func testItemsFollowTheState() {
+        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: false), [.pin, .hide])
+        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: true, canMarkRead: true, isHidden: false), [.unpin, .markRead, .hide])
+        // Hidden (and so unpinned): "Einblenden", never "Ausblenden" (v1.0.0-rc3).
+        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: true), [.pin, .unhide])
+        XCTAssertEqual(ChatThreadMenu.items(canPin: false, isPinned: false, canMarkRead: false, isHidden: false), [.hide])
+    }
+
+    /// Every state the menu shows is a new row identity, so SwiftUI builds the menu anew.
+    func testIdentityChangesWithTheMenu() {
+        let id = "!room|$root"
+        let states = [ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: false),
+                      ChatThreadMenu.items(canPin: true, isPinned: true, canMarkRead: false, isHidden: false),
+                      ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: true),
+                      ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: true, isHidden: false)]
+        let identities = states.map { ChatThreadMenu.identity(id, items: $0) }
+        XCTAssertEqual(Set(identities).count, states.count, "\(identities)")
+        XCTAssertNotEqual(ChatThreadMenu.identity("!room|$other", items: states[0]), identities[0])
+    }
+}
+
 /// The Threads list's swipe (Thorsten, 2026-12-06): a short swipe only reveals, half the row acts.
 final class ThreadRowSwipeTests: XCTestCase {
     private let width: CGFloat = 390

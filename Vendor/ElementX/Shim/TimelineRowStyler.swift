@@ -417,7 +417,19 @@ struct ChatThreadSummary: View {
     /// The thread's name (ThreadNames, the same the thread screen and "Für dich" show).
     private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
 
+    /// No card for a summary the server says has no thread (ChatThreadCount.hasThread).
+    private var hasThread: Bool {
+        ChatThreadCount.hasThread(server: thread?.serverReplies, timeline: numberOfReplies,
+                                  repliers: thread?.repliers.count ?? 0, latestReplyKnown: latestSender != nil)
+    }
+
     var body: some View {
+        // The card shows until the server has answered, so its onAppear asks it; a card the
+        // answer takes away comes back with the first reply (a new count or newest reply).
+        if hasThread { card }
+    }
+
+    private var card: some View {
         // The thread card (ChatThreadCard, design A2 2026-12-06): name and footer; without a
         // name one line, since the start post above is the content.
         Button(action: action) {

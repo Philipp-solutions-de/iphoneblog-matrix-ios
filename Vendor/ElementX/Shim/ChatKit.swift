@@ -271,6 +271,17 @@ public enum ChatThreadCount {
         max(server ?? timeline, repliers)
     }
 
+    /// Whether a message in the channel gets a thread card. The SDK can hold a thread summary
+    /// with no replies for a message whose thread was only opened (a tap on a message opens its
+    /// empty thread): the card then read "Noch keine Antworten" under a message nobody answered,
+    /// after the app's next start (v1.0.0-rc3, ThreadsUITests.testExistingThreadShowsItsCount,
+    /// under ThreadHeaderUITests' "Doppeltipp"). No card once the server says 0 and the timeline
+    /// knows neither a reply nor a replier; while the server has not answered, the card stays
+    /// (a thread whose replies the SDK has not loaded yet, #bugs 2026-12-06).
+    public static func hasThread(server: Int?, timeline: Int, repliers: Int, latestReplyKnown: Bool) -> Bool {
+        server != 0 || timeline > 0 || repliers > 0 || latestReplyKnown
+    }
+
     /// One reply of a thread, as the server's thread relations list it.
     public struct Reply: Equatable {
         public let senderID: String
