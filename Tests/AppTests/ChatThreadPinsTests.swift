@@ -51,3 +51,92 @@ final class ChatThreadPinsTests: XCTestCase {
         XCTAssertTrue(ThreadPinList(json: nil).isReadable, "no content yet may be written")
     }
 }
+
+/// Hidden threads (Thorsten, 2026-12-06): the account data's JSON next to the pins.
+final class ChatThreadHiddenTests: XCTestCase {
+    func testHideShowAndRoundTrip() {
+        var list = ThreadHiddenList()
+        list = list.setting(true, roomID: "!a", rootEventID: "$1", now: Date(timeIntervalSince1970: 100))
+        list = list.setting(true, roomID: "!a", rootEventID: "$1", now: Date(timeIntervalSince1970: 200))
+        XCTAssertEqual(list.entries.count, 1, "hiding twice keeps one entry")
+        XCTAssertTrue(list.isHidden(roomID: "!a", rootEventID: "$1"))
+        XCTAssertFalse(list.isHidden(roomID: "!a", rootEventID: "$2"))
+        XCTAssertEqual(ThreadHiddenList(json: list.json), list)
+        XCTAssertEqual(list.json, #"{"hidden":[{"event_id":"$1","hidden_ts":200000,"room_id":"!a"}]}"#)
+        list = list.setting(false, roomID: "!a", rootEventID: "$1")
+        XCTAssertFalse(list.isHidden(roomID: "!a", rootEventID: "$1"))
+    }
+
+    func testUnreadableContentIsNeverOurs() {
+        XCTAssertTrue(ThreadHiddenList(json: nil).isReadable)
+        let broken = ThreadHiddenList(json: #"{"pins":[]}"#)
+        XCTAssertFalse(broken.isReadable)
+        XCTAssertEqual(broken.entries, [])
+        let mixed = ThreadHiddenList(json: #"{"hidden":[{"room_id":"!r","event_id":"$x","hidden_ts":true},{"room_id":"!r","event_id":"$y","hidden_ts":5}]}"#)
+        XCTAssertEqual(mixed.entries, [.init(roomID: "!r", rootEventID: "$y", hiddenTS: 5)])
+    }
+}
+
+/// The Threads list's sections: Angeheftet, Neueste, Ausgeblendet.
+final class ChatThreadSectionsTests: XCTestCase {
+    private struct Item: Equatable {
+        let id: String
+        var pin: Int?
+        var hidden = false
+        let minute: Double
+    }
+
+    private func split(_ items: [Item]) -> [ChatThreadSections.Kind: [String]] {
+        ChatThreadSections.split(items, pinRank: \.pin, isHidden: \.hidden,
+                                 lastActivity: { Date(timeIntervalSince1970: $0.minute * 60) })
+            .mapValues { $0.map(\.id) }
+    }
+
+    func testPinnedByRankRestByActivityHiddenLast() {
+        let result = split([Item(id: "old", minute: 1), Item(id: "p1", pin: 1, minute: 9), Item(id: "new", minute: 5),
+                            Item(id: "p0", pin: 0, minute: 2), Item(id: "h", hidden: true, minute: 8)])
+        XCTAssertEqual(result[.pinned], ["p0", "p1"])
+        XCTAssertEqual(result[.recent], ["new", "old"])
+        XCTAssertEqual(result[.hidden], ["h"])
+    }
+
+    /// A thread the web still has pinned but is hidden here shows only under Ausgeblendet.
+    func testHiddenWinsOverPinned() {
+        let result = split([Item(id: "both", pin: 0, hidden: true, minute: 1)])
+        XCTAssertEqual(result[.pinned], [])
+        XCTAssertEqual(result[.hidden], ["both"])
+    }
+
+    func testPageSizes() {
+        XCTAssertEqual(ChatThreadSections.pageSize(.pinned), 5)
+        XCTAssertEqual(ChatThreadSections.pageSize(.recent), 25)
+        XCTAssertEqual(ChatThreadSections.pageSize(.hidden), 25)
+    }
+}
+
+/// The Threads list's swipe (Thorsten, 2026-12-06): a short swipe only reveals, half the row acts.
+final class ThreadRowSwipeTests: XCTestCase {
+    private let width: CGFloat = 390
+    private let reveal: CGFloat = 104
+
+    func testAShortSwipeOnlyReveals() {
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: 80, width: width, reveal: reveal), .open(leading: true))
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -120, width: width, reveal: reveal), .open(leading: false))
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -194, width: width, reveal: reveal), .open(leading: false))
+    }
+
+    func testHalfTheRowActs() {
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: 195, width: width, reveal: reveal), .swipedRight)
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -260, width: width, reveal: reveal), .swipedLeft)
+    }
+
+    func testATinySwipeCloses() {
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: 30, width: width, reveal: reveal), .closed)
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -51, width: width, reveal: reveal), .closed)
+    }
+
+    /// On a narrow row acting still needs the button plus a margin.
+    func testNarrowRowsKeepAMargin() {
+        XCTAssertEqual(ThreadSwipeMath.fullThreshold(width: 200, reveal: reveal), 144)
+    }
+}

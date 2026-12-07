@@ -34,4 +34,41 @@ final class ThreadCountTests: XCTestCase {
         XCTAssertEqual(ChatThreadCount.replies(server: 0, timeline: 0, repliers: 3), 3)
         XCTAssertEqual(ChatThreadCount.replies(server: nil, timeline: 0, repliers: 0), 0)
     }
+
+    // MARK: "N neu"
+
+    private let me = "@me:example.org"
+    private let bea = "@bea:example.org"
+    private let dom = "@dom:example.org"
+    private func at(_ minute: Double) -> Date { Date(timeIntervalSince1970: 1_000_000 + minute * 60) }
+    private func reply(_ sender: String, _ minute: Double) -> ChatThreadCount.Reply { .init(senderID: sender, date: at(minute)) }
+
+    /// Read at minute 3: the two replies after it are new, the ones before are not.
+    func testCountsOthersRepliesAfterTheReadMark() {
+        let log = [reply(bea, 5), reply(dom, 4), reply(bea, 3), reply(dom, 1)]
+        XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: at(3), followed: true), 2)
+    }
+
+    /// Your own reply reads the thread up to it, and is never new itself.
+    func testOwnReplyCountsAsRead() {
+        let log = [reply(bea, 6), reply(me, 5), reply(dom, 4)]
+        XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: at(1), followed: true), 1)
+        XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: nil, followed: false), 1)
+        XCTAssertEqual(ChatThreadCount.newReplies([reply(me, 5)], ownUserID: me, readUpTo: nil, followed: true), 0)
+    }
+
+    /// The newer mark wins: a receipt from the web after the last local open, or the other way round.
+    func testNewestReadMarkWins() {
+        let log = [reply(bea, 9), reply(dom, 7), reply(bea, 2)]
+        XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: at(8), followed: true), 1)
+        XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: at(9), followed: true), 0)
+    }
+
+    /// Zero new when everything is read; a thread you never read shows all others' replies only if you follow it.
+    func testNeverReadThread() {
+        let log = [reply(bea, 2), reply(dom, 1)]
+        XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: nil, followed: true), 2)
+        XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: nil, followed: false), 0)
+        XCTAssertEqual(ChatThreadCount.newReplies([], ownUserID: me, readUpTo: nil, followed: true), 0)
+    }
 }
