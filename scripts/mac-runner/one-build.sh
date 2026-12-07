@@ -26,6 +26,6 @@ until mkdir "$lock" 2>/dev/null; do
     waited=$(( waited + 10 ))
 done
 echo $$ > "$lock/pid"
-trap 'rm -rf "$lock"' EXIT
+trap 'rm -rf "$lock"; echo "build lock released"' EXIT
 (( waited == 0 )) || echo "waited ${waited} s for the other build"
 "$@"
