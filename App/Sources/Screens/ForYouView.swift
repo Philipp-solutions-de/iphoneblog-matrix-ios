@@ -29,6 +29,7 @@ struct ForYouView: View {
                 .tabTitle("Für dich", id: "foryou")
                 .navigationDestination(for: Router.ForYouRoute.self) { route in
                     destination(route)
+                        .miniPlayerRoom(router)
                         .toolbarBackground(Theme.background, for: .navigationBar)
                         .toolbarBackground(.visible, for: .navigationBar)
                 }

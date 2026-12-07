@@ -13,7 +13,7 @@ struct TwoChatTab: View {
         NavigationStack(path: $router.twoPath) {
             OneRoomView(session: session, router: router, screens: ChatScreens.own)
                 .navigationDestination(for: Router.ChatRoute.self) { route in
-                    destination(route)
+                    destination(route).miniPlayerRoom(router)
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }
