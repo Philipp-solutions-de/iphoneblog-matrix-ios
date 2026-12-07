@@ -162,6 +162,16 @@ message line; Threads first when there are any (`OneRooms` in `OneHubView.swift`
 opens its page, Threads the list, a room the Chat screen below on that room. Without episodes
 from the route the rooms show alone.
 
+**On the iPad, #one opens on a Mediathek** (Thorsten, 2026-12-06, design B of three). In a
+regular-width window (full screen in either orientation, the larger Split View half, a wide
+Stage Manager window) the newest episode, video or Kalenderwoche, fills the width under the tab
+bar with "Abspielen" or "Weiter ab", then shelves scroll sideways: Weiterschauen (started on any
+device, the last watched first), Videos and Kalenderwochen with "Alle", and the rooms as tiles
+across the width (`OneMediathekView.swift`, `Mediathek.swift`). A compact window and every iPhone
+keep the cover flow hub: shelves squeezed into a third of the screen read worse than the iPhone
+screen. In a regular-width iPad window the mini player is a card of 400 pt in the bottom trailing corner, since the iPad's
+tab bar stands at the top. `MediathekUITests` runs on an iPad simulator only.
+
 **"Weiter ab" follows the account** (infra ADR-0001, Thorsten 2026-12-06, replacing the
 device-only rule of 2026-11-19). `PlaybackProgress` keeps each episode's place on the device,
 which every screen reads; `ProgressSync` carries it to the progress service on the homeserver,

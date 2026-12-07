@@ -9,8 +9,13 @@ struct MiniPlayerHost: ViewModifier {
     @ObservedObject var players: EpisodePlayers
     @ObservedObject var router: Router
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     /// Above the floating tab bar (iOS 26: about 62 pt over the bottom safe area).
     private static let overTabBar: CGFloat = 66
+    /// On an iPad's regular-width window: a card this wide in the bottom trailing corner, since
+    /// the tab bar stands at the top there (iPad design B, Thorsten 2026-12-06).
+    static let cornerWidth: CGFloat = 400
 
     /// The room the tabs keep clear for it above the tab bar while it shows (#203, Kyrios
     /// 2026-12-07: "Der überdeckt auch an vielen Stellen die UI"): its 62 pt and a gap.
@@ -23,11 +28,13 @@ struct MiniPlayerHost: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .bottom) {
+        let corner = MediathekLayout.applies(sizeClass)
+        return content.overlay(alignment: corner ? .bottomTrailing : .bottom) {
             if let player = players.nowPlaying, !Self.showsOwnPage(player, router: router) {
                 MiniPlayer(player: player, router: router, players: players)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, Self.overTabBar)
+                    .frame(maxWidth: corner ? Self.cornerWidth : .infinity)
+                    .padding(.horizontal, corner ? 20 : 8)
+                    .padding(.bottom, corner ? 20 : Self.overTabBar)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
