@@ -437,6 +437,16 @@ jobs:
         timeout-minutes: 10
         run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
 
+      # The app's crash reports of the last hour: a test that ends with "Terminate …:0" crashed the
+      # app (PR #192), and the reports sit in the runner user's home, which we cannot read.
+      - name: Crash reports
+        if: failure()
+        run: |
+          mkdir -p build/crashes
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'iphoneblog*.ips' -mmin -60 \
+            -exec cp {} build/crashes/ \; 2>/dev/null || true
+          ls build/crashes
+
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -446,6 +456,7 @@ jobs:
             build/*.log
             build/synapse/homeserver.log
             build/shots
+            build/crashes
           if-no-files-found: ignore
 
   # The ruleset "main: green CI before auto-merge" requires Tests (1/4) to (4/4). A smoke run has
