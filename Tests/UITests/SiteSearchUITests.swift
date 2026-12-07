@@ -33,10 +33,13 @@ final class SiteSearchUITests: XCTestCase {
     }
 
     private func search(_ app: XCUIApplication, _ text: String) {
-        let tab = searchTab(app)
-        XCTAssertTrue(tab.waitForExistence(timeout: 60), "no search tab: \(app.tabBars.buttons.allElementsBoundByIndex.map(\.label))")
-        tab.tap()
         let field = app.searchFields.firstMatch
+        // On iPhone the open search is the bar itself (#237): no button to tap while it is open.
+        if !(field.exists && field.frame.minY > app.frame.height * 0.7) {
+            let tab = searchTab(app)
+            XCTAssertTrue(tab.waitForExistence(timeout: 60), "no search tab: \(app.tabBars.buttons.allElementsBoundByIndex.map(\.label))")
+            tab.tap()
+        }
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
         if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
         // Whatever the last test typed goes first.

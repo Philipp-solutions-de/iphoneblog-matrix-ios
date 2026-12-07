@@ -179,16 +179,34 @@ struct MainView: View {
                 }
                 .badge(router.forYouBadge)
             }
-            Tab("Suche", systemImage: "magnifyingglass", value: Router.Tab.search) {
-                SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
-                    .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
+            if !Self.searchAsRole {
+                Tab("Suche", systemImage: "magnifyingglass", value: Router.Tab.search) { searchScreen }
             }
             if let session, router.isMember {
                 Tab("Ich", systemImage: "person", value: Router.Tab.me) {
                     LazyTab(.me, router: router) { MeView(session: session, prefs: session.notificationPrefs, router: router) }
                 }
             }
+            // On iPhone the search is the round glass button at the far right of the bar, apart
+            // from the tabs (iOS 26 search tab; testers' decision 2026-12-07, #237). iPad keeps
+            // it as a tab before Ich.
+            if Self.searchAsRole {
+                // Without a title and symbol of its own: with them the system drew it as a fifth
+                // tab in the row (iOS 27), not as the round button apart.
+                Tab(value: Router.Tab.search, role: .search) { searchScreen }
+            }
         }
+        // On iPhone the search field belongs to the tab view, so the bar sets the search button
+        // apart and turns into the field when it is chosen (iOS 26/27 search tab, #237).
+        .modifier(TabViewSearch(model: model.siteSearch, enabled: Self.searchAsRole))
+    }
+
+    /// The search as the bar's search button (iPhone) rather than a tab of its own (iPad).
+    private static var searchAsRole: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    private var searchScreen: some View {
+        SiteSearchTabScreen(model: model.siteSearch, fieldHere: !Self.searchAsRole) { router.openSearchHit($0) }
+            .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 
     /// "one" and "two" both show #one's rooms, in the #one red.

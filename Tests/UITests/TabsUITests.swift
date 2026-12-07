@@ -1,7 +1,7 @@
 import XCTest
 
 /// Who sees which tabs (Thorsten, 2026-11-16/17): #one members see Blog, #one, Für dich and
-/// Ich; everyone else Blog and #one; all of them the search tab at the end (2026-12-06), which offers the sign-in (signed out) or says
+/// Ich; everyone else Blog and #one; all of them the search at the end (2026-12-06; on iPhone the round search button, #237), which offers the sign-in (signed out) or says
 /// "Kein Zugang zu #one" with another account's sign-in and Konto löschen (signed in without
 /// #one). Neither gate shows a price or a way to buy (spec-ios.md, App Store reader rule).
 final class TabsUITests: XCTestCase {
@@ -39,7 +39,7 @@ final class TabsUITests: XCTestCase {
     func testSignedOutSeesBlogAndASignIn() {
         let app = launch(["IPHONEBLOG_SIGNED_OUT": "1"])
         XCTAssertTrue(app.buttons["one.signIn"].waitForExistence(timeout: 30), "no sign-in in #one-Chat")
-        XCTAssertEqual(tabs(app), ["Blog", "one", "Suche"])
+        XCTAssertEqual(tabs(app), ["Blog", "one", "Suchen"]) // the system names the search button
         XCTAssertEqual(app.staticTexts["one.gate.text"].label, "Melde dich mit deinem iPhoneBlog-Konto an, um #one zu öffnen.")
         assertNoBuyWording(app)
         attach(app, "tabs-signed-out")
@@ -54,7 +54,7 @@ final class TabsUITests: XCTestCase {
         XCTAssertEqual(app.buttons["one.signOut"].label, "Mit anderem Konto anmelden")
         XCTAssertTrue(app.buttons["one.deleteAccount"].exists, "no Konto löschen")
         assertNoBuyWording(app)
-        XCTAssertEqual(tabs(app), ["Blog", "one", "Suche"])
+        XCTAssertEqual(tabs(app), ["Blog", "one", "Suchen"]) // the system names the search button
         attach(app, "tabs-non-member")
     }
 
@@ -62,13 +62,38 @@ final class TabsUITests: XCTestCase {
         let app = try signIn(env["IPHONEBLOG_TEST_USER"], env["IPHONEBLOG_TEST_PASSWORD"])
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "no member tabs")
         #if TWO
-        XCTAssertEqual(tabs(app), ["Blog", "one", "two", "Für dich", "Suche", "Ich"])
+        XCTAssertEqual(tabs(app), ["Blog", "one", "two", "Für dich", "Ich", "Suchen"])
         #else
-        // No tab "two" without the compiler flag TWO (docs/two.md); "Ich" at the far right with
-        // the search before it, five in all (Thorsten, 2026-12-06: "Max 5"; 30cd782).
-        XCTAssertEqual(tabs(app), ["Blog", "one", "Für dich", "Suche", "Ich"])
+        // No tab "two" without the compiler flag TWO (docs/two.md); four tabs and, on iPhone,
+        // the search as its own round button at the far right (#237, 2026-12-07).
+        XCTAssertEqual(tabs(app), ["Blog", "one", "Für dich", "Ich", "Suchen"])
         #endif
         attach(app, "tabs-member")
+    }
+
+    /// On iPhone, Suche is the bar's round search button at the far right, apart from the tabs
+    /// (iOS 26 search tab, #237), and it opens the search with its field.
+    func testSearchIsTheRoundButtonAtTheRight() throws {
+        let app = try signIn(env["IPHONEBLOG_TEST_USER"], env["IPHONEBLOG_TEST_PASSWORD"])
+        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "no member tabs")
+        // The system names the search button "Suchen".
+        let search = app.tabBars.buttons.matching(NSPredicate(format: "label IN {'Suche', 'Suchen'}")).firstMatch
+        let me = app.tabBars.buttons["Ich"]
+        XCTAssertTrue(search.exists && me.exists, "tabs: \(tabs(app))")
+        let rightmost = app.tabBars.buttons.allElementsBoundByIndex.max { $0.frame.maxX < $1.frame.maxX }
+        XCTAssertEqual(rightmost?.label, search.label, "the search is not at the far right: \(tabs(app))")
+        // Apart from the tabs: a gap between Ich and the search button, and about as wide as tall.
+        // (The bar's glass gives Ich a frame a few points wider than its pill.)
+        XCTAssertGreaterThan(search.frame.midX, me.frame.maxX, "the search is not beside Ich: \(search.frame) \(me.frame)")
+        XCTAssertLessThan(abs(search.frame.width - search.frame.height), 16, "the search button is not round: \(search.frame)")
+        attach(app, "tabs-search-button")
+        search.tap()
+        // Chosen, the bar turns into the search field at the bottom, the filters on top.
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "Suche did not open its field")
+        XCTAssertGreaterThan(field.frame.minY, app.frame.height * 0.7, "the search field is not at the bottom: \(field.frame)")
+        XCTAssertTrue(app.buttons["Beiträge"].exists, "no filters")
+        attach(app, "tabs-search-open")
     }
 
     /// Every tab but Blog names itself on the left in its bar, at one height (#200, variant B):
@@ -81,7 +106,9 @@ final class TabsUITests: XCTestCase {
         let app = launch(extra)
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "no member tabs")
         var frames: [String: CGRect] = [:]
-        for (tab, id) in [("one", "one"), ("Für dich", "foryou"), ("Suche", "search"), ("Ich", "me")] {
+        // Not Suche: on iPhone it is the bar's search button, and its field takes the bar's place
+        // with no title (#237).
+        for (tab, id) in [("one", "one"), ("Für dich", "foryou"), ("Ich", "me")] {
             app.tabBars.buttons[tab].tap()
             let title = app.descendants(matching: .any)["tab.title.\(id)"].firstMatch
             XCTAssertTrue(title.waitForExistence(timeout: 30), "no title on \(tab)")
