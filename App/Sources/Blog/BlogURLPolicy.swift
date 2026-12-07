@@ -34,9 +34,17 @@ enum BlogURLPolicy {
         guard mainFrame else { return .allow }
         guard let host = url.host()?.lowercased() else { return .cancel }
         let blog = blogHost?.lowercased()
-        if BlogLinks.blogHosts.contains(host) || host == blog { return .allow }
+        if BlogLinks.blogHosts.contains(host) {
+            return scheme == "https" ? .allow : .cancel
+        }
+        if host == blog {
+            // Local test fixtures (127.0.0.1) may run over HTTP; real blog hosts above stay HTTPS-only.
+            return .allow
+        }
         let onBeta = blog.map { !liveHosts.contains($0) } ?? false
-        if onBeta, staffGateHosts.contains(host) { return .allow }
+        if onBeta, staffGateHosts.contains(host) {
+            return scheme == "https" ? .allow : .cancel
+        }
         return .openOutside
     }
 }

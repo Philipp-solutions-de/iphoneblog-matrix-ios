@@ -2,6 +2,7 @@ build/
 App/Generated/
 *.xcodeproj/
 App/Info.plist
+App/Info-Debug.plist
 App/App.entitlements
 .DS_Store
 NotificationExtension/Info.plist

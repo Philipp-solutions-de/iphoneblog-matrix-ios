@@ -41,4 +41,11 @@ final class BlogURLPolicyTests: XCTestCase {
         XCTAssertEqual(BlogURLPolicy.decide(url("file:///etc/hosts"), mainFrame: true, blogHost: live), .cancel)
         XCTAssertEqual(BlogURLPolicy.decide(url("javascript:alert(1)"), mainFrame: false, blogHost: live), .cancel)
     }
+
+    func testCleartextHTTPOnBlogAndGateHostsIsRefused() {
+        XCTAssertEqual(BlogURLPolicy.decide(url("http://www.iphoneblog.de/?app=1"), mainFrame: true, blogHost: live), .cancel)
+        XCTAssertEqual(BlogURLPolicy.decide(url("http://beta.iphoneblog.de/?app=1"), mainFrame: true, blogHost: beta), .cancel)
+        XCTAssertEqual(BlogURLPolicy.decide(url("http://auth.phso.de/"), mainFrame: true, blogHost: beta), .cancel)
+        XCTAssertEqual(BlogURLPolicy.decide(url("http://127.0.0.1:8793/?app=1"), mainFrame: true, blogHost: "127.0.0.1"), .allow)
+    }
 }

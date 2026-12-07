@@ -35,4 +35,8 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(back, stored)
         XCTAssertEqual(back.sdkSession.slidingSyncVersion, .native)
     }
+
+    func testKeychainAccessibilityIsDeviceOnly() {
+        XCTAssertEqual(SessionStore.accessibility, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+    }
 }

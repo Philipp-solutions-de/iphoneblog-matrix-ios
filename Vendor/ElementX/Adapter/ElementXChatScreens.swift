@@ -48,6 +48,17 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatGIFLibrary.parseTags = { [weak host] text in host?.parseGIFTags(text) ?? ([], nil) }
     }
 
+    func reset() {
+        session = nil
+        sessionUserID = nil
+        hosts = [:]
+        ChatPostingNotice.shared.reset()
+        ChatKitContacts.share = nil
+        ChatKitReads.isOnScreen = nil
+        ChatKitReads.seen = nil
+        ChatKitBots.ids = []
+    }
+
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
         guard let session else { return AnyView(ProgressView()) }
         return session.roomView(roomID: roomID, host: adapter(for: host))

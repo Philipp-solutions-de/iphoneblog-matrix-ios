@@ -265,10 +265,11 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     }
 
     /// POST web-login from the page (same origin, past beta's gate), then open the one-time
-    /// address it returns. Only from a blog page: on the gate's sign-in page it waits.
+    /// address it returns. Only from an HTTPS blog page: never send the Matrix token over HTTP.
     private func webLoginIfNeeded() async {
         guard let member, webLoginDone != member.userID, !webLoginRunning,
-              let page = webView.url, let host = page.host()?.lowercased(),
+              let page = webView.url, page.scheme?.lowercased() == "https",
+              let host = page.host()?.lowercased(),
               BlogLinks.blogHosts.contains(host) || host == start.host()?.lowercased(),
               !page.path().hasPrefix("/chat/web-login") else { return }
         webLoginRunning = true
@@ -308,9 +309,26 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     }
 
     private func removeWordPressCookies() async {
-        let store = webView.configuration.websiteDataStore.httpCookieStore
-        for cookie in await store.allCookies() where WordPressCookies.isWordPress(cookie) {
-            await store.deleteCookie(cookie)
+        let dataStore = webView.configuration.websiteDataStore
+        let cookieStore = dataStore.httpCookieStore
+        for cookie in await cookieStore.allCookies() where WordPressCookies.isWordPress(cookie) {
+            await cookieStore.deleteCookie(cookie)
+        }
+        // Clear cached/stored web data for blog hosts without touching beta's staff-gate cookie.
+        let types: Set<String> = [
+            WKWebsiteDataTypeLocalStorage,
+            WKWebsiteDataTypeSessionStorage,
+            WKWebsiteDataTypeIndexedDBDatabases,
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+        ]
+        let records = await dataStore.dataRecords(ofTypes: types)
+        let blogRecords = records.filter { record in
+            let name = record.displayName.lowercased()
+            return name == "iphoneblog.de" || name.hasSuffix(".iphoneblog.de")
+        }
+        if !blogRecords.isEmpty {
+            await dataStore.removeData(ofTypes: types, for: blogRecords)
         }
         webView.reload()
     }
@@ -459,11 +477,14 @@ enum BlogLinks {
         case "http", "https":
             guard let host = url.host()?.lowercased(),
                   blogHosts.contains(host) || host == blogHost?.lowercased() else { return .external }
-            // Downloads and feeds are not pages; the blog's pages keep app=1.
+            // Real blog hosts always upgrade http -> https so the WebView never loads cleartext blog pages.
+            let needsHTTPS = blogHosts.contains(host) && url.scheme?.lowercased() == "http"
             var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            if needsHTTPS { components?.scheme = "https" }
             let items = components?.queryItems ?? []
-            if items.contains(where: { $0.name == "app" && $0.value == "1" }) { return .blog(keepingAppView: nil) }
-            components?.queryItems = items + [URLQueryItem(name: "app", value: "1")]
+            let hasApp = items.contains(where: { $0.name == "app" && $0.value == "1" })
+            if hasApp && !needsHTTPS { return .blog(keepingAppView: nil) }
+            if !hasApp { components?.queryItems = items + [URLQueryItem(name: "app", value: "1")] }
             return .blog(keepingAppView: components?.url)
         case "mailto", "tel":
             return .external

@@ -299,4 +299,25 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.tab, .chat)
     }
     #endif
+
+    /// Only http/https reach SafariView; mailto/tel go to the system; unsafe schemes are dropped.
+    func testOpenExternalFiltersSchemes() {
+        let router = Router()
+        var openedBySystem: [URL] = []
+        let system: (URL) -> Void = { openedBySystem.append($0) }
+
+        router.openExternal(URL(string: "javascript:alert(1)")!, openSystem: system)
+        router.openExternal(URL(string: "file:///etc/hosts")!, openSystem: system)
+        XCTAssertNil(router.presentedURL)
+        XCTAssertTrue(openedBySystem.isEmpty)
+
+        let mail = URL(string: "mailto:test@example.org")!
+        router.openExternal(mail, openSystem: system)
+        XCTAssertNil(router.presentedURL)
+        XCTAssertEqual(openedBySystem, [mail])
+
+        let web = URL(string: "https://www.iphoneblog.de/")!
+        router.openExternal(web, openSystem: system)
+        XCTAssertEqual(router.presentedURL, web)
+    }
 }

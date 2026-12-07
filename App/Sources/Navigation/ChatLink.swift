@@ -86,6 +86,22 @@ struct ChatLink: Equatable {
         return path.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
     }
 
+    /// Strict Matrix event ID check: starts with "$", bounded length, no path/query/fragment delimiters or traversal.
+    static func isValidEventID(_ id: String) -> Bool {
+        guard id.hasPrefix("$"), (2...255).contains(id.count), !id.contains("..") else { return false }
+        return id.unicodeScalars.allSatisfy { scalar in
+            scalar.value > 0x20 && scalar.value < 0x7F && !"/\\?#".unicodeScalars.contains(scalar)
+        }
+    }
+
+    /// Strict Matrix room ID or alias check: starts with "!" or "#", bounded length, no traversal or delimiters.
+    static func isValidRoom(_ room: String) -> Bool {
+        guard (room.hasPrefix("!") || room.hasPrefix("#")), (2...255).contains(room.count), !room.contains("..") else { return false }
+        return room.dropFirst().unicodeScalars.allSatisfy { scalar in
+            scalar.value > 0x20 && scalar.value < 0x7F && !"/\\?#".unicodeScalars.contains(scalar)
+        }
+    }
+
     private static func parseOwn(_ fragment: String) -> ChatLink? {
         let parts = segments(of: fragment)
         guard let first = parts.first, parts.count <= 2 else { return nil }
@@ -93,16 +109,17 @@ struct ChatLink: Equatable {
         let room = first.hasPrefix("!") ? first
             : first.hasPrefix("#") ? (first.contains(":") ? first : "\(first):\(serverName)")
             : "#\(first):\(serverName)"
+        guard isValidRoom(room) else { return nil }
         guard parts.count == 2 else { return ChatLink(room: room) }
-        guard parts[1].hasPrefix("$"), parts[1].count > 1 else { return nil }
+        guard isValidEventID(parts[1]) else { return nil }
         return ChatLink(room: room, eventID: parts[1])
     }
 
     private static func parseMatrixTo(_ fragment: String) -> ChatLink? {
         let parts = segments(of: fragment)
-        guard let first = parts.first, first.hasPrefix("!") || first.hasPrefix("#") else { return nil }
+        guard let first = parts.first, isValidRoom(first) else { return nil }
         if parts.count == 1 { return ChatLink(room: first) }
-        if parts.count == 2, parts[1].hasPrefix("$") { return ChatLink(room: first, eventID: parts[1]) }
+        if parts.count == 2, isValidEventID(parts[1]) { return ChatLink(room: first, eventID: parts[1]) }
         return nil
     }
 }

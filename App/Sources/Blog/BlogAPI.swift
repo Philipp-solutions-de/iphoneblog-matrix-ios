@@ -235,10 +235,16 @@ final class DiscussionStore {
 
     /// The thread file: title, link, count and the newest replies, oldest first.
     func thread(_ rootEventID: String) async throws -> GuestAPI.ThreadPage {
-        // appending(path:) encodes the event ID's "$" as %24.
-        let url = base.appending(path: "threads").appending(path: "\(rootEventID).json")
+        guard let url = Self.threadURL(base: base, rootEventID: rootEventID) else { throw URLError(.badURL) }
         let (data, response) = try await session.data(for: authorized(url))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.fileDoesNotExist) }
         return try GuestAPI.decoder.decode(GuestAPI.ThreadPage.self, from: data)
+    }
+
+    /// Validated thread JSON URL: rejects path traversal or malformed event IDs.
+    nonisolated static func threadURL(base: URL, rootEventID: String) -> URL? {
+        guard ChatLink.isValidEventID(rootEventID) else { return nil }
+        // appending(path:) encodes the event ID's "$" as %24; isValidEventID forbids "/" and "..".
+        return base.appending(path: "threads").appending(path: "\(rootEventID).json")
     }
 }

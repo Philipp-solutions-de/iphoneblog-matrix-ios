@@ -68,6 +68,13 @@ struct StorePaths {
         }
         try fm.createDirectory(at: data, withIntermediateDirectories: true)
         try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        // Plaintext Matrix message history re-syncs from the server; keep it out of iCloud/iTunes backups.
+        var backup = URLResourceValues()
+        backup.isExcludedFromBackup = true
+        var dataURL = data
+        var cacheURL = cache
+        try? dataURL.setResourceValues(backup)
+        try? cacheURL.setResourceValues(backup)
     }
 }
 

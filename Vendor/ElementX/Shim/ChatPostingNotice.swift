@@ -23,6 +23,12 @@ public final class ChatPostingNotice {
     private var waiting: [CheckedContinuation<Bool, Never>] = []
     private let log = Logger(subsystem: "de.iphoneblog.chatkit", category: "posting-notice")
 
+    /// Clears cached per-account state on sign-out or session loss.
+    public func reset() {
+        client = nil
+        acknowledged = false
+    }
+
     /// True once the person has read the notice, now or on any device before; false if they
     /// cancelled. Shows the notice at most once at a time.
     func ensureAcknowledged() async -> Bool {
