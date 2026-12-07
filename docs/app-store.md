@@ -223,9 +223,11 @@ All within Apple's 30 characters (counted with spaces). Category: **primary News
 Social Networking would invite the reviewer to judge the app as a social network first, and
 the reader-app case rests on it being a publication.
 
-**Screenshots**: `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 × 2868,
-Apple's 6.9" size, which App Store Connect scales down for smaller iPhones), German, light, with
-Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Articles come from live www's app
+**Screenshots**: the app is on iPhone and iPad (`DEVICE_FAMILY="1,2"`), so the store needs both
+sets. `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 × 2868, Apple's
+6.9" size, which App Store Connect scales down for smaller iPhones) and, run again with an iPad
+Pro 13-inch (2064 × 2752 portrait, Apple's 13" size), the same seven as `ipad-*.png`. German,
+light, with Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Articles come from live www's app
 view; the signed-in shots from the store server (`scripts/store-homeserver.sh start`, port 8018,
 server name iphoneblog.de), which `scripts/store-seed.py` fills with an invented cast: the demo
 member Lena Hoffmann and four others, all fictional, so nobody's consent is needed. They talk in
