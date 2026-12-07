@@ -9,12 +9,14 @@
  }
  
  struct ComposerToolbarViewState: BindableState {
-@@ -76,6 +78,8 @@
+@@ -76,6 +78,10 @@
      var composerEmpty = true
      /// Could be false if sending is disabled in the room
      var canSend = true
 +    /// iphoneblog: the + menu offers "GIFs aus dem Chat" (#one rooms and their threads only).
 +    var gifLibraryEnabled = false
++    /// iphoneblog: text only, no + menu and no pasted media (the Blog room's discussions, ChatTextOnly).
++    var textOnly = false
      var suggestions: [SuggestionItem] = []
      
      var isRoomEncrypted: Bool

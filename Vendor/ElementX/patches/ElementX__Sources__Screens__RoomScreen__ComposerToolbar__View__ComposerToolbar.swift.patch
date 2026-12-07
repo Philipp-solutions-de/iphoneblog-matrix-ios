@@ -19,14 +19,13 @@
                  Label {
                      Text(L10n.commonNotEncrypted)
                          .font(.compound.bodySM)
-@@ -101,12 +104,12 @@
-                 if context.viewState.isUploading {
+@@ -102,11 +105,11 @@
                      ProgressView()
                          .scaledFrame(size: Compound.supportsGlass ? 44 : 36, relativeTo: .compound.headingLG)
--                        .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
+                         .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
 -                } else if context.viewState.showSendButton {
 -                    sendButton
-                         .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
+-                        .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
                  } else {
 -                    voiceMessageRecordingButton(mode: context.viewState.isVoiceMessageModeActivated ? .recording : .idle)
 +                    // iphoneblog: no voice messages to record; the send button stays, greyed until there is text.
@@ -36,7 +35,17 @@
                          .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
                  }
              }
-@@ -252,7 +255,8 @@
+@@ -134,7 +137,8 @@
+     private var mainTopBarContent: some View {
+         ZStack(alignment: .bottom) {
+             topBarLayout {
+-                if !context.composerFormattingEnabled {
++                // iphoneblog: no + menu where only text may be sent (ChatTextOnly).
++                if !context.composerFormattingEnabled, !context.viewState.textOnly {
+                     RoomAttachmentPicker(context: context)
+                         .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
+                 }
+@@ -252,7 +256,8 @@
      }
      
      private var composerPlaceholder: String {
