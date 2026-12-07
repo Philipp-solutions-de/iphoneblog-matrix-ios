@@ -469,8 +469,21 @@ private struct RoomBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .leading) { if hiddenNews.left { edgeDot.padding(.leading, 3) } }
         .overlay(alignment: .trailing) { if hiddenNews.right { edgeDot.padding(.trailing, 3) } }
-        // Teal: a solid bar with its hairline. Glass: no bar at all, the pills float.
-        .background(style == .teal ? Theme.background : .clear)
+        // Teal: a solid bar with its hairline. Glass: no bar, the pills float over a fade, so a
+        // message running under them dims instead of showing its own outline, which beside the
+        // pills read as a second bar (a thread card's capsule, 2026-12-07).
+        .background {
+            if style == .teal {
+                Theme.background
+            } else {
+                LinearGradient(stops: [.init(color: Theme.background.opacity(0.85), location: 0),
+                                       .init(color: Theme.background.opacity(0.6), location: 0.7),
+                                       .init(color: Theme.background.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .padding(.bottom, -8)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
     }
 
@@ -577,7 +590,9 @@ private struct GlassPills<Content: View>: View {
 
     var body: some View {
         if glass, #available(iOS 26, *) {
-            GlassEffectContainer(spacing: spacing) { content }
+            // Spacing 0: the pills never blend. At the HStack's own spacing neighbours merged
+            // into one shape, which drew a second, darker edge around the open pill.
+            GlassEffectContainer(spacing: 0) { content }
         } else {
             content
         }
@@ -593,10 +608,14 @@ private struct PillSurface: ViewModifier {
     let id: String
     let namespace: Namespace.ID
 
+    /// The open pill's teal: enough for its white label, the messages still showing through.
+    private static let openTint = 0.7
+
     func body(content: Content) -> some View {
         if style == .glass, #available(iOS 26, *) {
             content
-                .glassEffect(selected ? .regular.tint(Theme.roomPillOpen).interactive() : .regular.interactive(), in: .capsule)
+                // The teal translucent too, as glass: an opaque tint made a solid pill.
+                .glassEffect(selected ? .regular.tint(Theme.roomPillOpen.opacity(Self.openTint)).interactive() : .regular.interactive(), in: .capsule)
                 .glassEffectID(id, in: namespace)
         } else {
             content.background {
