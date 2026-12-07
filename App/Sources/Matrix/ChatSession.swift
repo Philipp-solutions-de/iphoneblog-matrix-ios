@@ -418,7 +418,8 @@ final class ChatSession: ObservableObject, ChatHost {
         // The share extension's room picker: the #one rooms this member writes in.
         ShareTargets(userID: userID,
                      rooms: ShareTargets.rooms(from: oneRooms.map { ($0.id, $0.name, $0.locked) },
-                                               joined: isOneMember ? rooms.channelIDs : [])).save()
+                                               joined: isOneMember ? rooms.channelIDs : [],
+                                               textOnly: Set([blogRoomID].compactMap { $0 }))).save()
     }
 
     /// Resolves an alias of this account's own server. Another server's alias would send the
@@ -566,6 +567,11 @@ final class ChatSession: ObservableObject, ChatHost {
     /// #one rooms and their threads, for #one members; never the Blog room (gif-library.md).
     func offersGIFs(roomID: String) -> Bool {
         isOneMember && roomID != blogRoomID && oneRooms.contains { $0.id == roomID }
+    }
+
+    /// The Blog room's discussions take text only, for everyone (#bugs, 2026-12-07).
+    func isTextOnly(roomID: String) -> Bool {
+        roomID == blogRoomID
     }
 
     func pickGIF(roomID: String, send: @escaping @MainActor (_ mxc: String, _ width: Int?, _ height: Int?, _ size: Int?) -> Void) {

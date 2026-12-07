@@ -80,6 +80,8 @@ struct ComposerToolbarViewState: BindableState {
     var canSend = true
     /// iphoneblog: the + menu offers "GIFs aus dem Chat" (#one rooms and their threads only).
     var gifLibraryEnabled = false
+    /// iphoneblog: text only, no + menu and no pasted media (the Blog room's discussions, ChatTextOnly).
+    var textOnly = false
     var suggestions: [SuggestionItem] = []
     
     var isRoomEncrypted: Bool

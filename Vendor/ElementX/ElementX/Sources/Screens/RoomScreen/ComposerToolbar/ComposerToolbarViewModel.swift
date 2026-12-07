@@ -88,6 +88,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         
         // iphoneblog: the app decides where its GIF library is offered (ChatGIFLibrary).
         state.gifLibraryEnabled = ChatGIFLibrary.isOffered(roomProxy.id)
+        state.textOnly = ChatTextOnly.isTextOnly(roomProxy.id)
         
         state.keyCommands = [
             .enter { [weak self] in
@@ -255,6 +256,8 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
             state.bindings.composerFocused = false
             actionsSubject.send(.attach(attachment))
         case .handlePasteOrDrop(let providers):
+            // iphoneblog: a text-only room takes no pasted or dropped pictures and files.
+            guard !state.textOnly else { return ChatTextOnly.showHint() }
             actionsSubject.send(.handlePasteOrDrop(providers: providers))
         case .enableTextFormatting:
             state.bindings.composerFormattingEnabled = true

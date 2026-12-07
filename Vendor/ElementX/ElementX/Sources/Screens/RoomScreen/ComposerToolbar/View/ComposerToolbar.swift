@@ -137,7 +137,8 @@ struct ComposerToolbar: View {
     private var mainTopBarContent: some View {
         ZStack(alignment: .bottom) {
             topBarLayout {
-                if !context.composerFormattingEnabled {
+                // iphoneblog: no + menu where only text may be sent (ChatTextOnly).
+                if !context.composerFormattingEnabled, !context.viewState.textOnly {
                     RoomAttachmentPicker(context: context)
                         .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
                 }

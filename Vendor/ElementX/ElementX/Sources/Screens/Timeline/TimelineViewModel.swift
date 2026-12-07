@@ -231,6 +231,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         case .displayThread(let itemID):
             actionsSubject.send(.displayThread(itemID: itemID))
         case .handlePasteOrDrop(let providers):
+            // iphoneblog: no pictures or files dropped onto a text-only room (ChatTextOnly).
+            guard !ChatTextOnly.isTextOnly(roomProxy.id) else { return ChatTextOnly.showHint() }
             timelineInteractionHandler.handlePasteOrDrop(providers)
         case .handlePollAction(let pollAction):
             handlePollAction(pollAction)
