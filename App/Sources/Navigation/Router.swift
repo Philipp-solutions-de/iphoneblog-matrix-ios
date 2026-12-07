@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Where the app is: the tab, the open channel, the open thread, the sign-in sheet.
 /// One per app, signed in or not; the signed-in session borrows it.
@@ -111,6 +112,20 @@ final class Router: ObservableObject {
     var blogRoomID: String?
 
     @Published var presentedURL: URL?
+
+    /// Opens an untrusted external URL safely: only HTTP/HTTPS reaches SFSafariViewController
+    /// (other schemes crash it with NSInvalidArgumentException); mailto/tel go to the system.
+    func openExternal(_ url: URL, openSystem: (URL) -> Void = { UIApplication.shared.open($0) }) {
+        switch url.scheme?.lowercased() {
+        case "http", "https":
+            presentedURL = url
+        case "mailto", "tel":
+            openSystem(url)
+        default:
+            break
+        }
+    }
+
     /// Opens a hit where it lives; MainView sets it (the search styles' lists call it).
     var openSearchHit: (SiteSearchHit) -> Void = { _ in }
 

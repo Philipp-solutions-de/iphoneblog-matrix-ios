@@ -484,7 +484,7 @@ final class ChatSession: ObservableObject, ChatHost {
             Task { await open(link) }
             return
         }
-        router.presentedURL = url
+        router.openExternal(url)
     }
 
     /// A chat link: a thread reply opens its thread, any other message its room, scrolled to and

@@ -21,6 +21,9 @@ final class BlogLinksTests: XCTestCase {
                        .blog(keepingAppView: URL(string: "https://beta.iphoneblog.de/2026/11/14/kw46/?app=1")!))
         let already = URL(string: "https://beta.iphoneblog.de/page/2/?app=1")!
         XCTAssertEqual(BlogLinks.classify(already, blogHost: beta), .blog(keepingAppView: nil))
+        let plain = URL(string: "http://www.iphoneblog.de/page/2/?app=1")!
+        XCTAssertEqual(BlogLinks.classify(plain, blogHost: beta),
+                       .blog(keepingAppView: URL(string: "https://www.iphoneblog.de/page/2/?app=1")!))
     }
 
     func testOtherSitesOpenInSafari() {

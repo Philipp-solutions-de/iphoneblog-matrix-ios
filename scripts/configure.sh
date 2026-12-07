@@ -84,4 +84,11 @@ EOF
 
 export APP_DISPLAY_NAME APP_ICON TEAM_ID BUNDLE_ID APP_GROUP_ID MARKETING_VERSION OAUTH_REDIRECT_SCHEME="$scheme" OAUTH_LEGACY_REDIRECT_SCHEME
 xcodegen --quiet --spec project.yml
+
+# Debug/Perf Info.plist: identical to Release's App/Info.plist plus NSAllowsLocalNetworking
+# for local test homeservers and LAN perf fixtures. Release keeps strict ATS.
+cp App/Info.plist App/Info-Debug.plist
+/usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" App/Info-Debug.plist 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" App/Info-Debug.plist
+/usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" App/Info-Debug.plist
 echo "configure.sh: done ($app app, $BUNDLE_ID, version $MARKETING_VERSION)"

@@ -54,14 +54,25 @@ struct SessionStore {
         return try? JSONDecoder().decode(StoredSession.self, from: data)
     }
 
+    /// Device-bound accessibility: readable by the notification extension after first unlock,
+    /// never exported in device backups or migrated to another device.
+    static let accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+
     func save(_ session: StoredSession) throws {
         let data = try JSONEncoder().encode(session)
-        let update: [String: Any] = [kSecValueData as String: data]
+        let update: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: Self.accessibility,
+        ]
         var status = SecItemUpdate(baseQuery as CFDictionary, update as CFDictionary)
-        if status == errSecItemNotFound {
+        if status != errSecSuccess {
+            if status != errSecItemNotFound {
+                // Re-create if migrating an existing item from a different accessibility class.
+                SecItemDelete(baseQuery as CFDictionary)
+            }
             var add = baseQuery
             add[kSecValueData as String] = data
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            add[kSecAttrAccessible as String] = Self.accessibility
             status = SecItemAdd(add as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw SessionStoreError.keychain(status) }

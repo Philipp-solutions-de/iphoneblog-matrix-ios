@@ -85,7 +85,9 @@ struct MainView: View {
         // Safari; anything else as before.
         .environment(\.openURL, OpenURLAction { url in model.open(url) ? .handled : .systemAction })
         .sheet(item: $router.presentedURL) { url in
-            SafariView(url: url).ignoresSafeArea()
+            if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                SafariView(url: url).ignoresSafeArea()
+            }
         }
         // A person: from a tap on a name, an avatar or a mention; a long press shares at once.
         .sheet(item: $router.profile) { person in

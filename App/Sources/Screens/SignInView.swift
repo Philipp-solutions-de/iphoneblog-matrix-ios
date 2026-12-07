@@ -128,11 +128,12 @@ struct SignInView: View {
                     return
                 }
                 #endif
-                // Not ephemeral: someone signed in to the blog in Safari taps once and is in.
+                // Shared for initial one-tap SSO; ephemeral after explicit sign-out so a shared
+                // device never silently re-enters the previous Safari/MAS session.
                 let callback = try await webAuthenticationSession.authenticate(
                     using: url,
                     callbackURLScheme: Brand.oauthRedirectScheme,
-                    preferredBrowserSession: .shared)
+                    preferredBrowserSession: model.requireFreshLogin ? .ephemeral : .shared)
                 await model.completeOAuth(callbackURL: callback)
             } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
                 model.cancelOAuth()

@@ -46,6 +46,9 @@ final class AppModel: ObservableObject {
     /// True when the server offers only username and password (a test server).
     /// Our own server signs in through the blog only.
     @Published private(set) var offersPasswordLogin = false
+    /// Set after an explicit sign-out so the next login uses an ephemeral browser session
+    /// instead of silently reusing Safari's previous WordPress/MAS session on shared devices.
+    private(set) var requireFreshLogin = false
 
     let homeserverURL: String
     /// A chat link that arrived while the app was still starting; opened once it knows whether
@@ -228,6 +231,7 @@ final class AppModel: ObservableObject {
 
     func signOut() async {
         guard case .signedIn(let session) = state else { return }
+        requireFreshLogin = true
         authErrorHandle = nil
         // Each step's time in the log: CI's share test waited 2 to 6 minutes in here now and then
         // (ShareSenderTests, 2026-12-01), a local run 0.1 s.
@@ -245,6 +249,7 @@ final class AppModel: ObservableObject {
         store.delete()
         WarmStart.forget(for: session.userID)
         pendingClient = nil
+        for screens in ChatScreens.all { screens.reset() }
         router.reset()
         AvatarStore.shared.reset()
         state = .signedOut
@@ -264,6 +269,7 @@ final class AppModel: ObservableObject {
         store.delete()
         WarmStart.forget(for: session.userID)
         pendingClient = nil
+        for screens in ChatScreens.all { screens.reset() }
         router.reset()
         AvatarStore.shared.reset()
         state = .signedOut
@@ -333,6 +339,7 @@ final class AppModel: ObservableObject {
         pendingClient = nil
         // Sync first: the screens and the conversation views read its room list service.
         try await session.start()
+        requireFreshLogin = false
         state = .signedIn(session)
         router.showSignIn = false
         if !ProcessInfo.processInfo.isRunningTests {

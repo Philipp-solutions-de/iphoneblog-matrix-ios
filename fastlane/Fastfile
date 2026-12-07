@@ -81,7 +81,18 @@ def profile_has_associated_domains?(path)
   profile_plist(path).include?("<key>com.apple.developer.associated-domains</key>")
 end
 
+# The API key's temporary .p8 goes after every lane, on success or error, so it never stays in
+# Dir.tmpdir on a developer Mac or the runner. The signing keychain has its own ensure below.
+def cleanup_temp_secrets
+  return unless @key_path && File.exist?(@key_path)
+  File.delete(@key_path)
+  @key_path = nil
+end
+
 platform :ios do
+  after_all { cleanup_temp_secrets }
+  error { cleanup_temp_secrets }
+
   # Builds, signs and exports the App Store .ipa; returns the API key.
   # Signing is manual: the team's one Apple Distribution certificate comes from the
   # environment secrets DIST_CERT_P12_BASE64 and DIST_CERT_PASSWORD into a throwaway

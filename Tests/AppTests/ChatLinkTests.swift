@@ -49,7 +49,9 @@ final class ChatLinkTests: XCTestCase {
         for string in ["https://matrix.to/#/@thorsten:iphoneblog.de", "https://www.iphoneblog.de/2026/11/17/x/",
                        "https://chat.iphoneblog.de/", "https://chat.iphoneblog.de/app/privacy",
                        "https://chat.iphoneblog.de/#/one-chat/whatever",
-                       "https://chat.iphoneblog.de/#/one-chat/t/one-chat:%24abc!/blog:%24def"] {
+                       "https://chat.iphoneblog.de/#/one-chat/t/one-chat:%24abc!/blog:%24def",
+                       "https://chat.iphoneblog.de/#/one-chat/$..%2Fsecret",
+                       "https://chat.iphoneblog.de/#/%21abc%2F..%2Fevil/$ev"] {
             XCTAssertNil(ChatLink.parse(URL(string: string)!), string)
         }
     }
@@ -63,5 +65,13 @@ final class ChatLinkTests: XCTestCase {
         XCTAssertNil(ChatLink.userID(URL(string: "https://matrix.to/#/@nobody")!), "no server, no person")
         XCTAssertNil(ChatLink.userID(URL(string: "https://example.com/#/@dominic:iphoneblog.de")!), "another host")
         XCTAssertNil(ChatLink.parse(URL(string: "https://matrix.to/#/@dominic:iphoneblog.de")!), "and still no room link")
+    }
+
+    func testThreadURLRejectsTraversal() {
+        let base = URL(string: "https://chat.iphoneblog.de/_iphoneblog/v1/blog")!
+        XCTAssertNotNil(DiscussionStore.threadURL(base: base, rootEventID: "$Ev3nt_1"))
+        XCTAssertNil(DiscussionStore.threadURL(base: base, rootEventID: "$../../etc/passwd"))
+        XCTAssertNil(DiscussionStore.threadURL(base: base, rootEventID: "$a/b"))
+        XCTAssertNil(DiscussionStore.threadURL(base: base, rootEventID: "not-an-event"))
     }
 }
