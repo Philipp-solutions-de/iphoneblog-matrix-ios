@@ -397,7 +397,12 @@ final class OneHubUITests: XCTestCase {
         tapCC()
         XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "UT does not hide the captions")
         tapCC()
-        sleep(4)
+        // "Weiter ab" needs 5 s played (PlaybackProgress.startSeconds). A fixed sleep was not
+        // enough on a slow runner (v1.0.0-rc4, mbp-2: still in the first cue when the test went
+        // back). The third cue starts at 9 s, so once it shows, playback is past 5 s.
+        let third = NSPredicate(format: "label CONTAINS %@", "Untertitel aus der Datei")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: third, object: caption)], timeout: 40), .completed,
+                       "playback did not reach 9 s: \(caption.label)")
         save(app, "episode-playing")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
