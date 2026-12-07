@@ -236,7 +236,12 @@ nonisolated struct MediaUploadingPreprocessor {
                 // Resizing writes a new image without any metadata, so there's no location left to strip.
                 let outputType = type.conforms(to: .png) ? UTType.png : .jpeg
                 mimeType = outputType.preferredMIMEType ?? "application/octet-stream"
-                try resizeImage(at: url, maxPixelSize: Constants.optimizedMaxPixelSize, destination: url, type: outputType)
+                // iphoneblog: the app's photo size rule (#172), shared with the share extension.
+                guard let original = try? Data(contentsOf: url),
+                      let shrunk = PhotoScaling.shrink(original, png: outputType == .png),
+                      (try? shrunk.data.write(to: url)) != nil else {
+                    return .failure(.failedResizingImage)
+                }
                 
                 if let preferredFilenameExtension = outputType.preferredFilenameExtension,
                    url.pathExtension != preferredFilenameExtension {
