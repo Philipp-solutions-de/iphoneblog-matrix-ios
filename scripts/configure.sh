@@ -32,6 +32,11 @@ if (( $(printf %s "$APP_DISPLAY_NAME" | LC_ALL=en_US.UTF-8 wc -m) > 12 )); then
     exit 1
 fi
 
+case "${DEVICE_FAMILY:-}" in
+    1|1,2) ;;
+    *) echo "configure.sh: DEVICE_FAMILY in $profile is \"${DEVICE_FAMILY:-}\", not 1 or 1,2" >&2; exit 1 ;;
+esac
+
 scheme="${OAUTH_REDIRECT_URI%%:*}"
 mkdir -p App/Generated
 cat > App/Generated/Brand.swift <<EOF
@@ -82,6 +87,6 @@ EOF
     grep -hE '^[A-Z_]+=' brand.env "$profile"
 } > App/Generated/brand.env
 
-export APP_DISPLAY_NAME APP_ICON TEAM_ID BUNDLE_ID APP_GROUP_ID MARKETING_VERSION OAUTH_REDIRECT_SCHEME="$scheme" OAUTH_LEGACY_REDIRECT_SCHEME
+export APP_DISPLAY_NAME APP_ICON DEVICE_FAMILY TEAM_ID BUNDLE_ID APP_GROUP_ID MARKETING_VERSION OAUTH_REDIRECT_SCHEME="$scheme" OAUTH_LEGACY_REDIRECT_SCHEME
 xcodegen --quiet --spec project.yml
 echo "configure.sh: done ($app app, $BUNDLE_ID, version $MARKETING_VERSION)"
