@@ -84,6 +84,33 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(waitFor(30) { self.visible(app, "Faden", 40, stamp) }, "Zum Ende springen did not show the newest reply, \(shown(app, "Faden", stamp))")
     }
 
+    /// A thread opened from "Für dich" starts at the first reply not read yet, at the top, not
+    /// at the end (issue 240). My own reply after "Faden 10" reads the thread up to it.
+    func testThreadFromFuerDichOpensAtTheFirstNewReply() throws {
+        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
+        addTeardownBlock { me.signOut(); other.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let room = try makeRoom("Neu im Faden \(stamp)", me: me, other: other)
+        let start = "Mein Faden \(stamp)"
+        let root = try me.send(start, in: room)
+        for n in 1...10 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }
+        try me.send("Gelesen bis hier \(stamp)", in: room, thread: root)
+        for n in 11...40 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }
+
+        let app = launch(room: room, tab: "foryou")
+        let forYou = app.tabBars.buttons["Für dich"]
+        XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
+        forYou.tap()
+        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", start)).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 60), "the thread is not in Für dich")
+        entry.tap()
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
+        XCTAssertTrue(waitFor(30) { self.topmost(app, "Faden", stamp).map { abs($0 - 11) <= 1 } ?? false },
+                      "the thread does not open at the first new reply, \(shown(app, "Faden", stamp))")
+        XCTAssertFalse(visible(app, "Faden", 40, stamp), "the thread opened at the end")
+        attach(app, "first-new-reply")
+    }
+
     /// The Neu divider follows m.fully_read, which moves with what the reader read when they
     /// leave the room (Thorsten, build 178: the jump always went to the same days-old message).
     func testFullyReadFollowsTheReader() throws {
@@ -133,10 +160,10 @@ final class ReadPositionUITests: XCTestCase {
         return room
     }
 
-    private func launch(room: String) -> XCUIApplication {
+    private func launch(room: String, tab: String = "chat") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
+            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_START_ROOM": room,
             "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
             "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
             "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
