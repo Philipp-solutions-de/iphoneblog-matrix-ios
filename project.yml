@@ -240,6 +240,8 @@ targets:
     platform: iOS
     sources:
       - path: ShareExtension
+      # The photo size rule (#172), shared with the composer in ChatKit.
+      - path: Vendor/ElementX/Shim/PhotoScaling.swift
       - path: App/Generated
       - path: App/Sources/Matrix/MatrixClientFactory.swift
       - path: App/Sources/Matrix/SessionStore.swift
