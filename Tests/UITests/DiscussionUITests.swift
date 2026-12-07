@@ -187,6 +187,10 @@ final class DiscussionUITests: XCTestCase {
         web.links["Diskussion 1"].tap()
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer")
+        // Text only in the Blog's discussions (#bugs, 2026-12-07): no + menu with Fotos, Dateien,
+        // Kamera or GIFs. A channel's composer keeps it (GIFPickerUITests opens it there).
+        XCTAssertFalse(app.buttons["composer_toolbar-open_compose_options"].exists,
+                       "a Blog discussion offers attachments")
         sleep(3) // the thread loads
         composer.tap()
         let marker = "antwort\(Int.random(in: 1000...9999))"

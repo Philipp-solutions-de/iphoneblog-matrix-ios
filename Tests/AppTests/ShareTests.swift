@@ -60,6 +60,13 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(ShareTargets.rooms(from: [("!a", "#one-Chat", false)], joined: []), [])
     }
 
+    /// The Blog room takes text only (#bugs, 2026-12-07): the share sheet never offers it.
+    func testShareSheetNeverOffersATextOnlyRoom() {
+        let rooms = ShareTargets.rooms(from: [("!a", "#one-Chat", false), ("!blog", "Blog", false)],
+                                       joined: ["!a", "!blog"], textOnly: ["!blog"])
+        XCTAssertEqual(rooms.map(\.id), ["!a"])
+    }
+
     func testPreselectsTheLastRoomWhileOffered() {
         let targets = ShareTargets(userID: "@a:x", rooms: [.init(id: "!a", name: "A"), .init(id: "!b", name: "B")])
         XCTAssertEqual(targets.preselected(last: "!b")?.id, "!b")

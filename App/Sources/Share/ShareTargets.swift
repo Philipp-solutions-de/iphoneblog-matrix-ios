@@ -53,8 +53,11 @@ struct ShareTargets: Codable, Equatable {
         rooms.first { $0.id == last } ?? rooms.first
     }
 
-    /// The rooms of #one a member writes in: joined, and not locked.
-    static func rooms(from oneRooms: [(id: String, name: String, locked: Bool)], joined: Set<String>) -> [Room] {
-        oneRooms.filter { !$0.locked && joined.contains($0.id) }.map { Room(id: $0.id, name: $0.name) }
+    /// The rooms of #one a member writes in: joined, and not locked. Never a text-only room
+    /// (the Blog room's discussions take no pictures; #bugs, 2026-12-07).
+    static func rooms(from oneRooms: [(id: String, name: String, locked: Bool)], joined: Set<String>,
+                      textOnly: Set<String> = []) -> [Room] {
+        oneRooms.filter { !$0.locked && joined.contains($0.id) && !textOnly.contains($0.id) }
+            .map { Room(id: $0.id, name: $0.name) }
     }
 }

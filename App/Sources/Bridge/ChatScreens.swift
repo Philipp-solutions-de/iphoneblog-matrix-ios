@@ -55,6 +55,9 @@ protocol ChatHost: AnyObject {
     func reportMessage(roomID: String, eventID: String)
     /// Whether a room's composer offers "GIFs aus dem Chat" (#one rooms only, not the Blog room).
     func offersGIFs(roomID: String) -> Bool
+    /// Whether a room and its threads take text only: no + menu, no pasted pictures or files
+    /// (the Blog room's discussions; #bugs, 2026-12-07).
+    func isTextOnly(roomID: String) -> Bool
     /// Shows "GIFs aus dem Chat"; `send` gets the picked GIF's mxc, width, height and size, and
     /// the views send it into the room or thread the composer belongs to (App/Sources/GIFs).
     func pickGIF(roomID: String, send: @escaping @MainActor (_ mxc: String, _ width: Int?, _ height: Int?, _ size: Int?) -> Void)

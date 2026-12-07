@@ -9,21 +9,21 @@
      
      init(initialText: String? = nil,
           roomProxy: JoinedRoomProxyProtocol,
-@@ -84,6 +86,9 @@
+@@ -84,6 +86,10 @@
                                                                bindings: .init()),
                     mediaProvider: mediaProvider)
          
 +        // iphoneblog: the app decides where its GIF library is offered (ChatGIFLibrary).
 +        state.gifLibraryEnabled = ChatGIFLibrary.isOffered(roomProxy.id)
++        state.textOnly = ChatTextOnly.isTextOnly(roomProxy.id)
 +        
          state.keyCommands = [
              .enter { [weak self] in
                  self?.process(viewAction: .sendMessage)
-@@ -200,6 +205,20 @@
-             saveDraft()
+@@ -201,6 +207,20 @@
          case .sendMessage:
              guard !state.sendButtonDisabled else { return }
-+            
+             
 +            // iphoneblog: ask before an email address or phone number goes to the whole room.
 +            if !contactWarningConfirmed, !state.isVoiceMessageModeActivated {
 +                let found = ChatContactWarning.contactData(in: currentContent.plain)
@@ -37,10 +37,20 @@
 +                    return
 +                }
 +            }
-             
++            
              switch state.composerMode {
              case .previewVoiceMessage:
-@@ -656,9 +675,12 @@
+                 actionsSubject.send(.voiceMessage(.send(inReplyToEventID: state.voiceMessageReply?.eventID)))
+@@ -236,6 +256,8 @@
+             state.bindings.composerFocused = false
+             actionsSubject.send(.attach(attachment))
+         case .handlePasteOrDrop(let providers):
++            // iphoneblog: a text-only room takes no pasted or dropped pictures and files.
++            guard !state.textOnly else { return ChatTextOnly.showHint() }
+             actionsSubject.send(.handlePasteOrDrop(providers: providers))
+         case .enableTextFormatting:
+             state.bindings.composerFormattingEnabled = true
+@@ -656,9 +678,12 @@
          } else {
              let attributedString = NSMutableAttributedString(string: text)
              
@@ -54,7 +64,7 @@
              }
              
              let matches = MatrixEntityRegex.allUsersRegex.matches(in: attributedString.string)
-@@ -672,7 +694,7 @@
+@@ -672,7 +697,7 @@
          }
      }
      
@@ -63,7 +73,7 @@
          // Define the regex pattern
          let pattern = "\\[(.*?)\\]\\(https://matrix\\.to/#/(@.*?)\\)"
          
-@@ -697,7 +719,7 @@
+@@ -697,7 +722,7 @@
              let fullURLString = "https://matrix.to/#/\(userID)"
              
              if let url = URL(string: fullURLString) {
