@@ -230,7 +230,9 @@ final class OneHubUITests: XCTestCase {
         let threads = app.buttons["one.threads"]
         if threads.waitForExistence(timeout: 10) {
             threads.tap()
-            XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "the Threads row does not open the list")
+            // The list's own filter, not the navigation bar: on CI's Mac the list opened on the
+            // first tap (PR #192's recording) while `navigationBars["Threads"]` stayed unfound.
+            XCTAssertTrue(app.segmentedControls["threads.filter"].waitForExistence(timeout: 10), "the Threads row does not open the list")
         }
     }
 
@@ -303,6 +305,33 @@ final class OneHubUITests: XCTestCase {
         XCTAssertEqual(rows.count, total, "Alle shows not all")
     }
 
+    /// "Sortieren" offers "Beliebteste zuerst" (Thorsten, 2026-12-06: "nach Popularität"): the
+    /// fixture's most played, Folge 525, comes first, and "Neueste zuerst" puts 527 back on top.
+    func testTheListSortsByPopularity() throws {
+        let app = try launch([:])
+        let all = app.buttons["one.videos.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 120))
+        all.tap()
+        let rows = app.buttons.matching(identifier: "videos.row")
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 10), "fewer than three rows")
+        XCTAssertTrue(rows.element(boundBy: 0).label.contains("Folge 527"), rows.element(boundBy: 0).label)
+        let sort = app.buttons["videos.sort"]
+        XCTAssertTrue(sort.exists, "no Sortieren menu")
+        sort.tap()
+        let popular = app.buttons["Beliebteste zuerst"]
+        XCTAssertTrue(popular.waitForExistence(timeout: 5), "no Beliebteste zuerst in the menu")
+        XCTAssertTrue(app.buttons["Neueste zuerst"].exists && app.buttons["Älteste zuerst"].exists, "the date orders are gone")
+        popular.tap()
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 10), "the list by plays lost rows")
+        XCTAssertTrue(rows.element(boundBy: 0).label.contains("Folge 525"), "not most played first: \(rows.element(boundBy: 0).label)")
+        XCTAssertTrue(rows.element(boundBy: 1).label.contains("Folge 527"), rows.element(boundBy: 1).label)
+        XCTAssertFalse(app.staticTexts["videos.empty"].exists, "an empty state by plays")
+        save(app, "videos-popular")
+        sort.tap()
+        app.buttons["Neueste zuerst"].tap()
+        XCTAssertTrue(rows.element(boundBy: 0).label.contains("Folge 527"), rows.element(boundBy: 0).label)
+    }
+
     /// A "Kalenderwochen" podcast in the cover flow (Thorsten, 2026-12-04: "Yes" to audio): its
     /// card says "Podcast", its page too, and while it plays its poster stands in the player.
     func testAPodcastCardPlaysWithItsPoster() throws {
@@ -342,9 +371,12 @@ final class OneHubUITests: XCTestCase {
 
         app.buttons["episode.play"].tap()
         let caption = app.staticTexts["player.caption"]
+        // Captions are off until CC turns them on (Thorsten, 2026-12-06), in the navigation
+        // bar (speed and ±10 s are the system player's).
+        XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the picture although off")
+        app.buttons["player.captions"].tap()
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "no caption over the picture")
         XCTAssertTrue(caption.label.contains("Gewusst wie") || caption.label.contains("Fokus-Modi"), caption.label)
-        // CC in the navigation bar (2026-12-06; speed and ±10 s are the system player's).
         app.buttons["player.captions"].tap()
         XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "UT does not hide the captions")
         app.buttons["player.captions"].tap()

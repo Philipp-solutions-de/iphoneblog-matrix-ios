@@ -23,11 +23,21 @@ struct BlogTab: View {
                 .navigationTitle("Blog")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Router.DiscussionRoute.self) { route in
-                    DiscussionView(route: route, session: session, router: router)
+                    if case .episode(let episode) = route {
+                        EpisodeView(episode: episode, player: EpisodePlayers.shared.player(for: episode), router: router) { [router] in
+                            if !router.blogPath.contains(.episode(episode)) { EpisodePlayers.shared.close(episode) }
+                        }
+                    } else {
+                        DiscussionView(route: route, session: session, router: router)
+                    }
                 }
         }
         .onAppear {
             web.openDiscussion = { [weak router] article in router?.blogPath.append(.article(article)) }
+            BlogMedia.openEpisode = { [weak router] episode in
+                guard let router, router.blogPath.last != .episode(episode) else { return }
+                router.blogPath.append(.episode(episode))
+            }
             openRequestedPage()
         }
         // A post from the search: shown here, on the blog the tab shows (www's address on beta
@@ -159,6 +169,8 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         DislikeJoke.install(in: configuration.userContentController) // temporary joke, remove later
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
+        // The page's audio and video go through the app's players (BlogMedia.swift).
+        BlogMedia.install(in: webView.configuration) { [weak self] in self?.webView }
         let background = UIColor(Theme.background)
         webView.isOpaque = false
         webView.backgroundColor = background

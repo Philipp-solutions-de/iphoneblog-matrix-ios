@@ -40,6 +40,12 @@ enum Theme {
     /// room icons and the videos button teal; every count and badge teal; buttons such as
     /// "Anmelden" and "Senden" neutral, this grey with white on it (light 11:1, dark 5.7:1).
     static let neutralButton = dynamic(light: 0x3A3A3A, dark: 0x5C5C5C)
+    /// The #one room bar's other rooms (Thorsten, 2026-12-06, after Apple Mail's tabs: lighter
+    /// than the line, clearly visible on the page): iOS's systemGray5.
+    static let roomPill = dynamic(light: 0xE5E5EA, dark: 0x2C2C2E)
+    /// The open room's pill: the app's teal, not the #one red (Thorsten, 2026-12-06, a deliberate
+    /// exception for the pills), the shade with 5:1 for its white text in both modes.
+    static let roomPillOpen = badge
     /// An unread mention's row: a breath of teal.
     static let unread = dynamic(light: 0xF0F8F7, dark: 0x142221, oneLight: 0xFDF3F3, oneDark: 0x241617)
 

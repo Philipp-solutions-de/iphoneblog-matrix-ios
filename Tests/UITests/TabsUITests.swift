@@ -39,7 +39,7 @@ final class TabsUITests: XCTestCase {
     func testSignedOutSeesBlogAndASignIn() {
         let app = launch(["IPHONEBLOG_SIGNED_OUT": "1"])
         XCTAssertTrue(app.buttons["one.signIn"].waitForExistence(timeout: 30), "no sign-in in #one-Chat")
-        XCTAssertEqual(tabs(app), ["Blog", "one", "Suchen"])
+        XCTAssertEqual(tabs(app), ["Blog", "one", "Suche"])
         XCTAssertEqual(app.staticTexts["one.gate.text"].label, "Melde dich mit deinem iPhoneBlog-Konto an, um #one zu öffnen.")
         assertNoBuyWording(app)
         attach(app, "tabs-signed-out")
@@ -54,7 +54,7 @@ final class TabsUITests: XCTestCase {
         XCTAssertEqual(app.buttons["one.signOut"].label, "Mit anderem Konto anmelden")
         XCTAssertTrue(app.buttons["one.deleteAccount"].exists, "no Konto löschen")
         assertNoBuyWording(app)
-        XCTAssertEqual(tabs(app), ["Blog", "one", "Suchen"])
+        XCTAssertEqual(tabs(app), ["Blog", "one", "Suche"])
         attach(app, "tabs-non-member")
     }
 
@@ -62,11 +62,11 @@ final class TabsUITests: XCTestCase {
         let app = try signIn(env["IPHONEBLOG_TEST_USER"], env["IPHONEBLOG_TEST_PASSWORD"])
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "no member tabs")
         #if TWO
-        XCTAssertEqual(tabs(app), ["Blog", "one", "two", "Für dich", "Ich", "Suchen"])
+        XCTAssertEqual(tabs(app), ["Blog", "one", "two", "Für dich", "Suche", "Ich"])
         #else
-        // No tab "two" without the compiler flag TWO (docs/two.md); the search at the end, five
-        // in all (Thorsten, 2026-12-06: "Max 5").
-        XCTAssertEqual(tabs(app), ["Blog", "one", "Für dich", "Ich", "Suchen"])
+        // No tab "two" without the compiler flag TWO (docs/two.md); "Ich" at the far right with
+        // the search before it, five in all (Thorsten, 2026-12-06: "Max 5"; 30cd782).
+        XCTAssertEqual(tabs(app), ["Blog", "one", "Für dich", "Suche", "Ich"])
         #endif
         attach(app, "tabs-member")
     }

@@ -119,7 +119,8 @@ extension View {
 }
 
 /// A pan that begins only when it is mostly horizontal and starts away from the left edge.
-private struct HorizontalPan: UIGestureRecognizerRepresentable {
+/// Also the Threads list's swipe (ThreadRowSwipe).
+struct HorizontalPan: UIGestureRecognizerRepresentable {
     let edgeMargin: CGFloat
     let isEnabled: () -> Bool
     let handle: (UIPanGestureRecognizer) -> Void

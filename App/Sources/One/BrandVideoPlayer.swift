@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import SwiftUI
 
 /// The video player in the iPhoneBlog look, after YouTube's (Thorsten, 2026-12-06: "nicht die iOS
@@ -15,12 +16,15 @@ struct BrandVideoPlayer: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var flash: Int?   // -1 back, 1 on: the double tap's mark
     @State private var presentFull = false
+    @StateObject private var pip = PictureInPicture()
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
         ZStack {
             Color.black
-            PlayerLayerView(player: model.player)
+            // Leaving the app while it plays: on in the system's small window (Thorsten,
+            // 2026-12-06). Inline only while no full-screen copy covers it, so one starts.
+            PlayerLayerView(player: model.player, pip: pip, autoPiP: fullScreen || !presentFull)
             taps
             if let caption = model.caption, !caption.isEmpty {
                 Text(caption)
@@ -115,6 +119,10 @@ struct BrandVideoPlayer: View {
                         button("chevron.down", "Vollbild verlassen") { close() }
                     }
                     Spacer()
+                    if pip.possible {
+                        button("pip.enter", "Bild in Bild") { pip.start() }
+                            .accessibilityIdentifier("player.pip")
+                    }
                     if model.hasCaptions {
                         Button { model.captionsOn.toggle(); scheduleHide() } label: {
                             Text("CC")
@@ -260,9 +268,43 @@ private struct VideoScrubber: View {
     }
 }
 
-/// The picture: an AVPlayerLayer, nothing else.
+/// Picture in picture for one player layer: started by the button, or by iOS itself when the
+/// app goes to the background while the video plays.
+@MainActor
+final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
+    @Published private(set) var possible = false
+    private var controller: AVPictureInPictureController?
+    private var observation: NSKeyValueObservation?
+
+    func attach(_ layer: AVPlayerLayer, automatic: Bool) {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        if controller?.playerLayer !== layer {
+            let controller = AVPictureInPictureController(playerLayer: layer)
+            controller?.delegate = self
+            observation = controller?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] controller, _ in
+                let possible = controller.isPictureInPicturePossible
+                Task { @MainActor in self?.possible = possible }
+            }
+            self.controller = controller
+        }
+        if controller?.canStartPictureInPictureAutomaticallyFromInline != automatic {
+            controller?.canStartPictureInPictureAutomaticallyFromInline = automatic
+        }
+    }
+
+    func start() { controller?.startPictureInPicture() }
+
+    nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
+                                                restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
+        completion(true)
+    }
+}
+
+/// The picture: an AVPlayerLayer, with picture in picture.
 private struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
+    let pip: PictureInPicture
+    let autoPiP: Bool
 
     final class LayerView: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
@@ -274,10 +316,12 @@ private struct PlayerLayerView: UIViewRepresentable {
         view.playerLayer.player = player
         view.playerLayer.videoGravity = .resizeAspect
         view.backgroundColor = .black
+        pip.attach(view.playerLayer, automatic: autoPiP)
         return view
     }
 
     func updateUIView(_ view: LayerView, context: Context) {
         if view.playerLayer.player !== player { view.playerLayer.player = player }
+        pip.attach(view.playerLayer, automatic: autoPiP)
     }
 }

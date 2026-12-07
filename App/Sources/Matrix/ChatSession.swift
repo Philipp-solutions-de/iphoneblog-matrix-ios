@@ -12,6 +12,11 @@ final class ChatSession: ObservableObject, ChatHost {
     let client: Client
     let userID: String
     let rooms = RoomListModel()
+    /// The #one episode list, one per account, from sign-in on (Thorsten, 2026-12-06): the Blog
+    /// tab knows an article's episode even before #one was opened (BlogMedia).
+    lazy var episodes = EpisodesModel(source: EpisodesModel.source { [weak self] in
+        await MainActor.run { try? self?.client.session().accessToken }
+    })
     let mentions = MentionsModel()
     /// "Für dich": mentions, threads you are in, rooms with news.
     let forYou = ForYouModel()
@@ -51,8 +56,9 @@ final class ChatSession: ObservableObject, ChatHost {
     /// Checks every token error before anyone signs out (AuthGuard).
     private(set) lazy var authGuard = AuthGuard(probes: authProbes,
                                                 report: { MetricsReporter.shared.breadcrumb($0) }) { [weak self] reason in
-        self?.log.error("session over: \(reason, privacy: .public)")
-        self?.onAuthLost?()
+        guard let self, !self.stopped else { return }
+        self.log.error("session over: \(reason, privacy: .public)")
+        self.onAuthLost?()
     }
     private var membershipRetry: Task<Void, Never>?
 
@@ -151,7 +157,7 @@ final class ChatSession: ObservableObject, ChatHost {
     /// onAuthLost); otherwise it starts again after 1, 2, 4 … 60 s with jitter, while the app is
     /// in front. A running sync resets the count.
     private func restartSyncNow() {
-        guard inForeground, syncState != .running else { return }
+        guard inForeground, !stopped, syncState != .running else { return }
         restartTask?.cancel()
         restartTask = nil
         restartAttempt = 0
@@ -171,14 +177,15 @@ final class ChatSession: ObservableObject, ChatHost {
             restartAttempt = 0
             restartTask?.cancel()
         case .error, .terminated:
-            guard inForeground, restartTask == nil || restartTask?.isCancelled == true else { return }
+            // A stopped session's sync ends as .terminated: that is the end, not an outage.
+            guard inForeground, !stopped, restartTask == nil || restartTask?.isCancelled == true else { return }
             let delay = min(60, pow(2, Double(restartAttempt))) * Double.random(in: 0.8...1.2)
             restartAttempt += 1
             log.info("sync stopped; restart in \(delay, format: .fixed(precision: 1)) s")
             restartTask = Task { [weak self] in
                 if case .error = state { _ = try? await self?.api("GET", "/_matrix/client/v3/account/whoami") }
                 try? await Task.sleep(for: .seconds(delay))
-                guard let self, !Task.isCancelled, self.inForeground else { return }
+                guard let self, !Task.isCancelled, self.inForeground, !self.stopped else { return }
                 self.restartTask = nil
                 await self.syncService?.start()
             }
@@ -198,6 +205,7 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// The app is in front again: sync at once, and look at what changed meanwhile.
     func enterForeground() async {
+        guard !stopped else { return }
         inForeground = true
         restartAttempt = 0
         await syncService?.start()
@@ -436,8 +444,14 @@ final class ChatSession: ObservableObject, ChatHost {
         membershipRetry?.cancel()
     }
 
+    /// Set by `stop()`: the session is over on this device. Its calls fail at once instead of
+    /// sending a revoked token to the server, and its AuthGuard no longer reports anything.
+    private(set) var stopped = false
+
     func stop() async {
+        stopped = true
         authGuard.cancel()
+        restartTask?.cancel()
         await syncService?.stop()
     }
 
@@ -610,8 +624,9 @@ final class ChatSession: ObservableObject, ChatHost {
         pushToken = token
         let identifiers = PusherIdentifiers(pushkey: token.base64EncodedString(), appId: Brand.pusherAppID)
         // Sygnal sends only the event and room id; the notification extension fetches the
-        // message and writes the text. mutable-content wakes the extension.
-        let payload = #"{"aps":{"mutable-content":1,"alert":{"loc-key":"Notification","loc-args":[]}}}"#
+        // message and writes the text. mutable-content wakes the extension. The category gives
+        // the push its buttons (PushActions) even when the extension cannot run.
+        let payload = #"{"aps":{"mutable-content":1,"category":"message","alert":{"loc-key":"Notification","loc-args":[]}}}"#
         do {
             try await client.setPusher(identifiers: identifiers,
                                        kind: .http(data: HttpPusherData(url: Brand.pushGatewayURL,
@@ -643,6 +658,7 @@ final class ChatSession: ObservableObject, ChatHost {
     private var apiFailures = 0
 
     func api(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
+        if stopped { throw URLError(.cancelled) }
         if Date() < apiPausedUntil { throw URLError(.cannotConnectToHost) }
         do {
             let data: Data
@@ -715,6 +731,7 @@ final class ChatSession: ObservableObject, ChatHost {
     /// One call to our own endpoints, with the HTTP status for the caller to read (no backoff):
     /// "Kontaktdaten an <Name> senden" tells each refusal apart.
     func call(_ method: String, _ path: String, body: Data? = nil) async throws -> (Data, Int) {
+        if stopped { throw URLError(.cancelled) }
         let sent = Date()
         let answer = try await callOnce(method, path, body: body)
         // A stale token: AuthGuard checks (the SDK refreshes), then one more try (as api()).

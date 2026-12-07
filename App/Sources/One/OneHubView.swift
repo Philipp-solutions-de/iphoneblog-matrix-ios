@@ -16,6 +16,10 @@ struct OneHubView: View {
     @ObservedObject private var roomList: RoomListModel
     @ObservedObject private var forYou: ForYouModel
     @ObservedObject private var progress = PlaybackProgress.shared
+    #if DEBUG
+    /// The hidden "Coverflow-Stil" switch: a long press on "#one" (debug builds only).
+    @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.standard.rawValue
+    #endif
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
         self.session = session
@@ -140,6 +144,16 @@ extension OneHubView {
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("hub.title")
             .fixedSize()
+            #if DEBUG
+            // Design variants for audio against video in the cover flow (Thorsten, 2026-12-06),
+            // to compare on the phone: a long press on "#one" picks one.
+            .contextMenu {
+                Picker("Coverflow-Stil", selection: $coverflowStyle) {
+                    ForEach(CoverFlowStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.inline)
+            }
+            #endif
     }
 
 
@@ -326,6 +340,9 @@ struct EpisodeCoverFlow: View {
                 PosterCache.shared.keepOnDisk(posters)
                 PosterCache.shared.prefetch(posters)
             }
+            // The click's engine ready before the first swipe, off the main thread (PickerClick).
+            .onAppear { if !reduceMotion { PickerClick.shared.warmUp() } }
+            .onDisappear { PickerClick.shared.rest() }
     }
 
     private var row: some View {
@@ -430,7 +447,9 @@ struct EpisodeCoverFlow: View {
                 if new == .idle { scroll.boost = 1 }
                 if new == .idle, old == .decelerating, !flat { landings += 1 }
             }
-            .sensoryFeedback(.selection, trigger: centre)
+            // The detent's tap comes with its tock (PickerClick), not a second one here; a flat
+            // row (Reduce Motion) has no tock and keeps the selection tap.
+            .sensoryFeedback(trigger: centre) { _, _ in flat ? .selection : nil }
             .sensoryFeedback(.impact(weight: .light, intensity: 0.45), trigger: landings)
         }
         .frame(height: EpisodeCard.height)
@@ -494,37 +513,137 @@ struct AllVideosCard: View {
     }
 }
 
-/// The date picker's click for every cover that passes the centre (Thorsten, 2026-12-04).
-/// AudioServicesPlaySystemSound came late and dropped clicks on a fast spin, and a limit of one
-/// click per 30 ms dropped more ("out of sync … late and/or lost"). So the click is loaded once
-/// into an audio engine and played at once, every time, on one of several players so quick
-/// clicks overlap instead of cutting each other off. The ambient session leaves other audio
-/// playing and goes quiet with the silent switch, as the picker does. A video or podcast sets
-/// the session to .playback, which ignores the switch, and the clicks sounded on silent after
-/// any video (Kyrios, #bugs 2026-12-05): each click puts .ambient back first, and while one of
-/// the app's players plays, it is a tap of the Taptic Engine instead.
-@MainActor final class PickerClick {
-    static let shared = PickerClick()
-    /// iOS's own tick sounds, the picker's first; the first one this iPhone has is used.
-    private static let candidates = ["wheels_of_time.caf", "nano/TimerWheelHoursDetent_Haptic.caf", "Tock.caf", "key_press_click.caf"]
-    private let engine = AVAudioEngine()
+/// The detent for every cover that passes the centre: a short, low, dry "tock" with a soft tap of
+/// the Taptic Engine on the same frame, as a better Haptic Touch would sound and feel (Thorsten,
+/// 2026-12-06: "Der Klick muss klingen wie ein verbesserter Haptic Touch, Haptic Tap"). iOS's own
+/// picker tick was too high and too loud ("zu hoch und zu laut").
+///
+/// **Synthesized, not a system sound.** A few milliseconds of a low sine with a little noise,
+/// a fast attack and an exponential decay, rendered once into a buffer at the hardware's rate.
+/// No file to find, no fallback to the system tick, and no pitch trick that depends on how the
+/// mixer converts (a system tick played at a lowered sample rate did not reliably sound lower).
+///
+/// **One engine, several players.** AudioServicesPlaySystemSound came late and dropped clicks on
+/// a fast spin, and a limit of one click per 30 ms dropped more (2026-12-04: "out of sync …
+/// late and/or lost"). So the tock is played at once, every time, on one of a dozen players, so
+/// quick clicks overlap instead of cutting each other off. The ambient session leaves other
+/// audio playing and goes quiet with the silent switch, as the picker does. A video or podcast
+/// sets the session to .playback, which ignores the switch, and the clicks sounded on silent
+/// after any video (Kyrios, #bugs 2026-12-05): each click puts .ambient back first, and while
+/// one of the app's players holds the session, the tap alone. An iPad has no Taptic Engine and
+/// gets the sound alone.
+///
+/// **Off the main thread, and warm before the first swipe.** Building the engine, activating the
+/// session and starting the engine took the main thread for tens of milliseconds when the first
+/// cover crossed the centre, so the first swipe after a launch hitched and the later ones did
+/// not (Thorsten, 2026-12-06; docs/performance.md, "The first swipe"). The cover flow calls
+/// `warmUp()` when it appears and `rest()` when it goes; every engine and session call runs on
+/// the click's own serial queue, the main thread only hands it the click and plays the tap.
+final class PickerClick: @unchecked Sendable {
+    @MainActor static let shared = PickerClick()
+
+    // The knobs, for tuning after Thorsten has felt it.
+    /// The tock's tone: low, a knock rather than a tick (220 Hz could be lower, Thorsten
+    /// 2026-12-06).
+    static let frequency: Double = 160
+    /// From the first sample to silence: short and dry, no ring.
+    static let length: Double = 0.012
+    /// The attack, so the tock does not snap.
+    static let attack: Double = 0.0008
+    /// How much of the tock is noise rather than tone: a little gives the dry, woody edge.
+    static let noise: Double = 0.25
+    /// Peak amplitude, full scale 1: 0.06 is 24 dB under full scale. 0.25 was "way too loud"
+    /// (Thorsten, 2026-12-06).
+    static let gain: Float = 0.06
+    /// The tap of the Taptic Engine with each tock.
+    static let hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle = .soft
+    static let hapticIntensity: CGFloat = 0.6
+
+    /// Every engine and session call, in order. User-interactive: a click is due on this frame.
+    private let queue = DispatchQueue(label: "de.iphoneblog.picker-click", qos: .userInteractive)
+    // The engine's state below is touched on `queue` only.
+    private var engine: AVAudioEngine?
     private var players: [AVAudioPlayerNode] = []
     private var buffer: AVAudioPCMBuffer?
     private var next = 0
+    private var configurationObserver: NSObjectProtocol?
     private let log = Logger(subsystem: Brand.bundleID, category: "picker-click")
+    /// Main thread only.
+    private let haptic: UIImpactFeedbackGenerator
 
-    private init() {
-        for name in Self.candidates {
-            let url = URL(fileURLWithPath: "/System/Library/Audio/UISounds/" + name)
-            guard let file = try? AVAudioFile(forReading: url),
-                  let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
-                  (try? file.read(into: buffer)) != nil else { continue }
-            self.buffer = buffer
-            log.info("click from \(name, privacy: .public)")
-            break
+    @MainActor private init() {
+        haptic = UIImpactFeedbackGenerator(style: Self.hapticStyle)
+    }
+
+    /// Builds the tock and the engine and starts it, off the main thread, so the first click
+    /// costs a swipe nothing. Not while an episode holds the session: .ambient would drop it
+    /// from the lock screen; the first click then waits for its session as before.
+    /// No sound in the simulator unless IPHONEBLOG_CLICK_SOUND=1: on the loaded CI Mac the
+    /// simulator's audio server stalled the engine ("Cleanup: RPC timeout. Apparently
+    /// deadlocked. Aborting now."), which ended the app in the UI test that leaves #one for a
+    /// room and comes back (PR #192, testRoomsAndThreadsRows). A device has the sound always.
+    static let soundOn: Bool = {
+        #if targetEnvironment(simulator)
+        ProcessInfo.processInfo.environment["IPHONEBLOG_CLICK_SOUND"] == "1"
+        #else
+        true
+        #endif
+    }()
+
+    @MainActor func warmUp() {
+        haptic.prepare()
+        guard Self.soundOn else { return }
+        let holds = EpisodePlayer.holdsSession
+        queue.async { [self] in
+            load()
+            guard !holds, let engine else { return }
+            try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+            start(engine)
         }
-        guard let buffer else { log.error("no click sound found"); return }
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+    }
+
+    /// Stops the engine once the cover flow is off screen: no audio running for nothing.
+    @MainActor func rest() {
+        guard Self.soundOn else { return }
+        queue.async { [self] in engine?.stop() }
+    }
+
+    @MainActor func play() {
+        // The tap at once, on this frame; the next one prepared.
+        haptic.impactOccurred(intensity: Self.hapticIntensity)
+        haptic.prepare()
+        // Playing or paused in the mini player: the session stays the episode's (else the lock
+        // screen loses it, and its play button with it); the tap alone.
+        if EpisodePlayer.holdsSession, AVAudioSession.sharedInstance().category != .ambient { return }
+        guard Self.soundOn else { return }
+        queue.async { [self] in
+            load()
+            Self.takeAmbient(AVAudioSession.sharedInstance(), stopping: engine)
+            guard let buffer, let engine, !players.isEmpty, start(engine) else { return }
+            let player = players[next]
+            next = (next + 1) % players.count
+            player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+        }
+    }
+
+    /// A video or podcast left the session in .playback, which ignores the silent switch: back
+    /// to .ambient before the tock, the engine stopped first (a category change under a running
+    /// engine stops it anyway). On `queue`; a test calls it without an engine, since a simulator's
+    /// audio server on a loaded CI Mac deadlocks the engine.
+    static func takeAmbient(_ session: AVAudioSession, stopping engine: AVAudioEngine?) {
+        guard session.category != .ambient else { return }
+        engine?.stop()
+        try? session.setCategory(.ambient, options: .mixWithOthers)
+    }
+
+    /// The tock and the engine with a dozen players, once. On `queue`.
+    private func load() {
+        guard engine == nil else { return }
+        // The hardware's own rate, so the mixer has nothing to convert; 48 kHz before a session.
+        let rate = AVAudioSession.sharedInstance().sampleRate > 0 ? AVAudioSession.sharedInstance().sampleRate : 48_000
+        guard let buffer = Self.tock(sampleRate: rate) else { log.error("click: no buffer for the tock"); return }
+        self.buffer = buffer
+        let engine = AVAudioEngine()
         // A dozen, so even a race of 40 covers a second never cuts a click short.
         for _ in 0..<12 {
             let player = AVAudioPlayerNode()
@@ -533,25 +652,61 @@ struct AllVideosCard: View {
             players.append(player)
         }
         engine.prepare()
+        self.engine = engine
+        log.notice("click: tock of \(buffer.frameLength, privacy: .public) frames at \(rate, privacy: .public) Hz")
+        // A route or sample-rate change (a video, headphones) stops the engine. Its players are
+        // connected again, and the next click starts it.
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async {
+                guard let engine = self.engine, let buffer = self.buffer else { return }
+                self.log.notice("click: audio configuration changed, players reconnected")
+                engine.stop()
+                for player in self.players { engine.connect(player, to: engine.mainMixerNode, format: buffer.format) }
+                engine.prepare()
+            }
+        }
     }
 
-    private let haptic = UISelectionFeedbackGenerator()
+    /// The tock, mono: a sine at `frequency` mixed with a share of noise, rising over `attack`
+    /// and decaying exponentially to -60 dB at `length`, its peak at `gain`.
+    static func tock(sampleRate rate: Double) -> AVAudioPCMBuffer? {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return nil }
+        let frames = AVAudioFrameCount((length * rate).rounded(.up))
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+              let samples = buffer.floatChannelData?[0] else { return nil }
+        buffer.frameLength = frames
+        // -60 dB at the end: e^(-length / tau) = 0.001.
+        let tau = length / Foundation.log(1000)
+        var seed: UInt32 = 0x9E37_79B9
+        for i in 0..<Int(frames) {
+            let t = Double(i) / rate
+            let rise = min(t / attack, 1)
+            let envelope = rise * exp(-t / tau)
+            // A fixed seed: the same tock every time and in every build.
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            let white = Double(seed >> 8) / Double(1 << 24) * 2 - 1
+            let wave = (1 - noise) * sin(2 * .pi * frequency * t) + noise * white
+            samples[i] = Float(envelope * wave)
+        }
+        // `gain` is the peak, whatever the shape.
+        var peak: Float = 0
+        for i in 0..<Int(frames) { peak = max(peak, abs(samples[i])) }
+        if peak > 0 { for i in 0..<Int(frames) { samples[i] *= gain / peak } }
+        return buffer
+    }
 
-    func play() {
-        let session = AVAudioSession.sharedInstance()
-        if session.category != .ambient {
-            guard !EpisodePlayer.anyPlaying else { haptic.selectionChanged(); return }
-            engine.stop()
-            try? session.setCategory(.ambient, options: .mixWithOthers)
+    /// The session active and the engine running, its players ready. On `queue`.
+    @discardableResult
+    private func start(_ engine: AVAudioEngine) -> Bool {
+        guard !engine.isRunning else { return true }
+        do { try AVAudioSession.sharedInstance().setActive(true); try engine.start() } catch {
+            log.error("click: engine did not start: \(error.localizedDescription, privacy: .public)")
+            return false
         }
-        guard let buffer, !players.isEmpty else { AudioServicesPlaySystemSound(1157); return }
-        if !engine.isRunning {
-            do { try AVAudioSession.sharedInstance().setActive(true); try engine.start() } catch { return }
-            players.forEach { $0.play() }
-        }
-        let player = players[next]
-        next = (next + 1) % players.count
-        player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+        players.forEach { $0.play() }
+        return true
     }
 }
 
@@ -654,6 +809,26 @@ struct CoverFlowSnap: ScrollTargetBehavior {
     }
 }
 
+/// How the cover flow tells a podcast from a video (Thorsten, 2026-12-06: "3 Designvarianten").
+/// Debug builds pick one with a long press on "#one" (or `-coverflowStyle <raw value>` at launch);
+/// every other build shows `.standard`. Thorsten chose D (2026-12-06).
+enum CoverFlowStyle: String, CaseIterable, Identifiable {
+    case heute, farbe, mitte, badge, dauer, film
+    static let key = "coverflowStyle"
+    static let standard = CoverFlowStyle.dauer
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .heute: "Vorher · Form + Kreis"
+        case .farbe: "A · Video-Icon rot"
+        case .mitte: "B · Play-Button mittig"
+        case .badge: "C · Badge in der Ecke"
+        case .dauer: "D · Dauer mit Icon (Standard)"
+        case .film: "E · Filmstreifen"
+        }
+    }
+}
+
 /// One episode in the cover flow: the poster with "Folge N", the title and "Weiter ab", "Gesehen"
 /// or the date laid over its lower part (Thorsten, 2026-12-02: the text as an overlay over the
 /// video, not under it), and the poster mirrored below it, fading out, as in the original Cover
@@ -669,24 +844,20 @@ struct EpisodeCard: View {
     /// The centred card in the cover flow: only it shows its text, the ones behind just the poster.
     var front = true
 
+    @AppStorage(CoverFlowStyle.key) private var storedStyle = CoverFlowStyle.standard.rawValue
+
+    /// Debug builds follow the hidden switch; every other build shows the standard, D.
+    private var style: CoverFlowStyle {
+        #if DEBUG
+        CoverFlowStyle(rawValue: storedStyle) ?? .standard
+        #else
+        .standard
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 2) {
-            // A podcast square, a video 3:2: audio and video tell apart by their shape (Thorsten,
-            // 2026-12-06: "unterschiedliche Aspect Ratio").
-            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false,
-                          ratio: episode.isAudio ? 1 : Self.ratio, caption: AnyView(caption))
-                .frame(width: width)
-                // Audio or video at a glance (Thorsten, 2026-12-06): a podcast carries the
-                // headphones, as in the list; a video the play mark.
-                .overlay(alignment: .topLeading) {
-                    Image(systemName: episode.isAudio ? "headphones" : "play.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 26, height: 26)
-                        .background(.black.opacity(0.55), in: Circle())
-                        .padding(7)
-                        .accessibilityLabel(episode.isAudio ? "Podcast" : "Video")
-                }
+            poster
             reflection
         }
         .frame(height: Self.height, alignment: .top)
@@ -694,23 +865,146 @@ struct EpisodeCard: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder private var poster: some View {
+        if style == .film && !episode.isAudio {
+            filmStrip
+        } else {
+            // A podcast square, a video 3:2: audio and video tell apart by their shape (Thorsten,
+            // 2026-12-06: "unterschiedliche Aspect Ratio").
+            EpisodePoster(episode: episode, entry: entry, showsNew: false, showsDuration: false,
+                          ratio: episode.isAudio ? 1 : Self.ratio, caption: AnyView(caption))
+                .frame(width: width)
+                .overlay { centrePlay }
+                // Audio or video at a glance (Thorsten, 2026-12-06): a podcast carries the
+                // headphones, as in the list; a video the play mark.
+                .overlay(alignment: .topLeading) { cornerMark }
+                .overlay(alignment: .topTrailing) { durationPill }
+        }
+    }
+
+    private var typeSymbol: String { episode.isAudio ? "headphones" : "play.fill" }
+    private var typeName: String { episode.isAudio ? "Podcast" : "Video" }
+
+    /// The mark in the top-left corner: today's dark circle, A's coloured one, C's corner badge.
+    @ViewBuilder private var cornerMark: some View {
+        switch style {
+        case .heute, .film:
+            circleMark(fill: .black.opacity(0.55), size: 26)
+        case .farbe:
+            // A: the video's mark in the #one red, larger; the podcast's stays dark.
+            circleMark(fill: episode.isAudio ? .black.opacity(0.55) : Theme.coral, size: 32)
+                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+        case .mitte:
+            // B: the video carries the play button in the middle; only the podcast a corner mark.
+            if episode.isAudio { circleMark(fill: .black.opacity(0.55), size: 26) }
+        case .badge:
+            // C: a badge that sits in the card's corner, as the App Store's and Photos' do.
+            HStack(spacing: 4) {
+                Image(systemName: typeSymbol).font(.system(size: 10, weight: .bold))
+                Text(typeName.uppercased()).font(.system(size: 11, weight: .heavy)).tracking(0.4)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(episode.isAudio ? AnyShapeStyle(.black.opacity(0.6)) : AnyShapeStyle(Theme.coral),
+                        in: UnevenRoundedRectangle(bottomTrailingRadius: 10))
+            .accessibilityLabel(typeName)
+        case .dauer:
+            EmptyView()
+        }
+    }
+
+    private func circleMark(fill: Color, size: CGFloat) -> some View {
+        Image(systemName: typeSymbol)
+            .font(.system(size: size * 0.46, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(fill, in: Circle())
+            .padding(7)
+            .accessibilityLabel(typeName)
+    }
+
+    /// B: a frosted play button in the middle of a video, as Photos and the TV app show one.
+    @ViewBuilder private var centrePlay: some View {
+        if style == .mitte && !episode.isAudio {
+            Image(systemName: "play.fill")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.white)
+                .offset(x: 2)
+                .frame(width: 48, height: 48)
+                .background(.ultraThinMaterial, in: Circle())
+                // A shade under the frost, so the button holds on a light picture too.
+                .background(.black.opacity(0.3), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+                .environment(\.colorScheme, .dark)
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                // Above the caption on the centred card; in the middle on the ones behind.
+                .offset(y: front ? -28 : 0)
+                .animation(.easeOut(duration: 0.15), value: front)
+                .accessibilityLabel("Video")
+        }
+    }
+
+    /// D: the length with the type's symbol in the top-right corner, "▶ 25:32" or "🎧 45 Min".
+    /// D: the length with the type's symbol in the top-right corner (EpisodeLengthBadge).
+    @ViewBuilder private var durationPill: some View {
+        if style == .dauer { EpisodeLengthBadge(episode: episode, entry: entry).padding(7) }
+    }
+
+    /// The length for D's badge: what the player measured (kept and synced with the progress),
+    /// else the route's `duration_s`; nil when neither knows one. A podcast without the upload
+    /// center's manifest has no `duration_s` from the route.
+    nonisolated static func length(_ episode: Episode, _ entry: PlaybackProgress.Entry?) -> Double? {
+        if let measured = entry?.duration, measured > 0 { return measured }
+        if let route = episode.durationS, route > 0 { return Double(route) }
+        return nil
+    }
+
+    /// E: a video framed as a strip of film, perforated along the top and the foot.
+    private var filmStrip: some View {
+        let band: CGFloat = 12
+        return VStack(spacing: 0) {
+            sprockets(band)
+            EpisodePoster(episode: episode, entry: entry, showsNew: false, corner: 0, showsDuration: false,
+                          ratio: width / (Self.posterHeight - 2 * band), caption: AnyView(caption))
+            sprockets(band)
+        }
+        .frame(width: width)
+        .background(Color(white: 0.07))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner))
+        .accessibilityLabel("Video")
+    }
+
+    private func sprockets(_ band: CGFloat) -> some View {
+        HStack(spacing: 7) {
+            ForEach(0..<14, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.8)).frame(width: 8, height: 5)
+            }
+        }
+        .frame(width: width, height: band)
+        .clipped()
+        .accessibilityHidden(true)
+    }
+
     private var caption: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if let label = episode.kindLabel {
+            if let label = headline {
                 Text(label)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))
             }
             // Larger (Thorsten, 2026-12-04: "Episodetitel Font-Size bitte größer"; was 15).
-            Text(episode.title)
+            Text(style == .dauer && episode.isAudio ? episode.titleWithoutWeek : episode.title)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
                 .multilineTextAlignment(.leading)
-            Text(status)
-                .font(.system(size: 12, weight: entry?.started == true ? .semibold : .regular).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.85))
+            // D has the length in its badge: two lines, no third (Thorsten, 2026-12-06).
+            if style != .dauer {
+                Text(status)
+                    .font(.system(size: 12, weight: entry?.started == true ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+            }
         }
         .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
         .padding(.horizontal, 10)
@@ -721,6 +1015,13 @@ struct EpisodeCard: View {
         // Behind the centred card the text would be turned away: the poster alone.
         .opacity(front ? 1 : 0)
         .animation(.easeOut(duration: 0.15), value: front)
+    }
+
+    /// The small line above the title. D: "Podcast · KW 48", or "Folge 525 · 3. Nov.".
+    private var headline: String? {
+        guard style == .dauer, !episode.isAudio else { return episode.kindLabel }
+        let parts = [episode.numberLabel, episode.shortDateLabel].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// A podcast's card is square, a video's 3:2.
@@ -874,14 +1175,7 @@ struct OneRooms: View {
     static func symbol(_ item: Item) -> String {
         if item.id == "videos" { return "play.rectangle.on.rectangle" }
         if item.threads { return "bubble.left.and.text.bubble.right" }
-        switch item.name.lowercased() {
-        case "allgemein": return "bubble.left.and.bubble.right"
-        case "entertainment": return "face.smiling"
-        case "market": return "tag"
-        case "bugs": return "ladybug"
-        case "releases": return "shippingbox"
-        default: return "number"
-        }
+        return OneRoomIcon.symbol(forRoom: item.name)
     }
 
     /// "09:12" today, "gestern", else the day ("17. Nov.").

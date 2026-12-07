@@ -112,12 +112,12 @@ struct OneMembersOnly: View {
     }
 }
 
-/// The large title "#one" at the top of the gates, as the hub has it.
+/// The large title "#one" at the top of the gates, in the #one red, as the hub has it (Thorsten, 2026-12-06).
 private struct OneGateTitle: View {
     var body: some View {
         Text("#one")
             .font(Theme.Font.screenTitle)
-            .foregroundStyle(Theme.teal)
+            .foregroundStyle(Theme.coral)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Space.page)
             .padding(.top, 6)
@@ -125,14 +125,14 @@ private struct OneGateTitle: View {
     }
 }
 
-/// The "#" mark in the #one colour.
+/// The "#" mark in the #one red (Thorsten, 2026-12-06: it was teal).
 private struct OneMark: View {
     var body: some View {
         Text("#")
             .font(.system(size: 40, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: Theme.Size.lockCircle, height: Theme.Size.lockCircle)
-            .background(Theme.teal, in: RoundedRectangle(cornerRadius: 20))
+            .background(Theme.coral, in: RoundedRectangle(cornerRadius: 20))
             .accessibilityHidden(true)
     }
 }
@@ -160,16 +160,14 @@ private struct LegalLinks: View {
 struct OneChatTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
-    @StateObject private var episodes: EpisodesModel
+    @ObservedObject private var episodes: EpisodesModel
     @ObservedObject private var players = EpisodePlayers.shared
     @ObservedObject private var connection = ConnectionStatus.shared
 
     init(router: Router, session: ChatSession) {
         self.router = router
         self.session = session
-        _episodes = StateObject(wrappedValue: EpisodesModel(source: EpisodesModel.source { [weak session] in
-            await MainActor.run { try? session?.client.session().accessToken }
-        }))
+        episodes = session.episodes
     }
 
     var body: some View {
@@ -183,6 +181,10 @@ struct OneChatTab: View {
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }
+        // A room the bar hides (#releases) is never the room the tab comes back to: once the chat
+        // left the stack, or at launch, the bar's first room is the last one read.
+        .onChange(of: session.oneRooms, initial: true) { forgetHiddenRoom() }
+        .onChange(of: router.chatPath) { forgetHiddenRoom() }
         // Opening #one fetches the places watched on other devices (ADR-0001 §7).
         .task { await ProgressSync.shared.sync(force: false) }
         // Back online, or "Nochmal": the videos and rooms that did not load try again.
@@ -192,6 +194,12 @@ struct OneChatTab: View {
                 if session.oneRooms.isEmpty { await session.loadOneRooms() }
             }
         }
+    }
+
+    private func forgetHiddenRoom() {
+        guard !router.chatPath.contains(.chat), let id = router.currentRoomID,
+              let room = session.oneRooms.first(where: { $0.id == id }), !OneRoomBar.shows(room) else { return }
+        router.currentRoomID = session.oneRooms.first(where: OneRoomBar.shows)?.id
     }
 
     @ViewBuilder
@@ -237,17 +245,23 @@ struct OneRoomView: View {
         roomList = session.rooms
     }
 
-    /// The open room: the last one read, else the first room.
+    /// The open room: the last one read, else the bar's first room.
     private var current: String? {
         if let id = router.currentRoomID, session.oneRooms.contains(where: { $0.id == id }) { return id }
-        return session.oneRooms.first?.id
+        return barRooms.first?.id ?? session.oneRooms.first?.id
     }
+
+    /// The rooms the bar offers (`OneRoomBar`); a room outside it, #releases opened from the hub,
+    /// shows no bar at all.
+    private var barRooms: [ChatSession.OneRoom] { session.oneRooms.filter(OneRoomBar.shows) }
 
     private func summary(_ id: String) -> RoomSummary? { roomList.rooms.first { $0.id == id } }
 
     var body: some View {
         VStack(spacing: 0) {
-            RoomBar(rooms: session.oneRooms, current: current, summary: summary) { router.openRoom($0) }
+            if barRooms.contains(where: { $0.id == current }) {
+                RoomBar(rooms: barRooms, current: current, summary: summary) { router.openRoom($0) }
+            }
             if let current {
                 screens.roomScreenUnderBar(roomID: current, host: session)
                     .id(current)
@@ -280,56 +294,142 @@ struct OneRoomView: View {
     }
 }
 
-/// The #one rooms as chips, tap only (no swipe between rooms). Each shows its unread count, with
-/// "@" for a mention and 99+ as the cap. A room with news that is scrolled out of sight leaves a
-/// teal dot at that edge.
+/// The #one rooms as pills, tap only (no swipe between rooms), like the category tabs in Apple
+/// Mail (Thorsten, 2026-12-06): the open room's pill shows icon and name in teal and takes the rest
+/// of the row; every other room is a light capsule of one width with its icon in grey and, with
+/// news, a dot at the icon's corner. The open one counts its unread, with "@" for a mention and
+/// 99+ as the cap. A room with news scrolled out of sight (many rooms) leaves a teal dot at that edge.
+///
+/// Smooth on a tap (Thorsten: "der Resize ruckelt"): every pill's width is computed here, not
+/// measured, so nothing re-measures while it animates; one spring moves the teal capsule
+/// (matchedGeometryEffect), resizes the pills and scrolls to the new one in one transaction; the
+/// room below, a whole timeline to build, changes only as the spring arrives (0.28 s), so building
+/// it never stalls the animation. No state is written per frame: the edge dots follow visibility
+/// changes, not frames.
 private struct RoomBar: View {
     let rooms: [ChatSession.OneRoom]
     let current: String?
     let summary: (String) -> RoomSummary?
     let select: (String) -> Void
 
-    @State private var frames: [String: CGRect] = [:]
+    /// The pill shown as open: moves at once on a tap; `current` follows after the spring.
+    @State private var shown: String?
     @State private var width: CGFloat = 0
+    @State private var visible: Set<String> = []
+    @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let spring = Animation.spring(duration: 0.32, bounce: 0.12)
+    private static let roomDelay: TimeInterval = 0.28
+    private static let height: CGFloat = 36
+    private static let spacing: CGFloat = 8
+    /// The other rooms' pills: twice the icon-only 48 when there is room, never under 64.
+    private static let inactive: ClosedRange<CGFloat> = 64...96
+    private static let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+    private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
+
+    private var open: String? { shown ?? current }
     private func unread(_ id: String) -> Int { summary(id)?.unreadMessages ?? 0 }
+    private func mentions(_ id: String) -> Int { summary(id)?.unreadMentions ?? 0 }
+
+    // MARK: Widths
+
+    private static func textWidth(_ text: String, _ font: UIFont) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    /// Icon, label and padding of a room's open pill, without its count.
+    private static func labelWidth(_ room: ChatSession.OneRoom) -> CGFloat {
+        14 + 20 + 6 + textWidth("#\(room.name)", font) + 14
+    }
+
+    private func badgeWidth(_ id: String) -> CGFloat {
+        let count = unread(id)
+        guard count > 0 else { return 0 }
+        let text = (mentions(id) > 0 ? "@" : "") + (count > 99 ? "99+" : "\(count)")
+        return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
+    }
+
+    /// One width for every other room, the same whichever room is open, so a tap resizes only the
+    /// two pills that swap: what the widest open pill leaves, within `inactive`.
+    private var inactiveWidth: CGFloat {
+        guard rooms.count > 1 else { return Self.inactive.upperBound }
+        let widest = rooms.map(Self.labelWidth).max() ?? 0
+        let others = CGFloat(rooms.count - 1)
+        let free = width - 2 * Theme.Space.page - others * Self.spacing - widest
+        return min(Self.inactive.upperBound, max(Self.inactive.lowerBound, (free / others).rounded(.down)))
+    }
+
+    /// The open pill: the rest of the row, at least its label and count.
+    private var openWidth: CGFloat {
+        guard let open, let room = rooms.first(where: { $0.id == open }) else { return 0 }
+        let others = CGFloat(rooms.count - 1)
+        let rest = width - 2 * Theme.Space.page - others * (inactiveWidth + Self.spacing)
+        return max(Self.labelWidth(room) + badgeWidth(open), rest.rounded(.down))
+    }
+
+    // MARK: Edge dots
 
     private var hiddenNews: (left: Bool, right: Bool) {
+        let ids = rooms.map(\.id)
+        guard let first = ids.firstIndex(where: visible.contains),
+              let last = ids.lastIndex(where: visible.contains) else { return (false, false) }
         var left = false, right = false
-        for room in rooms where unread(room.id) > 0 && room.id != current {
-            guard let frame = frames[room.id] else { continue }
-            if frame.minX < 0 { left = true }
-            if frame.maxX > width { right = true }
+        for (index, id) in ids.enumerated() where id != open && unread(id) > 0 && !visible.contains(id) {
+            if index < first { left = true }
+            if index > last { right = true }
         }
         return (left, right)
     }
 
+    // MARK: Views
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: Self.spacing) {
                     ForEach(rooms) { room in
-                        chip(room)
+                        chip(room, proxy: proxy)
                             .id(room.id)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("roomBar")) } action: { frames[room.id] = $0 }
+                            .onScrollVisibilityChange(threshold: 0.6) { seen in
+                                if seen { visible.insert(room.id) } else { visible.remove(room.id) }
+                            }
                     }
                 }
                 .padding(.horizontal, Theme.Space.page)
                 .padding(.vertical, 8)
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .accessibilityIdentifier("one.roomBar")
             .onChange(of: current) { _, id in
-                guard let id else { return }
-                if reduceMotion { proxy.scrollTo(id) } else { withAnimation { proxy.scrollTo(id) } }
+                // Opened elsewhere (the hub, a mention): no spring, the pill is simply there.
+                guard id != shown else { return }
+                shown = id
+                if let id { proxy.scrollTo(id) }
             }
         }
-        .coordinateSpace(name: "roomBar")
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .leading) { if hiddenNews.left { edgeDot.padding(.leading, 3) } }
         .overlay(alignment: .trailing) { if hiddenNews.right { edgeDot.padding(.trailing, 3) } }
         .background(Theme.background)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    private func tap(_ id: String, proxy: ScrollViewProxy) {
+        guard id != open else { return }
+        if reduceMotion {
+            shown = id
+            proxy.scrollTo(id)
+            select(id)
+            return
+        }
+        withAnimation(Self.spring) {
+            shown = id
+            proxy.scrollTo(id)
+        }
+        // The room once the pill has (almost) arrived: the spring's completion came 0.6 s after
+        // the tap, too late for the room; at 0.28 s the last frames move a pixel or two.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.roomDelay) { select(id) }
     }
 
     private var edgeDot: some View {
@@ -339,35 +439,62 @@ private struct RoomBar: View {
             .accessibilityIdentifier("one.roomBar.moreNews")
     }
 
-    private func chip(_ room: ChatSession.OneRoom) -> some View {
-        let selected = room.id == current
+    private func chip(_ room: ChatSession.OneRoom, proxy: ScrollViewProxy) -> some View {
+        let selected = room.id == open
         let count = unread(room.id)
-        let mentions = summary(room.id)?.unreadMentions ?? 0
-        return Button { select(room.id) } label: {
+        return Button { tap(room.id, proxy: proxy) } label: {
             HStack(spacing: 6) {
-                Text("#\(room.name)")
-                    .font(.system(size: 15, weight: selected || count > 0 ? .semibold : .regular))
-                if count > 0 {
-                    HStack(spacing: 2) {
-                        if mentions > 0 { Text("@") }
-                        Text(count > 99 ? "99+" : "\(count)")
+                Image(systemName: OneRoomIcon.symbol(forRoom: room.name))
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 20)
+                    .overlay(alignment: .topTrailing) {
+                        if !selected && count > 0 {
+                            Circle().fill(Theme.teal)
+                                .frame(width: 7, height: 7)
+                                .overlay(Circle().stroke(Theme.roomPill, lineWidth: 1.5))
+                                .offset(x: 3, y: -2)
+                                .transition(.opacity)
+                        }
                     }
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(selected ? Theme.teal : .white)
-                    .padding(.horizontal, 6)
-                    .frame(minWidth: 20, minHeight: 20)
-                    .background(selected ? Color.white : Theme.teal, in: Capsule())
+                if selected {
+                    Text("#\(room.name)")
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                    if count > 0 { badge(count: count, mentions: mentions(room.id)).transition(.opacity) }
                 }
             }
-            .foregroundStyle(selected ? .white : Theme.ink)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 34)
-            .background(selected ? Theme.teal : Theme.line.opacity(0.5), in: Capsule())
+            .foregroundStyle(selected ? .white : Theme.ink3)
+            .frame(width: selected ? openWidth : inactiveWidth, height: Self.height)
+            .background {
+                ZStack {
+                    Capsule().fill(Theme.roomPill)
+                    if selected {
+                        Capsule().fill(Theme.roomPillOpen)
+                            .matchedGeometryEffect(id: "open", in: pill)
+                    }
+                }
+            }
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions > 0 ? ", Erwähnung" : "") : room.name)
+        .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions(room.id) > 0 ? ", Erwähnung" : "") : room.name)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("one-room")
+    }
+
+    /// The open room's unread count, "@" first for a mention, 99+ as the cap.
+    private func badge(count: Int, mentions: Int) -> some View {
+        HStack(spacing: 2) {
+            if mentions > 0 { Text("@") }
+            Text(count > 99 ? "99+" : "\(count)")
+        }
+        .font(.system(size: 12, weight: .bold))
+        .foregroundStyle(Theme.roomPillOpen)
+        .padding(.horizontal, 6)
+        .frame(minWidth: 20, minHeight: 20)
+        .background(Color.white, in: Capsule())
     }
 }
 

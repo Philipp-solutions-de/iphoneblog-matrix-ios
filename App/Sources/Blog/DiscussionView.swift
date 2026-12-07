@@ -51,7 +51,7 @@ struct DiscussionView: View {
             // The article's video plays right in the card (Thorsten, 2026-11-20); a tap anywhere
             // else in the card, the title, opens the article.
             if let video = page?.root.video {
-                CardVideoView(video: video, fallbackPoster: page?.root.imageUrl.flatMap(URL.init(string:)))
+                CardVideoView(video: video, fallbackPoster: page?.root.imageUrl.flatMap(URL.init(string:)), title: page?.root.title)
                     .padding(.bottom, 8)
             }
             Text("DISKUSSION")
@@ -180,6 +180,10 @@ struct DiscussionView: View {
             }
         case .thread(let id):
             rootEventID = id
+        case .episode:
+            // Shown by EpisodeView, never by this view (BlogTab's destination).
+            state = .unavailable
+            return
         }
         guard let rootEventID else {
             state = .signInToStart

@@ -1,99 +1,100 @@
 import SwiftUI
 
-/// The episode post's discussion as the thread card, on the episode page between the title and the
-/// notes (Thorsten, 2026-12-06; design A2's compact card, as under an article in the blog): the
-/// thread mark and "Diskussion", the newest reply, the repliers, "N Antworten", when. No reply yet:
-/// a dashed card that invites ("Mitdiskutieren"). A tap opens the discussion in the Blog tab.
+/// The episode post's discussion, on the episode page between the title and the notes: under the
+/// video first a few metadata, then the discussion thread, then the article text (Thorsten,
+/// 2026-12-06). The discussion's own parts: "DISKUSSION", "N Antworten" and the replies as
+/// DiscussionView's ReplyRow, read from the public thread file, so signed out it reads too.
+/// The newest few replies only, so a long thread does not push the notes far down; "Alle
+/// N Antworten" and "Mitdiskutieren" open the whole discussion in the Blog tab, where members
+/// write. The section pads its own rows (ReplyRow has the page margin).
 struct EpisodeDiscussionCard: View {
     let episode: Episode
     let router: Router
-    @State private var summary: Summary?
+    @State private var rootEventID: String?
+    @State private var page: GuestAPI.ThreadPage?
     @State private var loaded = false
+    /// A reply's picture, full size.
+    @State private var fullPicture: FullPicture?
 
-    struct Summary: Equatable {
-        let rootEventID: String
-        let replies: Int
-        let latest: String?
-        let names: [String]
-        let lastReply: Date?
-    }
+    /// The newest replies shown on the page.
+    static let shown = 3
+
+    private var replyCount: Int { max(page?.root.replyCount ?? 0, page?.replies.count ?? 0) }
 
     var body: some View {
-        Group {
-            if let summary, summary.replies > 0 {
-                Button { open(summary.rootEventID) } label: { card(summary) }
-                    .buttonStyle(.plain)
-            } else if loaded {
-                Button { open(summary?.rootEventID) } label: { invite }
-                    .buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(.horizontal, Theme.Space.page)
+            if !loaded {
+                ProgressView()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.vertical, Theme.Space.row)
+            } else {
+                ForEach(page.map { Array($0.replies.suffix(Self.shown)) } ?? [], id: \.eventId) { reply in
+                    ReplyRow(name: reply.senderName, date: Date(milliseconds: reply.ts), text: reply.body, html: reply.formattedBody,
+                             media: reply.media) { fullPicture = FullPicture(url: $0) }
+                }
+                if replyCount == 0 {
+                    Text("Noch keine Antworten.")
+                        .font(Theme.Font.body)
+                        .foregroundStyle(Theme.ink3)
+                        .padding(.horizontal, Theme.Space.page)
+                        .padding(.vertical, Theme.Space.row)
+                }
+                actions
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.top, 4)
             }
         }
         .accessibilityIdentifier("episode.discussion")
         .task(id: episode.link) { await load() }
+        .sheet(item: $fullPicture) { picture in
+            FullPictureView(url: picture.url)
+        }
     }
 
-    private func card(_ summary: Summary) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 7) {
-                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.teal)
-                Text("Diskussion").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
-            }
-            if let latest = summary.latest {
-                Text(latest).font(.system(size: 14)).foregroundStyle(Theme.ink2).lineLimit(2)
-            }
-            HStack(spacing: 8) {
-                HStack(spacing: -6) {
-                    ForEach(Array(summary.names.prefix(3).enumerated()), id: \.offset) { _, name in
-                        Text(String(name.prefix(1)).uppercased())
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 20, height: 20)
-                            .background(Theme.teal.opacity(0.75), in: Circle())
-                            .overlay(Circle().stroke(Theme.surface, lineWidth: 1.5))
-                    }
-                }
-                Text(summary.replies == 1 ? "1 Antwort" : "\(summary.replies) Antworten")
-                    .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.teal)
-                if let last = summary.lastReply {
-                    Text(last, format: .relative(presentation: .named)).font(.system(size: 13)).foregroundStyle(Theme.ink3).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink3)
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("DISKUSSION")
+                .font(Theme.Font.overline)
+                .tracking(0.5)
+                .foregroundStyle(Theme.ink3)
+                .accessibilityAddTraits(.isHeader)
+            if loaded, replyCount > 0 {
+                Text(replyCount == 1 ? "1 Antwort" : "\(replyCount) Antworten")
+                    .font(Theme.Font.footnote)
+                    .foregroundStyle(Theme.ink3)
             }
         }
-        .padding(.vertical, 11)
-        .padding(.horizontal, 13)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Diskussion, \(summary.replies == 1 ? "1 Antwort" : "\(summary.replies) Antworten")")
     }
 
-    private var invite: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.teal)
-            Text("Diskussion").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
-            Text("Mitdiskutieren").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.teal)
-            Spacer(minLength: 0)
-            Text("noch keine Antworten").font(.system(size: 13)).foregroundStyle(Theme.ink3)
-            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink3)
+    /// "Alle N Antworten" when more than the shown ones exist; "Mitdiskutieren" always, when
+    /// the discussion can be opened.
+    @ViewBuilder private var actions: some View {
+        if rootEventID != nil || episode.link != nil {
+            HStack(spacing: 18) {
+                if replyCount > Self.shown {
+                    Button("Alle \(replyCount) Antworten", action: open)
+                        .accessibilityIdentifier("episode.discussion.all")
+                }
+                Button(action: open) {
+                    Label("Mitdiskutieren", systemImage: "bubble.left.and.bubble.right")
+                }
+                .accessibilityIdentifier("episode.discussion.open")
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Theme.teal)
+            .buttonStyle(.plain)
+            .frame(minHeight: 44)
         }
-        .padding(.vertical, 11)
-        .padding(.horizontal, 13)
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Diskussion, noch keine Antworten, mitdiskutieren")
     }
 
-    /// The discussion in the Blog tab: the thread if known, else the article (a member's open
-    /// makes the thread).
-    private func open(_ root: String?) {
-        if let root {
-            router.blogPath = [.thread(rootEventID: root)]
+    /// The whole discussion in the Blog tab: the thread if known, else the article (a member's
+    /// open makes the thread).
+    private func open() {
+        if let rootEventID {
+            router.blogPath = [.thread(rootEventID: rootEventID)]
         } else if let link = episode.link {
             router.blogPath = [.article(link)]
         } else {
@@ -106,18 +107,8 @@ struct EpisodeDiscussionCard: View {
     private func load() async {
         defer { loaded = true }
         let store = DiscussionStore.shared
-        guard let link = episode.link, let root = try? await store.rootEventID(for: link, token: nil),
-              let page = try? await store.thread(root) else { return }
-        let latest = page.replies.last.map { "\($0.senderName): \(Self.plain($0.body))" }
-        summary = Summary(rootEventID: root,
-                          replies: max(page.root.replyCount, page.replies.count),
-                          latest: latest,
-                          names: (page.root.lastRepliers ?? []).map(\.name),
-                          lastReply: page.root.latestReplyTs.map { Date(timeIntervalSince1970: Double($0) / 1000) })
-    }
-
-    /// A reply's body as one plain line.
-    private static func plain(_ body: String) -> String {
-        body.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        guard let link = episode.link, let root = try? await store.rootEventID(for: link, token: nil) else { return }
+        rootEventID = root
+        page = try? await store.thread(root)
     }
 }

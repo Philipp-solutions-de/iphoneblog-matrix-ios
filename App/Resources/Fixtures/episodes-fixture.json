@@ -4,6 +4,7 @@
   "episodes": [
     {
       "post_id": 91234,
+      "plays_30d": 12,
       "number": 527,
       "title": "Fokus-Modi, die wirklich helfen",
       "published": "2026-11-17T06:00:00Z",
@@ -42,6 +43,7 @@
     },
     {
       "post_id": 91102,
+      "plays_30d": 0,
       "number": null,
       "title": "mit Alex",
       "published": "2026-11-10T06:00:00Z",
@@ -74,6 +76,7 @@
     },
     {
       "post_id": 90876,
+      "plays_30d": 40,
       "number": 525,
       "title": "Live vom Apple-Event",
       "published": "2026-11-03T18:30:00Z",

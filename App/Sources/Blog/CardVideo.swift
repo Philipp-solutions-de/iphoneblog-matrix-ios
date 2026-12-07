@@ -56,6 +56,8 @@ struct CardVideoView: View {
     let video: CardVideo
     /// The card's image, when the video has no poster of its own.
     let fallbackPoster: URL?
+    /// The article's title, for the lock screen.
+    var title: String?
     @State private var player: EpisodePlayer?
 
     var body: some View {
@@ -117,6 +119,8 @@ struct CardVideoView: View {
                                   captions: video.captionsUrl, progress: .shared) { [video] in
             await video.file(pixels: pixels)
         }
+        model.cardTitle = title
+        model.cardPoster = video.posterUrl ?? fallbackPoster
         player = model
         model.play()
     }

@@ -1,0 +1,281 @@
+import SwiftUI
+
+/// The pages under Ich's overview (variant B, Thorsten 2026-12-06): Mitteilungen, #one,
+/// Privatsphäre, Konto, Über die App. Each holds what used to be one group on the long Ich list;
+/// every row keeps its accessibility identifier.
+extension Router.MePage {
+    var title: String {
+        switch self {
+        case .notifications: return "Mitteilungen"
+        case .one: return "#one"
+        case .privacy: return "Privatsphäre"
+        case .account: return "Konto"
+        case .about: return "Über die App"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .notifications: return "bell.fill"
+        case .one: return "play.fill"
+        case .privacy: return "hand.raised.fill"
+        case .account: return "person.fill"
+        case .about: return "info"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .notifications: return Theme.coralButton
+        case .one: return Theme.coral
+        case .privacy: return Color(.systemIndigo)
+        case .account: return Theme.teal
+        case .about: return Color(.systemGray)
+        }
+    }
+
+    /// The UI tests' handle on the overview's row.
+    var identifier: String {
+        switch self {
+        case .notifications: return "me.page.notifications"
+        case .one: return "me.page.one"
+        case .privacy: return "me.page.privacy"
+        case .account: return "me.page.account"
+        case .about: return "me.page.about"
+        }
+    }
+}
+
+/// The overview's grey second lines.
+enum MeSummary {
+    /// What pushes, in a few words: "Artikel, Erwähnungen", then each #one room that is not at
+    /// "Nur Erwähnungen" ("bugs: Alle"); more than two such rooms as a count.
+    static func notifications(newArticles: Bool, mentions: Bool,
+                              rooms: [(name: String, mode: NotificationPrefs.ChannelMode)]) -> String {
+        var parts: [String] = []
+        if newArticles { parts.append("Artikel") }
+        if mentions { parts.append("Erwähnungen") }
+        let changed = rooms.filter { $0.mode != .mentions }
+        if changed.count > 2 {
+            parts.append("\(changed.count) Kanäle angepasst")
+        } else {
+            parts += changed.map { "\($0.name): \($0.mode.rawValue)" }
+        }
+        return parts.isEmpty ? "Aus" : parts.joined(separator: ", ")
+    }
+
+    static func one(hasFeed: Bool) -> String {
+        hasFeed ? "Video-Feed, Wiedergabeverlauf" : "Wiedergabeverlauf"
+    }
+}
+
+/// One row on the overview: a symbol in a coloured square, the page's name, its summary.
+struct MePageRow: View {
+    let page: Router.MePage
+    let detail: String
+
+    var body: some View {
+        NavigationLink(value: page) {
+            HStack(spacing: 12) {
+                Image(systemName: page.symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(page.tint, in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(page.title).font(.system(size: 16)).foregroundStyle(Theme.ink)
+                    Text(detail).font(.system(size: 13)).foregroundStyle(Theme.ink3).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.ink3)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(page.identifier)
+    }
+}
+
+/// One page under Ich.
+struct MePageView: View {
+    let page: Router.MePage
+    @ObservedObject var session: ChatSession
+    @ObservedObject var prefs: NotificationPrefs
+    @ObservedObject var router: Router
+    @ObservedObject var videoFeed: VideoFeedModel
+    @ObservedObject private var push = PushCenter.shared
+    @State private var confirmClearProgress = false
+    @State private var showLicenses = false
+    /// Captions in every video (CaptionsSetting); a CC tap in a player changes it too.
+    @AppStorage(CaptionsSetting.key) private var captionsOn = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                switch page {
+                case .notifications: notifications
+                case .one: one
+                case .privacy: MeModerationRows(session: session).padding(.top, 12)
+                case .account: account
+                case .about: about
+                }
+                Color.clear.frame(height: 30)
+            }
+        }
+        .background(Theme.group)
+        .navigationTitle(page.title)
+        .navigationBarTitleDisplayMode(.large)
+    }
+
+    // MARK: Mitteilungen
+
+    @ViewBuilder private var notifications: some View {
+        SettingsGroup {
+            SettingsRow(label: "Neue Artikel", detail: "Wenn iPhoneBlog einen Artikel veröffentlicht") {
+                Toggle("Neue Artikel", isOn: Binding(get: { prefs.newArticles }, set: prefs.setNewArticles)).labelsHidden()
+            }
+            // A reply names whom it answers, so it arrives as a mention: one rule, one switch
+            // (Alex O., 2026-12-04: two rows moved together).
+            SettingsRow(label: "Erwähnungen und Antworten", detail: "Wenn dich jemand @erwähnt oder dir antwortet") {
+                Toggle("Erwähnungen und Antworten", isOn: Binding(get: { prefs.mentions }, set: prefs.setMentions)).labelsHidden()
+            }
+            .accessibilityIdentifier("me.mentions")
+        }
+        .tint(Theme.tealBright)
+        .disabled(!prefs.hasLoaded)
+        .padding(.top, 12)
+
+        // One row per #one room (testers: too many pushes). "Nur Erwähnungen" is the default;
+        // "Alle" pushes every message there, "Aus" not even mentions.
+        if session.isOneMember, !session.oneRooms.isEmpty {
+            GroupHeader("#one-Kanäle")
+            SettingsGroup {
+                ForEach(session.oneRooms) { room in
+                    SettingsRow(label: room.name) {
+                        Menu {
+                            Picker(room.name, selection: Binding(get: { prefs.roomModes[room.id] ?? .mentions },
+                                                                 set: { prefs.setMode($0, roomID: room.id) })) {
+                                ForEach(NotificationPrefs.ChannelMode.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text((prefs.roomModes[room.id] ?? .mentions).rawValue)
+                                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
+                            }
+                            .font(.system(size: 16))
+                            .foregroundStyle(Theme.ink3)
+                        }
+                        .accessibilityIdentifier("me.roomMode.\(room.name)")
+                    }
+                }
+            }
+            .disabled(!prefs.hasLoaded)
+            footnote("Alle: jede neue Nachricht. Nur Erwähnungen: wenn dich jemand @erwähnt oder dir antwortet. Aus: nichts. Alles andere zählt nur zum Badge.")
+        }
+
+        if push.authorization == .denied {
+            Button("Mitteilungen sind in den Einstellungen aus. Dort erlauben") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            .font(Theme.Font.footnote)
+            .foregroundStyle(Theme.teal)
+            .padding(.horizontal, Theme.Space.page + 14)
+            .padding(.top, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: #one
+
+    @ViewBuilder private var one: some View {
+        if session.isOneMember, let feed = videoFeed.feed {
+            GroupHeader("Video-Feed")
+            SettingsGroup { VideoFeedRows(feed: feed, router: router) }
+            footnote("Die Adresse gehört nur dir. Gib sie nicht weiter.")
+        }
+        // Where each #one episode stopped, kept for the account (ADR-0001 §8).
+        GroupHeader("Wiedergabe")
+        SettingsGroup {
+            SettingsRow(label: "Untertitel") {
+                Toggle("", isOn: Binding(get: { captionsOn }, set: { CaptionsSetting.isOn = $0 }))
+                    .labelsHidden()
+                    .accessibilityIdentifier("me.captions")
+            }
+            .tint(Theme.coral)
+            Button { confirmClearProgress = true } label: {
+                SettingsRow(label: "Wiedergabeverlauf löschen", labelColor: Theme.coralText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("me.clearProgress")
+        }
+        footnote("Alle Videos und Podcasts in #one starten wieder von vorn, auf allen Geräten.")
+            .confirmationDialog("Wiedergabeverlauf löschen?", isPresented: $confirmClearProgress, titleVisibility: .visible) {
+                Button("Löschen", role: .destructive) {
+                    Task {
+                        let confirmed = await ProgressSync.shared.deleteAll()
+                        router.notice = confirmed ? "Wiedergabeverlauf gelöscht."
+                            : "Auf diesem Gerät gelöscht. Auf dem Server, sobald er erreichbar ist."
+                    }
+                }
+            } message: {
+                Text("Alle Videos und Podcasts in #one starten wieder von vorn, auf allen Geräten.")
+            }
+    }
+
+    // MARK: Konto
+
+    @ViewBuilder private var account: some View {
+        SettingsGroup {
+            LinkRow(label: "Konto auf iphoneblog.de", external: true) {
+                Task { if let url = await session.accountURL() { router.presentedURL = url } }
+            }
+            .accessibilityIdentifier("me.account")
+            MeDeleteAccountRow(router: router)
+        }
+        .padding(.top, 12)
+    }
+
+    // MARK: Über die App
+
+    @ViewBuilder private var about: some View {
+        SettingsGroup {
+            LinkRow(label: "Datenschutz") {
+                if let url = URL(string: Brand.oauthPolicyURI) { router.presentedURL = url }
+            }
+            .accessibilityIdentifier("me.privacy")
+            // As LegalLinks has it for those signed out (Thorsten, 2026-12-04).
+            LinkRow(label: "Impressum") {
+                if let url = URL(string: Brand.imprintURL) { router.presentedURL = url }
+            }
+            .accessibilityIdentifier("me.imprint")
+            LinkRow(label: "Lizenzen") { showLicenses = true }
+                .accessibilityIdentifier("me.licenses")
+        }
+        .padding(.top, 12)
+        .sheet(isPresented: $showLicenses) {
+            NavigationStack {
+                LicensesView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showLicenses = false } } }
+            }
+        }
+        Text("Version \(Bundle.main.shortVersion) (\(Bundle.main.buildNumber))")
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.ink3)
+            .padding(.top, 18)
+    }
+
+    private func footnote(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.ink3)
+            .padding(.horizontal, Theme.Space.page + 14)
+            .padding(.top, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

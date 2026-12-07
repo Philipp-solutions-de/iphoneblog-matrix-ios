@@ -4,17 +4,17 @@ import SwiftUI
 /// The episode that plays, as a card above the tab bar on every tab, as in Spotify (Thorsten,
 /// 2026-12-06, with Spotify's screen as the model): full width, its background the cover's colour
 /// darkened, the cover left, title and "Folge 527" in white, AirPlay and play or pause right, a
-/// thin line along the foot for how far it is. A tap opens its page in #one; a swipe down ends it.
+/// thin line along the foot for how far it is. A tap opens its page in #one; the × or a swipe down ends it.
 struct MiniPlayerHost: ViewModifier {
     @ObservedObject var players: EpisodePlayers
-    let router: Router
+    @ObservedObject var router: Router
 
     /// Above the floating tab bar (iOS 26: about 62 pt over the bottom safe area).
     private static let overTabBar: CGFloat = 66
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
-            if let player = players.nowPlaying {
+            if let player = players.nowPlaying, !showsOwnPage(player) {
                 MiniPlayer(player: player, router: router, players: players)
                     .padding(.horizontal, 8)
                     .padding(.bottom, Self.overTabBar)
@@ -22,6 +22,24 @@ struct MiniPlayerHost: ViewModifier {
             }
         }
         .animation(.spring(duration: 0.35), value: players.nowPlaying != nil)
+        .animation(.spring(duration: 0.35), value: players.nowPlaying.map(showsOwnPage))
+    }
+
+    /// Its own page is open, with the full controls: no mini player over them (Thorsten,
+    /// 2026-12-06; as Spotify hides it under the open player). A search's video page too.
+    private func showsOwnPage(_ player: EpisodePlayer) -> Bool {
+        guard let episode = player.episode else { return false }
+        switch router.tab {
+        case .chat:
+            guard let last = router.chatPath.last else { return false }
+            if last == .episode(episode) { return true }
+            if case .video = last { return true }
+            return false
+        case .blog:
+            return router.blogPath.last == .episode(episode)
+        default:
+            return false
+        }
     }
 }
 
@@ -71,6 +89,18 @@ struct MiniPlayer: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(player.playing ? "Pause" : "Abspielen")
                 .accessibilityIdentifier("miniplayer.play")
+
+                // Ends it, as a swipe down does (Thorsten, 2026-12-06: a small ×, as YouTube has).
+                Button { players.dismissNowPlaying() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 32, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Wiedergabe beenden")
+                .accessibilityIdentifier("miniplayer.close")
             }
             .padding(.leading, 8)
             .padding(.trailing, 6)

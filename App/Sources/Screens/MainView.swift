@@ -148,8 +148,10 @@ struct MainView: View {
         #endif
     }
 
-    /// Blog, one, (two,) Für dich, Ich and, at the end, the search (iOS 26's search tab). Never
-    /// more than 5 (Router.Tab).
+    /// Blog, one, (two,) Für dich, Suche, Ich: "Ich" at the far right with the search before it
+    /// (Thorsten, 2026-12-06), so the search is a plain tab, not iOS's search tab, which always
+    /// stands apart at the end. Signed out or without #one: Blog, one, Suche. Never more than 5
+    /// (Router.Tab).
     private var tabs: some View {
         TabView(selection: $router.tab) {
             Tab("Blog", systemImage: "doc.richtext", value: Router.Tab.blog) {
@@ -174,12 +176,14 @@ struct MainView: View {
                     LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                 }
                 .badge(router.forYouBadge)
+            }
+            Tab("Suche", systemImage: "magnifyingglass", value: Router.Tab.search) {
+                SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
+            }
+            if let session, router.isMember {
                 Tab("Ich", systemImage: "person", value: Router.Tab.me) {
                     LazyTab(.me, router: router) { MeView(session: session, prefs: session.notificationPrefs, router: router) }
                 }
-            }
-            Tab(value: Router.Tab.search, role: .search) {
-                SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
             }
         }
     }

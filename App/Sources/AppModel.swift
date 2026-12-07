@@ -21,6 +21,9 @@ final class AppModel: ObservableObject {
                 // Playback progress goes to the account's progress service (ADR-0001 §7).
                 ProgressSync.shared.account = { [weak session] in session?.progressAccount() }
                 Task { await ProgressSync.shared.sync() }
+                // The episode list from the start (the kept page at once, then the route), so
+                // an article's video or podcast plays in the app's player (BlogMedia).
+                Task { await session.episodes.load() }
             } else {
                 DiscussionStore.shared.token = { nil }
                 // Signed out, progress stays on the device.
@@ -251,8 +254,8 @@ final class AppModel: ObservableObject {
     /// was reset), as AuthGuard established: MAS refused the refresh token, or the token kept
     /// being refused while MAS answered. Signs out on this device, without calling the server,
     /// and says why.
-    func sessionLost() async {
-        guard case .signedIn(let session) = state else { return }
+    func sessionLost(_ lost: ChatSession) async {
+        guard case .signedIn(let session) = state, session === lost else { return }
         log.error("session lost: the server refused the token")
         authErrorHandle = nil
         // The screen changes first: stopping sync and removing the pusher talk to a server that
@@ -313,7 +316,12 @@ final class AppModel: ObservableObject {
 
     private func begin(_ client: Client) async throws {
         let session = try ChatSession(client: client, router: router)
-        session.onAuthLost = { [weak self] in Task { await self?.sessionLost() } }
+        // Only this session's own end counts: a session signed out before keeps its AuthGuard
+        // and its thread-name loads for a moment, and their verdict on the revoked token must not
+        // end the session signed in since (2026-12-06: signed in, #one flashed, signed out).
+        session.onAuthLost = { [weak self, weak session] in
+            Task { if let session { await self?.sessionLost(session) } }
+        }
         // The SDK reports the same "unknown token" when its refresh merely hit a restarting MAS;
         // AuthGuard checks before anything ends (Alex's logouts on deploy days).
         let delegate = AuthErrorDelegate { [weak session] isSoftLogout in

@@ -16,22 +16,26 @@ final class EpisodePlayer: ObservableObject {
     /// Every player the app made, to know whether one plays (PickerClick keeps quiet then).
     private static let all = NSHashTable<AVPlayer>.weakObjects()
     static var anyPlaying: Bool { all.allObjects.contains { $0.rate > 0 } }
+    /// The app holds the playback session: one plays, or one is paused in the mini player and
+    /// the lock screen (the cover flow's click must not take the session away then).
+    @MainActor static var holdsSession: Bool { anyPlaying || EpisodePlayers.shared.nowPlaying != nil || NowPlaying.current != nil }
     @Published private(set) var started = false
     /// Not published: it moves four times a second; what the page shows (caption, labels) is.
     private(set) var position: Double = 0
     @Published private(set) var duration: Double = 0
-    @Published var captionsOn = true {
+    /// Captions on or off: the one setting for every video, episode and card alike (Ich ›
+    /// Videos › Untertitel). Off until someone turns them on; a tap on CC in any player changes
+    /// the setting, and every open player follows (Thorsten, 2026-12-06: "Closed Captions in
+    /// Videos sollten defaultmäßig aus sein … Wenn man sie in einem Video ändert, ändert sich
+    /// aber auch der globale Schalter").
+    @Published var captionsOn = CaptionsSetting.isOn {
         didSet {
+            guard captionsOn != oldValue else { return }
             updateCaption()
-            // A card video's choice is kept for the next one (property observers do not run in
-            // init, so only a tap saves it).
-            if episode == nil { UserDefaults.standard.set(captionsOn, forKey: Self.cardCaptionsKey) }
+            CaptionsSetting.isOn = captionsOn
         }
     }
-    /// Captions in an article card's video: off until the reader turns them on, then on for
-    /// every card video on this device until turned off (Thorsten, 2026-11-21: "CC sollen
-    /// default off sein und brauchen einen toggle").
-    static let cardCaptionsKey = "cardCaptionsOn"
+    private var captionsWatch: AnyCancellable?
     @Published private(set) var speed: Float = 1
     @Published private(set) var caption: String?
     @Published private(set) var hasCaptions = false
@@ -52,6 +56,12 @@ final class EpisodePlayer: ObservableObject {
     /// from its manifest, which changes while the encode goes on.
     private let resolveFile: @MainActor () async -> URL?
     private var preparing: Task<Void, Never>?
+    /// A card video's article title, for the lock screen.
+    var cardTitle: String?
+    /// A card video's poster, for the lock screen.
+    var cardPoster: URL?
+    /// The lock screen's cover.
+    var artworkURL: URL? { episode?.poster ?? cardPoster }
 
     init(episode: Episode, progress: PlaybackProgress) {
         self.episode = episode
@@ -63,6 +73,18 @@ final class EpisodePlayer: ObservableObject {
         duration = Double(episode.durationS ?? 0)
         if let entry = progress.entry(episode.videoID), entry.started { position = entry.position }
         hasCaptions = captionURL != nil
+        followCaptionsSetting()
+    }
+
+    /// The setting changed elsewhere (Ich or another player): this player follows.
+    private func followCaptionsSetting() {
+        captionsWatch = NotificationCenter.default.publisher(for: CaptionsSetting.changed)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.captionsOn != CaptionsSetting.isOn else { return }
+                    self.captionsOn = CaptionsSetting.isOn
+                }
+            }
     }
 
     /// An article's video in its Blog card: the same player, controls and captions.
@@ -77,7 +99,7 @@ final class EpisodePlayer: ObservableObject {
         duration = durationS ?? 0
         if let entry = progress.entry(videoID), entry.started { position = entry.position }
         hasCaptions = captions != nil
-        captionsOn = UserDefaults.standard.bool(forKey: Self.cardCaptionsKey)
+        followCaptionsSetting()
     }
 
     /// Loads the chosen file, seeks to "Weiter ab", fetches the captions. Once.
@@ -92,8 +114,6 @@ final class EpisodePlayer: ObservableObject {
     private func load() async {
         guard let url = await resolveFile() else { return }
         let item = AVPlayerItem(url: url)
-        // Title and picture for the lock screen and Control Center (a podcast plays on there).
-        if let episode { item.externalMetadata = await Self.nowPlaying(episode) }
         player.replaceCurrentItem(with: item)
         if position > 0 { player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in } }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
@@ -103,10 +123,18 @@ final class EpisodePlayer: ObservableObject {
             let rate = player.rate
             Task { @MainActor in
                 guard let self else { return }
-                if rate > 0 { self.started = true; if Self.speeds.contains(rate) { self.speed = rate } }
+                // Started from the system controls too: the lock screen's skip buttons follow it.
+                if rate > 0 { self.started = true; NowPlayingSkip.activate(self); if Self.speeds.contains(rate) { self.speed = rate } }
                 // Paused, or played to the end: the place goes to the other devices now.
                 else if self.started { self.record(); self.progress.flush() }
                 if (rate > 0) != self.playing { self.playing = rate > 0 }
+                if rate > 0 {
+                    // One at a time (Thorsten, 2026-12-06): another of the app's players pauses.
+                    Self.pauseOthers(than: self.player)
+                    NowPlaying.take(self)
+                } else {
+                    NowPlaying.update(self)
+                }
             }
         }
         if let captionURL {
@@ -117,24 +145,38 @@ final class EpisodePlayer: ObservableObject {
     /// A podcast is speech; a video is a film.
     private var sessionMode: AVAudioSession.Mode { episode?.isAudio == true ? .spokenAudio : .moviePlayback }
 
-    private static func nowPlaying(_ episode: Episode) async -> [AVMetadataItem] {
-        func item(_ identifier: AVMetadataIdentifier, _ value: NSCopying & NSObjectProtocol) -> AVMutableMetadataItem {
-            let item = AVMutableMetadataItem()
-            item.identifier = identifier
-            item.value = value
-            item.extendedLanguageTag = "und"
-            return item
-        }
-        var items = [item(.commonIdentifierTitle, episode.title as NSString),
-                     item(.iTunesMetadataTrackSubTitle, (episode.isAudio ? "Kalenderwochen" : "Gewusst wie") as NSString)]
-        if let poster = episode.poster, let (data, _) = try? await URLSession.shared.data(from: poster) {
-            items.append(item(.commonIdentifierArtwork, data as NSData))
-        }
-        return items
+    /// The lock screen's title: the episode's, or a card video's article.
+    var title: String { episode?.title ?? cardTitle ?? "iPhoneBlog" }
+    /// The lock screen's second line.
+    var show: String? { episode.map { $0.isAudio ? "Kalenderwochen" : "Gewusst wie" } }
+    /// Where it stands now, from the player itself (`position` lags by up to a tick).
+    var currentSeconds: Double {
+        let now = player.currentTime().seconds
+        return now.isFinite && now > 0 ? now : position
+    }
+
+    /// Pauses every other player of the app, and the blog page's own audio and video.
+    private static func pauseOthers(than player: AVPlayer) {
+        for other in all.allObjects where other !== player && other.rate > 0 { other.pause() }
+        pauseWebMedia?()
+    }
+
+    /// Pauses every player of the app (the blog page started media the app does not know).
+    static func pauseAll() {
+        for player in all.allObjects where player.rate > 0 { player.pause() }
+    }
+
+    /// Set by the Blog tab: pauses the audio and video in its web page.
+    static var pauseWebMedia: (() -> Void)?
+
+    func pause() {
+        player.pause()
+        record()
     }
 
     func play() {
         started = true
+        NowPlayingSkip.activate(self)
         Task {
             await prepare()
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
@@ -146,6 +188,7 @@ final class EpisodePlayer: ObservableObject {
     /// Plays from a given second: a video passage the search found.
     func play(from seconds: Double) {
         started = true
+        NowPlayingSkip.activate(self)
         position = max(0, seconds)
         Task {
             await prepare()
@@ -161,7 +204,7 @@ final class EpisodePlayer: ObservableObject {
 
     /// Play or pause (the audio page's big button).
     func togglePlay() {
-        if player.rate > 0 { player.pause(); record() } else { play() }
+        if player.rate > 0 { pause() } else { play() }
     }
 
     /// To a second: the scrubber, a transcript line.
@@ -194,6 +237,7 @@ final class EpisodePlayer: ObservableObject {
         record()
         progress.flush()
         updateCaption()
+        NowPlaying.update(self)
     }
 
     /// A speed from the player's menu.
@@ -201,6 +245,7 @@ final class EpisodePlayer: ObservableObject {
         speed = value
         player.defaultRate = value
         if player.rate > 0 { player.rate = value }
+        NowPlaying.update(self)
     }
 
     /// 1× → 1,25× → 1,5× → 2× → 1×.
@@ -209,6 +254,7 @@ final class EpisodePlayer: ObservableObject {
         speed = Self.speeds[(index + 1) % Self.speeds.count]
         player.defaultRate = speed
         if player.rate > 0 { player.rate = speed }
+        NowPlaying.update(self)
     }
 
     static func speedLabel(_ speed: Float) -> String {
@@ -226,6 +272,7 @@ final class EpisodePlayer: ObservableObject {
         record()
         progress.flush()
         player.pause()
+        NowPlaying.release(self)
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         rateObserver = nil
@@ -233,7 +280,7 @@ final class EpisodePlayer: ObservableObject {
 
     private func tick(_ seconds: Double) {
         guard seconds.isFinite else { return }
-        if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0, itemDuration != duration { duration = itemDuration }
+        if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0, itemDuration != duration { duration = itemDuration; NowPlaying.update(self) }
         // Before the first frame the player reports 0; the saved position stays until it moves.
         if seconds > 0 || started { position = seconds }
         updateCaption()
@@ -404,6 +451,24 @@ enum OrientationGate {
     @MainActor static var mask: UIInterfaceOrientationMask {
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }
         return allowLandscape ? .allButUpsideDown : .portrait
+    }
+}
+
+/// Captions on or off for every video in the app, kept on this device. Off by default.
+enum CaptionsSetting {
+    /// The stored name keeps the card videos' earlier choice (it was theirs alone until
+    /// 2026-12-06).
+    static let key = "cardCaptionsOn"
+    /// Posted on the main thread when the setting changes.
+    static let changed = Notification.Name("CaptionsSettingChanged")
+
+    @MainActor static var isOn: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set {
+            guard newValue != isOn else { return }
+            UserDefaults.standard.set(newValue, forKey: key)
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
     }
 }
 

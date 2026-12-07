@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The search over the blog and #one (ADR-0010) as iOS 26's search tab: the magnifier at the
+/// The search over the blog and #one (ADR-0010) as a tab before "Ich" (Thorsten, 2026-12-06; first iOS 26 search tab: the magnifier at the
 /// tab bar's end, its field in the tab bar's place at the bottom, as in Music, Podcasts and the
 /// App Store (Thorsten, 2026-12-06: variant 3, after a magnifier on every tab and an overlay that
 /// "nach Web aussah"). The tab's screen: the system search field, the filters as its scope bar,
