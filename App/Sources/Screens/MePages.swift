@@ -14,23 +14,15 @@ extension Router.MePage {
         }
     }
 
+    /// The app's own icons: outline symbols in the line style of the tab bar and the #one room
+    /// tiles (#199); #one keeps its tab's number sign.
     var symbol: String {
         switch self {
-        case .notifications: return "bell.fill"
-        case .one: return "play.fill"
-        case .privacy: return "hand.raised.fill"
-        case .account: return "person.fill"
-        case .about: return "info"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .notifications: return Theme.coralButton
-        case .one: return Theme.coral
-        case .privacy: return Color(.systemIndigo)
-        case .account: return Theme.teal
-        case .about: return Color(.systemGray)
+        case .notifications: return "bell"
+        case .one: return "number"
+        case .privacy: return "hand.raised"
+        case .account: return "person"
+        case .about: return "info.circle"
         }
     }
 
@@ -69,7 +61,8 @@ enum MeSummary {
     }
 }
 
-/// One row on the overview: a symbol in a coloured square, the page's name, its summary.
+/// One row on the overview: its icon on a tile, the page's name, its summary. Every tile has the
+/// same soft accent background (#199: five colours were too much).
 struct MePageRow: View {
     let page: Router.MePage
     let detail: String
@@ -78,10 +71,10 @@ struct MePageRow: View {
         NavigationLink(value: page) {
             HStack(spacing: 12) {
                 Image(systemName: page.symbol)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.teal)
                     .frame(width: 28, height: 28)
-                    .background(page.tint, in: RoundedRectangle(cornerRadius: 7))
+                    .background(Theme.tealSoft, in: RoundedRectangle(cornerRadius: 7))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(page.title).font(.system(size: 16)).foregroundStyle(Theme.ink)

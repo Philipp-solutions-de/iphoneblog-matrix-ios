@@ -613,6 +613,10 @@ nonisolated enum ChatThreadSections {
 
     static func pageSize(_ kind: Kind) -> Int { kind == .pinned ? 5 : 25 }
 
+    /// Only Angeheftet and Ausgeblendet fold. Folding "Neueste" left an empty screen (phlp,
+    /// 2026-12-07: "Dann kann man das auch gleich sein lassen"), so it is always open.
+    static func isFoldable(_ kind: Kind) -> Bool { kind != .recent }
+
     static func split<T>(_ items: [T], pinRank: (T) -> Int?, isHidden: (T) -> Bool,
                          lastActivity: (T) -> Date) -> [Kind: [T]] {
         var pinned: [(Int, T)] = []
@@ -641,7 +645,6 @@ struct ChatThreadsListView: View {
     @State private var mineOnly = false
     /// Each section open or folded, kept on this device.
     @AppStorage("threads.section.pinned.open") private var pinnedOpen = true
-    @AppStorage("threads.section.recent.open") private var recentOpen = true
     @AppStorage("threads.section.hidden.open") private var hiddenOpen = false
     /// How many of each section show; "Mehr anzeigen" adds a page.
     @State private var limits: [ChatThreadSections.Kind: Int] = [:]
@@ -700,7 +703,7 @@ struct ChatThreadsListView: View {
             .accessibilityIdentifier("threads.filter")
             LazyVStack(alignment: .leading, spacing: compact ? 8 : 10) {
                 section(.pinned, title: ChatKitStrings.sectionPinned, items: sections[.pinned] ?? [], open: $pinnedOpen)
-                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: $recentOpen)
+                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: .constant(true))
                 section(.hidden, title: ChatKitStrings.sectionHidden, items: sections[.hidden] ?? [], open: $hiddenOpen)
             }
             .padding(.horizontal, style.metrics.page - 4)
@@ -737,37 +740,46 @@ struct ChatThreadsListView: View {
         }
     }
 
-    /// One section: a header with its count that folds it, its threads a page at a time, and
-    /// "Mehr anzeigen" while there are more. An empty section shows nothing.
+    /// One section: a header with its count (that folds it, where the section folds), its threads
+    /// a page at a time, and "Mehr anzeigen" while there are more. An empty section shows nothing.
     @ViewBuilder
     private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>) -> some View {
         if !items.isEmpty {
             let limit = limits[kind] ?? ChatThreadSections.pageSize(kind)
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { open.wrappedValue.toggle() }
-            } label: {
-                // The whole row is the target, 56 pt high, the label centred (Thorsten, 2026-12-06:
-                // "einfach höher, sodass man es leichter tappen kann").
-                HStack(spacing: 6) {
-                    Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(style.colors.ink2)
-                    Text("\(items.count)").font(.system(size: 14, weight: .semibold)).foregroundStyle(style.colors.ink3)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(style.colors.ink2)
-                        .rotationEffect(.degrees(open.wrappedValue ? 90 : 0))
-                        .frame(width: 44, height: 56)
+            if ChatThreadSections.isFoldable(kind) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { open.wrappedValue.toggle() }
+                } label: {
+                    // The whole row is the target, 56 pt high, the label centred (Thorsten, 2026-12-06:
+                    // "einfach höher, sodass man es leichter tappen kann").
+                    HStack(spacing: 6) {
+                        sectionTitle(title, count: items.count)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(style.colors.ink2)
+                            .rotationEffect(.degrees(open.wrappedValue ? 90 : 0))
+                            .frame(width: 44, height: 56)
+                    }
+                    .padding(.leading, 4)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .padding(.leading, 4)
-                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                // A section break above every section but the first.
+                .padding(.top, kind == .pinned ? 0 : 10)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(open.wrappedValue ? "geöffnet" : "zugeklappt")
+                .accessibilityIdentifier("threads.section.\(kind.rawValue)")
+            } else {
+                // Same height and break as a folding header, without the chevron and the tap.
+                HStack(spacing: 6) { sectionTitle(title, count: items.count) }
+                    .padding(.leading, 4)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .padding(.top, kind == .pinned ? 0 : 10)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("threads.section.\(kind.rawValue)")
             }
-            .buttonStyle(.plain)
-            // A section break above every section but the first.
-            .padding(.top, kind == .pinned ? 0 : 10)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(open.wrappedValue ? "geöffnet" : "zugeklappt")
-            .accessibilityIdentifier("threads.section.\(kind.rawValue)")
             if open.wrappedValue {
                 ForEach(items.prefix(limit)) { entry in row(entry) }
                 if items.count > limit {
@@ -785,6 +797,13 @@ struct ChatThreadsListView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func sectionTitle(_ title: String, count: Int) -> some View {
+        Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(style.colors.ink2)
+        Text("\(count)").font(.system(size: 14, weight: .semibold)).foregroundStyle(style.colors.ink3)
+        Spacer()
     }
 
     private func row(_ entry: ChatThreadEntry) -> some View {
