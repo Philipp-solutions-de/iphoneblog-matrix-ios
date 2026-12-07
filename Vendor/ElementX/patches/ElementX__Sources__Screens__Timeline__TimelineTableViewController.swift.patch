@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Screens/Timeline/TimelineTableViewController.swift
 +++ b/ElementX/Sources/Screens/Timeline/TimelineTableViewController.swift
-@@ -262,6 +262,11 @@
+@@ -262,6 +262,22 @@
          tableView.contentOffset.y = -1
          hasAppearedOnce = true
          paginatePublisher.send()
@@ -9,10 +9,21 @@
 +    override func viewWillDisappear(_ animated: Bool) {
 +        super.viewWillDisappear(animated)
 +        recordReadPosition() // iPhoneBlog
++    }
++    
++    /// iPhoneBlog: a bar floating over the top of the timeline (`chatTimelineTopInset`). The table
++    /// is flipped, so the visual top is its bottom inset. Not through the safe area: the flipped
++    /// table would put that at the visual bottom, and its self-sizing cells there grow by it.
++    var topOverlayInset: CGFloat = 0 {
++        didSet {
++            guard topOverlayInset != oldValue else { return }
++            tableView.contentInset.bottom = topOverlayInset
++            tableView.verticalScrollIndicatorInsets.bottom = topOverlayInset
++        }
      }
      
      override func viewWillLayoutSubviews() {
-@@ -361,7 +366,13 @@
+@@ -361,7 +377,13 @@
          let newestItemIdentifier = snapshot.mainItemIdentifiers.first
          let currentNewestItemIdentifier = currentSnapshot.mainItemIdentifiers.first
          let newestItemIDChanged = snapshot.numberOfMainItems > 0 && currentSnapshot.numberOfMainItems > 0 && newestItemIdentifier != currentNewestItemIdentifier
@@ -27,7 +38,7 @@
          
          let layout: Layout? = if !isLive, newestItemIDChanged {
              snapshotLayout()
-@@ -399,6 +410,8 @@
+@@ -399,6 +421,8 @@
          }
          tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
          scrollDirectionPublisher.send(.bottom)
@@ -36,7 +47,7 @@
      }
      
      /// Scrolls to the oldest item in the timeline.
-@@ -432,7 +445,9 @@
+@@ -432,7 +456,9 @@
                  // Scrolling to the middle created a small bump in the timeline
                  // Using top, which is bottom in the reversed timeline helps with rendering
                  // in full long messages and images
@@ -47,7 +58,7 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -555,17 +570,47 @@
+@@ -555,17 +581,47 @@
          isDraggingScrollView = false
          if !decelerate {
              scrollViewIsScrolling = false
