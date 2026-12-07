@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Screens/Timeline/TimelineInteractionHandler.swift
 +++ b/ElementX/Sources/Screens/Timeline/TimelineInteractionHandler.swift
-@@ -176,14 +176,12 @@
+@@ -176,14 +176,19 @@
                  return
              }
              
@@ -15,12 +15,19 @@
 +            guard let url = ChatKitLinks.message?(roomProxy.id, roomProxy.infoPublisher.value.canonicalAlias, eventID) else {
 +                actionsSubject.send(.displayErrorToast(L10n.errorFailedCreatingThePermalink))
 +                return
-             }
++            }
 +            UIPasteboard.general.url = url
++        case .sharePermalink:
++            guard let eventID = eventTimelineItem.id.eventID,
++                  let url = ChatLinkShare.url(roomID: roomProxy.id, alias: roomProxy.infoPublisher.value.canonicalAlias, eventID: eventID) else {
++                actionsSubject.send(.displayErrorToast(L10n.errorFailedCreatingThePermalink))
++                return
+             }
++            ChatLinkShare.present(url)
          case .redact:
              break // Handled above, before the timeline item is looked up.
          case .reply:
-@@ -228,6 +226,9 @@
+@@ -228,6 +233,9 @@
          case .translate:
              guard let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol else { return }
              actionsSubject.send(.showTranslation(text: messageTimelineItem.body))
@@ -30,15 +37,14 @@
          }
          
          if action.switchToDefaultComposer {
-@@ -273,10 +274,14 @@
-         default:
+@@ -274,9 +282,13 @@
              text = messageTimelineItem.body
          }
-+        
+         
 +        // iphoneblog: `body` holds a mention only as its name, its link is in `formatted_body`;
 +        // the plain composer gets the link back, or the edit loses the mention (ComposerText).
 +        let editable = ComposerText.editable(body: text, html: htmlText)
-         
++        
          // Always update the mode first and then the text so that the composer has time to save the text draft
          actionsSubject.send(.composer(action: .setMode(mode: .edit(originalEventOrTransactionID: eventOrTransactionID, type: editType))))
 -        actionsSubject.send(.composer(action: .setText(plainText: text, htmlText: htmlText)))

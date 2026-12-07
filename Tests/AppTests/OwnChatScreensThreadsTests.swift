@@ -139,6 +139,8 @@ private final class HostSpy: ChatHost {
     func reportMessage(roomID: String, eventID: String) {}
     func offersGIFs(roomID: String) -> Bool { false }
     func isTextOnly(roomID: String) -> Bool { false }
+    func isDiscussionRoom(roomID: String) -> Bool { false }
+    func discussionParticipants(roomID: String, rootEventID: String) async -> Set<String> { [] }
     func pickGIF(roomID: String, send: @escaping @MainActor (String, Int?, Int?, Int?) -> Void) {}
     func gifNeedsTags(sha256: String) async -> Bool { false }
     func tagGIF(sha256: String, tags: [String]) async {}

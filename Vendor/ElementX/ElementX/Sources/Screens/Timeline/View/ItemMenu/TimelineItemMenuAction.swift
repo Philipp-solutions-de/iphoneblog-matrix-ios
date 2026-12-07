@@ -59,6 +59,8 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
     case removeCaption
     case editPoll
     case copyPermalink
+    /// iphoneblog: the message's link in the system share sheet (ChatLinkShare).
+    case sharePermalink
     case redact(isMedia: Bool)
     case reply(isThread: Bool)
     case replyInThread
@@ -160,6 +162,8 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
             Label(L10n.actionEditPoll, icon: \.edit)
         case .copyPermalink:
             Label(L10n.actionCopyLinkToMessage, icon: \.link)
+        case .sharePermalink:
+            Label("Link teilen", systemImage: "square.and.arrow.up")
         case .reply(let isThread):
             Label(isThread ? L10n.actionReplyInThread : L10n.actionReply, icon: \.reply)
         case .replyInThread:

@@ -28,8 +28,11 @@
          
          if item.isEditable, canCurrentUserSendMessage {
              if item.supportsMediaCaption {
-@@ -83,18 +77,12 @@
+@@ -81,20 +75,15 @@
+         
+         if item.isRemoteMessage {
              actions.append(.copyPermalink)
++            actions.append(.sharePermalink)
          }
          
 -        if canCurrentUserPin, let eventID = item.id.eventID {
@@ -50,3 +53,12 @@
          } else if item.hasMediaCaption {
              actions.append(.copyCaption)
          }
+@@ -148,7 +137,7 @@
+     }
+     
+     private func makeEncryptedItemActions() -> TimelineItemMenuActions? {
+-        var actions: [TimelineItemMenuAction] = [.copyPermalink]
++        var actions: [TimelineItemMenuAction] = [.copyPermalink, .sharePermalink]
+         
+         if isViewSourceEnabled {
+             actions.append(.viewSource)

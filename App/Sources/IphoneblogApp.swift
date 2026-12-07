@@ -5,12 +5,19 @@ struct IphoneblogApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
 
+    init() {
+        // Darstellung (Ich) on every window, the ones that appear later too.
+        AppAppearance.watchNewWindows()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
                 .tint(Theme.teal)
-                .preferredColorScheme(Self.forcedScheme)
+                // Darstellung (Ich): on the windows, not preferredColorScheme, so the UIKit
+                // screens and sheets follow and Automatisch returns to the system's at once.
+                .onAppear { AppAppearance.apply() }
                 .task { await model.restore() }
                 // Chat links on chat.iphoneblog.de (universal links) open the message in the app.
                 .onOpenURL { model.open($0) }
@@ -18,22 +25,6 @@ struct IphoneblogApp: App {
                 .background(PerfInstrumentsHook().frame(width: 0, height: 0))
                 .onAppear { MetricsReporter.shared.start() }
         }
-    }
-}
-
-extension IphoneblogApp {
-    /// Screenshot runs in dark or light without touching the simulator's setting
-    /// (IPHONEBLOG_APPEARANCE=dark|light, debug builds); otherwise the system's.
-    static var forcedScheme: ColorScheme? {
-        #if DEBUG
-        switch ProcessInfo.processInfo.environment["IPHONEBLOG_APPEARANCE"] {
-        case "dark": return .dark
-        case "light": return .light
-        default: return nil
-        }
-        #else
-        return nil
-        #endif
     }
 }
 
