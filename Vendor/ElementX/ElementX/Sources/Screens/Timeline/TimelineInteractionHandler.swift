@@ -182,6 +182,13 @@ class TimelineInteractionHandler {
                 return
             }
             UIPasteboard.general.url = url
+        case .sharePermalink:
+            guard let eventID = eventTimelineItem.id.eventID,
+                  let url = ChatLinkShare.url(roomID: roomProxy.id, alias: roomProxy.infoPublisher.value.canonicalAlias, eventID: eventID) else {
+                actionsSubject.send(.displayErrorToast(L10n.errorFailedCreatingThePermalink))
+                return
+            }
+            ChatLinkShare.present(url)
         case .redact:
             break // Handled above, before the timeline item is looked up.
         case .reply:
