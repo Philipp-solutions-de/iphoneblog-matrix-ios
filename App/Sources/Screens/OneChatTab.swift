@@ -305,7 +305,7 @@ struct OneRoomView: View {
                     bar
                     room
                 }
-            case .glass:
+            case .glass, .drop:
                 // The bar floats over the room: the messages run on behind the glass, and the
                 // inset keeps the oldest one reachable below it (2026-12-06).
                 ZStack(alignment: .top) {
@@ -372,10 +372,19 @@ private struct RoomBar: View {
     @State private var shown: String?
     @State private var width: CGFloat = 0
     @State private var visible: Set<String> = []
+    /// Drop style: the span the drop stretches over while it travels; nil when it rests on a pill.
+    @State private var stretch: ClosedRange<CGFloat>?
+    /// Drop style: a count per room, raised when that room's pill is chosen, for its icon's hop.
+    @State private var hops: [String: Int] = [:]
+    @State private var taps = 0
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let spring = Animation.spring(duration: 0.32, bounce: 0.12)
+    /// Drop style: the drop pulls out fast, then settles with an overshoot.
+    private static let pull = Animation.spring(duration: 0.16, bounce: 0)
+    private static let settle = Animation.spring(duration: 0.45, bounce: 0.35)
+    private static let pullTime: TimeInterval = 0.17
     private static let roomDelay: TimeInterval = 0.28
     private static let height: CGFloat = 36
     private static let spacing: CGFloat = 8
@@ -417,11 +426,24 @@ private struct RoomBar: View {
     }
 
     /// The open pill: the rest of the row, at least its label and count.
-    private var openWidth: CGFloat {
+    private var openWidth: CGFloat { openWidth(open) }
+
+    private func openWidth(_ open: String?) -> CGFloat {
         guard let open, let room = rooms.first(where: { $0.id == open }) else { return 0 }
         let others = CGFloat(rooms.count - 1)
         let rest = width - 2 * Theme.Space.page - others * (inactiveWidth + Self.spacing)
         return max(Self.labelWidth(room) + badgeWidth(open), rest.rounded(.down))
+    }
+
+    /// Where a room's pill sits in the row (from the row's leading edge) with `open` open.
+    private func span(of id: String?, open: String?) -> ClosedRange<CGFloat> {
+        var x: CGFloat = 0
+        for room in rooms {
+            let w = room.id == open ? openWidth(open) : inactiveWidth
+            if room.id == id { return x...(x + w) }
+            x += w + Self.spacing
+        }
+        return 0...0
     }
 
     // MARK: Edge dots
@@ -443,7 +465,7 @@ private struct RoomBar: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                GlassPills(glass: style == .glass, spacing: Self.spacing) {
+                GlassPills(glass: style.isGlass, spacing: Self.spacing) {
                     HStack(spacing: Self.spacing) {
                         ForEach(rooms) { room in
                             chip(room, proxy: proxy)
@@ -454,10 +476,14 @@ private struct RoomBar: View {
                         }
                     }
                 }
+                // Outside the glass container, which draws its glass over what it holds: the drop
+                // under the row, the open pill's label on top of it.
+                .background(alignment: .leading) { if style == .drop { drop } }
                 .padding(.horizontal, Theme.Space.page)
                 .padding(.vertical, 8)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .sensoryFeedback(.impact(weight: .light), trigger: taps)
             .accessibilityIdentifier("one.roomBar")
             .onChange(of: current) { _, id in
                 // Opened elsewhere (the hub, a mention): no spring, the pill is simply there.
@@ -490,18 +516,51 @@ private struct RoomBar: View {
     private func tap(_ id: String, proxy: ScrollViewProxy) {
         guard id != open else { return }
         if reduceMotion {
+            if style == .drop { taps += 1 }
             shown = id
             proxy.scrollTo(id)
             select(id)
             return
         }
-        withAnimation(Self.spring) {
-            shown = id
-            proxy.scrollTo(id)
+        if style == .drop {
+            // The drop: out of the old pill and long over both, then into the new one.
+            let from = span(of: open, open: open), to = span(of: id, open: id)
+            withAnimation(Self.pull) { stretch = min(from.lowerBound, to.lowerBound)...max(from.upperBound, to.upperBound) }
+            withAnimation(Self.spring) {
+                shown = id
+                proxy.scrollTo(id)
+            }
+            hops[id, default: 0] += 1
+            taps += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.pullTime) {
+                withAnimation(Self.settle) { stretch = nil }
+            }
+        } else {
+            withAnimation(Self.spring) {
+                shown = id
+                proxy.scrollTo(id)
+            }
         }
         // The room once the pill has (almost) arrived: the spring's completion came 0.6 s after
         // the tap, too late for the room; at 0.28 s the last frames move a pixel or two.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.roomDelay) { select(id) }
+    }
+
+    /// Drop style: the open pill's teal glass, on its own under the row, so it can stretch over
+    /// two pills on its way.
+    private var drop: some View {
+        let range = stretch ?? span(of: open, open: open)
+        return Group {
+            if #available(iOS 26, *) {
+                Color.clear.glassEffect(.regular.tint(Theme.roomPillOpen.opacity(PillSurface.openTint)), in: .capsule)
+            } else {
+                Capsule().fill(Theme.roomPillOpen)
+            }
+        }
+        .frame(width: range.upperBound - range.lowerBound, height: Self.height)
+        .offset(x: range.lowerBound)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var edgeDot: some View {
@@ -518,6 +577,7 @@ private struct RoomBar: View {
             HStack(spacing: 6) {
                 Image(systemName: OneRoomIcon.symbol(forRoom: room.name))
                     .font(.system(size: 15, weight: .semibold))
+                    .symbolEffect(.bounce, value: hops[room.id] ?? 0)
                     .frame(width: 20)
                     .overlay(alignment: .topTrailing) {
                         if !selected && count > 0 {
@@ -537,7 +597,8 @@ private struct RoomBar: View {
                     if count > 0 { badge(count: count, mentions: mentions(room.id)).transition(.opacity) }
                 }
             }
-            .foregroundStyle(selected ? .white : style == .glass ? Theme.ink2 : Theme.ink3)
+            .foregroundStyle(selected ? .white : style.isGlass ? Theme.ink2 : Theme.ink3)
+            .shadow(color: selected && style.isGlass ? .black.opacity(0.45) : .clear, radius: 1.5, y: 0.5)
             .frame(width: selected ? openWidth : inactiveWidth, height: Self.height)
             .modifier(PillSurface(style: style, selected: selected, id: room.id, namespace: pill))
             .contentShape(Capsule())
@@ -571,13 +632,18 @@ enum RoomPillStyle: String, CaseIterable, Identifiable {
     case teal
     /// Liquid Glass (iOS 26): the pills float over the messages, which run on behind them.
     case glass
+    /// Glass, and the teal leaves the old pill as a drop, stretches between the two and settles
+    /// into the new one with a slight overshoot; the new pill's icon hops (2026-12-07).
+    case drop
     static let key = "roomPillStyle"
     static let standard = RoomPillStyle.glass
     var id: String { rawValue }
+    var isGlass: Bool { self != .teal }
     var title: String {
         switch self {
         case .teal: "1 · Teal"
         case .glass: "2 · Glass (Standard)"
+        case .drop: "3 · Glass + Tropfen"
         }
     }
 }
@@ -608,11 +674,15 @@ private struct PillSurface: ViewModifier {
     let id: String
     let namespace: Namespace.ID
 
-    /// The open pill's teal: enough for its white label, the messages still showing through.
-    private static let openTint = 0.7
+    /// The open pill's teal, light enough to let the messages through (2026-12-07: "even more
+    /// transparent"); its white label keeps a thin shadow for contrast over what runs behind.
+    static let openTint = 0.45
 
     func body(content: Content) -> some View {
-        if style == .glass, #available(iOS 26, *) {
+        if style == .drop, selected {
+            // The drop is this pill's surface: it travels under the row (RoomBar.drop).
+            content
+        } else if style.isGlass, #available(iOS 26, *) {
             content
                 // The teal translucent too, as glass: an opaque tint made a solid pill.
                 .glassEffect(selected ? .regular.tint(Theme.roomPillOpen.opacity(Self.openTint)).interactive() : .regular.interactive(), in: .capsule)
@@ -620,7 +690,7 @@ private struct PillSurface: ViewModifier {
         } else {
             content.background {
                 ZStack {
-                    if style == .glass {
+                    if style.isGlass {
                         Capsule().fill(.ultraThinMaterial)
                     } else {
                         Capsule().fill(Theme.roomPill)
