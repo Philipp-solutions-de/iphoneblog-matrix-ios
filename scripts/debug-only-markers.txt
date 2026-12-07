@@ -12,3 +12,5 @@ iphoneblog/test-gate-beta
 beta test gate cookie set
 # TestStart.swift: the UI tests' start link
 iphoneblog-ui-test-start
+# Mediathek.swift: the UI tests' compact window on an iPad
+IPHONEBLOG_FORCE_COMPACT_WIDTH
