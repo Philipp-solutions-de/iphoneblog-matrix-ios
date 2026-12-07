@@ -443,9 +443,12 @@ jobs:
         if: failure()
         run: |
           mkdir -p build/crashes
-          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'iphoneblog*.ips' -mmin -60 \
+          # Every report of the last hour, any name or case: no report at all means a kill
+          # (watchdog, jetsam), not a crash. The listing shows what was there.
+          ls -lt "$HOME/Library/Logs/DiagnosticReports" 2>&1 | head -30 || true
+          find "$HOME/Library/Logs/DiagnosticReports" -iname '*.ips' -mmin -60 \
             -exec cp {} build/crashes/ \; 2>/dev/null || true
-          ls build/crashes
+          ls -l build/crashes
 
       - name: Keep the logs
         if: always()
