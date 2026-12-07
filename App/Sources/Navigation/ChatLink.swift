@@ -2,16 +2,18 @@ import Foundation
 
 /// Readable links to rooms and messages on our own domain (Thorsten, 2026-11-17, from Philip's
 /// report: "Link kopieren" gave a raw matrix.to link with room ID and via). One form, agreed with
-/// the web chat at chat.iphoneblog.de, which routes the same paths and copies the same links:
+/// the web chat at chat.iphoneblog.de (web columns.ts messageHash; iOS #238, web #80), which
+/// routes the same paths and copies the same links:
 ///
 ///   https://chat.iphoneblog.de/#/<room>              the room
-///   https://chat.iphoneblog.de/#/<room>/$<event>     a message, thread replies included
+///   https://chat.iphoneblog.de/#/<room>/$<event>     a message: a post, a thread root or reply
 ///
 /// <room> is the canonical alias's localpart on our server, else the room ID, percent-encoded.
 /// The link carries no thread root: the opener reads the event and opens its thread if it has
-/// one, so a link stays right if a message moves into a thread. The chat server's
-/// apple-app-site-association hands these links to the app when it is installed. matrix.to links
-/// to rooms and messages keep working: parse reads both.
+/// one, so a link stays right if a message moves into a thread; a thread in the Blog room opens
+/// as its Beitragsdiskussion. The chat server's apple-app-site-association names the app for "/"
+/// with any fragment, so iOS hands these links to the app when it is installed. matrix.to links
+/// to rooms and messages keep working, and so does the later path form /r/<room>/$<event>.
 struct ChatLink: Equatable {
     /// A room by alias (full, "#one-chat:iphoneblog.de") or by ID ("!abc…", room v12 has no server).
     let room: String
@@ -28,7 +30,8 @@ struct ChatLink: Equatable {
 
     // MARK: Build
 
-    /// The link "Link kopieren" copies. `alias` is the room's canonical alias, if any.
+    /// The link "Link kopieren" copies and "Link teilen" shares. `alias` is the room's canonical
+    /// alias, if any.
     static func url(roomID: String, alias: String?, eventID: String?) -> URL? {
         var segments = [roomSegment(roomID: roomID, alias: alias)]
         if let eventID { segments.append(eventID) }
@@ -63,7 +66,16 @@ struct ChatLink: Equatable {
     static func parse(_ url: URL) -> ChatLink? {
         guard url.scheme == "https", let host = url.host?.lowercased() else { return nil }
         let fragment = url.fragment(percentEncoded: true) ?? ""
-        if host == base.host?.lowercased() { return parseOwn(fragment) }
+        if host == base.host?.lowercased() {
+            let path = url.path(percentEncoded: true)
+            // /r/<room>[/$<event>]: the path form agreed with the web for later (web #80). Read
+            // already, so this build opens such links once the AASA names /r/* and the apps
+            // write them; until then both apps write the fragment form.
+            if path.hasPrefix("/r/") { return parseOwn(String(path.dropFirst(3))) }
+            // Only the chat's start page carries fragment links; /app/privacy#… and the like do not.
+            guard path == "/" || path.isEmpty else { return nil }
+            return parseOwn(fragment)
+        }
         if host == "matrix.to" { return parseMatrixTo(fragment) }
         return nil
     }
@@ -121,5 +133,39 @@ struct ChatLink: Equatable {
         if parts.count == 1 { return ChatLink(room: first) }
         if parts.count == 2, isValidEventID(parts[1]) { return ChatLink(room: first, eventID: parts[1]) }
         return nil
+    }
+}
+
+/// Where an opened chat link leads, decided from what the server says about its room and event.
+/// Pure, so it is tested without a session (ChatLinkTests); ChatSession.open acts on it.
+enum ChatLinkTarget: Equatable {
+    case room(String)
+    /// A message in a room's timeline, scrolled to and highlighted.
+    case message(roomID: String, eventID: String)
+    /// A thread opened on `eventID` (its root or a reply in it).
+    case thread(roomID: String, rootEventID: String, eventID: String)
+    /// A thread in the Blog room: the article's Beitragsdiskussion.
+    case discussion(rootEventID: String)
+    /// A room the reader is not in, or that does not exist for them.
+    case noAccess
+
+    /// - Parameters:
+    ///   - isJoined: the reader is a member of the room (the Blog room always counts).
+    ///   - relation: nil when the event could not be read, .some(nil) for an event in no
+    ///     thread, .some(root) for a reply in the thread of `root`.
+    static func decide(roomID: String, eventID: String?, isJoined: Bool, isBlog: Bool,
+                       relation: String??) -> ChatLinkTarget {
+        guard isJoined || isBlog else { return .noAccess }
+        guard let eventID else { return .room(roomID) }
+        let root: String? = switch relation {
+        case .some(.some(let root)): root
+        default: nil
+        }
+        if isBlog {
+            // Every post in the Blog room is an article's start post or a reply under it.
+            return .discussion(rootEventID: root ?? eventID)
+        }
+        if let root { return .thread(roomID: roomID, rootEventID: root, eventID: eventID) }
+        return .message(roomID: roomID, eventID: eventID)
     }
 }

@@ -291,15 +291,19 @@ details"). Not offered with oneself or the room bot. A message with an email add
 phone number asks first (`ChatContactWarning`); the server stores email addresses in messages
 masked.
 
-**Message links on our own domain.** "Link kopieren" copies
-`https://chat.iphoneblog.de/#/<room>/$<event>`, where `<room>` is the room alias's localpart
-(`one-chat`), else the percent-encoded room ID (`ChatLink`). The web chat at that address
-copies and routes the same single form, so a link works without the app; with the app
-installed, iOS hands it over as a universal link (`applinks:chat.iphoneblog.de`; the chat
-server's apple-app-site-association names the app for `/` with a fragment). The link names no
-thread: the opener reads the event and opens its thread if it replies in one, else the room
-scrolled to the message, so a link stays right when a message moves into a thread. Signed out,
-the web chat opens in a sheet. matrix.to links to rooms and messages open the same way. A
+**Message links on our own domain.** "Link kopieren" copies and "Link teilen" shares (system
+share sheet) `https://chat.iphoneblog.de/#/<room>/$<event>`, where `<room>` is the room alias's
+localpart (`one-chat`), else the percent-encoded room ID (`ChatLink`). Both are in a message's
+menu and in a thread row's long-press menu in the Threads list. The web chat at that address
+copies and routes the same single form (web `messageHash`), so a link works without the app;
+with the app installed, iOS hands it over as a universal link (`applinks:chat.iphoneblog.de`; the
+chat server's apple-app-site-association names the app for `/` with a fragment). The link names
+no thread: the opener reads the event and opens its thread if it replies in one, else the room
+scrolled to the message, so a link stays right when a message moves into a thread. A message in the Blog room, root or reply,
+opens its Beitragsdiskussion. The app also reads the path form `/r/<room>/$<event>` agreed with the
+web for later; both apps write it only after the AASA names `/r/*`, which waits for a release
+that reads it (web #80). A room the member cannot open shows a notice. Signed out, the web
+chat opens in a sheet. matrix.to links to rooms and messages open the same way. A
 matrix.to link to a person (`matrix.to/#/@user:server`) opens their profile in the app, in a room
 or a thread, never the browser (`ChatLink.userID`, `AppModel.open`); signed out it opens the
 browser, since a profile needs a session. The thread screen does not yet scroll to the reply.

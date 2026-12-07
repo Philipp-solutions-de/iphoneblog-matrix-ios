@@ -45,7 +45,7 @@ final class MessageMenuUITests: XCTestCase {
 
         let select = app.buttons["Text auswählen"]
         XCTAssertTrue(select.waitForExistence(timeout: 20), "no \"Text auswählen\" in the menu")
-        for label in ["Im Thread antworten", "Link kopieren", "Text kopieren"] {
+        for label in ["Im Thread antworten", "Link kopieren", "Link teilen", "Text kopieren"] {
             XCTAssertTrue(app.buttons[label].exists, "menu lacks \"\(label)\"")
         }
         for label in ["Translate", "Übersetzen", "Reply", "Copy text", "Copy link"] {

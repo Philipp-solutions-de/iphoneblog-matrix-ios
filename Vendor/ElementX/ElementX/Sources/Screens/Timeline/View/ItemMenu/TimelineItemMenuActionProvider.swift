@@ -75,6 +75,7 @@ struct TimelineItemMenuActionProvider {
         
         if item.isRemoteMessage {
             actions.append(.copyPermalink)
+            actions.append(.sharePermalink)
         }
         
         // iphoneblog: no forwarding and no pinned messages.
@@ -136,7 +137,7 @@ struct TimelineItemMenuActionProvider {
     }
     
     private func makeEncryptedItemActions() -> TimelineItemMenuActions? {
-        var actions: [TimelineItemMenuAction] = [.copyPermalink]
+        var actions: [TimelineItemMenuAction] = [.copyPermalink, .sharePermalink]
         
         if isViewSourceEnabled {
             actions.append(.viewSource)
