@@ -497,9 +497,10 @@ private struct RoomBar: View {
         ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
-    /// Icon, label and padding of a room's open pill, without its count.
+    /// Label and padding of a room's open pill, without its count. The open pill has no icon
+    /// (2026-12-08: "remove the icon for the active pill"): its name says which room it is.
     private static func labelWidth(_ room: ChatSession.OneRoom) -> CGFloat {
-        14 + 20 + 6 + textWidth("#\(room.name)", font) + 14
+        14 + textWidth("#\(room.name)", font) + 14
     }
 
     private func badgeWidth(_ id: String) -> CGFloat {
@@ -509,9 +510,9 @@ private struct RoomBar: View {
         return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
     }
 
-    /// What unfolds beside the icon: the gap, the name and the count.
+    /// What unfolds in the icon's place: the name and the count.
     private func revealWidth(_ room: ChatSession.OneRoom) -> CGFloat {
-        6 + Self.textWidth("#\(room.name)", Self.font) + badgeWidth(room.id)
+        Self.textWidth("#\(room.name)", Self.font) + badgeWidth(room.id)
     }
 
     /// One width for every other room, the same whichever room is open, so a tap resizes only the
@@ -778,7 +779,6 @@ private struct RoomBar: View {
                         .lineLimit(1)
                     if count > 0 { badge(count: count, mentions: mentions(room.id)) }
                 }
-                .padding(.leading, 6)
                 .accessibilityHidden(true)
             }
             .foregroundStyle(selected ? .white : style.isGlass ? Theme.ink2 : Theme.ink3)
@@ -835,7 +835,11 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
     var body: some View {
         let share = min(max(unfolded, 0), 1)
         HStack(spacing: 0) {
+            // The icon folds away as the name unfolds: the open pill shows the name alone.
             icon
+                .frame(width: 20 * (1 - share))
+                .opacity(Double(max(0, 1 - share / 0.3)))
+                .clipped()
             text
                 .fixedSize()
                 .frame(width: label * share, alignment: .leading)
