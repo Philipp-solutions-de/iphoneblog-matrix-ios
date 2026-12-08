@@ -31,6 +31,11 @@ final class SearchUITests: XCTestCase {
     }
 
     private func openSearch() throws -> XCUIApplication {
+        // The room's search button went with the room's navigation bar (2026-12-07). The Suche
+        // tab is the site search (SiteSearchUITests), not this screen, so nothing in the app opens
+        // this search now. Kept, not deleted, until it is decided whether a room gets its own
+        // search again (as FourTabsUITests.testSearchAllRoomsOrThisRoom).
+        throw XCTSkip("The room has no search button of its own for now")
         let app = try launch(tab: "chat")
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
         app.buttons["chat-search"].tap()

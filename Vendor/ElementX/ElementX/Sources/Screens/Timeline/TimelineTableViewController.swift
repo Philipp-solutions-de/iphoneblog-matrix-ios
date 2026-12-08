@@ -197,6 +197,8 @@ class TimelineTableViewController: UIViewController {
         tableView.allowsSelection = false
         tableView.keyboardDismissMode = .onDrag
         tableView.backgroundColor = .compound.bgCanvasDefault
+        // iPhoneBlog: no scroll bar in rooms and threads; scrolling is unchanged.
+        tableView.showsVerticalScrollIndicator = false
         
         // The tableview is flipped to display the newest items at the bottom.
         tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
@@ -267,6 +269,17 @@ class TimelineTableViewController: UIViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         recordReadPosition() // iPhoneBlog
+    }
+    
+    /// iPhoneBlog: a bar floating over the top of the timeline (`chatTimelineTopInset`). The table
+    /// is flipped, so the visual top is its bottom inset. Not through the safe area: the flipped
+    /// table would put that at the visual bottom, and its self-sizing cells there grow by it.
+    var topOverlayInset: CGFloat = 0 {
+        didSet {
+            guard topOverlayInset != oldValue else { return }
+            tableView.contentInset.bottom = topOverlayInset
+            tableView.verticalScrollIndicatorInsets.bottom = topOverlayInset
+        }
     }
     
     override func viewWillLayoutSubviews() {

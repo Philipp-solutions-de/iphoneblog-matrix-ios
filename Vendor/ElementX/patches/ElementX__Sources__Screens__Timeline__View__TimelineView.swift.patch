@@ -1,0 +1,10 @@
+--- a/ElementX/Sources/Screens/Timeline/View/TimelineView.swift
++++ b/ElementX/Sources/Screens/Timeline/View/TimelineView.swift
+@@ -97,6 +97,7 @@
+     
+     func updateUIViewController(_ uiViewController: TimelineTableViewController, context: Context) {
+         context.coordinator.update(tableViewController: uiViewController)
++        uiViewController.topOverlayInset = context.environment.chatTimelineTopInset // iPhoneBlog
+     }
+     
+     func makeCoordinator() -> Coordinator {
