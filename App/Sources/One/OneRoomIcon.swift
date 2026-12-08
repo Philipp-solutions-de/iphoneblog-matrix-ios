@@ -8,6 +8,7 @@ enum OneRoomIcon {
         case "allgemein": return "bubble.left.and.bubble.right"
         case "entertainment": return "face.smiling"
         case "market": return "tag"
+        case "software": return "apps.iphone"
         case "bugs": return "ladybug"
         case "releases": return "shippingbox"
         default: return "number"
