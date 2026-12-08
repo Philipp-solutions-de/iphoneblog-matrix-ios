@@ -13,7 +13,7 @@ profile picks what makes an app the beta or the live one.
 | Built by | every merge to `main`; local builds and pull requests | a tag `v<APP_VERSION>` only |
 | Goes to | TestFlight, never the App Store | TestFlight, then the App Store |
 | Blog tab | beta.iphoneblog.de | www.iphoneblog.de |
-| Chat | the test stack, once it exists (see "Servers") | chat.iphoneblog.de |
+| Chat | the test chat, chat.beta.iphoneblog.de (see "Servers") | chat.iphoneblog.de |
 
 Both can be installed side by side on one phone. The beta app keeps the TestFlight preview's
 bundle id, because a bundle id cannot be renamed and the testers already have it.
@@ -88,16 +88,17 @@ is built from `main` only.
 ## Servers
 
 The live app talks to the live chat (chat.iphoneblog.de, auth.iphoneblog.de, server name
-`iphoneblog.de`). The beta app is meant to talk to a **test chat stack** of its own: its own
-Synapse, MAS, Sygnal, bot and search, with its own server name and hosts, signing in against
-beta.iphoneblog.de. That stack does not exist yet (infra). Until it does, `brand/beta.env` names
-the live chat's servers, and only the Blog tab differs. When it exists, its values replace the
-server block in `brand/beta.env`, and infra moves the beta app's push and links to it:
+`iphoneblog.de`). The beta app talks to the **test chat** (infra docs/matrix.md, "The test chat"):
+its own Synapse, MAS, Sygnal and bot on chat.beta.iphoneblog.de and auth.chat.beta.iphoneblog.de,
+server name `chat.beta.iphoneblog.de`, signing in against beta.iphoneblog.de. `brand/beta.env`
+names it.
 
-- Sygnal: the beta app's app id `de.iphoneblog.matrix.preview.ios.prod` moves to the test
-  stack's Sygnal.
-- `applinks`: the test stack's chat host names the beta app; chat.iphoneblog.de only the live app.
-- MAS: the test stack gets its own static client for the beta app (`OAUTH_CLIENT_ID`).
+- Sygnal: the test chat's Sygnal carries the beta app's app id
+  `de.iphoneblog.matrix.preview.ios.prod`.
+- `applinks`: chat.beta.iphoneblog.de names the beta app; chat.iphoneblog.de the live app.
+- MAS: the test chat's MAS knows the app under the same static client id as the live one
+  (`OAUTH_CLIENT_ID`), with the redirect `de.iphoneblog.beta.chat:/oauth/callback`.
+- The test chat has no search and no play progress; those calls answer 404 there.
 
 **The live app talks to the live backend for good, so the backend stays compatible with the app
 versions people still have.** An app version stays installed for months; an API change on the

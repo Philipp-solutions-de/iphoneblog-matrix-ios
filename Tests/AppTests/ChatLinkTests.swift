@@ -4,28 +4,33 @@ import XCTest
 /// The readable chat links (ChatLink): what "Link kopieren" copies and what the app opens. The
 /// form is shared with the web chat; change it only together with it.
 final class ChatLinkTests: XCTestCase {
+    /// The brand's chat host and server name: the beta app builds these tests against the test chat.
+    private let host = ChatLink.base.host ?? ""
+    private var chat: String { "https://" + host }
+    private let server = ChatLink.serverName
+
     func testMessageUsesTheAlias() {
-        let url = ChatLink.url(roomID: "!abc", alias: "#allgemein:iphoneblog.de", eventID: "$Ev3nt_x-Y")
-        XCTAssertEqual(url?.absoluteString, "https://chat.iphoneblog.de/#/allgemein/$Ev3nt_x-Y")
+        let url = ChatLink.url(roomID: "!abc", alias: "#allgemein:\(server)", eventID: "$Ev3nt_x-Y")
+        XCTAssertEqual(url?.absoluteString, "\(chat)/#/allgemein/$Ev3nt_x-Y")
     }
 
     func testRoomWithoutAliasUsesItsEncodedID() {
         XCTAssertEqual(ChatLink.url(roomID: "!abc:iphoneblog.de", alias: nil, eventID: "$e")?.absoluteString,
-                       "https://chat.iphoneblog.de/#/%21abc%3Aiphoneblog.de/$e")
+                       "\(chat)/#/%21abc%3Aiphoneblog.de/$e")
         // Room v12: no server part.
         XCTAssertEqual(ChatLink.url(roomID: "!abcDEF_12", alias: nil, eventID: nil)?.absoluteString,
-                       "https://chat.iphoneblog.de/#/%21abcDEF_12")
+                       "\(chat)/#/%21abcDEF_12")
     }
 
     func testOtherServersAliasIsNotShortened() {
         XCTAssertEqual(ChatLink.url(roomID: "!abc", alias: "#x:matrix.org", eventID: nil)?.absoluteString,
-                       "https://chat.iphoneblog.de/#/%21abc")
+                       "\(chat)/#/%21abc")
     }
 
     func testParsesWhatItBuilds() {
         let cases: [(String, String?, String?, String)] = [
             ("!abc", nil, nil, "!abc"), ("!abc", nil, "$e", "!abc"), ("!abc:iphoneblog.de", nil, "$e", "!abc:iphoneblog.de"),
-            ("!abc", "#blog:iphoneblog.de", "$e", "#blog:iphoneblog.de"), ("!abc", "#one-chat:iphoneblog.de", nil, "#one-chat:iphoneblog.de"),
+            ("!abc", "#blog:\(server)", "$e", "#blog:\(server)"), ("!abc", "#one-chat:\(server)", nil, "#one-chat:\(server)"),
         ]
         for (roomID, alias, event, room) in cases {
             let url = ChatLink.url(roomID: roomID, alias: alias, eventID: event)
@@ -36,32 +41,32 @@ final class ChatLinkTests: XCTestCase {
     /// Every message's link, as "Link kopieren" and "Link teilen" give it (iOS #238): a post,
     /// a thread root and a Blog start post all have the same form.
     func testSharedLinksOpenWhatTheyName() {
-        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/#/blog/%24root")!),
-                       ChatLink(room: "#blog:iphoneblog.de", eventID: "$root"))
-        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/#/one-chat/")!),
-                       ChatLink(room: "#one-chat:iphoneblog.de"))
-        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/?x=1#/%21abc/$ev")!),
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/#/blog/%24root")!),
+                       ChatLink(room: "#blog:\(server)", eventID: "$root"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/#/one-chat/")!),
+                       ChatLink(room: "#one-chat:\(server)"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/?x=1#/%21abc/$ev")!),
                        ChatLink(room: "!abc", eventID: "$ev"))
     }
 
     /// The path form agreed with the web for later (web #80): read now, written once the AASA
     /// names /r/* and the release that reads it is out.
     func testReadsThePathForm() {
-        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/r/blog/%24root")!),
-                       ChatLink(room: "#blog:iphoneblog.de", eventID: "$root"))
-        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/r/one-chat")!),
-                       ChatLink(room: "#one-chat:iphoneblog.de"))
-        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/r/%21abc/$ev")!),
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/blog/%24root")!),
+                       ChatLink(room: "#blog:\(server)", eventID: "$root"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/one-chat")!),
+                       ChatLink(room: "#one-chat:\(server)"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/%21abc/$ev")!),
                        ChatLink(room: "!abc", eventID: "$ev"))
-        for string in ["https://chat.iphoneblog.de/r/", "https://chat.iphoneblog.de/r/one-chat/$ev/more",
-                       "https://chat.iphoneblog.de/r/%21abc%2F..%2Fevil/$ev", "https://chat.iphoneblog.de/rooms/one-chat/$ev"] {
+        for string in ["\(chat)/r/", "\(chat)/r/one-chat/$ev/more",
+                       "\(chat)/r/%21abc%2F..%2Fevil/$ev", "\(chat)/rooms/one-chat/$ev"] {
             XCTAssertNil(ChatLink.parse(URL(string: string)!), string)
         }
     }
 
     func testReadsEncodedDollar() {
-        XCTAssertEqual(ChatLink.parse(URL(string: "https://chat.iphoneblog.de/#/one-chat/%24ev")!),
-                       ChatLink(room: "#one-chat:iphoneblog.de", eventID: "$ev"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/#/one-chat/%24ev")!),
+                       ChatLink(room: "#one-chat:\(server)", eventID: "$ev"))
     }
 
     func testReadsMatrixToLinks() {
@@ -73,14 +78,14 @@ final class ChatLinkTests: XCTestCase {
 
     func testLeavesOtherLinksAlone() {
         for string in ["https://matrix.to/#/@thorsten:iphoneblog.de", "https://www.iphoneblog.de/2026/11/17/x/",
-                       "https://chat.iphoneblog.de/", "https://chat.iphoneblog.de/app/privacy",
-                       "https://chat.iphoneblog.de/#/one-chat/whatever",
-                       "https://chat.iphoneblog.de/#/one-chat/t/one-chat:%24abc!/blog:%24def",
-                       "https://chat.iphoneblog.de/#/one-chat/$..%2Fsecret",
-                       "https://chat.iphoneblog.de/#/%21abc%2F..%2Fevil/$ev",
-                       "https://chat.iphoneblog.de/#/", "https://chat.iphoneblog.de/#/one-chat/$ev/more",
-                       "https://chat.iphoneblog.de/#/one-chat/no-event", "https://chat.iphoneblog.de/x/#/one-chat/$ev",
-                       "http://chat.iphoneblog.de/#/one-chat/$ev"] {
+                       "\(chat)/", "\(chat)/app/privacy",
+                       "\(chat)/#/one-chat/whatever",
+                       "\(chat)/#/one-chat/t/one-chat:%24abc!/blog:%24def",
+                       "\(chat)/#/one-chat/$..%2Fsecret",
+                       "\(chat)/#/%21abc%2F..%2Fevil/$ev",
+                       "\(chat)/#/", "\(chat)/#/one-chat/$ev/more",
+                       "\(chat)/#/one-chat/no-event", "\(chat)/x/#/one-chat/$ev",
+                       "http://\(host)/#/one-chat/$ev"] {
             XCTAssertNil(ChatLink.parse(URL(string: string)!), string)
         }
     }
@@ -97,7 +102,7 @@ final class ChatLinkTests: XCTestCase {
     }
 
     func testThreadURLRejectsTraversal() {
-        let base = URL(string: "https://chat.iphoneblog.de/_iphoneblog/v1/blog")!
+        let base = URL(string: "\(chat)/_iphoneblog/v1/blog")!
         XCTAssertNotNil(DiscussionStore.threadURL(base: base, rootEventID: "$Ev3nt_1"))
         XCTAssertNil(DiscussionStore.threadURL(base: base, rootEventID: "$../../etc/passwd"))
         XCTAssertNil(DiscussionStore.threadURL(base: base, rootEventID: "$a/b"))
