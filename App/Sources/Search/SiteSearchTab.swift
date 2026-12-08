@@ -43,7 +43,8 @@ struct TabViewSearch: ViewModifier {
 }
 
 /// The search field of the search tab, with Alle · Beiträge · Videos · Links ·
-/// Chat as its scopes.
+/// Foyer · Slack-Archiv as its scopes (Slack-Archiv signed in only: anonymous readers get no
+/// archive hits).
 struct SiteSearchField: ViewModifier {
     @ObservedObject var model: SiteSearchModel
 
@@ -51,7 +52,7 @@ struct SiteSearchField: ViewModifier {
         content
             .searchable(text: $model.query, prompt: model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen")
             .searchScopes($model.filter, activation: .onSearchPresentation) {
-                ForEach(SiteSearchFilter.allCases) { Text($0.title).tag($0) }
+                ForEach(SiteSearchFilter.visible(signedIn: model.signedIn)) { Text($0.title).tag($0) }
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()

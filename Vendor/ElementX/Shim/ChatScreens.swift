@@ -468,7 +468,9 @@ private struct ChatRoomScreen: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Group {
-                    if context.viewState.canSendMessage {
+                    if ChatArchive.isArchive(timelineContext.viewState.roomID) {
+                        ChatArchiveBanner(roomID: timelineContext.viewState.roomID)
+                    } else if context.viewState.canSendMessage {
                         composerToolbar
                     } else {
                         ComposerDisabledView()

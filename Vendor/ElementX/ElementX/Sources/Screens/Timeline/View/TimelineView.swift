@@ -44,6 +44,9 @@ struct TimelineView: View {
                                                              timelineKind: timelineContext.viewState.timelineKind,
                                                              emojiProvider: timelineContext.viewState.emojiProvider)
                     .makeActions()
+                    // iphoneblog: an imported archive room offers no reactions, reply, edit or delete.
+                    .flatMap { ChatArchive.isArchive(timelineContext.viewState.roomID)
+                        ? $0.readOnly(emojiProvider: timelineContext.viewState.emojiProvider) : $0 }
                 if let actions {
                     TimelineItemMenu(item: info.item, actions: actions)
                         .environmentObject(timelineContext)

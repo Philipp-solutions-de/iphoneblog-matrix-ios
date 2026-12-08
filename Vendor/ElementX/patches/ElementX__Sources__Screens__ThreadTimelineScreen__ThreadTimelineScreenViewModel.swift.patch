@@ -1,0 +1,10 @@
+--- a/ElementX/Sources/Screens/ThreadTimelineScreen/ThreadTimelineScreenViewModel.swift
++++ b/ElementX/Sources/Screens/ThreadTimelineScreen/ThreadTimelineScreenViewModel.swift
+@@ -108,5 +108,7 @@
+         if let powerLevels = roomInfo.powerLevels {
+             state.canSendMessage = powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted)
+         }
++        // iphoneblog: an imported archive room is read only (Shim/ChatArchive.swift).
++        if ChatArchive.isArchive(roomProxy.id) { state.canSendMessage = false }
+     }
+ }

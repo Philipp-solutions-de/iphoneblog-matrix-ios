@@ -148,6 +148,7 @@ struct SiteSearchBadge: View {
         case .link: return "link"
         case .chat: return "sofa"
         case .discussion: return "text.bubble"
+        case .archive: return "archivebox"
         }
     }
 }
