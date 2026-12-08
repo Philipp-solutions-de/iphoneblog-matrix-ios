@@ -463,6 +463,8 @@ private struct RoomBar: View {
     @GestureState private var lensHeld = false
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The back button at the row's left goes back to the hub (the screen this one was pushed on).
+    @Environment(\.dismiss) private var dismiss
 
     /// Teal: the pills' spring.
     private static let spring = Animation.spring(duration: 0.32, bounce: 0.12)
@@ -516,7 +518,7 @@ private struct RoomBar: View {
         guard rooms.count > 1 else { return Self.inactive.upperBound }
         let widest = rooms.map(Self.labelWidth).max() ?? 0
         let others = CGFloat(rooms.count - 1)
-        let free = width - 2 * Theme.Space.page - others * Self.spacing - widest
+        let free = width - Self.spacing - Theme.Space.page - others * Self.spacing - widest
         return min(Self.inactive.upperBound, max(Self.inactive.lowerBound, (free / others).rounded(.down)))
     }
 
@@ -526,7 +528,7 @@ private struct RoomBar: View {
     private func openWidth(_ open: String?) -> CGFloat {
         guard let open, let room = rooms.first(where: { $0.id == open }) else { return 0 }
         let others = CGFloat(rooms.count - 1)
-        let rest = width - 2 * Theme.Space.page - others * (inactiveWidth + Self.spacing)
+        let rest = width - Self.spacing - Theme.Space.page - others * (inactiveWidth + Self.spacing)
         return max(Self.labelWidth(room) + badgeWidth(open), rest.rounded(.down))
     }
 
@@ -563,6 +565,48 @@ private struct RoomBar: View {
     // MARK: Views
 
     var body: some View {
+        // Back at the row's left (2026-12-08: "the back button in the pills row, at the left"),
+        // as Mail puts it beside its category pills; the pills scroll beside it.
+        HStack(spacing: 0) {
+            backButton
+                .padding(.leading, Theme.Space.page)
+            pills
+        }
+        // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
+        .padding(.top, 15)
+        // Teal: a solid bar with its hairline. Glass: "double glass" as in Mail's top area
+        // (RoomBarGlass: lighter and fading out well below the pills since #257).
+        // (2026-12-07): the system's bar material behind the status bar and the pills, so the
+        // messages blur and dim as they run under it and the pills' own glass sits on a calm
+        // strip, not on readable text. Its lower edge fades out. The material follows light and
+        // dark, and turns solid with Reduce Transparency. (UIKit's scroll edge effect draws
+        // nothing on the timeline: its table is flipped.)
+        .background {
+            if style == .teal {
+                Theme.background.ignoresSafeArea(edges: .top)
+            } else {
+                RoomBarGlass()
+            }
+        }
+        .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
+    }
+
+    /// A round button of the pills' height with the chevron, in the same glass as the pills.
+    private var backButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(style.isGlass ? Color.primary : Theme.ink)
+                .frame(width: Self.height, height: Self.height)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .modifier(BackButtonSurface(glass: style.isGlass))
+        .accessibilityLabel("Zurück")
+        .accessibilityIdentifier("one.roomBar.back")
+    }
+
+    private var pills: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassPills(glass: style.isGlass, spacing: Self.spacing) {
@@ -582,7 +626,9 @@ private struct RoomBar: View {
                 // under the row, the open pill's label on top of it; the lens over everything.
                 .background(alignment: .leading) { if lensOn { movingTealCapsule } }
                 .overlay(alignment: .leading) { if let lensX { lens(at: lensX) } }
-                .padding(.horizontal, Theme.Space.page)
+                // The back button sits at the left, one pill gap away.
+                .padding(.leading, Self.spacing)
+                .padding(.trailing, Theme.Space.page)
                 .padding(.vertical, 8)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -598,23 +644,6 @@ private struct RoomBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .leading) { if hiddenNews.left { edgeDot.padding(.leading, 3) } }
         .overlay(alignment: .trailing) { if hiddenNews.right { edgeDot.padding(.trailing, 3) } }
-        // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
-        .padding(.top, 15)
-        // Teal: a solid bar with its hairline. Glass: "double glass" as in Mail's top area
-        // (RoomBarGlass: lighter and fading out well below the pills since #257).
-        // (2026-12-07): the system's bar material behind the status bar and the pills, so the
-        // messages blur and dim as they run under it and the pills' own glass sits on a calm
-        // strip, not on readable text. Its lower edge fades out. The material follows light and
-        // dark, and turns solid with Reduce Transparency. (UIKit's scroll edge effect draws
-        // nothing on the timeline: its table is flipped.)
-        .background {
-            if style == .teal {
-                Theme.background.ignoresSafeArea(edges: .top)
-            } else {
-                RoomBarGlass()
-            }
-        }
-        .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
     }
 
     private func tap(_ id: String, proxy: ScrollViewProxy) {
@@ -659,7 +688,7 @@ private struct RoomBar: View {
         let w = max(inactiveWidth + 24, (under.map(Self.labelWidth) ?? 0) * Self.lensZoom + 8)
         let h = Self.height + 12
         let end = span(of: rooms.last?.id, open: open).upperBound
-        let left = min(max(x - w / 2, -Theme.Space.page + 4), end + Theme.Space.page - 4 - w)
+        let left = min(max(x - w / 2, -Self.spacing + 4), end + Theme.Space.page - 4 - w)
         return ZStack {
             if #available(iOS 26, *) {
                 Color.clear.glassEffect(.regular.tint(Theme.roomPillOpen.opacity(0.3)), in: .capsule)
@@ -924,6 +953,22 @@ private struct PillSurface: ViewModifier {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The back button's surface: Liquid Glass like the pills (iOS 26), else thin material or the
+/// teal style's grey.
+private struct BackButtonSurface: ViewModifier {
+    let glass: Bool
+
+    func body(content: Content) -> some View {
+        if glass, #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: .circle)
+        } else if glass {
+            content.background(Circle().fill(.ultraThinMaterial))
+        } else {
+            content.background(Circle().fill(Theme.roomPill))
         }
     }
 }
