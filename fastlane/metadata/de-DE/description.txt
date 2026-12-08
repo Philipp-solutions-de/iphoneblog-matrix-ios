@@ -7,7 +7,7 @@ DISKUSSION
 Unter jedem Artikel öffnet „Diskussion“ die Antworten der Leserinnen und Leser. Lesen kann jeder. Wer angemeldet ist, antwortet direkt in der App, mit Bildern, Reaktionen und Erwähnungen.
 
 #ONE
-Die Inhalte für #one-Mitglieder: #one-Artikel, Videos und der Podcast. Dazu ein eigener Raum, in dem Mitglieder über die News reden, mit Threads, Bildern, Sprachnachrichten und Mitteilungen bei neuen Antworten und @Mentions.
+Die Inhalte für #one-Mitglieder: #one-Artikel, Videos und der Podcast. Dazu das Foyer, in dem sich die Mitglieder vor und nach der Sendung treffen und über die News reden, mit Threads, Bildern, Sprachnachrichten und Mitteilungen bei neuen Antworten und @Mentions.
 
 ANMELDEN
 Mit dem Konto von iphoneblog.de. Ein eigenes Passwort für die App gibt es nicht.
