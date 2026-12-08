@@ -526,14 +526,19 @@ private struct RoomBar: View {
         return min(Self.inactive.upperBound, max(Self.inactive.lowerBound, (free / others).rounded(.down)))
     }
 
-    /// The open pill: the rest of the row, at least its label and count.
+    /// The open pill: what the row leaves beside three other pills. On a small iPhone or with
+    /// Display Zoom that can be less than the name: the name ends in "…" rather than pushing the
+    /// fourth pill off the row (2026-12-08), down to `minOpen`. A fifth room and more scroll.
     private var openWidth: CGFloat { openWidth(open) }
 
+    /// The open pill never gets narrower than this: "#allg…" and a count still read.
+    private static let minOpen: CGFloat = 84
+
     private func openWidth(_ open: String?) -> CGFloat {
-        guard let open, let room = rooms.first(where: { $0.id == open }) else { return 0 }
-        let others = CGFloat(rooms.count - 1)
+        guard let open, rooms.contains(where: { $0.id == open }) else { return 0 }
+        let others = CGFloat(min(rooms.count - 1, 3))
         let rest = width - Self.spacing - Theme.Space.page - others * (inactiveWidth + Self.spacing)
-        return max(Self.labelWidth(room) + badgeWidth(open), rest.rounded(.down))
+        return max(Self.minOpen, rest.rounded(.down))
     }
 
     /// Where a room's pill sits in the row (from the row's leading edge) with `open` open.
@@ -778,7 +783,9 @@ private struct RoomBar: View {
                     Text("#\(room.name)")
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
-                    if count > 0 { badge(count: count, mentions: mentions(room.id)) }
+                        .truncationMode(.tail)
+                    // The count stays whole; the name gives way.
+                    if count > 0 { badge(count: count, mentions: mentions(room.id)).fixedSize().layoutPriority(1) }
                 }
                 .accessibilityHidden(true)
             }
@@ -841,9 +848,10 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
                 .frame(width: 20 * (1 - share))
                 .opacity(Double(max(0, 1 - share / 0.3)))
                 .clipped()
+            // The name's room inside the open pill (14 pt padding each side); a narrower pill
+            // ends the name in "…" (small iPhones, Display Zoom).
             text
-                .fixedSize()
-                .frame(width: label * share, alignment: .leading)
+                .frame(width: min(label, max(0, open - 28)) * share, alignment: .leading)
                 .opacity(Double(max(0, (share - 0.7) / 0.3)))
         }
         // The pill itself follows the spring with its overshoot.
