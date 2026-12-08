@@ -601,6 +601,7 @@ private struct RoomBar: View {
         // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
         .padding(.top, 15)
         // Teal: a solid bar with its hairline. Glass: "double glass" as in Mail's top area
+        // (RoomBarGlass: lighter and fading out well below the pills since #257).
         // (2026-12-07): the system's bar material behind the status bar and the pills, so the
         // messages blur and dim as they run under it and the pills' own glass sits on a calm
         // strip, not on readable text. Its lower edge fades out. The material follows light and
@@ -610,14 +611,7 @@ private struct RoomBar: View {
             if style == .teal {
                 Theme.background.ignoresSafeArea(edges: .top)
             } else {
-                Rectangle().fill(.bar)
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0),
-                                                 .init(color: .black, location: 0.7),
-                                                 .init(color: .clear, location: 1)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .padding(.bottom, -12)
-                    .allowsHitTesting(false)
-                    .ignoresSafeArea(edges: .top)
+                RoomBarGlass()
             }
         }
         .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
@@ -839,6 +833,29 @@ enum RoomPillStyle: String, CaseIterable, Identifiable {
         case .teal: "1 · Teal"
         case .glass: "2 · Glass (Standard)"
         }
+    }
+}
+
+/// The glass band behind the status bar and the room pills (#225). Testers, 2026-12-08 (#257):
+/// "Mehr Transparenz beim Glas hinter den Pills. Das Glas soll auch weiter nach unten gehen.
+/// Nicht an den Pills enden." So a thin material, which lets the messages show through, fully
+/// there only behind the status bar, thinning over the pills and fading out `fadeBelow` under
+/// them instead of ending at their lower edge. Reduce Transparency turns the material solid.
+struct RoomBarGlass: View {
+    /// How far below the pill row the band fades out.
+    static let fadeBelow: CGFloat = 48
+
+    var body: some View {
+        Rectangle().fill(.ultraThinMaterial)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                         .init(color: .black.opacity(0.85), location: 0.35),
+                                         .init(color: .black.opacity(0.55), location: 0.65),
+                                         .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .padding(.bottom, -Self.fadeBelow)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .ignoresSafeArea(edges: .top)
     }
 }
 

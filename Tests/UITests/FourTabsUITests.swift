@@ -47,6 +47,32 @@ final class FourTabsUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Nachricht an #Raum 2"].waitForExistence(timeout: 60), "the room bar did not open Raum 2")
     }
 
+    /// The glass behind the pills (#257): light enough that the messages under it show through,
+    /// and fading out below the pills rather than ending at them. Light and dark, with the room
+    /// full so messages run under the pills; the pills stay tappable through the band.
+    func testPillGlassFadesOutBelowThePills() throws {
+        let other = try TestServer.signIn(2)
+        defer { other.signOut() }
+        try other.join(room)
+        for n in 1...12 {
+            try other.send("Glastest \(n): ein längerer Satz, damit unter den Pills Text steht und man sieht, wie das Glas ihn dämpft.", in: room)
+        }
+        for name in ["light", "dark"] {
+            let app = launch(tab: "chat", room: room, extra: ["IPHONEBLOG_APPEARANCE": name])
+            let chips = app.buttons.matching(identifier: "one-room")
+            XCTAssertTrue(chips.element(boundBy: 1).waitForExistence(timeout: 120), "no room bar (\(name))")
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Glastest 12'")).firstMatch
+                .waitForExistence(timeout: 60), "the messages did not arrive (\(name))")
+            sleep(2)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "pill-glass-\(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTAssertTrue(chips.element(boundBy: 1).isHittable, "the band takes the pills' taps (\(name))")
+            app.terminate()
+        }
+    }
+
     /// A read-only room (#releases): only the team posts. No composer, one quiet line in its
     /// place (Thorsten, 2026-11-20); the room still opens and shows its messages.
     func testReadOnlyRoomShowsNoComposer() throws {
