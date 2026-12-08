@@ -473,6 +473,8 @@ private struct RoomBar: View {
     static let glide = Animation.spring(duration: 0.45, bounce: 0.2)
     private static let roomDelay: TimeInterval = 0.28
     private static let height: CGFloat = 36
+    /// The back button: the system's 44 pt bar button.
+    private static let backSize: CGFloat = 44
     private static let spacing: CGFloat = 8
     /// The other rooms' pills: twice the icon-only 48 when there is room, never under 64.
     private static let inactive: ClosedRange<CGFloat> = 64...96
@@ -591,13 +593,14 @@ private struct RoomBar: View {
         .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
     }
 
-    /// A round button of the pills' height with the chevron, in the same glass as the pills.
+    /// The system's back button as iOS 26 draws it in a navigation bar: a 44 pt glass circle with
+    /// the backward chevron, larger than the pills (2026-12-08: "the original iOS back button").
     private var backButton: some View {
         Button { dismiss() } label: {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 17, weight: .semibold))
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(style.isGlass ? Color.primary : Theme.ink)
-                .frame(width: Self.height, height: Self.height)
+                .frame(width: Self.backSize, height: Self.backSize)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
