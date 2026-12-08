@@ -9,12 +9,19 @@ final class OneRoomIconTests: XCTestCase {
         for room in ["allgemein", "entertainment", "market", "software", "bugs", "releases"] {
             let symbol = OneRoomIcon.symbol(forRoom: room)
             XCTAssertNotEqual(symbol, "number", "\(room) has no icon")
-            XCTAssertNotNil(UIImage(systemName: symbol), "\(room): \(symbol) is no SF Symbol here")
+            let image = OneRoomIcon.custom.contains(symbol) ? UIImage(named: symbol) : UIImage(systemName: symbol)
+            XCTAssertNotNil(image, "\(room): \(symbol) is no symbol here")
         }
     }
 
     func testNameCaseDoesNotMatter() {
-        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "Software"), "apps.iphone")
+        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "Software"), "room.software")
+    }
+
+    func testOurOwnSymbolIsASymbol() {
+        // A symbolset, not a picture: it takes the pills' font weight like the system's.
+        let image = UIImage(named: "room.software")
+        XCTAssertNotNil(image?.symbolConfiguration, "room.software is no symbol image")
     }
 
     func testAnUnnamedRoomGetsTheNumberSign() {

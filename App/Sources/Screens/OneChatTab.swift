@@ -668,7 +668,7 @@ private struct RoomBar: View {
             }
             if let under {
                 HStack(spacing: 6) {
-                    Image(systemName: OneRoomIcon.symbol(forRoom: under.name)).frame(width: 20)
+                    OneRoomIcon.image(OneRoomIcon.symbol(forRoom: under.name)).frame(width: 20)
                     Text("#\(under.name)").lineLimit(1).fixedSize()
                 }
                 .font(.system(size: 15, weight: .semibold))
@@ -727,7 +727,7 @@ private struct RoomBar: View {
         return Button { tap(room.id, proxy: proxy) } label: {
             PillLayout(unfolded: selected ? 1 : 0, closed: inactiveWidth, open: openWidth(room.id),
                        label: revealWidth(room), height: Self.height) {
-                Image(systemName: OneRoomIcon.symbol(forRoom: room.name))
+                OneRoomIcon.image(OneRoomIcon.symbol(forRoom: room.name))
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 20)
                     .overlay(alignment: .topTrailing) {

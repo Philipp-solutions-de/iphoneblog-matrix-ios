@@ -1184,7 +1184,7 @@ struct OneRooms: View {
     private func wideTile(_ item: Item) -> some View {
         let unread = item.badge > 0
         return HStack(spacing: 12) {
-            Image(systemName: Self.symbol(item))
+            OneRoomIcon.image(Self.symbol(item))
                 .font(.system(size: 20))
                 .foregroundStyle(Theme.coral)
                 .frame(width: 28)
@@ -1220,7 +1220,7 @@ struct OneRooms: View {
         let unread = item.badge > 0
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                Image(systemName: Self.symbol(item))
+                OneRoomIcon.image(Self.symbol(item))
                     .font(.system(size: 22))
                     // The tiles' icons in the #one red, their "#" grey (Thorsten, 2026-12-06).
                     .foregroundStyle(Theme.coral)
