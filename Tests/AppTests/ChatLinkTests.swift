@@ -73,7 +73,7 @@ final class ChatLinkTests: XCTestCase {
         XCTAssertEqual(ChatLink.parse(URL(string: "https://matrix.to/#/!abc:iphoneblog.de/$ev?via=iphoneblog.de")!),
                        ChatLink(room: "!abc:iphoneblog.de", eventID: "$ev"))
         XCTAssertEqual(ChatLink.parse(URL(string: "https://matrix.to/#/%23one-chat:iphoneblog.de")!),
-                       ChatLink(room: "#one-chat:\(server)"))
+                       ChatLink(room: "#one-chat:iphoneblog.de"))
     }
 
     func testLeavesOtherLinksAlone() {
