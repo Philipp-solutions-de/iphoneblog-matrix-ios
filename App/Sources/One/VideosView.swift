@@ -78,11 +78,10 @@ struct VideosView: View {
                         ForEach(EpisodeOrder.allCases) { Text($0.title).tag($0) }
                     }
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.surface, in: Circle())
+                    // The system's bar button, as the back button beside it: iOS 26 draws the glass
+                    // circle itself. A circle of our own inside it drew a ring in a ring (2026-12-08).
+                    Label("Sortieren", systemImage: "arrow.up.arrow.down")
+                        .labelStyle(.iconOnly)
                 }
                 .accessibilityLabel("Sortieren: \(order.title)")
                 .accessibilityIdentifier("videos.sort")
