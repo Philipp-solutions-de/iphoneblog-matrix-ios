@@ -35,6 +35,7 @@ struct OneMediathekView: View {
                             router.chatPath.append(.episode(hero))
                             EpisodePlayers.shared.player(for: hero).play()
                         }
+                        if episodes.notice != nil { notice.padding(.top, 16) }
                     } else {
                         notice.padding(.top, 16)
                     }
@@ -110,6 +111,7 @@ struct OneMediathekView: View {
                             MediathekCard(episode: episode, entry: progress.entry(episode.videoID), width: width)
                         }
                         .buttonStyle(.plain)
+                        .waitsForPlaybackConfirmation()
                         .accessibilityIdentifier("mediathek.\(id).episode")
                     }
                 }
@@ -172,6 +174,7 @@ private struct MediathekHero: View {
                                 .background(.white, in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .waitsForPlaybackConfirmation()
                         .accessibilityIdentifier("mediathek.hero.play")
                         Button(action: open) {
                             Text("Zur Folge")
@@ -182,6 +185,7 @@ private struct MediathekHero: View {
                                 .overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
+                        .waitsForPlaybackConfirmation()
                         .accessibilityIdentifier("mediathek.hero.open")
                     }
                     .padding(.top, 6)
@@ -191,7 +195,7 @@ private struct MediathekHero: View {
                 .frame(maxWidth: 720, alignment: .leading)
             }
         .contentShape(Rectangle())
-        .onTapGesture(perform: open)
+        .onTapGesture { if EpisodePlayGate.shared.confirmed { open() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mediathek.hero")
     }

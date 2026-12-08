@@ -41,6 +41,24 @@ struct VideosView: View {
             .listRowInsets(EdgeInsets(top: 4, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
+            // The route did not confirm the list: why, and a retry, above the kept rows.
+            if let notice = episodes.notice, !episodes.episodes.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(notice)
+                        .font(Theme.Font.body)
+                        .foregroundStyle(Theme.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if episodes.error != .notMember {
+                        Button("Nochmal versuchen") { Task { await episodes.load() } }
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.teal)
+                    }
+                }
+                .listRowBackground(Theme.background)
+                .listRowSeparator(.hidden)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("one.videos.notice")
+            }
             if shown.isEmpty, !hasMore, loaded {
                 Text(filter == .podcast ? "Noch kein Audio." : "Noch keine Videos.")
                     .font(Theme.Font.body)
@@ -54,6 +72,7 @@ struct VideosView: View {
                     VideoRow(episode: episode, entry: progress.entry(episode.videoID), status: progress.label(episode.videoID))
                 }
                 .buttonStyle(.plain)
+                .waitsForPlaybackConfirmation()
                 .listRowInsets(EdgeInsets(top: 8, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
                 .listRowBackground(Theme.background)
                 .accessibilityIdentifier("videos.row")

@@ -46,6 +46,7 @@ private struct EpisodePage: View {
                                 }
                         }
                         .buttonStyle(.plain)
+                        .waitsForPlaybackConfirmation()
                         .accessibilityLabel(resumeLabel)
                         .accessibilityIdentifier("episode.play")
                     }

@@ -129,6 +129,7 @@ struct AudioEpisodePage: View {
                     .background(Theme.coral, in: Circle())
                     .contentTransition(.symbolEffect(.replace))
             }
+            .waitsForPlaybackConfirmation(!player.playing)
             .accessibilityLabel(player.playing ? "Pause" : "Abspielen").accessibilityIdentifier("episode.play")
             Button { player.skip(30) } label: { Image(systemName: "goforward.30").font(.system(size: 30, weight: .medium)) }
                 .accessibilityLabel("30 Sekunden vor").accessibilityIdentifier("player.forward")

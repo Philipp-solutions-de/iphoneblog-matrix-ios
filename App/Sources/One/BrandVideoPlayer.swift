@@ -163,6 +163,7 @@ struct BrandVideoPlayer: View {
                         .background(.black.opacity(0.35), in: Circle())
                         .contentTransition(.symbolEffect(.replace))
                 }
+                .waitsForPlaybackConfirmation(model.episode != nil && !model.playing)
                 .accessibilityLabel(model.playing ? "Pause" : "Abspielen")
                 .accessibilityIdentifier("player.playPause")
                 Spacer(minLength: 0)

@@ -50,7 +50,8 @@ struct OneHubView: View {
                     // A turned neighbour's near edge grows in perspective and reached up into
                     // "Videos" and "Alle" (Thorsten, 2026-12-02): room for it above the row.
                     .padding(.top, 30)
-                } else if let notice = episodes.notice {
+                }
+                if let notice = episodes.notice {
                     // Never an empty space where the videos belong: say why, and offer a retry.
                     VStack(alignment: .leading, spacing: 10) {
                         Text(notice)
@@ -68,11 +69,18 @@ struct OneHubView: View {
                     .padding(.vertical, 12)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("one.videos.notice")
-                } else if !episodes.hasLoaded {
+                } else if episodes.episodes.isEmpty, !episodes.hasLoaded {
                     RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
                         .frame(width: EpisodeCoverFlow.cardWidth, height: EpisodeCard.posterHeight)
                         .frame(maxWidth: .infinity)
                         .accessibilityHidden(true)
+                } else if !episodes.playbackConfirmed {
+                    // The kept page stands, and the route has not answered yet.
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 12)
+                        .accessibilityLabel("Videos werden geladen")
+                        .accessibilityIdentifier("one.videos.loading")
                 }
 
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
@@ -353,6 +361,7 @@ struct EpisodeCoverFlow: View {
                                 .accessibilityLabel(EpisodeCard.label(episode, progress.entry(episode.videoID)))
                         }
                         .buttonStyle(.plain)
+                        .waitsForPlaybackConfirmation()
                         .frame(width: Self.cardWidth)
                         .accessibilityIdentifier("one.episode")
                         // In the row's order, the front card first: by position alone a turned

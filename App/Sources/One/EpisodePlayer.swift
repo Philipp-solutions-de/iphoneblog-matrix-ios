@@ -130,6 +130,9 @@ final class EpisodePlayer: ObservableObject {
             let rate = player.rate
             Task { @MainActor in
                 guard let self else { return }
+                // Started past `play()` (Picture in Picture's own button, the system's controls)
+                // while the episode may not start: paused again at once.
+                if rate > 0, !self.playing, !self.mayStart { self.player.pause(); return }
                 // Started from the system controls too: the lock screen's skip buttons follow it.
                 if rate > 0 { self.started = true; NowPlayingSkip.activate(self); if Self.speeds.contains(rate) { self.speed = rate } }
                 // Paused, or played to the end: the place goes to the other devices now.
@@ -181,7 +184,15 @@ final class EpisodePlayer: ObservableObject {
         record()
     }
 
-    func play() {
+    /// A #one episode starts only after the server has confirmed access in this session
+    /// (EpisodesModel.playbackConfirmed). An article's card video is no episode and always may.
+    var mayStart: Bool { episode == nil || EpisodePlayGate.shared.confirmed }
+
+    /// Starts playing; false, and nothing happens, while the episode may not start (`mayStart`).
+    /// Every start goes through here or `play(from:)`, so no caller is missed.
+    @discardableResult
+    func play() -> Bool {
+        guard mayStart else { return false }
         started = true
         NowPlayingSkip.activate(self)
         Task {
@@ -190,10 +201,13 @@ final class EpisodePlayer: ObservableObject {
             try? AVAudioSession.sharedInstance().setActive(true)
             player.playImmediately(atRate: speed)
         }
+        return true
     }
 
-    /// Plays from a given second: a video passage the search found.
-    func play(from seconds: Double) {
+    /// Plays from a given second: a video passage the search found. False, as `play()`.
+    @discardableResult
+    func play(from seconds: Double) -> Bool {
+        guard mayStart else { return false }
         started = true
         NowPlayingSkip.activate(self)
         position = max(0, seconds)
@@ -207,6 +221,7 @@ final class EpisodePlayer: ObservableObject {
             try? AVAudioSession.sharedInstance().setActive(true)
             player.playImmediately(atRate: speed)
         }
+        return true
     }
 
     /// Play or pause (the audio page's big button).
@@ -309,6 +324,39 @@ final class EpisodePlayer: ObservableObject {
     }
 }
 
+/// Whether #one episodes may start now, for the player's gate and the play controls. The truth
+/// is the app's episode list (`EpisodesModel.current`, `playbackConfirmed`); this object only
+/// tells the controls when it changes, so a page without the list redraws too. No list, no start.
+@MainActor
+final class EpisodePlayGate: ObservableObject {
+    static let shared = EpisodePlayGate()
+
+    var confirmed: Bool { EpisodesModel.current?.playbackConfirmed == true }
+}
+
+/// A control that starts a #one episode, while the episode may not start: dimmed, disabled, and
+/// VoiceOver says why.
+private struct WaitsForPlaybackConfirmation: ViewModifier {
+    let applies: Bool
+    @ObservedObject private var gate = EpisodePlayGate.shared
+
+    func body(content: Content) -> some View {
+        let waits = applies && !gate.confirmed
+        content
+            .disabled(waits)
+            .opacity(waits ? 0.45 : 1)
+            .accessibilityHint(waits ? "Spielt ab, sobald der Server den Zugang bestätigt hat." : "")
+    }
+}
+
+extension View {
+    /// See `WaitsForPlaybackConfirmation`. `applies` false: a control that starts nothing gated
+    /// (a pause button, a card video).
+    func waitsForPlaybackConfirmation(_ applies: Bool = true) -> some View {
+        modifier(WaitsForPlaybackConfirmation(applies: applies))
+    }
+}
+
 /// The app is portrait; a video in full screen may turn (spec: "full screen rotates to
 /// landscape"). AppDelegate asks this.
 enum OrientationGate {
@@ -407,6 +455,13 @@ final class EpisodePlayers: ObservableObject {
     func close(_ episode: Episode) {
         guard let player = players[episode.videoID], player !== nowPlaying else { return }
         stopAndForget(episode)
+    }
+
+    /// The server refused the episode list: every episode stops, and the mini player, the lock
+    /// screen and Picture in Picture let go of it.
+    func stopAll() {
+        for episode in players.values.compactMap(\.episode) { stopAndForget(episode) }
+        nowPlaying = nil
     }
 
     /// The mini player's ×: save, stop, gone.
