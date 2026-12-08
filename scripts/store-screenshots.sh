@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The App Store screenshots: seven shots on a 6.9" iPhone, German, light, articles first
-# (docs/app-store.md, "Store listing"). Written to fastlane/screenshots/de-DE, where
-# `fastlane ios store_listing` uploads them.
+# The App Store screenshots: seven shots on a 6.9" iPhone or a 13" iPad, German, light, articles
+# first (docs/app-store.md, "Store listing"). Written to fastlane/screenshots/de-DE, where
+# `fastlane ios store_listing` uploads them; Apple sorts them by size into the iPhone and iPad sets.
+# Run it once per device: the iPad's files start with "ipad-", and each run replaces only its own.
 #
 #   scripts/store-screenshots.sh <simulator-udid> <blog-api-url> <blog-web-url> <article-url>
 #
-# <simulator-udid>  an iPhone 17 Pro Max (1320 x 2868, Apple's 6.9" size)
+# <simulator-udid>  an iPhone 17 Pro Max (1320 x 2868, Apple's 6.9" size) or an iPad Pro 13-inch
+#                   (2064 x 2752, Apple's 13" size), portrait
 # <blog-api-url>    serves threads.json, threads/ and links.json, e.g.
 #                   https://chat.iphoneblog.de/_iphoneblog/v1/blog
 # <blog-web-url>    the blog's app view, e.g. https://www.iphoneblog.de/?app=1
@@ -22,8 +24,20 @@ dev="$1"; api="$2"; web="$3"; article="$4"
 out="$here/fastlane/screenshots/de-DE"
 app="$here/build/DerivedData/Build/Products/Debug-iphonesimulator/iphoneblog.app"
 id="$("$here/scripts/bundle-id.sh")"
+# The iPad set gets its own names, so one run does not replace the other.
+prefix=""
+if xcrun simctl list devices -j | python3 -c 'import json,sys
+u=sys.argv[1]
+d=[x for v in json.load(sys.stdin)["devices"].values() for x in v if x["udid"]==u]
+sys.exit(0 if d and "iPad" in d[0].get("deviceTypeIdentifier","") else 1)' "$dev"; then
+    prefix="ipad-"
+fi
 mkdir -p "$out"
-rm -f "$out"/*.png
+if [[ -n "$prefix" ]]; then
+    rm -f "$out"/ipad-*.png
+else
+    find "$out" -name '*.png' ! -name 'ipad-*' -delete
+fi
 
 # A simulator slot before the simulator boots (scripts/session-slot.sh).
 . "$here/scripts/session-slot.sh"
@@ -64,7 +78,7 @@ shoot() { # who tab name [VAR=value ...]
         SIMCTL_CHILD_AppleLanguages="(de)" SIMCTL_CHILD_AppleLocale=de_DE \
         xcrun simctl launch "$dev" "$id" -AppleLanguages "(de)" -AppleLocale de_DE -pushPrimerShown YES >/dev/null
     sleep 16
-    xcrun simctl io "$dev" screenshot "$out/$name.png" >/dev/null 2>&1
+    xcrun simctl io "$dev" screenshot "$out/$prefix$name.png" >/dev/null 2>&1
 }
 
 shoot guest  blog 1_artikel
