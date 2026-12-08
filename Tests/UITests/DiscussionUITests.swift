@@ -109,7 +109,10 @@ final class DiscussionUITests: XCTestCase {
 
         // Down to article 6, well below the first screen, so "the same place" means something.
         let link = web.links["Diskussion 6"]
-        for _ in 0..<12 where !link.isHittable { web.swipeUp(velocity: .slow) }
+        // Hittable is not enough: the floating tab bar lies over the page's lower edge, and a link
+        // just behind it counts as hittable while the tap lands on the bar. Up to the middle.
+        let clear = { link.isHittable && link.frame.maxY < app.frame.height * 0.6 }
+        for _ in 0..<12 where !clear() { web.swipeUp(velocity: .slow) }
         XCTAssertTrue(link.isHittable, "Diskussion 6 not reached")
         XCTAssertFalse(web.staticTexts["Artikel 1"].isHittable, "the blog did not scroll")
         let heading = web.staticTexts["Artikel 6"]
