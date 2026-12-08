@@ -80,6 +80,9 @@ struct OneHubView: View {
                 OneRooms(items: roomItems)
                     // "Alle Videos und Folgen" is the first tile now (Thorsten, 2026-12-06).
                     .padding(.top, episodes.episodes.isEmpty ? 12 : 16)
+                // The imported archive below the live rooms, never among them.
+                ArchiveRoomsSection(rooms: session.archiveRooms) { router.openRoom($0) }
+                    .padding(.top, 8)
             }
             .padding(.bottom, 24)
             // With "#one" in the navigation bar the content began 8 pt lower than with the old

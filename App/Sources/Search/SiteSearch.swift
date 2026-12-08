@@ -13,6 +13,8 @@ import SwiftUI
 struct SiteSearchHit: Identifiable, Equatable, Sendable {
     enum Kind: String, Sendable {
         case post, one, video, link, chat, discussion
+        /// A message in an imported archive room, shaped like a chat hit.
+        case archive
     }
 
     let id: String
@@ -93,7 +95,7 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
 
 /// The filter chips over the list. Each names the server's types it shows.
 enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, posts, videos, links, chat
+    case all, posts, videos, links, chat, archive
 
     var id: String { rawValue }
 
@@ -104,6 +106,7 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .videos: return "Videos"
         case .links: return "Links"
         case .chat: return "Foyer"
+        case .archive: return "Slack-Archiv"
         }
     }
 
@@ -116,7 +119,14 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .links: return [.link]
         // The Blog's discussions are chat too: replies under an article.
         case .chat: return [.chat, .discussion]
+        case .archive: return [.archive]
         }
+    }
+
+    /// The chips a reader sees: the archive only when signed in, since anonymous readers get no
+    /// archive hits.
+    static func visible(signedIn: Bool) -> [SiteSearchFilter] {
+        signedIn ? allCases : allCases.filter { $0 != .archive }
     }
 
     /// The chip's number from the answer's per-type counts.
@@ -284,7 +294,7 @@ extension SiteSearchPage {
     static func moreLine(_ count: Int, kind: SiteSearchHit.Kind) -> String {
         guard count > 0 else { return "" }
         switch kind {
-        case .chat, .discussion:
+        case .chat, .discussion, .archive:
             return count == 1 ? "und 1 weitere Antwort" : "und \(count) weitere Antworten"
         case .video:
             return count == 1 ? "und 1 weitere Stelle" : "und \(count) weitere Stellen"
@@ -299,7 +309,7 @@ extension SiteSearchPage {
     static func meta(_ hit: SiteSearchResponse.Hit, kind: SiteSearchHit.Kind) -> String {
         var parts: [String] = []
         switch kind {
-        case .chat:
+        case .chat, .archive:
             if let name = hit.sender_name, !name.isEmpty { parts.append(name) }
             if let room = hit.room_name, !room.isEmpty { parts.append("#" + room) }
         case .discussion:
@@ -327,6 +337,7 @@ extension SiteSearchHit.Kind {
         case .link: return "Link"
         case .chat: return "Foyer"
         case .discussion: return "Diskussion"
+        case .archive: return "Slack-Archiv"
         }
     }
 }
@@ -459,6 +470,8 @@ final class SiteSearchModel: ObservableObject {
     func setAccount(token: (@Sendable () async -> String?)?, refresh: @escaping @Sendable () async -> Void) {
         client = SiteSearchClient(endpoint: client.endpoint, token: token ?? { nil }, refresh: refresh, transport: client.transport)
         signedIn = token != nil
+        // Signed out, the archive chip goes; its hits were the account's.
+        if !signedIn, filter == .archive { filter = .all }
         if !trimmed.isEmpty { schedule(pause: false) }
     }
 

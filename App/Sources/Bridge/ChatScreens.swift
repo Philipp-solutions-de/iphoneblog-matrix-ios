@@ -116,6 +116,9 @@ protocol ChatScreenProviding: AnyObject {
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void)
     /// #one's rooms: only their threads can be pinned in the Threads list (pinned threads).
     func setPinnableRooms(_ roomIDs: Set<String>)
+    /// Imported archive rooms by ID, with their label ("" without one): read only, a banner where
+    /// the composer would be, a "Slack" mark beside every sender but the bots (SlackArchive).
+    func setArchiveRooms(_ labels: [String: String])
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
     /// The same with the header floating over the room's top (the room bar's Glass style): the
@@ -138,6 +141,7 @@ extension ChatScreenProviding {
     func firstNewReply(roomID: String, rootEventID: String) async -> String? { nil }
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
+    func setArchiveRooms(_ labels: [String: String]) {}
 
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {

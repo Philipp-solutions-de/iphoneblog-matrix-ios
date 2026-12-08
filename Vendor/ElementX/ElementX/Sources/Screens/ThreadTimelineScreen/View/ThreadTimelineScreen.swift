@@ -72,7 +72,10 @@ struct ThreadTimelineScreen: View {
     
     @ViewBuilder
     private var composer: some View {
-        if context.viewState.canSendMessage {
+        // iphoneblog: an imported archive room is read only; a banner instead (Shim/ChatArchive.swift).
+        if ChatArchive.isArchive(timelineContext.viewState.roomID) {
+            ChatArchiveBanner(roomID: timelineContext.viewState.roomID)
+        } else if context.viewState.canSendMessage {
             composerToolbar
         } else {
             ComposerDisabledView()

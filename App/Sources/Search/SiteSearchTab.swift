@@ -43,15 +43,22 @@ struct TabViewSearch: ViewModifier {
 }
 
 /// The search field of the search tab, with Alle · Beiträge · Videos · Links ·
-/// Chat as its scopes.
+/// Foyer · Slack-Archiv as its scopes (Slack-Archiv signed in only: anonymous readers get no
+/// archive hits). Six equal segments cut "Beiträge" and "Slack-Archiv" short, so each segment is
+/// as wide as its word.
 struct SiteSearchField: ViewModifier {
     @ObservedObject var model: SiteSearchModel
+
+    init(model: SiteSearchModel) {
+        self.model = model
+        UISegmentedControl.appearance(whenContainedInInstancesOf: [UISearchBar.self]).apportionsSegmentWidthsByContent = true
+    }
 
     func body(content: Content) -> some View {
         content
             .searchable(text: $model.query, prompt: model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen")
             .searchScopes($model.filter, activation: .onSearchPresentation) {
-                ForEach(SiteSearchFilter.allCases) { Text($0.title).tag($0) }
+                ForEach(SiteSearchFilter.visible(signedIn: model.signedIn)) { Text($0.title).tag($0) }
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()

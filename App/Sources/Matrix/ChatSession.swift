@@ -46,6 +46,15 @@ final class ChatSession: ObservableObject, ChatHost {
         var topic: String?
         var locked: Bool
     }
+    /// Imported archive rooms (SlackArchive), in the archive space's order: read only, in their
+    /// own section below the #one rooms, never among them.
+    @Published private(set) var archiveRooms: [SlackArchive.Room] = []
+    /// Every joined room looked at for the archive marker: its label, or nil for "not one".
+    private var archiveChecked: [String: String?] = [:]
+    private var archiveSpaceOrder: [String] = []
+    private var archiveLoading = false
+    private var archiveAgain = false
+    private var archiveWatch: AnyCancellable?
     /// The space's children in the order the space lists them (the fallback's order).
     private var spaceOrder: [String] = []
     private var oneRoomID: String?
@@ -134,8 +143,15 @@ final class ChatSession: ObservableObject, ChatHost {
             guard let self else { return }
             if warm != nil { await resolveRooms() }
             await loadOneRooms()
+            await loadArchiveRooms()
             saveWarmStart()
             StartTrace.fresh()
+            // A room joined later (the bot invites to the archive) is looked at once it syncs.
+            archiveWatch = rooms.$rooms
+                .map { Set($0.map(\.id)) }
+                .removeDuplicates()
+                .debounce(for: .seconds(3), scheduler: RunLoop.main)
+                .sink { [weak self] _ in Task { await self?.loadArchiveRooms() } }
         }
         Task { [weak self] in
             guard let self else { return }
@@ -411,15 +427,96 @@ final class ChatSession: ObservableObject, ChatHost {
                 return OneRoom(id: room.room_id, name: shown, topic: room.topic.flatMap { $0.isEmpty ? nil : $0 },
                                locked: room.locked ?? !isOneMember)
             }
-            if list != oneRooms { oneRooms = list }
+            let live = list.filter { !isArchive(roomID: $0.id) }
+            if live != oneRooms { oneRooms = live }
             return
         }
         let ids = spaceOrder.isEmpty ? rooms.channelIDs.sorted() : spaceOrder
         let list = ids.map { id in
             OneRoom(id: id, name: rooms.rooms.first { $0.id == id }?.name ?? ((try? client.getRoom(roomId: id))?.displayName() ?? id),
                     topic: nil, locked: !isOneMember)
-        }
+        }.filter { !isArchive(roomID: $0.id) }
         if list != oneRooms { oneRooms = list }
+    }
+
+    // MARK: Imported archive rooms
+
+    /// Whether a room is an imported archive room (read only, SlackArchive).
+    func isArchive(roomID: String) -> Bool { archiveLabel(roomID: roomID) != nil }
+
+    /// The archive's label for a room ("" without one), nil for any other room.
+    func archiveLabel(roomID: String) -> String? {
+        archiveRooms.first { $0.id == roomID }?.label
+    }
+
+    /// Finds the imported archive rooms among the joined rooms by their marker, and orders them
+    /// as the archive space lists its children. Each room is asked once; a failed answer (not a
+    /// 404) is asked again on the next look.
+    func loadArchiveRooms() async {
+        if archiveLoading {
+            archiveAgain = true
+            return
+        }
+        archiveLoading = true
+        defer { archiveLoading = false }
+        repeat {
+            archiveAgain = false
+            await fetchArchiveRooms()
+        } while archiveAgain && !stopped
+    }
+
+    private func fetchArchiveRooms() async {
+        if let space = await resolve(Self.alias("IPHONEBLOG_ARCHIVE_ALIAS", SlackArchive.spaceAlias(userID: userID))) {
+            let listing = Task { [client] () -> [String] in
+                guard let list = try? await client.spaceService().spaceRoomList(spaceId: space.roomId) else { return [] }
+                try? await list.paginate()
+                return await list.rooms().map(\.roomId)
+            }
+            if let order = await Self.value(of: listing, within: .seconds(15)), !order.isEmpty { archiveSpaceOrder = order }
+        }
+        let live = Set([blogRoomID, oneRoomID].compactMap { $0 })
+        let candidates = rooms.rooms.filter { !$0.isDirect && !live.contains($0.id) && archiveChecked[$0.id] == nil }
+        let found = await withTaskGroup(of: (String, String??).self) { group in
+            for id in candidates.map(\.id) {
+                group.addTask { [weak self] in (id, await self?.archiveMarker(roomID: id)) }
+            }
+            var found: [(String, String??)] = []
+            for await answer in group { found.append(answer) }
+            return found
+        }
+        for (id, answer) in found {
+            if let answer { archiveChecked[id] = answer }
+        }
+        let joined = Dictionary(rooms.rooms.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let list = SlackArchive.ordered(archiveChecked.compactMap { id, label in
+            guard let label, let name = joined[id] else { return nil }
+            return SlackArchive.Room(id: id, name: name, label: label)
+        }, spaceOrder: archiveSpaceOrder)
+        guard list != archiveRooms else { return }
+        archiveRooms = list
+        publishArchive()
+        // A room that turned out to be an archive leaves the #one list.
+        let ids = Set(list.map(\.id))
+        if oneRooms.contains(where: { ids.contains($0.id) }) { oneRooms.removeAll { ids.contains($0.id) } }
+    }
+
+    /// The marker of one room: `.some(label)` for an archive room, `.some(nil)` for a room
+    /// without one (404 or not frozen), nil when the server did not answer.
+    private func archiveMarker(roomID: String) async -> String?? {
+        guard let path = SlackArchive.markerPath(roomID: roomID),
+              let (data, status) = try? await call("GET", path) else { return nil }
+        switch status {
+        case 200: return .some(SlackArchive.label(fromMarker: data))
+        case 404: return .some(nil)
+        default: return nil
+        }
+    }
+
+    /// Hands the archive rooms to the conversation views and the router.
+    private func publishArchive() {
+        let labels = Dictionary(archiveRooms.map { ($0.id, $0.label) }, uniquingKeysWith: { first, _ in first })
+        for screens in ChatScreens.all { screens.setArchiveRooms(labels) }
+        router.archiveRoomIDs = Set(labels.keys)
     }
 
     private func setMembership(_ member: Bool, channels: Set<String>) {
@@ -446,12 +543,17 @@ final class ChatSession: ObservableObject, ChatHost {
         spaceOrder = warm.spaceOrder
         setMembership(warm.isMember, channels: Set(warm.channels))
         if warm.oneRooms != oneRooms { oneRooms = warm.oneRooms }
+        if let archive = warm.archiveRooms, archive != archiveRooms {
+            archiveRooms = archive
+            publishArchive()
+        }
     }
 
     /// Kept after every fresh look at the server, so the next launch starts from it.
     private func saveWarmStart() {
         WarmStart(blogRoomID: blogRoomID, oneRoomID: oneRoomID, oneChannelID: oneChannelID, isMember: isOneMember,
-                  channels: rooms.channelIDs.sorted(), spaceOrder: spaceOrder, oneRooms: oneRooms).save(for: userID)
+                  channels: rooms.channelIDs.sorted(), spaceOrder: spaceOrder, oneRooms: oneRooms,
+                  archiveRooms: archiveRooms).save(for: userID)
         // The share extension's room picker: the #one rooms this member writes in.
         ShareTargets(userID: userID,
                      rooms: ShareTargets.rooms(from: oneRooms.map { ($0.id, $0.name, $0.locked) },
@@ -956,6 +1058,8 @@ struct WarmStart: Codable, Equatable {
     var channels: [String]
     var spaceOrder: [String]
     var oneRooms: [ChatSession.OneRoom]
+    /// The imported archive rooms; nil in what an older build kept.
+    var archiveRooms: [SlackArchive.Room]?
 
     private static func key(_ userID: String) -> String { "warmStart." + userID }
 

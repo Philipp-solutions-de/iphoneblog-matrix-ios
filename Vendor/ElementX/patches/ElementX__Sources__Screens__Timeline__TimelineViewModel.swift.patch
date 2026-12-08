@@ -53,7 +53,22 @@
          }
      }
      
-@@ -584,9 +600,9 @@
+@@ -465,6 +481,14 @@
+             state.canCurrentUserPin = powerLevels.canOwnUserPinOrUnpin()
+             state.canCurrentUserKick = powerLevels.canOwnUserKick()
+             state.canCurrentUserBan = powerLevels.canOwnUserBan()
++        }
++        // iphoneblog: an imported archive room is read only for everyone, admins included
++        // (Shim/ChatArchive.swift).
++        if ChatArchive.isArchive(roomProxy.id) {
++            state.canCurrentUserSendMessage = false
++            state.canCurrentUserRedactOthers = false
++            state.canCurrentUserRedactSelf = false
++            state.canCurrentUserPin = false
+         }
+     }
+     
+@@ -584,9 +608,9 @@
      }
      
      private func setupUserSettingsSubscriptions() {
@@ -66,7 +81,7 @@
          
          userSettings.app.viewSourceEnabledPublisher
              .weakAssign(to: \.state.isViewSourceEnabled, on: self)
-@@ -653,7 +669,7 @@
+@@ -653,7 +677,7 @@
                  return
              }
              
@@ -75,7 +90,7 @@
              case .failure:
                  displayErrorToast(L10n.errorFailedLoadingMessages)
              default:
-@@ -719,6 +735,11 @@
+@@ -719,6 +743,11 @@
      
      private func sendReadReceiptIfNeeded(for lastVisibleItemID: TimelineItemIdentifier) async {
          guard appMediator.appState == .active else { return }
@@ -87,7 +102,7 @@
          
          await timelineController.sendReadReceipt(for: lastVisibleItemID)
      }
-@@ -899,6 +920,7 @@
+@@ -899,6 +928,7 @@
      // MARK: - Timeline Item Building
      
      private func buildTimelineViews(timelineItems: [RoomTimelineItemProtocol], isSwitchingTimelines: Bool = false) {

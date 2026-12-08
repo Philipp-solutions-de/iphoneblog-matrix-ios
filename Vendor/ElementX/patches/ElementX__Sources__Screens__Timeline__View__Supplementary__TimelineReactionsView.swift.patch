@@ -1,12 +1,56 @@
 --- a/ElementX/Sources/Screens/Timeline/View/Supplementary/TimelineReactionsView.swift
 +++ b/ElementX/Sources/Screens/Timeline/View/Supplementary/TimelineReactionsView.swift
-@@ -254,32 +254,6 @@
-                 .padding(.horizontal, 12)
-                 .foregroundColor(.compound.iconSecondary)
-                 .accessibilityLabel(L10n.actionReact)
--        }
--    }
--}
+@@ -36,6 +36,9 @@
+         })
+     }
+     
++    /// iphoneblog: an imported archive room (Shim/ChatArchive.swift).
++    private var isArchive: Bool { ChatArchive.isArchive(context.viewState.roomID) }
++    
+     var reactionsLayoutDirection: LayoutDirection {
+         guard isLayoutRTL else { return layoutDirection }
+         return layoutDirection == .leftToRight ? .rightToLeft : .leftToRight
+@@ -45,6 +48,11 @@
+         layout {
+             ForEach(reactions) { reaction in
+                 TimelineReactionButton(reaction: reaction, mediaProvider: context.mediaProvider) { key in
++                    // iphoneblog: in an imported archive room a tap shows who reacted, adds nothing.
++                    if isArchive {
++                        context.send(viewAction: .displayReactionSummary(itemID: itemID, key: key))
++                        return
++                    }
+                     feedbackGenerator.impactOccurred()
+                     context.send(viewAction: .toggleReaction(key: key, itemID: itemID))
+                 } showReactionSummary: { key in
+@@ -66,12 +74,19 @@
+                 .environment(\.layoutDirection, layoutDirection)
+             }
+             
+-            Button {
+-                context.send(viewAction: .displayEmojiPicker(itemID: itemID))
+-            } label: {
+-                TimelineReactionAddMoreButtonLabel()
++            // iphoneblog: no adding in an imported archive room; the layout still wants the item.
++            if isArchive {
++                Color.clear.frame(width: 0, height: 0)
++                    .accessibilityHidden(true)
++                    .reactionLayoutItem(.addMore)
++            } else {
++                Button {
++                    context.send(viewAction: .displayEmojiPicker(itemID: itemID))
++                } label: {
++                    TimelineReactionAddMoreButtonLabel()
++                }
++                .reactionLayoutItem(.addMore)
+             }
+-            .reactionLayoutItem(.addMore)
+         }
+         .environment(\.layoutDirection, reactionsLayoutDirection)
+         .animation(.easeInOut(duration: 0.1).disabledDuringTests(), value: reactions)
+@@ -257,29 +272,3 @@
+         }
+     }
+ }
 -
 -struct TimelineReactionViewPreviewsContainer: View {
 -    var body: some View {
@@ -28,8 +72,8 @@
 -                                  itemID: .randomEvent,
 -                                  reactions: AggregatedReaction.mockReactions,
 -                                  isLayoutRTL: true)
-         }
+-        }
 -        .background(Color.red)
 -        .frame(maxWidth: 250, alignment: .leading)
-     }
- }
+-    }
+-}
