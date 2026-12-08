@@ -476,8 +476,9 @@ private struct RoomBar: View {
     /// The back button: the system's 44 pt bar button.
     private static let backSize: CGFloat = 44
     private static let spacing: CGFloat = 8
-    /// The other rooms' pills: twice the icon-only 48 when there is room, never under 64.
-    private static let inactive: ClosedRange<CGFloat> = 64...96
+    /// The other rooms' pills: up to 96 when there is room, down to an icon-only 48, so the open
+    /// pill and three others fit on an iPhone (2026-12-08: "four pills, make it fit").
+    private static let inactive: ClosedRange<CGFloat> = 48...96
     private static let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
     private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
     /// How much the lens magnifies the label under it.
