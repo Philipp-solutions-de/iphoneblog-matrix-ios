@@ -103,7 +103,7 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .posts: return "Beiträge"
         case .videos: return "Videos"
         case .links: return "Links"
-        case .chat: return "Chat"
+        case .chat: return "Foyer"
         }
     }
 
@@ -325,7 +325,7 @@ extension SiteSearchHit.Kind {
         case .one: return "#one"
         case .video: return "Video"
         case .link: return "Link"
-        case .chat: return "Chat"
+        case .chat: return "Foyer"
         case .discussion: return "Diskussion"
         }
     }

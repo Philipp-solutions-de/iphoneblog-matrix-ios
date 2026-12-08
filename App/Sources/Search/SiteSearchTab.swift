@@ -86,7 +86,7 @@ struct SiteSearchResultsList: View {
                 if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                     ContentUnavailableView(model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen",
                                            systemImage: "magnifyingglass",
-                                           description: Text(model.signedIn ? "Beiträge, Videos, Links und Chat."
+                                           description: Text(model.signedIn ? "Beiträge, Videos, Links und Foyer."
                                                                             : "Beiträge, Links und Diskussionen."))
                 } else {
                     SiteSearchStatus(model: model)

@@ -73,7 +73,7 @@ struct MeView: View {
                 // Whose conversation views open from Für dich, pushes, links, the blog and the
                 // search: Element X's or our own. "one" and "two" keep theirs (ChatScreens).
                 // Only with the compiler flag TWO (docs/two.md).
-                GroupHeader("Chat")
+                GroupHeader("Foyer")
                 SettingsGroup {
                     SettingsRow(label: "Chat-Ansicht") {
                         Picker("Chat-Ansicht", selection: $router.chatViews) {
