@@ -3,12 +3,12 @@ import SwiftUI
 
 /// All episodes, newest first (spec-ios.md "Videos"): poster with duration and progress,
 /// "Folge N", the title, and "Weiter ab m:ss", "Gesehen" or the date. A filter on top: Video,
-/// Audio; neither chosen is all of them (2026-12-08: "„Alle“ weg").
+/// Audio, one of the two always chosen (2026-12-08: "„Alle“ weg", "a hard choice").
 struct VideosView: View {
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject var router: Router
     @ObservedObject private var progress = PlaybackProgress.shared
-    @State private var filter: EpisodeFilter = .all
+    @State private var filter: EpisodeFilter = .video
     @State private var order: EpisodeOrder = .newest
 
     private var shown: [Episode] {
@@ -31,7 +31,13 @@ struct VideosView: View {
 
     var body: some View {
         List {
-            filterChips
+            // Video or Audio, a hard choice in the system's segmented control (2026-12-08:
+            // "a clear picker between A and B"); no "Alle".
+            Picker("Filter", selection: $filter) {
+                ForEach([EpisodeFilter.video, .podcast]) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("videos.filter")
             .listRowInsets(EdgeInsets(top: 4, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
@@ -93,30 +99,6 @@ struct VideosView: View {
         .refreshable {
             if order == .popular { await episodes.loadPopular() } else { await episodes.load() }
         }
-    }
-
-    /// Video and Audio as two chips, no "Alle" (2026-12-08: "„Alle“ weg"): none chosen shows
-    /// both; a tap on the chosen one shows both again. In the #one red.
-    private var filterChips: some View {
-        HStack(spacing: 8) {
-            ForEach([EpisodeFilter.video, .podcast]) { kind in
-                let on = filter == kind
-                Button { filter = on ? .all : kind } label: {
-                    Text(kind.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(on ? Color.white : Theme.ink)
-                        .padding(.horizontal, 18)
-                        .frame(height: 34)
-                        .background(Capsule().fill(on ? Theme.coral : Color(.secondarySystemFill)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .accessibilityIdentifier("videos.filter.\(kind.rawValue)")
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("videos.filter")
     }
 
     /// Pages until the filter shows a screenful, or there are no more.
