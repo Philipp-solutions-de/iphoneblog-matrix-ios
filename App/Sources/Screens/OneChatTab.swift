@@ -463,6 +463,8 @@ private struct RoomBar: View {
     @GestureState private var lensHeld = false
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The back button at the row's left goes back to the hub (the screen this one was pushed on).
+    @Environment(\.dismiss) private var dismiss
 
     /// Teal: the pills' spring.
     private static let spring = Animation.spring(duration: 0.32, bounce: 0.12)
@@ -471,9 +473,12 @@ private struct RoomBar: View {
     static let glide = Animation.spring(duration: 0.45, bounce: 0.2)
     private static let roomDelay: TimeInterval = 0.28
     private static let height: CGFloat = 36
+    /// The back button: the system's 44 pt bar button.
+    private static let backSize: CGFloat = 44
     private static let spacing: CGFloat = 8
-    /// The other rooms' pills: twice the icon-only 48 when there is room, never under 64.
-    private static let inactive: ClosedRange<CGFloat> = 64...96
+    /// The other rooms' pills: up to 96 when there is room, down to an icon-only 48, so the open
+    /// pill and three others fit on an iPhone (2026-12-08: "four pills, make it fit").
+    private static let inactive: ClosedRange<CGFloat> = 48...96
     private static let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
     private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
     /// How much the lens magnifies the label under it.
@@ -493,9 +498,10 @@ private struct RoomBar: View {
         ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
-    /// Icon, label and padding of a room's open pill, without its count.
+    /// Label and padding of a room's open pill, without its count. The open pill has no icon
+    /// (2026-12-08: "remove the icon for the active pill"): its name says which room it is.
     private static func labelWidth(_ room: ChatSession.OneRoom) -> CGFloat {
-        14 + 20 + 6 + textWidth("#\(room.name)", font) + 14
+        14 + textWidth("#\(room.name)", font) + 14
     }
 
     private func badgeWidth(_ id: String) -> CGFloat {
@@ -505,9 +511,9 @@ private struct RoomBar: View {
         return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
     }
 
-    /// What unfolds beside the icon: the gap, the name and the count.
+    /// What unfolds in the icon's place: the name and the count.
     private func revealWidth(_ room: ChatSession.OneRoom) -> CGFloat {
-        6 + Self.textWidth("#\(room.name)", Self.font) + badgeWidth(room.id)
+        Self.textWidth("#\(room.name)", Self.font) + badgeWidth(room.id)
     }
 
     /// One width for every other room, the same whichever room is open, so a tap resizes only the
@@ -516,18 +522,23 @@ private struct RoomBar: View {
         guard rooms.count > 1 else { return Self.inactive.upperBound }
         let widest = rooms.map(Self.labelWidth).max() ?? 0
         let others = CGFloat(rooms.count - 1)
-        let free = width - 2 * Theme.Space.page - others * Self.spacing - widest
+        let free = width - Self.spacing - Theme.Space.page - others * Self.spacing - widest
         return min(Self.inactive.upperBound, max(Self.inactive.lowerBound, (free / others).rounded(.down)))
     }
 
-    /// The open pill: the rest of the row, at least its label and count.
+    /// The open pill: what the row leaves beside three other pills. On a small iPhone or with
+    /// Display Zoom that can be less than the name: the name ends in "…" rather than pushing the
+    /// fourth pill off the row (2026-12-08), down to `minOpen`. A fifth room and more scroll.
     private var openWidth: CGFloat { openWidth(open) }
 
+    /// The open pill never gets narrower than this: "#allg…" and a count still read.
+    private static let minOpen: CGFloat = 84
+
     private func openWidth(_ open: String?) -> CGFloat {
-        guard let open, let room = rooms.first(where: { $0.id == open }) else { return 0 }
-        let others = CGFloat(rooms.count - 1)
-        let rest = width - 2 * Theme.Space.page - others * (inactiveWidth + Self.spacing)
-        return max(Self.labelWidth(room) + badgeWidth(open), rest.rounded(.down))
+        guard let open, rooms.contains(where: { $0.id == open }) else { return 0 }
+        let others = CGFloat(min(rooms.count - 1, 3))
+        let rest = width - Self.spacing - Theme.Space.page - others * (inactiveWidth + Self.spacing)
+        return max(Self.minOpen, rest.rounded(.down))
     }
 
     /// Where a room's pill sits in the row (from the row's leading edge) with `open` open.
@@ -563,6 +574,49 @@ private struct RoomBar: View {
     // MARK: Views
 
     var body: some View {
+        // Back at the row's left (2026-12-08: "the back button in the pills row, at the left"),
+        // as Mail puts it beside its category pills; the pills scroll beside it.
+        HStack(spacing: 0) {
+            backButton
+                .padding(.leading, Theme.Space.page)
+            pills
+        }
+        // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
+        .padding(.top, 15)
+        // Teal: a solid bar with its hairline. Glass: "double glass" as in Mail's top area
+        // (RoomBarGlass: lighter and fading out well below the pills since #257).
+        // (2026-12-07): the system's bar material behind the status bar and the pills, so the
+        // messages blur and dim as they run under it and the pills' own glass sits on a calm
+        // strip, not on readable text. Its lower edge fades out. The material follows light and
+        // dark, and turns solid with Reduce Transparency. (UIKit's scroll edge effect draws
+        // nothing on the timeline: its table is flipped.)
+        .background {
+            if style == .teal {
+                Theme.background.ignoresSafeArea(edges: .top)
+            } else {
+                RoomBarGlass()
+            }
+        }
+        .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
+    }
+
+    /// The system's back button as iOS 26 draws it in a navigation bar: a 44 pt glass circle with
+    /// the backward chevron, larger than the pills (2026-12-08: "the original iOS back button").
+    private var backButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(style.isGlass ? Color.primary : Theme.ink)
+                .frame(width: Self.backSize, height: Self.backSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .modifier(BackButtonSurface(glass: style.isGlass))
+        .accessibilityLabel("Zurück")
+        .accessibilityIdentifier("one.roomBar.back")
+    }
+
+    private var pills: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassPills(glass: style.isGlass, spacing: Self.spacing) {
@@ -582,7 +636,9 @@ private struct RoomBar: View {
                 // under the row, the open pill's label on top of it; the lens over everything.
                 .background(alignment: .leading) { if lensOn { movingTealCapsule } }
                 .overlay(alignment: .leading) { if let lensX { lens(at: lensX) } }
-                .padding(.horizontal, Theme.Space.page)
+                // The back button sits at the left, one pill gap away.
+                .padding(.leading, Self.spacing)
+                .padding(.trailing, Theme.Space.page)
                 .padding(.vertical, 8)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -598,23 +654,6 @@ private struct RoomBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .leading) { if hiddenNews.left { edgeDot.padding(.leading, 3) } }
         .overlay(alignment: .trailing) { if hiddenNews.right { edgeDot.padding(.trailing, 3) } }
-        // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
-        .padding(.top, 15)
-        // Teal: a solid bar with its hairline. Glass: "double glass" as in Mail's top area
-        // (RoomBarGlass: lighter and fading out well below the pills since #257).
-        // (2026-12-07): the system's bar material behind the status bar and the pills, so the
-        // messages blur and dim as they run under it and the pills' own glass sits on a calm
-        // strip, not on readable text. Its lower edge fades out. The material follows light and
-        // dark, and turns solid with Reduce Transparency. (UIKit's scroll edge effect draws
-        // nothing on the timeline: its table is flipped.)
-        .background {
-            if style == .teal {
-                Theme.background.ignoresSafeArea(edges: .top)
-            } else {
-                RoomBarGlass()
-            }
-        }
-        .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
     }
 
     private func tap(_ id: String, proxy: ScrollViewProxy) {
@@ -659,7 +698,7 @@ private struct RoomBar: View {
         let w = max(inactiveWidth + 24, (under.map(Self.labelWidth) ?? 0) * Self.lensZoom + 8)
         let h = Self.height + 12
         let end = span(of: rooms.last?.id, open: open).upperBound
-        let left = min(max(x - w / 2, -Theme.Space.page + 4), end + Theme.Space.page - 4 - w)
+        let left = min(max(x - w / 2, -Self.spacing + 4), end + Theme.Space.page - 4 - w)
         return ZStack {
             if #available(iOS 26, *) {
                 Color.clear.glassEffect(.regular.tint(Theme.roomPillOpen.opacity(0.3)), in: .capsule)
@@ -744,9 +783,10 @@ private struct RoomBar: View {
                     Text("#\(room.name)")
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
-                    if count > 0 { badge(count: count, mentions: mentions(room.id)) }
+                        .truncationMode(.tail)
+                    // The count stays whole; the name gives way.
+                    if count > 0 { badge(count: count, mentions: mentions(room.id)).fixedSize().layoutPriority(1) }
                 }
-                .padding(.leading, 6)
                 .accessibilityHidden(true)
             }
             .foregroundStyle(selected ? .white : style.isGlass ? Theme.ink2 : Theme.ink3)
@@ -803,10 +843,15 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
     var body: some View {
         let share = min(max(unfolded, 0), 1)
         HStack(spacing: 0) {
+            // The icon folds away as the name unfolds: the open pill shows the name alone.
             icon
+                .frame(width: 20 * (1 - share))
+                .opacity(Double(max(0, 1 - share / 0.3)))
+                .clipped()
+            // The name's room inside the open pill (14 pt padding each side); a narrower pill
+            // ends the name in "…" (small iPhones, Display Zoom).
             text
-                .fixedSize()
-                .frame(width: label * share, alignment: .leading)
+                .frame(width: min(label, max(0, open - 28)) * share, alignment: .leading)
                 .opacity(Double(max(0, (share - 0.7) / 0.3)))
         }
         // The pill itself follows the spring with its overshoot.
@@ -924,6 +969,22 @@ private struct PillSurface: ViewModifier {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The back button's surface: Liquid Glass like the pills (iOS 26), else thin material or the
+/// teal style's grey.
+private struct BackButtonSurface: ViewModifier {
+    let glass: Bool
+
+    func body(content: Content) -> some View {
+        if glass, #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: .circle)
+        } else if glass {
+            content.background(Circle().fill(.ultraThinMaterial))
+        } else {
+            content.background(Circle().fill(Theme.roomPill))
         }
     }
 }
