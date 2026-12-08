@@ -65,7 +65,7 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(hits(app, containing: "Video").firstMatch.exists, "no video hit")
         XCTAssertTrue(hits(app, containing: "Diskussion").firstMatch.exists, "no discussion hit")
         XCTAssertTrue(hits(app, containing: "Nur für #one").firstMatch.exists, "a #one post is not marked for anonymous readers")
-        XCTAssertFalse(hits(app, containing: "Chat").firstMatch.exists, "chat for an anonymous reader")
+        XCTAssertFalse(hits(app, containing: "Foyer").firstMatch.exists, "Foyer hits for an anonymous reader")
         attach(app, "site-search-all")
 
         let sent = try searches().dropFirst(before)
@@ -117,9 +117,9 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/post-1/"))
 
         searchTab(app).tap()
-        app.buttons.matching(NSPredicate(format: "label == 'Chat'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label == 'Foyer'")).firstMatch.tap()
         XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["chat", "discussion"] }, "the chip did not ask for chat")
-        XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "posts under Chat")
+        XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "posts under Foyer")
         let reply = hits(app, containing: "Diskussion").firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 10), "no discussion hit")
         reply.tap()

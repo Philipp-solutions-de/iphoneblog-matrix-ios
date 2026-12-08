@@ -378,7 +378,7 @@ struct OneRoomView: View {
         .background(Theme.background)
         .onChange(of: current, initial: true) { _, id in show(id) }
         // The back button pushed onto the screens above this one.
-        .navigationTitle("Chat")
+        .navigationTitle("Foyer")
         // No bar above the pills (2026-12-07: "remove the top line"): the pills sit right under
         // the status bar, the open one naming the room; search is in the Suche tab, the hub one
         // tap on the "one" tab away.
