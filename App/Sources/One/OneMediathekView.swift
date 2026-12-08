@@ -218,6 +218,6 @@ private struct MediathekCard: View {
         }
         .frame(width: width)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([episode.kindLabel, episode.title, PlaybackProgress.shared.label(episode.videoID)].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([episode.spokenKindLabel, episode.title, PlaybackProgress.shared.label(episode.videoID)].compactMap { $0 }.joined(separator: ", "))
     }
 }

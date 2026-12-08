@@ -3,7 +3,7 @@ import SwiftUI
 
 /// All episodes, newest first (spec-ios.md "Videos"): poster with duration and progress,
 /// "Folge N", the title, and "Weiter ab m:ss", "Gesehen" or the date. A filter on top: Video,
-/// Podcast; neither chosen is all of them (2026-12-08: "„Alle“ weg").
+/// Audio; neither chosen is all of them (2026-12-08: "„Alle“ weg").
 struct VideosView: View {
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject var router: Router
@@ -36,7 +36,7 @@ struct VideosView: View {
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
             if shown.isEmpty, !hasMore, loaded {
-                Text(filter == .podcast ? "Noch keine Podcasts." : "Noch keine Videos.")
+                Text(filter == .podcast ? "Noch kein Audio." : "Noch keine Videos.")
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.ink3)
                     .listRowBackground(Theme.background)
@@ -95,7 +95,7 @@ struct VideosView: View {
         }
     }
 
-    /// Video and Podcast as two chips, no "Alle" (2026-12-08: "„Alle“ weg"): none chosen shows
+    /// Video and Audio as two chips, no "Alle" (2026-12-08: "„Alle“ weg"): none chosen shows
     /// both; a tap on the chosen one shows both again. In the #one red.
     private var filterChips: some View {
         HStack(spacing: 8) {
@@ -156,7 +156,7 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .video: "Video"
-        case .podcast: "Podcast"
+        case .podcast: "Audio"
         case .all: "Alle"
         }
     }
@@ -165,7 +165,7 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
     var heading: String {
         switch self {
         case .video: "Videos"
-        case .podcast: "Podcasts"
+        case .podcast: "Audio"
         case .all: "Alle Videos und Folgen"
         }
     }
@@ -201,7 +201,7 @@ private struct VideoRow: View {
             }
                 .frame(width: 132)
             VStack(alignment: .leading, spacing: 3) {
-                // One line on top: "Folge 527 · Gesehen", "Podcast · KW 42 · So., 18. Okt.", so the
+                // One line on top: "Folge 527 · Gesehen", "KW 42 · So., 18. Okt.", so the
                 // status takes no line of its own (Thorsten, 2026-12-06).
                 (Text(episode.kindLabel.map { $0 + " · " } ?? "").foregroundStyle(Theme.teal)
                  + Text(status ?? episode.dateLabel)

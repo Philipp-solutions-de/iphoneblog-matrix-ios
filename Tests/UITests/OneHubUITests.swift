@@ -299,7 +299,7 @@ final class OneHubUITests: XCTestCase {
         podcast.tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Podcast") }, "a video under Podcast")
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Podcasts", "the title does not follow the filter")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Audio", "the title does not follow the filter")
         save(app, "videos-podcast")
         video.tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
