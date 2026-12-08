@@ -55,8 +55,13 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         kind == "podcast" || kind == "audio" || (!files.isEmpty && files.allSatisfy { $0.mime?.hasPrefix("audio/") == true })
     }
 
-    /// The small line above the title: "Podcast · KW 42", "Folge 527", or nothing.
-    var kindLabel: String? { isAudio ? (["Podcast"] + [week.map { "KW \($0)" }].compactMap { $0 }).joined(separator: " · ") : numberLabel }
+    /// The small line above the title: "KW 42", "Folge 527", or nothing. No "Podcast" on screen
+    /// (2026-12-08: "nur KW …"); the headphones badge and the filter "Audio" say it.
+    var kindLabel: String? { isAudio ? week.map { "KW \($0)" } : numberLabel }
+
+    /// What VoiceOver reads for the kind: "Podcast · KW 42", "Folge 527". The screen drops
+    /// "Podcast", the ear still needs it.
+    var spokenKindLabel: String? { isAudio ? (["Podcast"] + [week.map { "KW \($0)" }].compactMap { $0 }).joined(separator: " · ") : numberLabel }
 
     enum CodingKeys: String, CodingKey {
         case postID = "post_id", number, title, published, durationS = "duration_s", videoID = "video_id"

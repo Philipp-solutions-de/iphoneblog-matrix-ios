@@ -1093,7 +1093,7 @@ struct EpisodeCard: View {
     /// "Weiter ab 6:12", "Gesehen" (from 95 %), else the date, then the length.
     /// What VoiceOver reads for a card: "Folge 527, Fokus-Modi, die wirklich helfen, Di., 17. Nov. · 25:32".
     static func label(_ episode: Episode, _ entry: PlaybackProgress.Entry?) -> String {
-        ([episode.kindLabel, episode.title, status(episode, entry)] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        ([episode.spokenKindLabel, episode.title, status(episode, entry)] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private var status: String { Self.status(episode, entry) }

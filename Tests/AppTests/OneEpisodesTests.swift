@@ -87,7 +87,8 @@ final class OneEpisodesTests: XCTestCase {
         let page = try await FixtureEpisodesSource(podcast: true).page(before: nil)
         let podcast = try XCTUnwrap(page.episodes.first)
         XCTAssertTrue(podcast.isAudio)
-        XCTAssertEqual(podcast.kindLabel, "Podcast · KW 49")
+        XCTAssertEqual(podcast.kindLabel, "KW 49", "no \"Podcast\" on screen")
+        XCTAssertEqual(podcast.spokenKindLabel, "Podcast · KW 49", "VoiceOver says what it is")
         XCTAssertEqual(podcast.videoID, "podcast-91400", "a podcast's null video_id becomes a key from its post")
         XCTAssertNotNil(podcast.file(cellular: true), "the sound file is not chosen")
         XCTAssertFalse(page.episodes[1].isAudio)
@@ -97,7 +98,8 @@ final class OneEpisodesTests: XCTestCase {
              "files": [{"url": "https://x/kw.m4a", "mime": "audio/mp4", "list": true}]}
             """#.utf8))
         XCTAssertTrue(byFiles.isAudio)
-        XCTAssertEqual(byFiles.kindLabel, "Podcast")
+        XCTAssertNil(byFiles.kindLabel, "no week, no line")
+        XCTAssertEqual(byFiles.spokenKindLabel, "Podcast")
         // The route's item, as agreed with chat-web: no kind on videos, "podcast" on podcasts.
         let routed = try JSONDecoder().decode(Episode.self, from: Data(#"""
             {"kind": "podcast", "post_id": 65766, "number": null, "week": 42, "title": "von Stallone bis Castlevania",
@@ -106,7 +108,7 @@ final class OneEpisodesTests: XCTestCase {
              "files": [{"url": "https://x/KW42_2026.mp3", "width": null, "height": null, "mime": "audio/mpeg", "bytes": 11435120, "list": true}]}
             """#.utf8))
         XCTAssertTrue(routed.isAudio)
-        XCTAssertEqual(routed.kindLabel, "Podcast · KW 42")
+        XCTAssertEqual(routed.kindLabel, "KW 42")
         XCTAssertEqual(routed.videoID, "podcast-65766")
     }
 

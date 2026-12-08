@@ -3,12 +3,12 @@ import SwiftUI
 
 /// All episodes, newest first (spec-ios.md "Videos"): poster with duration and progress,
 /// "Folge N", the title, and "Weiter ab m:ss", "Gesehen" or the date. A filter on top: Video,
-/// Podcast, Alle (Kyrios, 2026-12-05: "Bitte oben ein Filter Video, Podcast, Alle").
+/// Audio, one of the two always chosen (2026-12-08: "„Alle“ weg", "a hard choice").
 struct VideosView: View {
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject var router: Router
     @ObservedObject private var progress = PlaybackProgress.shared
-    @State private var filter: EpisodeFilter = .all
+    @State private var filter: EpisodeFilter = .video
     @State private var order: EpisodeOrder = .newest
 
     private var shown: [Episode] {
@@ -31,8 +31,10 @@ struct VideosView: View {
 
     var body: some View {
         List {
+            // Video or Audio, a hard choice in the system's segmented control (2026-12-08:
+            // "a clear picker between A and B"); no "Alle".
             Picker("Filter", selection: $filter) {
-                ForEach(EpisodeFilter.allCases) { Text($0.title).tag($0) }
+                ForEach([EpisodeFilter.video, .podcast]) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("videos.filter")
@@ -40,7 +42,7 @@ struct VideosView: View {
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
             if shown.isEmpty, !hasMore, loaded {
-                Text(filter == .podcast ? "Noch keine Podcasts." : "Noch keine Videos.")
+                Text(filter == .podcast ? "Noch kein Audio." : "Noch keine Videos.")
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.ink3)
                     .listRowBackground(Theme.background)
@@ -76,11 +78,10 @@ struct VideosView: View {
                         ForEach(EpisodeOrder.allCases) { Text($0.title).tag($0) }
                     }
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.surface, in: Circle())
+                    // The system's bar button, as the back button beside it: iOS 26 draws the glass
+                    // circle itself. A circle of our own inside it drew a ring in a ring (2026-12-08).
+                    Label("Sortieren", systemImage: "arrow.up.arrow.down")
+                        .labelStyle(.iconOnly)
                 }
                 .accessibilityLabel("Sortieren: \(order.title)")
                 .accessibilityIdentifier("videos.sort")
@@ -136,7 +137,7 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .video: "Video"
-        case .podcast: "Podcast"
+        case .podcast: "Audio"
         case .all: "Alle"
         }
     }
@@ -145,7 +146,7 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
     var heading: String {
         switch self {
         case .video: "Videos"
-        case .podcast: "Podcasts"
+        case .podcast: "Audio"
         case .all: "Alle Videos und Folgen"
         }
     }
@@ -159,6 +160,10 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
 }
 
 private struct VideoRow: View {
+    /// A video's picture: 16:9 at 132 pt wide.
+    static let videoWidth: CGFloat = 132
+    /// A podcast's square cover, as tall as a video's picture (132 × 9 / 16).
+    static let audioWidth: CGFloat = 74
     let episode: Episode
     let entry: PlaybackProgress.Entry?
     let status: String?
@@ -167,8 +172,9 @@ private struct VideoRow: View {
         // 16 between picture and text (phlp, 2026-11-30: "viel zu nah"; the poster also spilled
         // past its frame then, EpisodePoster).
         HStack(alignment: .top, spacing: 16) {
-            // One picture column for both, so the text keeps one edge (Thorsten, 2026-12-06: "die
-            // Flucht vom Text passt nicht mehr"). A podcast shows its square cover centred in it.
+            // The list shows one kind at a time (Video or Audio, 2026-12-08), so each takes the
+            // column it needs: a video 16:9 at 132 pt, a podcast its square cover at the same
+            // height, and the text moves left beside it ("Audio needs less space").
             Group {
                 if episode.isAudio {
                     PodcastThumb(episode: episode, entry: entry)
@@ -179,9 +185,9 @@ private struct VideoRow: View {
                         .overlay(alignment: .topTrailing) { EpisodeLengthBadge(episode: episode, entry: entry, compact: true).padding(5) }
                 }
             }
-                .frame(width: 132)
+                .frame(width: episode.isAudio ? Self.audioWidth : Self.videoWidth)
             VStack(alignment: .leading, spacing: 3) {
-                // One line on top: "Folge 527 · Gesehen", "Podcast · KW 42 · So., 18. Okt.", so the
+                // One line on top: "Folge 527 · Gesehen", "KW 42 · So., 18. Okt.", so the
                 // status takes no line of its own (Thorsten, 2026-12-06).
                 (Text(episode.kindLabel.map { $0 + " · " } ?? "").foregroundStyle(Theme.teal)
                  + Text(status ?? episode.dateLabel)
@@ -203,22 +209,18 @@ private struct VideoRow: View {
     }
 }
 
-/// A podcast in the list: its square cover, uncropped, at the video column's full height and centred
-/// in it, with nothing drawn left and right of it (Thorsten, 2026-12-06: "zurück zum quadratischen
-/// Artwork ... mit Platz links und rechts, damit die Flucht nach wie vor stimmt"). The column keeps
-/// the video's 16:9 width, so the text keeps one edge. Not again: the cover shrunk by padding over a
-/// blurred copy of itself (57a7959, a smudgy box), nor cut to 16:9 (28fd97b, half the cover gone).
-/// The badge with the headphones and the length, and the progress, sit on the cover.
+/// A podcast in the list: its square cover, uncropped, as tall as a video's picture. The Audio
+/// list holds podcasts only (2026-12-08), so the square needs no 16:9 column of its own: the text
+/// moves left beside it. Not again: the cover shrunk by padding over a blurred copy of itself
+/// (57a7959, a smudgy box), nor cut to 16:9 (28fd97b, half the cover gone). The badge with the
+/// headphones and the length, and the progress, sit on the cover.
 private struct PodcastThumb: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
     @Environment(\.episodeAccent) private var accent
 
     var body: some View {
-        Color.clear
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .overlay {
-                Rectangle().fill(Theme.surface)
+        Rectangle().fill(Theme.surface)
                     .aspectRatio(1, contentMode: .fit)
                     // The blog's podcast picture holds the square cover in the middle of a wide
                     // white field: filling a square cuts the field away and keeps the whole cover.
@@ -232,7 +234,6 @@ private struct PodcastThumb: View {
                     .overlay(alignment: .topTrailing) { EpisodeLengthBadge(episode: episode, entry: entry, compact: true).padding(4) }
                     .overlay(alignment: .bottom) { EpisodeProgressBar(entry: entry) }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
     }
 }
 

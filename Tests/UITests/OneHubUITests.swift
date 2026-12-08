@@ -242,9 +242,9 @@ final class OneHubUITests: XCTestCase {
         let all = app.buttons["one.videos.all"]
         XCTAssertTrue(all.waitForExistence(timeout: 120))
         all.tap()
-        // No subtitle under the title any more (Thorsten, 2026-12-06); "Alle" names the list.
+        // No subtitle under the title (2026-12-06); the list opens on Video and says so (2026-12-08).
         XCTAssertTrue(app.staticTexts["videos.title"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Alle Videos und Folgen")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Videos")
         XCTAssertFalse(app.staticTexts["videos.subtitle"].exists, "a subtitle under the title")
         let rows = app.buttons.matching(identifier: "videos.row")
         XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 10), "fewer than three rows")
@@ -280,7 +280,8 @@ final class OneHubUITests: XCTestCase {
         save(app, "episode-tall-poster")
     }
 
-    /// Alle Videos und Folgen has a filter on top: Video, Podcast, Alle (Kyrios, 2026-12-05).
+    /// Alle Videos und Folgen has a segmented control on top, Video or Audio, one always chosen
+    /// and Video at the start (no "Alle", 2026-12-08).
     func testTheListFiltersVideosAndPodcasts() throws {
         let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1"])
         let all = app.buttons["one.videos.all"]
@@ -290,20 +291,18 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
         let filter = app.segmentedControls["videos.filter"]
         XCTAssertTrue(filter.exists, "no filter on top")
-        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Alle", "Video", "Podcast"])
-        XCTAssertTrue(filter.buttons["Alle"].isSelected, "Alle is not the start")
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Alle Videos und Folgen", "Alle is titled for videos only")
-        let total = rows.count
-        filter.buttons["Podcast"].tap()
+        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Video", "Audio"])
+        XCTAssertTrue(filter.buttons["Video"].isSelected, "Video is not the start")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Videos")
+        XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.label.contains("Podcast") }, "a podcast under Video")
+        filter.buttons["Audio"].tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Podcast") }, "a video under Podcast")
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Podcasts", "the title does not follow the filter")
+        XCTAssertTrue(rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Podcast") }, "a video under Audio")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "Audio", "the title does not follow the filter")
         save(app, "videos-podcast")
         filter.buttons["Video"].tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.label.contains("Podcast") }, "a podcast under Video")
-        filter.buttons["Alle"].tap()
-        XCTAssertEqual(rows.count, total, "Alle shows not all")
     }
 
     /// "Sortieren" offers "Beliebteste zuerst" (Thorsten, 2026-12-06: "nach Popularität"): the
