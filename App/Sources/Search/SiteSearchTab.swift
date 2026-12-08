@@ -44,15 +44,9 @@ struct TabViewSearch: ViewModifier {
 
 /// The search field of the search tab, with Alle · Beiträge · Videos · Links ·
 /// Foyer · Slack-Archiv as its scopes (Slack-Archiv signed in only: anonymous readers get no
-/// archive hits). Six equal segments cut "Beiträge" and "Slack-Archiv" short, so each segment is
-/// as wide as its word.
+/// archive hits).
 struct SiteSearchField: ViewModifier {
     @ObservedObject var model: SiteSearchModel
-
-    init(model: SiteSearchModel) {
-        self.model = model
-        UISegmentedControl.appearance(whenContainedInInstancesOf: [UISearchBar.self]).apportionsSegmentWidthsByContent = true
-    }
 
     func body(content: Content) -> some View {
         content
