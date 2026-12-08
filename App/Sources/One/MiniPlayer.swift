@@ -25,7 +25,8 @@ struct MiniPlayerHost: ViewModifier {
     /// the tab is not Ich. In Ich it never shows (Thorsten, 2026-12-07: it covered "Abmelden");
     /// the episode plays on and the card is back on the next tab.
     static func isShown(_ players: EpisodePlayers, router: Router) -> Bool {
-        guard let player = players.nowPlaying, router.tab != .me else { return false }
+        // Not while a video shows in the system's small window (#243).
+        guard let player = players.nowPlaying, router.tab != .me, !players.nowPlayingInPictureInPicture else { return false }
         return !showsOwnPage(player, router: router)
     }
 
