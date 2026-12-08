@@ -41,15 +41,6 @@ struct MediaUploadPreviewScreen: View {
             .overlay(alignment: .top) { galleryBadge }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
-                // iphoneblog: the same @ suggestions as the message composer (Philip, 2026-11-18).
-                if !context.viewState.suggestions.isEmpty {
-                    CompletionSuggestionView(mediaProvider: mediaProvider,
-                                             items: context.viewState.suggestions,
-                                             showBackgroundShadow: false) { suggestion in
-                        context.send(viewAction: .selectedSuggestion(suggestion))
-                    }
-                    .padding(.horizontal, 12)
-                }
                 // iphoneblog: tags for a GIF new to the library (ChatGIFTags).
                 ChatGIFTagField(model: context.viewState.gifTags) { context.send(viewAction: .send) }
                     .padding(.horizontal, 12)
@@ -115,25 +106,20 @@ struct MediaUploadPreviewScreen: View {
     
     private var composer: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                MessageComposerTextField(placeholder: L10n.richTextEditorComposerCaptionPlaceholder,
-                                         text: $context.caption,
-                                         presendCallback: $context.presendCallback,
-                                         selectedRange: $context.selectedRange,
-                                         maxHeight: ComposerConstant.maxHeight,
-                                         keyHandler: handleKeyPress) { _ in }
-                    .focused($isComposerFocussed)
-                
-                if context.viewState.shouldShowCaptionWarning {
-                    captionWarningButton
-                }
-            }
-            .messageComposerStyle()
+            // iphoneblog: no caption field (#233, Thorsten 2026-12-07). The text typed in the
+            // message composer goes with the picture, in one post; it shows here, read only.
+            Text(context.caption.string)
+                .font(.compound.bodyLG)
+                .foregroundStyle(.compound.textPrimary)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("upload.text")
             
             SendButton {
                 context.send(viewAction: .send)
             }
             .accessibilityLabel(L10n.actionSend)
+            .accessibilityIdentifier("upload.send") // iphoneblog: the UI tests' handle on the preview
         }
     }
     

@@ -94,8 +94,8 @@ final class GifUITests: XCTestCase {
         sleep(1)
         gif.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         app.buttons["Add"].tap()
-        XCTAssertTrue(app.textViews["Bildunterschrift hinzufügen"].waitForExistence(timeout: 60), "no upload preview")
-        app.buttons.matching(NSPredicate(format: "label == 'Senden' AND identifier != 'room-send_button'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["upload.send"].waitForExistence(timeout: 60), "no upload preview")
+        app.buttons["upload.send"].tap()
         let info = try latestOwnImageInfo(after: before)
         XCTAssertEqual(info["mimetype"] as? String, "image/gif", "the GIF was converted: \(info)")
     }
