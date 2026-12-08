@@ -97,6 +97,7 @@ struct TimelineViewRepresentable: UIViewControllerRepresentable {
     
     func updateUIViewController(_ uiViewController: TimelineTableViewController, context: Context) {
         context.coordinator.update(tableViewController: uiViewController)
+        uiViewController.topOverlayInset = context.environment.chatTimelineTopInset // iPhoneBlog
     }
     
     func makeCoordinator() -> Coordinator {

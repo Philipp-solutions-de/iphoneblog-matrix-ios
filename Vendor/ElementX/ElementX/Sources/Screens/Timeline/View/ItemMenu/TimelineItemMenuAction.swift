@@ -26,17 +26,10 @@ struct TimelineItemMenuActions {
         self.actions = actions
         self.secondaryActions = secondaryActions
         
-        var frequentlyUsed: OrderedSet<TimelineItemMenuReaction> = [
-            .init(key: "👍️", symbol: .handThumbsup),
-            .init(key: "👎️", symbol: .handThumbsdown),
-            .init(key: "🎉", symbol: .partyPopper),
-            .init(key: "❤️", symbol: .heart)
-        ]
-        
-        frequentlyUsed.append(contentsOf: emojiProvider.frequentlyUsedSystemEmojis().map { TimelineItemMenuReaction(key: $0, symbol: .heart) })
-        
+        // iphoneblog: the web chat's three quick reactions, fixed (Shim/QuickReactions.swift);
+        // the full picker sits behind the add-reaction button next to them.
         reactions = if isReactable {
-            Array(frequentlyUsed.elements.prefix(10))
+            QuickReactions.keys.map { TimelineItemMenuReaction(key: $0, symbol: $0 == "👍" ? .handThumbsup : .heart) }
         } else {
             []
         }
@@ -66,6 +59,8 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
     case removeCaption
     case editPoll
     case copyPermalink
+    /// iphoneblog: the message's link in the system share sheet (ChatLinkShare).
+    case sharePermalink
     case redact(isMedia: Bool)
     case reply(isThread: Bool)
     case replyInThread
@@ -167,6 +162,8 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
             Label(L10n.actionEditPoll, icon: \.edit)
         case .copyPermalink:
             Label(L10n.actionCopyLinkToMessage, icon: \.link)
+        case .sharePermalink:
+            Label("Link teilen", systemImage: "square.and.arrow.up")
         case .reply(let isThread):
             Label(isThread ? L10n.actionReplyInThread : L10n.actionReply, icon: \.reply)
         case .replyInThread:

@@ -54,6 +54,12 @@ protocol ChatScreenCoordinator: AnyObject {
     func start()
     func stop()
     func toPresentable() -> AnyView
+    /// Returns once the screen has messages to show, not an empty timeline with its spinner.
+    func timelineShown() async
+}
+
+extension ChatScreenCoordinator {
+    func timelineShown() async {}
 }
 
 /// Shows a spinner while the screen loads, then the screen with its sheets and notices.
@@ -64,6 +70,7 @@ struct ChatScreenLoader: View {
     @StateObject private var presenter = ChatScreenPresenter()
     @StateObject private var holder = CoordinatorHolder()
     @State private var failure: String?
+    @Environment(\.chatScreenReady) private var ready
 
     var body: some View {
         Group {
@@ -85,6 +92,10 @@ struct ChatScreenLoader: View {
                 coordinator.start()
                 holder.coordinator = coordinator
                 ChatOpenTrace.mark("screen shown")
+                if ready != nil {
+                    await coordinator.timelineShown()
+                    ready?()
+                }
             } catch {
                 MXLog.error("ChatKit could not open \(id): \(error)")
                 #if DEBUG
@@ -92,6 +103,7 @@ struct ChatScreenLoader: View {
                 #else
                 failure = L10n.errorUnknown
                 #endif
+                ready?() // the error shows instead of the timeline
             }
         }
         .sheet(item: $presenter.sheet) { sheet in
@@ -323,6 +335,15 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
         Task { [roomProxy] in _ = await roomProxy.timeline.sendReadReceipt(for: eventID, type: .fullyRead) }
     }
 
+    /// The first messages are in (a cached room has them at once), or 1 s has passed; then a
+    /// moment for the table to take them. The #one room bar swaps rooms after this.
+    func timelineShown() async {
+        for _ in 0..<20 where timelineController.timelineItems.isEmpty {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        try? await Task.sleep(for: .milliseconds(60))
+    }
+
     func toPresentable() -> AnyView {
         let info = roomProxy.infoPublisher.value
         let title = info.isDirect ? info.displayNameOrID : ChatKitStrings.channel(info.displayNameOrID)
@@ -507,7 +528,8 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
                                                                    emojiProvider: session.emojiProvider,
                                                                    linkMetadataProvider: session.linkMetadataProvider,
                                                                    completionSuggestionService: CompletionSuggestionService(roomProxy: roomProxy,
-                                                                                                                            roomListPublisher: Just([]).eraseToAnyPublisher()),
+                                                                                                                            roomListPublisher: Just([]).eraseToAnyPublisher(),
+                                                                                                                            threadRootEventID: rootEventID),
                                                                    appMediator: session.appMediator(host: host),
                                                                    analytics: session.analytics,
                                                                    composerDraftService: ComposerDraftService(roomProxy: roomProxy,
@@ -611,7 +633,8 @@ enum ChatComposer {
                                         roomProxy: roomProxy,
                                         wysiwygViewModel: wysiwygViewModel,
                                         completionSuggestionService: CompletionSuggestionService(roomProxy: roomProxy,
-                                                                                                 roomListPublisher: Just([]).eraseToAnyPublisher()),
+                                                                                                 roomListPublisher: Just([]).eraseToAnyPublisher(),
+                                                                                                 threadRootEventID: threadRootEventID),
                                         mediaProvider: session.userSession.mediaProvider,
                                         mentionDisplayHelper: ComposerMentionDisplayHelper(timelineContext: timelineContext),
                                         userSettings: session.userSession.userSettings,

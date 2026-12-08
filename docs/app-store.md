@@ -32,7 +32,8 @@ Four files, one per bundle that runs code: `App/Resources/PrivacyInfo.xcprivacy`
   (`Vendor/ElementX/Shim/Analytics.swift`).
 - **Collected** (the app's file only), all linked to the person, for app functionality, none for
   tracking: email address, user ID, messages, photos or videos, audio (voice messages),
-  other user content (reactions, reports).
+  other user content (reactions, reports), product interaction (where a member stopped in a
+  #one video or podcast, synced to the server by `ProgressSync.swift`).
 - Of the 21 packages only Kingfisher and Mantis ship their own manifest.
 
 ## App Privacy labels (App Store Connect → App Privacy)
@@ -44,6 +45,7 @@ Enter the same as the manifest: **Data Linked to You**, purpose **App Functional
 | Contact Info | Email Address | the account, from iphoneblog.de's sign-in |
 | Identifiers | User ID | `@name:iphoneblog.de` and the nickname shown with it; Apple counts a screen name or handle as a user ID |
 | User Content | Emails or Text Messages, Photos or Videos, Audio Data, Other User Content | messages, pictures, voice messages, reactions and reports, kept on the chat server |
+| Usage Data | Product Interaction | the place a member stopped in a #one video or podcast, kept with the account so another device resumes there; Apple names "saved place in a video or song" as product interaction |
 
 **The rule behind them** (Thorsten, 2026-11-19): we store no personal data beyond the email
 address and the nickname, plus what WordPress and Stripe already hold. What members write,
@@ -56,7 +58,7 @@ share, passed to the recipient by mail and stored nowhere, and which Apple's opt
 exception also covers (optional, rare, not the app's purpose, typed in a form that shows the
 sender's account); purchases (Stripe on the website, not in the
 app), location, contacts, browsing history, search history (the chat search sends the term to
-our server and keeps nothing), usage data, and diagnostics: `MetricsReporter` reports only from
+our server and keeps nothing), other usage data (no analytics or advertising data), and diagnostics: `MetricsReporter` reports only from
 TestFlight and Xcode builds, and the labels describe the App Store build. The push token is not a
 label type. The blog loads no analytics; articles may embed YouTube, Vimeo or X players, which
 are web content, not code in the app. Privacy policy URL `https://www.iphoneblog.de/datenschutz/`.
@@ -221,9 +223,11 @@ All within Apple's 30 characters (counted with spaces). Category: **primary News
 Social Networking would invite the reviewer to judge the app as a social network first, and
 the reader-app case rests on it being a publication.
 
-**Screenshots**: `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 × 2868,
-Apple's 6.9" size, which App Store Connect scales down for smaller iPhones), German, light, with
-Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Articles come from live www's app
+**Screenshots**: the app is on iPhone and iPad (`DEVICE_FAMILY="1,2"`), so the store needs both
+sets. `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 × 2868, Apple's
+6.9" size, which App Store Connect scales down for smaller iPhones) and, run again with an iPad
+Pro 13-inch (2064 × 2752 portrait, Apple's 13" size), the same seven as `ipad-*.png`. German,
+light, with Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Articles come from live www's app
 view; the signed-in shots from the store server (`scripts/store-homeserver.sh start`, port 8018,
 server name iphoneblog.de), which `scripts/store-seed.py` fills with an invented cast: the demo
 member Lena Hoffmann and four others, all fictional, so nobody's consent is needed. They talk in
@@ -246,8 +250,9 @@ on www.
 
 ## Review notes and demo account
 
-`fastlane/metadata/review_information/notes.txt` (English). Before submitting, replace
-`CONTACT_PHONE` with Thorsten's number; add a line on the word filter if it is on by then. The
+`fastlane/metadata/review_information/notes.txt` (English). Its last line points App Review to
+the contact entered by hand under App Review Information: a phone number in this public file
+would publish it. Before submitting, add a line on the word filter if it is on by then. The
 paragraph "PUBLISHER (5.2.1)" says that Thorsten publishes for the publication under a written
 agreement; Alex's signed brand authorization (iphoneblog-wordpress `docs/work/app-go-live.md`,
 step 1) is uploaded to App Review only if Apple asks. The demo

@@ -100,7 +100,8 @@ final class OneHubUITests: XCTestCase {
                     app.navigationBars.buttons.firstMatch.tap()
                 }
             }
-            app.navigationBars.buttons.firstMatch.tap()
+            // A room has no navigation bar (2026-12-07): back to the hub by the "one" tab.
+            app.tabBars.buttons["one"].tap()
 
             let threads = app.buttons["one.threads"]
             if threads.waitForExistence(timeout: 10) {
@@ -224,7 +225,7 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("ungelesen"), "the tile does not count the new message: \(row.label)")
         row.tap()
         XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "the row does not open Allgemein")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.tabBars.buttons["one"].tap() // a room has no navigation bar (2026-12-07)
         XCTAssertTrue(row.waitForExistence(timeout: 10), "back does not return to #one")
 
         let threads = app.buttons["one.threads"]
@@ -387,23 +388,32 @@ final class OneHubUITests: XCTestCase {
             }
             cc.tap()
         }
+        // The controls hide 3 s after the last touch. When CC still existed as the check ran but
+        // was gone when the tap arrived, the tap went to the picture and only toggled the
+        // controls; the captions stayed (v1.0.0-rc7, mac-studio, both tries: "UT does not hide
+        // the captions"). So each CC tap checks its result and taps again if it missed.
+        func setCaptions(_ on: Bool, timeout: TimeInterval = 5) -> Bool {
+            for _ in 0..<3 {
+                tapCC()
+                if (on ? caption.waitForExistence(timeout: timeout) : caption.waitForNonExistence(timeout: timeout)) { return true }
+            }
+            return false
+        }
         // Captions are off until CC turns them on (Thorsten, 2026-12-06); while it plays, CC
         // sits in the player's controls.
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the picture although off")
-        tapCC()
+        XCTAssertTrue(setCaptions(true, timeout: 10), "no caption over the picture")
         // No ±10 s buttons beside play (Thorsten, 2026-12-07, #219): a double tap on either half
         // jumps 10 s, and VoiceOver's swipe on the bar does the same.
         XCTAssertFalse(app.buttons["player.back"].exists || app.buttons["player.forward"].exists, "±10 s buttons in the video player")
-        XCTAssertTrue(caption.waitForExistence(timeout: 20), "no caption over the picture")
         // Any cue of the fixture (App/Resources/Fixtures/sample-captions.de.vtt: 0–4 s, 4–9 s,
         // 9–40 s): after the 4 s check above and the tap that brings CC back, playback can be in
         // the third cue already (v1.0.0-rc3, both tries). The check is that the file's captions
         // show, not which one.
         let cues = ["Gewusst wie", "Fokus-Modi", "Untertitel aus der Datei"]
         XCTAssertTrue(cues.contains { caption.label.contains($0) }, "not a cue of the caption file: \(caption.label)")
-        tapCC()
-        XCTAssertTrue(caption.waitForNonExistence(timeout: 5), "UT does not hide the captions")
-        tapCC()
+        XCTAssertTrue(setCaptions(false), "UT does not hide the captions")
+        XCTAssertTrue(setCaptions(true), "UT does not show the captions again")
         // "Weiter ab" needs 5 s played (PlaybackProgress.startSeconds). A fixed sleep was not
         // enough on a slow runner (v1.0.0-rc4, mbp-2: still in the first cue when the test went
         // back). The third cue starts at 9 s, so once it shows, playback is past 5 s.

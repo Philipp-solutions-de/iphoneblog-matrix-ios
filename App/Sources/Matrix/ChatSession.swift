@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import MatrixRustSDK
+import os
 import OSLog
 import UIKit
 import UserNotifications
@@ -303,20 +304,43 @@ final class ChatSession: ObservableObject, ChatHost {
             setMembership(false, channels: [])
             return
         }
-        var children: Set<String> = []
-        var order: [String] = []
-        if let list = try? await client.spaceService().spaceRoomList(spaceId: one) {
-            try? await list.paginate()
-            for child in await list.rooms() {
-                children.insert(child.roomId)
-                order.append(child.roomId)
-                if child.state == .invited || child.state == nil {
-                    _ = try? await client.joinRoomById(roomId: child.roomId)
+        // A space with no rooms (the test chat's #one, issue 253) let the listing hang, and the
+        // membership never landed: the hub stayed empty. Joined to the space is a member, so after
+        // 15 s the listing counts as empty and the membership goes through.
+        let listing = Task { [client] () -> [String] in
+            var order: [String] = []
+            if let list = try? await client.spaceService().spaceRoomList(spaceId: one) {
+                try? await list.paginate()
+                for child in await list.rooms() {
+                    order.append(child.roomId)
+                    if child.state == .invited || child.state == nil {
+                        _ = try? await client.joinRoomById(roomId: child.roomId)
+                    }
                 }
             }
+            return order
         }
+        let order = await Self.value(of: listing, within: .seconds(15)) ?? []
+        if order.isEmpty { log.notice("space #one lists no rooms; member all the same") }
         spaceOrder = order
-        setMembership(true, channels: children)
+        setMembership(true, channels: Set(order))
+    }
+
+    /// The task's result, or nil when it takes longer than `limit`; the task runs on regardless.
+    /// A listing that never returns must not hold up what waits on it (issue 253).
+    nonisolated static func value<T: Sendable>(of task: Task<T, Never>, within limit: Duration) async -> T? {
+        let resumed = OSAllocatedUnfairLock(initialState: false)
+        return await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            let finish: @Sendable (T?) -> Void = { value in
+                let first = resumed.withLock { done -> Bool in
+                    defer { done = true }
+                    return !done
+                }
+                if first { continuation.resume(returning: value) }
+            }
+            Task { finish(await task.value) }
+            Task { try? await Task.sleep(for: limit); finish(nil) }
+        }
     }
 
     /// Whether the server has this account joined to a room the store does not know yet.
@@ -325,6 +349,19 @@ final class ChatSession: ObservableObject, ChatHost {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rooms = json["joined_rooms"] as? [String] else { return false }
         return rooms.contains(roomID)
+    }
+
+    /// Whether the #one tab must ask for its rooms again: a list that came back empty (an access
+    /// outage on the server, issue 253) is never right, since non-members get the rooms locked.
+    static func oneRoomsNeedReload(_ rooms: [OneRoom]) -> Bool { rooms.isEmpty }
+
+    /// Loads the #one rooms again when the list is empty: when the tab appears and when the app
+    /// returns to the front. Access that comes back on the server changes neither the membership
+    /// nor the connection, the two other triggers, so without this the hub stayed empty until a
+    /// restart (issue 253).
+    func reloadOneRoomsIfEmpty() async {
+        guard Self.oneRoomsNeedReload(oneRooms) else { return }
+        await loadOneRooms()
     }
 
     /// Fetches the #one room list (names, order, locked for non-members); without the server's
@@ -494,25 +531,38 @@ final class ChatSession: ObservableObject, ChatHost {
         let roomID: String
         if link.room.hasPrefix("#") {
             guard let resolved = await resolve(link.room) else {
-                router.notice = "Diesen Raum gibt es nicht."
+                router.notice = "Diesen Raum gibt es nicht, oder du kannst ihn nicht öffnen."
                 return
             }
             roomID = resolved.roomId
         } else {
             roomID = link.room
         }
-        guard let eventID = link.eventID else {
-            router.openRoom(roomID)
-            return
+        let isBlog = roomID == blogRoomID
+        let isJoined = (try? client.getRoom(roomId: roomID))?.membership() == .joined
+        // The event is read only in a room the reader is in; elsewhere the server refuses anyway.
+        let relation: String?? = if let eventID = link.eventID, isJoined || isBlog {
+            await threadRelation(of: eventID, in: roomID)
+        } else {
+            nil
         }
-        if let root = await threadRoot(of: eventID, in: roomID) {
+        switch ChatLinkTarget.decide(roomID: roomID, eventID: link.eventID, isJoined: isJoined, isBlog: isBlog,
+                                     relation: relation) {
+        case .noAccess:
+            router.notice = "Diesen Raum kannst du nicht öffnen. Vielleicht bist du dort nicht Mitglied."
+        case .room(let roomID):
+            router.openRoom(roomID)
+        case .message(let roomID, let eventID):
+            router.openMessage(roomID: roomID, eventID: eventID)
+        case .thread(let roomID, let root, let eventID):
             // The thread opens on the linked reply, not where the reader stopped.
             if !router.isOnScreen(roomID: roomID, threadRootEventID: root) {
                 ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID)
             }
             router.openThread(roomID: roomID, rootEventID: root)
-        } else {
-            router.openMessage(roomID: roomID, eventID: eventID)
+        case .discussion(let root):
+            // Router.openThread shows a Blog-room thread as the article's discussion.
+            router.openThread(roomID: roomID, rootEventID: root)
         }
     }
 
@@ -572,6 +622,47 @@ final class ChatSession: ObservableObject, ChatHost {
     /// The Blog room's discussions take text only, for everyone (#bugs, 2026-12-07).
     func isTextOnly(roomID: String) -> Bool {
         roomID == blogRoomID
+    }
+
+    /// The Blog room's threads are the article discussions (#236).
+    func isDiscussionRoom(roomID: String) -> Bool {
+        roomID == blogRoomID
+    }
+
+    /// Who replied in a discussion, from the server's thread relations (complete, unlike the
+    /// loaded timeline); the bot's start post and deleted replies do not count, as on the web
+    /// (chat-web#79). A few pages at most.
+    func discussionParticipants(roomID: String, rootEventID: String) async -> Set<String> {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#&=+"))
+        guard let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed),
+              let root = rootEventID.addingPercentEncoding(withAllowedCharacters: allowed) else { return [] }
+        var senders = Set<String>()
+        var from: String?
+        for _ in 0..<10 {
+            var path = "/_matrix/client/v1/rooms/\(room)/relations/\(root)/m.thread?limit=100"
+            if let from, let token = from.addingPercentEncoding(withAllowedCharacters: allowed) { path += "&from=\(token)" }
+            guard let data = try? await api("GET", path) else { break }
+            let page = Self.threadSenders(data)
+            senders.formUnion(page.senders)
+            guard let next = page.next else { break }
+            from = next
+        }
+        return senders
+    }
+
+    /// The senders of the messages in a page of `GET /rooms/{room}/relations/{root}/m.thread`
+    /// (`chunk`; m.room.message only, deleted replies left out), and the page after it (`next_batch`).
+    nonisolated static func threadSenders(_ data: Data) -> (senders: Set<String>, next: String?) {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ([], nil) }
+        let chunk = json["chunk"] as? [[String: Any]] ?? []
+        let senders = chunk.compactMap { event -> String? in
+            let unsigned = event["unsigned"] as? [String: Any]
+            let content = event["content"] as? [String: Any]
+            guard event["type"] as? String == "m.room.message", unsigned?["redacted_because"] == nil,
+                  content.map({ !$0.isEmpty }) ?? true else { return nil }
+            return event["sender"] as? String
+        }
+        return (Set(senders), json["next_batch"] as? String)
     }
 
     func pickGIF(roomID: String, send: @escaping @MainActor (_ mxc: String, _ width: Int?, _ height: Int?, _ size: Int?) -> Void) {

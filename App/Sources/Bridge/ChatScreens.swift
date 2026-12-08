@@ -58,6 +58,11 @@ protocol ChatHost: AnyObject {
     /// Whether a room and its threads take text only: no + menu, no pasted pictures or files
     /// (the Blog room's discussions; #bugs, 2026-12-07).
     func isTextOnly(roomID: String) -> Bool
+    /// Whether a room's threads are article discussions, whose ＠ list offers only the people
+    /// who wrote in that discussion and the team (#236).
+    func isDiscussionRoom(roomID: String) -> Bool
+    /// Everyone who wrote in a discussion, its start post included.
+    func discussionParticipants(roomID: String, rootEventID: String) async -> Set<String>
     /// Shows "GIFs aus dem Chat"; `send` gets the picked GIF's mxc, width, height and size, and
     /// the views send it into the room or thread the composer belongs to (App/Sources/GIFs).
     func pickGIF(roomID: String, send: @escaping @MainActor (_ mxc: String, _ width: Int?, _ height: Int?, _ size: Int?) -> Void)
@@ -92,6 +97,9 @@ protocol ChatScreenProviding: AnyObject {
     func focus(roomID: String, eventID: String)
     /// Opens the next screen of that thread on this reply (a link to a reply).
     func focus(roomID: String, threadRootEventID: String, eventID: String)
+    /// The first reply in a thread the reader has not read yet, or nil (issue 240). Ask before
+    /// the thread opens: opening marks it seen.
+    func firstNewReply(roomID: String, rootEventID: String) async -> String?
     /// The "Threads" row at the top of #one-Chat, with the count of your threads that have news.
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView
     /// The threads you take part in, newest activity first ("Für dich").
@@ -110,6 +118,13 @@ protocol ChatScreenProviding: AnyObject {
     func setPinnableRooms(_ roomIDs: Set<String>)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
+    /// The same with the header floating over the room's top (the room bar's Glass style): the
+    /// messages run on behind it, `barHeight` keeps the oldest one reachable below it.
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat) -> AnyView
+    /// The same, telling `onReady` once the room shows its timeline (no more spinner), so the
+    /// #one room bar can keep the last room up until the next one is there.
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat,
+                                    onReady: @escaping () -> Void) -> AnyView
     /// A thread under the app's own header (an article's discussion, ThreadHeader): the thread
     /// screen without its "Thread" title. `startPostInHeader`: the header shows the start post
     /// (the article), so the thread leaves it out; only the article's discussion. Every other
@@ -120,12 +135,22 @@ protocol ChatScreenProviding: AnyObject {
 }
 
 extension ChatScreenProviding {
+    func firstNewReply(roomID: String, rootEventID: String) async -> String? { nil }
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
 
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {
         roomScreen(roomID: roomID, host: host)
+    }
+
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat) -> AnyView {
+        roomScreenUnderBar(roomID: roomID, host: host)
+    }
+
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat,
+                                    onReady: @escaping () -> Void) -> AnyView {
+        AnyView(roomScreenUnderFloatingBar(roomID: roomID, host: host, barHeight: barHeight).onAppear(perform: onReady))
     }
 
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView {

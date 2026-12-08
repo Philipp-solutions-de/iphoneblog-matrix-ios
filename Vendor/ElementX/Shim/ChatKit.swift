@@ -188,6 +188,12 @@ public final class ChatKitSession {
             .eraseToAnyPublisher()
     }
 
+    /// The first reply in this thread the reader has not read yet ("Für dich", issue 240), or
+    /// nil. Ask before the thread opens: opening marks it seen.
+    public func firstNewReply(roomID: String, rootEventID: String) async -> String? {
+        await ChatThreadActivity.shared.firstNewReply(roomID: roomID, rootEventID: rootEventID)
+    }
+
     /// The reader has seen these threads (on this device), as when they are opened.
     public func markThreadsSeen(_ threads: [(roomID: String, rootEventID: String)]) {
         for thread in threads { ChatThreadActivity.shared.markSeen(roomID: thread.roomID, rootEventID: thread.rootEventID) }
@@ -286,9 +292,12 @@ public enum ChatThreadCount {
     public struct Reply: Equatable {
         public let senderID: String
         public let date: Date
-        public init(senderID: String, date: Date) {
+        /// The reply's event, to open the thread at it (`firstNew`).
+        public let eventID: String?
+        public init(senderID: String, date: Date, eventID: String? = nil) {
             self.senderID = senderID
             self.date = date
+            self.eventID = eventID
         }
     }
 
@@ -298,12 +307,25 @@ public enum ChatThreadCount {
     /// what you answered. A thread you never read nor wrote in counts only when it is `followed`
     /// (you started it or the server says you took part); otherwise every reply would be "neu".
     public static func newReplies(_ replies: [Reply], ownUserID: String, readUpTo: Date?, followed: Bool) -> Int {
+        new(replies, ownUserID: ownUserID, readUpTo: readUpTo, followed: followed).count
+    }
+
+    /// Where a thread opened from "Für dich" starts (issue 240): the oldest of the replies
+    /// `newReplies` counts, by the same read point. Nil when nothing is new; the thread then
+    /// opens as before (its read position or the end).
+    public static func firstNew(_ replies: [Reply], ownUserID: String, readUpTo: Date?, followed: Bool) -> String? {
+        new(replies, ownUserID: ownUserID, readUpTo: readUpTo, followed: followed)
+            .filter { $0.eventID != nil }
+            .min { $0.date < $1.date }?.eventID
+    }
+
+    private static func new(_ replies: [Reply], ownUserID: String, readUpTo: Date?, followed: Bool) -> [Reply] {
         let lastOwn = replies.filter { $0.senderID == ownUserID }.map(\.date).max()
         let since = [readUpTo, lastOwn].compactMap { $0 }.max()
-        guard followed || since != nil else { return 0 }
+        guard followed || since != nil else { return [] }
         return replies.filter { reply in
             reply.senderID != ownUserID && since.map { reply.date > $0 } ?? true
-        }.count
+        }
     }
 }
 

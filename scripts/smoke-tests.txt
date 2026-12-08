@@ -15,7 +15,7 @@ RichMessagesUITests/testComposerSendsMarkdown
 RichMessagesUITests/testPhotoInThreadIsSent
 GIFPickerUITests/testATappedGIFGoesIntoTheRoom
 MentionComposerUITests/testPickedMentionGoesOutAsPlainBody
-ReactionsUITests/testReactButtonAddsAReaction
+ReactionsUITests/testQuickReactionIsSentWithOneTap
 
 # Threads, read state, Für dich
 ThreadsUITests/testTapOnMessageOpensItsThread

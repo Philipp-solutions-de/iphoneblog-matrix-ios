@@ -29,6 +29,7 @@ struct ForYouView: View {
                 .tabTitle("Für dich", id: "foryou")
                 .navigationDestination(for: Router.ForYouRoute.self) { route in
                     destination(route)
+                        .miniPlayerRoom(router)
                         .toolbarBackground(Theme.background, for: .navigationBar)
                         .toolbarBackground(.visible, for: .navigationBar)
                 }
@@ -39,7 +40,7 @@ struct ForYouView: View {
         let screens = ChatScreens.provider(for: .forYou)
         switch route {
         case .thread(let thread):
-            ResolvedThreadScreen(thread: thread, screens: screens, session: session, router: router)
+            ResolvedThreadScreen(thread: thread, screens: screens, session: session, router: router, atFirstNew: true)
                 // The thread is #one's: the #one red, as in the chat tab.
                 .environment(\.oneTint, true)
         case .message(let roomID, let eventID):

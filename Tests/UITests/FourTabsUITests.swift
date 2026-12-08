@@ -99,6 +99,10 @@ final class FourTabsUITests: XCTestCase {
 
     /// The search looks in every room; the chip narrows it to the open one.
     func testSearchAllRoomsOrThisRoom() throws {
+        // The room's search button went with the room's navigation bar (2026-12-07); search is
+        // in the Suche tab. Kept, not deleted, until it is decided whether a room gets its own
+        // search again.
+        throw XCTSkip("The room has no search button of its own for now")
         let other = try TestServer.signIn(2)
         defer { other.signOut() }
         let room2 = try XCTUnwrap(env["IPHONEBLOG_TEST_ROOM2"].flatMap { $0.isEmpty ? nil : $0 })

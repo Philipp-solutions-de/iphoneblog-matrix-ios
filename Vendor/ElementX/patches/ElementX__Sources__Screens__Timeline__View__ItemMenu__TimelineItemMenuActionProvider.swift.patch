@@ -38,8 +38,11 @@
              } else if item is PollRoomTimelineItem {
                  actions.append(.editPoll)
              } else if !(item is VoiceMessageRoomTimelineItem) {
-@@ -83,25 +74,17 @@
+@@ -81,27 +72,20 @@
+         
+         if item.isRemoteMessage {
              actions.append(.copyPermalink)
++            actions.append(.sharePermalink)
          }
          
 -        if canCurrentUserPin, let eventID = item.id.eventID {
@@ -65,6 +68,15 @@
 -            actions.append(.removeCaption)
 -        }
 +        // iphoneblog: no "Bildunterschrift entfernen" (#233).
+         
+         if isViewSourceEnabled {
+             actions.append(.viewSource)
+@@ -148,7 +132,7 @@
+     }
+     
+     private func makeEncryptedItemActions() -> TimelineItemMenuActions? {
+-        var actions: [TimelineItemMenuAction] = [.copyPermalink]
++        var actions: [TimelineItemMenuAction] = [.copyPermalink, .sharePermalink]
          
          if isViewSourceEnabled {
              actions.append(.viewSource)

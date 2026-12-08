@@ -43,6 +43,10 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatGIFLibrary.isOffered = { [weak host] roomID in host?.offersGIFs(roomID: roomID) ?? false }
         ChatTextOnly.isTextOnly = { [weak host] roomID in host?.isTextOnly(roomID: roomID) ?? false }
         ChatTextOnly.showHint = { [weak host] in host?.showMessage(ChatTextOnly.hint) }
+        ChatMentionScope.isDiscussionRoom = { [weak host] roomID in host?.isDiscussionRoom(roomID: roomID) ?? false }
+        ChatMentionScope.participants = { [weak host] roomID, rootEventID in
+            await host?.discussionParticipants(roomID: roomID, rootEventID: rootEventID) ?? []
+        }
         ChatGIFLibrary.needsTags = { [weak host] sha256 in await host?.gifNeedsTags(sha256: sha256) ?? false }
         ChatGIFLibrary.addTags = { [weak host] sha256, tags in await host?.tagGIF(sha256: sha256, tags: tags) }
         ChatGIFLibrary.parseTags = { [weak host] text in host?.parseGIFTags(text) ?? ([], nil) }
@@ -73,6 +77,16 @@ final class ElementXChatScreens: ChatScreenProviding {
         AnyView(roomScreen(roomID: roomID, host: host).environment(\.chatRoomHeaderHidden, true))
     }
 
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat) -> AnyView {
+        AnyView(roomScreenUnderBar(roomID: roomID, host: host).environment(\.chatTimelineTopInset, barHeight))
+    }
+
+    func roomScreenUnderFloatingBar(roomID: String, host: ChatHost, barHeight: CGFloat,
+                                    onReady: @escaping () -> Void) -> AnyView {
+        AnyView(roomScreenUnderFloatingBar(roomID: roomID, host: host, barHeight: barHeight)
+            .environment(\.chatScreenReady, onReady))
+    }
+
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView {
         let screen = threadScreen(roomID: roomID, rootEventID: rootEventID, host: host)
             .environment(\.chatThreadHeaderHidden, true)
@@ -90,6 +104,10 @@ final class ElementXChatScreens: ChatScreenProviding {
 
     func focus(roomID: String, threadRootEventID: String, eventID: String) {
         session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID)
+    }
+
+    func firstNewReply(roomID: String, rootEventID: String) async -> String? {
+        await session?.firstNewReply(roomID: roomID, rootEventID: rootEventID)
     }
 
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView {

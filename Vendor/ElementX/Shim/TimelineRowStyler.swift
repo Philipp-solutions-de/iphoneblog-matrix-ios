@@ -18,6 +18,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
     @Environment(\.openURL) private var parentOpenURL
     /// When a link or mention in this message was last tapped: that tap is not a thread tap.
     @State private var linkTappedAt: Date?
+    /// Where the reaction button is, for its popover (Shim/QuickReactions.swift).
+    @State private var reactButtonFrame = CGRect.zero
 
     let timelineItem: EventBasedTimelineItemProtocol
     let adjustedDeliveryStatus: TimelineItemDeliveryStatus?
@@ -167,8 +169,18 @@ struct TimelineItemRowStylerView<Content: View>: View {
             Spacer(minLength: 8)
             // A visible way to react (testers: reactions were "mega versteckt" behind the long
             // press, which stays); next to existing reactions Element X has its own + button.
+            // It offers the web's quick reactions first, 👍 👀 🙌, and the full picker behind
+            // "Reaktion hinzufügen" (Shim/QuickReactions.swift).
             if timelineItem.canBeRepliedTo, !isMessageSelectionActive {
-                Button { context.send(viewAction: .displayEmojiPicker(itemID: timelineItem.id)) } label: {
+                Button {
+                    let itemID = timelineItem.id
+                    let given = Set(timelineItem.properties.reactions.filter(\.isHighlighted).map(\.key))
+                    QuickReactionPopover.present(at: reactButtonFrame, hasReacted: { given.contains($0) }) { key in
+                        context.send(viewAction: .toggleReaction(key: key, itemID: itemID))
+                    } addReaction: {
+                        context.send(viewAction: .displayEmojiPicker(itemID: itemID))
+                    }
+                } label: {
                     CompoundIcon(\.reactionAdd, size: .xSmall, relativeTo: .compound.bodySM)
                         .foregroundStyle(style.colors.ink3.opacity(0.7))
                         .frame(width: 32, height: 24, alignment: .trailing)
@@ -177,6 +189,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.actionReact)
                 .accessibilityIdentifier("row-react")
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reactButtonFrame = $0 }
             }
             // Reply in thread, as the web's hover bar: next to the reaction button, on the
             // sender's first message (architecture.md, "Threads work as in Slack"). It opens the
@@ -495,21 +508,23 @@ enum ChatTimeLabel {
     }
 }
 
-/// A brief tint on a message the reader was sent to, gone after a second and a half.
+/// A brief tint on a message the reader was sent to (a search hit, a link to a reply, the first
+/// new reply of a thread opened from "Für dich", issue 240): the soft teal, fading out over
+/// about a second and a half. Reduce Motion keeps it; a fade is no motion.
 struct ChatFocusFlash: ViewModifier {
     let isOn: Bool
     @State private var visible = false
 
     func body(content: Content) -> some View {
         content
-            .background(Color.compound.gradientSubtleStop1.opacity(visible ? 1 : 0))
+            .background(ChatKitStyle.current.colors.accentSoft.opacity(visible ? 1 : 0))
             .onAppear { if isOn { flash() } }
             .onChange(of: isOn) { _, on in if on { flash() } }
     }
 
     private func flash() {
         visible = true
-        withAnimation(.easeOut(duration: 1.5).delay(0.3)) { visible = false }
+        withAnimation(.easeOut(duration: 1.2).delay(0.3)) { visible = false }
     }
 }
 
