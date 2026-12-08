@@ -1,0 +1,52 @@
+import XCTest
+@testable import iphoneblog
+
+/// When the #one tab asks for its rooms again (issue 253): an empty list, as an access outage on
+/// the server leaves it, always reloads; a list with rooms, locked or not, never does.
+@MainActor
+final class OneRoomsReloadTests: XCTestCase {
+    private func room(_ id: String, locked: Bool = false) -> ChatSession.OneRoom {
+        .init(id: id, name: id, topic: nil, locked: locked)
+    }
+
+    func testEmptyListReloads() {
+        XCTAssertTrue(ChatSession.oneRoomsNeedReload([]))
+    }
+
+    func testRoomsDoNotReload() {
+        XCTAssertFalse(ChatSession.oneRoomsNeedReload([room("!a:example.org"), room("!b:example.org")]))
+    }
+
+    func testLockedRoomsDoNotReload() {
+        // A non-member sees the rooms locked: that list is right and needs no second load.
+        XCTAssertFalse(ChatSession.oneRoomsNeedReload([room("!a:example.org", locked: true)]))
+    }
+}
+
+/// The guard on the space listing (issue 253): a listing that never returns gives up after the
+/// limit, so a member of an empty space is still a member; one that returns keeps its rooms.
+final class SpaceListingTimeoutTests: XCTestCase {
+    func testListingThatHangsGivesUp() async {
+        let hangs = Task<[String], Never> {
+            try? await Task.sleep(for: .seconds(60))
+            return ["!late:example.org"]
+        }
+        let start = ContinuousClock.now
+        let result = await ChatSession.value(of: hangs, within: .milliseconds(200))
+        XCTAssertNil(result)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
+        hangs.cancel()
+    }
+
+    func testListingThatReturnsKeepsItsRooms() async {
+        let quick = Task<[String], Never> { ["!a:example.org", "!b:example.org"] }
+        let result = await ChatSession.value(of: quick, within: .seconds(5))
+        XCTAssertEqual(result, ["!a:example.org", "!b:example.org"])
+    }
+
+    func testEmptySpaceIsAnEmptyList() async {
+        let empty = Task<[String], Never> { [] }
+        let result = await ChatSession.value(of: empty, within: .seconds(5))
+        XCTAssertEqual(result, [])
+    }
+}
