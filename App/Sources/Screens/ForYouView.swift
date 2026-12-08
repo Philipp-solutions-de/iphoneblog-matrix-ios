@@ -59,7 +59,8 @@ struct ForYouView: View {
         let fresh = all.filter { $0.unread > 0 || newWhenOpened.contains($0.id) }
         let read = all.filter { $0.unread == 0 && !newWhenOpened.contains($0.id) }
         VStack(spacing: 0) {
-            Text(fresh.isEmpty ? "Nichts wartet auf dich" : fresh.count == 1 ? "1 Ding wartet auf dich" : "\(fresh.count) Dinge warten auf dich")
+            // The count as Mail says it (no "Dinge"): "3 ungelesen", "Alles gelesen".
+            Text(fresh.isEmpty ? "Alles gelesen" : "\(fresh.count) ungelesen")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.ink2)
                 .frame(maxWidth: .infinity, alignment: .leading)
