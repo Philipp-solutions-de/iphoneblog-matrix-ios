@@ -7,22 +7,15 @@ import SwiftUI
 /// the hits as a plain list.
 struct SiteSearchTabScreen: View {
     @ObservedObject var model: SiteSearchModel
-    /// False on iPhone: there the field is the tab view's (TabViewSearch), in the bar's place.
-    var fieldHere = true
     let open: (SiteSearchHit) -> Void
 
     var body: some View {
         NavigationStack {
-            if fieldHere {
-                SiteSearchResultsList(model: model, open: open)
-                    .tabTitle("Suche", id: "search")
-                    // The field on this tab only: on the tab view it showed on every tab and stayed
-                    // over the article a hit opened.
-                    .modifier(SiteSearchField(model: model))
-            } else {
-                SiteSearchResultsList(model: model, open: open)
-                    .tabTitle("Suche", id: "search")
-            }
+            SiteSearchResultsList(model: model, open: open)
+                .tabTitle("Suche", id: "search")
+                // The field on this tab only, on iPhone and iPad: on the tab view it showed on
+                // every tab and stayed over the article a hit opened.
+                .modifier(SiteSearchField(model: model))
         }
     }
 }
@@ -35,8 +28,11 @@ struct TabViewSearch: ViewModifier {
 
     func body(content: Content) -> some View {
         if enabled, #available(iOS 26, *) {
+            // The field is the search tab's own (SiteSearchTabScreen), not the tab view's: on the
+            // tab view it showed at the top of Blog, Für dich and Ich too (2026-12-08: "nur die
+            // Lupe rechts unten"). In the search tab's content the system still puts it in the
+            // bar's place when the round button is chosen.
             content
-                .modifier(SiteSearchField(model: model))
                 .tabViewSearchActivation(.searchTabSelection)
         } else if enabled {
             content.modifier(SiteSearchField(model: model))

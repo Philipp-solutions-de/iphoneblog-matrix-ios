@@ -232,7 +232,7 @@ struct MainView: View {
     private static var searchAsRole: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
     private var searchScreen: some View {
-        SiteSearchTabScreen(model: model.siteSearch, fieldHere: !Self.searchAsRole) { router.openSearchHit($0) }
+        SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
             .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 
