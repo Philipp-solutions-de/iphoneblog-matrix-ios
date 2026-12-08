@@ -425,6 +425,17 @@ final class EpisodesModel: ObservableObject {
     /// WordPress's own words for a refusal ("Zu diesem Chat-Namen gibt es kein Konto."): the
     /// notice shows them, so a screenshot names the check that refused.
     @Published private(set) var serverMessage: String?
+    /// #one episodes play only after the server has confirmed access in this session: true once
+    /// `load()` got the list from the route in this process, false again when a later `load()`
+    /// is refused, fails or finds no network. The kept page shows before that, but nothing in it
+    /// plays (EpisodePlayer.mayStart, View.waitsForPlaybackConfirmation).
+    @Published private(set) var playbackConfirmed = false {
+        willSet { if newValue != playbackConfirmed { EpisodePlayGate.shared.objectWillChange.send() } }
+    }
+    /// When the last `load()` started, for `loadOnForeground`.
+    private var lastLoad: Date?
+    /// Loads under way.
+    private var loads = 0
     private var next: String?
     private var loadingMore = false
     let source: EpisodesSource
@@ -435,6 +446,8 @@ final class EpisodesModel: ObservableObject {
     init(source: EpisodesSource) {
         self.source = source
         Self.current = self
+        // A new list is not confirmed yet: every play control shows so at once.
+        EpisodePlayGate.shared.objectWillChange.send()
         // The kept page first: the cover flow stands before the route answers.
         if let cached = source.cachedFirstPage() {
             episodes = cached.episodes
@@ -468,12 +481,16 @@ final class EpisodesModel: ObservableObject {
     }
 
     func load() async {
+        lastLoad = .now
+        loads += 1
+        defer { loads -= 1 }
         do {
             let page = try await source.page(before: nil)
             if page.episodes != episodes { episodes = page.episodes }
             total = page.total
             next = page.next
             error = nil
+            playbackConfirmed = true
             ConnectionStatus.shared.reportSuccess()
             prefetchPosters()
         } catch let refusal as EpisodesRefusal {
@@ -488,23 +505,39 @@ final class EpisodesModel: ObservableObject {
             self.error = ConnectionStatus.isNetwork(error) ? .offline : .failed
             ConnectionStatus.shared.report(error)
         }
+        // Any answer but the list: nothing starts until a later load confirms again.
+        if error != nil { playbackConfirmed = false }
         hasLoaded = true
     }
 
-    /// Signed out or no longer a member: the kept episodes go, so the hub says why.
+    /// At most one load a minute when the app comes back to the front, so a refusal is noticed
+    /// while the app was away. None while one is under way.
+    static let foregroundInterval: TimeInterval = 60
+
+    /// The app came back to the front.
+    func loadOnForeground(now: Date = .now) async {
+        guard loads == 0 else { return }
+        if let lastLoad, now.timeIntervalSince(lastLoad) < Self.foregroundInterval { return }
+        await load()
+    }
+
+    /// Signed out or no longer a member: the kept episodes go, so the hub says why, and an
+    /// episode that plays stops.
     private func forgetIfRefused() {
         guard error == .signedOut || error == .notMember else { return }
         episodes = []
         total = 0
         next = nil
         source.clearCache()
+        EpisodePlayers.shared.stopAll()
     }
 
     /// What the hub says where the cover flow would be, once the list came back empty: never an
     /// empty space (Thorsten, 2026-11-28: "#one shows only Räume"). Nil while loading or with
     /// episodes.
     var notice: String? {
-        guard hasLoaded, episodes.isEmpty else { return nil }
+        // With the kept page on screen too, once the route did not confirm it.
+        guard hasLoaded, episodes.isEmpty || !playbackConfirmed else { return nil }
         if let serverMessage, error != nil, error != .failed { return serverMessage }
         switch error {
         case .notMember?: return "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."

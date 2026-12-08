@@ -128,6 +128,7 @@ struct MiniPlayer: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
+                .waitsForPlaybackConfirmation(!player.playing)
                 .accessibilityLabel(player.playing ? "Pause" : "Abspielen")
                 .accessibilityIdentifier("miniplayer.play")
 

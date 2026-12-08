@@ -101,7 +101,10 @@ struct MainView: View {
             guard let session else { return }
             switch phase {
             case .background: Task { await session.enterBackground() }
-            case .active: Task { await session.enterForeground() }
+            case .active:
+                Task { await session.enterForeground() }
+                // A refusal while the app was away is noticed (EpisodesModel.playbackConfirmed).
+                Task { await session.episodes.loadOnForeground() }
             default: break
             }
         }

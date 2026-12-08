@@ -46,7 +46,9 @@ enum BlogMedia {
         let episodes = EpisodesModel.current
         let episode = episodes?.episode(page: webView?.url, media: URL(string: src))
             ?? episodes?.episode(page: URL(string: page), media: nil)
-        guard let episode else {
+        // Not an episode, or #one episodes may not start yet in the app (EpisodePlayer.mayStart):
+        // the page plays it as the website allows.
+        guard let episode, EpisodePlayGate.shared.confirmed else {
             EpisodePlayer.pauseAll()
             return
         }
