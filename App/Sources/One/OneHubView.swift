@@ -1062,9 +1062,11 @@ struct EpisodeCard: View {
         .animation(.easeOut(duration: 0.15), value: front)
     }
 
-    /// The small line above the title. D: "Podcast · KW 48", or "Folge 525 · 3. Nov.".
+    /// The small line above the title: "KW 48", or "Folge 525 · 3. Nov.". No "Podcast" in the
+    /// cover flow (2026-12-08): the headphones badge says it already.
     private var headline: String? {
-        guard style == .dauer, !episode.isAudio else { return episode.kindLabel }
+        if episode.isAudio { return episode.week.map { "KW \($0)" } }
+        guard style == .dauer else { return episode.kindLabel }
         let parts = [episode.numberLabel, episode.shortDateLabel].compactMap { $0 }.filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
