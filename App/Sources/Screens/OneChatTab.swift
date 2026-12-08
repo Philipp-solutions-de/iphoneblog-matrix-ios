@@ -165,6 +165,7 @@ struct OneChatTab: View {
     @ObservedObject private var connection = ConnectionStatus.shared
     /// Regular on an iPad's full screen and wide windows: the Mediathek (MediathekLayout).
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     init(router: Router, session: ChatSession) {
         self.router = router
@@ -184,6 +185,12 @@ struct OneChatTab: View {
                 }
         }
         .task(id: session.isOneMember) { await session.loadOneRooms() }
+        // An empty room list (an access outage on the server, issue 253) tries again whenever the
+        // tab appears or the app comes back to the front.
+        .onAppear { Task { await session.reloadOneRoomsIfEmpty() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await session.reloadOneRoomsIfEmpty() } }
+        }
         // A room the bar hides (#releases) is never the room the tab comes back to: once the chat
         // left the stack, or at launch, the bar's first room is the last one read.
         .onChange(of: session.oneRooms, initial: true) { forgetHiddenRoom() }
