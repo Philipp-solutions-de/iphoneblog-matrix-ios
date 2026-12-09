@@ -95,6 +95,25 @@ final class DiscussionStore {
     static let shared = DiscussionStore()
 
     private var byPath: [String: String] = [:]
+    /// Comments this phone sent, by thread root, until the thread file holds them: they show at
+    /// once and survive closing the sheet or the page (Thorsten, 2026-12-09).
+    private var sent: [String: [GuestAPI.Reply]] = [:]
+
+    func remember(_ reply: GuestAPI.Reply, in root: String) { sent[root, default: []].append(reply) }
+
+    func forget(_ eventID: String, in root: String) { sent[root]?.removeAll { $0.eventId == eventID } }
+
+    /// The file's replies, then the sent ones it does not hold yet (same writer, same text).
+    func replies(_ page: GuestAPI.ThreadPage, root: String) -> [GuestAPI.Reply] {
+        let pending = (sent[root] ?? []).filter { mine in
+            !page.replies.contains { $0.senderName == mine.senderName && $0.body == mine.body && $0.ts >= mine.ts - 60_000 }
+        }
+        sent[root] = pending
+        return page.replies + pending
+    }
+
+    /// The sent replies alone, for a thread whose file could not be read.
+    func pending(_ root: String) -> [GuestAPI.Reply] { sent[root] ?? [] }
     private var loadedAt: Date?
     /// The account's Matrix token, nil while signed out. The server answers the Blog files
     /// (links.json, threads/, media/) only with one (Thorsten, 2026-11-30: signed out, no blog).
@@ -236,7 +255,11 @@ final class DiscussionStore {
     /// The thread file: title, link, count and the newest replies, oldest first.
     func thread(_ rootEventID: String) async throws -> GuestAPI.ThreadPage {
         guard let url = Self.threadURL(base: base, rootEventID: rootEventID) else { throw URLError(.badURL) }
-        let (data, response) = try await session.data(for: authorized(url))
+        // Never the phone's copy: the server writes the file anew a few seconds after a reply,
+        // and a cached copy hid a comment just sent (Thorsten, 2026-12-09).
+        var request = authorized(url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.fileDoesNotExist) }
         return try GuestAPI.decoder.decode(GuestAPI.ThreadPage.self, from: data)
     }

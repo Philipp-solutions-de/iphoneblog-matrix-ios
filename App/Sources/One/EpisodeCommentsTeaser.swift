@@ -44,6 +44,8 @@ struct EpisodeCommentsTeaser: View {
         .padding(.horizontal, Theme.Space.page)
         .accessibilityIdentifier("episode.comments")
         .task(id: episode.link) { await load() }
+        // After the sheet closes, with what was written in it.
+        .onChange(of: sheet) { if !sheet { Task { await load() } } }
         .sheet(isPresented: $sheet) {
             EpisodeCommentsSheet(episode: episode, router: router) { sheet = false }
             .presentationDetents([VideoPageSheet.underTheVideo, .large])
@@ -58,8 +60,9 @@ struct EpisodeCommentsTeaser: View {
         let store = DiscussionStore.shared
         guard let link = episode.link, let root = try? await store.rootEventID(for: link, token: nil),
               let page = try? await store.thread(root) else { return }
-        count = max(page.root.replyCount, page.replies.count)
-        newest = page.replies.last
+        let replies = store.replies(page, root: root)
+        count = max(page.root.replyCount, replies.count)
+        newest = replies.last
     }
 }
 

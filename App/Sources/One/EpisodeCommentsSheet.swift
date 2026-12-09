@@ -140,8 +140,11 @@ struct EpisodeCommentsSheet: View {
         guard let link = episode.link, let root = try? await store.rootEventID(for: link, token: nil) else { return }
         rootEventID = root
         if let page = try? await store.thread(root) {
-            replies = page.replies
-            count = max(page.root.replyCount ?? 0, page.replies.count)
+            replies = store.replies(page, root: root)
+            count = max(page.root.replyCount ?? 0, replies.count)
+        } else {
+            replies = store.pending(root)
+            count = replies.count
         }
     }
 
@@ -163,7 +166,17 @@ struct EpisodeCommentsSheet: View {
                 failed = true
                 return
             }
-            let latest = replies.last?.eventId ?? root
+            let latest = replies.last(where: { !$0.eventId.hasPrefix("local-") })?.eventId ?? root
+            // Shown at once, before the server confirms; gone again if sending fails.
+            let mine = GuestAPI.Reply(eventId: "local-\(UUID().uuidString)", ts: Int64(Date().timeIntervalSince1970 * 1000),
+                                      senderName: session.displayName ?? "Ich", body: text, msgtype: "m.text",
+                                      formattedBody: nil, media: nil)
+            DiscussionStore.shared.remember(mine, in: root)
+            rootEventID = root
+            replies.append(mine)
+            count += 1
+            draft = ""
+            writing = false
             let content: [String: Any] = [
                 "msgtype": "m.text",
                 "body": text,
@@ -175,14 +188,15 @@ struct EpisodeCommentsSheet: View {
                 ]
             ]
             let json = String(decoding: try JSONSerialization.data(withJSONObject: content), as: UTF8.self)
-            _ = try await room.sendRaw(eventType: "m.room.message", content: json, requestConfigOverride: nil)
-            rootEventID = root
-            replies.append(GuestAPI.Reply(eventId: "local-\(UUID().uuidString)", ts: Int64(Date().timeIntervalSince1970 * 1000),
-                                          senderName: session.displayName ?? "Ich", body: text, msgtype: "m.text",
-                                          formattedBody: nil, media: nil))
-            count += 1
-            draft = ""
-            writing = false
+            do {
+                _ = try await room.sendRaw(eventType: "m.room.message", content: json, requestConfigOverride: nil)
+            } catch {
+                DiscussionStore.shared.forget(mine.eventId, in: root)
+                replies.removeAll { $0.eventId == mine.eventId }
+                count -= 1
+                draft = text
+                throw error
+            }
         } catch {
             failed = true
         }
