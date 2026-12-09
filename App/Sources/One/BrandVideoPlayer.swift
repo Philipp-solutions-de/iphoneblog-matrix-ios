@@ -177,8 +177,8 @@ struct BrandVideoPlayer: View {
     // MARK: Controls
 
     /// After YouTube's (Thorsten, 2026-12-09, with its screen), with the features we have: the
-    /// chevron top left; autoplay, AirPlay and the speed menu top right (captions in it, no
-    /// settings menu); restart, play or pause and next in the middle, in dark circles; the time
+    /// chevron top left; autoplay, AirPlay, captions and the speed menu top right (no settings
+    /// menu); restart, play or pause and next in the middle, in dark circles; the time
     /// in a pill bottom left, full screen in a circle bottom right; the red bar to drag.
     private var controls: some View {
         ZStack {
@@ -192,17 +192,17 @@ struct BrandVideoPlayer: View {
                     Spacer()
                     if autoplayControl { AutoplaySwitch(isOn: $autoplay).padding(.trailing, 6) }
                     AirPlayButton(tint: .white).frame(width: 44, height: 44)
-                    // Speed and captions in one menu, no CC button of its own (Thorsten, 2026-12-09:
-                    // "the big fat CC button should go away").
-                    Menu {
-                        if model.hasCaptions {
-                            Button { model.captionsOn.toggle(); scheduleHide() } label: {
-                                Label(model.captionsOn ? "Untertitel aus" : "Untertitel an",
-                                      systemImage: model.captionsOn ? "captions.bubble.fill" : "captions.bubble")
-                            }
-                            .accessibilityIdentifier("player.captions")
-                            Divider()
+                    // A small CC switch, as YouTube's top right (Thorsten, 2026-12-09: the big
+                    // button went, the switch must stay); filled while captions show.
+                    if model.hasCaptions {
+                        button(model.captionsOn ? "captions.bubble.fill" : "captions.bubble",
+                               model.captionsOn ? "Untertitel aus" : "Untertitel an", size: 18) {
+                            model.captionsOn.toggle()
+                            scheduleHide()
                         }
+                        .accessibilityIdentifier("player.captions")
+                    }
+                    Menu {
                         ForEach(EpisodePlayer.speeds, id: \.self) { value in
                             Button { model.setSpeed(value) } label: {
                                 if value == model.speed { Label(EpisodePlayer.speedLabel(value), systemImage: "checkmark") }

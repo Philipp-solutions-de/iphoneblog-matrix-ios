@@ -57,7 +57,7 @@ player and Picture in Picture. Decided with Thorsten on 2026-12-09, after YouTub
 ## The video controls
 
 After YouTube's, with the features the app has (`BrandVideoPlayer`): chevron top left (minimize;
-in full screen it closes full screen); autoplay, AirPlay and the speed menu (captions inside)
+in full screen it closes full screen); autoplay, AirPlay, a small CC switch and the speed menu
 top right; restart, play or pause, next in the middle; the time bottom left, full screen bottom
 right; the red bar to drag, a thin red line while the controls are away. Gestures: double tap
 ±10 s (more taps add up), hold for 2×, swipe up for full screen, swipe down to minimize (full

@@ -56,7 +56,7 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertEqual(toggle.label, "Untertitel an", "captions are on by default")
         attach(app, "card-video-captions-off")
         toggle.tap()
-        XCTAssertTrue(caption.waitForExistence(timeout: 20), "the menu did not turn the captions on")
+        XCTAssertTrue(caption.waitForExistence(timeout: 20), "the switch did not turn the captions on")
         attach(app, "card-video-captions-on")
 
         // The choice is kept: the next launch plays with captions.
@@ -66,8 +66,6 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["player.caption"].waitForExistence(timeout: 20), "no captions after turning them on before")
         let again = openCaptionsMenu(app)
         XCTAssertEqual(again.label, "Untertitel aus", "the captions choice was not kept")
-        // Close the menu without choosing.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
 
         app.buttons["discussion.title"].tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 10), "the title does not open the article")
@@ -83,15 +81,14 @@ final class DiscussionUITests: XCTestCase {
     }
 
     /// The speed menu, opened, and its captions item.
+    /// The CC switch top right, with the controls shown.
     private func openCaptionsMenu(_ app: XCUIApplication) -> XCUIElement {
         let item = app.buttons["player.captions"]
         for _ in 0..<3 {
             revealControls(app)
-            let speed = app.buttons["player.speed"]
-            if speed.waitForExistence(timeout: 5) { speed.tap() }
             if item.waitForExistence(timeout: 3) { return item }
         }
-        XCTFail("no captions item in the player's menu")
+        XCTFail("no captions switch in the player")
         return item
     }
 
