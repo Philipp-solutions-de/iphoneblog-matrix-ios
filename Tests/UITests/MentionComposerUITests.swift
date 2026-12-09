@@ -2,7 +2,7 @@ import XCTest
 
 /// A mention picked from the composer's list, then text (Alex's message, 2026-11-17): the body
 /// goes out plain ("Anna K. Wir könnten …"), the link only in formatted_body, as the spec and the
-/// web chat do.
+/// web chat do. A space follows the mention (#301).
 final class MentionComposerUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -47,5 +47,9 @@ final class MentionComposerUITests: XCTestCase {
         XCTAssertTrue(html.contains("https://matrix.to/#/\(other.userID)") || html.contains("https://matrix.to/#/%40"),
                       "formatted_body has no mention link: \(html)")
         XCTAssertEqual((content["m.mentions"] as? [String: Any])?["user_ids"] as? [String], [other.userID], "no m.mentions")
+        // A space between the name and the text typed after it (#301: "Kyriosuff").
+        XCTAssertTrue(html.contains("</a> \(stamp)") || html.contains("</a>&nbsp;\(stamp)") || html.contains("</a>\u{00A0}\(stamp)"),
+                      "no space after the mention in formatted_body: \(html)")
+        XCTAssertTrue(body.contains(" \(stamp)") || body.contains("\u{00A0}\(stamp)"), "no space after the mention in body: \(body)")
     }
 }
