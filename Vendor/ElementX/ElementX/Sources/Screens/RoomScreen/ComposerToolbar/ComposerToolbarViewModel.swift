@@ -18,6 +18,16 @@ typealias ComposerToolbarViewModelType = StateStoreViewModel<ComposerToolbarView
 final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerToolbarViewModelProtocol {
     private var initialText: String?
     private let wysiwygViewModel: WysiwygComposerViewModel
+    /// iphoneblog: the screen's photos waiting above the text field (#233), set by the screen.
+    var attachments: ChatAttachmentTray? {
+        didSet {
+            attachmentsCancellable = attachments?.$urls
+                .map { !$0.isEmpty }
+                .removeDuplicates()
+                .sink { [weak self] in self?.state.hasAttachments = $0 }
+        }
+    }
+    private var attachmentsCancellable: AnyCancellable?
     private let completionSuggestionService: CompletionSuggestionServiceProtocol
     private let roomProxy: JoinedRoomProxyProtocol
     private let analyticsService: AnalyticsServiceProtocol
@@ -226,6 +236,20 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                     }
                     return
                 }
+            }
+            
+            // iphoneblog: photos above the text field go with the text as their caption, in one
+            // post (#233); the text does not go again on its own.
+            if let attachments, attachments.hasItems, !state.composerMode.isEdit {
+                let caption = context.composerFormattingEnabled
+                    ? wysiwygViewModel.content.markdown
+                    : ComposerPills.markdown(context.plainComposerText)
+                let trimmed = ImportedAuthor.plainMentions(markdown: caption).trimmingCharacters(in: .whitespacesAndNewlines)
+                if attachments.send(caption: trimmed) {
+                    set(mode: .default)
+                    set(text: "")
+                }
+                return
             }
             
             switch state.composerMode {

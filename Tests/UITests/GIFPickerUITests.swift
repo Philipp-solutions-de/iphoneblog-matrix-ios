@@ -118,7 +118,8 @@ final class GIFPickerUITests: XCTestCase {
         field.typeText("ab")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '3 bis 24 Zeichen'")).firstMatch.waitForExistence(timeout: 5),
                       "a too short tag is not said")
-        let sendButton = app.buttons.matching(NSPredicate(format: "label == 'Senden' AND identifier != 'room-send_button'")).firstMatch
+        // The composer's Senden: the GIF waits above it with its tag field (#233: no upload preview).
+        let sendButton = app.buttons["room-send_button"].firstMatch
         sendButton.tap()
         sleep(2)
         XCTAssertTrue(field.exists, "the GIF went out with a tag the server refuses")

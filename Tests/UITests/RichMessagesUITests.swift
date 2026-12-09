@@ -141,11 +141,8 @@ final class RichMessagesUITests: XCTestCase {
         let stamp = Int(Date().timeIntervalSince1970)
         let text = "Bild mit Text \(stamp)"
         let composer = app.textViews["room-message_composer"].firstMatch
-        XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer")
-        composer.tap()
-        composer.typeText(text)
         let before = Date()
-        let event = try sendPhoto(app, shotPrefix: "composer-caption-", expectCaption: text)
+        let event = try sendPhoto(app, shotPrefix: "composer-caption-", caption: text)
         XCTAssertEqual(event["body"] as? String, text, "the picture does not carry the composer's text: \(event)")
         XCTAssertEqual(try ownMessageCount(containing: text, after: before), 1, "the text went out a second time")
         let left = (composer.value as? String) ?? ""
@@ -163,6 +160,30 @@ final class RichMessagesUITests: XCTestCase {
         for entry in ["Bildunterschrift hinzufügen", "Bildunterschrift bearbeiten", "Bildunterschrift entfernen"] {
             XCTAssertFalse(app.buttons[entry].exists, "\(entry) in the picture's long press menu")
         }
+    }
+
+    /// The picture first, then the text (#233, Kyrios 2026-12-09: picture and text still came as
+    /// two posts): the picture waits above the composer, one Senden sends both, as one post
+    /// with the text as its caption.
+    func testPhotoFirstThenTextIsOnePost() throws {
+        let app = try openChannel()
+        let text = "Erst das Bild \(Int(Date().timeIntervalSince1970))"
+        let before = Date()
+        let event = try sendPhoto(app, shotPrefix: "photo-first-", caption: text, photoFirst: true)
+        XCTAssertEqual(event["body"] as? String, text, "the picture does not carry the text: \(event)")
+        XCTAssertEqual(try ownMessageCount(containing: text, after: before), 1, "picture and text went out as two posts")
+    }
+
+    /// ✕ on a waiting picture takes it out; with no text, Senden is off again.
+    func testAWaitingPhotoCanBeRemoved() throws {
+        let app = try openChannel()
+        try pickLibraryPhoto(app)
+        let thumbnail = app.buttons["composer.attachment"].firstMatch
+        XCTAssertTrue(thumbnail.waitForExistence(timeout: 60), "the picture is not in the strip above the composer")
+        XCTAssertTrue(app.buttons["room-send_button"].firstMatch.isEnabled, "Senden is off with a picture waiting")
+        app.buttons["composer.attachment.remove"].firstMatch.tap()
+        XCTAssertTrue(thumbnail.waitForNonExistence(timeout: 10), "✕ left the picture in the strip")
+        XCTAssertFalse(app.buttons["room-send_button"].firstMatch.isEnabled, "Senden is on with nothing to send")
     }
 
     /// One's own picture shows once it is on the server, even when the local copy the timeline
@@ -286,9 +307,9 @@ final class RichMessagesUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 10))
         composer.tap()
         composer.typeKey("v", modifierFlags: .command)
-        XCTAssertTrue(app.buttons["upload.send"].waitForExistence(timeout: 60), "the paste opened no upload preview")
-        attach(app, "gif-paste-preview")
-        app.buttons["upload.send"].tap()
+        XCTAssertTrue(app.buttons["composer.attachment"].firstMatch.waitForExistence(timeout: 60), "the pasted GIF is not in the strip")
+        attach(app, "gif-paste-strip")
+        app.buttons["room-send_button"].firstMatch.tap()
         let event = try latestOwnMessage(msgtype: "m.image", after: before)
         let info = event["info"] as? [String: Any] ?? [:]
         XCTAssertEqual(info["mimetype"] as? String, "image/gif", "the pasted GIF was sent as \(info["mimetype"] ?? "nothing"): \(event)")
@@ -342,10 +363,9 @@ final class RichMessagesUITests: XCTestCase {
         sleep(1)
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         app.buttons["Add"].tap()
-        XCTAssertTrue(app.buttons["upload.send"].waitForExistence(timeout: 60), "no upload preview")
-
-        let markup = app.buttons["upload.markup"]
-        XCTAssertTrue(markup.waitForExistence(timeout: 10), "no Markieren in the upload preview")
+        // A tap on the waiting photo opens Markieren (#233: no upload preview).
+        let markup = app.buttons["composer.attachment"].firstMatch
+        XCTAssertTrue(markup.waitForExistence(timeout: 60), "the photo is not in the strip above the composer")
         markup.tap()
         // Our PencilKit editor: a red stroke across the photo, then Fertig. The canvas is a
         // scroll view to XCTest, so it is looked up by identifier alone.
@@ -358,9 +378,9 @@ final class RichMessagesUITests: XCTestCase {
         attach(app, "markup-drawn")
         XCTAssertTrue(finish.isEnabled, "the stroke did not reach the canvas")
         finish.tap()
-        XCTAssertTrue(app.buttons["upload.send"].waitForExistence(timeout: 20), "not back in the upload preview")
-        attach(app, "markup-preview")
-        app.buttons.matching(NSPredicate(format: "label == 'Senden' AND identifier != 'room-send_button'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["composer.attachment"].firstMatch.waitForExistence(timeout: 20), "the photo left the strip")
+        attach(app, "markup-strip")
+        app.buttons["room-send_button"].firstMatch.tap()
         let event = try latestOwnMessage(msgtype: "m.image", after: before)
         let mxc = try XCTUnwrap(event["url"] as? String, "the marked-up photo was not sent: \(event)")
         // The photo has no red; the pen draws red. Red pixels in what the server holds prove
@@ -380,15 +400,16 @@ final class RichMessagesUITests: XCTestCase {
         return stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0] > 190 && pixels[$0 + 1] < 90 && pixels[$0 + 2] < 90 }.count
     }
 
-    /// + › Fotos, the first library picture, Senden in the upload preview; returns the server's event.
+    /// + › Fotos, the first library picture into the strip above the composer, then the
+    /// composer's Senden (#233: no upload preview); returns the server's event. `typed` goes into
+    /// the composer before the picture, or after it with `photoFirst`.
     private func sendPhoto(_ app: XCUIApplication, shotPrefix: String = "",
                            caption typed: String? = nil, mention pick: String? = nil,
-                           expectCaption: String? = nil) throws -> [String: Any] {
+                           photoFirst: Bool = false) throws -> [String: Any] {
         let before = Date()
-        // The picture's text is typed in the message composer, before the picture (#233: the
-        // preview has no caption field); @ suggestions are the composer's own.
-        if let typed {
-            let composer = app.textViews["room-message_composer"].firstMatch
+        let composer = app.textViews["room-message_composer"].firstMatch
+        func type() {
+            guard let typed else { return }
             XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer")
             composer.tap()
             composer.typeText(typed)
@@ -399,11 +420,34 @@ final class RichMessagesUITests: XCTestCase {
                 suggestion.tap()
             }
         }
+        if !photoFirst { type() }
+        try pickLibraryPhoto(app)
+
+        // No preview: the picture waits above the text field.
+        let thumbnail = app.buttons["composer.attachment"].firstMatch
+        XCTAssertTrue(thumbnail.waitForExistence(timeout: 60), "the picture is not in the strip above the composer")
+        XCTAssertFalse(app.buttons["upload.send"].exists, "an upload preview opened")
+        if photoFirst { type() }
+        attach(app, shotPrefix + "strip")
+        let send = app.buttons["room-send_button"].firstMatch
+        XCTAssertTrue(send.isEnabled, "Senden is off with a picture waiting")
+        send.tap()
+        XCTAssertTrue(thumbnail.waitForNonExistence(timeout: 10), "the picture stayed in the strip after Senden")
+        sleep(2)
+        attach(app, shotPrefix + "upload-sending")
+        let event = try latestOwnMessage(msgtype: "m.image", after: before)
+        XCTAssertNotNil(event["url"], "image without a file: \(event)")
+        sleep(3)
+        attach(app, shotPrefix + "upload-sent")
+        return event
+    }
+
+    /// + › Fotos, the first picture of the library, Fertig.
+    private func pickLibraryPhoto(_ app: XCUIApplication) throws {
         app.buttons["composer_toolbar-open_compose_options"].tap()
         let photos = app.buttons["room-attachment_picker_photo_library"]
         XCTAssertTrue(photos.waitForExistence(timeout: 5), "no Fotos in the + menu")
         photos.tap()
-
         // The system photo picker runs in its own process but shows inside the app.
         let picture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Foto'")).firstMatch
         XCTAssertTrue(picture.waitForExistence(timeout: 45), "photo picker shows no pictures")
@@ -412,25 +456,6 @@ final class RichMessagesUITests: XCTestCase {
         let add = app.buttons["Add"] // the picker's checkmark, "Fertig"
         XCTAssertTrue(add.waitForExistence(timeout: 5), "picker has no Fertig")
         add.tap()
-
-        // The upload preview: the picture, the composer's text read only, and its own Senden.
-        // No caption field (#233, 2026-12-07).
-        let send = app.buttons["upload.send"]
-        XCTAssertTrue(send.waitForExistence(timeout: 60), "no upload preview")
-        XCTAssertFalse(app.textViews["Bildunterschrift hinzufügen"].exists, "a caption field in the upload preview")
-        if let expectCaption {
-            XCTAssertEqual(app.staticTexts["upload.text"].label, expectCaption, "the composer's text is not shown with the picture")
-        }
-        attach(app, shotPrefix + "upload-preview")
-        XCTAssertTrue(send.isHittable, "upload preview's Senden not hittable")
-        send.tap()
-        sleep(2)
-        attach(app, shotPrefix + "upload-sending")
-        let event = try latestOwnMessage(msgtype: "m.image", after: before)
-        XCTAssertNotNil(event["url"], "image without a file: \(event)")
-        sleep(3)
-        attach(app, shotPrefix + "upload-sent")
-        return event
     }
 
     // MARK: Helpers

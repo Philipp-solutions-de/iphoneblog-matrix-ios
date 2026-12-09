@@ -76,6 +76,9 @@ struct ComposerToolbarViewState: BindableState {
     /// The message that the voice message being recorded replies to.
     var voiceMessageReply: ComposerReply?
     var composerEmpty = true
+    /// iphoneblog: photos wait above the text field (ChatAttachmentTray, #233); Senden sends
+    /// them even without text.
+    var hasAttachments = false
     /// Could be false if sending is disabled in the room
     var canSend = true
     /// iphoneblog: the + menu offers "GIFs aus dem Chat" (#one rooms and their threads only).
@@ -121,6 +124,9 @@ struct ComposerToolbarViewState: BindableState {
         case .previewVoiceMessage:
             return true
         default:
+            if hasAttachments { // iphoneblog: photos alone may go (#233)
+                return true
+            }
             if bindings.composerFormattingEnabled {
                 return !composerEmpty
             } else {
@@ -143,6 +149,10 @@ struct ComposerToolbarViewState: BindableState {
         }
         
         if case .previewVoiceMessage = composerMode {
+            return false
+        }
+        
+        if hasAttachments { // iphoneblog: photos alone may go (#233)
             return false
         }
         

@@ -39,6 +39,9 @@ struct ComposerToolbar: View {
     
     var body: some View {
         VStack(spacing: 8) {
+            // iphoneblog: picked photos wait here, above the text field (#233).
+            ChatAttachmentStripSlot()
+            
             topBar
             
             if context.composerFormattingEnabled {

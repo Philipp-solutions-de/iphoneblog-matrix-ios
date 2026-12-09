@@ -1,6 +1,23 @@
 --- a/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/ComposerToolbarViewModel.swift
 +++ b/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/ComposerToolbarViewModel.swift
-@@ -58,6 +58,8 @@
+@@ -18,6 +18,16 @@
+ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerToolbarViewModelProtocol {
+     private var initialText: String?
+     private let wysiwygViewModel: WysiwygComposerViewModel
++    /// iphoneblog: the screen's photos waiting above the text field (#233), set by the screen.
++    var attachments: ChatAttachmentTray? {
++        didSet {
++            attachmentsCancellable = attachments?.$urls
++                .map { !$0.isEmpty }
++                .removeDuplicates()
++                .sink { [weak self] in self?.state.hasAttachments = $0 }
++        }
++    }
++    private var attachmentsCancellable: AnyCancellable?
+     private let completionSuggestionService: CompletionSuggestionServiceProtocol
+     private let roomProxy: JoinedRoomProxyProtocol
+     private let analyticsService: AnalyticsServiceProtocol
+@@ -58,6 +68,8 @@
      }
      
      private var replyLoadingTask: Task<Void, Never>?
@@ -9,7 +26,7 @@
      
      init(initialText: String? = nil,
           roomProxy: JoinedRoomProxyProtocol,
-@@ -84,6 +86,10 @@
+@@ -84,6 +96,10 @@
                                                                bindings: .init()),
                     mediaProvider: mediaProvider)
          
@@ -20,7 +37,7 @@
          state.keyCommands = [
              .enter { [weak self] in
                  self?.process(viewAction: .sendMessage)
-@@ -124,6 +130,8 @@
+@@ -124,6 +140,8 @@
          wysiwygViewModel.objectWillChange
              .sink { [weak self] _ in
                  self?.context.objectWillChange.send()
@@ -29,7 +46,7 @@
              }
              .store(in: &cancellables)
          
-@@ -157,6 +165,11 @@
+@@ -157,6 +175,11 @@
              .weakAssign(to: \.state.suggestions, on: self)
              .store(in: &cancellables)
          
@@ -41,11 +58,10 @@
          setupMentionsHandling(mentionDisplayHelper: mentionDisplayHelper)
          focusComposerIfHardwareKeyboardConnected()
          
-@@ -200,6 +213,20 @@
-             saveDraft()
+@@ -201,6 +224,34 @@
          case .sendMessage:
              guard !state.sendButtonDisabled else { return }
-+            
+             
 +            // iphoneblog: ask before an email address or phone number goes to the whole room.
 +            if !contactWarningConfirmed, !state.isVoiceMessageModeActivated {
 +                let found = ChatContactWarning.contactData(in: currentContent.plain)
@@ -59,10 +75,25 @@
 +                    return
 +                }
 +            }
-             
++            
++            // iphoneblog: photos above the text field go with the text as their caption, in one
++            // post (#233); the text does not go again on its own.
++            if let attachments, attachments.hasItems, !state.composerMode.isEdit {
++                let caption = context.composerFormattingEnabled
++                    ? wysiwygViewModel.content.markdown
++                    : ComposerPills.markdown(context.plainComposerText)
++                let trimmed = ImportedAuthor.plainMentions(markdown: caption).trimmingCharacters(in: .whitespacesAndNewlines)
++                if attachments.send(caption: trimmed) {
++                    set(mode: .default)
++                    set(text: "")
++                }
++                return
++            }
++            
              switch state.composerMode {
              case .previewVoiceMessage:
-@@ -214,10 +241,13 @@
+                 actionsSubject.send(.voiceMessage(.send(inReplyToEventID: state.voiceMessageReply?.eventID)))
+@@ -214,10 +265,13 @@
                  }
                  
                  if context.composerFormattingEnabled {
@@ -79,7 +110,7 @@
                  } else {
                      sendPlainComposerText()
                  }
-@@ -236,6 +266,8 @@
+@@ -236,6 +290,8 @@
              state.bindings.composerFocused = false
              actionsSubject.send(.attach(attachment))
          case .handlePasteOrDrop(let providers):
@@ -88,7 +119,7 @@
              actionsSubject.send(.handlePasteOrDrop(providers: providers))
          case .enableTextFormatting:
              state.bindings.composerFormattingEnabled = true
-@@ -254,6 +286,7 @@
+@@ -254,6 +310,7 @@
              processVoiceMessageAction(voiceMessageAction)
          case .plainComposerTextChanged:
              completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: context.viewState.bindings.selectedRange)
@@ -96,7 +127,7 @@
          case .selectedTextChanged:
              completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: context.viewState.bindings.selectedRange)
          case .didToggleFormattingOptions:
-@@ -432,6 +465,8 @@
+@@ -432,6 +489,8 @@
          var shouldMakeAnotherPass = false
          var userIDs = Set<String>()
          var containsAtRoom = false
@@ -105,7 +136,7 @@
          
          repeat { // Don't enumerate and mutate at the same time, big no no
              shouldMakeAnotherPass = false
-@@ -444,8 +479,10 @@
+@@ -444,8 +503,10 @@
                  
                  if let userID = attributedString.attribute(.MatrixUserID, at: range.location, effectiveRange: nil) as? String {
                      let displayName = attributedString.attribute(.MatrixUserDisplayName, at: range.location, effectiveRange: nil)
@@ -118,7 +149,7 @@
                      stop.pointee = true
                  } else if let roomAlias = attributedString.attribute(.MatrixRoomAlias, at: range.location, effectiveRange: nil) as? String {
                      let displayName = attributedString.attribute(.MatrixRoomDisplayName, at: range.location, effectiveRange: nil)
-@@ -467,14 +504,41 @@
+@@ -467,14 +528,41 @@
                  // Remove the attribute so it doesn't get inherited by the new string
                  attributedString.removeAttribute(.MatrixAllUsersMention, range: range)
                  
@@ -163,7 +194,7 @@
      }
      
      private func sendPlainComposerText() {
-@@ -656,9 +720,12 @@
+@@ -656,9 +744,12 @@
          } else {
              let attributedString = NSMutableAttributedString(string: text)
              
@@ -177,7 +208,7 @@
              }
              
              let matches = MatrixEntityRegex.allUsersRegex.matches(in: attributedString.string)
-@@ -672,7 +739,7 @@
+@@ -672,7 +763,7 @@
          }
      }
      
@@ -186,7 +217,7 @@
          // Define the regex pattern
          let pattern = "\\[(.*?)\\]\\(https://matrix\\.to/#/(@.*?)\\)"
          
-@@ -697,7 +764,7 @@
+@@ -697,7 +788,7 @@
              let fullURLString = "https://matrix.to/#/\(userID)"
              
              if let url = URL(string: fullURLString) {
