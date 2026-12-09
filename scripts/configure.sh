@@ -90,6 +90,13 @@ EOF
 export APP_DISPLAY_NAME APP_ICON DEVICE_FAMILY TEAM_ID BUNDLE_ID APP_GROUP_ID MARKETING_VERSION OAUTH_REDIRECT_SCHEME="$scheme" OAUTH_LEGACY_REDIRECT_SCHEME
 xcodegen --quiet --spec project.yml
 
+# Export compliance per app (ios#292): a plist bool, which project.yml's ${} cannot write.
+/usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption ${USES_NON_EXEMPT_ENCRYPTION:-false}" App/Info.plist
+/usr/libexec/PlistBuddy -c "Delete :ITSEncryptionExportComplianceCode" App/Info.plist 2>/dev/null || true
+if [[ -n "${EXPORT_COMPLIANCE_CODE:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :ITSEncryptionExportComplianceCode string $EXPORT_COMPLIANCE_CODE" App/Info.plist
+fi
+
 # Debug/Perf Info.plist: identical to Release's App/Info.plist plus NSAllowsLocalNetworking
 # for local test homeservers and LAN perf fixtures. Release keeps strict ATS.
 cp App/Info.plist App/Info-Debug.plist
