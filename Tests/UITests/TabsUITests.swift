@@ -88,10 +88,15 @@ final class TabsUITests: XCTestCase {
         XCTAssertLessThan(abs(search.frame.width - search.frame.height), 16, "the search button is not round: \(search.frame)")
         attach(app, "tabs-search-button")
         search.tap()
-        // Chosen, the bar turns into the search field at the bottom, the filters on top.
+        // Chosen, the bar turns into the search field at the bottom, the filters on top. The
+        // field has the keyboard at once (#262), so it rides on the keyboard: lower half.
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 30), "Suche did not open its field")
-        XCTAssertGreaterThan(field.frame.minY, app.frame.height * 0.7, "the search field is not at the bottom: \(field.frame)")
+        XCTAssertGreaterThan(field.frame.minY, app.frame.height * 0.5, "the search field is not at the bottom: \(field.frame)")
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY + 1,
+                                     "the search field is not on the keyboard: \(field.frame)")
+        }
         XCTAssertTrue(app.buttons["Beiträge"].exists, "no filters")
         attach(app, "tabs-search-open")
     }

@@ -364,7 +364,8 @@ targets:
   UITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [Tests/UITests]
+    # Brand.swift too: the tests read the brand's chat host (the beta app talks to the test chat).
+    sources: [Tests/UITests, App/Generated/Brand.swift]
     dependencies:
       - target: App
     settings:

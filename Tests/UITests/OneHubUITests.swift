@@ -333,7 +333,8 @@ final class OneHubUITests: XCTestCase {
     }
 
     /// A "Kalenderwochen" podcast in the cover flow (Thorsten, 2026-12-04: "Yes" to audio): its
-    /// card says "Podcast", its page too, and while it plays its poster stands in the player.
+    /// card says "Podcast" (to VoiceOver), its page its week, and while it plays its poster stands
+    /// in the player.
     func testAPodcastCardPlaysWithItsPoster() throws {
         let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
         let first = app.buttons.matching(identifier: "one.episode").firstMatch
@@ -344,9 +345,10 @@ final class OneHubUITests: XCTestCase {
         let title = app.staticTexts["episode.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10), "no episode page")
         XCTAssertEqual(title.label, "von Vision Pro bis Weihnachtsbaum")
-        // The podcast page (AudioEpisodePage, 2026-12-06) says it in small capitals over the title.
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "Podcast")).firstMatch.exists,
-                      "the page does not say Podcast")
+        // The podcast page (AudioEpisodePage, 2026-12-06) names its week in small capitals over
+        // the title: "KW 49", without "Podcast" since #265.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] %@", "KW 49")).firstMatch.exists,
+                      "the page does not say KW 49")
         // Its cover stands on the page itself; the play button turns to pause while it plays.
         let play = app.buttons["episode.play"]
         play.tap()
@@ -441,10 +443,9 @@ final class OneHubUITests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// A back swipe let go halfway keeps the back button where the system puts it: the hub has a
-    /// navigation bar too, so the bar does not appear and vanish with the swipe (Philip,
-    /// 2026-11-20: the arrow jumped to the screen's edge). The shots during the snap back show
-    /// it; the test checks that the swipe returns to Chat and a full swipe reaches #one.
+    /// The room has no navigation bar since the pills (#225): a strip at the left edge goes back
+    /// once the finger has moved 60 pt (BackSwipeEdge), not interactively. A short drag stays in
+    /// the room; a full swipe reaches #one.
     func testBackSwipeLetGoStaysInChat() throws {
         let app = try launch([:])
         let tile = app.buttons["one.room.Allgemein"]
@@ -465,10 +466,11 @@ final class OneHubUITests: XCTestCase {
         sleep(1)
         save(app, "backswipe-rest")
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-        edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)),
+        // About 35 pt: past the drag's 12 pt start, short of BackSwipeEdge's 60 pt.
+        edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)),
                    withVelocity: .slow, thenHoldForDuration: 0.3)
         for index in 0..<4 { save(app, "backswipe-letgo-\(index)") }
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 5), "a half swipe left Chat")
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 5), "a short drag left Chat")
         sleep(1)
         edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)),
                    withVelocity: .default, thenHoldForDuration: 0.1)

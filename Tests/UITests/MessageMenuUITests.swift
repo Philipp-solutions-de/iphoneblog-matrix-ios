@@ -71,7 +71,7 @@ final class MessageMenuUITests: XCTestCase {
         XCTAssertTrue(text.waitForNonExistence(timeout: 10), "\"Fertig\" did not close the sheet")
     }
 
-    /// "Link kopieren" copies a readable link on chat.iphoneblog.de, not matrix.to; opened (as iOS
+    /// "Link kopieren" copies a readable link on the brand's chat host, not matrix.to; opened (as iOS
     /// hands over a universal link), a room message's link opens the room, a thread reply's link
     /// its thread.
     func testCopiedLinksAreReadableAndOpenInTheApp() throws {
@@ -119,7 +119,8 @@ final class MessageMenuUITests: XCTestCase {
         XCTAssertTrue(paste.waitForExistence(timeout: 10), "no paste in the composer's menu")
         paste.tap()
         let link = composer.value as? String ?? ""
-        XCTAssertTrue(link.hasPrefix("https://chat.iphoneblog.de/#/"), "copied link is \(link)")
+        // The brand's chat host: the beta app's is the test chat's (chat.beta.iphoneblog.de, #246).
+        XCTAssertTrue(link.hasPrefix(Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/#/"), "copied link is \(link)")
         XCTAssertTrue(link.contains("/$"), "copied link names no message: \(link)")
         XCTAssertFalse(link.contains("matrix.to"), "copied link is still matrix.to: \(link)")
         return link

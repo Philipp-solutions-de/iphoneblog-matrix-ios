@@ -222,15 +222,17 @@ for d in json.load(sys.stdin)["devices"].get(os.environ["RUNTIME"], []):
 }
 
 # How a test action reaches its tests: by building the scheme, or, with TEST_WITHOUT_BUILDING=1
-# (CI's shards), from the products build-for-testing left in build/DerivedData.
-test_args() { # scheme: where the tests come from
+# (CI's shards), from the products build-for-testing left in build/DerivedData. Fills the array
+# test_args, not a string: an argument with a space ('...=$(inherited) TWO') stays one word.
+test_args=()
+set_test_args() { # scheme: where the tests come from
     if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then
         local xctestrun
         xctestrun="$(ls build/DerivedData/Build/Products/"$1"_*.xctestrun 2>/dev/null | head -1)"
         [[ -n "$xctestrun" ]] || { echo "build.sh: no $1 xctestrun; run build-for-testing first" >&2; exit 1; }
-        echo -xctestrun "$xctestrun" -destination "id=$device"
+        test_args=(-xctestrun "$xctestrun" -destination "id=$device")
     else
-        echo "${common[@]}" -scheme "$1" -destination "id=$device"
+        test_args=("${common[@]}" -scheme "$1" -destination "id=$device")
     fi
 }
 test_verb() { if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then echo test-without-building; else echo test; fi; }
@@ -346,8 +348,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # In CI the job's one simulator (fresh_simulator): the unit tests would otherwise boot
         # the runner's old one, which the next step deletes for a clone.
         [[ "${CI:-}" != true ]] || fresh_simulator
-        # shellcheck disable=SC2046
-        run test $(test_args iphoneblog) "$(test_verb)"
+        set_test_args iphoneblog
+        run test "${test_args[@]}" "$(test_verb)"
         ;;
     integration)
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
@@ -361,8 +363,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         export TEST_RUNNER_IPHONEBLOG_ONE_ALIAS="${IPHONEBLOG_ONE_ALIAS:-}"
         export TEST_RUNNER_IPHONEBLOG_BLOG_ALIAS="${IPHONEBLOG_BLOG_ALIAS:-}"
         export TEST_RUNNER_IPHONEBLOG_CHANNEL_ALIAS="${IPHONEBLOG_CHANNEL_ALIAS:-}"
-        # shellcheck disable=SC2046
-        run integration $(test_args Integration) "$(test_verb)"
+        set_test_args Integration
+        run integration "${test_args[@]}" "$(test_verb)"
         ;;
     ui)
         # The reader's way from the blog into a discussion and back. Starts the blog fixture;
@@ -400,8 +402,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         fi
         # A failed test runs once more: on CI's slow runners the simulator now and then fails to
         # launch the app at all ("does not have a process ID").
-        # shellcheck disable=SC2046
-        run ui $(test_args UITests) -resultBundlePath build/ui.xcresult \
+        set_test_args UITests
+        run ui "${test_args[@]}" -resultBundlePath build/ui.xcresult \
             -retry-tests-on-failure -test-iterations 2 ${only[@]+"${only[@]}"} "$(test_verb)"
         ;;
     *)
