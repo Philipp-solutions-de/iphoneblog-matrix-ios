@@ -174,20 +174,18 @@ struct BrandVideoPlayer: View {
                     if autoplayControl { AutoplaySwitch(isOn: $autoplay) }
                     Spacer()
                     PiPButton(pip: pip)
-                    if model.hasCaptions {
-                        Button { model.captionsOn.toggle(); scheduleHide() } label: {
-                            Text("CC")
-                                .font(.system(size: 13, weight: .heavy))
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .foregroundStyle(model.captionsOn ? .black : .white)
-                                .background(model.captionsOn ? .white : .clear, in: RoundedRectangle(cornerRadius: 4))
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(.white, lineWidth: 1.5))
-                                .frame(width: 44, height: 40)
-                        }
-                        .accessibilityLabel(model.captionsOn ? "Untertitel aus" : "Untertitel an")
-                        .accessibilityIdentifier("player.captions")
-                    }
+                    // Speed and captions in one menu, no CC button of its own (Thorsten, 2026-12-09:
+                    // "the big fat CC button should go away"), as YouTube keeps captions in its
+                    // settings.
                     Menu {
+                        if model.hasCaptions {
+                            Button { model.captionsOn.toggle(); scheduleHide() } label: {
+                                Label(model.captionsOn ? "Untertitel aus" : "Untertitel an",
+                                      systemImage: model.captionsOn ? "captions.bubble.fill" : "captions.bubble")
+                            }
+                            .accessibilityIdentifier("player.captions")
+                            Divider()
+                        }
                         ForEach(EpisodePlayer.speeds, id: \.self) { value in
                             Button { model.setSpeed(value) } label: {
                                 if value == model.speed { Label(EpisodePlayer.speedLabel(value), systemImage: "checkmark") }

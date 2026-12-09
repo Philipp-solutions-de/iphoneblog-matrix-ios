@@ -37,6 +37,8 @@ private struct EpisodePage: View {
         // under it; then title, the description box, the comments and "Als Nächstes".
         VStack(spacing: 0) {
             playerArea
+                // Black behind the status bar too, as the video's own frame.
+                .background(Color.black.ignoresSafeArea(edges: .top))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(episode.title)
@@ -61,19 +63,15 @@ private struct EpisodePage: View {
             }
         }
         .background(Theme.background)
-        // No title in the bar: the number stands over the episode's title; the bar keeps back and,
-        // for an episode with captions, CC (the player has double tap ±10 s and speed itself).
-        .navigationTitle(episode.isAudio ? episode.week.map { "KW \($0)" } ?? "Podcast" : episode.numberLabel ?? "Folge")
-        .toolbar {
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            // Whenever the episode has captions, before it plays too (Thorsten, 2026-12-06: the
-            // CC control was missing; it showed only once the player had loaded them).
-            // CC sits in the player now (BrandVideoPlayer); before it plays, here.
-            if !player.started, player.hasCaptions || episode.caption != nil {
-                ToolbarItem(placement: .topBarTrailing) { CaptionsButton(player: player) }
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(episode.numberLabel ?? "Folge")
+        // No bar and no back button over the video (Thorsten, 2026-12-09: "not needed"): back is
+        // the edge swipe, or a swipe down on the playing video (to the mini player). CC is in
+        // the player itself.
+        .toolbar(.hidden, for: .navigationBar)
+        // Hiding the bar turns UIKit's back swipe off: a swipe right from the left edge goes back.
+        .overlay(alignment: .leading) { BackSwipeEdge() }
+        // VoiceOver's two-finger scrub still goes back.
+        .accessibilityAction(.escape) { dismiss() }
     }
 
     private var playerArea: some View {
@@ -267,25 +265,5 @@ enum ShowNotes {
             out = out.replacingOccurrences(of: entity, with: value)
         }
         return out
-    }
-}
-
-/// "CC": the captions on or off, in the episode page and under an article card's video; the
-/// web chat's button says the same (Thorsten's word, 2026-11-21).
-struct CaptionsButton: View {
-    @ObservedObject var player: EpisodePlayer
-
-    var body: some View {
-        Button { player.captionsOn.toggle() } label: {
-            Text("CC")
-                .font(.system(size: 13, weight: .bold))
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .foregroundStyle(player.captionsOn ? Theme.background : Theme.ink2)
-                .background(player.captionsOn ? Theme.ink2 : .clear, in: RoundedRectangle(cornerRadius: 4))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.ink2, lineWidth: 1.5))
-                .frame(minWidth: 52, minHeight: 44)
-        }
-        .accessibilityLabel(player.captionsOn ? "Untertitel aus" : "Untertitel an")
-        .accessibilityIdentifier("player.captions")
     }
 }

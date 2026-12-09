@@ -388,13 +388,17 @@ final class OneHubUITests: XCTestCase {
         // The tap goes to the picture's left edge, not its middle: play/pause sits in the middle,
         // and when the controls were still there (fading out as the check ran) a tap there paused
         // the video, which then stayed in the first cue (nightly full runs, 2026-12-07).
+        // Captions sit in the speed menu since 2026-12-09 (no CC button of its own).
+        let speed = app.buttons["player.speed"]
         let cc = app.buttons["player.captions"]
         func tapCC() {
-            if !cc.exists {
+            if !speed.isHittable {
                 app.coordinate(withNormalizedOffset: .zero)
                     .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
-                XCTAssertTrue(cc.waitForExistence(timeout: 3), "no CC after a tap on the picture")
+                XCTAssertTrue(speed.waitForExistence(timeout: 3), "no controls after a tap on the picture")
             }
+            speed.tap()
+            XCTAssertTrue(cc.waitForExistence(timeout: 3), "no captions item in the menu")
             cc.tap()
         }
         // The controls hide 3 s after the last touch. When CC still existed as the check ran but

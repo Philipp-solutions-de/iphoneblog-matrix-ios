@@ -50,26 +50,24 @@ final class DiscussionUITests: XCTestCase {
         var app = try launch(member: false, extra: ["IPHONEBLOG_PLAYBACK_RESET": "1"])
         try playCardVideo(app)
         let caption = app.staticTexts["player.caption"]
-        let toggle = app.buttons["player.captions"]
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the video although off")
-        // The controls go three seconds into playing: shown again right before each look.
-        revealControls(app)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no CC in the card video's controls")
+        // Captions sit in the player's speed menu since 2026-12-09 (no CC button of its own).
+        let toggle = openCaptionsMenu(app)
         XCTAssertEqual(toggle.label, "Untertitel an", "captions are on by default")
         attach(app, "card-video-captions-off")
-        revealControls(app)
         toggle.tap()
-        XCTAssertTrue(caption.waitForExistence(timeout: 20), "UT did not turn the captions on")
+        XCTAssertTrue(caption.waitForExistence(timeout: 20), "the menu did not turn the captions on")
         attach(app, "card-video-captions-on")
 
         // The choice is kept: the next launch plays with captions.
         app.terminate()
         app = try launch(member: false)
         try playCardVideo(app)
-        revealControls(app)
-        XCTAssertTrue(app.buttons["player.captions"].waitForExistence(timeout: 10), "no CC in the card video's controls")
-        XCTAssertEqual(app.buttons["player.captions"].label, "Untertitel aus", "the captions choice was not kept")
         XCTAssertTrue(app.staticTexts["player.caption"].waitForExistence(timeout: 20), "no captions after turning them on before")
+        let again = openCaptionsMenu(app)
+        XCTAssertEqual(again.label, "Untertitel aus", "the captions choice was not kept")
+        // Close the menu without choosing.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
 
         app.buttons["discussion.title"].tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 10), "the title does not open the article")
@@ -79,10 +77,22 @@ final class DiscussionUITests: XCTestCase {
     /// The card's player (BrandVideoPlayer, 2026-12-06) hides its controls three seconds into
     /// playing; a tap on the picture brings them back.
     private func revealControls(_ app: XCUIApplication) {
-        let toggle = app.buttons["player.captions"]
-        if toggle.exists { return }
+        if app.buttons["player.speed"].isHittable { return }
         app.descendants(matching: .any)["card.video.player"].firstMatch
             .coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
+    }
+
+    /// The speed menu, opened, and its captions item.
+    private func openCaptionsMenu(_ app: XCUIApplication) -> XCUIElement {
+        let item = app.buttons["player.captions"]
+        for _ in 0..<3 {
+            revealControls(app)
+            let speed = app.buttons["player.speed"]
+            if speed.waitForExistence(timeout: 5) { speed.tap() }
+            if item.waitForExistence(timeout: 3) { return item }
+        }
+        XCTFail("no captions item in the player's menu")
+        return item
     }
 
     private func playCardVideo(_ app: XCUIApplication) throws {

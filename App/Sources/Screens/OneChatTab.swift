@@ -992,7 +992,7 @@ private struct BackButtonSurface: ViewModifier {
 /// Back from a room without the navigation bar (2026-12-07): a narrow strip at the screen's left
 /// edge, where a swipe to the right goes back, as the system's back swipe did with the bar. Not
 /// interactive: it goes back once the finger has moved far enough.
-private struct BackSwipeEdge: View {
+struct BackSwipeEdge: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
