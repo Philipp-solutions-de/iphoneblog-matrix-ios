@@ -122,8 +122,7 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .links: return [.link]
         // The Blog's discussions are chat too: replies under an article.
         case .chat: return [.chat, .discussion]
-        // Slack's history is chat in the community's rooms; `origin` narrows it. Until the search
-        // API takes `origin`, the imported messages are its type `archive`.
+        // Slack's history is chat in the community's rooms; `origin` narrows it.
         case .slack: return Self.slackByOrigin ? [.chat] : [.archive]
         }
     }
@@ -131,9 +130,9 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
     /// `origin=slack`: only the messages imported from Slack (hub#50).
     var origin: String? { self == .slack && Self.slackByOrigin ? "slack" : nil }
 
-    /// Whether the search API filters by `origin` yet (hub#50). Until then the Slack scope asks
-    /// for `types=archive`.
-    static let slackByOrigin = false
+    /// The Slack scope asks for `types=chat&origin=slack` (hub#50). False would ask for the older
+    /// type `archive` instead; hits of that type are labelled "Slack" either way.
+    static let slackByOrigin = true
 
     /// The chips a reader sees: Slack only when signed in, since anonymous readers get no
     /// imported messages.
