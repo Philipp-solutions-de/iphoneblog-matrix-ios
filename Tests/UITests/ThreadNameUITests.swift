@@ -21,6 +21,7 @@ final class ThreadNameUITests: XCTestCase {
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        SharedApp.quiet(app)
         app.launch()
         return app
     }
