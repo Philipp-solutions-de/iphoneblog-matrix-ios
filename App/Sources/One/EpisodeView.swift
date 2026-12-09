@@ -27,68 +27,37 @@ private struct EpisodePage: View {
     let router: Router
     @ObservedObject private var progress = PlaybackProgress.shared
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ZStack {
-                    // Only once it plays: a UIKit view under the poster would take its tap.
-                    if player.started {
-                        BrandVideoPlayer(model: player)
-                    } else {
-                        Button { player.play() } label: {
-                            EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
-                                .overlay {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 26, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 64, height: 64)
-                                        .background(.black.opacity(0.55), in: Circle())
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .waitsForPlaybackConfirmation()
-                        .accessibilityLabel(resumeLabel)
-                        .accessibilityIdentifier("episode.play")
-                    }
-                }
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .background(.black)
+    @State private var notesOpen = false
+    @Environment(\.dismiss) private var dismiss
+    /// "Abbrechen" on the countdown: no autoplay for this ending.
+    @State private var countdownCancelled = false
 
-                VStack(alignment: .leading, spacing: 8) {
-                    // One quiet line, nothing the player shows already (Thorsten, 2026-12-06: the
-                    // page was "super redundant"): "Folge 524 · Mi., 23. Sept. · 6:06".
-                    Text(([episode.isAudio ? episode.kindLabel : episode.numberLabel, episode.dateLabel, length] as [String?])
-                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Theme.ink3)
+    var body: some View {
+        // After YouTube (Thorsten, 2026-12-09): the player stays at the top and the page scrolls
+        // under it; then title, the description box, the comments and "Als Nächstes".
+        VStack(spacing: 0) {
+            playerArea
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(episode.title)
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("episode.title")
-                }
-                .padding(.horizontal, Theme.Space.page)
-                .padding(.top, 14)
-
-                // Under the video: the metadata above, then the post's discussion, then the
-                // article text (Thorsten, 2026-12-06). The discussion pads its own rows.
-                EpisodeDiscussionCard(episode: episode, router: router)
-                    .padding(.top, 20)
-
-                if let notes = ShowNotes.text(episode.notesHTML) {
-                    Divider().overlay(Theme.line)
                         .padding(.horizontal, Theme.Space.page)
-                        .padding(.top, 10)
-                    Text(notes)
-                        .font(Theme.Font.reading)
-                        .foregroundStyle(Theme.ink2)
-                        .tint(Theme.teal)
-                        .padding(.horizontal, Theme.Space.page)
-                        .padding(.top, 16)
-                        .accessibilityIdentifier("episode.notes")
+                        .padding(.top, 12)
+
+                    descriptionBox
+                        .padding(.top, 12)
+
+                    EpisodeCommentsTeaser(episode: episode, router: router)
+                        .padding(.top, 12)
+
+                    UpNextList(current: episode, router: router)
+                        .padding(.top, 22)
+                    Color.clear.frame(height: 30)
                 }
-                Color.clear.frame(height: 30)
             }
         }
         .background(Theme.background)
@@ -105,6 +74,120 @@ private struct EpisodePage: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var playerArea: some View {
+        ZStack {
+            // Only once it plays: a UIKit view under the poster would take its tap.
+            if player.started {
+                BrandVideoPlayer(model: player, minimize: { dismiss() }, autoplayControl: true)
+            } else {
+                Button { player.play() } label: {
+                    EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
+                        .overlay {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 26, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 64, height: 64)
+                                .background(.black.opacity(0.55), in: Circle())
+                        }
+                }
+                .buttonStyle(.plain)
+                .waitsForPlaybackConfirmation()
+                .accessibilityLabel(resumeLabel)
+                .accessibilityIdentifier("episode.play")
+            }
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+        .background(.black)
+        .overlay {
+            if player.ended, !countdownCancelled, AutoplaySetting.isOn, let next = nextEpisode {
+                UpNextCountdown(next: next) {
+                    AutoplaySetting.startNext = next.videoID
+                    router.openEpisodeInPlace(next)
+                } cancel: {
+                    countdownCancelled = true
+                }
+            }
+        }
+        .onChange(of: player.ended) { _, ended in if !ended { countdownCancelled = false } }
+        .onAppear {
+            // Opened by autoplay: it plays at once.
+            if AutoplaySetting.startNext == episode.videoID {
+                AutoplaySetting.startNext = nil
+                player.play()
+            }
+        }
+    }
+
+    /// What autoplay plays: the first of "Als Nächstes".
+    private var nextEpisode: Episode? {
+        UpNext.pick(after: episode, in: EpisodesModel.current?.episodes ?? []) { progress.entry($0.videoID)?.finished == true }.first
+    }
+
+    /// The meta line and the first lines of the show notes in one box; "…mehr" opens them whole
+    /// in a sheet, as YouTube's description.
+    private var descriptionBox: some View {
+        let notes = ShowNotes.text(episode.notesHTML)
+        return Button { if notes != nil { notesOpen = true } } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(metaLine)
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Theme.ink)
+                if let notes {
+                    Text(String(notes.characters))
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text("mehr")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Size.groupCorner))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Theme.Space.page)
+        .accessibilityIdentifier("episode.description")
+        .sheet(isPresented: $notesOpen) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(episode.title).font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.ink)
+                        Text(metaLine).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink3)
+                        if let notes {
+                            Text(notes)
+                                .font(Theme.Font.reading)
+                                .foregroundStyle(Theme.ink2)
+                                .tint(Theme.teal)
+                                .accessibilityIdentifier("episode.notes")
+                        }
+                    }
+                    .padding(Theme.Space.page)
+                }
+                .background(Theme.background)
+                .navigationTitle("Beschreibung")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { notesOpen = false } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("Schließen")
+                    }
+                }
+            }
+            .presentationDetents([.fraction(0.6), .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.6)))
+        }
+    }
+
+    /// "Folge 524 · Mi., 23. Sept. · 6:06"
+    private var metaLine: String {
+        ([episode.isAudio ? episode.kindLabel : episode.numberLabel, episode.dateLabel, length] as [String?])
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The length: the player's once known, else the route's or the last playback's.

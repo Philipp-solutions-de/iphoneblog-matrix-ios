@@ -103,6 +103,22 @@ final class Router: ObservableObject {
     /// The room on screen in #one, if any.
     var selectedRoomID: String? { currentRoomID }
 
+    /// Another episode in place of the one on screen (Als Nächstes, autoplay): the page on top
+    /// of the tab is replaced, so Back still returns to where the first one was opened from.
+    func openEpisodeInPlace(_ next: Episode) {
+        if tab == .blog, case .episode = blogPath.last {
+            blogPath[blogPath.count - 1] = .episode(next)
+            return
+        }
+        switch chatPath.last {
+        case .episode, .video:
+            chatPath[chatPath.count - 1] = .episode(next)
+        default:
+            chatPath.append(.episode(next))
+            tab = .chat
+        }
+    }
+
     /// The room the #one tab shows on top: the open room, or the room of a thread on top. nil
     /// on the hub, the videos and the episodes. The search opened from here offers "Nur dieser
     /// Raum" for it (hub#53).

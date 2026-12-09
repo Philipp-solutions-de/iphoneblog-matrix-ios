@@ -14,10 +14,22 @@ struct BrandVideoPlayer: View {
     @ObservedObject var model: EpisodePlayer
     var fullScreen = false
     var close: (() -> Void)?
+    /// A swipe down on the inline player: the page leaves and the video goes on in the mini
+    /// player (after YouTube, Thorsten 2026-12-09).
+    var minimize: (() -> Void)?
+    /// The autoplay switch: on the episode page's player, not under an article card's video.
+    var autoplayControl = false
     @State private var showControls = true
     @State private var hideTask: Task<Void, Never>?
     @State private var flash: Int?   // -1 back, 1 on: the double tap's mark
+    /// The seconds the double taps in a row add up to (+10, +20, …), and when the last one came.
+    @State private var flashSeconds = 0
+    @State private var lastJump = Date.distantPast
+    @State private var flashTask: Task<Void, Never>?
+    /// Held down: 2× while the finger stays, then the speed from before.
+    @State private var boostedFrom: Float?
     @State private var presentFull = false
+    @State private var autoplay = AutoplaySetting.isOn
     /// The full-screen copy's own; inline, the episode's, which outlives the page (#243).
     @StateObject private var ownPiP = PictureInPicture()
     private var pip: PictureInPicture { fullScreen ? ownPiP : model.pictureInPicture }
@@ -53,7 +65,7 @@ struct BrandVideoPlayer: View {
             orientationChanged()
         }
         .fullScreenCover(isPresented: $presentFull, onDismiss: { OrientationGate.endFullScreen() }) {
-            BrandVideoPlayer(model: model, fullScreen: true) { presentFull = false }
+            BrandVideoPlayer(model: model, fullScreen: true, close: { presentFull = false }, autoplayControl: autoplayControl)
                 .ignoresSafeArea()
                 .statusBarHidden()
         }
@@ -69,14 +81,54 @@ struct BrandVideoPlayer: View {
                     .onTapGesture { toggleControls() }
             }
         }
+        // Held: 2× while the finger stays (after YouTube).
+        .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 20) {
+            guard boostedFrom == nil, model.playing else { return }
+            boostedFrom = model.speed
+            model.setSpeed(2)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } onPressingChanged: { pressing in
+            if !pressing, let from = boostedFrom {
+                model.setSpeed(from)
+                boostedFrom = nil
+            }
+        }
+        // Up: full screen. Down: full screen closes, or inline the page goes to the mini player.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { drag in
+                let dy = drag.translation.height, dx = drag.translation.width
+                guard abs(dy) > abs(dx) * 1.5, boostedFrom == nil else { return }
+                if dy < -50, !fullScreen { openFullScreen() }
+                else if dy > 60 { if fullScreen { close?() } else { minimize?() } }
+            }
+        )
+        .overlay(alignment: .top) {
+            if boostedFrom != nil {
+                Label("2×", systemImage: "forward.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .padding(.top, 10)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("player.boost")
+            }
+        }
         .accessibilityHidden(true)
     }
 
+    /// A double tap jumps 10 s; more double taps on the same side in a row add 10 s each, and
+    /// the mark counts them up (+10, +20, +30), as on YouTube.
     private func jump(_ side: Int) {
         model.skip(Double(side) * 10)
+        let streak = flash == side && Date().timeIntervalSince(lastJump) < 1
+        flashSeconds = streak ? flashSeconds + 10 : 10
+        lastJump = Date()
         withAnimation(.easeOut(duration: 0.15)) { flash = side }
-        Task {
-            try? await Task.sleep(for: .milliseconds(650))
+        flashTask?.cancel()
+        flashTask = Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) { flash = nil }
         }
     }
@@ -86,7 +138,7 @@ struct BrandVideoPlayer: View {
             if side > 0 { Spacer() }
             VStack(spacing: 4) {
                 Image(systemName: side < 0 ? "backward.fill" : "forward.fill").font(.system(size: 22, weight: .bold))
-                Text("10 Sekunden").font(.system(size: 12, weight: .semibold))
+                Text("\(flashSeconds) Sekunden").font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(.white)
             .frame(width: 120, height: 120)
@@ -119,6 +171,7 @@ struct BrandVideoPlayer: View {
             Color.black.opacity(0.38).allowsHitTesting(false)
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
+                    if autoplayControl { AutoplaySwitch(isOn: $autoplay) }
                     Spacer()
                     PiPButton(pip: pip)
                     if model.hasCaptions {
@@ -188,6 +241,7 @@ struct BrandVideoPlayer: View {
             }
         }
         .buttonStyle(.plain)
+        .onChange(of: autoplay) { _, on in AutoplaySetting.isOn = on }
     }
 
     private func button(_ icon: String, _ label: String, size: CGFloat = 18, action: @escaping () -> Void) -> some View {

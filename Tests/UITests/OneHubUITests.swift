@@ -366,10 +366,18 @@ final class OneHubUITests: XCTestCase {
         first.tap()
         XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 10), "no episode page")
         XCTAssertEqual(app.staticTexts["episode.title"].label, "Fokus-Modi, die wirklich helfen")
-        let notes = app.staticTexts["episode.notes"]
-        XCTAssertTrue(notes.exists && notes.label.contains("Fokus-Modi") && notes.label.contains("• Schlafen"), "notes: \(notes.label)")
-        XCTAssertFalse(notes.label.contains("<p>"), "HTML tags in the notes")
         save(app, "episode-poster")
+        // The notes sit in the description box; "…mehr" opens them whole in a sheet (2026-12-09).
+        let box = app.buttons["episode.description"]
+        XCTAssertTrue(box.exists, "no description box")
+        box.tap()
+        let notes = app.staticTexts["episode.notes"]
+        XCTAssertTrue(notes.waitForExistence(timeout: 5), "the description sheet did not open")
+        XCTAssertTrue(notes.label.contains("Fokus-Modi") && notes.label.contains("• Schlafen"), "notes: \(notes.label)")
+        XCTAssertFalse(notes.label.contains("<p>"), "HTML tags in the notes")
+        save(app, "episode-notes-sheet")
+        app.buttons["Schließen"].firstMatch.tap()
+        XCTAssertTrue(notes.waitForNonExistence(timeout: 5), "the sheet stayed")
 
         let picture = app.buttons["episode.play"].frame
         app.buttons["episode.play"].tap()

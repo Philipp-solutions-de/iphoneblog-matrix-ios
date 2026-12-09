@@ -178,7 +178,7 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
     }
 }
 
-private struct VideoRow: View {
+struct VideoRow: View {
     /// A video's picture: 16:9 at 132 pt wide.
     static let videoWidth: CGFloat = 132
     /// A podcast's square cover, as tall as a video's picture (132 × 9 / 16).
