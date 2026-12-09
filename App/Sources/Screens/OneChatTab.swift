@@ -176,7 +176,12 @@ struct OneChatTab: View {
     var body: some View {
         NavigationStack(path: $router.chatPath) {
             root
-                .safeAreaInset(edge: .top) { PushPrimerSlot() }
+                .safeAreaInset(edge: .top) {
+                    VStack(spacing: 0) {
+                        RulesNoticeSlot { router.presentedURL = LegalPage.rules.url }
+                        PushPrimerSlot()
+                    }
+                }
                 .modifier(OneNavigationBar())
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     destination(route)
