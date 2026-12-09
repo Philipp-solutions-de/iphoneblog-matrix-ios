@@ -146,7 +146,7 @@ struct SiteSearchBadge: View {
         case .one: return "number"
         case .video: return "play.fill"
         case .link: return "link"
-        case .chat: return "sofa"
+        case .chat, .archive: return "sofa"
         case .discussion: return "text.bubble"
         }
     }

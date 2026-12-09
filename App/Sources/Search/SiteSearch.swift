@@ -13,6 +13,9 @@ import SwiftUI
 struct SiteSearchHit: Identifiable, Equatable, Sendable {
     enum Kind: String, Sendable {
         case post, one, video, link, chat, discussion
+        /// The search API's older type for messages imported from Slack; shown like a chat hit
+        /// labelled "Slack". Newer answers send `chat` with `origin` "slack" instead.
+        case archive
     }
 
     let id: String
@@ -119,13 +122,18 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .links: return [.link]
         // The Blog's discussions are chat too: replies under an article.
         case .chat: return [.chat, .discussion]
-        // Slack's history is chat in the community's rooms; `origin` narrows it.
-        case .slack: return [.chat]
+        // Slack's history is chat in the community's rooms; `origin` narrows it. Until the search
+        // API takes `origin`, the imported messages are its type `archive`.
+        case .slack: return Self.slackByOrigin ? [.chat] : [.archive]
         }
     }
 
     /// `origin=slack`: only the messages imported from Slack (hub#50).
-    var origin: String? { self == .slack ? "slack" : nil }
+    var origin: String? { self == .slack && Self.slackByOrigin ? "slack" : nil }
+
+    /// Whether the search API filters by `origin` yet (hub#50). Until then the Slack scope asks
+    /// for `types=archive`.
+    static let slackByOrigin = false
 
     /// The chips a reader sees: Slack only when signed in, since anonymous readers get no
     /// imported messages.
@@ -135,7 +143,7 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
 
     /// The chip's number from the answer's per-type counts (the Slack chip's under "slack").
     func count(in counts: [String: Int]) -> Int {
-        if let origin { return counts[origin] ?? 0 }
+        if self == .slack { return (counts["slack"] ?? 0) + (counts["archive"] ?? 0) }
         guard let types else { return counts.values.reduce(0, +) }
         return types.reduce(0) { $0 + (counts[$1.rawValue] ?? 0) }
     }
@@ -270,7 +278,7 @@ extension SiteSearchPage {
         var seen = Set<String>()
         let hits = response.hits.compactMap { hit -> SiteSearchHit? in
             guard let kind = SiteSearchHit.Kind(rawValue: hit.type), seen.insert(hit.id).inserted else { return nil }
-            let isSlack = kind == .chat && hit.origin == "slack"
+            let isSlack = kind == .archive || (kind == .chat && hit.origin == "slack")
             return SiteSearchHit(
                 id: hit.id,
                 kind: kind,
@@ -303,7 +311,7 @@ extension SiteSearchPage {
     static func moreLine(_ count: Int, kind: SiteSearchHit.Kind) -> String {
         guard count > 0 else { return "" }
         switch kind {
-        case .chat, .discussion:
+        case .chat, .discussion, .archive:
             return count == 1 ? "und 1 weitere Antwort" : "und \(count) weitere Antworten"
         case .video:
             return count == 1 ? "und 1 weitere Stelle" : "und \(count) weitere Stellen"
@@ -318,7 +326,7 @@ extension SiteSearchPage {
     static func meta(_ hit: SiteSearchResponse.Hit, kind: SiteSearchHit.Kind) -> String {
         var parts: [String] = []
         switch kind {
-        case .chat:
+        case .chat, .archive:
             if let name = hit.sender_name, !name.isEmpty { parts.append(name) }
             if let room = hit.room_name, !room.isEmpty { parts.append("#" + room) }
         case .discussion:
@@ -346,6 +354,7 @@ extension SiteSearchHit.Kind {
         case .link: return "Link"
         case .chat: return "Foyer"
         case .discussion: return "Diskussion"
+        case .archive: return "Slack"
         }
     }
 }

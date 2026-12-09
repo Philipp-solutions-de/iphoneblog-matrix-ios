@@ -455,7 +455,8 @@ final class Router: ObservableObject {
             let page = hit.deepLink ?? hit.url
             if chat, let postID = hit.postID { return .video(postID: postID, seconds: hit.seconds ?? 0, page: page) }
             return page.map(SearchTarget.blogPage) ?? .nothing
-        case .chat:
+        case .chat, .archive:
+            // A Slack message from the older `archive` type opens like a chat hit.
             guard chat, let roomID = hit.roomID, let eventID = hit.eventID else {
                 return hit.deepLink.map(SearchTarget.outside) ?? .nothing
             }
