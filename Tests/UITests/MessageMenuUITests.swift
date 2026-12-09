@@ -120,7 +120,8 @@ final class MessageMenuUITests: XCTestCase {
         paste.tap()
         let link = composer.value as? String ?? ""
         // The brand's chat host: the beta app's is the test chat's (chat.beta.iphoneblog.de, #246).
-        XCTAssertTrue(link.hasPrefix(Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/#/"), "copied link is \(link)")
+        // The path form both apps write (#287, web #111).
+        XCTAssertTrue(link.hasPrefix(Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/r/"), "copied link is \(link)")
         XCTAssertTrue(link.contains("/$"), "copied link names no message: \(link)")
         XCTAssertFalse(link.contains("matrix.to"), "copied link is still matrix.to: \(link)")
         return link

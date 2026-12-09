@@ -11,20 +11,20 @@ final class ChatLinkTests: XCTestCase {
 
     func testMessageUsesTheAlias() {
         let url = ChatLink.url(roomID: "!abc", alias: "#allgemein:\(server)", eventID: "$Ev3nt_x-Y")
-        XCTAssertEqual(url?.absoluteString, "\(chat)/#/allgemein/$Ev3nt_x-Y")
+        XCTAssertEqual(url?.absoluteString, "\(chat)/r/allgemein/$Ev3nt_x-Y")
     }
 
     func testRoomWithoutAliasUsesItsEncodedID() {
         XCTAssertEqual(ChatLink.url(roomID: "!abc:iphoneblog.de", alias: nil, eventID: "$e")?.absoluteString,
-                       "\(chat)/#/%21abc%3Aiphoneblog.de/$e")
+                       "\(chat)/r/%21abc%3Aiphoneblog.de/$e")
         // Room v12: no server part.
         XCTAssertEqual(ChatLink.url(roomID: "!abcDEF_12", alias: nil, eventID: nil)?.absoluteString,
-                       "\(chat)/#/%21abcDEF_12")
+                       "\(chat)/r/%21abcDEF_12")
     }
 
     func testOtherServersAliasIsNotShortened() {
         XCTAssertEqual(ChatLink.url(roomID: "!abc", alias: "#x:matrix.org", eventID: nil)?.absoluteString,
-                       "\(chat)/#/%21abc")
+                       "\(chat)/r/%21abc")
     }
 
     func testParsesWhatItBuilds() {
@@ -84,16 +84,33 @@ final class ChatLinkTests: XCTestCase {
         XCTAssertNil(ChatLink.parse(URL(string: "http://\(host)/r/one-chat/$ev")!))
     }
 
-    /// The path form and the fragment form of the same message are the same link.
+    /// The path form the apps write and the older fragment form of the same message are the
+    /// same link: links shared before iOS #287 keep opening.
     func testPathAndFragmentFormAgree() {
         let cases: [(String, String?, String?)] = [("!abc:iphoneblog.de", nil, "$e"), ("!abc", "#one-chat:\(server)", "$root"),
                                                    ("!abc", "#blog:\(server)", nil)]
         for (roomID, alias, event) in cases {
-            guard let fragment = ChatLink.url(roomID: roomID, alias: alias, eventID: event),
-                  let hash = fragment.fragment(percentEncoded: true) else { return XCTFail("no link") }
-            let path = URL(string: "\(chat)/r" + hash)!
-            XCTAssertEqual(ChatLink.parse(path), ChatLink.parse(fragment), path.absoluteString)
+            guard let path = ChatLink.url(roomID: roomID, alias: alias, eventID: event) else { return XCTFail("no link") }
+            let rest = path.path(percentEncoded: true).dropFirst("/r".count)
+            let fragment = URL(string: "\(chat)/#" + rest)!
+            XCTAssertEqual(ChatLink.parse(fragment), ChatLink.parse(path), fragment.absoluteString)
+            XCTAssertNotNil(ChatLink.parse(path))
         }
+    }
+
+    /// What "Link kopieren" writes is what the web's messagePath writes (chat-web src/columns.ts,
+    /// web #111, iOS #287): /r/<room>[/<event>], every segment percent-encoded but
+    /// A-Za-z0-9 - . _ ~ $, the "$" kept; no query, no fragment.
+    func testWritesThePathFormAsTheWebDoes() {
+        XCTAssertEqual(ChatLink.url(roomID: "!abc", alias: "#one-chat:\(server)", eventID: nil)?.absoluteString,
+                       "\(chat)/r/one-chat")
+        XCTAssertEqual(ChatLink.url(roomID: "!abc:x.de", alias: nil, eventID: "$a+b/c=d")?.absoluteString,
+                       "\(chat)/r/%21abc%3Ax.de/$a%2Bb%2Fc%3Dd")
+        XCTAssertEqual(ChatLink.url(roomID: "!r", alias: "#a(b)*'c!:\(server)", eventID: "$e~._-")?.absoluteString,
+                       "\(chat)/r/a%28b%29%2A%27c%21/$e~._-")
+        let link = ChatLink.url(roomID: "!r", alias: nil, eventID: "$e")
+        XCTAssertNil(link?.fragment)
+        XCTAssertNil(link?.query)
     }
 
     func testReadsEncodedDollar() {
