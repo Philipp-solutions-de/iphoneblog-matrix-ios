@@ -2,18 +2,22 @@ import Foundation
 
 /// Readable links to rooms and messages on our own domain (Thorsten, 2026-11-17, from Philip's
 /// report: "Link kopieren" gave a raw matrix.to link with room ID and via). One form, agreed with
-/// the web chat at chat.iphoneblog.de (web columns.ts messageHash; iOS #238, web #80), which
-/// routes the same paths and copies the same links:
+/// the web chat at chat.iphoneblog.de (web columns.ts messagePath; iOS #238 and #287, web #80
+/// and #111), which routes the same paths and copies the same links:
 ///
-///   https://chat.iphoneblog.de/#/<room>              the room
-///   https://chat.iphoneblog.de/#/<room>/$<event>     a message: a post, a thread root or reply
+///   https://chat.iphoneblog.de/r/<room>              the room
+///   https://chat.iphoneblog.de/r/<room>/$<event>     a message: a post, a thread root or reply
+///
+/// Every segment is percent-encoded but A-Za-z0-9 - . _ ~ $. The older fragment form
+/// https://chat.iphoneblog.de/#/<room>[/$<event>] is still read, so links shared before keep
+/// working.
 ///
 /// <room> is the canonical alias's localpart on our server, else the room ID, percent-encoded.
 /// The link carries no thread root: the opener reads the event and opens its thread if it has
 /// one, so a link stays right if a message moves into a thread; a thread in the Blog room opens
-/// as its Beitragsdiskussion. The chat server's apple-app-site-association names the app for "/"
-/// with any fragment, so iOS hands these links to the app when it is installed. matrix.to links
-/// to rooms and messages keep working, and so does the later path form /r/<room>/$<event>.
+/// as its Beitragsdiskussion. The chat server's apple-app-site-association names the app for
+/// "/r/*" and for "/" with any fragment, so iOS hands both forms to the app when it is installed.
+/// matrix.to links to rooms and messages keep working.
 struct ChatLink: Equatable {
     /// A room by alias (full, "#one-chat:iphoneblog.de") or by ID ("!abc…", room v12 has no server).
     let room: String
@@ -36,8 +40,9 @@ struct ChatLink: Equatable {
         var segments = [roomSegment(roomID: roomID, alias: alias)]
         if let eventID { segments.append(eventID) }
         var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
-        components?.path = "/"
-        components?.percentEncodedFragment = "/" + segments.map(encode).joined(separator: "/")
+        components?.percentEncodedPath = "/r/" + segments.map(encode).joined(separator: "/")
+        components?.query = nil
+        components?.fragment = nil
         return components?.url
     }
 
@@ -68,9 +73,7 @@ struct ChatLink: Equatable {
         let fragment = url.fragment(percentEncoded: true) ?? ""
         if host == base.host?.lowercased() {
             let path = url.path(percentEncoded: true)
-            // /r/<room>[/$<event>]: the path form agreed with the web for later (web #80). Read
-            // already, so this build opens such links once the AASA names /r/* and the apps
-            // write them; until then both apps write the fragment form.
+            // /r/<room>[/$<event>]: the form both apps write (web #80 and #111, iOS #287).
             if path.hasPrefix("/r/") { return parseOwn(String(path.dropFirst(3))) }
             // Only the chat's start page carries fragment links; /app/privacy#… and the like do not.
             guard path == "/" || path.isEmpty else { return nil }

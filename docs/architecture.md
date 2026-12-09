@@ -296,12 +296,14 @@ phone number asks first (`ChatContactWarning`); the server stores email addresse
 masked.
 
 **Message links on our own domain.** "Link kopieren" copies and "Link teilen" shares (system
-share sheet) `https://chat.iphoneblog.de/#/<room>/$<event>`, where `<room>` is the room alias's
-localpart (`one-chat`), else the percent-encoded room ID (`ChatLink`). Both are in a message's
-menu and in a thread row's long-press menu in the Threads list. The web chat at that address
-copies and routes the same single form (web `messageHash`), so a link works without the app;
-with the app installed, iOS hands it over as a universal link (`applinks:chat.iphoneblog.de`; the
-chat server's apple-app-site-association names the app for `/` with a fragment). The link names
+share sheet) `https://chat.iphoneblog.de/r/<room>/$<event>`, where `<room>` is the room alias's
+localpart (`one-chat`), else the percent-encoded room ID (`ChatLink`; every segment encoded but
+`A-Za-z0-9 - . _ ~ $`). Both are in a message's menu and in a thread row's long-press menu in
+the Threads list. The web chat at that address copies and routes the same form (web
+`messagePath`, #287 and web #111), so a link works without the app; with the app installed, iOS
+hands it over as a universal link (`applinks:chat.iphoneblog.de`; the chat server's
+apple-app-site-association names the app for `/r/*`, and for `/` with a fragment, the older form
+`/#/<room>/$<event>` that the app still opens). The link names
 no thread: the opener reads the event and opens its thread if it replies in one, else the room
 scrolled to the message, so a link stays right when a message moves into a thread. A message in the Blog room, root or reply,
 opens its Beitragsdiskussion. The app also reads the path form `/r/<room>/$<event>` agreed with the

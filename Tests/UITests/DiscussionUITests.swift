@@ -324,7 +324,8 @@ final class DiscussionUITests: XCTestCase {
         let marker = "verlinkt\(Int.random(in: 1000...9999))"
         let reply = try other.send("Antwort \(marker)", in: room, thread: root)
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~$")
-        // On the brand's chat host: the beta app opens only links to the test chat (#246).
+        // On the brand's chat host: the beta app opens only links to the test chat (#246). The
+        // older fragment form, which links shared before #287 carry, must keep opening.
         let link = Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/#/" + [room, reply].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }
             .joined(separator: "/")
 
