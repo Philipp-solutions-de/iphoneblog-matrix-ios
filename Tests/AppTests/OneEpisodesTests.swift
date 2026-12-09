@@ -183,6 +183,28 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertNil(try episode(files: [(720, false, "720.mp4")]).file(cellular: false), "an unlisted file plays")
     }
 
+    private func episode(id: Int, folder: String, names: [String]) throws -> Episode {
+        let list = names.map { #"{"url":"https://media.x.de/\#(folder)/\#($0)","width":null,"height":720,"mime":"video/mp4","bytes":null,"list":true}"# }
+        let json = #"{"post_id":\#(id),"number":null,"title":"T\#(id)","published":"2026-11-17T06:00:00Z","duration_s":null,"video_id":"\#(folder)","poster":null,"link":null,"notes_html":null,"manifest":null,"files":[\#(list.joined(separator: ","))],"captions":[]}"#
+        return try JSONDecoder().decode(Episode.self, from: Data(json.utf8))
+    }
+
+    /// #241: a public video in the Blog ("24 Tage") played a #one video, because both have a
+    /// file called 720.mp4. The folder must match too; the host may differ (a CDN).
+    func testABlogVideoMatchesAnEpisodeByFolderAndNameNotByNameAlone() throws {
+        let one = try episode(id: 1, folder: "one-532", names: ["720.mp4", "remux.mp4"])
+        let other = try episode(id: 2, folder: "one-533", names: ["720.mp4"])
+        let episodes = [one, other]
+        let advent = try XCTUnwrap(URL(string: "https://media.x.de/24-tage-09/720.mp4"))
+        XCTAssertNil(EpisodesModel.episode(playing: advent, in: episodes), "a public video is no #one episode")
+        let cdn = try XCTUnwrap(URL(string: "https://cdn.example/one-533/720.mp4?t=1"))
+        XCTAssertEqual(EpisodesModel.episode(playing: cdn, in: episodes)?.postID, 2, "the same folder from another host")
+        let bare = try XCTUnwrap(URL(string: "https://media.x.de/720.mp4"))
+        XCTAssertNil(EpisodesModel.episode(playing: bare, in: episodes), "a name alone matches nothing")
+        let twice = try episode(id: 3, folder: "one-533", names: ["720.mp4"])
+        XCTAssertNil(EpisodesModel.episode(playing: cdn, in: episodes + [twice]), "two episodes with the file: none")
+    }
+
     func testDuration() {
         XCTAssertEqual(Episode.duration(372), "6:12")
         XCTAssertEqual(Episode.duration(9), "0:09")

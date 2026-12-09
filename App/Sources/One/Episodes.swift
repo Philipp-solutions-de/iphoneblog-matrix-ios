@@ -633,10 +633,25 @@ extension EpisodesModel {
             let key = DiscussionStore.key(for: page)
             if let hit = episodes.first(where: { $0.link.map(DiscussionStore.key(for:)) == key }) { return hit }
         }
-        if let media {
-            let name = media.lastPathComponent.lowercased()
-            if let hit = episodes.first(where: { $0.files.contains { $0.url.lastPathComponent.lowercased() == name } }) { return hit }
-        }
+        if let media { return Self.episode(playing: media, in: episodes) }
         return nil
+    }
+
+    /// The episode whose file the page plays. Every video's files share their names (720.mp4,
+    /// remux.mp4, …) in a folder of their own, so a name alone matched the first #one episode
+    /// with that file, and a public video in the Blog played a #one video instead (#241). The
+    /// folder and the name must match (the host may differ: the page may load from a CDN), and
+    /// only one episode may have it.
+    nonisolated static func episode(playing media: URL, in episodes: [Episode]) -> Episode? {
+        guard let key = fileKey(media) else { return nil }
+        let hits = episodes.filter { $0.files.contains { fileKey($0.url) == key } }
+        return hits.count == 1 ? hits[0] : nil
+    }
+
+    /// The folder and the name, lower-cased: "<video>/720.mp4". Nil for a bare name.
+    nonisolated static func fileKey(_ url: URL) -> String? {
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard parts.count >= 2 else { return nil }
+        return parts.suffix(2).joined(separator: "/").lowercased()
     }
 }
