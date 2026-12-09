@@ -67,6 +67,8 @@ private struct EpisodePage: View {
     /// (or flung) goes to the mini player, as YouTube's (Thorsten, 2026-12-09, with its screens).
     @State private var pull: CGFloat = 0
     private static let closeDistance: CGFloat = 120
+    /// How far the page has been pulled right from the left edge (the system's back swipe).
+    @State private var edgePull: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     /// "Abbrechen" on the countdown: no autoplay for this ending.
     @State private var countdownCancelled = false
@@ -105,7 +107,28 @@ private struct EpisodePage: View {
         .navigationTitle(episode.numberLabel ?? "Folge")
         // No bar and no back button over the video (Thorsten, 2026-12-09: "not needed").
         .toolbar(.hidden, for: .navigationBar)
-        .overlay(alignment: .leading) { if collapse == nil { BackSwipeEdge() } }
+        // The page follows a swipe from the left edge too, and leaves as the swipe down does
+        // (Thorsten, 2026-12-09); a pushed page keeps the plain back swipe.
+        .offset(x: edgePull)
+        .overlay(alignment: .leading) {
+            if collapse == nil {
+                BackSwipeEdge()
+            } else {
+                Color.clear
+                    .frame(width: 20)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                        .onChanged { drag in edgePull = max(0, drag.translation.width) }
+                        .onEnded { drag in
+                            if drag.translation.width > 90 || drag.predictedEndTranslation.width > 220 {
+                                minimize()
+                            } else {
+                                withAnimation(.spring(duration: 0.3)) { edgePull = 0 }
+                            }
+                        })
+                    .accessibilityHidden(true)
+            }
+        }
         // VoiceOver's two-finger scrub leaves the page.
         .accessibilityAction(.escape) { leave() }
     }
@@ -197,22 +220,27 @@ private struct EpisodePage: View {
                 let dy = drag.translation.height
                 let fling = drag.predictedEndTranslation.height
                 if pull > 0, dy > Self.closeDistance || fling > Self.closeDistance * 2.5 {
-                    // A playing video goes on in the system's Picture in Picture window
-                    // (Thorsten, 2026-12-09: "the own iOS mini video player"). The window starts
-                    // from the layer on screen, so the page stays until it has taken over; where
-                    // the system allows none (switched off in Settings), the mini player card
-                    // plays on instead, as for a podcast.
-                    let pip = player.pictureInPicture
-                    guard player.started, player.playing, pip.possible else { leave(); return }
-                    pip.startIfPossible(from: router.tab)
-                    Task {
-                        for _ in 0..<10 where !pip.active { try? await Task.sleep(for: .milliseconds(60)) }
-                        leave()
-                    }
+                    minimize()
                 } else {
                     withAnimation(.spring(duration: 0.3)) { pull = 0 }
                 }
             }
+    }
+
+    /// The page leaves, by the swipe down or the swipe from the left edge.
+    private func minimize() {
+        // A playing video goes on in the system's Picture in Picture window
+        // (Thorsten, 2026-12-09: "the own iOS mini video player"). The window starts
+        // from the layer on screen, so the page stays until it has taken over; where
+        // the system allows none (switched off in Settings), the mini player card
+        // plays on instead, as for a podcast.
+        let pip = player.pictureInPicture
+        guard player.started, player.playing, pip.possible else { leave(); return }
+        pip.startIfPossible(from: router.tab)
+        Task {
+            for _ in 0..<10 where !pip.active { try? await Task.sleep(for: .milliseconds(60)) }
+            leave()
+        }
     }
 
     /// What autoplay plays: the first of "Als Nächstes".
