@@ -630,6 +630,36 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         }
     }
     
+    /// iphoneblog: after the pill that replaced a typed "@name" (one character at `location`), a
+    /// space unless one follows already: 1 when one was added, for the cursor (#301).
+    nonisolated static func spaceAfterPill(in text: NSMutableAttributedString, at location: Int) -> Int {
+        guard location <= text.length else { return 0 }
+        if location < text.length, let next = Unicode.Scalar(text.mutableString.character(at: location)),
+           CharacterSet.whitespacesAndNewlines.contains(next) {
+            return 0
+        }
+        let attributes = location > 0 ? text.attributes(at: location - 1, effectiveRange: nil)
+            .filter { [.font, .foregroundColor, .MatrixBlockquote].contains($0.key) } : [:]
+        text.insert(NSAttributedString(string: " ", attributes: attributes), at: location)
+        return 1
+    }
+
+    /// iphoneblog: a space after a picked mention, unless one follows already, so the text typed
+    /// next does not run into the name ("Kyriosuff", #301). The editor inserts none itself.
+    private func spaceAfterMention() {
+        let content = wysiwygViewModel.attributedContent
+        let text = content.text.string as NSString
+        let end = content.selection.location + content.selection.length
+        if end < text.length, let next = Unicode.Scalar(text.character(at: end)),
+           CharacterSet.whitespacesAndNewlines.contains(next) {
+            return
+        }
+        if wysiwygViewModel.replaceText(range: NSRange(location: end, length: 0), replacementText: " ") {
+            // The editor leaves the typed character to UIKit; nothing typed it, so show it here.
+            wysiwygViewModel.applyAtributedContent()
+        }
+    }
+
     private func handleSuggestion(_ suggestion: SuggestionItem) {
         switch suggestion.suggestionType {
         case let .user(user):
@@ -640,23 +670,27 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
             
             if context.composerFormattingEnabled {
                 wysiwygViewModel.setMention(url: url.absoluteString, name: user.id, mentionType: .user)
+                spaceAfterMention()
             } else {
                 let attributedString = NSMutableAttributedString(attributedString: state.bindings.plainComposerText)
                 mentionBuilder.handleUserMention(for: attributedString, in: suggestion.range, url: url, userID: user.id, userDisplayName: user.displayName)
+                let spaced = Self.spaceAfterPill(in: attributedString, at: suggestion.range.location + 1) // iphoneblog: #301
                 state.bindings.plainComposerText = attributedString
                 
-                let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count, length: 0)
+                let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count + spaced, length: 0)
                 state.bindings.selectedRange = newSelectedRange
             }
         case .allUsers:
             if context.composerFormattingEnabled {
                 wysiwygViewModel.setAtRoomMention()
+                spaceAfterMention()
             } else {
                 let attributedString = NSMutableAttributedString(attributedString: state.bindings.plainComposerText)
                 mentionBuilder.handleAllUsersMention(for: attributedString, in: suggestion.range)
+                let spaced = Self.spaceAfterPill(in: attributedString, at: suggestion.range.location + 1) // iphoneblog: #301
                 state.bindings.plainComposerText = attributedString
                 
-                let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count, length: 0)
+                let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count + spaced, length: 0)
                 state.bindings.selectedRange = newSelectedRange
             }
         case let .room(room):
@@ -667,12 +701,14 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
             
             if context.composerFormattingEnabled {
                 wysiwygViewModel.setMention(url: url.absoluteString, name: room.name, mentionType: .room)
+                spaceAfterMention()
             } else {
                 let attributedString = NSMutableAttributedString(attributedString: state.bindings.plainComposerText)
                 mentionBuilder.handleRoomAliasMention(for: attributedString, in: suggestion.range, url: url, roomAlias: room.canonicalAlias, roomDisplayName: room.name)
+                let spaced = Self.spaceAfterPill(in: attributedString, at: suggestion.range.location + 1) // iphoneblog: #301
                 state.bindings.plainComposerText = attributedString
                 
-                let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count, length: 0)
+                let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count + spaced, length: 0)
                 state.bindings.selectedRange = newSelectedRange
             }
         }
