@@ -67,8 +67,9 @@ struct MainView: View {
         .onChange(of: router.blogPath) { old, _ in
             EpisodePlayers.shared.pageMayHaveClosed(router, before: router.tab, chatTop: router.chatPath.last, blogTop: old.last)
         }
-        .onChange(of: router.tab) { old, _ in
+        .onChange(of: router.tab) { old, new in
             EpisodePlayers.shared.pageMayHaveClosed(router, before: old, chatTop: router.chatPath.last, blogTop: router.blogPath.last)
+            if new == .search { model.siteSearch.opened(from: searchRoom(before: old)) }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
         .background(TabBadgeTint(isOne: isOneTab))
@@ -233,6 +234,14 @@ struct MainView: View {
 
     /// The search as the bar's search button (iPhone) rather than a tab of its own (iPad).
     private static var searchAsRole: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    /// The room the search was opened from: #one's room on screen when the search tab came from
+    /// the #one tab (hub#53).
+    private func searchRoom(before tab: Router.Tab) -> SearchRoom? {
+        guard tab == .chat, let id = router.roomOnScreen else { return nil }
+        let name = session?.oneRooms.first { $0.id == id }?.name ?? ""
+        return SearchRoom(id: id, name: name.hasPrefix("#") ? String(name.dropFirst()) : name)
+    }
 
     private var searchScreen: some View {
         SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
