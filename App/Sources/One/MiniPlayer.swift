@@ -8,6 +8,7 @@ import SwiftUI
 struct MiniPlayerHost: ViewModifier {
     @ObservedObject var players: EpisodePlayers
     @ObservedObject var router: Router
+    @ObservedObject private var keyboard = KeyboardPresence.shared
 
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -32,8 +33,11 @@ struct MiniPlayerHost: ViewModifier {
 
     /// The card: a podcast, or a video where the system's Picture in Picture is switched off (a
     /// playing video goes into Picture in Picture; Thorsten, 2026-12-09).
+    /// Not while the keyboard is up (#304): the card rode up with it and sat where the reply
+    /// field of a room or a discussion goes. The episode plays on; the card is back with the
+    /// keyboard gone.
     static func showsCard(_ players: EpisodePlayers, router: Router) -> Bool {
-        isShown(players, router: router)
+        isShown(players, router: router) && !KeyboardPresence.shared.isUp
     }
 
     func body(content: Content) -> some View {
@@ -49,6 +53,7 @@ struct MiniPlayerHost: ViewModifier {
         }
         .animation(.spring(duration: 0.35), value: players.nowPlaying != nil)
         .animation(.spring(duration: 0.35), value: Self.isShown(players, router: router))
+        .animation(.easeOut(duration: 0.2), value: keyboard.isUp)
     }
 
     /// Its own page is open, with the full controls: no mini player over them (Thorsten,
@@ -67,6 +72,8 @@ struct MiniPlayerHost: ViewModifier {
 struct MiniPlayerRoom: ViewModifier {
     @ObservedObject var players: EpisodePlayers
     @ObservedObject var router: Router
+    /// With the keyboard up the card is gone, and so is its room: the field sits on the keyboard.
+    @ObservedObject private var keyboard = KeyboardPresence.shared
 
     func body(content: Content) -> some View {
         content.safeAreaPadding(.bottom, MiniPlayerHost.showsCard(players, router: router) ? MiniPlayerHost.room : 0)
@@ -206,3 +213,38 @@ private struct MiniProgress: View {
     }
 }
 
+
+/// Whether the software keyboard is on screen, from UIKit's notifications. A hardware keyboard
+/// shows none, so `isUp` stays false and the mini player stays (#304).
+@MainActor
+final class KeyboardPresence: ObservableObject {
+    static let shared = KeyboardPresence()
+    @Published private(set) var isUp = false
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] note in
+                let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+                MainActor.assumeIsolated {
+                    let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds }.first ?? frame
+                    self?.set(Self.covers(frame, screen: screen))
+                }
+            },
+            center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.set(false) }
+            },
+        ]
+    }
+
+    func set(_ up: Bool) {
+        if isUp != up { isUp = up }
+    }
+
+    /// A keyboard frame that takes real room on screen: a hardware keyboard's shortcut bar is a
+    /// sliver, and its hidden keyboard is reported below the screen.
+    nonisolated static func covers(_ frame: CGRect, screen: CGRect) -> Bool {
+        screen.intersection(frame).height > 100
+    }
+}
