@@ -84,9 +84,10 @@ shoot() { # who tab name [VAR=value ...]
 shoot guest  blog 1_artikel
 shoot guest  blog 2_artikel-offen "BLOG_WEB=$article"
 shoot member blog 3_diskussion "IPHONEBLOG_START_DISCUSSION=$IPHONEBLOG_TEST_ARTICLE_ROOT"
+# Für dich before #one: opening the room marks Lena's mention as read, and Für dich would be empty.
+shoot member foryou 6_fuer-dich
 shoot member chat   4_one
 shoot member chat   5_thread "IPHONEBLOG_START_THREAD=$IPHONEBLOG_TEST_CHANNEL_ROOM|$IPHONEBLOG_TEST_CHANNEL_THREAD"
-shoot member foryou 6_fuer-dich
 shoot member me     7_ich
 
 xcrun simctl keychain "$dev" reset
