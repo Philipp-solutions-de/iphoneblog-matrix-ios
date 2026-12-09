@@ -19,8 +19,12 @@ struct ProfileSheet: View {
     @State private var confirmBlock = false
     @State private var reporting = false
     private var moderation: SessionModeration { SessionModeration(session: session) }
-    /// Members only, and only with another person (not oneself, not the room bot).
-    private var canShare: Bool { router.isMember && ContactShare.canShare(with: person.userID, me: session.userID) }
+    /// Members only, and only with another person (not oneself, not the room bot, not an author
+    /// imported from Slack, who would never get it: hub#51).
+    private var canShare: Bool {
+        router.isMember && ContactShare.canShare(with: person.userID, me: session.userID)
+            && !ImportedAuthor.isImported(person.userID)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {

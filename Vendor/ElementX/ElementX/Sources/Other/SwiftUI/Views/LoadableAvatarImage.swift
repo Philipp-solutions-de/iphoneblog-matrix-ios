@@ -67,6 +67,8 @@ struct LoadableAvatarImage: View {
             .avatarShape(shape, scaledSize: _frameSize)
             .allowedDynamicRange(.standard) // Prevent loaded avatars from triggering HDR display.
             .environment(\.shouldAutomaticallyLoadImages, true) // We always load avatars.
+            // iphoneblog: an author imported from Slack, black and white with a Slack badge (hub#51).
+            .importedAuthorAvatar(contentID, size: frameSize)
     }
     
     @ViewBuilder
