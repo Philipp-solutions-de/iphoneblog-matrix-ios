@@ -34,4 +34,55 @@ final class ChatThreadSeenTests: XCTestCase {
                        "the row never shows others' threads unread")
         XCTAssertFalse(ChatThreadSeen.offersMarkRead(entry(latestIsOwn: false, latestEventID: nil)))
     }
+
+    // MARK: One unread rule (#275)
+
+    private func others(at time: Date) -> ChatThreadEntry {
+        ChatThreadEntry(roomID: "!r:test", roomName: "Allgemein", isDirect: false,
+                        rootEventID: "$receipt-\(UUID().uuidString)", rootSender: .test,
+                        root: ChatPreviewText(text: "Frage", mentions: []), replies: 2,
+                        latestSender: .test, latest: ChatPreviewText(text: "Antwort", mentions: []),
+                        latestIsOwn: false, lastActivity: time, isMine: true, latestEventID: "$reply")
+    }
+
+    /// Read on the web, never opened here: the receipt covers the newest reply, so the badge
+    /// must not count it (the row already showed it read).
+    func testAReceiptCoveringTheNewestReplyIsRead() {
+        let reply = Date(timeIntervalSince1970: 1_000)
+        XCTAssertFalse(ChatThreadSeen.isUnread(others(at: reply), receipt: reply))
+        XCTAssertFalse(ChatThreadSeen.isUnread(others(at: reply), receipt: reply.addingTimeInterval(60)))
+    }
+
+    func testAReplyAfterTheReceiptIsUnread() {
+        let reply = Date(timeIntervalSince1970: 1_000)
+        XCTAssertTrue(ChatThreadSeen.isUnread(others(at: reply), receipt: reply.addingTimeInterval(-1)))
+        XCTAssertTrue(ChatThreadSeen.isUnread(others(at: reply), receipt: nil), "never read anywhere")
+    }
+
+    func testOpenedHereAfterAnOlderReceiptIsRead() {
+        let entry = others(at: Date(timeIntervalSince1970: 1_000))
+        ChatThreadSeen.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID, at: Date(timeIntervalSince1970: 2_000))
+        XCTAssertFalse(ChatThreadSeen.isUnread(entry, receipt: Date(timeIntervalSince1970: 500)))
+    }
+
+    /// The badge path: a thread that looks unread gets its receipt looked up, even when no row
+    /// of it was ever on screen, and from then on it reads as read everywhere.
+    func testTheBadgeLooksUpReceiptsOfThreadsThatLookUnread() async throws {
+        let activity = ChatThreadActivity.shared
+        let entry = others(at: Date(timeIntervalSince1970: 1_000))
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry))
+        let previous = activity.fetchReadMark
+        defer { activity.fetchReadMark = previous }
+        var asked = 0
+        activity.fetchReadMark = { _, root in
+            if root == entry.rootEventID { asked += 1 }
+            return entry.lastActivity
+        }
+        activity.checkReadMarks([entry])
+        activity.checkReadMarks([entry]) // same newest reply: asked once
+        for _ in 0..<50 where activity.receipt(key: entry.id) == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(activity.receipt(key: entry.id), entry.lastActivity)
+        XCTAssertEqual(asked, 1)
+        XCTAssertFalse(ChatThreadSeen.isUnread(entry), "badge, Für dich and row now agree: read")
+    }
 }

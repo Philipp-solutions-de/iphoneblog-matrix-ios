@@ -182,7 +182,11 @@ public final class ChatKitSession {
                                   latestText: entry.latestText, latestIsOwn: entry.latestIsOwn,
                                   replies: ChatThreadCount.replies(server: ChatThreadActivity.shared.thread(roomID: entry.roomID, rootEventID: entry.rootEventID)?.serverReplies,
                                                                    timeline: entry.replies, repliers: 0),
-                                  lastActivity: entry.lastActivity, isUnread: ChatThreadSeen.isUnread(entry))
+                                  lastActivity: entry.lastActivity,
+                                  // The Threads list's rule (#275): a hidden thread is folded away
+                                  // under "Ausgeblendet", so it does not count as new here either.
+                                  isUnread: ChatThreadSeen.isUnread(entry)
+                                      && !ChatThreadHidden.shared.isHidden(roomID: entry.roomID, rootEventID: entry.rootEventID))
                 }
             }
             .eraseToAnyPublisher()
