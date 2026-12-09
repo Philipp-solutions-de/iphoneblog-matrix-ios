@@ -130,8 +130,25 @@ final class BlogLoadUITests: XCTestCase {
                                  "the composer ends at \(composer.frame.maxY), under the mini player from \(mini.frame.minY)")
         XCTAssertTrue(composer.isHittable, "the composer cannot be tapped")
         if send.exists { XCTAssertLessThanOrEqual(send.frame.maxY, mini.frame.minY) }
+        // Typing (#304): with the keyboard up the mini player goes, so it cannot sit where the
+        // field goes; it is back once the keyboard is gone.
+        composer.tap()
+        sleep(2)
+        attach(app, "room-typing")
+        XCTAssertTrue(composer.isHittable, "the composer cannot be tapped while typing")
+        let keyboard = app.keyboards.firstMatch
+        // XCTest lists a hardware-keyboard simulator's keyboard below the screen: count it only on screen.
+        if keyboard.exists, keyboard.frame.minY < app.windows.firstMatch.frame.maxY - 100 {
+            // A software keyboard: the card is gone, the field sits on the keyboard.
+            XCTAssertTrue(mini.waitForNonExistence(timeout: 5), "the mini player stays up with the keyboard")
+            XCTAssertLessThanOrEqual(composer.frame.maxY, keyboard.frame.minY + 1, "the composer sits under the keyboard")
+        } else {
+            // A hardware keyboard (the simulator's): no keyboard on screen, the card stays below the field.
+            XCTAssertLessThanOrEqual(composer.frame.maxY, mini.frame.minY, "the mini player covers the composer while typing")
+        }
         // Back is the round button at the left of the room's pill row (#261), not in a bar.
         app.buttons["one.roomBar.back"].tap()
+        XCTAssertTrue(mini.waitForExistence(timeout: 10), "the mini player did not come back after typing")
 
         // Threads: the list's last card scrolls free above the mini player.
         let threads = app.buttons["one.threads"]
