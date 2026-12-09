@@ -3,8 +3,8 @@ import XCTest
 
 /// Thread names (de.iphoneblog.thread.name), by the rule the web shares (iphoneblog-wordpress
 /// docs/chat.md, Interfaces, Thread names; Thorsten 2026-12-04, "Gleiche Logik in App und Web"):
-/// an admin, always; the owner, unless an admin set the title; anyone who may write, while the
-/// thread has no title. Events count oldest first.
+/// an admin, always; the owner, unless an admin set the title; nobody else, untitled threads
+/// included (#256, Thorsten 2026-12-09). Events count oldest first.
 @MainActor
 final class ThreadNamesTests: XCTestCase {
     private let owner = "@anna:iphoneblog.de"
@@ -13,22 +13,29 @@ final class ThreadNamesTests: XCTestCase {
     private let member = "@bert:iphoneblog.de"
     private let reader = "@leser:iphoneblog.de"
     private var power: ThreadNames.Power {
-        ThreadNames.Power(users: [admin: 100, mod: 50, reader: -1], usersDefault: 0, writeLevel: 0)
+        ThreadNames.Power(users: [admin: 100, mod: 50, reader: -1], usersDefault: 0)
     }
 
     private func resolve(_ events: [(String, String)], power: ThreadNames.Power? = nil) -> ThreadNames.Resolved {
         ThreadNames.resolve(events.map { .init(sender: $0.0, name: $0.1) }, owner: owner, power: power ?? self.power)
     }
 
-    func testAnyWriterNamesAThreadWithoutATitle() {
-        XCTAssertEqual(resolve([(member, "Von Bert")]).title, "Von Bert")
-        XCTAssertEqual(resolve([(mod, "Vom Mod")]).title, "Vom Mod")
+    /// #256: a member who did not start the thread names nothing, not even an untitled one.
+    func testAMemberNamesNoThreadOfSomeoneElse() {
+        XCTAssertNil(resolve([(member, "Von Bert")]).title)
+        XCTAssertNil(resolve([(mod, "Vom Mod")]).title, "a moderator is an ordinary member")
     }
 
-    func testOnlyOwnerOrAdminRenameOnceThereIsATitle() {
-        XCTAssertEqual(resolve([(member, "Erst"), (member, "Wieder Bert")]).title, "Erst")
-        XCTAssertEqual(resolve([(member, "Erst"), (mod, "Mod")]).title, "Erst", "a moderator is an ordinary writer")
+    /// Names members gave before #256 are skipped: the owner's or an admin's title shows, or none.
+    func testEarlierMemberNamesAreSkipped() {
         XCTAssertEqual(resolve([(member, "Erst"), (owner, "Owner")]).title, "Owner")
+        XCTAssertEqual(resolve([(owner, "Owner"), (member, "Bert")]).title, "Owner")
+        XCTAssertEqual(resolve([(member, "Erst"), (admin, "Admin")]), .init(title: "Admin", byAdmin: true))
+    }
+
+    func testOwnerOrAdminName() {
+        XCTAssertEqual(resolve([(owner, "Owner")]).title, "Owner")
+        XCTAssertEqual(resolve([(owner, "Owner"), (owner, "Owner 2")]).title, "Owner 2")
         XCTAssertEqual(resolve([(owner, "Owner"), (admin, "Admin")]).title, "Admin")
     }
 
@@ -39,16 +46,16 @@ final class ThreadNamesTests: XCTestCase {
 
     func testAnEmptyNameTakesTheTitleAwayAndOpensItAgain() {
         XCTAssertEqual(resolve([(owner, "Owner"), (owner, "  ")]), .init(title: nil, byAdmin: false))
-        // An admin's emptied title lets anyone name the thread again.
-        XCTAssertEqual(resolve([(admin, "Admin"), (admin, ""), (member, "Bert")]).title, "Bert")
+        // An admin's emptied title lets the owner name the thread again, a member still not.
+        XCTAssertEqual(resolve([(admin, "Admin"), (admin, ""), (owner, "Owner")]).title, "Owner")
+        XCTAssertNil(resolve([(admin, "Admin"), (admin, ""), (member, "Bert")]).title)
         // A member cannot take a title away.
         XCTAssertEqual(resolve([(owner, "Owner"), (member, "")]).title, "Owner")
     }
 
     func testWhoMayNotWriteNamesNothing() {
         XCTAssertNil(resolve([(reader, "Leser")]).title)
-        let readOnly = ThreadNames.Power(users: [admin: 100], usersDefault: 0, writeLevel: 50)
-        XCTAssertNil(resolve([(member, "Bert")], power: readOnly).title)
+        let readOnly = ThreadNames.Power(users: [admin: 100, owner: -1], usersDefault: 0)
         XCTAssertEqual(resolve([(owner, "Owner")], power: readOnly).title, "Owner", "the owner always")
     }
 
@@ -62,15 +69,17 @@ final class ThreadNamesTests: XCTestCase {
         XCTAssertFalse(ThreadNames.power(levels: [:], create: ["room_version": "org.example.x", "sender": "@creator:x"]).isAdmin("@creator:x"))
     }
 
-    func testPowerLevelsGiveTheWriteLevel() {
-        XCTAssertEqual(ThreadNames.power(levels: ["events_default": 10], create: nil).writeLevel, 10)
-        XCTAssertEqual(ThreadNames.power(levels: ["events_default": 10, "events": ["m.room.message": 20]], create: nil).writeLevel, 20)
+    func testPowerLevelsGiveTheUserLevels() {
         XCTAssertEqual(ThreadNames.power(levels: ["users_default": 5], create: nil).usersDefault, 5)
+        XCTAssertTrue(ThreadNames.power(levels: ["users": [admin: 100]], create: nil).isAdmin(admin))
     }
 
     func testMayRenameFollowsTheSameRule() {
         let none = ThreadNames.Resolved(), named = ThreadNames.Resolved(title: "T"), byAdmin = ThreadNames.Resolved(title: "T", byAdmin: true)
-        XCTAssertTrue(ThreadNames.may(rename: member, owner: owner, state: none, power: power))
+        XCTAssertFalse(ThreadNames.may(rename: member, owner: owner, state: none, power: power), "#256: not even untitled")
+        XCTAssertFalse(ThreadNames.may(rename: mod, owner: owner, state: none, power: power))
+        XCTAssertTrue(ThreadNames.may(rename: owner, owner: owner, state: none, power: power))
+        XCTAssertTrue(ThreadNames.may(rename: admin, owner: owner, state: none, power: power))
         XCTAssertFalse(ThreadNames.may(rename: member, owner: owner, state: named, power: power))
         XCTAssertFalse(ThreadNames.may(rename: mod, owner: owner, state: named, power: power))
         XCTAssertTrue(ThreadNames.may(rename: owner, owner: owner, state: named, power: power))
