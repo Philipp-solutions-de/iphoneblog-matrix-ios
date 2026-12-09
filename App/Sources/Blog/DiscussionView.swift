@@ -48,10 +48,13 @@ struct DiscussionView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // The article's video plays right in the card (Thorsten, 2026-11-20); a tap anywhere
+            // The article's video: an episode's opens its video page, like a video anywhere in the
+            // app (docs/players.md); another plays right in the card (2026-11-20). A tap anywhere
             // else in the card, the title, opens the article.
             if let video = page?.root.video {
-                CardVideoView(video: video, fallbackPoster: page?.root.imageUrl.flatMap(URL.init(string:)), title: page?.root.title)
+                let episode = EpisodesModel.current?.episode(page: page?.root.link.flatMap(URL.init(string:)), media: nil)
+                CardVideoView(video: video, fallbackPoster: page?.root.imageUrl.flatMap(URL.init(string:)), title: page?.root.title,
+                              open: episode.map { episode in { router.openEpisode(episode) } })
                     .padding(.bottom, 8)
             }
             Text("DISKUSSION")
@@ -180,10 +183,6 @@ struct DiscussionView: View {
             }
         case .thread(let id):
             rootEventID = id
-        case .episode:
-            // Shown by EpisodeView, never by this view (BlogTab's destination).
-            state = .unavailable
-            return
         }
         guard let rootEventID else {
             state = .signInToStart

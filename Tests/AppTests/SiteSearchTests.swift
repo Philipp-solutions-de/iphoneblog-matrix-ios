@@ -195,8 +195,10 @@ final class SiteSearchTests: XCTestCase {
         router.tab = .search
         let page = try XCTUnwrap(URL(string: "https://www.iphoneblog.de/x/"))
         router.open(.video(postID: 7, seconds: 90, page: page))
-        XCTAssertEqual(router.tab, .chat)
-        XCTAssertEqual(router.chatPath, [.video(postID: 7, seconds: 90, page: page)])
+        // A video opens above the search, which stays the tab (2026-12-09: a real back).
+        XCTAssertEqual(router.tab, .search)
+        XCTAssertEqual(router.videoRequest, Router.VideoRequest(postID: 7, seconds: 90, page: page))
+        XCTAssertEqual(router.chatPath, [])
         router.open(.blogPage(page))
         XCTAssertEqual(router.tab, .blog)
         XCTAssertEqual(router.blogPageRequest, page)

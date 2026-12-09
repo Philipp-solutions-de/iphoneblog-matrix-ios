@@ -243,6 +243,11 @@ struct MePageView: View {
 
     @ViewBuilder private var about: some View {
         SettingsGroup {
+            // What members agree to with their first post (App Review 1.2, ios#292).
+            LinkRow(label: "Regeln für #one") {
+                router.presentedURL = LegalPage.rules.url
+            }
+            .accessibilityIdentifier("me.rules")
             LinkRow(label: "Datenschutz") {
                 router.presentedURL = LegalPage.privacy.url
             }

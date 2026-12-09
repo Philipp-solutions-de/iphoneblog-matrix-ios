@@ -11,7 +11,6 @@ struct SearchVideoPage: View {
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject var players: EpisodePlayers
     @ObservedObject var router: Router
-    @State private var episode: Episode?
     @State private var missing = false
 
     /// How many pages of 30 it reads before it gives up: the newest 300 episodes.
@@ -19,18 +18,14 @@ struct SearchVideoPage: View {
 
     var body: some View {
         Group {
-            if let episode {
-                EpisodeView(episode: episode, player: players.player(for: episode), router: router) { [players, router] in
-                    if !router.chatPath.contains(where: { if case .video = $0 { return true }; return false }) { players.close(episode) }
-                }
-            } else if missing {
+            if missing {
                 ContentUnavailableView {
                     Label("Video nicht gefunden", systemImage: "play.slash")
                 } description: {
                     Text("Im Artikel lässt es sich ansehen.")
                 } actions: {
                     if let page {
-                        Button("Im Blog öffnen") { router.open(.blogPage(page)) }
+                        Button("Im Blog öffnen") { router.videoRequest = nil; router.open(.blogPage(page)) }
                             .buttonStyle(.borderedProminent)
                             .tint(Theme.teal)
                     }
@@ -44,12 +39,12 @@ struct SearchVideoPage: View {
     }
 
     private func find() async {
-        if episode != nil { return }
         if !episodes.hasLoaded { await episodes.load() }
         var pages = 0
         while true {
             if let found = episodes.episodes.first(where: { $0.postID == postID }) {
-                episode = found
+                // Its page takes this loading step's place.
+                router.openEpisode(found)
                 // A passage plays from its second; a video or podcast post (second 0) opens as
                 // the hub opens it, with "Weiter ab" where the reader left off.
                 if seconds > 0 { players.player(for: found).play(from: Double(seconds)) }

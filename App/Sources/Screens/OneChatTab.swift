@@ -176,7 +176,12 @@ struct OneChatTab: View {
     var body: some View {
         NavigationStack(path: $router.chatPath) {
             root
-                .safeAreaInset(edge: .top) { PushPrimerSlot() }
+                .safeAreaInset(edge: .top) {
+                    VStack(spacing: 0) {
+                        RulesNoticeSlot { router.presentedURL = LegalPage.rules.url }
+                        PushPrimerSlot()
+                    }
+                }
                 .modifier(OneNavigationBar())
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     destination(route)
@@ -231,11 +236,6 @@ struct OneChatTab: View {
             OneRoomView(session: session, router: router, screens: ChatScreens.element)
         case .videos:
             VideosView(episodes: episodes, router: router)
-        case .episode(let episode):
-            EpisodeView(episode: episode, player: players.player(for: episode), router: router) { [players] in
-                // Only when the page left the stack, not when something covers it.
-                if !router.chatPath.contains(.episode(episode)) { players.close(episode) }
-            }
         case .room(let roomID):
             ChatScreens.element.roomScreen(roomID: roomID, host: session).id(roomID)
         case .thread(let thread):
@@ -244,8 +244,6 @@ struct OneChatTab: View {
             ChatScreens.element.threadsScreen(host: session)
                 .navigationTitle("Threads")
                 .navigationBarTitleDisplayMode(.inline)
-        case .video(let postID, let seconds, let page):
-            SearchVideoPage(postID: postID, seconds: seconds, page: page, episodes: episodes, players: players, router: router)
         case .search(let roomIDs, let current):
             ChatSearchView(model: ChatSearchModel(session: session, roomIDs: roomIDs, current: current), router: router,
                            roomName: session.oneRooms.first { $0.id == current }?.name)

@@ -35,9 +35,6 @@ final class Router: ObservableObject {
     enum DiscussionRoute: Hashable {
         case article(URL)
         case thread(rootEventID: String)
-        /// A video the article page started: its episode page, over the article (Thorsten,
-        /// 2026-12-06), so Back returns to the article.
-        case episode(Episode)
     }
 
     /// One step in the #one tab, on top of the hub (variant A, Thorsten 2026-11-18).
@@ -46,8 +43,6 @@ final class Router: ObservableObject {
         case chat
         /// All episodes, newest first.
         case videos
-        /// One episode's page with its player.
-        case episode(Episode)
         case room(String)
         case thread(ThreadRoute)
         /// The threads you take part in, across the #one rooms.
@@ -55,9 +50,6 @@ final class Router: ObservableObject {
         /// Search in these rooms: one room from its header, all from the list's.
         /// Search in these rooms; `current` is the open room, for the "this room" chip.
         case search([String], current: String?)
-        /// A video passage from the search: the episode's page, playing from `seconds`.
-        /// `page` is the article with `?t=`, for an episode the list does not hold.
-        case video(postID: Int, seconds: Int, page: URL?)
     }
 
     /// One step in "Für dich", on top of the list: whatever a row opens sits here, so back (the
@@ -102,6 +94,27 @@ final class Router: ObservableObject {
     private static let lastRoomKey = "one.lastRoom"
     /// The room on screen in #one, if any.
     var selectedRoomID: String? { currentRoomID }
+
+    /// The episode open in its page: a layer above every tab and the tab bar, not a page pushed
+    /// on a tab, after YouTube (Thorsten, 2026-12-09). Closing it shows exactly the screen it
+    /// was opened from, whichever tab and place that was: a real back, not a fixed target
+    /// (Thorsten, 2026-12-09). Video and podcast alike (EpisodeView.swift, VideoPageLayer).
+    @Published var watching: Episode?
+
+    /// A video passage or post from the search, while its episode is looked up: the page layer
+    /// shows it loading, over the search (SearchVideoPage).
+    struct VideoRequest: Equatable {
+        let postID: Int
+        let seconds: Int
+        let page: URL?
+    }
+    @Published var videoRequest: VideoRequest?
+
+    /// An episode's page, over the screen it is opened from.
+    func openEpisode(_ episode: Episode) {
+        videoRequest = nil
+        watching = episode
+    }
 
     /// The room the #one tab shows on top: the open room, or the room of a thread on top. nil
     /// on the hub, the videos and the episodes. The search opened from here offers "Nur dieser
@@ -195,6 +208,8 @@ final class Router: ObservableObject {
             gifPick = nil
             notice = nil
             showSignIn = false
+            watching = nil
+            videoRequest = nil
             blogPath = []
             chatPath = []
             mePath = []
@@ -491,8 +506,8 @@ final class Router: ObservableObject {
             blogPath = []
             blogPageRequest = url
         case .video(let postID, let seconds, let page):
-            tab = .chat
-            chatPath = [.video(postID: postID, seconds: seconds, page: page)]
+            // Over the search, so closing the page returns to the hits.
+            videoRequest = VideoRequest(postID: postID, seconds: seconds, page: page)
         case .message(let roomID, let eventID):
             openMessage(roomID: roomID, eventID: eventID)
         case .thread(let roomID, let root):
@@ -507,6 +522,8 @@ final class Router: ObservableObject {
 
     /// Back to a clean state after signing out; the Blog tab stays readable.
     func reset() {
+        watching = nil
+        videoRequest = nil
         currentRoomID = nil
         tab = .blog
         chatPath = []

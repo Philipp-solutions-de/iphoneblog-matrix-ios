@@ -30,9 +30,9 @@ struct OneMediathekView: View {
                     if let hero = shelves.hero {
                         MediathekHero(episode: hero, entry: progress.entry(hero.videoID),
                                       height: MediathekLayout.heroHeight(width: window.size.width, height: window.size.height)) {
-                            router.chatPath.append(.episode(hero))
+                            router.openEpisode(hero)
                         } play: {
-                            router.chatPath.append(.episode(hero))
+                            router.openEpisode(hero)
                             EpisodePlayers.shared.player(for: hero).play()
                         }
                         if episodes.notice != nil { notice.padding(.top, 16) }
@@ -107,7 +107,7 @@ struct OneMediathekView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(list) { episode in
-                        Button { router.chatPath.append(.episode(episode)) } label: {
+                        Button { router.openEpisode(episode) } label: {
                             MediathekCard(episode: episode, entry: progress.entry(episode.videoID), width: width)
                         }
                         .buttonStyle(.plain)

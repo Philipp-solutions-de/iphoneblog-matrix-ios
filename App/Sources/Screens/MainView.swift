@@ -33,20 +33,9 @@ struct MainView: View {
         tabs
         // A hit opens where it lives (its tab); a link goes to Safari, as links from the blog do.
         .onAppear {
-            // The Picture in Picture window's restore button: the video's page again, on top of
-            // the tab it was left from, Blog or #one (#243).
-            EpisodePlayers.shared.restore = { [router] episode, tab in
-                // Its page is open already (the window started from the page itself).
-                if router.tab == .blog, router.blogPath.last == .episode(episode) { return }
-                if router.tab == .chat, router.chatPath.last == .episode(episode) { return }
-                if tab == .blog {
-                    router.tab = .blog
-                    if router.blogPath.last != .episode(episode) { router.blogPath.append(.episode(episode)) }
-                } else {
-                    router.tab = .chat
-                    if router.chatPath.last != .episode(episode) { router.chatPath.append(.episode(episode)) }
-                }
-            }
+            // The Picture in Picture window's restore button: the episode's page again, above
+            // the screen the reader is on (#243).
+            EpisodePlayers.shared.restore = { [router] episode, _ in router.openEpisode(episode) }
             router.openSearchHit = { [router] hit in
                 searchTarget = Router.target(for: hit, chat: session != nil && router.isMember)
                 openSearchTarget()
@@ -57,18 +46,14 @@ struct MainView: View {
         .tint(isOneTab ? Theme.coral : Theme.teal)
         // The episode that plays, above the tab bar on every tab (MiniPlayer).
         .modifier(MiniPlayerHost(players: EpisodePlayers.shared, router: router))
-        // A video's page left while it plays (back, another tab, a screen on top): on in the
-        // system's small window, as when the app is left (Thorsten, 2026-12-07, #243). Here, not
-        // on the page: a popped page gets no route changes. The page's layer is still in the
-        // window while the pop or tab change runs, and the window starts from it.
-        .onChange(of: router.chatPath) { old, _ in
-            EpisodePlayers.shared.pageMayHaveClosed(router, before: router.tab, chatTop: old.last, blogTop: router.blogPath.last)
-        }
-        .onChange(of: router.blogPath) { old, _ in
-            EpisodePlayers.shared.pageMayHaveClosed(router, before: router.tab, chatTop: router.chatPath.last, blogTop: old.last)
-        }
+        // The video page, above the tabs, the tab bar and the mini player (VideoPageLayer).
+        .overlay { VideoPageLayer(router: router) }
+        // Somewhere else is opened while an episode's page lies on top (a push, a link, a
+        // search hit): the page minimizes first, as its chevron does, so what opened shows
+        // (docs/players.md, "Leaving a page").
+        .modifier(MinimizesPageOnNavigation(router: router))
         .onChange(of: router.tab) { old, new in
-            EpisodePlayers.shared.pageMayHaveClosed(router, before: old, chatTop: router.chatPath.last, blogTop: router.blogPath.last)
+            router.minimizePage()
             if new == .search { model.siteSearch.opened(from: searchRoom(before: old)) }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
@@ -301,3 +286,17 @@ private struct LazyTab<Content: View>: View {
     }
 }
 
+
+/// Any navigation under an open episode page minimizes it (docs/players.md, "Leaving a page").
+private struct MinimizesPageOnNavigation: ViewModifier {
+    @ObservedObject var router: Router
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: router.chatPath) { router.minimizePage() }
+            .onChange(of: router.blogPath) { router.minimizePage() }
+            .onChange(of: router.forYouPath) { router.minimizePage() }
+            .onChange(of: router.mePath) { router.minimizePage() }
+            .onChange(of: router.blogPageRequest) { router.minimizePage() }
+    }
+}

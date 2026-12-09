@@ -58,6 +58,8 @@ struct CardVideoView: View {
     let fallbackPoster: URL?
     /// The article's title, for the lock screen.
     var title: String?
+    /// The video is an episode's: a tap opens its video page instead of playing in the card.
+    var open: (() -> Void)?
     @State private var player: EpisodePlayer?
 
     var body: some View {
@@ -114,6 +116,7 @@ struct CardVideoView: View {
     }
 
     private func start() {
+        if let open { open(); return }
         let pixels = UIScreen.main.bounds.width * UIScreen.main.scale
         let model = EpisodePlayer(videoID: "card-" + video.id, durationS: video.durationMs.map { Double($0) / 1000 },
                                   captions: video.captionsUrl, progress: .shared) { [video] in
