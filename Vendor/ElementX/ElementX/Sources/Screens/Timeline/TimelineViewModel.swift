@@ -482,14 +482,6 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             state.canCurrentUserKick = powerLevels.canOwnUserKick()
             state.canCurrentUserBan = powerLevels.canOwnUserBan()
         }
-        // iphoneblog: an imported archive room is read only for everyone, admins included
-        // (Shim/ChatArchive.swift).
-        if ChatArchive.isArchive(roomProxy.id) {
-            state.canCurrentUserSendMessage = false
-            state.canCurrentUserRedactOthers = false
-            state.canCurrentUserRedactSelf = false
-            state.canCurrentUserPin = false
-        }
     }
     
     private func setupSubscriptions() {

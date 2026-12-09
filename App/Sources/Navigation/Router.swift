@@ -266,18 +266,10 @@ final class Router: ObservableObject {
         chatPath = [.chat] + routes
     }
 
-    /// Imported archive rooms (SlackArchive): they open on their own, never in the #one room bar.
-    var archiveRoomIDs: Set<String> = []
-
     func openRoom(_ roomID: String, outside: Bool = false) {
         if roomID == blogRoomID {
             tab = .blog
             blogPath = []
-            return
-        }
-        if archiveRoomIDs.contains(roomID) {
-            tab = .chat
-            chatPath = [.room(roomID)]
             return
         }
         currentRoomID = roomID
@@ -429,12 +421,6 @@ final class Router: ObservableObject {
             return
         default: break
         }
-        // An archive room's thread goes over that room, outside the #one room bar.
-        if archiveRoomIDs.contains(roomID) {
-            tab = .chat
-            chatPath = [.room(roomID), thread]
-            return
-        }
         // Otherwise over its room, so back leads into the room.
         currentRoomID = roomID
         showRoom(in: target, with: [thread])
@@ -469,8 +455,7 @@ final class Router: ObservableObject {
             let page = hit.deepLink ?? hit.url
             if chat, let postID = hit.postID { return .video(postID: postID, seconds: hit.seconds ?? 0, page: page) }
             return page.map(SearchTarget.blogPage) ?? .nothing
-        case .chat, .archive:
-            // An archive hit opens like a chat hit: its room at the message, or its thread.
+        case .chat:
             guard chat, let roomID = hit.roomID, let eventID = hit.eventID else {
                 return hit.deepLink.map(SearchTarget.outside) ?? .nothing
             }
@@ -519,7 +504,6 @@ final class Router: ObservableObject {
         #endif
         blogPath = []
         blogRoomID = nil
-        archiveRoomIDs = []
         chatBadge = 0
         forYouBadge = 0
         isMember = false

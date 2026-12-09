@@ -52,7 +52,6 @@ struct OneMediathekView: View {
                     OneRooms(items: OneRooms.items(session: session, roomList: roomList, forYou: forYou, router: router,
                                                    videos: false, wide: false),
                              columns: [GridItem(.adaptive(minimum: 200), spacing: 10)])
-                    ArchiveRoomsSection(rooms: session.archiveRooms) { router.openRoom($0) }
                 }
                 .padding(.bottom, 96)
             }

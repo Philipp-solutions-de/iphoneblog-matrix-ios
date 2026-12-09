@@ -195,19 +195,7 @@ and a "Bot" pill with a robot, never by name. A room where members may not post 
 server's read-only #releases) shows "Nur das Team schreibt hier" in place of the composer;
 reactions stay open.
 
-**Imported archive rooms are read only and stand apart** (`SlackArchive`, `Shim/ChatArchive.swift`).
-A room is an archive room when its state event `de.iphoneblog.archive` (state key "") exists
-with `frozen: true`; the app reads it per joined room once (`GET …/state/de.iphoneblog.archive/`,
-a 404 means none) and never decides by a user ID or a name. Archive rooms never join the #one
-room bar or tiles: the hub lists them below the rooms under "Slack-Archiv", in the archive
-space's child order (`#slack-archiv:<server>`), and one opens on its own screen (`.room`). In
-such a room the composer's place shows "<label> · nur lesen" ("Slack-Archiv 2014–2026 · nur
-lesen" without a label), and the views offer no reactions to add (no quick reactions, no
-picker; a tap on a reaction shows who reacted), no reply, thread reply, edit or delete, and no
-new thread; threads that exist open and read as usual. Every sender but the server's bots gets
-a grey "Slack" mark beside the name; a name or picture there opens nothing. The search has a
-"Slack-Archiv" filter (`types=archive`) beside "Chat"; a hit opens its room at the message, or
-its thread.
+**Messages imported from Slack are marked, nothing more.** The Slack history sits in the community's own rooms as their first messages. Each imported message carries `de.iphoneblog.imported` (`source` "slack", `channel`, `ts`) in its content, and its event time is the Slack time. The SDK drops unknown content keys, so `TimelineController` reads the event's JSON once per message and `Shim/ChatImported` keeps the result by event ID. The row then shows a grey "Slack" mark beside the author (not for the listed bots) and the channel ("#macos") after the time. Reactions, replies and threads work as in any room. In search they are chat hits with `origin` "slack", labelled "Slack"; the "Slack" scope asks for `types=chat&origin=slack` (hub#50).
 
 **Für dich: what concerns me, in one list.** Mentions of me (@me, @room, replies to my
 messages), threads I take part in with new replies (#one and the Blog's discussions), and the

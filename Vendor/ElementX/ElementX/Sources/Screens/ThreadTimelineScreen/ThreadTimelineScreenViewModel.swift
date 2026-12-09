@@ -108,7 +108,5 @@ class ThreadTimelineScreenViewModel: ThreadTimelineScreenViewModelType, ThreadTi
         if let powerLevels = roomInfo.powerLevels {
             state.canSendMessage = powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted)
         }
-        // iphoneblog: an imported archive room is read only (Shim/ChatArchive.swift).
-        if ChatArchive.isArchive(roomProxy.id) { state.canSendMessage = false }
     }
 }

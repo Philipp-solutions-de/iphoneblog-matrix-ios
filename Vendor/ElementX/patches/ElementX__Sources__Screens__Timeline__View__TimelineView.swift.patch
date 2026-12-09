@@ -1,16 +1,6 @@
 --- a/ElementX/Sources/Screens/Timeline/View/TimelineView.swift
 +++ b/ElementX/Sources/Screens/Timeline/View/TimelineView.swift
-@@ -44,6 +44,9 @@
-                                                              timelineKind: timelineContext.viewState.timelineKind,
-                                                              emojiProvider: timelineContext.viewState.emojiProvider)
-                     .makeActions()
-+                    // iphoneblog: an imported archive room offers no reactions, reply, edit or delete.
-+                    .flatMap { ChatArchive.isArchive(timelineContext.viewState.roomID)
-+                        ? $0.readOnly(emojiProvider: timelineContext.viewState.emojiProvider) : $0 }
-                 if let actions {
-                     TimelineItemMenu(item: info.item, actions: actions)
-                         .environmentObject(timelineContext)
-@@ -97,6 +100,7 @@
+@@ -97,6 +97,7 @@
      
      func updateUIViewController(_ uiViewController: TimelineTableViewController, context: Context) {
          context.coordinator.update(tableViewController: uiViewController)
