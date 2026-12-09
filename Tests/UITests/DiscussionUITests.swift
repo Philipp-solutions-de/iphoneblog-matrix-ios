@@ -57,8 +57,13 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "card-video-captions-off")
         // The screenshot takes seconds, and the controls hide 3 s after the last touch: show
         // them again before the tap, or it lands on the picture and only toggles the controls.
-        openCaptionsMenu(app).tap()
-        XCTAssertTrue(caption.waitForExistence(timeout: 20), "the switch did not turn the captions on")
+        // A tap can still meet the controls as they fade: then it only toggles them. The label
+        // says whether it reached the switch.
+        for _ in 0..<3 where openCaptionsMenu(app).label != "Untertitel aus" {
+            openCaptionsMenu(app).tap()
+        }
+        XCTAssertEqual(openCaptionsMenu(app).label, "Untertitel aus", "the switch did not turn the captions on")
+        XCTAssertTrue(caption.waitForExistence(timeout: 20), "captions on, but none over the video")
         attach(app, "card-video-captions-on")
 
         // The choice is kept: the next launch plays with captions.
