@@ -49,6 +49,11 @@ final class ThreadTimelineScreenCoordinator: CoordinatorProtocol {
     /// iphoneblog: the timeline's context, for sheets that draw pills (the caption's mentions).
     var timelineContext: TimelineViewModel.Context { timelineViewModel.context }
     private var composerViewModel: ComposerToolbarViewModelProtocol
+    /// iphoneblog: the thread's photos waiting above the text field (#233), set by the screen.
+    var attachments: ChatAttachmentTray? {
+        get { (composerViewModel as? ComposerToolbarViewModel)?.attachments }
+        set { (composerViewModel as? ComposerToolbarViewModel)?.attachments = newValue }
+    }
     private let userSettings: UserSettings
     
     private var cancellables = Set<AnyCancellable>()

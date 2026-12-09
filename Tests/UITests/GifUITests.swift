@@ -94,8 +94,9 @@ final class GifUITests: XCTestCase {
         sleep(1)
         gif.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         app.buttons["Add"].tap()
-        XCTAssertTrue(app.buttons["upload.send"].waitForExistence(timeout: 60), "no upload preview")
-        app.buttons["upload.send"].tap()
+        // Into the strip above the composer, then its Senden (#233: no upload preview).
+        XCTAssertTrue(app.buttons["composer.attachment"].firstMatch.waitForExistence(timeout: 60), "the GIF is not in the strip")
+        app.buttons["room-send_button"].firstMatch.tap()
         let info = try latestOwnImageInfo(after: before)
         XCTAssertEqual(info["mimetype"] as? String, "image/gif", "the GIF was converted: \(info)")
     }

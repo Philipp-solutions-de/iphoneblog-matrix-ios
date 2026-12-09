@@ -144,6 +144,27 @@ private struct ChatSheets {
     let roomProxy: JoinedRoomProxyProtocol
     /// The screen's timeline context, set once its timeline exists: pills in a caption need it.
     let timeline = ChatTimelineContextBox()
+    /// Picked photos waiting above the composer, sent by its Senden (#233).
+    let attachments: ChatAttachmentTray
+
+    init(session: ChatKitSession, presenter: ChatScreenPresenter, timelineController: TimelineControllerProtocol,
+         roomProxy: JoinedRoomProxyProtocol) {
+        self.session = session
+        self.presenter = presenter
+        self.timelineController = timelineController
+        self.roomProxy = roomProxy
+        attachments = ChatAttachmentTray { urls in
+            MediaUploadPreviewScreenViewModel(mediaURLs: urls,
+                                              caption: nil,
+                                              title: nil,
+                                              shouldShowCaptionWarning: false,
+                                              galleryEnabled: false,
+                                              mediaUploadingPreprocessor: MediaUploadingPreprocessor(userSettings: session.userSession.userSettings),
+                                              timelineController: timelineController,
+                                              clientProxy: session.clientProxy,
+                                              userIndicatorController: presenter.userIndicatorController)
+        }
+    }
 
     func emojiPicker(selectedEmojis: Set<String>, continuation: EmojiPickerScreenContinuation) {
         let coordinator = EmojiPickerScreenCoordinator(parameters: .init(mode: .reaction,
@@ -168,38 +189,14 @@ private struct ChatSheets {
                                                        orientationManager: ChatOrientationManager()) { [self] action in
             switch action {
             case .selectedMediaAtURLs(let urls):
-                uploadPreview(mediaURLs: urls, caption: caption)
+                // Into the strip above the composer, no preview (#233).
+                attachments.add(urls)
+                presenter.dismiss()
             case .cancel:
                 presenter.dismiss()
             }
         }
         presenter.present(coordinator)
-    }
-
-    func uploadPreview(mediaURLs: [URL], caption: NSAttributedString?) {
-        let parameters = MediaUploadPreviewScreenCoordinatorParameters(mediaURLs: mediaURLs,
-                                                                        caption: caption,
-                                                                        title: nil,
-                                                                        shouldShowCaptionWarning: false,
-                                                                        galleryEnabled: false,
-                                                                        mediaUploadingPreprocessor: MediaUploadingPreprocessor(userSettings: session.userSession.userSettings),
-                                                                        timelineController: timelineController,
-                                                                        clientProxy: session.clientProxy,
-                                                                        userIndicatorController: presenter.userIndicatorController,
-                                                                        completionSuggestionService: CompletionSuggestionService(roomProxy: roomProxy,
-                                                                                                                                 roomListPublisher: Just([]).eraseToAnyPublisher()),
-                                                                        mediaProvider: session.userSession.mediaProvider,
-                                                                        timelineContext: timeline.context)
-        let coordinator = MediaUploadPreviewScreenCoordinator(parameters: parameters)
-        var cancellable: AnyCancellable?
-        cancellable = coordinator.actions.sink { [presenter] action in
-            switch action {
-            case .dismiss:
-                presenter.dismiss()
-                cancellable?.cancel()
-            }
-        }
-        presenter.present(coordinator, inNavigation: true)
     }
 }
 
@@ -286,6 +283,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
         composerViewModel = ChatComposer.make(roomProxy: roomProxy, threadRootEventID: nil, session: session,
                                               itemFactory: itemFactory, timelineContext: timelineViewModel.context)
         sheets.timeline.context = timelineViewModel.context
+        composerViewModel.attachments = sheets.attachments
     }
 
     func start() {
@@ -356,6 +354,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
                                       // everywhere (Thorsten).
                                       subtitle: info.topic.flatMap { $0.isEmpty ? nil : $0 })
             .environment(\.chatComposerPlaceholder, ChatKitStrings.messageTo(title))
+            .environment(\.chatAttachmentTray, sheets.attachments)
             .environment(\.chatShowsEncryptionNote, info.isDirect))
     }
 
@@ -378,7 +377,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
                 ChatGIFLibrary.send(gif, on: timelineController, host: host)
             }
         case .displayMediaUploadPreviewScreen(let mediaURLs):
-            sheets.uploadPreview(mediaURLs: mediaURLs, caption: composerViewModel.context.plainComposerText)
+            sheets.attachments.add(mediaURLs) // pasted: into the strip too (#233)
         case .displayMediaPreview(let mediaPreviewViewModel):
             screenViewModel.displayMediaPreview(mediaPreviewViewModel)
         case .displaySenderDetails(let userID):
@@ -539,6 +538,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
                                                                    userIndicatorController: presenter.userIndicatorController)
         coordinator = ThreadTimelineScreenCoordinator(parameters: parameters)
         sheets.timeline.context = coordinator.timelineContext
+        coordinator.attachments = sheets.attachments
     }
 
     func start() {
@@ -589,7 +589,8 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
 
     func toPresentable() -> AnyView {
         AnyView(coordinator.toPresentable()
-            .environment(\.chatComposerPlaceholder, ChatKitStrings.replyPlaceholder))
+            .environment(\.chatComposerPlaceholder, ChatKitStrings.replyPlaceholder)
+            .environment(\.chatAttachmentTray, sheets.attachments))
     }
 
     private func handle(_ action: ThreadTimelineScreenCoordinatorAction) {
@@ -598,8 +599,8 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             sheets.emojiPicker(selectedEmojis: selectedEmojis, continuation: continuation)
         case .presentMediaUploadPicker(let mode, let caption):
             sheets.mediaPicker(source: mode.source, caption: caption)
-        case .presentMediaUploadPreviewScreen(let mediaURLs, let caption):
-            sheets.uploadPreview(mediaURLs: mediaURLs, caption: caption)
+        case .presentMediaUploadPreviewScreen(let mediaURLs, _):
+            sheets.attachments.add(mediaURLs) // pasted: into the strip too (#233)
         case .presentGIFLibrary:
             host?.pickGIF(roomID: roomID) { [weak self] gif in
                 guard let self else { return }
