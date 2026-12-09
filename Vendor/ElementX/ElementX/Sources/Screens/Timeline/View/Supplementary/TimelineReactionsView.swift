@@ -36,9 +36,6 @@ struct TimelineReactionsView: View {
         })
     }
     
-    /// iphoneblog: an imported archive room (Shim/ChatArchive.swift).
-    private var isArchive: Bool { ChatArchive.isArchive(context.viewState.roomID) }
-    
     var reactionsLayoutDirection: LayoutDirection {
         guard isLayoutRTL else { return layoutDirection }
         return layoutDirection == .leftToRight ? .rightToLeft : .leftToRight
@@ -48,11 +45,6 @@ struct TimelineReactionsView: View {
         layout {
             ForEach(reactions) { reaction in
                 TimelineReactionButton(reaction: reaction, mediaProvider: context.mediaProvider) { key in
-                    // iphoneblog: in an imported archive room a tap shows who reacted, adds nothing.
-                    if isArchive {
-                        context.send(viewAction: .displayReactionSummary(itemID: itemID, key: key))
-                        return
-                    }
                     feedbackGenerator.impactOccurred()
                     context.send(viewAction: .toggleReaction(key: key, itemID: itemID))
                 } showReactionSummary: { key in
@@ -74,19 +66,12 @@ struct TimelineReactionsView: View {
                 .environment(\.layoutDirection, layoutDirection)
             }
             
-            // iphoneblog: no adding in an imported archive room; the layout still wants the item.
-            if isArchive {
-                Color.clear.frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-                    .reactionLayoutItem(.addMore)
-            } else {
-                Button {
-                    context.send(viewAction: .displayEmojiPicker(itemID: itemID))
-                } label: {
-                    TimelineReactionAddMoreButtonLabel()
-                }
-                .reactionLayoutItem(.addMore)
+            Button {
+                context.send(viewAction: .displayEmojiPicker(itemID: itemID))
+            } label: {
+                TimelineReactionAddMoreButtonLabel()
             }
+            .reactionLayoutItem(.addMore)
         }
         .environment(\.layoutDirection, reactionsLayoutDirection)
         .animation(.easeInOut(duration: 0.1).disabledDuringTests(), value: reactions)

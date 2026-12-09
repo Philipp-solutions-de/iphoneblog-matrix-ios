@@ -47,7 +47,7 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot abort sending on \(itemID).")
              return
-@@ -340,11 +357,26 @@
+@@ -340,12 +357,27 @@
      
      // MARK: - Sending
      
@@ -64,16 +64,17 @@
                       inReplyToEventID: String?,
                       intentionalMentions: IntentionalMentions) async {
          MXLog.info("Send message in \(roomID)")
-+        
+         
 +        // iphoneblog: a reply in a thread shows at once (Shim/ChatPendingReplies): the SDK's
 +        // thread timeline has no local echo.
 +        var pendingID: String?
 +        if case .thread(let rootEventID) = timelineKind {
 +            pendingID = ChatPendingReplies.shared.add(roomID: roomID, threadRootID: rootEventID, body: message, html: html)
 +        }
-         
++        
          switch await activeTimeline.sendMessage(message,
                                                  html: html,
+                                                 inReplyToEventID: inReplyToEventID,
 @@ -356,6 +388,7 @@
              await donateSendMessageIntent()
          case .failure(let error):
@@ -90,7 +91,7 @@
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -516,14 +550,111 @@
+@@ -516,8 +550,26 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -117,10 +118,10 @@
          updateTimelineItemsCancellable = Task { [weak self] in
              for await (items, paginationState) in timelineUpdates.values {
                  await self?.updateTimelineItems(itemProxies: items, paginationState: paginationState)
-             }
+@@ -525,6 +577,85 @@
          }.asCancellable()
-+    }
-+    
+     }
+     
 +    /// iphoneblog: the thread's replies still on their way, as the room's local echo would show
 +    /// them (Shim/ChatPendingReplies). Each one leaves the book in the rebuild that brings its
 +    /// event, so it is never shown twice and the real row takes its place at the end.
@@ -153,7 +154,7 @@
 +                                              canBeRepliedTo: false, sender: sender,
 +                                              content: .init(body: reply.body), properties: properties))
 +        }
-     }
++    }
 +
 +    /// The unique IDs of ChatKit's own rows for pending thread replies start so
 +    /// (TimelineTableViewController swaps such a row for its event without animating).
@@ -199,9 +200,10 @@
 +        guard later.contains(where: { ($0 as? EventBasedTimelineItemProtocol)?.isOutgoing == false }) else { return }
 +        items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index + 1)
 +    }
-     
++    
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
+         isSwitchingTimelines = false
 @@ -570,6 +701,9 @@
              return newTimelineItems
          }.value
@@ -212,3 +214,15 @@
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
          case .paginating:
+@@ -602,6 +736,11 @@
+             let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
+             
+             if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {
++                // iphoneblog: whether Slack's importer wrote this message (Shim/ChatImported), read
++                // once per event from its JSON before the row is drawn.
++                if let eventID = eventTimelineItem.id.eventID, !ChatImported.isKnown(eventID) {
++                    ChatImported.record(eventID: eventID, json: eventTimelineItem.debugInfo.originalJSON)
++                }
+                 // Avoid fetching this over and over again as it changes states if it keeps failing to load
+                 // Errors will be handled again on appearance
+                 fetchEventDetails(for: messageTimelineItem,

@@ -43,8 +43,8 @@ struct TabViewSearch: ViewModifier {
 }
 
 /// The search field of the search tab, with Alle · Beiträge · Videos · Links ·
-/// Foyer · Slack-Archiv as its scopes (Slack-Archiv signed in only: anonymous readers get no
-/// archive hits).
+/// Foyer · Slack as its scopes (Slack signed in only: anonymous readers get no imported
+/// messages).
 struct SiteSearchField: ViewModifier {
     @ObservedObject var model: SiteSearchModel
 

@@ -13,7 +13,8 @@ import SwiftUI
 struct SiteSearchHit: Identifiable, Equatable, Sendable {
     enum Kind: String, Sendable {
         case post, one, video, link, chat, discussion
-        /// A message in an imported archive room, shaped like a chat hit.
+        /// The search API's older type for messages imported from Slack; shown like a chat hit
+        /// labelled "Slack". Newer answers send `chat` with `origin` "slack" instead.
         case archive
     }
 
@@ -49,6 +50,8 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
     /// A post that is a #one episode: "video" or "podcast" from the server (ADR-0010,
     /// "Episodes"), or "video" for a post merged with its own video. nil for an article.
     var episode: String?
+    /// A chat message imported from Slack (`origin` "slack"): labelled "Slack".
+    var isSlack = false
 
     /// "Im Video ab 12:34" under a merged post; empty without a video.
     var videoLine: String {
@@ -95,7 +98,7 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
 
 /// The filter chips over the list. Each names the server's types it shows.
 enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, posts, videos, links, chat, archive
+    case all, posts, videos, links, chat, slack
 
     var id: String { rawValue }
 
@@ -106,7 +109,7 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .videos: return "Videos"
         case .links: return "Links"
         case .chat: return "Foyer"
-        case .archive: return "Slack-Archiv"
+        case .slack: return "Slack"
         }
     }
 
@@ -119,18 +122,27 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .links: return [.link]
         // The Blog's discussions are chat too: replies under an article.
         case .chat: return [.chat, .discussion]
-        case .archive: return [.archive]
+        // Slack's history is chat in the community's rooms; `origin` narrows it.
+        case .slack: return Self.slackByOrigin ? [.chat] : [.archive]
         }
     }
 
-    /// The chips a reader sees: the archive only when signed in, since anonymous readers get no
-    /// archive hits.
+    /// `origin=slack`: only the messages imported from Slack (hub#50).
+    var origin: String? { self == .slack && Self.slackByOrigin ? "slack" : nil }
+
+    /// The Slack scope asks for `types=chat&origin=slack` (hub#50). False would ask for the older
+    /// type `archive` instead; hits of that type are labelled "Slack" either way.
+    static let slackByOrigin = true
+
+    /// The chips a reader sees: Slack only when signed in, since anonymous readers get no
+    /// imported messages.
     static func visible(signedIn: Bool) -> [SiteSearchFilter] {
-        signedIn ? allCases : allCases.filter { $0 != .archive }
+        signedIn ? allCases : allCases.filter { $0 != .slack }
     }
 
-    /// The chip's number from the answer's per-type counts.
+    /// The chip's number from the answer's per-type counts (the Slack chip's under "slack").
     func count(in counts: [String: Int]) -> Int {
+        if self == .slack { return (counts["slack"] ?? 0) + (counts["archive"] ?? 0) }
         guard let types else { return counts.values.reduce(0, +) }
         return types.reduce(0) { $0 + (counts[$1.rawValue] ?? 0) }
     }
@@ -181,6 +193,8 @@ struct SiteSearchResponse: Decodable {
         /// "video" or "podcast" on an episode's hit (ADR-0010, "Episodes").
         let episode: String?
         let discussion: MergedDiscussion?
+        /// "slack" on a chat message imported from Slack (hub#50); missing otherwise.
+        let origin: String?
     } // swiftlint:enable identifier_name
 
     struct MergedVideo: Decodable { // swiftlint:disable identifier_name
@@ -263,10 +277,11 @@ extension SiteSearchPage {
         var seen = Set<String>()
         let hits = response.hits.compactMap { hit -> SiteSearchHit? in
             guard let kind = SiteSearchHit.Kind(rawValue: hit.type), seen.insert(hit.id).inserted else { return nil }
+            let isSlack = kind == .archive || (kind == .chat && hit.origin == "slack")
             return SiteSearchHit(
                 id: hit.id,
                 kind: kind,
-                label: hit.label ?? kind.fallbackLabel,
+                label: isSlack ? "Slack" : hit.label ?? kind.fallbackLabel,
                 title: SearchMarkup.attributed(hit.title ?? "", markFont: .system(size: 16, weight: .bold)),
                 snippet: SearchMarkup.attributed(hit.snippet ?? ""),
                 meta: meta(hit, kind: kind),
@@ -284,7 +299,8 @@ extension SiteSearchPage {
                 discussionCount: hit.discussion?.count ?? 0,
                 discussionLink: hit.discussion?.deep_link.flatMap(URL.init(string:)),
                 discussionRoot: hit.discussion?.thread_root,
-                episode: hit.episode ?? (hit.video != nil ? "video" : nil))
+                episode: hit.episode ?? (hit.video != nil ? "video" : nil),
+                isSlack: isSlack)
         }
         return SiteSearchPage(total: response.total, counts: response.counts ?? [:], hits: hits)
     }
@@ -337,7 +353,7 @@ extension SiteSearchHit.Kind {
         case .link: return "Link"
         case .chat: return "Foyer"
         case .discussion: return "Diskussion"
-        case .archive: return "Slack-Archiv"
+        case .archive: return "Slack"
         }
     }
 }
@@ -382,12 +398,13 @@ struct SiteSearchClient: Sendable {
 
     static let anonymous = SiteSearchClient(endpoint: defaultEndpoint, token: { nil }, refresh: { })
 
-    func request(query: String, types: [SiteSearchHit.Kind]?, page: Int, token: String?) -> URLRequest? {
+    func request(query: String, types: [SiteSearchHit.Kind]?, origin: String? = nil, page: Int, token: String?) -> URLRequest? {
         guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
         var items = [URLQueryItem(name: "q", value: String(query.prefix(200))),
                      URLQueryItem(name: "page", value: String(page)),
                      URLQueryItem(name: "limit", value: String(Self.limit))]
         if let types { items.append(URLQueryItem(name: "types", value: types.map(\.rawValue).joined(separator: ","))) }
+        if let origin { items.append(URLQueryItem(name: "origin", value: origin)) }
         components.queryItems = items
         guard let url = components.url else { return nil }
         var request = URLRequest(url: url)
@@ -396,10 +413,10 @@ struct SiteSearchClient: Sendable {
         return request
     }
 
-    func search(_ query: String, types: [SiteSearchHit.Kind]?, page: Int) async throws -> SiteSearchPage {
+    func search(_ query: String, types: [SiteSearchHit.Kind]?, origin: String? = nil, page: Int) async throws -> SiteSearchPage {
         var token = await token()
         for attempt in 0..<3 {
-            guard let request = request(query: query, types: types, page: page, token: token) else { throw SiteSearchError.failed }
+            guard let request = request(query: query, types: types, origin: origin, page: page, token: token) else { throw SiteSearchError.failed }
             let (data, response) = try await transport(request)
             try Task.checkCancellation()
             switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
@@ -470,8 +487,8 @@ final class SiteSearchModel: ObservableObject {
     func setAccount(token: (@Sendable () async -> String?)?, refresh: @escaping @Sendable () async -> Void) {
         client = SiteSearchClient(endpoint: client.endpoint, token: token ?? { nil }, refresh: refresh, transport: client.transport)
         signedIn = token != nil
-        // Signed out, the archive chip goes; its hits were the account's.
-        if !signedIn, filter == .archive { filter = .all }
+        // Signed out, the Slack chip goes; its hits were the account's.
+        if !signedIn, filter == .slack { filter = .all }
         if !trimmed.isEmpty { schedule(pause: false) }
     }
 
@@ -499,13 +516,13 @@ final class SiteSearchModel: ObservableObject {
             return
         }
         state = .searching
-        let generation = generation, types = filter.types, client = client
+        let generation = generation, types = filter.types, origin = filter.origin, client = client
         task = Task { [weak self] in
             if pause {
                 do { try await Task.sleep(for: Self.typingPause) } catch { return }
             }
             let result: Result<SiteSearchPage, Error>
-            do { result = .success(try await client.search(term, types: types, page: 1)) } catch { result = .failure(error) }
+            do { result = .success(try await client.search(term, types: types, origin: origin, page: 1)) } catch { result = .failure(error) }
             self?.finish(result, generation: generation, page: 1)
         }
     }
@@ -513,10 +530,10 @@ final class SiteSearchModel: ObservableObject {
     func loadMore() {
         guard canLoadMore else { return }
         loadingMore = true
-        let generation = generation, types = filter.types, client = client, term = trimmed, next = page + 1
+        let generation = generation, types = filter.types, origin = filter.origin, client = client, term = trimmed, next = page + 1
         moreTask = Task { [weak self] in
             let result: Result<SiteSearchPage, Error>
-            do { result = .success(try await client.search(term, types: types, page: next)) } catch { result = .failure(error) }
+            do { result = .success(try await client.search(term, types: types, origin: origin, page: next)) } catch { result = .failure(error) }
             self?.finish(result, generation: generation, page: next)
         }
     }

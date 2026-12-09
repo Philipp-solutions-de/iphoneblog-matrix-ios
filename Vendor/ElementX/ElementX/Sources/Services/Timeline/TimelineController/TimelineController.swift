@@ -736,6 +736,11 @@ class TimelineController: TimelineControllerProtocol {
             let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
             
             if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {
+                // iphoneblog: whether Slack's importer wrote this message (Shim/ChatImported), read
+                // once per event from its JSON before the row is drawn.
+                if let eventID = eventTimelineItem.id.eventID, !ChatImported.isKnown(eventID) {
+                    ChatImported.record(eventID: eventID, json: eventTimelineItem.debugInfo.originalJSON)
+                }
                 // Avoid fetching this over and over again as it changes states if it keeps failing to load
                 // Errors will be handled again on appearance
                 fetchEventDetails(for: messageTimelineItem,

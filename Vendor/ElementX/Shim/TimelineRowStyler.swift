@@ -127,7 +127,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 // button (24), so the name sits 3 to 4 pt lower than the row's top (Thorsten,
                 // 2026-12-06: "nicht mit dem Benutzernamen aligned").
                 .padding(.top, 4)
-                .onTapGesture { openSender() }
+                .onTapGesture { context.send(viewAction: .tappedOnSenderDetails(sender: timelineItem.sender)) }
                 .highPriorityGesture(shareContactGesture)
                 .accessibilityHidden(true)
         } else {
@@ -139,26 +139,12 @@ struct TimelineItemRowStylerView<Content: View>: View {
     /// the rest of the row keeps the message's own long press.
     private var shareContactGesture: some Gesture {
         LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-            guard !isArchive else { return }
             ChatKitContacts.share?(timelineItem.sender.id)
         }
     }
 
     /// Listed by the chat server as a bot (ChatKitBots), never guessed from the name.
     private var isBot: Bool { ChatKitBots.isBot(timelineItem.sender.id) }
-
-    /// An imported archive room (ChatArchive): read only, its senders marked "Slack", their
-    /// names and pictures open nothing.
-    private var isArchive: Bool { ChatArchive.isArchive(context.viewState.roomID) }
-
-    /// Whether this message can be answered here: never in an archive room.
-    private var canReply: Bool { timelineItem.canBeRepliedTo && !isArchive }
-
-    /// A tap on a name or picture: the profile, except in an archive room.
-    private func openSender() {
-        guard !isArchive else { return }
-        context.send(viewAction: .tappedOnSenderDetails(sender: timelineItem.sender))
-    }
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -173,22 +159,31 @@ struct TimelineItemRowStylerView<Content: View>: View {
                     Color.clear.accessibilityElement().accessibilityIdentifier("row.senderName")
                 }
                 #endif
-                .onTapGesture { openSender() }
+                .onTapGesture { context.send(viewAction: .tappedOnSenderDetails(sender: timelineItem.sender)) }
                 .highPriorityGesture(shareContactGesture)
             if isBot { ChatBotPill().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 } }
-            if ChatArchive.marksSender(roomID: context.viewState.roomID, senderID: timelineItem.sender.id) {
+            // Imported from Slack (ChatImported): the mark, then the time, then the channel.
+            if ChatImported.marksSender(eventID: timelineItem.id.eventID, senderID: timelineItem.sender.id) {
                 ChatSlackMark().alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
             }
             Text(ChatTimeLabel.short(timelineItem.timestamp))
                 .font(style.fonts.time)
                 .foregroundStyle(style.colors.ink3)
                 .accessibilityHidden(true)
+            if let channel = ChatImported.channelLabel(eventID: timelineItem.id.eventID) {
+                Text(channel)
+                    .font(style.fonts.time)
+                    .foregroundStyle(style.colors.ink3)
+                    .lineLimit(1)
+                    .accessibilityLabel("aus Slack, \(channel)")
+                    .accessibilityIdentifier("slack-channel")
+            }
             Spacer(minLength: 8)
             // A visible way to react (testers: reactions were "mega versteckt" behind the long
             // press, which stays); next to existing reactions Element X has its own + button.
             // It offers the web's quick reactions first, 👍 👀 🙌, and the full picker behind
             // "Reaktion hinzufügen" (Shim/QuickReactions.swift).
-            if canReply, !isMessageSelectionActive {
+            if timelineItem.canBeRepliedTo, !isMessageSelectionActive {
                 Button {
                     let itemID = timelineItem.id
                     let given = Set(timelineItem.properties.reactions.filter(\.isHighlighted).map(\.key))
@@ -211,7 +206,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // Reply in thread, as the web's hover bar: next to the reaction button, on the
             // sender's first message (architecture.md, "Threads work as in Slack"). It opens the
             // thread with the keyboard up; a tap on the message opens it to read.
-            if canReply, !isMessageSelectionActive, !context.viewState.timelineKind.isThread {
+            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, !context.viewState.timelineKind.isThread {
                 Button {
                     if let eventID = timelineItem.id.eventID { ChatReplyRequests.shared.rootEventID = eventID }
                     context.send(viewAction: .displayThread(itemID: timelineItem.id))
@@ -280,7 +275,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         // request). Inside a thread the right swipe does nothing at all, no icon either (Philip,
         // 2026-11-18). MessageSwipe keeps the screen's left edge free for swipe-back.
         .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
-                      allowsRight: { !context.viewState.timelineKind.isThread && !isArchive }) {
+                      allowsRight: { !context.viewState.timelineKind.isThread }) {
             CompoundIcon(\.threads)
                 .foregroundColor(style.colors.accent)
                 .accessibilityHidden(true)
@@ -289,7 +284,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .foregroundColor(style.colors.ink2)
                 .accessibilityHidden(true)
         } swipedRight: {
-            guard !context.viewState.timelineKind.isThread, !isArchive else { return }
+            guard !context.viewState.timelineKind.isThread else { return }
             context.send(viewAction: .displayThread(itemID: timelineItem.id))
         } swipedLeft: {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
@@ -299,8 +294,6 @@ struct TimelineItemRowStylerView<Content: View>: View {
     private func openThreadUnlessLink() {
         guard !context.viewState.timelineKind.isThread, !isMessageSelectionActive,
               timelineItem.canBeRepliedTo else { return }
-        // An archive room's message opens a thread only when it has one: no new threads there.
-        if isArchive, timelineItem.properties.threadSummary == nil { return }
         // The text view reports a link on touch-up too; give it a moment to do so.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             if let linkTappedAt, Date.now.timeIntervalSince(linkTappedAt) < 0.6 { return }

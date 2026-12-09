@@ -61,7 +61,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitReads.isOnScreen = nil
         ChatKitReads.seen = nil
         ChatKitBots.ids = []
-        ChatArchive.label = { _ in nil }
+        ChatImported.reset()
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
@@ -132,7 +132,6 @@ final class ElementXChatScreens: ChatScreenProviding {
     }
 
     func setBots(_ ids: Set<String>) { ChatKitBots.ids = ids }
-    func setArchiveRooms(_ labels: [String: String]) { ChatArchive.label = { labels[$0] } }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
     func setPinnableRooms(_ roomIDs: Set<String>) {
         if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }
