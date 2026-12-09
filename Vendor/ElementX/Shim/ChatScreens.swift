@@ -667,6 +667,7 @@ enum ChatKitStrings {
     static let pin = "Anpinnen"
     static let unpin = "Lösen"
     static let markRead = "Als gelesen markieren"
+    static let markUnread = "Als ungelesen markieren"
     static let markReadShort = "Gelesen"
     static let pinned = "angepinnt"
     /// Hiding a thread from the Threads list, and back (Thorsten, 2026-12-06).

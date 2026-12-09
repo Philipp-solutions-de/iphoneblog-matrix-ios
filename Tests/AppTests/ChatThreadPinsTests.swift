@@ -129,6 +129,11 @@ final class ChatThreadMenuTests: XCTestCase {
         // Hidden (and so unpinned): "Einblenden", never "Ausblenden" (v1.0.0-rc3).
         XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: true), [.pin, .unhide])
         XCTAssertEqual(ChatThreadMenu.items(canPin: false, isPinned: false, canMarkRead: false, isHidden: false), [.hide])
+        // Read: "Als ungelesen markieren" (iOS #280); unread: only "Als gelesen markieren".
+        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, canMarkUnread: true, isHidden: false),
+                       [.pin, .markUnread, .hide])
+        XCTAssertEqual(ChatThreadMenu.items(canPin: false, isPinned: false, canMarkRead: true, canMarkUnread: true, isHidden: false),
+                       [.markRead, .hide])
     }
 
     /// Every state the menu shows is a new row identity, so SwiftUI builds the menu anew.

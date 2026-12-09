@@ -57,6 +57,10 @@ final class ForYouModel: ObservableObject {
     @Published private(set) var mentionItems: [MentionsModel.Mention] = []
     /// Thread names by `roomID|root` (ThreadNames).
     @Published private(set) var threadNames: [String: String] = [:]
+    /// Threads marked "ungelesen" by `roomID|root` (ThreadMarks), here or on the web.
+    @Published private(set) var markedThreads: Set<String> = []
+    /// Rooms marked "ungelesen" (m.marked_unread), for a room's own messages.
+    @Published private(set) var markedRooms: Set<String> = []
 
     private weak var session: ChatSession?
     private var watches = Set<AnyCancellable>()
@@ -66,6 +70,7 @@ final class ForYouModel: ObservableObject {
         session.mentions.$items
             .sink { [weak self, weak session] items in
                 self?.mentionItems = items
+                session?.threadMarks.watch(Set(items.map(\.roomID)))
                 var seen = Set<String>()
                 var roots: [(roomID: String, rootEventID: String, creator: String?)] = []
                 for item in items {
@@ -80,6 +85,7 @@ final class ForYouModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self, weak session] threads in
                 self?.threads = threads
+                session?.threadMarks.watch(Set(threads.map(\.roomID)))
                 // The names of these threads, for "Für dich" and the Threads list.
                 Task { await session?.threadNames.load(threads.map { ($0.roomID, $0.rootEventID, $0.rootSenderID) }) }
             }
@@ -92,6 +98,8 @@ final class ForYouModel: ObservableObject {
             .sink { [weak session] ids in
                 // Only #one's threads can be pinned (pinned threads, agreed with the web).
                 ChatScreens.element.setPinnableRooms(Set(ids))
+                // Every #one thread can carry an "ungelesen" flag (the Threads list shows them all).
+                session?.threadMarks.watch(Set(ids))
                 Task { await session?.threadNames.discover(roomIDs: ids) }
             }
             .store(in: &watches)
@@ -106,6 +114,14 @@ final class ForYouModel: ObservableObject {
                 self?.threadNames = $0
                 for screens in ChatScreens.all { screens.setThreadNames($0) }
             }
+            .store(in: &watches)
+        session.threadMarks.$marked
+            .sink { [weak self] in self?.markedThreads = $0 }
+            .store(in: &watches)
+        session.rooms.$rooms
+            .map { Set($0.filter(\.isMarkedUnread).map(\.id)) }
+            .removeDuplicates()
+            .sink { [weak self] in self?.markedRooms = $0 }
             .store(in: &watches)
         session.rooms.$rooms.combineLatest(session.rooms.$channelIDs)
             .map { rooms, channels in
@@ -125,7 +141,7 @@ final class ForYouModel: ObservableObject {
         let mentions = mentionItems.map(Item.mention)
         let threads = self.threads.map(Item.thread)
         let all: [Item] = switch filter {
-        case .all: mentions + threads.filter(\.isUnread)
+        case .all: mentions + threads.filter(isUnread)
         case .mentions: mentions
         case .threads: threads
         }
@@ -188,7 +204,7 @@ final class ForYouModel: ObservableObject {
         }
         var threadsBy: [String: InvolvedThread] = [:]
         if filter != .mentions {
-            for thread in threads where filter == .threads || thread.isUnread || mentionsBy[Self.key(thread.roomID, thread.rootEventID)] != nil {
+            for thread in threads where filter == .threads || isUnread(thread) || mentionsBy[Self.key(thread.roomID, thread.rootEventID)] != nil {
                 threadsBy[Self.key(thread.roomID, thread.rootEventID)] = thread
             }
         }
@@ -208,16 +224,36 @@ final class ForYouModel: ObservableObject {
         return keys.compactMap { key in
             Self.conversation(key: key, mentions: (mentionsBy[key] ?? []).sorted { $0.date > $1.date },
                               thread: threadsBy[key], room: roomsBy[key], name: threadNames[key], me: me,
-                              shownElsewhere: roomsBy[key].flatMap { shown[$0.id] } ?? [])
+                              shownElsewhere: roomsBy[key].flatMap { shown[$0.id] } ?? [],
+                              marked: isMarked(key))
         }
         .sorted { $0.date > $1.date }
     }
 
-    private static func key(_ roomID: String, _ root: String?) -> String { roomID + "|" + (root ?? "") }
+    static func key(_ roomID: String, _ root: String?) -> String { roomID + "|" + (root ?? "") }
+
+    /// A thread with new replies, or marked "ungelesen".
+    func isUnread(_ thread: InvolvedThread) -> Bool {
+        thread.isUnread || markedThreads.contains(Self.key(thread.roomID, thread.rootEventID))
+    }
+
+    private func isUnread(_ item: Item) -> Bool {
+        switch item {
+        case .mention(let mention): mention.unread
+        case .thread(let thread): isUnread(thread)
+        }
+    }
+
+    /// The conversation `roomID|root` carries an "ungelesen" flag: the thread's (ThreadMarks), or
+    /// for a room's own messages the room's (m.marked_unread).
+    private func isMarked(_ key: String) -> Bool {
+        guard let bar = key.firstIndex(of: "|") else { return false }
+        return key[key.index(after: bar)...].isEmpty ? markedRooms.contains(String(key[..<bar])) : markedThreads.contains(key)
+    }
 
     private static func conversation(key: String, mentions: [MentionsModel.Mention], thread: InvolvedThread?,
                                      room: RoomNews?, name: String? = nil, me: String,
-                                     shownElsewhere: Set<String> = []) -> Conversation? {
+                                     shownElsewhere: Set<String> = [], marked: Bool = false) -> Conversation? {
         let newest = mentions.first
         guard let roomID = newest?.roomID ?? thread?.roomID ?? room?.id else { return nil }
         let root = newest?.threadRoot ?? thread?.rootEventID
@@ -264,9 +300,10 @@ final class ForYouModel: ObservableObject {
         // With a mention here, the mention decides: read it, and the row is read, even when the
         // room still counts other messages (ReadStateUITests; the room's count can lag behind an
         // unthreaded receipt). Without one, the room's unread messages count.
-        let unread = mentions.isEmpty
+        // Marked "ungelesen" (ThreadMarks, m.marked_unread): unread, though everything is read.
+        let unread = max(mentions.isEmpty
             ? max(thread?.isUnread == true ? 1 : 0, room?.unread ?? 0)
-            : max(unreadMentions, thread?.isUnread == true ? 1 : 0)
+            : max(unreadMentions, thread?.isUnread == true ? 1 : 0), marked ? 1 : 0)
         let date = [newest?.date, thread?.lastActivity, room?.date].compactMap { $0 }.max() ?? .distantPast
         let open: Conversation.Open = if let root, thread != nil || newest == nil {
             .thread(roomID: roomID, root: root)
@@ -292,12 +329,61 @@ final class ForYouModel: ObservableObject {
     }
 
     func unreadCount(_ filter: Filter) -> Int {
-        items(filter).filter(\.isUnread).count + (filter == .all ? rooms.count : 0)
+        items(filter).filter(isUnread).count + (filter == .all ? rooms.count : 0)
+            + (filter == .all ? markedRooms.intersection(mentionItems.filter { $0.threadRoot == nil }.map(\.roomID)).count : 0)
     }
 
     /// The tab's badge: unread mentions and threads with new replies.
-    var badge: Int {
-        mentionItems.filter(\.unread).count + threads.filter(\.isUnread).count
+    var badge: Int { Self.badge(mentions: mentionItems, threads: threads, marked: markedThreads) }
+
+    /// Unread mentions, threads with new replies, and the threads marked "ungelesen" that Für
+    /// dich shows (one you are in, or with a mention) and that count nowhere else yet.
+    static func badge(mentions: [MentionsModel.Mention], threads: [InvolvedThread], marked: Set<String>) -> Int {
+        let unreadMentions = mentions.filter(\.unread)
+        var counted = Set(unreadMentions.map { key($0.roomID, $0.threadRoot) })
+        var shown = Set(mentions.compactMap { mention in mention.threadRoot.map { key(mention.roomID, $0) } })
+        var count = unreadMentions.count
+        for thread in threads {
+            let id = key(thread.roomID, thread.rootEventID)
+            shown.insert(id)
+            if thread.isUnread { count += 1; counted.insert(id) }
+        }
+        return count + marked.intersection(shown).subtracting(counted).count
+    }
+
+    // MARK: Read and unread
+
+    /// "Als gelesen markieren" on one entry (the web's readRow): its unread mentions get their
+    /// receipts, its thread counts as seen, its "ungelesen" flag goes; a room's own messages are
+    /// read up to the newest.
+    func markRead(_ conversation: Conversation) async {
+        guard let session else { return }
+        let unread = mentionItems.filter { $0.unread && Self.key($0.roomID, $0.threadRoot) == conversation.id }
+        if !unread.isEmpty { await session.mentions.markRead(unread) }
+        if let root = conversation.threadRoot {
+            let seen = threads.filter { $0.roomID == conversation.roomID && $0.rootEventID == root }
+            if !seen.isEmpty { ChatScreens.element.markThreadsSeen(seen) }
+            await session.threadMarks.set(roomID: conversation.roomID, root: root, marked: false)
+        } else {
+            let room = try? session.client.getRoom(roomId: conversation.roomID)
+            if conversation.reason == .room { try? await room?.markAsRead(receiptType: .read) }
+            if markedRooms.contains(conversation.roomID) { try? await room?.setUnreadFlag(newValue: false) }
+        }
+    }
+
+    /// "Als ungelesen markieren": the thread's flag (ThreadMarks), or for a room's own messages the
+    /// room's (m.marked_unread), as the web sets them.
+    func markUnread(_ conversation: Conversation) async {
+        guard let session else { return }
+        if let root = conversation.threadRoot {
+            await session.threadMarks.set(roomID: conversation.roomID, root: root, marked: true)
+        } else {
+            do {
+                try await session.client.getRoom(roomId: conversation.roomID)?.setUnreadFlag(newValue: true)
+            } catch {
+                session.router.notice = "Das ließ sich gerade nicht als ungelesen markieren."
+            }
+        }
     }
 
     /// "Alle gelesen" for exactly what the filter shows: mentions through their receipts,
@@ -308,6 +394,14 @@ final class ForYouModel: ObservableObject {
         if filter != .mentions {
             let unread = threads.filter(\.isUnread)
             if !unread.isEmpty { ChatScreens.element.markThreadsSeen(unread) }
+        }
+        // The "ungelesen" flags of what the filter shows go too (the web's markAll).
+        for conversation in conversations(filter, me: session.userID) {
+            if let root = conversation.threadRoot, markedThreads.contains(conversation.id) {
+                await session.threadMarks.set(roomID: conversation.roomID, root: root, marked: false)
+            } else if conversation.threadRoot == nil, markedRooms.contains(conversation.roomID) {
+                try? await session.client.getRoom(roomId: conversation.roomID)?.setUnreadFlag(newValue: false)
+            }
         }
         if filter == .all {
             for room in rooms {

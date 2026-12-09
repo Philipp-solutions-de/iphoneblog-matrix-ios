@@ -23,6 +23,8 @@ final class ChatSession: ObservableObject, ChatHost {
     let forYou = ForYouModel()
     /// Thread names (de.iphoneblog.thread.name), for the thread screen, Threads and "Für dich".
     let threadNames = ThreadNames()
+    /// Threads marked "ungelesen", here or on the web (ThreadMarks).
+    let threadMarks = ThreadMarks()
     let notificationPrefs = NotificationPrefs()
     let router: Router
     /// The Blog room and whether this person may use #one-Chat; set once sync runs.
@@ -125,6 +127,7 @@ final class ChatSession: ObservableObject, ChatHost {
         StartTrace.mark("chat screens ready")
         mentions.attach(to: self)
         threadNames.attach(to: self)
+        threadMarks.attach(to: self)
         forYou.attach(to: self)
         notificationPrefs.attach(to: self)
         // The #one rooms, the bots, the name and the picture load beside the screens, not before
@@ -211,6 +214,8 @@ final class ChatSession: ObservableObject, ChatHost {
         restartAttempt = 0
         await syncService?.start()
         mentions.reload()
+        // The web may have marked a thread "ungelesen" meanwhile.
+        threadMarks.reload()
     }
 
     /// Finds the Blog room (joining it if needed, it is open to everyone) and the #one room,
@@ -253,16 +258,18 @@ final class ChatSession: ObservableObject, ChatHost {
             .sink { [weak self] _ in Task { await self?.refreshMembership() } }
         // The tab badges and each room's mention count follow the room list and @Mentions.
         badgeWatch = rooms.$rooms.combineLatest(mentions.$items, $isOneMember, forYou.$threads)
+            .combineLatest(threadMarks.$marked)
             .receive(on: RunLoop.main)
-            .sink { [weak self] rooms, items, member, threads in
+            .sink { [weak self] values, marked in
+                let (rooms, items, member, threads) = values
                 guard let self else { return }
                 let byRoom = items.filter(\.unread).reduce(into: [String: Int]()) { $0[$1.roomID, default: 0] += 1 }
                 self.rooms.serverMentions = byRoom
                 // Every #one room counts towards the #one-Chat badge.
                 let channels = self.rooms.channelIDs
                 let chat = member ? rooms.filter { channels.contains($0.id) }.reduce(0) { $0 + $1.unreadMessages } : 0
-                // Für dich: unread mentions and threads with new replies.
-                let unread = items.filter(\.unread).count + threads.filter(\.isUnread).count
+                // Für dich: unread mentions, threads with new replies, threads marked "ungelesen".
+                let unread = ForYouModel.badge(mentions: items, threads: threads, marked: marked)
                 if router.chatBadge != chat { router.chatBadge = chat }
                 if router.forYouBadge != unread { router.forYouBadge = unread }
                 self.setIconBadge(chat + unread)

@@ -169,13 +169,18 @@ final class ChatThreadActivity: ObservableObject {
     /// A thread was opened: its replies are seen now.
     func markSeen(roomID: String, rootEventID: String) {
         ChatThreadSeen.markSeen(roomID: roomID, rootEventID: rootEventID)
+        // Opened or read: an "ungelesen" flag goes too (ChatThreadMarks), as on the web.
+        ChatThreadMarks.shared.clear(roomID: roomID, rootEventID: rootEventID)
         recountInvolved()
         objectWillChange.send()
     }
 
     private func recountInvolved() {
+        // A thread marked "ungelesen" (ChatThreadMarks) stays counted whatever its receipt says.
+        let marked = ChatThreadMarks.shared.marked
         let count = involved.filter {
-            ChatThreadSeen.isUnread(key: $0.key, lastActivity: $0.value, receipt: threads[$0.key]?.receiptRead)
+            marked.contains($0.key)
+                || ChatThreadSeen.isUnread(key: $0.key, lastActivity: $0.value, receipt: threads[$0.key]?.receiptRead)
         }.count
         if count != unreadInvolved { unreadInvolved = count }
     }
@@ -263,6 +268,7 @@ final class ChatThreadsListModel: ObservableObject {
     private var participated: [String: Set<String>] = [:]
 
     private var namesWatch: AnyCancellable?
+    private var marksWatch: AnyCancellable?
     private var pinsWatch: AnyCancellable?
     private var hiddenWatch: AnyCancellable?
 
@@ -286,6 +292,9 @@ final class ChatThreadsListModel: ObservableObject {
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
         // A thread named later joins the list.
         namesWatch = ChatKitThreadNames.shared.$names.dropFirst().removeDuplicates()
+            .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
+        // A thread marked "ungelesen" here or on the web counts in the Threads row.
+        marksWatch = ChatThreadMarks.shared.$marked.dropFirst().removeDuplicates()
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
     }
 
@@ -427,7 +436,7 @@ final class ChatThreadsListModel: ObservableObject {
         for entry in entries where articleTitles[entry.rootEventID] == nil { lookUpArticle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
         let hidden = ChatThreadHidden.shared
         let unread = entries.filter {
-            $0.isMine && ChatThreadSeen.isUnread($0) && !hidden.isHidden(roomID: $0.roomID, rootEventID: $0.rootEventID)
+            ChatThreadSeen.showsUnread($0) && !hidden.isHidden(roomID: $0.roomID, rootEventID: $0.rootEventID)
         }
         ChatThreadActivity.shared.update(activity, unreadInvolved: unread.count,
                                          involved: Dictionary(unread.map { ($0.id, $0.lastActivity) }, uniquingKeysWith: { a, _ in a }))
@@ -652,7 +661,17 @@ enum ChatThreadSeen {
     /// offered "Gelesen" once its newest reply had loaded, and the first left swipe did not hide
     /// it (ChatThreadSeenTests).
     static func offersMarkRead(_ entry: ChatThreadEntry) -> Bool {
-        entry.latestEventID != nil && entry.isMine && isUnread(entry)
+        isMarked(entry) || (entry.latestEventID != nil && entry.isMine && isUnread(entry))
+    }
+
+    /// The row shows the thread unread: yours with a newer reply from someone else, or any
+    /// thread marked "ungelesen" (ChatThreadMarks), here or on the web.
+    static func showsUnread(_ entry: ChatThreadEntry) -> Bool {
+        isMarked(entry) || (entry.isMine && isUnread(entry))
+    }
+
+    private static func isMarked(_ entry: ChatThreadEntry) -> Bool {
+        ChatThreadMarks.shared.isMarked(roomID: entry.roomID, rootEventID: entry.rootEventID)
     }
 
     /// One rule for the tile badge, "Für dich", the Threads row's count and the row itself
@@ -723,12 +742,14 @@ nonisolated enum ChatThreadSections {
 /// ThreadsUITests.testASwipePinsAThreadOnTop), so "Einblenden" was not there to tap. A new
 /// identity for every state the menu shows builds the menu anew.
 nonisolated enum ChatThreadMenu {
-    enum Item: String, Equatable { case pin, unpin, markRead, hide, unhide }
+    enum Item: String, Equatable { case pin, unpin, markRead, markUnread, hide, unhide }
 
-    static func items(canPin: Bool, isPinned: Bool, canMarkRead: Bool, isHidden: Bool) -> [Item] {
+    /// `canMarkUnread`: the thread shows read, and the app can flag it (ChatThreadMarks).
+    static func items(canPin: Bool, isPinned: Bool, canMarkRead: Bool, canMarkUnread: Bool = false,
+                      isHidden: Bool) -> [Item] {
         var items: [Item] = []
         if canPin { items.append(isPinned ? .unpin : .pin) }
-        if canMarkRead { items.append(.markRead) }
+        if canMarkRead { items.append(.markRead) } else if canMarkUnread { items.append(.markUnread) }
         items.append(isHidden ? .unhide : .hide)
         return items
     }
@@ -742,6 +763,7 @@ struct ChatThreadsListView: View {
     @StateObject var model: ChatThreadsListModel
     @ObservedObject private var pins = ChatThreadPins.shared
     @ObservedObject private var hidden = ChatThreadHidden.shared
+    @ObservedObject private var marks = ChatThreadMarks.shared
     let mediaProvider: MediaProviderProtocol?
     let open: (ChatThreadEntry) -> Void
     /// Cards or two-line rows, switched in place and kept (Thorsten, 2026-12-06, design A2).
@@ -766,6 +788,7 @@ struct ChatThreadsListView: View {
     private func hideTitle(_ entry: ChatThreadEntry) -> String { isHiddenEntry(entry) ? ChatKitStrings.unhide : ChatKitStrings.hide }
     private func hideSymbol(_ entry: ChatThreadEntry) -> String { isHiddenEntry(entry) ? "eye" : "eye.slash" }
     private func canMarkRead(_ entry: ChatThreadEntry) -> Bool { ChatThreadSeen.offersMarkRead(entry) }
+    private func canMarkUnread(_ entry: ChatThreadEntry) -> Bool { marks.set != nil && !ChatThreadSeen.showsUnread(entry) }
 
     /// Pin or unpin; pinning a hidden thread shows it again.
     private func togglePin(_ entry: ChatThreadEntry) async {
@@ -844,6 +867,7 @@ struct ChatThreadsListView: View {
         .onAppear {
             Task { await pins.load() }
             Task { await hidden.load() }
+            marks.refresh?()
         }
     }
 
@@ -919,7 +943,7 @@ struct ChatThreadsListView: View {
             ChatThreadActivity.shared.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
             open(entry)
         } label: {
-            ChatThreadRow(entry: entry, isUnread: entry.isMine && ChatThreadSeen.isUnread(entry), compact: compact,
+            ChatThreadRow(entry: entry, isUnread: ChatThreadSeen.showsUnread(entry), compact: compact,
                           mediaProvider: mediaProvider)
         }
         .buttonStyle(.plain)
@@ -951,6 +975,10 @@ struct ChatThreadsListView: View {
                     Button { Task { await model.markRead(entry) } } label: {
                         Label(ChatKitStrings.markRead, systemImage: "checkmark.circle")
                     }
+                case .markUnread:
+                    Button { marks.mark(roomID: entry.roomID, rootEventID: entry.rootEventID) } label: {
+                        Label(ChatKitStrings.markUnread, systemImage: "circlebadge.fill")
+                    }
                 case .hide, .unhide:
                     Button { Task { await toggleHidden(entry) } } label: {
                         Label(hideTitle(entry), systemImage: hideSymbol(entry))
@@ -975,6 +1003,9 @@ struct ChatThreadsListView: View {
         .accessibilityAction(named: Text(ChatKitStrings.markRead)) {
             Task { await model.markRead(entry) }
         }
+        .accessibilityAction(named: Text(ChatKitStrings.markUnread)) {
+            marks.mark(roomID: entry.roomID, rootEventID: entry.rootEventID)
+        }
         .accessibilityAction(named: Text(hideTitle(entry))) {
             Task { await toggleHidden(entry) }
         }
@@ -991,7 +1022,8 @@ struct ChatThreadsListView: View {
 
     private func menuItems(_ entry: ChatThreadEntry) -> [ChatThreadMenu.Item] {
         ChatThreadMenu.items(canPin: pins.canPin(roomID: entry.roomID), isPinned: isPinnedEntry(entry),
-                             canMarkRead: canMarkRead(entry), isHidden: isHiddenEntry(entry))
+                             canMarkRead: canMarkRead(entry), canMarkUnread: canMarkUnread(entry),
+                             isHidden: isHiddenEntry(entry))
     }
 }
 
@@ -1051,6 +1083,7 @@ struct ChatThreadRow: View {
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
     @ObservedObject private var pins = ChatThreadPins.shared
     @ObservedObject private var hidden = ChatThreadHidden.shared
+    @ObservedObject private var marks = ChatThreadMarks.shared
     private var isPinned: Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     private var isHidden: Bool { hidden.isHidden(roomID: entry.roomID, rootEventID: entry.rootEventID) }
 
@@ -1081,7 +1114,9 @@ struct ChatThreadRow: View {
                            .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))),
                        count: replies,
                        newCount: newCount ?? 0,
-                       isUnread: newCount.map { $0 > 0 } ?? isUnread) {
+                       // Marked "ungelesen" (ChatThreadMarks): unread though no reply is new.
+                       isUnread: (newCount.map { $0 > 0 } ?? isUnread)
+                           || marks.isMarked(roomID: entry.roomID, rootEventID: entry.rootEventID)) {
             ForEach(repliers, id: \.id) { sender in
                 ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
                     .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))

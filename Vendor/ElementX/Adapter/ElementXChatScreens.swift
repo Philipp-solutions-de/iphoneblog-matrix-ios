@@ -62,6 +62,10 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitReads.seen = nil
         ChatKitBots.ids = []
         ChatImported.reset()
+        // Signed out: no flag of the last account stays, and nothing writes for it.
+        ChatThreadMarks.shared.marked = []
+        ChatThreadMarks.shared.set = nil
+        ChatThreadMarks.shared.refresh = nil
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
@@ -138,6 +142,14 @@ final class ElementXChatScreens: ChatScreenProviding {
     }
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {
         ChatKitThreadNames.shared.load = load
+    }
+    func setThreadMarks(_ marked: Set<String>) {
+        if ChatThreadMarks.shared.marked != marked { ChatThreadMarks.shared.marked = marked }
+    }
+    func setThreadMarker(set: @escaping (_ roomID: String, _ rootEventID: String, _ marked: Bool) -> Void,
+                         refresh: @escaping () -> Void) {
+        ChatThreadMarks.shared.set = set
+        ChatThreadMarks.shared.refresh = refresh
     }
 
     func markThreadsSeen(_ threads: [InvolvedThread]) {

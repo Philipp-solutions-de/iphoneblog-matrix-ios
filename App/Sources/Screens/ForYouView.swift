@@ -99,7 +99,10 @@ struct ForYouView: View {
                     .padding(.horizontal, Theme.Space.page - 4)
                     .padding(.bottom, 16)
                 }
-                .refreshable { session.mentions.reload() }
+                .refreshable {
+                    session.mentions.reload()
+                    session.threadMarks.reload(force: true)
+                }
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -130,6 +133,8 @@ struct ForYouView: View {
     /// "Neu", so nothing moves under the reader's thumb.
     private func shown() {
         session.mentions.reload()
+        // A thread marked "ungelesen" on the web shows here too (ThreadMarks).
+        session.threadMarks.reload()
         if backFromThread { backFromThread = false; return }
         newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id))
     }
@@ -151,6 +156,21 @@ struct ForYouView: View {
     private func entry(_ conversation: ForYouModel.Conversation) -> some View {
         Button { open(conversation) } label: { ConversationRow(conversation: conversation) }
             .buttonStyle(.plain)
+        // An inbox row's menu (the web's, chat-web#84): the one of the two that fits.
+        .contextMenu {
+            if conversation.unread > 0 {
+                Button { Task { await model.markRead(conversation) } } label: {
+                    Label("Als gelesen markieren", systemImage: "checkmark.circle")
+                }
+            } else {
+                Button { Task { await model.markUnread(conversation) } } label: {
+                    Label("Als ungelesen markieren", systemImage: "circlebadge.fill")
+                }
+            }
+        }
+        .accessibilityAction(named: Text(conversation.unread > 0 ? "Als gelesen markieren" : "Als ungelesen markieren")) {
+            Task { conversation.unread > 0 ? await model.markRead(conversation) : await model.markUnread(conversation) }
+        }
         // A read entry moves from "Neu" to "Gelesen" under the same id, and the lazy stack kept
         // the old row: under "Gelesen" it still showed "1" and "1 ungelesen" (ReadStateUITests on
         // #115). The count in the id draws it anew.
