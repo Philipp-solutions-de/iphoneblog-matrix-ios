@@ -30,4 +30,4 @@ DiscussionUITests/testMemberSeesTheRepliesOnTheFirstOpen
 # #one and search
 OneHubUITests/testRoomsAndThreadsRows
 OneHubUITests/testVideosListsEveryEpisodeWithItsState
-SearchUITests/testChannelMessageJumpsIntoTheChannel
+SearchUITests/testFromARoomTheSwitchNarrowsTheSearchToIt

@@ -25,7 +25,8 @@
                 for any query of two letters or more, chat only with a token, none for "nichts",
                 one for "eins" and two for "zwei" (the panel as tall as its hits), a video post
                 and an article for "folge" (the post opens its episode page);
-                each request is counted in /calls ("search")
+                each request is counted in /calls ("search"), with its `room=` values;
+                with `room=`, only chat hits, in that room (hub#53)
 /20…/           an article page, as a search hit opens it; counted in /calls ("article_loads")
 """
 import html, json, os, secrets, sys, urllib.parse
@@ -119,11 +120,15 @@ def search(query, headers):
     types = [t for t in params.get("types", [""])[0].split(",") if t]
     page, limit = int(params.get("page", ["1"])[0]), int(params.get("limit", ["20"])[0])
     signed_in = headers.get("Authorization", "").startswith("Bearer ")
-    calls.setdefault("search", []).append({"q": q, "types": types, "page": page, "auth": signed_in})
+    rooms = params.get("room", [])
+    calls.setdefault("search", []).append({"q": q, "types": types, "page": page, "auth": signed_in, "rooms": rooms})
     if not 1 <= len(q) <= 200 or not 1 <= page <= 5 or not 1 <= limit <= 20:
         return 400, {"code": "search_query"}
     hits = ([] if q.lower() == "nichts" or len(q) < 2
             else episode_hits(html.escape(q)) if q.lower() == "folge" else search_hits(q, signed_in))
+    if rooms:
+        # As search-api: only those rooms' messages; posts, videos and links carry no room (hub#53).
+        hits = [dict(h, room_id=rooms[0], room_name="im-raum") for h in hits if h["type"] == "chat"]
     few = {"eins": 1, "zwei": 2}.get(q.lower())
     if few:
         hits = hits[:few]

@@ -102,6 +102,18 @@ final class Router: ObservableObject {
     private static let lastRoomKey = "one.lastRoom"
     /// The room on screen in #one, if any.
     var selectedRoomID: String? { currentRoomID }
+
+    /// The room the #one tab shows on top: the open room, or the room of a thread on top. nil
+    /// on the hub, the videos and the episodes. The search opened from here offers "Nur dieser
+    /// Raum" for it (hub#53).
+    var roomOnScreen: String? {
+        switch chatPath.last {
+        case .chat: return currentRoomID
+        case .room(let id): return id
+        case .thread(let thread): return thread.roomID
+        default: return nil
+        }
+    }
     /// "Für dich": what a row opened, on top of the list (`ForYouRoute`).
     @Published var forYouPath: [ForYouRoute] = []
     /// Blog: the open discussion on top of the blog.

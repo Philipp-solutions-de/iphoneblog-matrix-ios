@@ -312,4 +312,72 @@ final class SiteSearchTests: XCTestCase {
         XCTAssertTrue(transport.requests.isEmpty)
         XCTAssertEqual(model.state, .idle)
     }
+
+    // MARK: "Nur dieser Raum" (hub#53)
+
+    private func rooms(_ request: URLRequest?) -> [String] {
+        guard let url = request?.url else { return [] }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "room" }.compactMap(\.value) ?? []
+    }
+
+    func testTheSwitchSendsTheRoomAndOnlyWhileItIsOn() async {
+        let transport = Transport()
+        let model = model(transport)
+        model.opened(from: SearchRoom(id: "!allgemein:x", name: "allgemein"))
+        model.query = "akku"
+        await wait { transport.requests.count == 1 }
+        XCTAssertEqual(rooms(transport.requests.last), [], "off: every room")
+        model.onlyRoom = true
+        await wait { transport.requests.count == 2 }
+        XCTAssertEqual(rooms(transport.requests.last), ["!allgemein:x"])
+        model.onlyRoom = false
+        await wait { transport.requests.count == 3 }
+        XCTAssertEqual(rooms(transport.requests.last), [])
+    }
+
+    func testOpeningFromElsewhereTurnsTheSwitchOff() async {
+        let transport = Transport()
+        let model = model(transport)
+        model.opened(from: SearchRoom(id: "!a:x", name: "a"))
+        model.onlyRoom = true
+        model.opened(from: SearchRoom(id: "!a:x", name: "a"))
+        XCTAssertTrue(model.onlyRoom, "the same room again keeps it")
+        model.opened(from: nil)
+        XCTAssertNil(model.fromRoom)
+        XCTAssertFalse(model.onlyRoom)
+        XCTAssertEqual(model.rooms, [])
+        model.opened(from: SearchRoom(id: "!a:x", name: "a"))
+        model.onlyRoom = true
+        model.opened(from: SearchRoom(id: "!b:x", name: "b"))
+        XCTAssertFalse(model.onlyRoom, "another room starts with every room")
+    }
+
+    func testInOneRoomOnlyChatFiltersAreLeft() {
+        let model = model(Transport())
+        model.filter = .posts
+        model.opened(from: SearchRoom(id: "!a:x", name: "a"))
+        model.onlyRoom = true
+        XCTAssertEqual(model.filter, .all, "posts carry no room")
+        XCTAssertEqual(SiteSearchFilter.visible(signedIn: true, inRoom: true), [.all, .slack])
+        XCTAssertEqual(SiteSearchFilter.visible(signedIn: true), SiteSearchFilter.allCases)
+    }
+
+    func testTheRequestCarriesEachRoom() throws {
+        let client = SiteSearchClient(endpoint: try XCTUnwrap(URL(string: "https://chat.example/s")), token: { nil }, refresh: { })
+        XCTAssertEqual(rooms(client.request(query: "akku", types: nil, rooms: ["!a", "!b"], page: 1, token: nil)), ["!a", "!b"])
+        XCTAssertEqual(rooms(client.request(query: "akku", types: nil, page: 1, token: nil)), [])
+    }
+
+    func testTheRoomOnScreenIsTheOpenRoomOrTheThreadsRoom() {
+        let router = Router()
+        router.currentRoomID = "!open"
+        router.chatPath = []
+        XCTAssertNil(router.roomOnScreen, "the hub shows no room")
+        router.chatPath = [.chat]
+        XCTAssertEqual(router.roomOnScreen, "!open")
+        router.chatPath = [.chat, .thread(.init(roomID: "!t", rootEventID: "$r"))]
+        XCTAssertEqual(router.roomOnScreen, "!t")
+        router.chatPath = [.videos]
+        XCTAssertNil(router.roomOnScreen)
+    }
 }

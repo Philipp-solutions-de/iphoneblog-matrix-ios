@@ -136,8 +136,11 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
 
     /// The chips a reader sees: Slack only when signed in, since anonymous readers get no
     /// imported messages.
-    static func visible(signedIn: Bool) -> [SiteSearchFilter] {
-        signedIn ? allCases : allCases.filter { $0 != .slack }
+    /// In one room (`inRoom`) only Alle and Slack: posts, videos and links carry no room, and
+    /// Foyer would show what Alle shows.
+    static func visible(signedIn: Bool, inRoom: Bool = false) -> [SiteSearchFilter] {
+        let all = signedIn ? allCases : allCases.filter { $0 != .slack }
+        return inRoom ? all.filter { $0 == .all || $0 == .slack } : all
     }
 
     /// The chip's number from the answer's per-type counts (the Slack chip's under "slack").
@@ -398,13 +401,16 @@ struct SiteSearchClient: Sendable {
 
     static let anonymous = SiteSearchClient(endpoint: defaultEndpoint, token: { nil }, refresh: { })
 
-    func request(query: String, types: [SiteSearchHit.Kind]?, origin: String? = nil, page: Int, token: String?) -> URLRequest? {
+    /// `rooms`: `room=<id>` for each, so the hits come from those rooms only (hub#53; the server
+    /// narrows the reader's rights to them and drops posts, videos and links).
+    func request(query: String, types: [SiteSearchHit.Kind]?, origin: String? = nil, rooms: [String] = [], page: Int, token: String?) -> URLRequest? {
         guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
         var items = [URLQueryItem(name: "q", value: String(query.prefix(200))),
                      URLQueryItem(name: "page", value: String(page)),
                      URLQueryItem(name: "limit", value: String(Self.limit))]
         if let types { items.append(URLQueryItem(name: "types", value: types.map(\.rawValue).joined(separator: ","))) }
         if let origin { items.append(URLQueryItem(name: "origin", value: origin)) }
+        items += rooms.prefix(20).map { URLQueryItem(name: "room", value: $0) }
         components.queryItems = items
         guard let url = components.url else { return nil }
         var request = URLRequest(url: url)
@@ -413,10 +419,10 @@ struct SiteSearchClient: Sendable {
         return request
     }
 
-    func search(_ query: String, types: [SiteSearchHit.Kind]?, origin: String? = nil, page: Int) async throws -> SiteSearchPage {
+    func search(_ query: String, types: [SiteSearchHit.Kind]?, origin: String? = nil, rooms: [String] = [], page: Int) async throws -> SiteSearchPage {
         var token = await token()
         for attempt in 0..<3 {
-            guard let request = request(query: query, types: types, origin: origin, page: page, token: token) else { throw SiteSearchError.failed }
+            guard let request = request(query: query, types: types, origin: origin, rooms: rooms, page: page, token: token) else { throw SiteSearchError.failed }
             let (data, response) = try await transport(request)
             try Task.checkCancellation()
             switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
@@ -447,6 +453,13 @@ struct SiteSearchClient: Sendable {
 
 // MARK: - The model
 
+/// A room the search can be narrowed to (hub#53).
+struct SearchRoom: Equatable, Sendable {
+    let id: String
+    /// Without the "#".
+    let name: String
+}
+
 /// The search screen's state: the query, the chip, the hits. One per app (AppModel), so the
 /// search shows what it showed when it opens again after a hit was opened.
 @MainActor
@@ -462,6 +475,18 @@ final class SiteSearchModel: ObservableObject {
     }
     @Published var filter: SiteSearchFilter = .all {
         didSet { if oldValue != filter { schedule(pause: false) } }
+    }
+    /// The room the search was opened from (hub#53): the "Nur dieser Raum" switch narrows the
+    /// search to it. nil when it was opened anywhere else; the switch is not shown then.
+    @Published private(set) var fromRoom: SearchRoom?
+    /// The switch: only hits from `fromRoom`. Off again whenever the search opens from elsewhere.
+    @Published var onlyRoom = false {
+        didSet {
+            guard oldValue != onlyRoom else { return }
+            // Posts, videos and links carry no room: in one room only chat is left to filter.
+            if onlyRoom, !SiteSearchFilter.visible(signedIn: signedIn, inRoom: true).contains(filter) { filter = .all }
+            schedule(pause: false)
+        }
     }
     @Published private(set) var hits: [SiteSearchHit] = []
     @Published private(set) var counts: [String: Int] = [:]
@@ -481,6 +506,20 @@ final class SiteSearchModel: ObservableObject {
 
     init(client: SiteSearchClient = .anonymous) {
         self.client = client
+    }
+
+    /// The search tab opened; `room` is the room on screen before it, or nil. Another room, or
+    /// none, turns the switch off.
+    func opened(from room: SearchRoom?) {
+        guard room != fromRoom else { return }
+        fromRoom = room
+        if onlyRoom { onlyRoom = false }
+    }
+
+    /// What `room=` carries: the room, while the switch is on.
+    var rooms: [String] {
+        guard onlyRoom, let fromRoom else { return [] }
+        return [fromRoom.id]
     }
 
     /// Signed in or out: what the reader may see changes, so the hits go.
@@ -516,13 +555,13 @@ final class SiteSearchModel: ObservableObject {
             return
         }
         state = .searching
-        let generation = generation, types = filter.types, origin = filter.origin, client = client
+        let generation = generation, types = filter.types, origin = filter.origin, rooms = rooms, client = client
         task = Task { [weak self] in
             if pause {
                 do { try await Task.sleep(for: Self.typingPause) } catch { return }
             }
             let result: Result<SiteSearchPage, Error>
-            do { result = .success(try await client.search(term, types: types, origin: origin, page: 1)) } catch { result = .failure(error) }
+            do { result = .success(try await client.search(term, types: types, origin: origin, rooms: rooms, page: 1)) } catch { result = .failure(error) }
             self?.finish(result, generation: generation, page: 1)
         }
     }
@@ -530,10 +569,10 @@ final class SiteSearchModel: ObservableObject {
     func loadMore() {
         guard canLoadMore else { return }
         loadingMore = true
-        let generation = generation, types = filter.types, origin = filter.origin, client = client, term = trimmed, next = page + 1
+        let generation = generation, types = filter.types, origin = filter.origin, rooms = rooms, client = client, term = trimmed, next = page + 1
         moreTask = Task { [weak self] in
             let result: Result<SiteSearchPage, Error>
-            do { result = .success(try await client.search(term, types: types, origin: origin, page: next)) } catch { result = .failure(error) }
+            do { result = .success(try await client.search(term, types: types, origin: origin, rooms: rooms, page: next)) } catch { result = .failure(error) }
             self?.finish(result, generation: generation, page: next)
         }
     }

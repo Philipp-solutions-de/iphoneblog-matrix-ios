@@ -52,7 +52,7 @@ struct SiteSearchField: ViewModifier {
         content
             .searchable(text: $model.query, prompt: model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen")
             .searchScopes($model.filter, activation: .onSearchPresentation) {
-                ForEach(SiteSearchFilter.visible(signedIn: model.signedIn)) { Text($0.title).tag($0) }
+                ForEach(SiteSearchFilter.visible(signedIn: model.signedIn, inRoom: model.onlyRoom)) { Text($0.title).tag($0) }
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -66,6 +66,9 @@ struct SiteSearchResultsList: View {
 
     var body: some View {
         List {
+            if model.signedIn, let room = model.fromRoom {
+                RoomScopeSwitch(model: model, room: room)
+            }
             ForEach(model.hits) { hit in
                 SiteSearchHitCell(hit: hit, open: open)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
@@ -76,11 +79,14 @@ struct SiteSearchResultsList: View {
             }
         }
         .listStyle(.plain)
-        .id(model.filter)
+        .id("\(model.filter.rawValue)-\(model.onlyRoom)")
         .scrollDismissesKeyboard(.immediately)
         .overlay {
             if model.hits.isEmpty {
-                if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                if model.onlyRoom, let room = model.fromRoom, model.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    ContentUnavailableView("#\(room.name) durchsuchen", systemImage: "magnifyingglass",
+                                           description: Text("Nur Nachrichten aus diesem Raum."))
+                } else if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                     ContentUnavailableView(model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen",
                                            systemImage: "magnifyingglass",
                                            description: Text(model.signedIn ? "Beiträge, Videos, Links und Foyer."
@@ -91,5 +97,22 @@ struct SiteSearchResultsList: View {
             }
         }
         .accessibilityIdentifier("site-search.list")
+    }
+}
+
+/// "Nur dieser Raum" (hub#53): shown when the search was opened from a room; on, the search
+/// sends `room=` and finds that room's messages only.
+struct RoomScopeSwitch: View {
+    @ObservedObject var model: SiteSearchModel
+    let room: SearchRoom
+
+    var body: some View {
+        Toggle(isOn: $model.onlyRoom) {
+            Text("Nur dieser Raum")
+            Text("#" + room.name)
+        }
+        .tint(Theme.button)
+        .accessibilityIdentifier("site-search.only-room")
+        .listRowSeparator(.hidden)
     }
 }
