@@ -107,9 +107,6 @@ final class Router: ObservableObject {
     /// pushed on a tab, after YouTube (Thorsten, 2026-12-09). A swipe down on the video shows
     /// the tab beneath at once and sends the video to the mini player (EpisodeView.swift).
     @Published var watching: Episode?
-    /// Where the small floating video stands, in screen points: where the swipe down let go of
-    /// it (Thorsten, 2026-12-09), then wherever it is dragged. nil: the bottom trailing corner.
-    @Published var floatingVideo: CGRect?
 
     /// An episode's page: a video in the video page above the tabs, a podcast pushed on
     /// `tab`'s stack (#one, or the Blog over the article that started it).

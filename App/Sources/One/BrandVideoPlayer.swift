@@ -345,6 +345,8 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
     private var observation: NSKeyValueObservation?
     /// A new page's layer while the window still shows the old one: taken once the window closes.
     private var pending: (layer: AVPlayerLayer, automatic: Bool)?
+    /// The window is closing by its "back to the app" button, not by its ×.
+    private var restoring = false
 
     func attach(_ layer: AVPlayerLayer, automatic: Bool) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
@@ -389,6 +391,12 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         Task { @MainActor in
             self.active = false
+            // Closed by its ×: the video ends, as the mini player's × ends it; no mini player
+            // with a paused picture comes up in its place.
+            if !self.restoring, let owner = self.owner, EpisodePlayers.shared.nowPlaying === owner {
+                EpisodePlayers.shared.dismissNowPlaying()
+            }
+            self.restoring = false
             if let pending = self.pending {
                 self.pending = nil
                 self.attach(pending.layer, automatic: pending.automatic)
@@ -400,6 +408,7 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
         Task { @MainActor in
+            self.restoring = true
             // Its page again, where the window was opened from (EpisodePlayers.restore); the
             // window flies back once the page is there.
             if let episode = self.owner?.episode, let restore = EpisodePlayers.shared.restore {
@@ -412,7 +421,7 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
 }
 
 /// The picture: an AVPlayerLayer, with picture in picture.
-struct PlayerLayerView: UIViewRepresentable {
+private struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
     let pip: PictureInPicture
     let autoPiP: Bool

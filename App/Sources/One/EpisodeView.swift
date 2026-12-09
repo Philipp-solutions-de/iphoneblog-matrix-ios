@@ -30,10 +30,9 @@ struct VideoPageLayer: View {
         ZStack {
             if let episode = router.watching {
                 EpisodePage(episode: episode, player: EpisodePlayers.shared.player(for: episode), router: router,
-                            collapse: { frame in
-                                // The video stays where the finger let go of it, as the floating
-                                // video; the page goes at once, without sliding.
-                                if let frame { router.floatingVideo = frame }
+                            collapse: {
+                                // The page goes at once, without sliding: the video is in the
+                                // system's window already, or goes on in the mini player card.
                                 var now = Transaction()
                                 now.disablesAnimations = true
                                 withTransaction(now) { router.watching = nil }
@@ -62,10 +61,7 @@ private struct EpisodePage: View {
     @State private var notesOpen = false
     /// The video page above the tabs: its swipe down hands the video to the mini player.
     /// nil on a page pushed on a tab's stack (a podcast's), which goes back instead.
-    /// It gets the video's frame on screen where the swipe let go, nil from elsewhere.
-    var collapse: ((CGRect?) -> Void)?
-    /// The player's frame on screen before the pull moves it.
-    @State private var playerFrame: CGRect = .zero
+    var collapse: (() -> Void)?
     /// How far the video has been pulled down. From the first point the page around it goes and
     /// the tab beneath shows; the video follows the finger, shrinking, and past `closeDistance`
     /// (or flung) goes to the mini player, as YouTube's (Thorsten, 2026-12-09, with its screens).
@@ -85,7 +81,6 @@ private struct EpisodePage: View {
             // scrolls under it; then title, the description box, the comments and "Als Nächstes".
             VStack(spacing: 0) {
                 playerArea
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playerFrame = $0 }
                     .scaleEffect(1 - progress * 0.5, anchor: .topTrailing)
                     .offset(y: pull)
                     .simultaneousGesture(pullDown(travel: travel), including: .all)
@@ -115,8 +110,8 @@ private struct EpisodePage: View {
         .accessibilityAction(.escape) { leave() }
     }
 
-    private func leave(at frame: CGRect? = nil) {
-        if let collapse { collapse(frame) } else { dismiss() }
+    private func leave() {
+        if let collapse { collapse() } else { dismiss() }
     }
 
     /// Title, description, comments and "Als Nächstes", scrolling under the video.
@@ -202,12 +197,18 @@ private struct EpisodePage: View {
                 let dy = drag.translation.height
                 let fling = drag.predictedEndTranslation.height
                 if pull > 0, dy > Self.closeDistance || fling > Self.closeDistance * 2.5 {
-                    // The video floats on where the finger let go (Thorsten, 2026-12-09): its
-                    // frame as the pull drew it, scaled from the top trailing corner.
-                    let scale = 1 - min(1, pull / travel) * 0.5
-                    let frame = CGRect(x: playerFrame.maxX - playerFrame.width * scale, y: playerFrame.minY + pull,
-                                       width: playerFrame.width * scale, height: playerFrame.height * scale)
-                    leave(at: player.started ? frame : nil)
+                    // A playing video goes on in the system's Picture in Picture window
+                    // (Thorsten, 2026-12-09: "the own iOS mini video player"). The window starts
+                    // from the layer on screen, so the page stays until it has taken over; where
+                    // the system allows none (switched off in Settings), the mini player card
+                    // plays on instead, as for a podcast.
+                    let pip = player.pictureInPicture
+                    guard player.started, player.playing, pip.possible else { leave(); return }
+                    pip.startIfPossible(from: router.tab)
+                    Task {
+                        for _ in 0..<10 where !pip.active { try? await Task.sleep(for: .milliseconds(60)) }
+                        leave()
+                    }
                 } else {
                     withAnimation(.spring(duration: 0.3)) { pull = 0 }
                 }
@@ -232,7 +233,8 @@ private struct EpisodePage: View {
                     Text(String(notes.characters))
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.ink2)
-                        .lineLimit(2)
+                        // Five lines before "mehr" (Thorsten, 2026-12-09: "not just 2").
+                        .lineLimit(5)
                         .multilineTextAlignment(.leading)
                     Text("mehr")
                         .font(.system(size: 14, weight: .semibold))
@@ -261,6 +263,7 @@ private struct EpisodePage: View {
                                 .accessibilityIdentifier("episode.notes")
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Space.page)
                 }
                 .background(Theme.background)
@@ -273,8 +276,9 @@ private struct EpisodePage: View {
                     }
                 }
             }
-            .presentationDetents([.fraction(0.6), .large])
-            .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.6)))
+            .presentationDetents([VideoPageSheet.underTheVideo, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: VideoPageSheet.underTheVideo))
+            .presentationBackground(Theme.background)
         }
     }
 

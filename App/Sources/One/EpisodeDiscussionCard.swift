@@ -168,6 +168,7 @@ struct EpisodeCommentsTeaser: View {
             NavigationStack {
                 ScrollView {
                     EpisodeDiscussionCard(episode: episode, router: router, limit: .max) { sheet = false }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 8)
                 }
                 .background(Theme.background)
@@ -180,8 +181,10 @@ struct EpisodeCommentsTeaser: View {
                     }
                 }
             }
-            .presentationDetents([.fraction(0.6), .large])
-            .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.6)))
+            .presentationDetents([VideoPageSheet.underTheVideo, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: VideoPageSheet.underTheVideo))
+            // Solid, not iOS 26's glass: the page beneath showed through at the sides.
+            .presentationBackground(Theme.background)
         }
     }
 
@@ -192,5 +195,16 @@ struct EpisodeCommentsTeaser: View {
               let page = try? await store.thread(root) else { return }
         count = max(page.root.replyCount, page.replies.count)
         newest = page.replies.last
+    }
+}
+
+/// The video page's sheets (comments, description): they open right under the video, which
+/// plays on above them, as YouTube's (Thorsten, 2026-12-09).
+enum VideoPageSheet {
+    @MainActor static var underTheVideo: PresentationDetent {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let screen = window?.bounds.size ?? CGSize(width: 393, height: 852)
+        let videoBottom = (window?.safeAreaInsets.top ?? 59) + screen.width * 9 / 16
+        return .height(max(200, screen.height - videoBottom))
     }
 }
