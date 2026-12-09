@@ -373,6 +373,9 @@ struct ChatAvatar: View {
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(Self.shape(size).fill(color))
+                // An author imported from Slack: black and white with a Slack badge (hub#51);
+                // LoadableAvatarImage does the same for a picture.
+                .importedAuthorAvatar(sender.id, size: size)
         }
     }
 

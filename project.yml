@@ -91,6 +91,8 @@ targets:
         buildPhase: resources
       # The adapter between the app's Bridge and ChatKit (Vendor/ElementX/Adapter).
       - path: Vendor/ElementX/Adapter
+      # Who counts as an author imported from Slack (hub#51), shared with ChatKit.
+      - path: Vendor/ElementX/Shim/ImportedAuthor.swift
     dependencies:
       # Dynamic: the app, ChatKit and the extension all load it from the app's Frameworks
       # folder. Xcode does not embed it by itself once more than one target links it.

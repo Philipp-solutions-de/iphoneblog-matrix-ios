@@ -9,7 +9,16 @@
      }
      
      private let url: URL?
-@@ -113,6 +115,9 @@
+@@ -65,6 +67,8 @@
+             .avatarShape(shape, scaledSize: _frameSize)
+             .allowedDynamicRange(.standard) // Prevent loaded avatars from triggering HDR display.
+             .environment(\.shouldAutomaticallyLoadImages, true) // We always load avatars.
++            // iphoneblog: an author imported from Slack, black and white with a Slack badge (hub#51).
++            .importedAuthorAvatar(contentID, size: frameSize)
+     }
+     
+     @ViewBuilder
+@@ -113,6 +117,9 @@
          switch shape {
          case .circle:
              content.clipShape(Circle())

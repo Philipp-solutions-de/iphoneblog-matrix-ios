@@ -35,6 +35,7 @@ struct MemberAvatar: View {
                 InitialsAvatar(name: name, size: size)
             }
         }
+        .importedAuthorAvatar(userID, size: size)
         .task(id: userID) { image = await AvatarStore.shared.image(for: userID, in: roomID, size: size) }
     }
 }

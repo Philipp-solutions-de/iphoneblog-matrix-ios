@@ -44,9 +44,13 @@ public enum ChatMentionScope {
         return Array((first + rest).prefix(discussionLimit))
     }
 
-    /// Whether the ＠ list may offer this person. `participants` nil: not a discussion, anyone.
+    /// Whether the ＠ list may offer this person. `participants` nil: not a discussion, anyone
+    /// except an author imported from Slack.
     nonisolated public static func mayMention(_ userID: String, participants: Set<String>?, team: Set<String>,
                                               bots: Set<String> = []) -> Bool {
+        // An author imported from Slack is never offered, and a pill of one goes out as plain
+        // text: a reply would never reach the real person (hub#51).
+        if ImportedAuthor.isImported(userID) { return false }
         guard let participants else { return true }
         return !bots.contains(userID) && (participants.contains(userID) || team.contains(userID))
     }
