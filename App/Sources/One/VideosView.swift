@@ -68,7 +68,7 @@ struct VideosView: View {
                     .accessibilityIdentifier("videos.empty")
             }
             ForEach(shown) { episode in
-                Button { router.chatPath.append(.episode(episode)) } label: {
+                Button { router.openEpisode(episode) } label: {
                     VideoRow(episode: episode, entry: progress.entry(episode.videoID), status: progress.label(episode.videoID))
                 }
                 .buttonStyle(.plain)
@@ -178,7 +178,7 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
     }
 }
 
-private struct VideoRow: View {
+struct VideoRow: View {
     /// A video's picture: 16:9 at 132 pt wide.
     static let videoWidth: CGFloat = 132
     /// A podcast's square cover, as tall as a video's picture (132 × 9 / 16).

@@ -37,6 +37,10 @@ final class EpisodePlayer: ObservableObject {
     /// the lock screen (the cover flow's click must not take the session away then).
     @MainActor static var holdsSession: Bool { anyPlaying || EpisodePlayers.shared.nowPlaying != nil || NowPlaying.current != nil }
     @Published private(set) var started = false
+    /// Set when the video played to its end: the page offers the next one (autoplay); nil again
+    /// once it plays or seeks.
+    @Published private(set) var ended = false
+    private var endWatch: AnyCancellable?
     /// Not published: it moves four times a second; what the page shows (caption, labels) is.
     private(set) var position: Double = 0
     @Published private(set) var duration: Double = 0
@@ -134,6 +138,9 @@ final class EpisodePlayer: ObservableObject {
         guard let url = await resolveFile() else { return }
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
+        endWatch = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.ended = true } }
         if position > 0 { player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in } }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time.seconds) }
@@ -146,7 +153,7 @@ final class EpisodePlayer: ObservableObject {
                 // while the episode may not start: paused again at once.
                 if rate > 0, !self.playing, !self.mayStart { self.player.pause(); return }
                 // Started from the system controls too: the lock screen's skip buttons follow it.
-                if rate > 0 { self.started = true; NowPlayingSkip.activate(self); if Self.speeds.contains(rate) { self.speed = rate } }
+                if rate > 0 { self.started = true; self.ended = false; NowPlayingSkip.activate(self); if Self.speeds.contains(rate) { self.speed = rate } }
                 // Paused, or played to the end: the place goes to the other devices now.
                 else if self.started { self.record(); self.progress.flush() }
                 if (rate > 0) != self.playing { self.playing = rate > 0 }
@@ -243,6 +250,7 @@ final class EpisodePlayer: ObservableObject {
 
     /// To a second: the scrubber, a transcript line.
     func seek(to seconds: Double) {
+        ended = false
         Task { await prepare(); jump(seconds - position) }
     }
 
@@ -427,24 +435,6 @@ final class EpisodePlayers: ObservableObject {
     var nowPlayingInPictureInPicture: Bool { nowPlaying?.pictureInPicture.active == true }
 
     func pictureInPictureChanged() { objectWillChange.send() }
-
-    /// After a route or tab change: if the playing video's page was on top before it and is
-    /// not now, its picture goes on in Picture in Picture (#243). Podcasts keep the mini player.
-    /// `before`: the tab and that tab's top route before the change.
-    func pageMayHaveClosed(_ router: Router, before tab: Router.Tab, chatTop: Router.ChatRoute?, blogTop: Router.DiscussionRoute?) {
-        guard let player = nowPlaying, player.playing, let episode = player.episode, !episode.isAudio else { return }
-        func onTop(_ tab: Router.Tab, _ chatTop: Router.ChatRoute?, _ blogTop: Router.DiscussionRoute?) -> Bool {
-            switch tab {
-            case .chat:
-                if case .video = chatTop { return true }
-                return chatTop == .episode(episode)
-            case .blog: return blogTop == .episode(episode)
-            default: return false
-            }
-        }
-        guard onTop(tab, chatTop, blogTop), !onTop(router.tab, router.chatPath.last, router.blogPath.last) else { return }
-        player.pictureInPicture.startIfPossible(from: tab)
-    }
 
     func player(for episode: Episode) -> EpisodePlayer {
         if let known = players[episode.videoID] { return known }

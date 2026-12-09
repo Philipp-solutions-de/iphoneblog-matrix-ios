@@ -50,26 +50,29 @@ final class DiscussionUITests: XCTestCase {
         var app = try launch(member: false, extra: ["IPHONEBLOG_PLAYBACK_RESET": "1"])
         try playCardVideo(app)
         let caption = app.staticTexts["player.caption"]
-        let toggle = app.buttons["player.captions"]
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the video although off")
-        // The controls go three seconds into playing: shown again right before each look.
-        revealControls(app)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no CC in the card video's controls")
+        // The small CC switch top right (2026-12-09).
+        let toggle = openCaptionsMenu(app)
         XCTAssertEqual(toggle.label, "Untertitel an", "captions are on by default")
         attach(app, "card-video-captions-off")
-        revealControls(app)
-        toggle.tap()
-        XCTAssertTrue(caption.waitForExistence(timeout: 20), "UT did not turn the captions on")
+        // The screenshot takes seconds, and the controls hide 3 s after the last touch: show
+        // them again before the tap, or it lands on the picture and only toggles the controls.
+        // A tap can still meet the controls as they fade: then it only toggles them. The label
+        // says whether it reached the switch.
+        for _ in 0..<3 where openCaptionsMenu(app).label != "Untertitel aus" {
+            openCaptionsMenu(app).tap()
+        }
+        XCTAssertEqual(openCaptionsMenu(app).label, "Untertitel aus", "the switch did not turn the captions on")
+        XCTAssertTrue(caption.waitForExistence(timeout: 20), "captions on, but none over the video")
         attach(app, "card-video-captions-on")
 
         // The choice is kept: the next launch plays with captions.
         app.terminate()
         app = try launch(member: false)
         try playCardVideo(app)
-        revealControls(app)
-        XCTAssertTrue(app.buttons["player.captions"].waitForExistence(timeout: 10), "no CC in the card video's controls")
-        XCTAssertEqual(app.buttons["player.captions"].label, "Untertitel aus", "the captions choice was not kept")
         XCTAssertTrue(app.staticTexts["player.caption"].waitForExistence(timeout: 20), "no captions after turning them on before")
+        let again = openCaptionsMenu(app)
+        XCTAssertEqual(again.label, "Untertitel aus", "the captions choice was not kept")
 
         app.buttons["discussion.title"].tap()
         XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 10), "the title does not open the article")
@@ -79,10 +82,21 @@ final class DiscussionUITests: XCTestCase {
     /// The card's player (BrandVideoPlayer, 2026-12-06) hides its controls three seconds into
     /// playing; a tap on the picture brings them back.
     private func revealControls(_ app: XCUIApplication) {
-        let toggle = app.buttons["player.captions"]
-        if toggle.exists { return }
+        if app.buttons["player.speed"].isHittable { return }
         app.descendants(matching: .any)["card.video.player"].firstMatch
             .coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
+    }
+
+    /// The CC switch top right, with the controls shown.
+    private func openCaptionsMenu(_ app: XCUIApplication) -> XCUIElement {
+        let item = app.buttons["player.captions"]
+        for _ in 0..<3 {
+            if item.exists, item.isHittable { return item }
+            revealControls(app)
+            if item.waitForExistence(timeout: 3), item.isHittable { return item }
+        }
+        XCTFail("no captions switch in the player")
+        return item
     }
 
     private func playCardVideo(_ app: XCUIApplication) throws {

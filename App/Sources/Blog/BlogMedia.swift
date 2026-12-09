@@ -32,6 +32,9 @@ enum BlogMedia {
 
     static func install(in configuration: WKWebViewConfiguration, webView: @escaping () -> WKWebView?) {
         configuration.userContentController.addUserScript(script)
+        // Our own bar in place of WebKit's controls (BlogPlayerBar).
+        configuration.userContentController.addUserScript(BlogPlayerBar.script)
+        BlogPlayerBar.startMirroring(webView)
         configuration.userContentController.add(Handler(webView: webView), name: handlerName)
         EpisodePlayer.pauseWebMedia = { pause(webView()) }
     }
@@ -66,6 +69,15 @@ enum BlogMedia {
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any] else { return }
+            if let action = body["action"] as? String {
+                let src = body["src"] as? String ?? ""
+                let page = body["page"] as? String ?? ""
+                let share = (body["share"] as? NSNumber)?.doubleValue
+                MainActor.assumeIsolated {
+                    BlogPlayerBar.steer(action: action, src: src, page: page, share: share, in: webView())
+                }
+                return
+            }
             let src = body["src"] as? String ?? ""
             let time = (body["time"] as? NSNumber)?.doubleValue ?? 0
             let page = body["page"] as? String ?? ""
