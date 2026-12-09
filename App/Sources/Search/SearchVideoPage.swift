@@ -30,7 +30,7 @@ struct SearchVideoPage: View {
                     Text("Im Artikel lässt es sich ansehen.")
                 } actions: {
                     if let page {
-                        Button("Im Blog öffnen") { router.open(.blogPage(page)) }
+                        Button("Im Blog öffnen") { router.videoRequest = nil; router.open(.blogPage(page)) }
                             .buttonStyle(.borderedProminent)
                             .tint(Theme.teal)
                     }
@@ -49,14 +49,8 @@ struct SearchVideoPage: View {
         var pages = 0
         while true {
             if let found = episodes.episodes.first(where: { $0.postID == postID }) {
-                // A video opens in the video page above the tabs; this loading step leaves #one's
-                // stack again. A podcast's page shows here.
-                if !found.isAudio {
-                    if case .video = router.chatPath.last { router.chatPath.removeLast() }
-                    router.watching = found
-                } else {
-                    episode = found
-                }
+                // Its page takes this loading step's place.
+                router.openEpisode(found)
                 // A passage plays from its second; a video or podcast post (second 0) opens as
                 // the hub opens it, with "Weiter ab" where the reader left off.
                 if seconds > 0 { players.player(for: found).play(from: Double(seconds)) }

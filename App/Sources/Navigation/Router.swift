@@ -103,25 +103,25 @@ final class Router: ObservableObject {
     /// The room on screen in #one, if any.
     var selectedRoomID: String? { currentRoomID }
 
-    /// The video open in the video page: a layer above every tab and the tab bar, not a page
-    /// pushed on a tab, after YouTube (Thorsten, 2026-12-09). A swipe down on the video shows
-    /// the tab beneath at once and sends the video to the mini player (EpisodeView.swift).
+    /// The episode open in its page: a layer above every tab and the tab bar, not a page pushed
+    /// on a tab, after YouTube (Thorsten, 2026-12-09). Closing it shows exactly the screen it
+    /// was opened from, whichever tab and place that was: a real back, not a fixed target
+    /// (Thorsten, 2026-12-09). Video and podcast alike (EpisodeView.swift, VideoPageLayer).
     @Published var watching: Episode?
 
-    /// An episode's page: a video in the video page above the tabs, a podcast pushed on
-    /// `tab`'s stack (#one, or the Blog over the article that started it).
-    func openEpisode(_ episode: Episode, in tab: Tab = .chat) {
-        if !episode.isAudio {
-            watching = episode
-            return
-        }
-        if tab == .blog {
-            self.tab = .blog
-            if blogPath.last != .episode(episode) { blogPath.append(.episode(episode)) }
-        } else {
-            self.tab = .chat
-            if chatPath.last != .episode(episode) { chatPath.append(.episode(episode)) }
-        }
+    /// A video passage or post from the search, while its episode is looked up: the page layer
+    /// shows it loading, over the search (SearchVideoPage).
+    struct VideoRequest: Equatable {
+        let postID: Int
+        let seconds: Int
+        let page: URL?
+    }
+    @Published var videoRequest: VideoRequest?
+
+    /// An episode's page, over the screen it is opened from.
+    func openEpisode(_ episode: Episode) {
+        videoRequest = nil
+        watching = episode
     }
 
     /// Another video in place of the one on screen (Als Nächstes, autoplay).
@@ -222,6 +222,7 @@ final class Router: ObservableObject {
             notice = nil
             showSignIn = false
             watching = nil
+            videoRequest = nil
             blogPath = []
             chatPath = []
             mePath = []
@@ -518,8 +519,8 @@ final class Router: ObservableObject {
             blogPath = []
             blogPageRequest = url
         case .video(let postID, let seconds, let page):
-            tab = .chat
-            chatPath = [.video(postID: postID, seconds: seconds, page: page)]
+            // Over the search, so closing the page returns to the hits.
+            videoRequest = VideoRequest(postID: postID, seconds: seconds, page: page)
         case .message(let roomID, let eventID):
             openMessage(roomID: roomID, eventID: eventID)
         case .thread(let roomID, let root):
@@ -535,6 +536,7 @@ final class Router: ObservableObject {
     /// Back to a clean state after signing out; the Blog tab stays readable.
     func reset() {
         watching = nil
+        videoRequest = nil
         currentRoomID = nil
         tab = .blog
         chatPath = []

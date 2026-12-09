@@ -28,7 +28,26 @@ struct VideoPageLayer: View {
 
     var body: some View {
         ZStack {
-            if let episode = router.watching {
+            if let request = router.videoRequest, router.watching == nil, let episodes = EpisodesModel.current {
+                // A search hit's episode, while it is looked up.
+                SearchVideoPage(postID: request.postID, seconds: request.seconds, page: request.page,
+                                episodes: episodes, players: EpisodePlayers.shared, router: router)
+                    .safeAreaInset(edge: .top) {
+                        HStack {
+                            PageCloseButton { router.videoRequest = nil }
+                            Spacer()
+                        }
+                    }
+                    .background(Theme.background.ignoresSafeArea())
+                    .transition(.move(edge: .bottom))
+            }
+            if let episode = router.watching, episode.isAudio {
+                AudioPageLayer(episode: episode, player: EpisodePlayers.shared.player(for: episode)) {
+                    router.watching = nil
+                }
+                .id(episode.videoID)
+                .transition(.move(edge: .bottom))
+            } else if let episode = router.watching {
                 EpisodePage(episode: episode, player: EpisodePlayers.shared.player(for: episode), router: router,
                             collapse: {
                                 // The page goes at once, without sliding: the video is in the
@@ -43,11 +62,79 @@ struct VideoPageLayer: View {
             }
         }
         .animation(.spring(duration: 0.35), value: router.watching)
+        .animation(.spring(duration: 0.35), value: router.videoRequest)
         // The page that closed: an episode never started is saved, stopped and forgotten; the one
         // playing goes on in the mini player (EpisodePlayers.close).
         .onChange(of: router.watching) { old, _ in
             if let old { EpisodePlayers.shared.close(old) }
         }
+    }
+}
+
+/// The chevron that closes an episode page above the tabs: back to where it was opened from.
+struct PageCloseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 8)
+        .accessibilityLabel("Schließen")
+        .accessibilityIdentifier("episode.close")
+    }
+}
+
+/// A podcast's page above the tabs, as the video's: the chevron, a swipe down on its top bar or
+/// a swipe from the left edge closes it, back to where it was opened; a playing episode goes on
+/// in the mini player.
+private struct AudioPageLayer: View {
+    let episode: Episode
+    @ObservedObject var player: EpisodePlayer
+    let close: () -> Void
+    @State private var pull: CGFloat = 0
+    @State private var edge: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(episode.week.map { "KW \($0)" } ?? "Podcast")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                HStack {
+                    PageCloseButton(action: close)
+                    Spacer()
+                }
+            }
+            .frame(height: 44)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                .onChanged { pull = max(0, $0.translation.height) }
+                .onEnded { drag in
+                    if drag.translation.height > 120 || drag.predictedEndTranslation.height > 300 { close() }
+                    else { withAnimation(.spring(duration: 0.3)) { pull = 0 } }
+                })
+            AudioEpisodePage(episode: episode, player: player)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .offset(x: edge, y: pull)
+        .overlay(alignment: .leading) {
+            Color.clear
+                .frame(width: 20)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                    .onChanged { edge = max(0, $0.translation.width) }
+                    .onEnded { drag in
+                        if drag.translation.width > 90 || drag.predictedEndTranslation.width > 220 { close() }
+                        else { withAnimation(.spring(duration: 0.3)) { edge = 0 } }
+                    })
+                .accessibilityHidden(true)
+        }
+        .accessibilityAction(.escape, close)
     }
 }
 

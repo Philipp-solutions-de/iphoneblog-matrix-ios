@@ -35,7 +35,7 @@ struct BlogTab: View {
         }
         .onAppear {
             web.openDiscussion = { [weak router] article in router?.blogPath.append(.article(article)) }
-            BlogMedia.openEpisode = { [weak router] episode in router?.openEpisode(episode, in: .blog) }
+            BlogMedia.openEpisode = { [weak router] episode in router?.openEpisode(episode) }
             openRequestedPage()
         }
         // A post from the search: shown here, on the blog the tab shows (www's address on beta

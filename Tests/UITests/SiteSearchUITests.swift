@@ -216,7 +216,8 @@ final class SiteSearchUITests: XCTestCase {
         let title = app.staticTexts["episode.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 20), "the video post did not open its episode page")
         XCTAssertEqual(title.label, "Fokus-Modi, die wirklich helfen")
-        XCTAssertTrue(app.tabBars.buttons["one"].isSelected, "the episode opened, but not in #one")
+        // Over the search, not in #one: closing it returns to the hits (2026-12-09).
+        XCTAssertFalse(app.tabBars.buttons["one"].isSelected, "the episode moved the reader to #one")
         XCTAssertEqual(try articleLoads().count, loads, "the article opened as well")
         attach(app, "site-search-video-post")
         // The video page covers the tabs: down, back to the search.

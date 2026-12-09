@@ -33,25 +33,9 @@ struct MainView: View {
         tabs
         // A hit opens where it lives (its tab); a link goes to Safari, as links from the blog do.
         .onAppear {
-            // The Picture in Picture window's restore button: the video's page again, on top of
-            // the tab it was left from, Blog or #one (#243).
-            EpisodePlayers.shared.restore = { [router] episode, tab in
-                // A video: the video page above the tabs.
-                if !episode.isAudio {
-                    router.watching = episode
-                    return
-                }
-                // Its page is open already (the window started from the page itself).
-                if router.tab == .blog, router.blogPath.last == .episode(episode) { return }
-                if router.tab == .chat, router.chatPath.last == .episode(episode) { return }
-                if tab == .blog {
-                    router.tab = .blog
-                    if router.blogPath.last != .episode(episode) { router.blogPath.append(.episode(episode)) }
-                } else {
-                    router.tab = .chat
-                    if router.chatPath.last != .episode(episode) { router.chatPath.append(.episode(episode)) }
-                }
-            }
+            // The Picture in Picture window's restore button: the episode's page again, above
+            // the screen the reader is on (#243).
+            EpisodePlayers.shared.restore = { [router] episode, _ in router.openEpisode(episode) }
             router.openSearchHit = { [router] hit in
                 searchTarget = Router.target(for: hit, chat: session != nil && router.isMember)
                 openSearchTarget()

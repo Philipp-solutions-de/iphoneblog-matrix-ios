@@ -89,7 +89,8 @@ final class BlogLoadUITests: XCTestCase {
         play.tap()
         XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
                       "the podcast does not play")
-        app.navigationBars.buttons.firstMatch.tap()
+        // The page lies above the tabs (2026-12-09): its chevron returns to where it was opened.
+        app.buttons["episode.close"].tap()
         let mini = app.descendants(matching: .any)["miniplayer"]
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after leaving the page")
 
@@ -207,7 +208,8 @@ final class BlogLoadUITests: XCTestCase {
         play.tap()
         XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
                       "the podcast does not play")
-        app.navigationBars.buttons.firstMatch.tap()
+        // The page lies above the tabs (2026-12-09): its chevron returns to where it was opened.
+        app.buttons["episode.close"].tap()
         let mini = app.descendants(matching: .any)["miniplayer"]
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after leaving the page")
         return mini
