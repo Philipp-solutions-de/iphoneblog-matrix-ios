@@ -39,6 +39,7 @@ enum SharedApp {
     @discardableResult
     static func launch(_ app: XCUIApplication, fresh: Bool = false) -> XCUIApplication {
         observer.register()
+        quiet(app)
         launchesInTest += 1
         let start = app.launchEnvironment.filter { $0.key.hasPrefix(startPrefix) && !$0.value.isEmpty }
         let key = Self.key(app)
@@ -56,6 +57,13 @@ enum SharedApp {
         running = app
         runningKey = key
         return app
+    }
+
+    /// Mutes the app's videos and episodes (docs/ui-tests.md, "Quiet"): a test that plays one
+    /// would play it through the Mac's speakers. TEST_RUNNER_IPHONEBLOG_SOUND=1 keeps the sound.
+    static func quiet(_ app: XCUIApplication) {
+        guard ProcessInfo.processInfo.environment["IPHONEBLOG_SOUND"] != "1" else { return }
+        app.launchEnvironment["IPHONEBLOG_MUTED"] = "1"
     }
 
     /// Forgets the running app, so the next test launches it (a failed test, a test that changes

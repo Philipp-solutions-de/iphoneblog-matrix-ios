@@ -1,0 +1,228 @@
+import WebKit
+
+/// The article's audio and video in the app's own look, not WebKit's grey iOS controls
+/// (Thorsten, 2026-12-09: "No iOS native controls please"). App only: the website keeps its
+/// player. Each audio becomes a card: a round teal play button, its title, a progress line and
+/// the time. Each video keeps its picture, without controls, under a round play button.
+///
+/// The bar only starts things: a play of the element is the existing BlogMedia path, so an
+/// episode plays in the app's player (mini player, lock screen). While it does, the app writes
+/// the player's state into the bar (`mirror`), and the bar's play button and progress line
+/// steer the app's player (`toggle`, `seek`). Media the app does not know plays in the page,
+/// and the bar follows the element itself.
+@MainActor
+enum BlogPlayerBar {
+    static let script = WKUserScript(source: """
+    (function () {
+      if (window.__ipbBar) return;
+      window.__ipbBar = true;
+      var css = `
+        .ipb-hidden { display: none !important; }
+        .ipb-bar { display: flex; align-items: center; gap: 12px; margin: 16px 0; padding: 12px 14px;
+          border-radius: 16px; background: #F2F3F3; color: #111; font: -apple-system-body;
+          font-family: -apple-system, system-ui; -webkit-user-select: none; user-select: none; }
+        .ipb-play { flex: none; width: 48px; height: 48px; border-radius: 24px; border: 0; padding: 0;
+          background: #0F7D78; color: #fff; display: flex; align-items: center; justify-content: center; }
+        .ipb-play svg { width: 20px; height: 20px; fill: #fff; }
+        .ipb-main { flex: 1; min-width: 0; }
+        .ipb-title { font-size: 15px; font-weight: 600; line-height: 1.25; white-space: nowrap;
+          overflow: hidden; text-overflow: ellipsis; }
+        .ipb-track { position: relative; height: 18px; margin-top: 4px; }
+        .ipb-line { position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px;
+          background: rgba(0,0,0,0.12); overflow: hidden; }
+        .ipb-fill { height: 100%; width: 0; background: #0F7D78; border-radius: 2px; }
+        .ipb-time { display: flex; justify-content: space-between; font-size: 12px; color: #6b6b6b;
+          font-variant-numeric: tabular-nums; }
+        .ipb-video { position: relative; cursor: pointer; }
+        .ipb-bar { cursor: pointer; }
+        .ipb-video video { display: block; width: 100%; height: auto; }
+        .ipb-video .ipb-play { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px;
+          border-radius: 32px; margin: -32px 0 0 -32px; background: rgba(0,0,0,0.55); }
+        .ipb-video .ipb-play svg { width: 26px; height: 26px; }
+        @media (prefers-color-scheme: dark) {
+          .ipb-bar { background: #1E2121; color: #f2f2f2; }
+          .ipb-play { background: #3DB8B1; }
+          .ipb-fill { background: #3DB8B1; }
+          .ipb-line { background: rgba(255,255,255,0.16); }
+          .ipb-time { color: #9a9a9a; }
+        }`;
+      var PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg>';
+      var PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+      var bars = [];
+
+      function post(message) {
+        try { window.webkit.messageHandlers.\(BlogMedia.handlerName).postMessage(message); } catch (e) {}
+      }
+      function clock(s) {
+        if (!isFinite(s) || s < 0) s = 0;
+        s = Math.floor(s);
+        var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+        var mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+        return (h > 0 ? h + ':' : '') + mm + ':' + String(sec).padStart(2, '0');
+      }
+      function fileName(media) {
+        var src = media.currentSrc || media.src || '';
+        if (!src) { var source = media.querySelector('source'); if (source) src = source.src; }
+        try { return decodeURIComponent(new URL(src, location.href).pathname.split('/').pop()).toLowerCase(); }
+        catch (e) { return ''; }
+      }
+      function title(media) {
+        var t = media.getAttribute('title') || media.getAttribute('aria-label');
+        if (t) return t;
+        var h = document.querySelector('h1');
+        return h ? h.textContent.trim() : 'Anhören';
+      }
+      function show(bar, playing, time, duration) {
+        bar.play.innerHTML = playing ? PAUSE : PLAY;
+        bar.play.setAttribute('aria-label', playing ? 'Pause' : 'Abspielen');
+        if (!bar.fill) return;
+        var d = duration > 0 ? duration : 0;
+        bar.fill.style.width = (d ? Math.min(100, time / d * 100) : 0) + '%';
+        bar.elapsed.textContent = clock(time);
+        bar.remaining.textContent = d ? '-' + clock(d - time) : '';
+      }
+      function local(bar) {
+        if (bar.app) return;
+        show(bar, !bar.media.paused, bar.media.currentTime, bar.media.duration);
+      }
+
+      function enhanceAudio(media) {
+        var el = document.createElement('div');
+        el.className = 'ipb-bar';
+        el.innerHTML = '<button class="ipb-play" type="button"></button>' +
+          '<div class="ipb-main"><div class="ipb-title"></div>' +
+          '<div class="ipb-track"><div class="ipb-line"><div class="ipb-fill"></div></div></div>' +
+          '<div class="ipb-time"><span class="ipb-elapsed">0:00</span><span class="ipb-remaining"></span></div></div>';
+        el.querySelector('.ipb-title').textContent = title(media);
+        media.parentNode.insertBefore(el, media);
+        media.classList.add('ipb-hidden');
+        var bar = { media: media, el: el, play: el.querySelector('.ipb-play'), fill: el.querySelector('.ipb-fill'),
+                    elapsed: el.querySelector('.ipb-elapsed'), remaining: el.querySelector('.ipb-remaining'),
+                    app: false, duration: 0 };
+        el.querySelector('.ipb-track').addEventListener('click', function (event) {
+          var rect = event.currentTarget.getBoundingClientRect();
+          var share = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+          if (bar.app) { post({ action: 'seek', src: fileName(media), page: location.href, share: share }); return; }
+          if (isFinite(media.duration)) { media.currentTime = share * media.duration; local(bar); }
+        });
+        return bar;
+      }
+
+      function enhanceVideo(media) {
+        var wrap = document.createElement('div');
+        wrap.className = 'ipb-video';
+        media.parentNode.insertBefore(wrap, media);
+        wrap.appendChild(media);
+        var button = document.createElement('button');
+        button.className = 'ipb-play';
+        button.type = 'button';
+        wrap.appendChild(button);
+        return { media: media, el: wrap, play: button, app: false };
+      }
+
+      function enhance(media) {
+        if (media.dataset.ipb || !media.parentNode) return;
+        media.dataset.ipb = '1';
+        media.controls = false;
+        media.removeAttribute('controls');
+        var bar = media.tagName === 'VIDEO' ? enhanceVideo(media) : enhanceAudio(media);
+        function press() {
+          if (bar.app) { post({ action: 'toggle', src: fileName(media), page: location.href }); return; }
+          if (media.paused) { media.play(); } else { media.pause(); }
+        }
+        // A tap anywhere on a video's picture or an audio's card (but its progress line): a
+        // known video opens the app's video page, a known audio plays in the app's mini player
+        // (BlogMedia.played, Thorsten 2026-12-09).
+        bar.el.addEventListener('click', function (event) {
+          if (event.target.closest && event.target.closest('.ipb-track')) return;
+          event.preventDefault();
+          event.stopPropagation();
+          press();
+        });
+        ['play', 'pause', 'timeupdate', 'loadedmetadata', 'ended'].forEach(function (name) {
+          media.addEventListener(name, function () { local(bar); });
+        });
+        // Something put the controls back (a theme script): off again.
+        new MutationObserver(function () { if (media.controls) media.controls = false; })
+          .observe(media, { attributes: true, attributeFilter: ['controls'] });
+        bars.push(bar);
+        local(bar);
+      }
+
+      function scan(root) {
+        (root.querySelectorAll ? root.querySelectorAll('audio, video') : []).forEach(enhance);
+      }
+
+      // The app's player, for the bar of the file it plays: `files` are its file names.
+      window.__ipbMirror = function (state) {
+        bars.forEach(function (bar) {
+          var mine = !!state && state.files.indexOf(fileName(bar.media)) >= 0;
+          if (mine) {
+            bar.app = true;
+            show(bar, state.playing, state.time, state.duration);
+          } else if (bar.app) {
+            bar.app = false;
+            local(bar);
+          }
+        });
+      };
+
+      function start() {
+        var style = document.createElement('style');
+        style.textContent = css;
+        document.head.appendChild(style);
+        scan(document);
+        new MutationObserver(function (records) {
+          records.forEach(function (r) { r.addedNodes.forEach(function (n) {
+            if (n.tagName === 'AUDIO' || n.tagName === 'VIDEO') enhance(n); else if (n.nodeType === 1) scan(n);
+          }); });
+        }).observe(document.documentElement, { childList: true, subtree: true });
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+    })();
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+
+    /// Writes the app player's state into the page's bars, twice a second while it plays and
+    /// once when it stops: the bar of the file it plays shows it, the others their own element.
+    static func startMirroring(_ webView: @escaping () -> WKWebView?) {
+        mirror?.invalidate()
+        mirror = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard let view = webView(), view.window != nil else { return }
+                let state = currentState()
+                guard state != last else { return }
+                last = state
+                view.evaluateJavaScript("window.__ipbMirror && window.__ipbMirror(\(state));", completionHandler: nil)
+            }
+        }
+    }
+
+    private static var mirror: Timer?
+    private static var last = ""
+
+    /// `{files, playing, time, duration}` of the app's player, or `null`.
+    private static func currentState() -> String {
+        guard let player = EpisodePlayers.shared.nowPlaying, let episode = player.episode else { return "null" }
+        let files = episode.files.map { $0.url.lastPathComponent.lowercased() }
+        let state: [String: Any] = ["files": files, "playing": player.playing,
+                                    "time": (player.position * 2).rounded() / 2, "duration": player.duration]
+        guard let data = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]) else { return "null" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The bar's play button or progress line, while the app plays that file.
+    static func steer(action: String, src: String, page: String, share: Double?, in webView: WKWebView?) {
+        let episodes = EpisodesModel.current
+        guard let episode = episodes?.episode(page: webView?.url, media: URL(string: "file:///\(src)"))
+                ?? episodes?.episode(page: URL(string: page), media: nil) else { return }
+        let player = EpisodePlayers.shared.player(for: episode)
+        switch action {
+        case "toggle":
+            player.togglePlay()
+        case "seek":
+            if let share, player.duration > 0 { player.seek(to: share * player.duration) }
+        default:
+            break
+        }
+    }
+}

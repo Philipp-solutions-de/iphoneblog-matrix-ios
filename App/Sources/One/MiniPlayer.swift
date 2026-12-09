@@ -30,10 +30,16 @@ struct MiniPlayerHost: ViewModifier {
         return !showsOwnPage(player, router: router)
     }
 
+    /// The card: a podcast, or a video where the system's Picture in Picture is switched off (a
+    /// playing video goes into Picture in Picture; Thorsten, 2026-12-09).
+    static func showsCard(_ players: EpisodePlayers, router: Router) -> Bool {
+        isShown(players, router: router)
+    }
+
     func body(content: Content) -> some View {
         let corner = MediathekLayout.applies(sizeClass)
         return content.overlay(alignment: corner ? .bottomTrailing : .bottom) {
-            if let player = players.nowPlaying, Self.isShown(players, router: router) {
+            if let player = players.nowPlaying, Self.showsCard(players, router: router) {
                 MiniPlayer(player: player, router: router, players: players)
                     .frame(maxWidth: corner ? Self.cornerWidth : .infinity)
                     .padding(.horizontal, corner ? 20 : 8)
@@ -49,17 +55,7 @@ struct MiniPlayerHost: ViewModifier {
     /// 2026-12-06; as Spotify hides it under the open player). A search's video page too.
     private static func showsOwnPage(_ player: EpisodePlayer, router: Router) -> Bool {
         guard let episode = player.episode else { return false }
-        switch router.tab {
-        case .chat:
-            guard let last = router.chatPath.last else { return false }
-            if last == .episode(episode) { return true }
-            if case .video = last { return true }
-            return false
-        case .blog:
-            return router.blogPath.last == .episode(episode)
-        default:
-            return false
-        }
+        return router.watching == episode
     }
 }
 
@@ -73,7 +69,7 @@ struct MiniPlayerRoom: ViewModifier {
     @ObservedObject var router: Router
 
     func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, MiniPlayerHost.isShown(players, router: router) ? MiniPlayerHost.room : 0)
+        content.safeAreaPadding(.bottom, MiniPlayerHost.showsCard(players, router: router) ? MiniPlayerHost.room : 0)
     }
 }
 
@@ -164,10 +160,9 @@ struct MiniPlayer: View {
         }
     }
 
-    /// Its page in #one, on top of what #one shows, unless it is open there already.
+    /// Its page: a video's page over everything, a podcast's in #one.
     private func open(_ episode: Episode) {
-        router.tab = .chat
-        if router.chatPath.last != .episode(episode) { router.chatPath.append(.episode(episode)) }
+        router.openEpisode(episode)
     }
 
     /// The cover's average colour, darkened so white text reads on it.
@@ -210,3 +205,4 @@ private struct MiniProgress: View {
         .accessibilityHidden(true)
     }
 }
+

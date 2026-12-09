@@ -14,10 +14,23 @@ struct BrandVideoPlayer: View {
     @ObservedObject var model: EpisodePlayer
     var fullScreen = false
     var close: (() -> Void)?
+    /// The autoplay switch: on the episode page's player, not under an article card's video.
+    var autoplayControl = false
+    /// The chevron top left: the video page goes to Picture in Picture (the video page only).
+    var minimize: (() -> Void)?
+    /// The next button beside play: the first of "Als Nächstes" (the video page only).
+    var next: (() -> Void)?
     @State private var showControls = true
     @State private var hideTask: Task<Void, Never>?
     @State private var flash: Int?   // -1 back, 1 on: the double tap's mark
+    /// The seconds the double taps in a row add up to (+10, +20, …), and when the last one came.
+    @State private var flashSeconds = 0
+    @State private var lastJump = Date.distantPast
+    @State private var flashTask: Task<Void, Never>?
+    /// Held down: 2× while the finger stays, then the speed from before.
+    @State private var boostedFrom: Float?
     @State private var presentFull = false
+    @State private var autoplay = AutoplaySetting.isOn
     /// The full-screen copy's own; inline, the episode's, which outlives the page (#243).
     @StateObject private var ownPiP = PictureInPicture()
     private var pip: PictureInPicture { fullScreen ? ownPiP : model.pictureInPicture }
@@ -44,7 +57,14 @@ struct BrandVideoPlayer: View {
                     .accessibilityIdentifier("player.caption")
             }
             if let flash { flashMark(flash) }
-            if showControls || voiceOver || !model.playing { controls.transition(.opacity) }
+            if showControls || voiceOver || !model.playing {
+                controls.transition(.opacity)
+            } else if !fullScreen {
+                // As YouTube: a thin red line along the foot while the controls are away.
+                ThinProgress(model: model)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .allowsHitTesting(false)
+            }
         }
         .animation(.easeOut(duration: 0.2), value: showControls)
         .onAppear { scheduleHide() }
@@ -53,7 +73,8 @@ struct BrandVideoPlayer: View {
             orientationChanged()
         }
         .fullScreenCover(isPresented: $presentFull, onDismiss: { OrientationGate.endFullScreen() }) {
-            BrandVideoPlayer(model: model, fullScreen: true) { presentFull = false }
+            BrandVideoPlayer(model: model, fullScreen: true, close: { presentFull = false }, autoplayControl: autoplayControl,
+                             next: next)
                 .ignoresSafeArea()
                 .statusBarHidden()
         }
@@ -69,14 +90,55 @@ struct BrandVideoPlayer: View {
                     .onTapGesture { toggleControls() }
             }
         }
+        // Held: 2× while the finger stays (after YouTube).
+        .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 20) {
+            guard boostedFrom == nil, model.playing else { return }
+            boostedFrom = model.speed
+            model.setSpeed(2)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } onPressingChanged: { pressing in
+            if !pressing, let from = boostedFrom {
+                model.setSpeed(from)
+                boostedFrom = nil
+            }
+        }
+        // Up: full screen. Down: full screen closes, or inline the page goes to the mini player.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { drag in
+                let dy = drag.translation.height, dx = drag.translation.width
+                guard abs(dy) > abs(dx) * 1.5, boostedFrom == nil else { return }
+                if dy < -50, !fullScreen { openFullScreen() }
+                // Inline, the page itself follows the finger down (EpisodeView's drag).
+                else if dy > 60, fullScreen { close?() }
+            }
+        )
+        .overlay(alignment: .top) {
+            if boostedFrom != nil {
+                Label("2×", systemImage: "forward.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .padding(.top, 10)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("player.boost")
+            }
+        }
         .accessibilityHidden(true)
     }
 
+    /// A double tap jumps 10 s; more double taps on the same side in a row add 10 s each, and
+    /// the mark counts them up (+10, +20, +30), as on YouTube.
     private func jump(_ side: Int) {
         model.skip(Double(side) * 10)
+        let streak = flash == side && Date().timeIntervalSince(lastJump) < 1
+        flashSeconds = streak ? flashSeconds + 10 : 10
+        lastJump = Date()
         withAnimation(.easeOut(duration: 0.15)) { flash = side }
-        Task {
-            try? await Task.sleep(for: .milliseconds(650))
+        flashTask?.cancel()
+        flashTask = Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) { flash = nil }
         }
     }
@@ -86,7 +148,7 @@ struct BrandVideoPlayer: View {
             if side > 0 { Spacer() }
             VStack(spacing: 4) {
                 Image(systemName: side < 0 ? "backward.fill" : "forward.fill").font(.system(size: 22, weight: .bold))
-                Text("10 Sekunden").font(.system(size: 12, weight: .semibold))
+                Text("\(flashSeconds) Sekunden").font(.system(size: 12, weight: .semibold))
             }
             .foregroundStyle(.white)
             .frame(width: 120, height: 120)
@@ -114,24 +176,30 @@ struct BrandVideoPlayer: View {
 
     // MARK: Controls
 
+    /// After YouTube's (Thorsten, 2026-12-09, with its screen), with the features we have: the
+    /// chevron top left; autoplay, AirPlay, captions and the speed menu top right (no settings
+    /// menu); restart, play or pause and next in the middle, in dark circles; the time
+    /// in a pill bottom left, full screen in a circle bottom right; the red bar to drag.
     private var controls: some View {
         ZStack {
-            Color.black.opacity(0.38).allowsHitTesting(false)
+            Color.black.opacity(0.4).allowsHitTesting(false)
             VStack(spacing: 0) {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    if let leave = fullScreen ? close : minimize {
+                        button("chevron.down", fullScreen ? "Vollbild verlassen" : "Verkleinern", size: 20, action: leave)
+                            .accessibilityIdentifier("player.minimize")
+                    }
                     Spacer()
-                    PiPButton(pip: pip)
+                    if autoplayControl { AutoplaySwitch(isOn: $autoplay).padding(.trailing, 6) }
+                    AirPlayButton(tint: .white).frame(width: 44, height: 44)
+                    // A small CC switch, as YouTube's top right (Thorsten, 2026-12-09: the big
+                    // button went, the switch must stay); filled while captions show.
                     if model.hasCaptions {
-                        Button { model.captionsOn.toggle(); scheduleHide() } label: {
-                            Text("CC")
-                                .font(.system(size: 13, weight: .heavy))
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .foregroundStyle(model.captionsOn ? .black : .white)
-                                .background(model.captionsOn ? .white : .clear, in: RoundedRectangle(cornerRadius: 4))
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(.white, lineWidth: 1.5))
-                                .frame(width: 44, height: 40)
+                        button(model.captionsOn ? "captions.bubble.fill" : "captions.bubble",
+                               model.captionsOn ? "Untertitel aus" : "Untertitel an", size: 18) {
+                            model.captionsOn.toggle()
+                            scheduleHide()
                         }
-                        .accessibilityLabel(model.captionsOn ? "Untertitel aus" : "Untertitel an")
                         .accessibilityIdentifier("player.captions")
                     }
                     Menu {
@@ -143,51 +211,80 @@ struct BrandVideoPlayer: View {
                         }
                     } label: {
                         Text(EpisodePlayer.speedLabel(model.speed))
-                            .font(.system(size: 14, weight: .bold).monospacedDigit())
+                            .font(.system(size: 15, weight: .bold).monospacedDigit())
                             .foregroundStyle(.white)
-                            .frame(minWidth: 44, minHeight: 40)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel("Geschwindigkeit \(EpisodePlayer.speedLabel(model.speed))")
                     .accessibilityIdentifier("player.speed")
-                    AirPlayButton(tint: .white).frame(width: 40, height: 40)
                 }
-                .padding(.horizontal, 8)
-                .padding(.top, fullScreen ? 16 : 4)
+                .padding(.horizontal, 6)
+                .padding(.top, fullScreen ? 16 : 2)
 
                 Spacer(minLength: 0)
-                Button { model.togglePlay(); scheduleHide() } label: {
-                    Image(systemName: model.playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 66, height: 66)
-                        .background(.black.opacity(0.35), in: Circle())
-                        .contentTransition(.symbolEffect(.replace))
+                HStack(spacing: fullScreen ? 56 : 36) {
+                    circle("backward.end.fill", "Von vorn", size: 20, diameter: 50) {
+                        model.seek(to: 0); scheduleHide()
+                    }
+                    .accessibilityIdentifier("player.restart")
+                    Button { model.togglePlay(); scheduleHide() } label: {
+                        Image(systemName: model.playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 32, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 66, height: 66)
+                            .background(.black.opacity(0.4), in: Circle())
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .waitsForPlaybackConfirmation(model.episode != nil && !model.playing)
+                    .accessibilityLabel(model.playing ? "Pause" : "Abspielen")
+                    .accessibilityIdentifier("player.playPause")
+                    circle("forward.end.fill", "Nächstes Video", size: 20, diameter: 50) {
+                        next?()
+                    }
+                    .opacity(next == nil ? 0.35 : 1)
+                    .disabled(next == nil)
+                    .accessibilityIdentifier("player.next")
                 }
-                .waitsForPlaybackConfirmation(model.episode != nil && !model.playing)
-                .accessibilityLabel(model.playing ? "Pause" : "Abspielen")
-                .accessibilityIdentifier("player.playPause")
                 Spacer(minLength: 0)
 
-                HStack {
+                HStack(alignment: .center) {
                     TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                         Text("\(Episode.duration(model.position)) / \(Episode.duration(model.duration))")
-                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
                             .foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(.black.opacity(0.45), in: Capsule())
                     }
                     Spacer()
-                    button(fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                           fullScreen ? "Vollbild verlassen" : "Vollbild") {
+                    circle(fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                           fullScreen ? "Vollbild verlassen" : "Vollbild", size: 16, diameter: 36) {
                         if let close { close() } else { openFullScreen() }
                     }
                     .accessibilityIdentifier("player.fullscreen")
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 2)
                 VideoScrubber(model: model) { scheduleHide() }
                     .padding(.horizontal, fullScreen ? 16 : 0)
                     .padding(.bottom, fullScreen ? 18 : 0)
             }
         }
         .buttonStyle(.plain)
+        .onChange(of: autoplay) { _, on in AutoplaySetting.isOn = on }
+    }
+
+    /// A control in a dark circle, as YouTube's middle row and full-screen button.
+    private func circle(_ icon: String, _ label: String, size: CGFloat, diameter: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: size, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: diameter, height: diameter)
+                .background(.black.opacity(0.4), in: Circle())
+                .frame(width: max(diameter, 44), height: max(diameter, 44))
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
     }
 
     private func button(_ icon: String, _ label: String, size: CGFloat = 18, action: @escaping () -> Void) -> some View {
@@ -261,27 +358,29 @@ private struct VideoScrubber: View {
     }
 }
 
-/// "Bild in Bild" among the player's controls, while the system allows it.
-private struct PiPButton: View {
-    @ObservedObject var pip: PictureInPicture
+/// The thin red line along the foot while the controls are away.
+private struct ThinProgress: View {
+    @ObservedObject var model: EpisodePlayer
 
     var body: some View {
-        if pip.possible {
-            Button { pip.start() } label: {
-                Image(systemName: "pip.enter")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.25))
+                    Rectangle().fill(Theme.coral)
+                        .frame(width: proxy.size.width * min(1, model.position / max(model.duration, 1)))
+                }
             }
-            .accessibilityLabel("Bild in Bild")
-            .accessibilityIdentifier("player.pip")
+            .frame(height: 2)
         }
+        .accessibilityHidden(true)
     }
 }
 
+
 /// Picture in picture for one player layer: started by the button, by iOS itself when the app
 /// goes to the background while the video plays, or when the video's page is left while it plays
-/// (EpisodePlayers.pageMayHaveClosed, #243: "wie wenn man die App verlässt"). The inline player's lives on its
+/// (Router.minimizePage, docs/players.md). The inline player's lives on its
 /// EpisodePlayer, so the window outlives the page; its restore button opens the page again.
 @MainActor
 final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
@@ -295,6 +394,11 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
     private var observation: NSKeyValueObservation?
     /// A new page's layer while the window still shows the old one: taken once the window closes.
     private var pending: (layer: AVPlayerLayer, automatic: Bool)?
+    /// The window is closing by its "back to the app" button, not by its ×.
+    private var restoring = false
+    /// Played when "back to the app" was tapped: it plays on in the page (Thorsten, 2026-12-09).
+    /// The window's layer leaves with the old page, and the system pauses it as it stops.
+    private var resumeAfterRestore = false
 
     func attach(_ layer: AVPlayerLayer, automatic: Bool) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
@@ -339,6 +443,14 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         Task { @MainActor in
             self.active = false
+            // Closed by its ×: the video ends, as the mini player's × ends it; no mini player
+            // with a paused picture comes up in its place.
+            if !self.restoring, let owner = self.owner, EpisodePlayers.shared.nowPlaying === owner {
+                EpisodePlayers.shared.dismissNowPlaying()
+            }
+            self.restoring = false
+            if self.resumeAfterRestore, let owner = self.owner, !owner.playing { _ = owner.play() }
+            self.resumeAfterRestore = false
             if let pending = self.pending {
                 self.pending = nil
                 self.attach(pending.layer, automatic: pending.automatic)
@@ -350,6 +462,8 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
         Task { @MainActor in
+            self.restoring = true
+            self.resumeAfterRestore = self.owner?.playing ?? false
             // Its page again, where the window was opened from (EpisodePlayers.restore); the
             // window flies back once the page is there.
             if let episode = self.owner?.episode, let restore = EpisodePlayers.shared.restore {

@@ -86,10 +86,11 @@ final class BlogLoadUITests: XCTestCase {
         episode.tap()
         let play = app.buttons["episode.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
-        play.tap()
+        // The page plays as it opens (docs/players.md): no tap.
         XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
                       "the podcast does not play")
-        app.navigationBars.buttons.firstMatch.tap()
+        // The page lies above the tabs (2026-12-09): its chevron returns to where it was opened.
+        app.buttons["episode.close"].tap()
         let mini = app.descendants(matching: .any)["miniplayer"]
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after leaving the page")
 
@@ -167,33 +168,32 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "the mini player did not come back after Ich")
     }
 
-    /// A video left while it plays goes on in the system's Picture in Picture window, with no
-    /// mini player under it (#243: "wie wenn man die App verlässt"); a podcast keeps the mini
-    /// player (the test above).
-    func testLeavingAPlayingVideoStartsPictureInPicture() throws {
-        // The iOS 27.2 simulator has no Picture in Picture; a device has.
-        guard AVPictureInPictureController.isPictureInPictureSupported() else {
-            throw XCTSkip("no Picture in Picture on this simulator")
-        }
+    /// A playing video's page swiped down: the video goes on in the mini player, as YouTube's
+    /// (Thorsten, 2026-12-09), and a tap on it brings the page back.
+    func testSwipingDownAPlayingVideoGoesToTheMiniPlayer() throws {
         let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
                              extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1",
                                      "IPHONEBLOG_PLAYBACK_RESET": "1"])
-        let episode = app.buttons.matching(identifier: "one.episode").firstMatch
-        XCTAssertTrue(episode.waitForExistence(timeout: 120), "no episode on the hub")
-        episode.tap()
-        let play = app.buttons["episode.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
-        play.tap()
-        // Playing, and the system's Picture in Picture ready for its layer.
+        app.buttons["one.videos.all"].tap()
+        let row = app.buttons.matching(identifier: "videos.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 120), "no videos")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 10), "no video page")
+        // It plays as it opens.
         sleep(4)
-        app.navigationBars.buttons.firstMatch.tap()
-        sleep(3)
+        app.swipeDownTheVideo()
+        let mini = app.descendants(matching: .any)["miniplayer"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after the swipe down")
+        XCTAssertTrue(app.buttons.matching(identifier: "videos.row").firstMatch.isHittable, "the list is not back under the mini player")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "video-left-picture-in-picture"
+        shot.name = "video-swiped-down-mini-player"
         shot.lifetime = .keepAlways
         add(shot)
-        XCTAssertFalse(app.descendants(matching: .any)["miniplayer"].exists,
-                       "the mini player shows while the video is in Picture in Picture")
+        // The card's first button: its cover and title, which open the page.
+        mini.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 10), "the mini player did not open the page again")
+        app.swipeDownTheVideo()
+        app.buttons["miniplayer.close"].tap()
     }
 
     // MARK: Helpers
@@ -205,10 +205,11 @@ final class BlogLoadUITests: XCTestCase {
         episode.tap()
         let play = app.buttons["episode.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
-        play.tap()
+        // The page plays as it opens (docs/players.md): no tap.
         XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
                       "the podcast does not play")
-        app.navigationBars.buttons.firstMatch.tap()
+        // The page lies above the tabs (2026-12-09): its chevron returns to where it was opened.
+        app.buttons["episode.close"].tap()
         let mini = app.descendants(matching: .any)["miniplayer"]
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after leaving the page")
         return mini
