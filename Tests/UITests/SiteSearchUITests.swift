@@ -35,7 +35,9 @@ final class SiteSearchUITests: XCTestCase {
     private func search(_ app: XCUIApplication, _ text: String) {
         let field = app.searchFields.firstMatch
         // On iPhone the open search is the bar itself (#237): no button to tap while it is open.
-        if !(field.exists && field.frame.minY > app.frame.height * 0.7) {
+        // Open, the field rides on the keyboard (since #262 choosing the tab focuses it), so it
+        // sits in the screen's lower half, not at its very bottom.
+        if !(field.exists && field.frame.minY > app.frame.height * 0.5) {
             let tab = searchTab(app)
             XCTAssertTrue(tab.waitForExistence(timeout: 60), "no search tab: \(app.tabBars.buttons.allElementsBoundByIndex.map(\.label))")
             tab.tap()

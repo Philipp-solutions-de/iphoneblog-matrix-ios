@@ -129,7 +129,8 @@ final class BlogLoadUITests: XCTestCase {
                                  "the composer ends at \(composer.frame.maxY), under the mini player from \(mini.frame.minY)")
         XCTAssertTrue(composer.isHittable, "the composer cannot be tapped")
         if send.exists { XCTAssertLessThanOrEqual(send.frame.maxY, mini.frame.minY) }
-        app.navigationBars.buttons.firstMatch.tap()
+        // Back is the round button at the left of the room's pill row (#261), not in a bar.
+        app.buttons["one.roomBar.back"].tap()
 
         // Threads: the list's last card scrolls free above the mini player.
         let threads = app.buttons["one.threads"]

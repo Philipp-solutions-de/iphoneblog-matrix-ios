@@ -324,7 +324,8 @@ final class DiscussionUITests: XCTestCase {
         let marker = "verlinkt\(Int.random(in: 1000...9999))"
         let reply = try other.send("Antwort \(marker)", in: room, thread: root)
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~$")
-        let link = "https://chat.iphoneblog.de/#/" + [room, reply].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }
+        // On the brand's chat host: the beta app opens only links to the test chat (#246).
+        let link = Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/#/" + [room, reply].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }
             .joined(separator: "/")
 
         let app = try launch(member: true, extra: ["IPHONEBLOG_OPEN_URL": link])
