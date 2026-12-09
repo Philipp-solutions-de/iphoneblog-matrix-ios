@@ -27,7 +27,29 @@ struct EpisodeCommentsSheet: View {
         return nil
     }
 
+    /// #one members get the chat's own thread view, as under every post: reactions, replies to
+    /// a reply, pictures, editing (Thorsten, 2026-12-09). Everyone else reads the list below.
+    private var memberThread: (roomID: String, root: String, session: ChatSession)? {
+        guard let session, router.isMember, let roomID = session.blogRoomID, let rootEventID else { return nil }
+        return (roomID, rootEventID, session)
+    }
+
     var body: some View {
+        if let thread = memberThread {
+            VStack(spacing: 0) {
+                header
+                Divider()
+                ChatScreens.current.discussionScreen(roomID: thread.roomID, rootEventID: thread.root,
+                                                     host: thread.session, startPostInHeader: true)
+            }
+            .background(Theme.background)
+            .accessibilityIdentifier("episode.comments.sheet")
+        } else {
+            readerList
+        }
+    }
+
+    private var readerList: some View {
         VStack(spacing: 0) {
             header
             Divider()
@@ -137,7 +159,9 @@ struct EpisodeCommentsSheet: View {
     private func load() async {
         defer { loaded = true }
         let store = DiscussionStore.shared
-        guard let link = episode.link, let root = try? await store.rootEventID(for: link, token: nil) else { return }
+        // A member's call makes the thread if the article has none yet, so it can be written in.
+        let token = router.isMember ? (try? session?.client.session().accessToken) : nil
+        guard let link = episode.link, let root = try? await store.rootEventID(for: link, token: token ?? nil) else { return }
         rootEventID = root
         if let page = try? await store.thread(root) {
             replies = store.replies(page, root: root)
