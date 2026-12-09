@@ -54,6 +54,8 @@ final class ChatThreadActivity: ObservableObject {
     var fetchReadMark: ((String, String) async -> Date?)?
     private var fetched: [String: Int] = [:]
     private var markChecked: [String: Date] = [:]
+    /// The newest reply each thread's receipt was looked up for, for the badge (#275).
+    private var markAskedFor: [String: Date] = [:]
 
     static func key(_ roomID: String, _ rootEventID: String) -> String { "\(roomID)|\(rootEventID)" }
 
@@ -62,8 +64,11 @@ final class ChatThreadActivity: ObservableObject {
     func isUnread(roomID: String, rootEventID: String) -> Bool {
         guard let thread = thread(roomID: roomID, rootEventID: rootEventID), let last = thread.lastReply,
               !thread.latestIsOwn else { return false }
-        return ChatThreadSeen.isUnread(key: Self.key(roomID, rootEventID), lastActivity: last)
+        return ChatThreadSeen.isUnread(key: Self.key(roomID, rootEventID), lastActivity: last, receipt: thread.receiptRead)
     }
+
+    /// Where this account's read receipts stand in the thread `roomID|rootEventID`, once known.
+    func receipt(key: String) -> Date? { threads[key]?.receiptRead }
 
     /// The threads you take part in that could be unread (key → last activity), so opening one
     /// recounts the Threads row at once.
@@ -128,7 +133,7 @@ final class ChatThreadActivity: ObservableObject {
     func newReplies(roomID: String, rootEventID: String, followed: Bool) -> Int? {
         let key = Self.key(roomID, rootEventID)
         guard let thread = threads[key], let log = thread.replyLog else { return nil }
-        let readUpTo = [ChatThreadSeen.seen(key: key), thread.receiptRead].compactMap { $0 }.max()
+        let readUpTo = ChatThreadSeen.readUpTo(key: key, receipt: thread.receiptRead)
         return ChatThreadCount.newReplies(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: followed)
     }
 
@@ -156,7 +161,7 @@ final class ChatThreadActivity: ObservableObject {
             }
         }
         guard let log else { return nil }
-        let readUpTo = [ChatThreadSeen.seen(key: key), receiptRead].compactMap { $0 }.max()
+        let readUpTo = ChatThreadSeen.readUpTo(key: key, receipt: receiptRead)
         // Opened from "Für dich": a thread you take part in, so one never read counts in full.
         return ChatThreadCount.firstNew(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: true)
     }
@@ -164,9 +169,40 @@ final class ChatThreadActivity: ObservableObject {
     /// A thread was opened: its replies are seen now.
     func markSeen(roomID: String, rootEventID: String) {
         ChatThreadSeen.markSeen(roomID: roomID, rootEventID: rootEventID)
-        let count = involved.filter { ChatThreadSeen.isUnread(key: $0.key, lastActivity: $0.value) }.count
-        if count != unreadInvolved { unreadInvolved = count }
+        recountInvolved()
         objectWillChange.send()
+    }
+
+    private func recountInvolved() {
+        let count = involved.filter {
+            ChatThreadSeen.isUnread(key: $0.key, lastActivity: $0.value, receipt: threads[$0.key]?.receiptRead)
+        }.count
+        if count != unreadInvolved { unreadInvolved = count }
+    }
+
+    /// The tile badge, "Für dich" and the Threads row count threads that may never have been a
+    /// row on screen, so their read receipts were never looked up, and a thread read on the web
+    /// counted as new while its row looked read (#275). Looks up the receipt of each thread that
+    /// looks unread, once per newest reply; the counts drop as the answers come in.
+    func checkReadMarks(_ unread: [ChatThreadEntry]) {
+        guard let fetchReadMark else { return }
+        for entry in unread where markAskedFor[entry.id] != entry.lastActivity {
+            let key = entry.id
+            markAskedFor[key] = entry.lastActivity
+            Task {
+                guard let mark = await fetchReadMark(entry.roomID, entry.rootEventID) else { return }
+                setReceipt(mark, key: key, entry: entry)
+            }
+        }
+    }
+
+    /// Stores a thread's read receipt and recounts; a thread not in the activity yet gets an entry.
+    func setReceipt(_ mark: Date, key: String, entry: ChatThreadEntry) {
+        var thread = threads[key] ?? Thread(replies: entry.replies, lastReply: entry.lastActivity, latestIsOwn: entry.latestIsOwn)
+        guard thread.receiptRead != mark else { return }
+        thread.receiptRead = mark
+        threads[key] = thread
+        recountInvolved()
     }
 }
 
@@ -395,6 +431,7 @@ final class ChatThreadsListModel: ObservableObject {
         }
         ChatThreadActivity.shared.update(activity, unreadInvolved: unread.count,
                                          involved: Dictionary(unread.map { ($0.id, $0.lastActivity) }, uniquingKeysWith: { a, _ in a }))
+        ChatThreadActivity.shared.checkReadMarks(unread)
     }
 
     /// The newest distinct repliers of a thread, at most three, from the server's thread relations.
@@ -618,9 +655,15 @@ enum ChatThreadSeen {
         entry.latestEventID != nil && entry.isMine && isUnread(entry)
     }
 
+    /// One rule for the tile badge, "Für dich", the Threads row's count and the row itself
+    /// (#275): read up to the later of opened here and this account's read receipt (any device).
     static func isUnread(_ entry: ChatThreadEntry) -> Bool {
+        isUnread(entry, receipt: ChatThreadActivity.shared.receipt(key: entry.id))
+    }
+
+    static func isUnread(_ entry: ChatThreadEntry, receipt: Date?) -> Bool {
         guard !entry.latestIsOwn, entry.replies > 0 else { return false }
-        return isUnread(key: entry.id, lastActivity: entry.lastActivity)
+        return isUnread(key: entry.id, lastActivity: entry.lastActivity, receipt: receipt)
     }
 
     /// When the thread `roomID|rootEventID` was last opened (or marked read) here.
@@ -629,10 +672,14 @@ enum ChatThreadSeen {
         return all[entryKey].map { Date(timeIntervalSince1970: $0) }
     }
 
-    static func isUnread(key entryKey: String, lastActivity: Date) -> Bool {
-        let all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
-        guard let seen = all[entryKey] else { return true }
-        return lastActivity.timeIntervalSince1970 > seen
+    /// Read up to here: the later of opened here and the read receipt.
+    static func readUpTo(key entryKey: String, receipt: Date?) -> Date? {
+        [seen(key: entryKey), receipt].compactMap { $0 }.max()
+    }
+
+    static func isUnread(key entryKey: String, lastActivity: Date, receipt: Date? = nil) -> Bool {
+        guard let read = readUpTo(key: entryKey, receipt: receipt) else { return true }
+        return lastActivity.timeIntervalSince1970 > read.timeIntervalSince1970
     }
 }
 
