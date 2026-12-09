@@ -124,6 +124,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: OAuth callback
             CFBundleURLSchemes: ["${OAUTH_REDIRECT_SCHEME}", "${OAUTH_LEGACY_REDIRECT_SCHEME}"]
+        # Set per app by scripts/configure.sh (brand/*.env, USES_NON_EXEMPT_ENCRYPTION, ios#292).
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryUsageDescription: Damit du Bilder im Chat teilen kannst.
         # Apple refuses an upload whose code reaches the microphone or saves to the photo
