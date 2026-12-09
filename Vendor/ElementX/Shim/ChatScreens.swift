@@ -542,7 +542,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
     }
 
     func start() {
-        ChatThreadActivity.shared.markSeen(roomID: roomID, rootEventID: rootEventID)
+        ChatThreadActivity.shared.opened(roomID: roomID, rootEventID: rootEventID)
         coordinator.actions
             .sink { [weak self] action in self?.handle(action) }
             .store(in: &cancellables)
@@ -582,8 +582,6 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
     func stop() {
         rootLoad?.cancel()
         focusTask?.cancel()
-        // Replies read while the thread was open count as seen.
-        ChatThreadActivity.shared.markSeen(roomID: roomID, rootEventID: rootEventID)
         coordinator.stop()
     }
 

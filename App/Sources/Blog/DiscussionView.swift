@@ -176,6 +176,8 @@ struct DiscussionView: View {
                 // Only a member's tap makes a thread; everyone else reads the existing ones.
                 let token = isMember ? session.flatMap { try? $0.client.session().accessToken } : nil
                 rootEventID = try await store.rootEventID(for: url, token: token)
+                // So its timeline counts as on screen and sends its receipts (Router.isOnScreen).
+                if let rootEventID { router.articleRoots[url] = rootEventID }
             } catch {
                 // Not "no discussion", which would be wrong and final: try again.
                 state = .unavailable

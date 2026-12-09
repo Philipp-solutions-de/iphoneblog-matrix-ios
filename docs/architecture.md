@@ -205,7 +205,8 @@ messages), threads I take part in with new replies (#one and the Blog's discussi
 first; rows with the sender's picture and plain previews (`MemberAvatar`, `PushText.plain`). "Alle
 gelesen" clears exactly what the filter shows; a long press on the tab clears everything, with a
 haptic, while the badge shows something. Threads come from ChatKit's thread lists
-(`ChatKitSession.involvedThreads`); their "new" is per device, like the Threads list was.
+(`ChatKitSession.involvedThreads`); their "new" follows this account's read receipts, as the
+Threads list's does. A row is a preview: it reads nothing until it is opened (hub#54).
 What a row opens (a thread, an article's discussion, a room at a mention, a room with news)
 goes on top of the list (`Router.forYouPath`), so back and the edge swipe return to the list at
 the same place (issue 214); a push or a link still opens the place in its own tab.
@@ -218,8 +219,10 @@ web's hover bar cut to a phone: on a sender's first message, the name line ends 
 button and a thread button (`row-thread`), in that order; the thread button opens the thread
 with the keyboard up (`ChatReplyRequests`), a tap on the message opens it to read. Für dich › Threads lists the threads you started or wrote in, newest first, with an unread dot
 for news. Counts come from the server's thread relations (`ChatThreadActivity`): the SDK's
-timeline summary and thread list counted 3 and 9 for a thread with 6 replies. Unread is per
-device (`ChatThreadSeen`). Not built: "Auch an #one senden" (Matrix has no event that is
+timeline summary and thread list counted 3 and 9 for a thread with 6 replies. Unread is what
+this account's read receipts leave unread, on any device and on the web (`ChatThreadSeen`,
+hub#54): opening a thread reads nothing by itself, the receipts its timeline sends for the
+replies on screen do. Never "opened on this device", which the web cannot see. Not built: "Auch an #one senden" (Matrix has no event that is
 both a thread reply and a channel message; it would take two events), push for replies in
 threads you are in without a mention (Synapse sends none), and thread rows in the Blog tab,
 which shows the website.

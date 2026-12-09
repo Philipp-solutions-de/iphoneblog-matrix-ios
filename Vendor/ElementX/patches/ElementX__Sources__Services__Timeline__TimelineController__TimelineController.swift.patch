@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Services/Timeline/TimelineController/TimelineController.swift
 +++ b/ElementX/Sources/Services/Timeline/TimelineController/TimelineController.swift
-@@ -136,7 +136,14 @@
+@@ -136,7 +136,19 @@
              return
          }
          
@@ -11,12 +11,17 @@
 +            var threadRootEventID: String?
 +            if case let .thread(rootEventID) = timelineKind { threadRootEventID = rootEventID }
 +            ChatKitReads.seen?(roomProxy.id, threadRootEventID, eventID, receiptType == .readPrivate)
++            // The thread reads as read up to this message at once, here and in its lists (hub#54).
++            if let threadRootEventID, let item = timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol {
++                let roomID = roomProxy.id, upTo = item.timestamp
++                Task { @MainActor in ChatThreadActivity.shared.noteReceipt(roomID: roomID, rootEventID: threadRootEventID, upTo: upTo) }
++            }
 +            ChatReadPositions.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
 +        }
      }
      
      func processItemAppearance(_ itemID: TimelineItemIdentifier) async {
-@@ -292,6 +299,8 @@
+@@ -292,6 +304,8 @@
      }
      
      func pendingSendTarget(for itemID: TimelineItemIdentifier) -> SendTarget? {
@@ -25,7 +30,7 @@
          for timelineItemProxy in activeTimelineItemProvider.itemProxies {
              switch timelineItemProxy {
              case .event(let item):
-@@ -307,6 +316,10 @@
+@@ -307,6 +321,10 @@
      }
      
      func retrySend(_ itemID: TimelineItemIdentifier, target: SendTarget) async {
@@ -36,7 +41,7 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot retry sending on \(itemID).")
              return
-@@ -323,6 +336,10 @@
+@@ -323,6 +341,10 @@
      }
      
      func abortSend(_ itemID: TimelineItemIdentifier, target: SendTarget) async {
@@ -47,7 +52,7 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot abort sending on \(itemID).")
              return
-@@ -340,12 +357,27 @@
+@@ -340,12 +362,27 @@
      
      // MARK: - Sending
      
@@ -75,7 +80,7 @@
          switch await activeTimeline.sendMessage(message,
                                                  html: html,
                                                  inReplyToEventID: inReplyToEventID,
-@@ -356,6 +388,7 @@
+@@ -356,6 +393,7 @@
              await donateSendMessageIntent()
          case .failure(let error):
              MXLog.error("Failed sending message with error: \(error)")
@@ -83,7 +88,7 @@
          }
      }
      
-@@ -495,6 +528,7 @@
+@@ -495,6 +533,7 @@
      
      /// The cancellable used to update the timeline items.
      private var updateTimelineItemsCancellable: AnyCancellable?
@@ -91,7 +96,7 @@
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -516,8 +550,26 @@
+@@ -516,14 +555,111 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -118,10 +123,10 @@
          updateTimelineItemsCancellable = Task { [weak self] in
              for await (items, paginationState) in timelineUpdates.values {
                  await self?.updateTimelineItems(itemProxies: items, paginationState: paginationState)
-@@ -525,6 +577,85 @@
+             }
          }.asCancellable()
-     }
-     
++    }
++    
 +    /// iphoneblog: the thread's replies still on their way, as the room's local echo would show
 +    /// them (Shim/ChatPendingReplies). Each one leaves the book in the rebuild that brings its
 +    /// event, so it is never shown twice and the real row takes its place at the end.
@@ -172,7 +177,7 @@
 +        if let indicator { items.append(indicator) }
 +        timelineItems = items
 +        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
-+    }
+     }
 +
 +    /// The transaction behind a row ChatKit drew for a pending thread reply, once the send queue
 +    /// named it.
@@ -200,11 +205,10 @@
 +        guard later.contains(where: { ($0 as? EventBasedTimelineItemProtocol)?.isOutgoing == false }) else { return }
 +        items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index + 1)
 +    }
-+    
+     
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
-         isSwitchingTimelines = false
-@@ -570,6 +701,9 @@
+@@ -570,6 +706,9 @@
              return newTimelineItems
          }.value
          
@@ -214,7 +218,7 @@
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
          case .paginating:
-@@ -602,6 +736,11 @@
+@@ -602,6 +741,11 @@
              let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
              
              if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {

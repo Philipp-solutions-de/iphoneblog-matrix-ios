@@ -135,6 +135,8 @@ struct ForYouView: View {
         session.mentions.reload()
         // A thread marked "ungelesen" on the web shows here too (ThreadMarks).
         session.threadMarks.reload()
+        // A thread read on the web or another device shows read here too (hub#54).
+        ChatScreens.element.refreshThreadReads()
         if backFromThread { backFromThread = false; return }
         newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id))
     }

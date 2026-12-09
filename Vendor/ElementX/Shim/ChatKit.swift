@@ -198,9 +198,20 @@ public final class ChatKitSession {
         await ChatThreadActivity.shared.firstNewReply(roomID: roomID, rootEventID: rootEventID)
     }
 
-    /// The reader has seen these threads (on this device), as when they are opened.
+    /// Für dich shows: the receipts of threads that look unread are looked up again, so a thread
+    /// read on the web or another device shows read here (hub#54).
+    public func refreshThreadReads() {
+        ChatThreadActivity.shared.recheckReadMarks()
+    }
+
+    /// "Als gelesen" and "Alle gelesen" in Für dich: each thread gets a threaded read receipt on
+    /// its newest reply, as the Threads list's "Gelesen" (hub#54). Before, Für dich only noted them
+    /// seen on this device, and the web and the other devices kept them unread.
     public func markThreadsSeen(_ threads: [(roomID: String, rootEventID: String)]) {
-        for thread in threads { ChatThreadActivity.shared.markSeen(roomID: thread.roomID, rootEventID: thread.rootEventID) }
+        let model = threadsModel
+        let keys = Set(threads.map { ChatThreadActivity.key($0.roomID, $0.rootEventID) })
+        let entries = model.entries.filter { keys.contains($0.id) }
+        Task { for entry in entries { await model.markRead(entry) } }
     }
 
     /// The room from the room list service. Right after a sign-in, sliding sync may not have
