@@ -385,7 +385,7 @@ struct OneRoomView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Hiding the bar turned UIKit's back swipe off (its edge swipe gets no touches here
         // then): a swipe to the right from the left edge goes back to the hub.
-        .overlay(alignment: .leading) { BackSwipeEdge() }
+        .background(InteractiveBackSwipe())
         #if DEBUG
         .sheet(isPresented: $showVariants) { variants }
         #endif
@@ -989,20 +989,55 @@ private struct BackButtonSurface: ViewModifier {
     }
 }
 
-/// Back from a room without the navigation bar (2026-12-07): a narrow strip at the screen's left
-/// edge, where a swipe to the right goes back, as the system's back swipe did with the bar. Not
-/// interactive: it goes back once the finger has moved far enough.
-private struct BackSwipeEdge: View {
-    @Environment(\.dismiss) private var dismiss
+/// Back from a room without the navigation bar, as iOS does it (#289, Thorsten 2026-12-09:
+/// "Yes, like iOS"): the room follows the finger from the left edge with the hub beneath it,
+/// springs back when let go early, and closes when let go far enough or with a flick. SwiftUI
+/// turns the system's interactive pop off with a hidden bar; this turns it back on while the
+/// room is on screen and gives the old delegate back when it leaves. It replaced a strip at the
+/// left edge that closed the room after 60 pt without following the finger (2026-12-07).
+private struct InteractiveBackSwipe: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
 
-    var body: some View {
-        Color.clear
-            .frame(width: 16)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 12).onEnded { drag in
-                if drag.translation.width > 60, abs(drag.translation.height) < drag.translation.width { dismiss() }
-            })
-            .accessibilityHidden(true)
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        private weak var navigation: UINavigationController?
+        private weak var previousDelegate: UIGestureRecognizerDelegate?
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            take()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            take() // the hosting controller may join the navigation controller only now
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            guard let pop = navigation?.interactivePopGestureRecognizer, pop.delegate === self else { return }
+            pop.delegate = previousDelegate
+        }
+
+        private func take() {
+            guard let navigation = navigationController, let pop = navigation.interactivePopGestureRecognizer else { return }
+            if pop.delegate !== self {
+                previousDelegate = pop.delegate
+                pop.delegate = self
+            }
+            pop.isEnabled = true
+            self.navigation = navigation
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigation?.viewControllers.count ?? 0) > 1 && navigation?.transitionCoordinator == nil
+        }
+
+        /// The edge swipe wins over the timeline's own pans (a reply swipe starts further in).
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === navigation?.interactivePopGestureRecognizer
+        }
     }
 }
 
