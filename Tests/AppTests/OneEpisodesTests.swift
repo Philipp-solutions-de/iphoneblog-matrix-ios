@@ -230,6 +230,23 @@ final class OneEpisodesTests: XCTestCase {
         // audio server deadlocked the engine ("RPC timeout. Apparently deadlocked").
         PickerClick.takeAmbient(session, stopping: nil)
         XCTAssertEqual(session.category, .ambient)
+        XCTAssertTrue(session.categoryOptions.contains(.mixWithOthers), "the click's session must mix with other apps")
+    }
+
+    /// Opening the app must not pause other apps' audio (#276): iOS's default .soloAmbient is
+    /// exclusive; the app's default is .ambient mixed with others, set at launch.
+    @MainActor
+    func testTheAppsDefaultSessionMixesWithOtherApps() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.soloAmbient)
+        XCTAssertFalse(PickerClick.isMixable(session))
+        PickerClick.mixable(session)
+        XCTAssertEqual(session.category, .ambient)
+        XCTAssertTrue(session.categoryOptions.contains(.mixWithOthers))
+        // Plain .ambient without the option counts as not yet mixable, and is fixed too.
+        try session.setCategory(.ambient)
+        PickerClick.takeAmbient(session, stopping: nil)
+        XCTAssertTrue(PickerClick.isMixable(session))
     }
 }
 
