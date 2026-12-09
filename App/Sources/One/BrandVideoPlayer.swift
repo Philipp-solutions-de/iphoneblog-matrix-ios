@@ -14,9 +14,6 @@ struct BrandVideoPlayer: View {
     @ObservedObject var model: EpisodePlayer
     var fullScreen = false
     var close: (() -> Void)?
-    /// A swipe down on the inline player: the page leaves and the video goes on in the mini
-    /// player (after YouTube, Thorsten 2026-12-09).
-    var minimize: (() -> Void)?
     /// The autoplay switch: on the episode page's player, not under an article card's video.
     var autoplayControl = false
     @State private var showControls = true
@@ -99,7 +96,8 @@ struct BrandVideoPlayer: View {
                 let dy = drag.translation.height, dx = drag.translation.width
                 guard abs(dy) > abs(dx) * 1.5, boostedFrom == nil else { return }
                 if dy < -50, !fullScreen { openFullScreen() }
-                else if dy > 60 { if fullScreen { close?() } else { minimize?() } }
+                // Inline, the page itself follows the finger down (EpisodeView's drag).
+                else if dy > 60, fullScreen { close?() }
             }
         )
         .overlay(alignment: .top) {
@@ -414,7 +412,7 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
 }
 
 /// The picture: an AVPlayerLayer, with picture in picture.
-private struct PlayerLayerView: UIViewRepresentable {
+struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
     let pip: PictureInPicture
     let autoPiP: Bool

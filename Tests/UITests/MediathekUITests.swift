@@ -56,7 +56,7 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(play.waitForExistence(timeout: 120), "no hero")
         play.tap()
         XCTAssertTrue(app.descendants(matching: .any)["episode.title"].waitForExistence(timeout: 20), "the episode did not open")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.swipeDownTheVideo()
         let mini = app.descendants(matching: .any)["miniplayer"]
         XCTAssertTrue(mini.waitForExistence(timeout: 20), "no mini player after leaving the episode")
         let window = app.windows.firstMatch.frame

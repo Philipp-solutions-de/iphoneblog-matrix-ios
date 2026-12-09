@@ -219,6 +219,9 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["one"].isSelected, "the episode opened, but not in #one")
         XCTAssertEqual(try articleLoads().count, loads, "the article opened as well")
         attach(app, "site-search-video-post")
+        // The video page covers the tabs: down, back to the search.
+        app.swipeDownTheVideo()
+        app.tabBars.buttons["Suche"].firstMatch.tap()
 
         // An article stays an article.
         search(app, "folge")

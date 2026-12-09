@@ -30,10 +30,22 @@ struct MiniPlayerHost: ViewModifier {
         return !showsOwnPage(player, router: router)
     }
 
+    /// A video plays in a small floating picture instead of the card, as YouTube's (Thorsten,
+    /// 2026-12-09); the card is for podcasts.
+    static func showsCard(_ players: EpisodePlayers, router: Router) -> Bool {
+        isShown(players, router: router) && players.nowPlaying?.episode?.isAudio == true
+    }
+
     func body(content: Content) -> some View {
         let corner = MediathekLayout.applies(sizeClass)
-        return content.overlay(alignment: corner ? .bottomTrailing : .bottom) {
-            if let player = players.nowPlaying, Self.isShown(players, router: router) {
+        return content.overlay {
+            if let player = players.nowPlaying, player.episode?.isAudio == false, Self.isShown(players, router: router) {
+                FloatingVideo(player: player, router: router, players: players)
+                    .transition(.opacity)
+            }
+        }
+        .overlay(alignment: corner ? .bottomTrailing : .bottom) {
+            if let player = players.nowPlaying, Self.showsCard(players, router: router) {
                 MiniPlayer(player: player, router: router, players: players)
                     .frame(maxWidth: corner ? Self.cornerWidth : .infinity)
                     .padding(.horizontal, corner ? 20 : 8)
@@ -49,6 +61,7 @@ struct MiniPlayerHost: ViewModifier {
     /// 2026-12-06; as Spotify hides it under the open player). A search's video page too.
     private static func showsOwnPage(_ player: EpisodePlayer, router: Router) -> Bool {
         guard let episode = player.episode else { return false }
+        if router.watching == episode { return true }
         switch router.tab {
         case .chat:
             guard let last = router.chatPath.last else { return false }
@@ -73,7 +86,7 @@ struct MiniPlayerRoom: ViewModifier {
     @ObservedObject var router: Router
 
     func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, MiniPlayerHost.isShown(players, router: router) ? MiniPlayerHost.room : 0)
+        content.safeAreaPadding(.bottom, MiniPlayerHost.showsCard(players, router: router) ? MiniPlayerHost.room : 0)
     }
 }
 
@@ -164,10 +177,9 @@ struct MiniPlayer: View {
         }
     }
 
-    /// Its page in #one, on top of what #one shows, unless it is open there already.
+    /// Its page: a video's page over everything, a podcast's in #one.
     private func open(_ episode: Episode) {
-        router.tab = .chat
-        if router.chatPath.last != .episode(episode) { router.chatPath.append(.episode(episode)) }
+        router.openEpisode(episode)
     }
 
     /// The cover's average colour, darkened so white text reads on it.
@@ -208,5 +220,80 @@ private struct MiniProgress: View {
             .frame(height: 2)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// The video that plays, small and floating over the tabs, where the swipe down on its page let
+/// go of it (Thorsten, 2026-12-09, after YouTube). A tap opens its page again; a drag moves it;
+/// flung off the side, or its ×, ends it.
+struct FloatingVideo: View {
+    @ObservedObject var player: EpisodePlayer
+    @ObservedObject var router: Router
+    let players: EpisodePlayers
+    @State private var drag: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { space in
+            let frame = Self.clamped(router.floatingVideo ?? Self.corner(in: space.size), in: space.size)
+            PlayerLayerView(player: player.player, pip: player.pictureInPicture, autoPiP: true)
+                .allowsHitTesting(false)
+                .frame(width: frame.width, height: frame.height)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(alignment: .topTrailing) {
+                    Button { players.dismissNowPlaying() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(.black.opacity(0.55), in: Circle())
+                            .frame(width: 40, height: 40)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Wiedergabe beenden")
+                    .accessibilityIdentifier("miniplayer.close")
+                }
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+                .contentShape(Rectangle())
+                .onTapGesture { if let episode = player.episode { router.openEpisode(episode) } }
+                .gesture(DragGesture(minimumDistance: 6)
+                    .onChanged { drag = $0.translation }
+                    .onEnded { value in
+                        let moved = frame.offsetBy(dx: value.translation.width, dy: value.translation.height)
+                        let flung = frame.offsetBy(dx: value.predictedEndTranslation.width, dy: 0)
+                        // Flung off the side: ended, as YouTube's.
+                        if flung.maxX < frame.width * 0.4 || flung.minX > space.size.width - frame.width * 0.4 {
+                            withAnimation(.easeOut(duration: 0.2)) { drag.width = value.predictedEndTranslation.width }
+                            Task { try? await Task.sleep(for: .milliseconds(200)); players.dismissNowPlaying(); drag = .zero }
+                            return
+                        }
+                        withAnimation(.spring(duration: 0.3)) {
+                            router.floatingVideo = Self.clamped(moved, in: space.size)
+                            drag = .zero
+                        }
+                    })
+                .position(x: frame.midX + drag.width, y: frame.midY + drag.height)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(player.episode.map { "\($0.title), öffnen" } ?? "Video")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("miniplayer")
+                .accessibilityAction { if let episode = player.episode { router.openEpisode(episode) } }
+        }
+        .ignoresSafeArea()
+    }
+
+    /// Without a place of its own: the bottom trailing corner, above the tab bar.
+    static func corner(in size: CGSize) -> CGRect {
+        let width = min(size.width * 0.5, 320)
+        let height = width * 9 / 16
+        return CGRect(x: size.width - width - 10, y: size.height - 150 - height, width: width, height: height)
+    }
+
+    /// Kept on screen, clear of the status bar and the tab bar.
+    static func clamped(_ frame: CGRect, in size: CGSize) -> CGRect {
+        var frame = frame
+        frame.origin.x = min(max(frame.minX, 8), size.width - frame.width - 8)
+        frame.origin.y = min(max(frame.minY, 54), size.height - 100 - frame.height)
+        return frame
     }
 }

@@ -98,6 +98,8 @@ struct EpisodeDiscussionCard: View {
     /// open makes the thread).
     private func open() {
         willOpen()
+        // The video goes on in the mini player under the discussion.
+        router.watching = nil
         if let rootEventID {
             router.blogPath = [.thread(rootEventID: rootEventID)]
         } else if let link = episode.link {

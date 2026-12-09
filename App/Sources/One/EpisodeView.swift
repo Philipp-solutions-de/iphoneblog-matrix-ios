@@ -20,6 +20,38 @@ struct EpisodeView: View {
     }
 }
 
+/// The video page as a layer above the tabs, the tab bar and the mini player, after YouTube
+/// (Thorsten, 2026-12-09): it slides up from the bottom; a swipe down on the video shows the
+/// tab beneath at once and hands the video to the mini player, whose tap brings it back.
+struct VideoPageLayer: View {
+    @ObservedObject var router: Router
+
+    var body: some View {
+        ZStack {
+            if let episode = router.watching {
+                EpisodePage(episode: episode, player: EpisodePlayers.shared.player(for: episode), router: router,
+                            collapse: { frame in
+                                // The video stays where the finger let go of it, as the floating
+                                // video; the page goes at once, without sliding.
+                                if let frame { router.floatingVideo = frame }
+                                var now = Transaction()
+                                now.disablesAnimations = true
+                                withTransaction(now) { router.watching = nil }
+                            })
+                    // A fresh page for each episode: its pull, countdown and sheets start over.
+                    .id(episode.videoID)
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .animation(.spring(duration: 0.35), value: router.watching)
+        // The page that closed: an episode never started is saved, stopped and forgotten; the one
+        // playing goes on in the mini player (EpisodePlayers.close).
+        .onChange(of: router.watching) { old, _ in
+            if let old { EpisodePlayers.shared.close(old) }
+        }
+    }
+}
+
 /// The page itself, observing the player it is handed.
 private struct EpisodePage: View {
     let episode: Episode
@@ -28,57 +60,96 @@ private struct EpisodePage: View {
     @ObservedObject private var progress = PlaybackProgress.shared
 
     @State private var notesOpen = false
+    /// The video page above the tabs: its swipe down hands the video to the mini player.
+    /// nil on a page pushed on a tab's stack (a podcast's), which goes back instead.
+    /// It gets the video's frame on screen where the swipe let go, nil from elsewhere.
+    var collapse: ((CGRect?) -> Void)?
+    /// The player's frame on screen before the pull moves it.
+    @State private var playerFrame: CGRect = .zero
+    /// How far the video has been pulled down. From the first point the page around it goes and
+    /// the tab beneath shows; the video follows the finger, shrinking, and past `closeDistance`
+    /// (or flung) goes to the mini player, as YouTube's (Thorsten, 2026-12-09, with its screens).
+    @State private var pull: CGFloat = 0
+    private static let closeDistance: CGFloat = 120
     @Environment(\.dismiss) private var dismiss
     /// "Abbrechen" on the countdown: no autoplay for this ending.
     @State private var countdownCancelled = false
 
     var body: some View {
-        // After YouTube (Thorsten, 2026-12-09): the player stays at the top and the page scrolls
-        // under it; then title, the description box, the comments and "Als Nächstes".
-        VStack(spacing: 0) {
-            playerArea
-                // Black behind the status bar too, as the video's own frame.
-                .background(Color.black.ignoresSafeArea(edges: .top))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(episode.title)
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("episode.title")
-                        .padding(.horizontal, Theme.Space.page)
-                        .padding(.top, 12)
-
-                    descriptionBox
-                        .padding(.top, 12)
-
-                    EpisodeCommentsTeaser(episode: episode, router: router)
-                        .padding(.top, 12)
-
-                    UpNextList(current: episode, router: router)
-                        .padding(.top, 22)
-                    Color.clear.frame(height: 30)
+        GeometryReader { window in
+            let travel = max(window.size.height * 0.55, 1)
+            let progress = min(1, pull / travel)
+            // The page around the video is gone after the first 50 pt.
+            let fade = min(1, pull / 50)
+            // After YouTube (Thorsten, 2026-12-09): the player stays at the top and the page
+            // scrolls under it; then title, the description box, the comments and "Als Nächstes".
+            VStack(spacing: 0) {
+                playerArea
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playerFrame = $0 }
+                    .scaleEffect(1 - progress * 0.5, anchor: .topTrailing)
+                    .offset(y: pull)
+                    .simultaneousGesture(pullDown(travel: travel), including: .all)
+                    .zIndex(1)
+                details
+                    .opacity(1 - fade)
+                    .allowsHitTesting(pull == 0)
+            }
+            .background(alignment: .top) {
+                // Black behind the status bar, as the video's own frame.
+                Color.black.frame(height: 0).ignoresSafeArea(edges: .top).opacity(1 - fade)
+            }
+            .background {
+                ZStack {
+                    // The tab beneath, dimmed while the video is pulled.
+                    Color.black.opacity(0.35 * (1 - progress))
+                    Theme.background.opacity(1 - fade)
                 }
+                .ignoresSafeArea()
             }
         }
-        .background(Theme.background)
         .navigationTitle(episode.numberLabel ?? "Folge")
-        // No bar and no back button over the video (Thorsten, 2026-12-09: "not needed"): back is
-        // the edge swipe, or a swipe down on the playing video (to the mini player). CC is in
-        // the player itself.
+        // No bar and no back button over the video (Thorsten, 2026-12-09: "not needed").
         .toolbar(.hidden, for: .navigationBar)
-        // Hiding the bar turns UIKit's back swipe off: a swipe right from the left edge goes back.
-        .overlay(alignment: .leading) { BackSwipeEdge() }
-        // VoiceOver's two-finger scrub still goes back.
-        .accessibilityAction(.escape) { dismiss() }
+        .overlay(alignment: .leading) { if collapse == nil { BackSwipeEdge() } }
+        // VoiceOver's two-finger scrub leaves the page.
+        .accessibilityAction(.escape) { leave() }
+    }
+
+    private func leave(at frame: CGRect? = nil) {
+        if let collapse { collapse(frame) } else { dismiss() }
+    }
+
+    /// Title, description, comments and "Als Nächstes", scrolling under the video.
+    private var details: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(episode.title)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("episode.title")
+                    .padding(.horizontal, Theme.Space.page)
+                    .padding(.top, 12)
+
+                descriptionBox
+                    .padding(.top, 12)
+
+                EpisodeCommentsTeaser(episode: episode, router: router)
+                    .padding(.top, 12)
+
+                UpNextList(current: episode, router: router)
+                    .padding(.top, 22)
+                Color.clear.frame(height: 30)
+            }
+        }
     }
 
     private var playerArea: some View {
         ZStack {
             // Only once it plays: a UIKit view under the poster would take its tap.
             if player.started {
-                BrandVideoPlayer(model: player, minimize: { dismiss() }, autoplayControl: true)
+                BrandVideoPlayer(model: player, autoplayControl: true)
             } else {
                 Button { player.play() } label: {
                     EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
@@ -101,7 +172,6 @@ private struct EpisodePage: View {
         .overlay {
             if player.ended, !countdownCancelled, AutoplaySetting.isOn, let next = nextEpisode {
                 UpNextCountdown(next: next) {
-                    AutoplaySetting.startNext = next.videoID
                     router.openEpisodeInPlace(next)
                 } cancel: {
                     countdownCancelled = true
@@ -109,13 +179,39 @@ private struct EpisodePage: View {
             }
         }
         .onChange(of: player.ended) { _, ended in if !ended { countdownCancelled = false } }
-        .onAppear {
-            // Opened by autoplay: it plays at once.
-            if AutoplaySetting.startNext == episode.videoID {
-                AutoplaySetting.startNext = nil
-                player.play()
+        // A video page plays as it opens, from where the reader left off, as YouTube's (Thorsten,
+        // 2026-12-09): once the server has confirmed access (EpisodePlayGate).
+        .task(id: episode.videoID) {
+            while !EpisodePlayGate.shared.confirmed {
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
             }
+            if !player.started { player.play() }
         }
+    }
+
+    /// The swipe down on the video (poster or playing): mostly vertical, downwards.
+    private func pullDown(travel: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .onChanged { drag in
+                let dy = drag.translation.height
+                guard dy > 0, pull > 0 || dy > abs(drag.translation.width) else { return }
+                pull = dy
+            }
+            .onEnded { drag in
+                let dy = drag.translation.height
+                let fling = drag.predictedEndTranslation.height
+                if pull > 0, dy > Self.closeDistance || fling > Self.closeDistance * 2.5 {
+                    // The video floats on where the finger let go (Thorsten, 2026-12-09): its
+                    // frame as the pull drew it, scaled from the top trailing corner.
+                    let scale = 1 - min(1, pull / travel) * 0.5
+                    let frame = CGRect(x: playerFrame.maxX - playerFrame.width * scale, y: playerFrame.minY + pull,
+                                       width: playerFrame.width * scale, height: playerFrame.height * scale)
+                    leave(at: player.started ? frame : nil)
+                } else {
+                    withAnimation(.spring(duration: 0.3)) { pull = 0 }
+                }
+            }
     }
 
     /// What autoplay plays: the first of "Als Nächstes".

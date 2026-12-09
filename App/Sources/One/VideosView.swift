@@ -68,7 +68,7 @@ struct VideosView: View {
                     .accessibilityIdentifier("videos.empty")
             }
             ForEach(shown) { episode in
-                Button { router.chatPath.append(.episode(episode)) } label: {
+                Button { router.openEpisode(episode) } label: {
                     VideoRow(episode: episode, entry: progress.entry(episode.videoID), status: progress.label(episode.videoID))
                 }
                 .buttonStyle(.plain)

@@ -43,7 +43,7 @@ struct OneHubView: View {
                 if !episodes.episodes.isEmpty {
                     EpisodeCoverFlow(episodes: Array(episodes.episodes.prefix(EpisodeCoverFlow.maxCards)), total: episodes.total,
                                      progress: progress) { episode in
-                        router.chatPath.append(.episode(episode))
+                        router.openEpisode(episode)
                     } showAll: {
                         router.chatPath.append(.videos)
                     }

@@ -65,8 +65,6 @@ enum AutoplaySetting {
     }
     /// Seconds between the end and the next video.
     static let countdown = 5
-    /// The episode a countdown opened: its page starts playing at once, as if tapped.
-    @MainActor static var startNext: String?
 }
 
 /// The player's autoplay switch: a small capsule with play or pause in its knob, in the player's

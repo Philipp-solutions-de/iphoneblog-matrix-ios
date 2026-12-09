@@ -103,20 +103,33 @@ final class Router: ObservableObject {
     /// The room on screen in #one, if any.
     var selectedRoomID: String? { currentRoomID }
 
-    /// Another episode in place of the one on screen (Als Nächstes, autoplay): the page on top
-    /// of the tab is replaced, so Back still returns to where the first one was opened from.
-    func openEpisodeInPlace(_ next: Episode) {
-        if tab == .blog, case .episode = blogPath.last {
-            blogPath[blogPath.count - 1] = .episode(next)
+    /// The video open in the video page: a layer above every tab and the tab bar, not a page
+    /// pushed on a tab, after YouTube (Thorsten, 2026-12-09). A swipe down on the video shows
+    /// the tab beneath at once and sends the video to the mini player (EpisodeView.swift).
+    @Published var watching: Episode?
+    /// Where the small floating video stands, in screen points: where the swipe down let go of
+    /// it (Thorsten, 2026-12-09), then wherever it is dragged. nil: the bottom trailing corner.
+    @Published var floatingVideo: CGRect?
+
+    /// An episode's page: a video in the video page above the tabs, a podcast pushed on
+    /// `tab`'s stack (#one, or the Blog over the article that started it).
+    func openEpisode(_ episode: Episode, in tab: Tab = .chat) {
+        if !episode.isAudio {
+            watching = episode
             return
         }
-        switch chatPath.last {
-        case .episode, .video:
-            chatPath[chatPath.count - 1] = .episode(next)
-        default:
-            chatPath.append(.episode(next))
-            tab = .chat
+        if tab == .blog {
+            self.tab = .blog
+            if blogPath.last != .episode(episode) { blogPath.append(.episode(episode)) }
+        } else {
+            self.tab = .chat
+            if chatPath.last != .episode(episode) { chatPath.append(.episode(episode)) }
         }
+    }
+
+    /// Another video in place of the one on screen (Als Nächstes, autoplay).
+    func openEpisodeInPlace(_ next: Episode) {
+        watching = next
     }
 
     /// The room the #one tab shows on top: the open room, or the room of a thread on top. nil
@@ -211,6 +224,7 @@ final class Router: ObservableObject {
             gifPick = nil
             notice = nil
             showSignIn = false
+            watching = nil
             blogPath = []
             chatPath = []
             mePath = []
@@ -523,6 +537,7 @@ final class Router: ObservableObject {
 
     /// Back to a clean state after signing out; the Blog tab stays readable.
     func reset() {
+        watching = nil
         currentRoomID = nil
         tab = .blog
         chatPath = []

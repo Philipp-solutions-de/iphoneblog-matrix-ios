@@ -36,6 +36,11 @@ struct MainView: View {
             // The Picture in Picture window's restore button: the video's page again, on top of
             // the tab it was left from, Blog or #one (#243).
             EpisodePlayers.shared.restore = { [router] episode, tab in
+                // A video: the video page above the tabs.
+                if !episode.isAudio {
+                    router.watching = episode
+                    return
+                }
                 // Its page is open already (the window started from the page itself).
                 if router.tab == .blog, router.blogPath.last == .episode(episode) { return }
                 if router.tab == .chat, router.chatPath.last == .episode(episode) { return }
@@ -57,6 +62,8 @@ struct MainView: View {
         .tint(isOneTab ? Theme.coral : Theme.teal)
         // The episode that plays, above the tab bar on every tab (MiniPlayer).
         .modifier(MiniPlayerHost(players: EpisodePlayers.shared, router: router))
+        // The video page, above the tabs, the tab bar and the mini player (VideoPageLayer).
+        .overlay { VideoPageLayer(router: router) }
         // A video's page left while it plays (back, another tab, a screen on top): on in the
         // system's small window, as when the app is left (Thorsten, 2026-12-07, #243). Here, not
         // on the page: a popped page gets no route changes. The page's layer is still in the

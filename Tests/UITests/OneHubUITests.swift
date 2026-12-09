@@ -117,6 +117,8 @@ final class OneHubUITests: XCTestCase {
             app.buttons.matching(identifier: "videos.row").firstMatch.tap()
             XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 10))
             check(app, "one-\(name)-episode")
+            // The video page covers the tab bar: down to the list first.
+            app.swipeDownTheVideo()
             // Outside #one the selected tab is teal again.
             app.tabBars.buttons["Blog"].tap()
             sleep(1)
@@ -173,6 +175,12 @@ final class OneHubUITests: XCTestCase {
         pictures += app.descendants(matching: .any).matching(identifier: "one.coverflow").allElementsBoundByIndex
             .map { $0.frame.insetBy(dx: -4, dy: -34) }
         pictures += app.descendants(matching: .any).matching(identifier: "episode.play").allElementsBoundByIndex.map(\.frame)
+        // The video page plays as it opens (2026-12-09): its 16:9 picture above the title.
+        let episodeTitle = app.staticTexts["episode.title"]
+        if episodeTitle.exists {
+            let width = app.windows.firstMatch.frame.width
+            pictures.append(CGRect(x: 0, y: 0, width: width, height: episodeTitle.frame.minY - 4))
+        }
         // The hub tiles' icons are in the #one red (Thorsten, 2026-12-06, design round): the
         // icon's corner of each tile, 48 pt from its leading edge, the top of a room tile.
         pictures += app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.videos.all', 'one.threads'}"))
@@ -273,7 +281,8 @@ final class OneHubUITests: XCTestCase {
         _ = play.waitForExistence(timeout: 5)
         sleep(2)
         // ±10 s and speed are the system player's own now (2026-12-06), not buttons of the page.
-        for (name, element) in [("title", title), ("poster", play)] {
+        // The page plays as it opens: the poster may be gone already.
+        for (name, element) in [("title", title)] + (play.exists ? [("poster", play)] : []) {
             XCTAssertGreaterThanOrEqual(element.frame.minX, screen.minX - 1, "\(name) starts left of the screen")
             XCTAssertLessThanOrEqual(element.frame.maxX, screen.maxX + 1, "\(name) ends right of the screen")
         }
@@ -379,8 +388,11 @@ final class OneHubUITests: XCTestCase {
         app.buttons["Schließen"].firstMatch.tap()
         XCTAssertTrue(notes.waitForNonExistence(timeout: 5), "the sheet stayed")
 
-        let picture = app.buttons["episode.play"].frame
-        app.buttons["episode.play"].tap()
+        // The page plays as it opens (2026-12-09): no play button to tap. The picture is the
+        // 16:9 box above the title.
+        let width = app.windows.firstMatch.frame.width
+        let titleTop = app.staticTexts["episode.title"].frame.minY
+        let picture = CGRect(x: 0, y: titleTop - 12 - width * 9 / 16, width: width, height: width * 9 / 16)
         let caption = app.staticTexts["player.caption"]
         // The player hides its controls 3 s into playback (BrandVideoPlayer.scheduleHide); a tap
         // on the picture brings them back, as a user does. Without it, CC was gone by the time
@@ -437,7 +449,10 @@ final class OneHubUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: third, object: caption)], timeout: 40), .completed,
                        "playback did not reach 9 s: \(caption.label)")
         save(app, "episode-playing")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.swipeDownTheVideo()
+        // Playing on in the mini player under the hub, as YouTube does.
+        XCTAssertTrue(app.descendants(matching: .any)["miniplayer"].waitForExistence(timeout: 10), "no mini player after the swipe down")
+        app.buttons["miniplayer.close"].tap()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertTrue(first.label.contains("Weiter ab 0:"), first.label)
         app.terminate()
@@ -448,9 +463,8 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: 120))
         XCTAssertTrue(again.label.contains("Weiter ab 0:"), "progress lost after relaunch: \(again.label)")
         again.tap()
-        // The page no longer repeats "Weiter ab" under the title; the play button says it.
-        XCTAssertTrue(app.buttons["episode.play"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["episode.play"].label.hasPrefix("Weiter ab"), app.buttons["episode.play"].label)
+        // The page plays on from there at once.
+        XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 10), "no episode page after relaunch")
     }
 
     // MARK: - Helpers

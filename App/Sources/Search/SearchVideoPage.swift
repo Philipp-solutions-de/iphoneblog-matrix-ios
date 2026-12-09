@@ -49,7 +49,14 @@ struct SearchVideoPage: View {
         var pages = 0
         while true {
             if let found = episodes.episodes.first(where: { $0.postID == postID }) {
-                episode = found
+                // A video opens in the video page above the tabs; this loading step leaves #one's
+                // stack again. A podcast's page shows here.
+                if !found.isAudio {
+                    if case .video = router.chatPath.last { router.chatPath.removeLast() }
+                    router.watching = found
+                } else {
+                    episode = found
+                }
                 // A passage plays from its second; a video or podcast post (second 0) opens as
                 // the hub opens it, with "Weiter ab" where the reader left off.
                 if seconds > 0 { players.player(for: found).play(from: Double(seconds)) }
