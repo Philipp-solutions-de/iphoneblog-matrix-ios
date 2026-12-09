@@ -217,6 +217,38 @@ final class ChatThreadActivity: ObservableObject {
         }
     }
 
+    /// The web or another device may have read threads since their receipts were looked up
+    /// (checkReadMarks asks once per newest reply): asks again for every thread that still looks
+    /// unread, at most every five seconds. Für dich calls it whenever it shows (hub#54: a thread
+    /// read on the web stayed unread in the app's Für dich and badge). The lookup reads the
+    /// receipts sync has brought, and a receipt sent on the web a moment ago may still be on its
+    /// way: a thread that still looks unread is asked again, three times in all, 3 s apart.
+    func recheckReadMarks() {
+        guard let fetchReadMark, Date.now.timeIntervalSince(lastRecheck) > 5 else { return }
+        lastRecheck = .now
+        for (key, lastActivity) in involved {
+            guard let bar = key.firstIndex(of: "|"),
+                  ChatThreadSeen.isUnread(key: key, lastActivity: lastActivity, receipt: threads[key]?.receiptRead) else { continue }
+            let roomID = String(key[..<bar]), root = String(key[key.index(after: bar)...])
+            Task {
+                for attempt in 0..<3 {
+                    if attempt > 0 { try? await Task.sleep(for: .seconds(3)) }
+                    guard let mark = await fetchReadMark(roomID, root) else { continue }
+                    let merged = ChatThreadSeen.merge(key: key, threads[key]?.receiptRead, mark)
+                    if var thread = threads[key], thread.receiptRead != merged {
+                        thread.receiptRead = merged
+                        threads[key] = thread
+                    }
+                    recountInvolved()
+                    objectWillChange.send()
+                    if !ChatThreadSeen.isUnread(key: key, lastActivity: lastActivity, receipt: merged) { return }
+                }
+            }
+        }
+    }
+
+    private var lastRecheck = Date.distantPast
+
     /// Stores a thread's read receipt and recounts; a thread not in the activity yet gets an entry.
     func setReceipt(_ mark: Date, key: String, entry: ChatThreadEntry) {
         var thread = threads[key] ?? Thread(replies: entry.replies, lastReply: entry.lastActivity, latestIsOwn: entry.latestIsOwn)

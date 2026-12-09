@@ -32,4 +32,4 @@ HS="$IPHONEBLOG_TEST_HOMESERVER" USER_ME="$IPHONEBLOG_TEST_USER" PASSWORD="$IPHO
     node "$web/dev/test-read-state.mjs" 2>/dev/null
 
 echo "== app: CrossClientReadUITests"
-UI_ONLY="${UI_ONLY:-CrossClientReadUITests}" scripts/build.sh ui
+TEST_RUNNER_IPHONEBLOG_CROSS_CLIENT=1 UI_ONLY="${UI_ONLY:-CrossClientReadUITests}" scripts/build.sh ui

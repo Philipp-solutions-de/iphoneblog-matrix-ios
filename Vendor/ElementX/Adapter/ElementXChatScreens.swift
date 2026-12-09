@@ -152,6 +152,10 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatThreadMarks.shared.refresh = refresh
     }
 
+    func refreshThreadReads() {
+        session?.refreshThreadReads()
+    }
+
     func markThreadsSeen(_ threads: [InvolvedThread]) {
         session?.markThreadsSeen(threads.map { (roomID: $0.roomID, rootEventID: $0.rootEventID) })
     }

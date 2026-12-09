@@ -198,6 +198,12 @@ public final class ChatKitSession {
         await ChatThreadActivity.shared.firstNewReply(roomID: roomID, rootEventID: rootEventID)
     }
 
+    /// Für dich shows: the receipts of threads that look unread are looked up again, so a thread
+    /// read on the web or another device shows read here (hub#54).
+    public func refreshThreadReads() {
+        ChatThreadActivity.shared.recheckReadMarks()
+    }
+
     /// "Als gelesen" and "Alle gelesen" in Für dich: each thread gets a threaded read receipt on
     /// its newest reply, as the Threads list's "Gelesen" (hub#54). Before, Für dich only noted them
     /// seen on this device, and the web and the other devices kept them unread.

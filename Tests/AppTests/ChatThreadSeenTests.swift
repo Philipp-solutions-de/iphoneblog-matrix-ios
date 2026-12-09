@@ -103,6 +103,27 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertFalse(ChatThreadSeen.isUnread(entry), "badge, Für dich and row now agree: read")
     }
 
+    /// hub#54, read on the web: Für dich asks again for the receipts of threads that look unread,
+    /// and keeps asking for a while, since the web's receipt reaches the app by sync a moment
+    /// after it was sent. Before, a thread read on the web stayed unread in Für dich and its badge.
+    func testARecheckFindsAReceiptTheSyncBringsLater() async throws {
+        let activity = ChatThreadActivity.shared
+        let entry = others(at: Date(timeIntervalSince1970: 2_000))
+        activity.update(activity.threads, unreadInvolved: 1, involved: [entry.id: entry.lastActivity])
+        let previous = activity.fetchReadMark
+        defer { activity.fetchReadMark = previous }
+        var asked = 0
+        activity.fetchReadMark = { _, root in
+            guard root == entry.rootEventID else { return nil }
+            asked += 1
+            return asked == 1 ? nil : entry.lastActivity // not synced yet, then there
+        }
+        activity.recheckReadMarks()
+        for _ in 0..<100 where ChatThreadSeen.isUnread(entry) { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertFalse(ChatThreadSeen.isUnread(entry), "the receipt read on the web reads the thread here")
+        XCTAssertEqual(asked, 2, "asked again once the first answer had nothing")
+    }
+
     /// A thread marked "ungelesen" (here or on the web, iOS #280) shows unread and offers "Gelesen",
     /// whoever's it is; opening it takes the flag away.
     func testAMarkedThreadShowsUnreadAndOpeningClearsIt() {

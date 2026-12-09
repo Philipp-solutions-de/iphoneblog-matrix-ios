@@ -106,6 +106,9 @@ protocol ChatScreenProviding: AnyObject {
     func involvedThreads() -> AnyPublisher<[InvolvedThread], Never>
     /// These threads are read: a threaded read receipt on each one's newest reply (hub#54).
     func markThreadsSeen(_ threads: [InvolvedThread])
+    /// Looks up again where the receipts stand in the threads that look unread: one read on the
+    /// web or another device then shows read here (hub#54).
+    func refreshThreadReads()
     /// The accounts the chat server lists as bots, marked "Bot" in the conversation views.
     func setBots(_ ids: Set<String>)
     /// Thread names by `roomID|rootEventID` (ThreadNames): the title of the thread in the
@@ -142,6 +145,7 @@ protocol ChatScreenProviding: AnyObject {
 
 extension ChatScreenProviding {
     func firstNewReply(roomID: String, rootEventID: String) async -> String? { nil }
+    func refreshThreadReads() {}
     func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
     func setThreadMarks(_ marked: Set<String>) {}
