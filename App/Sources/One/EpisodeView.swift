@@ -167,7 +167,9 @@ private struct EpisodePage: View {
         ZStack {
             // Only once it plays: a UIKit view under the poster would take its tap.
             if player.started {
-                BrandVideoPlayer(model: player, autoplayControl: true)
+                BrandVideoPlayer(model: player, autoplayControl: true,
+                                 minimize: { minimize() },
+                                 next: nextEpisode.map { next in { router.openEpisodeInPlace(next) } })
             } else {
                 Button { player.play() } label: {
                     EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
