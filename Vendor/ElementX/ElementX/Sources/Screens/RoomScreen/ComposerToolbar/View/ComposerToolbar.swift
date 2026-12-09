@@ -63,6 +63,10 @@ struct ComposerToolbar: View {
         }
         .readFrame($frame)
         .safeAreaInset(edge: .top) {
+            // iphoneblog: above the send button, when the text names an imported Slack author (hub#52).
+            if context.viewState.showsImportedTypedHint {
+                importedAuthorsHint
+            }
             // iphoneblog: the note shows in direct messages only (design screen 05).
             if !context.viewState.isRoomEncrypted, chatShowsEncryptionNote {
                 Label {
@@ -89,11 +93,37 @@ struct ComposerToolbar: View {
     }
     
     private var suggestionView: some View {
-        CompletionSuggestionView(mediaProvider: context.mediaProvider,
-                                 items: context.viewState.suggestions,
-                                 showBackgroundShadow: !context.composerExpanded) { suggestion in
-            context.send(viewAction: .selectedSuggestion(suggestion))
+        VStack(spacing: 0) {
+            CompletionSuggestionView(mediaProvider: context.mediaProvider,
+                                     items: context.viewState.suggestions,
+                                     showBackgroundShadow: !context.composerExpanded) { suggestion in
+                context.send(viewAction: .selectedSuggestion(suggestion))
+            }
+            // iphoneblog: under the ＠ list in a room with imported Slack authors (hub#52); its
+            // background reaches up under the list's bottom padding, so no timeline shows between.
+            if context.viewState.showsImportedListHint {
+                importedAuthorsHint
+                    .background(Color.compound.bgCanvasDefault.padding(.top, -16))
+            }
         }
+    }
+    
+    /// iphoneblog: imported Slack authors can't be mentioned (ImportedAuthor.mentionHint).
+    private var importedAuthorsHint: some View {
+        Label {
+            Text(ImportedAuthor.mentionHint)
+                .font(.compound.bodySM)
+                .foregroundStyle(.compound.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            CompoundIcon(\.info, size: .xSmall, relativeTo: .compound.bodySM)
+                .foregroundStyle(.compound.iconSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.compound.bgCanvasDefault)
+        .accessibilityIdentifier("imported-authors-mention-hint")
     }
     
     private var topBar: some View {

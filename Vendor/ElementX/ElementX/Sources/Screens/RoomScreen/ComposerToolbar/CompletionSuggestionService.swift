@@ -22,6 +22,9 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
     private var canMentionAllUsers = false
     
     private(set) var suggestionsPublisher: AnyPublisher<[SuggestionItem], Never> = Empty().eraseToAnyPublisher()
+    /// iPhoneBlog: whether the ＠ list is open in a room with authors imported from Slack, who
+    /// can't be mentioned; the composer then says so under the list (ImportedAuthor.mentionHint).
+    private(set) var importedAuthorsHintPublisher: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
     
     private let suggestionTriggerSubject = CurrentValueSubject<SuggestionTrigger?, Never>(nil)
     
@@ -61,6 +64,15 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
             .debounceAndRemoveDuplicates(on: DispatchQueue.main) { [weak self] _ in
                 self?.suggestionTriggerSubject.value != nil ? .milliseconds(500) : .milliseconds(0)
             }
+        
+        importedAuthorsHintPublisher = suggestionTriggerSubject
+            .combineLatest(roomProxy.membersPublisher)
+            .map { trigger, members in
+                trigger?.type == .user && members.contains { ImportedAuthor.isImported($0.userID) }
+            }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
         
         roomProxy.infoPublisher
             .receive(on: DispatchQueue.main)
@@ -104,8 +116,10 @@ final class CompletionSuggestionService: CompletionSuggestionServiceProtocol {
     }
     
     /// iPhoneBlog: whether a mention may go out from this composer, checked again at sending
-    /// (a pill pasted in or kept in a draft). Everyone outside an article discussion.
+    /// (a pill pasted in or kept in a draft). Everyone outside an article discussion, except an
+    /// author imported from Slack.
     func mayMention(userID: String) -> Bool {
+        guard !ImportedAuthor.isImported(userID) else { return false }
         guard let participants = participantsSubject.value else { return true }
         let bots = ChatKitBots.ids
         return ChatMentionScope.mayMention(userID, participants: participants,

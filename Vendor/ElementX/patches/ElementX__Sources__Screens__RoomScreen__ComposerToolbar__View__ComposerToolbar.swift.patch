@@ -9,33 +9,82 @@
      @Environment(\.verticalSizeClass) private var verticalSizeClass
      
      @ObservedObject var context: ComposerToolbarViewModel.Context
-@@ -61,7 +63,8 @@
+@@ -61,7 +63,12 @@
          }
          .readFrame($frame)
          .safeAreaInset(edge: .top) {
 -            if !context.viewState.isRoomEncrypted {
++            // iphoneblog: above the send button, when the text names an imported Slack author (hub#52).
++            if context.viewState.showsImportedTypedHint {
++                importedAuthorsHint
++            }
 +            // iphoneblog: the note shows in direct messages only (design screen 05).
 +            if !context.viewState.isRoomEncrypted, chatShowsEncryptionNote {
                  Label {
                      Text(L10n.commonNotEncrypted)
                          .font(.compound.bodySM)
-@@ -102,11 +105,11 @@
+@@ -86,13 +93,39 @@
+     }
+     
+     private var suggestionView: some View {
+-        CompletionSuggestionView(mediaProvider: context.mediaProvider,
+-                                 items: context.viewState.suggestions,
+-                                 showBackgroundShadow: !context.composerExpanded) { suggestion in
+-            context.send(viewAction: .selectedSuggestion(suggestion))
++        VStack(spacing: 0) {
++            CompletionSuggestionView(mediaProvider: context.mediaProvider,
++                                     items: context.viewState.suggestions,
++                                     showBackgroundShadow: !context.composerExpanded) { suggestion in
++                context.send(viewAction: .selectedSuggestion(suggestion))
++            }
++            // iphoneblog: under the ＠ list in a room with imported Slack authors (hub#52); its
++            // background reaches up under the list's bottom padding, so no timeline shows between.
++            if context.viewState.showsImportedListHint {
++                importedAuthorsHint
++                    .background(Color.compound.bgCanvasDefault.padding(.top, -16))
++            }
+         }
+     }
+     
++    /// iphoneblog: imported Slack authors can't be mentioned (ImportedAuthor.mentionHint).
++    private var importedAuthorsHint: some View {
++        Label {
++            Text(ImportedAuthor.mentionHint)
++                .font(.compound.bodySM)
++                .foregroundStyle(.compound.textSecondary)
++                .fixedSize(horizontal: false, vertical: true)
++        } icon: {
++            CompoundIcon(\.info, size: .xSmall, relativeTo: .compound.bodySM)
++                .foregroundStyle(.compound.iconSecondary)
++        }
++        .frame(maxWidth: .infinity, alignment: .leading)
++        .padding(.horizontal, 16)
++        .padding(.vertical, 8)
++        .background(Color.compound.bgCanvasDefault)
++        .accessibilityIdentifier("imported-authors-mention-hint")
++    }
++    
+     private var topBar: some View {
+         topBarLayout {
+             mainTopBarContent
+@@ -102,12 +135,12 @@
                      ProgressView()
                          .scaledFrame(size: Compound.supportsGlass ? 44 : 36, relativeTo: .compound.headingLG)
                          .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
 -                } else if context.viewState.showSendButton {
--                    sendButton
--                        .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
-                 } else {
--                    voiceMessageRecordingButton(mode: context.viewState.isVoiceMessageModeActivated ? .recording : .idle)
++                } else {
 +                    // iphoneblog: no voice messages to record; the send button stays, greyed until there is text.
-+                    sendButton
+                     sendButton
 +                        .disabled(!context.viewState.showSendButton)
 +                        .opacity(context.viewState.showSendButton ? 1 : 0.4)
                          .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
+-                } else {
+-                    voiceMessageRecordingButton(mode: context.viewState.isVoiceMessageModeActivated ? .recording : .idle)
+-                        .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
                  }
              }
-@@ -134,7 +137,8 @@
+         }
+@@ -134,7 +167,8 @@
      private var mainTopBarContent: some View {
          ZStack(alignment: .bottom) {
              topBarLayout {
@@ -45,7 +94,7 @@
                      RoomAttachmentPicker(context: context)
                          .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
                  }
-@@ -252,7 +256,8 @@
+@@ -252,7 +286,8 @@
      }
      
      private var composerPlaceholder: String {
