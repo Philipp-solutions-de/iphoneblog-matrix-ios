@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// One episode (spec-ios.md "Episode page"): the player inline at the top, the poster until it
-/// plays; then number, date, duration and title, the post's discussion, and the show notes.
-struct EpisodeView: View {
-    let episode: Episode
-    @ObservedObject var player: EpisodePlayer
-    let router: Router
-    let close: () -> Void
-
-    var body: some View {
-        Group {
-            if episode.isAudio {
-                AudioEpisodePage(episode: episode, player: player)
-            } else {
-                EpisodePage(episode: episode, player: player, router: router)
-            }
-        }
-        .onDisappear(perform: close)
-    }
-}
-
 /// The video page as a layer above the tabs, the tab bar and the mini player, after YouTube
 /// (Thorsten, 2026-12-09): it slides up from the bottom; a swipe down on the video shows the
 /// tab beneath at once and hands the video to the mini player, whose tap brings it back.
@@ -43,19 +23,13 @@ struct VideoPageLayer: View {
             }
             if let episode = router.watching, episode.isAudio {
                 AudioPageLayer(episode: episode, player: EpisodePlayers.shared.player(for: episode)) {
-                    router.watching = nil
+                    router.minimizePage()
                 }
                 .id(episode.videoID)
                 .transition(.move(edge: .bottom))
             } else if let episode = router.watching {
                 EpisodePage(episode: episode, player: EpisodePlayers.shared.player(for: episode), router: router,
-                            collapse: {
-                                // The page goes at once, without sliding: the video is in the
-                                // system's window already, or goes on in the mini player card.
-                                var now = Transaction()
-                                now.disablesAnimations = true
-                                withTransaction(now) { router.watching = nil }
-                            })
+                            collapse: { router.minimizePage() })
                     // A fresh page for each episode: its pull, countdown and sheets start over.
                     .id(episode.videoID)
                     .transition(.move(edge: .bottom))
@@ -120,6 +94,15 @@ private struct AudioPageLayer: View {
                 })
             AudioEpisodePage(episode: episode, player: player)
         }
+        // Opening an episode plays it, podcast or video alike (docs/players.md), once the
+        // server has confirmed access.
+        .task(id: episode.videoID) {
+            while !EpisodePlayGate.shared.confirmed {
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
+            }
+            if !player.started { player.play() }
+        }
         .background(Theme.background.ignoresSafeArea())
         .offset(x: edge, y: pull)
         .overlay(alignment: .leading) {
@@ -146,9 +129,8 @@ private struct EpisodePage: View {
     @ObservedObject private var progress = PlaybackProgress.shared
 
     @State private var notesOpen = false
-    /// The video page above the tabs: its swipe down hands the video to the mini player.
-    /// nil on a page pushed on a tab's stack (a podcast's), which goes back instead.
-    var collapse: (() -> Void)?
+    /// Closes the page (Router.minimizePage).
+    let collapse: () -> Void
     /// How far the video has been pulled down. From the first point the page around it goes and
     /// the tab beneath shows; the video follows the finger, shrinking, and past `closeDistance`
     /// (or flung) goes to the mini player, as YouTube's (Thorsten, 2026-12-09, with its screens).
@@ -156,7 +138,6 @@ private struct EpisodePage: View {
     private static let closeDistance: CGFloat = 120
     /// How far the page has been pulled right from the left edge (the system's back swipe).
     @State private var edgePull: CGFloat = 0
-    @Environment(\.dismiss) private var dismiss
     /// "Abbrechen" on the countdown: no autoplay for this ending.
     @State private var countdownCancelled = false
 
@@ -195,12 +176,9 @@ private struct EpisodePage: View {
         // No bar and no back button over the video (Thorsten, 2026-12-09: "not needed").
         .toolbar(.hidden, for: .navigationBar)
         // The page follows a swipe from the left edge too, and leaves as the swipe down does
-        // (Thorsten, 2026-12-09); a pushed page keeps the plain back swipe.
+        // (Thorsten, 2026-12-09).
         .offset(x: edgePull)
         .overlay(alignment: .leading) {
-            if collapse == nil {
-                BackSwipeEdge()
-            } else {
                 Color.clear
                     .frame(width: 20)
                     .contentShape(Rectangle())
@@ -214,14 +192,9 @@ private struct EpisodePage: View {
                             }
                         })
                     .accessibilityHidden(true)
-            }
         }
         // VoiceOver's two-finger scrub leaves the page.
-        .accessibilityAction(.escape) { leave() }
-    }
-
-    private func leave() {
-        if let collapse { collapse() } else { dismiss() }
+        .accessibilityAction(.escape) { collapse() }
     }
 
     /// Title, description, comments and "Als Nächstes", scrolling under the video.
@@ -316,21 +289,8 @@ private struct EpisodePage: View {
             }
     }
 
-    /// The page leaves, by the swipe down or the swipe from the left edge.
-    private func minimize() {
-        // A playing video goes on in the system's Picture in Picture window
-        // (Thorsten, 2026-12-09: "the own iOS mini video player"). The window starts
-        // from the layer on screen, so the page stays until it has taken over; where
-        // the system allows none (switched off in Settings), the mini player card
-        // plays on instead, as for a podcast.
-        let pip = player.pictureInPicture
-        guard player.started, player.playing, pip.possible else { leave(); return }
-        pip.startIfPossible(from: router.tab)
-        Task {
-            for _ in 0..<10 where !pip.active { try? await Task.sleep(for: .milliseconds(60)) }
-            leave()
-        }
-    }
+    /// The page leaves, by the chevron, the swipe down or the swipe from the left edge.
+    private func minimize() { collapse() }
 
     /// What autoplay plays: the first of "Als Nächstes".
     private var nextEpisode: Episode? {
@@ -482,5 +442,30 @@ enum ShowNotes {
             out = out.replacingOccurrences(of: entity, with: value)
         }
         return out
+    }
+}
+
+extension Router {
+    /// Closes the episode page on top, from its chevron, a swipe, or anything that opens
+    /// somewhere else (docs/players.md, "Leaving a page"): a playing video goes on in the
+    /// system's Picture in Picture window, which starts from the page's picture, so the page
+    /// stays until the window has taken over; anything else goes on in the mini player card.
+    func minimizePage() {
+        guard let episode = watching else { return }
+        let player = EpisodePlayers.shared.player(for: episode)
+        let pip = player.pictureInPicture
+        guard !episode.isAudio, player.playing, pip.possible else {
+            watching = nil
+            return
+        }
+        pip.startIfPossible(from: tab)
+        Task { @MainActor in
+            for _ in 0..<10 where !pip.active { try? await Task.sleep(for: .milliseconds(60)) }
+            guard watching == episode else { return }
+            // The window has the picture: the page goes at once, without sliding.
+            var now = Transaction()
+            now.disablesAnimations = true
+            withTransaction(now) { watching = nil }
+        }
     }
 }

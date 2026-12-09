@@ -424,24 +424,6 @@ final class EpisodePlayers: ObservableObject {
 
     func pictureInPictureChanged() { objectWillChange.send() }
 
-    /// After a route or tab change: if the playing video's page was on top before it and is
-    /// not now, its picture goes on in Picture in Picture (#243). Podcasts keep the mini player.
-    /// `before`: the tab and that tab's top route before the change.
-    func pageMayHaveClosed(_ router: Router, before tab: Router.Tab, chatTop: Router.ChatRoute?, blogTop: Router.DiscussionRoute?) {
-        guard let player = nowPlaying, player.playing, let episode = player.episode, !episode.isAudio else { return }
-        func onTop(_ tab: Router.Tab, _ chatTop: Router.ChatRoute?, _ blogTop: Router.DiscussionRoute?) -> Bool {
-            switch tab {
-            case .chat:
-                if case .video = chatTop { return true }
-                return chatTop == .episode(episode)
-            case .blog: return blogTop == .episode(episode)
-            default: return false
-            }
-        }
-        guard onTop(tab, chatTop, blogTop), !onTop(router.tab, router.chatPath.last, router.blogPath.last) else { return }
-        player.pictureInPicture.startIfPossible(from: tab)
-    }
-
     func player(for episode: Episode) -> EpisodePlayer {
         if let known = players[episode.videoID] { return known }
         let player = EpisodePlayer(episode: episode, progress: .shared)

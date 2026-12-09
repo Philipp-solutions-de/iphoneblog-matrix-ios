@@ -55,18 +55,7 @@ struct MiniPlayerHost: ViewModifier {
     /// 2026-12-06; as Spotify hides it under the open player). A search's video page too.
     private static func showsOwnPage(_ player: EpisodePlayer, router: Router) -> Bool {
         guard let episode = player.episode else { return false }
-        if router.watching == episode { return true }
-        switch router.tab {
-        case .chat:
-            guard let last = router.chatPath.last else { return false }
-            if last == .episode(episode) { return true }
-            if case .video = last { return true }
-            return false
-        case .blog:
-            return router.blogPath.last == .episode(episode)
-        default:
-            return false
-        }
+        return router.watching == episode
     }
 }
 

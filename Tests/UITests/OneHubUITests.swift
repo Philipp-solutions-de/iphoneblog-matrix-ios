@@ -360,7 +360,7 @@ final class OneHubUITests: XCTestCase {
                       "the page does not say KW 49")
         // Its cover stands on the page itself; the play button turns to pause while it plays.
         let play = app.buttons["episode.play"]
-        play.tap()
+        // The page plays as it opens (docs/players.md): no tap.
         XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
                       "the podcast does not play: \(play.label)")
         save(app, "podcast-playing")

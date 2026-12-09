@@ -23,14 +23,8 @@ struct BlogTab: View {
                 .navigationTitle("Blog")
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Router.DiscussionRoute.self) { route in
-                    if case .episode(let episode) = route {
-                        EpisodeView(episode: episode, player: EpisodePlayers.shared.player(for: episode), router: router) { [router] in
-                            if !router.blogPath.contains(.episode(episode)) { EpisodePlayers.shared.close(episode) }
-                        }
-                    } else {
-                        DiscussionView(route: route, session: session, router: router)
-                            .miniPlayerRoom(router)
-                    }
+                    DiscussionView(route: route, session: session, router: router)
+                        .miniPlayerRoom(router)
                 }
         }
         .onAppear {

@@ -231,11 +231,6 @@ struct OneChatTab: View {
             OneRoomView(session: session, router: router, screens: ChatScreens.element)
         case .videos:
             VideosView(episodes: episodes, router: router)
-        case .episode(let episode):
-            EpisodeView(episode: episode, player: players.player(for: episode), router: router) { [players] in
-                // Only when the page left the stack, not when something covers it.
-                if !router.chatPath.contains(.episode(episode)) { players.close(episode) }
-            }
         case .room(let roomID):
             ChatScreens.element.roomScreen(roomID: roomID, host: session).id(roomID)
         case .thread(let thread):
@@ -244,8 +239,6 @@ struct OneChatTab: View {
             ChatScreens.element.threadsScreen(host: session)
                 .navigationTitle("Threads")
                 .navigationBarTitleDisplayMode(.inline)
-        case .video(let postID, let seconds, let page):
-            SearchVideoPage(postID: postID, seconds: seconds, page: page, episodes: episodes, players: players, router: router)
         case .search(let roomIDs, let current):
             ChatSearchView(model: ChatSearchModel(session: session, roomIDs: roomIDs, current: current), router: router,
                            roomName: session.oneRooms.first { $0.id == current }?.name)
@@ -992,7 +985,7 @@ private struct BackButtonSurface: ViewModifier {
 /// Back from a room without the navigation bar (2026-12-07): a narrow strip at the screen's left
 /// edge, where a swipe to the right goes back, as the system's back swipe did with the bar. Not
 /// interactive: it goes back once the finger has moved far enough.
-struct BackSwipeEdge: View {
+private struct BackSwipeEdge: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

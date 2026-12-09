@@ -35,9 +35,6 @@ final class Router: ObservableObject {
     enum DiscussionRoute: Hashable {
         case article(URL)
         case thread(rootEventID: String)
-        /// A video the article page started: its episode page, over the article (Thorsten,
-        /// 2026-12-06), so Back returns to the article.
-        case episode(Episode)
     }
 
     /// One step in the #one tab, on top of the hub (variant A, Thorsten 2026-11-18).
@@ -46,8 +43,6 @@ final class Router: ObservableObject {
         case chat
         /// All episodes, newest first.
         case videos
-        /// One episode's page with its player.
-        case episode(Episode)
         case room(String)
         case thread(ThreadRoute)
         /// The threads you take part in, across the #one rooms.
@@ -55,9 +50,6 @@ final class Router: ObservableObject {
         /// Search in these rooms: one room from its header, all from the list's.
         /// Search in these rooms; `current` is the open room, for the "this room" chip.
         case search([String], current: String?)
-        /// A video passage from the search: the episode's page, playing from `seconds`.
-        /// `page` is the article with `?t=`, for an episode the list does not hold.
-        case video(postID: Int, seconds: Int, page: URL?)
     }
 
     /// One step in "Für dich", on top of the list: whatever a row opens sits here, so back (the

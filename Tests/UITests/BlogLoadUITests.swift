@@ -86,7 +86,7 @@ final class BlogLoadUITests: XCTestCase {
         episode.tap()
         let play = app.buttons["episode.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
-        play.tap()
+        // The page plays as it opens (docs/players.md): no tap.
         XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
                       "the podcast does not play")
         // The page lies above the tabs (2026-12-09): its chevron returns to where it was opened.
@@ -205,7 +205,7 @@ final class BlogLoadUITests: XCTestCase {
         episode.tap()
         let play = app.buttons["episode.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
-        play.tap()
+        // The page plays as it opens (docs/players.md): no tap.
         XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
                       "the podcast does not play")
         // The page lies above the tabs (2026-12-09): its chevron returns to where it was opened.

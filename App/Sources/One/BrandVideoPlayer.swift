@@ -380,7 +380,7 @@ private struct ThinProgress: View {
 
 /// Picture in picture for one player layer: started by the button, by iOS itself when the app
 /// goes to the background while the video plays, or when the video's page is left while it plays
-/// (EpisodePlayers.pageMayHaveClosed, #243: "wie wenn man die App verlässt"). The inline player's lives on its
+/// (Router.minimizePage, docs/players.md). The inline player's lives on its
 /// EpisodePlayer, so the window outlives the page; its restore button opens the page again.
 @MainActor
 final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
