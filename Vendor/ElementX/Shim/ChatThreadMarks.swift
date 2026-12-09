@@ -11,7 +11,7 @@ import Foundation
 //
 // The app owns the event (App/Sources/Matrix/ThreadMarks.swift): it loads the flags, hands them
 // in here, and writes what the views ask for. Opening a thread or "Gelesen" takes its flag away
-// (ChatThreadActivity.markSeen), as on the web.
+// (ChatThreadActivity.opened), as on the web.
 
 /// The flagged threads, as the app last read them, and the way back to the app.
 @MainActor

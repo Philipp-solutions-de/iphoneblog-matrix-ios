@@ -24,7 +24,7 @@ struct InvolvedThread: Identifiable, Equatable {
     let latestSenderName: String?
     let latestText: String?
     let lastActivity: Date
-    /// New replies since you last had it open on this device.
+    /// Replies newer than this account's read receipt in the thread (any device, hub#54).
     let isUnread: Bool
 }
 
@@ -104,7 +104,7 @@ protocol ChatScreenProviding: AnyObject {
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView
     /// The threads you take part in, newest activity first ("Für dich").
     func involvedThreads() -> AnyPublisher<[InvolvedThread], Never>
-    /// These threads count as seen now (on this device).
+    /// These threads are read: a threaded read receipt on each one's newest reply (hub#54).
     func markThreadsSeen(_ threads: [InvolvedThread])
     /// The accounts the chat server lists as bots, marked "Bot" in the conversation views.
     func setBots(_ ids: Set<String>)

@@ -2,8 +2,8 @@
 import XCTest
 
 /// The Threads list's left swipe: "Gelesen" for a thread the row shows unread, else "Ausblenden"
-/// (Thorsten, 2026-12-06). ChatThreadSeen keeps "opened here" in UserDefaults; every case uses a
-/// thread key no other test or run has seen.
+/// (Thorsten, 2026-12-06). ChatThreadSeen caches where the receipts stand in UserDefaults; every
+/// case uses a thread key no other test or run has seen.
 @MainActor
 final class ChatThreadSeenTests: XCTestCase {
     private func entry(latestIsOwn: Bool, replies: Int = 1, isMine: Bool = true,
@@ -59,10 +59,27 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertTrue(ChatThreadSeen.isUnread(others(at: reply), receipt: nil), "never read anywhere")
     }
 
-    func testOpenedHereAfterAnOlderReceiptIsRead() {
+    /// hub#54: opening a thread reads nothing by itself. Only a receipt does, and the web sees the
+    /// same receipt. Before, "opened here" made a thread read on the phone that the web kept unread.
+    func testOpeningAloneReadsNothing() {
         let entry = others(at: Date(timeIntervalSince1970: 1_000))
-        ChatThreadSeen.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID, at: Date(timeIntervalSince1970: 2_000))
-        XCTAssertFalse(ChatThreadSeen.isUnread(entry, receipt: Date(timeIntervalSince1970: 500)))
+        ChatThreadActivity.shared.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry, receipt: Date(timeIntervalSince1970: 500)))
+    }
+
+    /// The receipt this device sent reads the thread at once, before the sync brings it back,
+    /// and an older lookup that answers later does not move it back.
+    func testOwnReceiptReadsAtOnceAndNeverMovesBack() {
+        let entry = others(at: Date(timeIntervalSince1970: 1_000))
+        let activity = ChatThreadActivity.shared
+        activity.setReceipt(Date(timeIntervalSince1970: 500), key: entry.id, entry: entry)
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry))
+        activity.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, upTo: entry.lastActivity)
+        XCTAssertFalse(ChatThreadSeen.isUnread(entry), "read up to the reply the receipt names")
+        activity.setReceipt(Date(timeIntervalSince1970: 600), key: entry.id, entry: entry)
+        XCTAssertEqual(activity.receipt(key: entry.id), entry.lastActivity, "an older answer must not move it back")
+        XCTAssertFalse(ChatThreadSeen.isUnread(entry))
+        XCTAssertEqual(ChatThreadSeen.cached(key: entry.id), entry.lastActivity, "kept for the next launch")
     }
 
     /// The badge path: a thread that looks unread gets its receipt looked up, even when no row
@@ -98,12 +115,12 @@ final class ChatThreadSeenTests: XCTestCase {
         marks.marked = [theirs.id]
         XCTAssertTrue(ChatThreadSeen.showsUnread(theirs))
         XCTAssertTrue(ChatThreadSeen.offersMarkRead(theirs))
-        ChatThreadActivity.shared.markSeen(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
+        ChatThreadActivity.shared.opened(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
         XCTAssertEqual(cleared.count, 1)
         XCTAssertEqual(cleared.first?.2, false)
         // Not marked: opening writes nothing.
         marks.marked = []
-        ChatThreadActivity.shared.markSeen(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
+        ChatThreadActivity.shared.opened(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
         XCTAssertEqual(cleared.count, 1)
     }
 }

@@ -142,6 +142,11 @@ class TimelineController: TimelineControllerProtocol {
             var threadRootEventID: String?
             if case let .thread(rootEventID) = timelineKind { threadRootEventID = rootEventID }
             ChatKitReads.seen?(roomProxy.id, threadRootEventID, eventID, receiptType == .readPrivate)
+            // The thread reads as read up to this message at once, here and in its lists (hub#54).
+            if let threadRootEventID, let item = timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol {
+                let roomID = roomProxy.id, upTo = item.timestamp
+                Task { @MainActor in ChatThreadActivity.shared.noteReceipt(roomID: roomID, rootEventID: threadRootEventID, upTo: upTo) }
+            }
             ChatReadPositions.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
         }
     }

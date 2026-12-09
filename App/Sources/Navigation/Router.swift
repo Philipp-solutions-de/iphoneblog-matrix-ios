@@ -122,6 +122,9 @@ final class Router: ObservableObject {
     @Published var mePath: [MePage] = []
     /// The Blog room's ID once known, so a push or a link into it opens the Blog tab.
     var blogRoomID: String?
+    /// The discussion thread of each article opened in the Blog tab, once DiscussionView found
+    /// it: an article's discussion on top of the stack is on screen too (isOnScreen).
+    var articleRoots: [URL: String] = [:]
 
     @Published var presentedURL: URL?
 
@@ -360,8 +363,13 @@ final class Router: ObservableObject {
             }
         #endif
         case .blog:
-            if case .thread(let root)? = blogPath.last { return roomID == blogRoomID && root == threadRootEventID }
-            return false
+            switch blogPath.last {
+            case .thread(let root)?: return roomID == blogRoomID && root == threadRootEventID
+            // A discussion opened from its article ("Diskussion"): before hub#54 this sent no
+            // receipt at all, so the web and the other devices kept it unread.
+            case .article(let url)?: return roomID == blogRoomID && threadRootEventID != nil && articleRoots[url] == threadRootEventID
+            default: return false
+            }
         default:
             return false
         }

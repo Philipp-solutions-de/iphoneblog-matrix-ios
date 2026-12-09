@@ -320,4 +320,21 @@ final class RouterTests: XCTestCase {
         router.openExternal(web, openSystem: system)
         XCTAssertEqual(router.presentedURL, web)
     }
+
+    /// hub#54: a discussion opened from its article ("Diskussion" in the Blog tab) sent no read
+    /// receipt, because only `.thread` counted as on screen there; the web kept it unread.
+    func testAnArticlesDiscussionInTheBlogTabIsOnScreen() {
+        let router = Router()
+        router.blogRoomID = "!blog"
+        router.tab = .blog
+        let article = URL(string: "https://www.iphoneblog.de/artikel/")!
+        router.blogPath = [.article(article)]
+        XCTAssertFalse(router.isOnScreen(roomID: "!blog", threadRootEventID: "$root"), "not before its thread is known")
+        router.articleRoots[article] = "$root"
+        XCTAssertTrue(router.isOnScreen(roomID: "!blog", threadRootEventID: "$root"))
+        XCTAssertFalse(router.isOnScreen(roomID: "!blog", threadRootEventID: "$other"))
+        XCTAssertFalse(router.isOnScreen(roomID: "!blog", threadRootEventID: nil), "the Blog's own timeline is not shown")
+        router.tab = .chat
+        XCTAssertFalse(router.isOnScreen(roomID: "!blog", threadRootEventID: "$root"), "another tab in front")
+    }
 }

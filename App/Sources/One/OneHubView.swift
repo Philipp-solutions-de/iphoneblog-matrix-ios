@@ -1155,7 +1155,8 @@ extension OneRooms {
         let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
         if !threads.isEmpty || named {
             items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
-                               badge: threads.filter(\.isUnread).count, mention: false,
+                               // As the Threads list and Für dich: a thread marked "ungelesen" counts (hub#54).
+                               badge: threads.filter(forYou.isUnread).count, mention: false,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
         for room in session.oneRooms {
