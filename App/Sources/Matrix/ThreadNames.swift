@@ -8,9 +8,9 @@ import Foundation
 ///     type     de.iphoneblog.thread.name
 ///     content  { "name": "…", "m.relates_to": { "rel_type": "m.reference", "event_id": <start post> } }
 ///
-/// Who may name a thread: an admin, always; the thread's owner (who wrote its start post), unless
-/// an admin set the title; anyone who may write in the room, while the thread has no title. The
-/// name events are read oldest first and each counts only if its sender was allowed then; the
+/// Who may name a thread (#256, Thorsten 2026-12-09): an admin, always; the thread's owner (who
+/// wrote its start post), unless an admin set the title. Nobody else, not even while the thread has
+/// no title; names other members set earlier are skipped. The name events are read oldest first and each counts only if its sender was allowed then; the
 /// others are skipped. An empty name takes the title away. Power levels are the room's current
 /// ones. Stock Matrix clients do not know the type and show nothing.
 ///
@@ -53,13 +53,10 @@ final class ThreadNames: ObservableObject {
     struct Power: Equatable {
         var users: [String: Int] = [:]
         var usersDefault = 0
-        /// The level `m.room.message` needs (events, else events_default).
-        var writeLevel = 0
         var creators: Set<String> = []
 
         func level(_ userID: String) -> Int { users[userID] ?? usersDefault }
         func isAdmin(_ userID: String) -> Bool { creators.contains(userID) || level(userID) >= ThreadNames.adminLevel }
-        func canWrite(_ userID: String) -> Bool { isAdmin(userID) || level(userID) >= writeLevel }
     }
 
     /// A thread's title and whether an admin set it.
@@ -70,7 +67,7 @@ final class ThreadNames: ObservableObject {
 
     /// Whether `userID` may set the title now.
     static func may(rename userID: String, owner: String?, state: Resolved, power: Power) -> Bool {
-        power.isAdmin(userID) || (userID == owner && !state.byAdmin) || (state.title == nil && power.canWrite(userID))
+        power.isAdmin(userID) || (userID == owner && !state.byAdmin)
     }
 
     /// The title from the name events, oldest first: each counts if its sender was allowed by
@@ -121,9 +118,6 @@ final class ThreadNames: ObservableObject {
         if let levels {
             power.users = (levels["users"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
             power.usersDefault = (levels["users_default"] as? NSNumber)?.intValue ?? 0
-            let events = levels["events"] as? [String: Any] ?? [:]
-            power.writeLevel = (events["m.room.message"] as? NSNumber)?.intValue
-                ?? (levels["events_default"] as? NSNumber)?.intValue ?? 0
         }
         // Room version 12 and later: the creators stand above the power levels.
         if let create, isCreatorVersion(create["room_version"] as? String) {

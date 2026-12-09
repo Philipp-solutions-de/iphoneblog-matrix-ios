@@ -1,8 +1,8 @@
 import XCTest
 
 /// Thread names (Thorsten, 2026-12-02 22:24; the rule of 2026-12-04, shared with the web): the name
-/// is the thread's title. An admin may always rename, the owner unless an admin named it, anyone
-/// who may write while the thread has no title.
+/// is the thread's title. An admin may always rename, the owner unless an admin named it; nobody
+/// else, not even while the thread has no title (#256, Thorsten 2026-12-09).
 final class ThreadNameUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -152,31 +152,26 @@ final class ThreadNameUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "member-thread"; shot.lifetime = .keepAlways; add(shot)
     }
 
-    /// Anyone who may write names a thread without a title; then the title is the owner's and
-    /// the admins' to change, and the member's menu goes (Thorsten, 2026-12-04).
-    func testAMemberNamesAThreadWithoutATitleOnce() throws {
+    /// A member who did not start the thread may not name it, not even while it has no title
+    /// (#256): no thread menu, and a tap on the title does not make it editable.
+    func testAMemberGetsNoThreadMenuOnAThreadWithoutATitle() throws {
         let creator = try TestServer.signIn(2), member = try TestServer.signIn(3)
         defer { creator.signOut(); member.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         let stamp = Int.random(in: 100_000...999_999)
         let root = try creator.send("Ohne Titel \(stamp)", in: room)
         try creator.send("Antwort \(stamp)", in: room, thread: root)
+        _ = member // a member of the room, not its owner or an admin
 
         let app = launch(thread: root, in: room, as: "3")
-        let menu = app.buttons["thread.menu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 120), "a member may name a thread without a title, but has no menu")
-        menu.tap()
-        app.buttons["thread.rename"].tap()
-        let field = alertField(app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "Thread benennen opened no alert")
-        field.typeText("Vom Mitglied \(stamp)")
-        app.alerts.buttons["Sichern"].firstMatch.tap()
-        XCTAssertTrue(waitForHeader(app, containing: "Vom Mitglied \(stamp)", timeout: 20), "the name does not show")
-        let events = try member.threadNameEvents(root, in: room)
-        XCTAssertEqual(events.first?.content["name"] as? String, "Vom Mitglied \(stamp)")
-        // Now the thread has a title: the member may not change it any more.
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: menu)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "the member may still rename the named thread")
+        let header = app.buttons["thread.header"]
+        XCTAssertTrue(header.waitForExistence(timeout: 120), "the thread did not open")
+        sleep(5) // the right to rename is known by now
+        XCTAssertFalse(app.buttons["thread.menu"].exists, "a member got the thread menu on someone else's untitled thread")
+        // The title line: right of the 28 pt picture, in the upper half.
+        header.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.25)).withOffset(CGVector(dx: 50, dy: 0)).tap()
+        XCTAssertFalse(renameField(app).waitForExistence(timeout: 3), "a tap on the title made it editable for a member")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "member-untitled"; shot.lifetime = .keepAlways; add(shot)
     }
 
     /// A thread shows its start post above the replies (phlp, #bugs 2026-12-04: "In threads ist
