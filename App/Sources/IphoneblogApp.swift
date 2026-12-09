@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 @main
@@ -8,6 +9,9 @@ struct IphoneblogApp: App {
     init() {
         // Darstellung (Ich) on every window, the ones that appear later too.
         AppAppearance.watchNewWindows()
+        // Opening the app leaves other apps' audio playing (#276): iOS starts an app in the
+        // exclusive .soloAmbient, so the first sound the app prepares would pause them.
+        PickerClick.mixable(AVAudioSession.sharedInstance())
     }
 
     var body: some Scene {

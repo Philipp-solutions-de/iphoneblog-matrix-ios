@@ -602,11 +602,11 @@ final class PickerClick: @unchecked Sendable {
         let holds = EpisodePlayer.holdsSession
         queue.async { [self] in
             onScreen = true
+            // Mixable before the engine is even built (#276): prepared under iOS's default
+            // .soloAmbient, it paused other apps' music as soon as the cover flow appeared.
+            if !holds { Self.mixable(AVAudioSession.sharedInstance()) }
             load()
             guard !holds, let engine, !engine.isRunning else { return }
-            // Only when the category changes: setting it again is another call to the server.
-            let session = AVAudioSession.sharedInstance()
-            if session.category != .ambient { try? session.setCategory(.ambient, options: .mixWithOthers) }
             start(engine)
         }
     }
@@ -638,8 +638,9 @@ final class PickerClick: @unchecked Sendable {
         guard Self.soundOn, enqueue() else { return }
         queue.async { [self] in
             defer { dequeue() }
-            load()
+            // The session first, then the engine (#276).
             Self.takeAmbient(AVAudioSession.sharedInstance(), stopping: engine)
+            load()
             guard let buffer, let engine, !players.isEmpty, start(engine) else { return }
             let player = players[next]
             next = (next + 1) % players.count
@@ -664,9 +665,23 @@ final class PickerClick: @unchecked Sendable {
     /// engine stops it anyway). On `queue`; a test calls it without an engine, since a simulator's
     /// audio server on a loaded CI Mac deadlocks the engine.
     static func takeAmbient(_ session: AVAudioSession, stopping engine: AVAudioEngine?) {
-        guard session.category != .ambient else { return }
+        guard !isMixable(session) else { return }
         engine?.stop()
+        mixable(session)
+    }
+
+    /// The app's quiet default (#276, testers 2026-12-09: "Spielt Audio auf dem iPhone, pausiert
+    /// es, wenn ich die … App öffne"): .ambient mixed with others, so nothing but a real play of
+    /// an episode or a voice message (.playback) ever pauses another app's audio. Set at launch
+    /// without activating, and before the click's engine is built. Only when it changes: each
+    /// set is a call to the audio server.
+    static func mixable(_ session: AVAudioSession) {
+        guard !isMixable(session) else { return }
         try? session.setCategory(.ambient, options: .mixWithOthers)
+    }
+
+    static func isMixable(_ session: AVAudioSession) -> Bool {
+        session.category == .ambient && session.categoryOptions.contains(.mixWithOthers)
     }
 
     /// The tock and the engine with a dozen players, once. On `queue`.
