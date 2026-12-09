@@ -4,7 +4,9 @@
 // Authors imported from Slack. The importer gives each of them a user in the `@slack_` namespace.
 // A reply never reaches the real person, so nothing may suggest they can be addressed (hub#51):
 // their avatar is black and white with a small Slack badge, wherever an avatar shows, and they
-// never appear in the ＠ list or as a mention. This file is the one place that decides who counts;
+// never appear in the ＠ list or as a mention. The composer says so under the ＠ list, and above
+// the send button when the text names one anyway; such a name goes out as plain text, with no
+// m.mentions entry (hub#52). This file is the one place that decides who counts;
 // ChatKit and the app (MemberAvatar, ProfileSheet) both compile it (project.yml), so all of it
 // stays internal: a public copy would clash in the app.
 
@@ -17,6 +19,66 @@ nonisolated enum ImportedAuthor {
     /// Whether a user ID belongs to an author imported from Slack.
     static func isImported(_ userID: String) -> Bool {
         userID.hasPrefix(prefix)
+    }
+
+    /// The hint at the composer: under the ＠ list in a room with imported authors, and above the
+    /// send button when the text names one anyway (hub#52; the web chat shows the same words).
+    static let mentionHint = "Importierte Slack-Autoren kann man nicht erwähnen – sie bekommen keine Nachricht."
+
+    /// An imported author's ID typed by hand, or inside a pasted link (`@` or `%40`), not part
+    /// of a longer word such as an email address.
+    private static let typedMention = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_.])(?:@|%40)slack_"#,
+                                                               options: [.caseInsensitive])
+    /// A markdown link to an imported author: `[Name](https://matrix.to/#/@slack_…)`.
+    private static let markdownLink = try! NSRegularExpression(
+        pattern: #"\[([^\]]*)\]\(\s*<?https?://matrix\.to/#/(?:@|%40)slack_[^)\s>]*>?\s*\)"#, options: [.caseInsensitive])
+    /// An HTML link to an imported author.
+    private static let htmlLink = try! NSRegularExpression(
+        pattern: #"<a\s[^>]*href\s*=\s*["']https?://matrix\.to/#/(?:@|%40)slack_[^"']*["'][^>]*>(.*?)</a>"#,
+        options: [.caseInsensitive, .dotMatchesLineSeparators])
+    /// A bare link to an imported author; group 1 is the user ID, maybe percent-encoded.
+    private static let bareLink = try! NSRegularExpression(
+        pattern: #"<?https?://matrix\.to/#/((?:@|%40)slack_[^\s?)>/]*)[^\s)>]*>?"#, options: [.caseInsensitive])
+
+    /// Whether the text names an imported author, typed or as a link.
+    static func isMentioned(in text: String) -> Bool {
+        typedMention.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    /// The message text with every link to an imported author turned into plain text: a named
+    /// link keeps its name, a bare link becomes the user ID. A name typed by hand stays as it is,
+    /// since only a link or a pill could make it a mention.
+    static func plainMentions(markdown: String) -> String {
+        let named = replace(markdownLink, in: markdown) { match, text in substring(match.range(at: 1), in: text) }
+        return replace(bareLink, in: named) { match, text in
+            let id = substring(match.range(at: 1), in: text)
+            return id.removingPercentEncoding ?? id
+        }
+    }
+
+    /// The HTML of a formatted message with every link to an imported author turned into its name.
+    static func plainMentions(html: String) -> String {
+        replace(htmlLink, in: html) { match, text in substring(match.range(at: 1), in: text) }
+    }
+
+    /// The mentioned users, imported authors left out: a mention of one never notifies.
+    static func notified(_ userIDs: Set<String>) -> Set<String> {
+        userIDs.filter { !isImported($0) }
+    }
+
+    private static func substring(_ range: NSRange, in text: String) -> String {
+        Range(range, in: text).map { String(text[$0]) } ?? ""
+    }
+
+    /// Replaces every match, last first, so the ranges of the earlier ones stay valid.
+    private static func replace(_ regex: NSRegularExpression, in text: String,
+                                with replacement: (NSTextCheckingResult, String) -> String) -> String {
+        var result = text
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: result) else { continue }
+            result.replaceSubrange(range, with: replacement(match, text))
+        }
+        return result
     }
 }
 

@@ -1,6 +1,16 @@
 --- a/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/CompletionSuggestionService.swift
 +++ b/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/CompletionSuggestionService.swift
-@@ -29,13 +29,22 @@
+@@ -22,6 +22,9 @@
+     private var canMentionAllUsers = false
+     
+     private(set) var suggestionsPublisher: AnyPublisher<[SuggestionItem], Never> = Empty().eraseToAnyPublisher()
++    /// iPhoneBlog: whether the ＠ list is open in a room with authors imported from Slack, who
++    /// can't be mentioned; the composer then says so under the list (ImportedAuthor.mentionHint).
++    private(set) var importedAuthorsHintPublisher: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
+     
+     private let suggestionTriggerSubject = CurrentValueSubject<SuggestionTrigger?, Never>(nil)
+     
+@@ -29,13 +32,22 @@
      
      private var updateMembersTask: Task<Void, Never>?
      
@@ -26,7 +36,7 @@
                  guard let self,
                        let suggestionTrigger else {
                      return []
-@@ -43,7 +52,7 @@
+@@ -43,7 +55,7 @@
                  
                  switch suggestionTrigger.type {
                  case .user:
@@ -35,7 +45,23 @@
                  case .room:
                      return roomSuggestions(suggestionTrigger: suggestionTrigger, roomSummaries: roomSummaries)
                  }
-@@ -61,6 +70,7 @@
+@@ -53,6 +65,15 @@
+                 self?.suggestionTriggerSubject.value != nil ? .milliseconds(500) : .milliseconds(0)
+             }
+         
++        importedAuthorsHintPublisher = suggestionTriggerSubject
++            .combineLatest(roomProxy.membersPublisher)
++            .map { trigger, members in
++                trigger?.type == .user && members.contains { ImportedAuthor.isImported($0.userID) }
++            }
++            .removeDuplicates()
++            .receive(on: DispatchQueue.main)
++            .eraseToAnyPublisher()
++        
+         roomProxy.infoPublisher
+             .receive(on: DispatchQueue.main)
+             .sink { [weak self] roomInfo in
+@@ -61,6 +82,7 @@
              .store(in: &cancellables)
          
          updateRoomInfo(roomProxy.infoPublisher.value)
@@ -43,7 +69,7 @@
      }
      
      func processTextMessage(_ textMessage: String, selectedRange: NSRange) {
-@@ -79,8 +89,43 @@
+@@ -79,8 +101,45 @@
              await roomProxy.updateMembers()
              self?.updateMembersTask = nil
          }
@@ -62,8 +88,10 @@
 +    }
 +    
 +    /// iPhoneBlog: whether a mention may go out from this composer, checked again at sending
-+    /// (a pill pasted in or kept in a draft). Everyone outside an article discussion.
++    /// (a pill pasted in or kept in a draft). Everyone outside an article discussion, except an
++    /// author imported from Slack.
 +    func mayMention(userID: String) -> Bool {
++        guard !ImportedAuthor.isImported(userID) else { return false }
 +        guard let participants = participantsSubject.value else { return true }
 +        let bots = ChatKitBots.ids
 +        return ChatMentionScope.mayMention(userID, participants: participants,
@@ -87,7 +115,7 @@
      // MARK: - Private
      
      private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
-@@ -91,11 +136,16 @@
+@@ -91,11 +150,16 @@
      
      private func membersSuggestions(suggestionTrigger: SuggestionTrigger,
                                      members: [RoomMemberProxyProtocol],
@@ -105,7 +133,7 @@
                        Self.shouldIncludeMember(userID: member.userID, displayName: member.displayName, searchText: suggestionTrigger.text) else {
                      return nil
                  }
-@@ -103,7 +153,14 @@
+@@ -103,7 +167,14 @@
                               range: suggestionTrigger.range, rawSuggestionText: suggestionTrigger.text)
              }
          

@@ -83,6 +83,20 @@ struct ComposerToolbarViewState: BindableState {
     /// iphoneblog: text only, no + menu and no pasted media (the Blog room's discussions, ChatTextOnly).
     var textOnly = false
     var suggestions: [SuggestionItem] = []
+    /// iphoneblog: the ＠ list is open in a room with authors imported from Slack (hub#52).
+    var importedAuthorsInList = false
+    /// iphoneblog: the text names an imported author anyway, typed or pasted (hub#52).
+    var importedAuthorMentioned = false
+    
+    /// iphoneblog: the hint under the ＠ list (ImportedAuthor.mentionHint).
+    var showsImportedListHint: Bool {
+        importedAuthorsInList
+    }
+    
+    /// iphoneblog: the same hint above the send button, unless the ＠ list already shows it.
+    var showsImportedTypedHint: Bool {
+        importedAuthorMentioned && !importedAuthorsInList
+    }
     
     var isRoomEncrypted: Bool
     var isLocationSharingEnabled: Bool

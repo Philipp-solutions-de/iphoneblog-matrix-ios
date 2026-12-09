@@ -130,6 +130,8 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         wysiwygViewModel.objectWillChange
             .sink { [weak self] _ in
                 self?.context.objectWillChange.send()
+                // iphoneblog: the formatted text changes after this fires.
+                DispatchQueue.main.async { self?.updateImportedAuthorMentioned() }
             }
             .store(in: &cancellables)
         
@@ -161,6 +163,11 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         
         completionSuggestionService.suggestionsPublisher
             .weakAssign(to: \.state.suggestions, on: self)
+            .store(in: &cancellables)
+        
+        // iphoneblog: the hint that imported Slack authors can't be mentioned (hub#52).
+        (completionSuggestionService as? CompletionSuggestionService)?.importedAuthorsHintPublisher
+            .weakAssign(to: \.state.importedAuthorsInList, on: self)
             .store(in: &cancellables)
         
         setupMentionsHandling(mentionDisplayHelper: mentionDisplayHelper)
@@ -234,10 +241,13 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                 }
                 
                 if context.composerFormattingEnabled {
-                    actionsSubject.send(.sendMessage(plain: wysiwygViewModel.content.markdown,
-                                                     html: wysiwygViewModel.content.html,
+                    // iphoneblog: a link to an imported Slack author goes out as plain text (hub#52).
+                    let mentions = wysiwygViewModel.getMentionsState().toIntentionalMentions()
+                    actionsSubject.send(.sendMessage(plain: ImportedAuthor.plainMentions(markdown: wysiwygViewModel.content.markdown),
+                                                     html: ImportedAuthor.plainMentions(html: wysiwygViewModel.content.html),
                                                      mode: state.composerMode,
-                                                     intentionalMentions: wysiwygViewModel.getMentionsState().toIntentionalMentions()))
+                                                     intentionalMentions: .init(userIDs: ImportedAuthor.notified(mentions.userIDs),
+                                                                                atRoom: mentions.atRoom)))
                 } else {
                     sendPlainComposerText()
                 }
@@ -276,6 +286,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
             processVoiceMessageAction(voiceMessageAction)
         case .plainComposerTextChanged:
             completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: context.viewState.bindings.selectedRange)
+            updateImportedAuthorMentioned()
         case .selectedTextChanged:
             completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: context.viewState.bindings.selectedRange)
         case .didToggleFormattingOptions:
@@ -504,7 +515,30 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
             }
         } while shouldMakeAnotherPass
         
-        return .init(text: attributedString.string, mentionedUserIDs: userIDs, containsAtRoomMention: containsAtRoom)
+        // iphoneblog: a pasted link to an imported Slack author goes out as plain text (hub#52).
+        return .init(text: ImportedAuthor.plainMentions(markdown: attributedString.string),
+                     mentionedUserIDs: ImportedAuthor.notified(userIDs), containsAtRoomMention: containsAtRoom)
+    }
+    
+    /// iphoneblog: whether the text names an imported Slack author, typed, pasted or as a pill
+    /// kept in a draft; the composer then shows the hint above the send button (hub#52).
+    private func updateImportedAuthorMentioned() {
+        let mentioned: Bool
+        if context.composerFormattingEnabled {
+            mentioned = ImportedAuthor.isMentioned(in: wysiwygViewModel.content.markdown)
+        } else {
+            let text = state.bindings.plainComposerText
+            var found = ImportedAuthor.isMentioned(in: text.string)
+            text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+                guard let value, ImportedAuthor.isMentioned(in: "\(value)") else { return }
+                found = true
+                stop.pointee = true
+            }
+            mentioned = found
+        }
+        if state.importedAuthorMentioned != mentioned {
+            state.importedAuthorMentioned = mentioned
+        }
     }
     
     private func sendPlainComposerText() {

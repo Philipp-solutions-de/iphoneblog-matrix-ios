@@ -20,7 +20,28 @@
          state.keyCommands = [
              .enter { [weak self] in
                  self?.process(viewAction: .sendMessage)
-@@ -200,6 +206,20 @@
+@@ -124,6 +130,8 @@
+         wysiwygViewModel.objectWillChange
+             .sink { [weak self] _ in
+                 self?.context.objectWillChange.send()
++                // iphoneblog: the formatted text changes after this fires.
++                DispatchQueue.main.async { self?.updateImportedAuthorMentioned() }
+             }
+             .store(in: &cancellables)
+         
+@@ -157,6 +165,11 @@
+             .weakAssign(to: \.state.suggestions, on: self)
+             .store(in: &cancellables)
+         
++        // iphoneblog: the hint that imported Slack authors can't be mentioned (hub#52).
++        (completionSuggestionService as? CompletionSuggestionService)?.importedAuthorsHintPublisher
++            .weakAssign(to: \.state.importedAuthorsInList, on: self)
++            .store(in: &cancellables)
++        
+         setupMentionsHandling(mentionDisplayHelper: mentionDisplayHelper)
+         focusComposerIfHardwareKeyboardConnected()
+         
+@@ -200,6 +213,20 @@
              saveDraft()
          case .sendMessage:
              guard !state.sendButtonDisabled else { return }
@@ -41,7 +62,24 @@
              
              switch state.composerMode {
              case .previewVoiceMessage:
-@@ -236,6 +256,8 @@
+@@ -214,10 +241,13 @@
+                 }
+                 
+                 if context.composerFormattingEnabled {
+-                    actionsSubject.send(.sendMessage(plain: wysiwygViewModel.content.markdown,
+-                                                     html: wysiwygViewModel.content.html,
++                    // iphoneblog: a link to an imported Slack author goes out as plain text (hub#52).
++                    let mentions = wysiwygViewModel.getMentionsState().toIntentionalMentions()
++                    actionsSubject.send(.sendMessage(plain: ImportedAuthor.plainMentions(markdown: wysiwygViewModel.content.markdown),
++                                                     html: ImportedAuthor.plainMentions(html: wysiwygViewModel.content.html),
+                                                      mode: state.composerMode,
+-                                                     intentionalMentions: wysiwygViewModel.getMentionsState().toIntentionalMentions()))
++                                                     intentionalMentions: .init(userIDs: ImportedAuthor.notified(mentions.userIDs),
++                                                                                atRoom: mentions.atRoom)))
+                 } else {
+                     sendPlainComposerText()
+                 }
+@@ -236,6 +266,8 @@
              state.bindings.composerFocused = false
              actionsSubject.send(.attach(attachment))
          case .handlePasteOrDrop(let providers):
@@ -50,7 +88,15 @@
              actionsSubject.send(.handlePasteOrDrop(providers: providers))
          case .enableTextFormatting:
              state.bindings.composerFormattingEnabled = true
-@@ -432,6 +454,8 @@
+@@ -254,6 +286,7 @@
+             processVoiceMessageAction(voiceMessageAction)
+         case .plainComposerTextChanged:
+             completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: context.viewState.bindings.selectedRange)
++            updateImportedAuthorMentioned()
+         case .selectedTextChanged:
+             completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: context.viewState.bindings.selectedRange)
+         case .didToggleFormattingOptions:
+@@ -432,6 +465,8 @@
          var shouldMakeAnotherPass = false
          var userIDs = Set<String>()
          var containsAtRoom = false
@@ -59,7 +105,7 @@
          
          repeat { // Don't enumerate and mutate at the same time, big no no
              shouldMakeAnotherPass = false
-@@ -444,8 +468,10 @@
+@@ -444,8 +479,10 @@
                  
                  if let userID = attributedString.attribute(.MatrixUserID, at: range.location, effectiveRange: nil) as? String {
                      let displayName = attributedString.attribute(.MatrixUserDisplayName, at: range.location, effectiveRange: nil)
@@ -72,7 +118,7 @@
                      stop.pointee = true
                  } else if let roomAlias = attributedString.attribute(.MatrixRoomAlias, at: range.location, effectiveRange: nil) as? String {
                      let displayName = attributedString.attribute(.MatrixRoomDisplayName, at: range.location, effectiveRange: nil)
-@@ -467,8 +493,12 @@
+@@ -467,14 +504,41 @@
                  // Remove the attribute so it doesn't get inherited by the new string
                  attributedString.removeAttribute(.MatrixAllUsersMention, range: range)
                  
@@ -87,7 +133,37 @@
                  
                  stop.pointee = true
              }
-@@ -656,9 +686,12 @@
+         } while shouldMakeAnotherPass
+         
+-        return .init(text: attributedString.string, mentionedUserIDs: userIDs, containsAtRoomMention: containsAtRoom)
++        // iphoneblog: a pasted link to an imported Slack author goes out as plain text (hub#52).
++        return .init(text: ImportedAuthor.plainMentions(markdown: attributedString.string),
++                     mentionedUserIDs: ImportedAuthor.notified(userIDs), containsAtRoomMention: containsAtRoom)
++    }
++    
++    /// iphoneblog: whether the text names an imported Slack author, typed, pasted or as a pill
++    /// kept in a draft; the composer then shows the hint above the send button (hub#52).
++    private func updateImportedAuthorMentioned() {
++        let mentioned: Bool
++        if context.composerFormattingEnabled {
++            mentioned = ImportedAuthor.isMentioned(in: wysiwygViewModel.content.markdown)
++        } else {
++            let text = state.bindings.plainComposerText
++            var found = ImportedAuthor.isMentioned(in: text.string)
++            text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, stop in
++                guard let value, ImportedAuthor.isMentioned(in: "\(value)") else { return }
++                found = true
++                stop.pointee = true
++            }
++            mentioned = found
++        }
++        if state.importedAuthorMentioned != mentioned {
++            state.importedAuthorMentioned = mentioned
++        }
+     }
+     
+     private func sendPlainComposerText() {
+@@ -656,9 +720,12 @@
          } else {
              let attributedString = NSMutableAttributedString(string: text)
              
@@ -101,7 +177,7 @@
              }
              
              let matches = MatrixEntityRegex.allUsersRegex.matches(in: attributedString.string)
-@@ -672,7 +705,7 @@
+@@ -672,7 +739,7 @@
          }
      }
      
@@ -110,7 +186,7 @@
          // Define the regex pattern
          let pattern = "\\[(.*?)\\]\\(https://matrix\\.to/#/(@.*?)\\)"
          
-@@ -697,7 +730,7 @@
+@@ -697,7 +764,7 @@
              let fullURLString = "https://matrix.to/#/\(userID)"
              
              if let url = URL(string: fullURLString) {
