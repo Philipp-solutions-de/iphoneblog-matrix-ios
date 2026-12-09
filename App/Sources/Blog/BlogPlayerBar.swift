@@ -33,7 +33,8 @@ enum BlogPlayerBar {
         .ipb-fill { height: 100%; width: 0; background: #0F7D78; border-radius: 2px; }
         .ipb-time { display: flex; justify-content: space-between; font-size: 12px; color: #6b6b6b;
           font-variant-numeric: tabular-nums; }
-        .ipb-video { position: relative; }
+        .ipb-video { position: relative; cursor: pointer; }
+        .ipb-bar { cursor: pointer; }
         .ipb-video video { display: block; width: 100%; height: auto; }
         .ipb-video .ipb-play { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px;
           border-radius: 32px; margin: -32px 0 0 -32px; background: rgba(0,0,0,0.55); }
@@ -125,9 +126,18 @@ enum BlogPlayerBar {
         media.controls = false;
         media.removeAttribute('controls');
         var bar = media.tagName === 'VIDEO' ? enhanceVideo(media) : enhanceAudio(media);
-        bar.play.addEventListener('click', function () {
+        function press() {
           if (bar.app) { post({ action: 'toggle', src: fileName(media), page: location.href }); return; }
           if (media.paused) { media.play(); } else { media.pause(); }
+        }
+        // A tap anywhere on a video's picture or an audio's card (but its progress line): a
+        // known video opens the app's video page, a known audio plays in the app's mini player
+        // (BlogMedia.played, Thorsten 2026-12-09).
+        bar.el.addEventListener('click', function (event) {
+          if (event.target.closest && event.target.closest('.ipb-track')) return;
+          event.preventDefault();
+          event.stopPropagation();
+          press();
         });
         ['play', 'pause', 'timeupdate', 'loadedmetadata', 'ended'].forEach(function (name) {
           media.addEventListener(name, function () { local(bar); });
