@@ -17,9 +17,6 @@ final class CrossClientReadUITests: XCTestCase {
     /// A reply in my thread, read on the web: Für dich, its badge, the Threads tile and the #one
     /// badge show it read in the app, without the app ever opening the thread.
     func testAThreadReadOnTheWebShowsReadInTheApp() throws {
-        // Not in the nightly suite yet: on the local Synapse the new thread did not reach Für dich
-        // in every run (hub#54). scripts/cross-client-read.sh runs it.
-        try XCTSkipUnless(env["IPHONEBLOG_CROSS_CLIENT"] == "1", "scripts/cross-client-read.sh runs this")
         let (me, other) = try (TestServer.signIn(1), TestServer.signIn(2))
         defer { me.signOut(); other.signOut() }
         let stamp = Int(Date().timeIntervalSince1970)
@@ -30,7 +27,10 @@ final class CrossClientReadUITests: XCTestCase {
         let reply = try other.send("Querlesen Antwort \(stamp)", in: room, thread: root)
 
         let app = launch()
-        let row = self.row(app, "Querlesen Antwort \(stamp)")
+        // The thread's own row: once the thread is read, #Allgemein's room row may show the
+        // same reply as its newest line.
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@",
+                                                   "Querlesen Antwort \(stamp)")).firstMatch
         XCTAssertTrue(reveal(row, timeout: 120), "the thread is not in Für dich, not even under \"Gelesen\"")
         XCTAssertTrue(row.label.contains("ungelesen"), "the new reply is not unread to start with: \(row.label)")
         let unread = try XCTUnwrap(waitForBadges(app) { $0.forYou > 0 }, "Für dich's badge does not count the reply")
@@ -117,17 +117,12 @@ final class CrossClientReadUITests: XCTestCase {
         return row.waitForExistence(timeout: timeout / 2)
     }
 
-    /// Read: the row shows without "ungelesen"; a read row moves under the folded "Gelesen".
+    /// Read: the row shows without "ungelesen", or, read, the thread has left "Alles" (Für dich
+    /// lists a thread there only while it has new replies).
     private func waitUntilRead(_ row: XCUIElement, timeout: TimeInterval = 30) -> Bool {
         let end = Date().addingTimeInterval(timeout)
-        var opened = false
         while Date() < end {
-            if row.exists {
-                if !row.label.contains("ungelesen") { return true }
-            } else if !opened {
-                let fold = XCUIApplication().buttons["foryou.readToggle"]
-                if fold.exists { fold.tap(); opened = true }
-            }
+            if !row.exists || !row.label.contains("ungelesen") { return true }
             sleep(1)
         }
         return false
