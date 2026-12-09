@@ -396,6 +396,9 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
     private var pending: (layer: AVPlayerLayer, automatic: Bool)?
     /// The window is closing by its "back to the app" button, not by its ×.
     private var restoring = false
+    /// Played when "back to the app" was tapped: it plays on in the page (Thorsten, 2026-12-09).
+    /// The window's layer leaves with the old page, and the system pauses it as it stops.
+    private var resumeAfterRestore = false
 
     func attach(_ layer: AVPlayerLayer, automatic: Bool) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
@@ -446,6 +449,8 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
                 EpisodePlayers.shared.dismissNowPlaying()
             }
             self.restoring = false
+            if self.resumeAfterRestore, let owner = self.owner, !owner.playing { _ = owner.play() }
+            self.resumeAfterRestore = false
             if let pending = self.pending {
                 self.pending = nil
                 self.attach(pending.layer, automatic: pending.automatic)
@@ -458,6 +463,7 @@ final class PictureInPicture: NSObject, ObservableObject, AVPictureInPictureCont
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completion: @escaping (Bool) -> Void) {
         Task { @MainActor in
             self.restoring = true
+            self.resumeAfterRestore = self.owner?.playing ?? false
             // Its page again, where the window was opened from (EpisodePlayers.restore); the
             // window flies back once the page is there.
             if let episode = self.owner?.episode, let restore = EpisodePlayers.shared.restore {

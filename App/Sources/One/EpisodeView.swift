@@ -446,6 +446,14 @@ enum ShowNotes {
 }
 
 extension Router {
+    /// Another video in place of the one on screen (Als Nächstes, autoplay).
+    /// The page stays: no slide down and up again (Thorsten, 2026-12-09).
+    func openEpisodeInPlace(_ next: Episode) {
+        var now = Transaction()
+        now.disablesAnimations = true
+        withTransaction(now) { watching = next }
+    }
+
     /// Closes the episode page on top, from its chevron, a swipe, or anything that opens
     /// somewhere else (docs/players.md, "Leaving a page"): a playing video goes on in the
     /// system's Picture in Picture window, which starts from the page's picture, so the page

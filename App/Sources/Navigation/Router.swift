@@ -116,11 +116,6 @@ final class Router: ObservableObject {
         watching = episode
     }
 
-    /// Another video in place of the one on screen (Als Nächstes, autoplay).
-    func openEpisodeInPlace(_ next: Episode) {
-        watching = next
-    }
-
     /// The room the #one tab shows on top: the open room, or the room of a thread on top. nil
     /// on the hub, the videos and the episodes. The search opened from here offers "Nur dieser
     /// Raum" for it (hub#53).
