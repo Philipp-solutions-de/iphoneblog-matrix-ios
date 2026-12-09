@@ -1,0 +1,166 @@
+import Combine
+import Foundation
+import OSLog
+
+/// Threads marked "ungelesen" (iOS #280), the same flag the web chat sets (chat-web#84,
+/// src/markunread.ts). A read receipt cannot move back, so "ungelesen" is a flag beside the
+/// receipts, in the room's account data, so every device of the account sees it:
+///
+///     type     de.iphoneblog.marked_unread_threads
+///     content  { "roots": ["$root", …] }   newest flag last, at most 200; other keys stay
+///
+/// (A room's own flag is Matrix's m.marked_unread; the SDK reads and writes that one.)
+///
+/// "Als gelesen markieren", opening the thread and "Alle gelesen" take the flag away. The Rust
+/// SDK has no call for a room's custom account data, so the flags go over the client API. They are
+/// read when "Für dich" or the Threads list shows and when the app comes back to the front.
+@MainActor
+final class ThreadMarks: ObservableObject {
+    static let eventType = "de.iphoneblog.marked_unread_threads"
+    /// Beyond this many per room, the oldest flags drop off (the web's MAX_MARKED_THREADS).
+    static let maxPerRoom = 200
+
+    /// `roomID|rootEventID` of every flagged thread in the rooms watched.
+    @Published private(set) var marked: Set<String> = []
+
+    private weak var session: ChatSession?
+    /// Each room's content as last read or written, so a write keeps keys we do not know.
+    private var contents: [String: [String: Any]] = [:]
+    /// The rooms whose flags matter: where "Für dich" and the Threads list have threads.
+    private var rooms: Set<String> = []
+    private var lastLoad: Date?
+    private var loading: Task<Void, Never>?
+    private var watches = Set<AnyCancellable>()
+    private let log = Logger(subsystem: Brand.bundleID, category: "thread-marks")
+
+    static func key(_ roomID: String, _ root: String) -> String { roomID + "|" + root }
+
+    func isMarked(roomID: String, root: String) -> Bool { marked.contains(Self.key(roomID, root)) }
+
+    func attach(to session: ChatSession) {
+        self.session = session
+        for screens in ChatScreens.all {
+            screens.setThreadMarker(set: { [weak self] roomID, root, marked in
+                Task { @MainActor in await self?.set(roomID: roomID, root: root, marked: marked) }
+            }, refresh: { [weak self] in
+                Task { @MainActor in self?.reload() }
+            })
+        }
+        $marked.removeDuplicates()
+            .sink { marked in for screens in ChatScreens.all { screens.setThreadMarks(marked) } }
+            .store(in: &watches)
+    }
+
+    // MARK: Rules (the web's markunread.ts)
+
+    /// The flagged roots in a room's content; junk is no flag. Each root once, in order.
+    nonisolated static func roots(_ content: [String: Any]?) -> [String] {
+        guard let list = content?["roots"] as? [Any] else { return [] }
+        var seen = Set<String>()
+        return list.compactMap { $0 as? String }.filter { $0.hasPrefix("$") && seen.insert($0).inserted }
+    }
+
+    /// The room's content after flagging or clearing one root; other keys stay. The newest flag
+    /// is last; past the limit the oldest drop off.
+    nonisolated static func setting(_ content: [String: Any]?, root: String, marked: Bool) -> [String: Any] {
+        var roots = roots(content).filter { $0 != root }
+        if marked { roots = Array((roots + [root]).suffix(maxPerRoom)) }
+        var result = content ?? [:]
+        result["roots"] = roots
+        return result
+    }
+
+    // MARK: Reading
+
+    /// Adds rooms to read the flags of; new ones are read at once.
+    func watch(_ roomIDs: Set<String>) {
+        let new = roomIDs.subtracting(rooms)
+        guard !new.isEmpty else { return }
+        rooms.formUnion(new)
+        reload(force: true)
+    }
+
+    /// Reads the flags of every watched room again: at most every 10 seconds unless forced (the
+    /// web may have set one since).
+    func reload(force: Bool = false) {
+        if !force, let lastLoad, Date().timeIntervalSince(lastLoad) < 10 { return }
+        if loading != nil { if force { again = true }; return }
+        lastLoad = Date()
+        loading = Task { [weak self] in
+            await self?.load()
+            guard let self else { return }
+            loading = nil
+            if again { again = false; reload(force: true) }
+        }
+    }
+
+    private var again = false
+
+    /// One room after the other: `lastAPIStatus` tells a missing event (404, no flags) from a
+    /// failure (the flags stay as they were), and only right after the call.
+    private func load() async {
+        for roomID in rooms.sorted() {
+            guard let content = await fetch(roomID) else { continue }
+            contents[roomID] = content
+        }
+        publish()
+    }
+
+    /// The room's content; empty when the event does not exist, nil when the call failed.
+    private func fetch(_ roomID: String) async -> [String: Any]? {
+        guard let session, let path = Self.path(userID: session.userID, roomID: roomID) else { return nil }
+        do {
+            let data = try await session.api("GET", path)
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        } catch {
+            return session.lastAPIStatus == 404 ? [:] : nil
+        }
+    }
+
+    private func publish() {
+        var all = Set<String>()
+        for (roomID, content) in contents {
+            for root in Self.roots(content) { all.insert(Self.key(roomID, root)) }
+        }
+        if all != marked { marked = all }
+    }
+
+    nonisolated static func path(userID: String, roomID: String) -> String? {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
+        guard let user = userID.addingPercentEncoding(withAllowedCharacters: allowed),
+              let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return "/_matrix/client/v3/user/\(user)/rooms/\(room)/account_data/\(eventType)"
+    }
+
+    // MARK: Writing
+
+    /// Flags or clears one thread: at once on screen, then on the server, built on the server's
+    /// newest content (the web may have flagged another thread meanwhile). On failure the old
+    /// state comes back; a failed "ungelesen" is said.
+    func set(roomID: String, root: String, marked flag: Bool) async {
+        let key = Self.key(roomID, root)
+        guard marked.contains(key) != flag, let session, let path = Self.path(userID: session.userID, roomID: roomID) else { return }
+        rooms.insert(roomID)
+        if flag { marked.insert(key) } else { marked.remove(key) }
+        let failed = { [weak self] in
+            guard let self else { return }
+            publish()
+            if flag { session.router.notice = "Das ließ sich gerade nicht als ungelesen markieren." }
+        }
+        guard let base = await fetch(roomID) else {
+            log.error("thread mark: reading the flags failed")
+            return failed()
+        }
+        let content = Self.setting(base, root: root, marked: flag)
+        do {
+            let body = try JSONSerialization.data(withJSONObject: content)
+            _ = try await session.api("PUT", path, body: body)
+            contents[roomID] = content
+            publish()
+        } catch {
+            log.error("thread mark: writing the flags failed")
+            contents[roomID] = base
+            failed()
+        }
+    }
+}

@@ -64,6 +64,38 @@ final class ChatLinkTests: XCTestCase {
         }
     }
 
+    /// /r/ links exactly as the web writes them (chat-web columns.ts messagePath: everything but
+    /// A-Za-z0-9 - . _ ~ $ percent-encoded, so "!" is %21 and ":" is %3A), for a room, a thread's
+    /// start post and a reply (iOS #281). Which of the three it is the event says, not the link
+    /// (ChatSession.open asks the server, ChatLinkTarget decides).
+    func testReadsThePathFormAsTheWebWritesIt() {
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/%21abcDEF_12%3Aiphoneblog.de")!),
+                       ChatLink(room: "!abcDEF_12:iphoneblog.de"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/%21abcDEF_12/$Root_Ev-3nt")!),
+                       ChatLink(room: "!abcDEF_12", eventID: "$Root_Ev-3nt"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/one-chat/$reply%2Bx")!),
+                       ChatLink(room: "#one-chat:\(server)", eventID: "$reply+x"))
+        // A trailing slash, a query or a fragment do not change where it leads.
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/one-chat/")!), ChatLink(room: "#one-chat:\(server)"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/one-chat/$ev?via=x#top")!),
+                       ChatLink(room: "#one-chat:\(server)", eventID: "$ev"))
+        // Another host's /r/ is not ours.
+        XCTAssertNil(ChatLink.parse(URL(string: "https://example.org/r/one-chat/$ev")!))
+        XCTAssertNil(ChatLink.parse(URL(string: "http://\(host)/r/one-chat/$ev")!))
+    }
+
+    /// The path form and the fragment form of the same message are the same link.
+    func testPathAndFragmentFormAgree() {
+        let cases: [(String, String?, String?)] = [("!abc:iphoneblog.de", nil, "$e"), ("!abc", "#one-chat:\(server)", "$root"),
+                                                   ("!abc", "#blog:\(server)", nil)]
+        for (roomID, alias, event) in cases {
+            guard let fragment = ChatLink.url(roomID: roomID, alias: alias, eventID: event),
+                  let hash = fragment.fragment(percentEncoded: true) else { return XCTFail("no link") }
+            let path = URL(string: "\(chat)/r" + hash)!
+            XCTAssertEqual(ChatLink.parse(path), ChatLink.parse(fragment), path.absoluteString)
+        }
+    }
+
     func testReadsEncodedDollar() {
         XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/#/one-chat/%24ev")!),
                        ChatLink(room: "#one-chat:\(server)", eventID: "$ev"))

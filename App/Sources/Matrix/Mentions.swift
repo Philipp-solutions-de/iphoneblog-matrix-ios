@@ -64,11 +64,17 @@ final class MentionsModel: ObservableObject {
     /// receipt on its newest unread mention, per room's own timeline a "main" one on its newest
     /// unread mention, as the web chat sends them. Failures are said, and the list reloads.
     func markAllRead() async {
+        await markRead(items.filter(\.unread))
+    }
+
+    /// The same for some of them: one entry's "Als gelesen markieren" in Für dich.
+    func markRead(_ mentions: [Mention]) async {
         guard let session else { return }
-        let unread = items.filter(\.unread)
+        let unread = mentions.filter(\.unread)
         guard !unread.isEmpty else { return }
         let receipts = Self.receipts(for: unread)
-        items = items.map { var mention = $0; mention.unread = false; return mention }
+        let ids = Set(unread.map(\.id))
+        items = items.map { var mention = $0; if ids.contains(mention.id) { mention.unread = false }; return mention }
         let background = UIApplication.shared.beginBackgroundTask(withName: "mentions-read")
         var failed = 0
         for receipt in receipts {

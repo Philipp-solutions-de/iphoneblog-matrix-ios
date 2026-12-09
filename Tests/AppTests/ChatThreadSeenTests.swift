@@ -85,4 +85,25 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertEqual(asked, 1)
         XCTAssertFalse(ChatThreadSeen.isUnread(entry), "badge, Für dich and row now agree: read")
     }
+
+    /// A thread marked "ungelesen" (here or on the web, iOS #280) shows unread and offers "Gelesen",
+    /// whoever's it is; opening it takes the flag away.
+    func testAMarkedThreadShowsUnreadAndOpeningClearsIt() {
+        let theirs = entry(latestIsOwn: true, isMine: false)
+        XCTAssertFalse(ChatThreadSeen.showsUnread(theirs))
+        let marks = ChatThreadMarks.shared
+        var cleared: [(String, String, Bool)] = []
+        marks.set = { cleared.append(($0, $1, $2)) }
+        defer { marks.marked = []; marks.set = nil }
+        marks.marked = [theirs.id]
+        XCTAssertTrue(ChatThreadSeen.showsUnread(theirs))
+        XCTAssertTrue(ChatThreadSeen.offersMarkRead(theirs))
+        ChatThreadActivity.shared.markSeen(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
+        XCTAssertEqual(cleared.count, 1)
+        XCTAssertEqual(cleared.first?.2, false)
+        // Not marked: opening writes nothing.
+        marks.marked = []
+        ChatThreadActivity.shared.markSeen(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
+        XCTAssertEqual(cleared.count, 1)
+    }
 }
