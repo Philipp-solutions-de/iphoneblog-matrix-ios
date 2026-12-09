@@ -39,6 +39,15 @@ same environment would see, calls `SharedApp.drop()` at its end. State on the se
 Each launch logs its reason (`SharedApp: launch, another environment: …`, key names only, never values). At the end of the run the log says how many launches there were and how many tests reused the
 running app (`SharedApp: … launches, … tests reused`).
 
+## Quiet
+
+A UI test that plays a video or an episode would play it through the speakers of the Mac it
+runs on. `SharedApp` launches the app with `IPHONEBLOG_MUTED=1`, and in the simulator
+`EpisodePlayer` then mutes its player (`AVPlayer.isMuted`). The player still plays, so a test
+still sees the time move and the play button change. To hear it, run the tests with
+`TEST_RUNNER_IPHONEBLOG_SOUND=1`. The cover flow's click is silent in the simulator anyway unless
+`IPHONEBLOG_CLICK_SOUND=1` (`PickerClick.soundOn`). A device always plays with sound.
+
 ## Debug-only code
 
 The start link and the simulator's test gate (`TestGate.swift`, its use in `BlogTab.swift`) are

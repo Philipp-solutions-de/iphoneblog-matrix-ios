@@ -20,6 +20,16 @@ final class EpisodePlayer: ObservableObject {
         pip.owner = self
         return pip
     }()
+    /// Silent in the simulator when the UI tests say so (IPHONEBLOG_MUTED=1, docs/ui-tests.md,
+    /// "Quiet"): a test that plays a video otherwise plays it through the Mac's speakers. The
+    /// player still plays, so the tests still see it play. A device plays with sound always.
+    static let muted: Bool = {
+        #if targetEnvironment(simulator)
+        ProcessInfo.processInfo.environment["IPHONEBLOG_MUTED"] == "1"
+        #else
+        false
+        #endif
+    }()
     /// Every player the app made, to know whether one plays (PickerClick keeps quiet then).
     private static let all = NSHashTable<AVPlayer>.weakObjects()
     static var anyPlaying: Bool { all.allObjects.contains { $0.rate > 0 } }
@@ -77,6 +87,7 @@ final class EpisodePlayer: ObservableObject {
         captionURL = episode.caption?.url
         resolveFile = { episode.file(cellular: NetworkKind.shared.cellular)?.url }
         Self.all.add(player)
+        player.isMuted = Self.muted
         duration = Double(episode.durationS ?? 0)
         if let entry = progress.entry(episode.videoID), entry.started { position = entry.position }
         hasCaptions = captionURL != nil
@@ -103,6 +114,7 @@ final class EpisodePlayer: ObservableObject {
         captionURL = captions
         self.resolveFile = resolveFile
         Self.all.add(player)
+        player.isMuted = Self.muted
         duration = durationS ?? 0
         if let entry = progress.entry(videoID), entry.started { position = entry.position }
         hasCaptions = captions != nil
