@@ -51,11 +51,13 @@ final class DiscussionUITests: XCTestCase {
         try playCardVideo(app)
         let caption = app.staticTexts["player.caption"]
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the video although off")
-        // Captions sit in the player's speed menu since 2026-12-09 (no CC button of its own).
+        // The small CC switch top right (2026-12-09).
         let toggle = openCaptionsMenu(app)
         XCTAssertEqual(toggle.label, "Untertitel an", "captions are on by default")
         attach(app, "card-video-captions-off")
-        toggle.tap()
+        // The screenshot takes seconds, and the controls hide 3 s after the last touch: show
+        // them again before the tap, or it lands on the picture and only toggles the controls.
+        openCaptionsMenu(app).tap()
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "the switch did not turn the captions on")
         attach(app, "card-video-captions-on")
 
@@ -80,13 +82,13 @@ final class DiscussionUITests: XCTestCase {
             .coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
     }
 
-    /// The speed menu, opened, and its captions item.
     /// The CC switch top right, with the controls shown.
     private func openCaptionsMenu(_ app: XCUIApplication) -> XCUIElement {
         let item = app.buttons["player.captions"]
         for _ in 0..<3 {
+            if item.exists, item.isHittable { return item }
             revealControls(app)
-            if item.waitForExistence(timeout: 3) { return item }
+            if item.waitForExistence(timeout: 3), item.isHittable { return item }
         }
         XCTFail("no captions switch in the player")
         return item

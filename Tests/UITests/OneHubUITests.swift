@@ -185,7 +185,9 @@ final class OneHubUITests: XCTestCase {
         // icon's corner of each tile, 48 pt from its leading edge, the top of a room tile.
         pictures += app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.videos.all', 'one.threads'}"))
             .allElementsBoundByIndex.map { CGRect(x: $0.frame.minX, y: $0.frame.minY, width: 52, height: min($0.frame.height, 52)) }
-        pictures += app.buttons.matching(identifier: "videos.row").allElementsBoundByIndex
+        // "Als Nächstes" on the video page: the same rows, on the first screen since the page has
+        // no navigation bar (2026-12-09).
+        pictures += app.buttons.matching(NSPredicate(format: "identifier IN {'videos.row', 'episode.upnext'}")).allElementsBoundByIndex
             .map { CGRect(x: $0.frame.minX, y: $0.frame.minY - 4, width: 170, height: $0.frame.height + 8) }
         guard let image = shot.image.cgImage else { return }
         let width = image.width, height = image.height
@@ -403,12 +405,15 @@ final class OneHubUITests: XCTestCase {
         // The small CC switch top right (2026-12-09).
         let cc = app.buttons["player.captions"]
         func tapCC() {
-            if !cc.isHittable {
+            // Shown, or a tap on the picture shows the controls (a tap while they fade out may
+            // hide them instead, so check again).
+            for _ in 0..<3 {
+                if cc.exists, cc.isHittable { cc.tap(); return }
                 app.coordinate(withNormalizedOffset: .zero)
                     .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
-                XCTAssertTrue(cc.waitForExistence(timeout: 3), "no CC switch after a tap on the picture")
+                _ = cc.waitForExistence(timeout: 2)
             }
-            cc.tap()
+            XCTFail("no CC switch after taps on the picture")
         }
         // The controls hide 3 s after the last touch. When CC still existed as the check ran but
         // was gone when the tap arrived, the tap went to the picture and only toggled the
