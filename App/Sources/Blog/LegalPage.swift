@@ -5,11 +5,14 @@ import Foundation
 /// policy address: that one redirects to it and loses the query on the way.
 enum LegalPage {
     case privacy, imprint
+    /// The rules for #one and the discussions (ios#292).
+    case rules
 
     var url: URL? {
         let raw = switch self {
         case .privacy: Brand.privacyURL
         case .imprint: Brand.imprintURL
+        case .rules: Brand.rulesURL
         }
         return URL(string: raw).map(BlogLinks.withAppView)
     }
