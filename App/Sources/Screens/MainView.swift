@@ -174,8 +174,8 @@ struct MainView: View {
     /// (Router.Tab).
     ///
     /// Wide (an iPad's regular-width window, a member): Blog, Foyer, Threads, Für dich, Mediathek,
-    /// Suche, Ich, as the web chat's sidebar plus the Mediathek (Thorsten, 2026-12-10). The
-    /// system's adaptable tab bar draws them as a sidebar on the iPad and as the bar on the iPhone.
+    /// Suche, Ich, as the web chat's sidebar plus the Mediathek (Thorsten, 2026-12-10), in the
+    /// system's tab bar at the top, not a sidebar (Thorsten, 2026-12-10).
     private var tabs: some View {
         TabView(selection: $router.tab) {
             Tab("Blog", systemImage: "doc.richtext", value: Router.Tab.blog) {
@@ -235,7 +235,6 @@ struct MainView: View {
         }
         // On iPhone the search field belongs to the tab view, so the bar sets the search button
         // apart and turns into the field when it is chosen (iOS 26/27 search tab, #237).
-        .tabViewStyle(.sidebarAdaptable)
         .modifier(TabViewSearch(model: model.siteSearch, enabled: Self.searchAsRole))
         .onChange(of: MediathekLayout.applies(sizeClass) && router.isMember && session != nil, initial: true) { _, wide in
             router.wide = wide
