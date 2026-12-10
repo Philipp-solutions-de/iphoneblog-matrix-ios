@@ -585,6 +585,19 @@ class TimelineController: TimelineControllerProtocol {
     /// iphoneblog: the thread's replies still on their way, as the room's local echo would show
     /// them (Shim/ChatPendingReplies). Each one leaves the book in the rebuild that brings its
     /// event, so it is never shown twice and the real row takes its place at the end.
+    /// iphoneblog: an article discussion whose start post the app shows in its own header
+    /// (ChatHeaderRoots) and that has no replies yet (#320). Its timeline would hold only the
+    /// hidden start post and that post's date divider, at the bottom above the composer; the
+    /// divider goes, and the screen shows its empty note under the header instead.
+    private func markEmptyHeaderThread(in items: inout [RoomTimelineItemProtocol]) {
+        guard case .thread(let rootEventID) = timelineKind, ChatHeaderRoots.shared.roots.contains(rootEventID) else { return }
+        let events = items.compactMap { $0 as? EventBasedTimelineItemProtocol }
+        // The start post is the thread's oldest event: once it is here, the timeline is complete.
+        let empty = events.contains { $0.id.eventID == rootEventID } && events.allSatisfy { $0.id.eventID == rootEventID }
+        ChatHeaderRoots.shared.setEmpty(rootEventID, empty)
+        if empty { items.removeAll { $0 is SeparatorRoomTimelineItem } }
+    }
+
     private func appendPendingReplies(into items: inout [RoomTimelineItemProtocol]) {
         guard case .thread(let rootEventID) = timelineKind else { return }
         let eventIDs = Set(items.compactMap { ($0 as? EventBasedTimelineItemProtocol)?.id.eventID })
@@ -708,6 +721,7 @@ class TimelineController: TimelineControllerProtocol {
         
         insertReadMarkerIfMissing(into: &newTimelineItems)
         appendPendingReplies(into: &newTimelineItems)
+        markEmptyHeaderThread(in: &newTimelineItems)
         
         // Check if we need to add anything to the top of the timeline.
         switch paginationState.backward {

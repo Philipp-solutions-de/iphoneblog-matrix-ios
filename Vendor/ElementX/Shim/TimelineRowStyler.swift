@@ -85,8 +85,13 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
     var body: some View {
         if isShownInHeader {
-            // The live reply count stays: members read it here, under the header.
-            threadRootFooter
+            if timelineItem.id.eventID.map(headerRoots.empty.contains) == true {
+                // No replies yet: the screen's empty note under the header says so (#320).
+                Color.clear.frame(height: 1).accessibilityHidden(true)
+            } else {
+                // The live reply count stays: members read it here, under the header.
+                threadRootFooter
+            }
         } else {
             row
         }

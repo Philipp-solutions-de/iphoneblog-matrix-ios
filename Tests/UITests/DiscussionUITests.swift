@@ -262,6 +262,33 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "member-reply-reopened")
     }
 
+    /// A discussion without replies shows one calm note right under the header, and no date
+    /// divider and no "Noch keine Antworten" at the bottom above the reply field (#320).
+    func testMemberSeesAnEmptyDiscussionNoteUnderTheHeader() throws {
+        let other = try TestServer.signIn(2)
+        defer { other.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
+        try other.join(room)
+        let root = try other.send("Leere Diskussion \(Int(Date().timeIntervalSince1970))", in: room)
+        for appearance in ["light", "dark"] {
+            let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root,
+                                                       "IPHONEBLOG_APPEARANCE": appearance])
+            XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 60), "the discussion did not open")
+            XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "no reply field")
+            let note = app.staticTexts["discussion.empty"]
+            XCTAssertTrue(note.waitForExistence(timeout: 30), "no empty note")
+            XCTAssertEqual(note.label, "Noch keine Antworten. Schreib die erste.")
+            let header = app.staticTexts["DISKUSSION"].frame
+            XCTAssertLessThan(note.frame.minY - header.maxY, 120, "the note is not under the header: \(note.frame) vs \(header)")
+            for divider in ["Heute", "Today"] {
+                XCTAssertFalse(app.staticTexts[divider].exists, "a date divider in a discussion without replies")
+            }
+            XCTAssertFalse(app.staticTexts["Noch keine Antworten"].exists, "the start post's count at the bottom")
+            attach(app, "member-empty-discussion-\(appearance)")
+            app.terminate()
+        }
+    }
+
     /// A thread with replies shows them on the first open, not only on the second (Brain's item
     /// d, 2026-11-21: "Blog-Thread zeigt beim ersten Öffnen nichts").
     func testMemberSeesTheRepliesOnTheFirstOpen() throws {

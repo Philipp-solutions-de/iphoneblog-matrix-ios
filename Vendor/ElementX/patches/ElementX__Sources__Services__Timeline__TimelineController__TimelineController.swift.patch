@@ -96,7 +96,7 @@
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -516,14 +555,111 @@
+@@ -516,14 +555,124 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -130,6 +130,19 @@
 +    /// iphoneblog: the thread's replies still on their way, as the room's local echo would show
 +    /// them (Shim/ChatPendingReplies). Each one leaves the book in the rebuild that brings its
 +    /// event, so it is never shown twice and the real row takes its place at the end.
++    /// iphoneblog: an article discussion whose start post the app shows in its own header
++    /// (ChatHeaderRoots) and that has no replies yet (#320). Its timeline would hold only the
++    /// hidden start post and that post's date divider, at the bottom above the composer; the
++    /// divider goes, and the screen shows its empty note under the header instead.
++    private func markEmptyHeaderThread(in items: inout [RoomTimelineItemProtocol]) {
++        guard case .thread(let rootEventID) = timelineKind, ChatHeaderRoots.shared.roots.contains(rootEventID) else { return }
++        let events = items.compactMap { $0 as? EventBasedTimelineItemProtocol }
++        // The start post is the thread's oldest event: once it is here, the timeline is complete.
++        let empty = events.contains { $0.id.eventID == rootEventID } && events.allSatisfy { $0.id.eventID == rootEventID }
++        ChatHeaderRoots.shared.setEmpty(rootEventID, empty)
++        if empty { items.removeAll { $0 is SeparatorRoomTimelineItem } }
++    }
++
 +    private func appendPendingReplies(into items: inout [RoomTimelineItemProtocol]) {
 +        guard case .thread(let rootEventID) = timelineKind else { return }
 +        let eventIDs = Set(items.compactMap { ($0 as? EventBasedTimelineItemProtocol)?.id.eventID })
@@ -159,7 +172,7 @@
 +                                              canBeRepliedTo: false, sender: sender,
 +                                              content: .init(body: reply.body), properties: properties))
 +        }
-+    }
+     }
 +
 +    /// The unique IDs of ChatKit's own rows for pending thread replies start so
 +    /// (TimelineTableViewController swaps such a row for its event without animating).
@@ -177,7 +190,7 @@
 +        if let indicator { items.append(indicator) }
 +        timelineItems = items
 +        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
-     }
++    }
 +
 +    /// The transaction behind a row ChatKit drew for a pending thread reply, once the send queue
 +    /// named it.
@@ -208,17 +221,18 @@
      
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
-@@ -570,6 +706,9 @@
+@@ -570,6 +719,10 @@
              return newTimelineItems
          }.value
          
 +        insertReadMarkerIfMissing(into: &newTimelineItems)
 +        appendPendingReplies(into: &newTimelineItems)
++        markEmptyHeaderThread(in: &newTimelineItems)
 +        
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
          case .paginating:
-@@ -602,6 +741,11 @@
+@@ -602,6 +755,11 @@
              let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
              
              if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {
