@@ -244,7 +244,7 @@ struct MeView: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Theme.cell, in: RoundedRectangle(cornerRadius: Theme.Size.corner))
+        .background(Theme.cell, in: CardShape.shape)
         .padding(.horizontal, Theme.Space.page)
     }
 }

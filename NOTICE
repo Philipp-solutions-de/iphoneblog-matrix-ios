@@ -24,6 +24,7 @@ Swift packages ChatKit (Vendor/ElementX) builds with, each under its own licence
   DSWaveformImage (MIT); swift-ogg (element-hq, Apache-2.0); SwiftUI-Introspect (MIT);
   SFSafeSymbols (MIT).
 
-The Software room's icon (design/icons/room-software.svg, the symbol room.software) is
-Feather icons' "instagram" with its inner parts removed (https://feathericons.com,
-Copyright (c) 2013-2023 Cole Bemis), MIT licence.
+The Releases and Entertainment rooms' icons (design/icons/room-releases.svg and
+room-entertainment.svg, the symbols room.releases and room.entertainment) are Lucide's "save"
+and "smile" (https://lucide.dev), ISC licence, Copyright (c) Lucide Contributors; portions
+Copyright (c) 2013-2023 Cole Bemis as part of Feather, MIT licence.
