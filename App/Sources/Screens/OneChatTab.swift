@@ -705,7 +705,7 @@ private struct RoomBar: View {
             }
             if let under {
                 HStack(spacing: 6) {
-                    OneRoomIcon.image(OneRoomIcon.symbol(forRoom: under.name)).frame(width: 20)
+                    OneRoomIcon.image(OneRoomIcon.symbol(forRoom: under.name)).frame(width: 26)
                     Text("#\(under.name)").lineLimit(1).fixedSize()
                 }
                 .font(.system(size: 15, weight: .semibold))
@@ -766,7 +766,7 @@ private struct RoomBar: View {
                        label: revealWidth(room), height: Self.height) {
                 OneRoomIcon.image(OneRoomIcon.symbol(forRoom: room.name))
                     .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 20)
+                    .frame(width: 26)
                     .overlay(alignment: .topTrailing) {
                         if !selected && count > 0 {
                             Circle().fill(Theme.teal)
@@ -843,7 +843,9 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
         HStack(spacing: 0) {
             // The icon folds away as the name unfolds: the open pill shows the name alone.
             icon
-                .frame(width: 20 * (1 - share))
+                // 26 pt: the two bubbles of #allgemein are wider than 20 and were cut (Thorsten,
+                // 2026-12-10).
+                .frame(width: 26 * (1 - share))
                 .opacity(Double(max(0, 1 - share / 0.3)))
                 .clipped()
             // The name's room inside the open pill (14 pt padding each side); a narrower pill

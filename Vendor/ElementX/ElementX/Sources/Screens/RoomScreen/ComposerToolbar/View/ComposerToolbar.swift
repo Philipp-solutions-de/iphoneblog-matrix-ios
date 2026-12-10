@@ -18,7 +18,9 @@ struct ComposerToolbar: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// iphoneblog: on the iPad the send button sits inside the field (Thorsten, 2026-12-10).
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    private var sendInsideField: Bool { horizontalSizeClass == .regular }
+    /// iphoneblog: Slack's capsule, + and send inside the field, on every width (Thorsten,
+    /// 2026-12-10: "iPhone needs the same input box").
+    private var sendInsideField: Bool { true }
     
     @ObservedObject var context: ComposerToolbarViewModel.Context
     

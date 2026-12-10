@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/View/ComposerToolbar.swift
 +++ b/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/View/ComposerToolbar.swift
-@@ -13,7 +13,12 @@
+@@ -13,7 +13,14 @@
  import WysiwygComposer
  
  struct ComposerToolbar: View {
@@ -9,11 +9,13 @@
      @Environment(\.verticalSizeClass) private var verticalSizeClass
 +    /// iphoneblog: on the iPad the send button sits inside the field (Thorsten, 2026-12-10).
 +    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-+    private var sendInsideField: Bool { horizontalSizeClass == .regular }
++    /// iphoneblog: Slack's capsule, + and send inside the field, on every width (Thorsten,
++    /// 2026-12-10: "iPhone needs the same input box").
++    private var sendInsideField: Bool { true }
      
      @ObservedObject var context: ComposerToolbarViewModel.Context
      
-@@ -37,6 +42,9 @@
+@@ -37,6 +44,9 @@
      
      var body: some View {
          VStack(spacing: 8) {
@@ -23,7 +25,7 @@
              topBar
              
              if context.composerFormattingEnabled {
-@@ -61,7 +69,12 @@
+@@ -61,7 +71,12 @@
          }
          .readFrame($frame)
          .safeAreaInset(edge: .top) {
@@ -37,7 +39,7 @@
                  Label {
                      Text(L10n.commonNotEncrypted)
                          .font(.compound.bodySM)
-@@ -86,28 +99,54 @@
+@@ -86,28 +101,54 @@
      }
      
      private var suggestionView: some View {
@@ -101,7 +103,7 @@
                  }
              }
          }
-@@ -134,11 +173,37 @@
+@@ -134,11 +175,37 @@
      private var mainTopBarContent: some View {
          ZStack(alignment: .bottom) {
              topBarLayout {
@@ -141,7 +143,7 @@
              }
              .opacity(context.viewState.isVoiceMessageModeActivated ? 0 : 1)
              
-@@ -252,7 +317,8 @@
+@@ -252,7 +319,8 @@
      }
      
      private var composerPlaceholder: String {
