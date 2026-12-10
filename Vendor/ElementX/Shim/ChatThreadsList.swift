@@ -892,10 +892,14 @@ struct ChatThreadsListView: View {
             .padding(.bottom, 10)
             .accessibilityIdentifier("threads.filter")
             LazyVStack(alignment: .leading, spacing: compact ? 8 : 10) {
-                section(.pinned, title: ChatKitStrings.sectionPinned, items: sections[.pinned] ?? [], open: $pinnedOpen)
+                section(.pinned, title: ChatKitStrings.sectionPinned, items: sections[.pinned] ?? [], open: $pinnedOpen,
+                        first: true)
                 // "Neueste" keeps its header even when it is the only section (Kyrios, 2026-12-07:
                 // "Ja, das brauchen wir"; build 678 had dropped it).
-                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: .constant(true))
+                // No section break above it when nothing is pinned (Thorsten, 2026-12-10: "too
+                // much room").
+                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: .constant(true),
+                        first: (sections[.pinned] ?? []).isEmpty)
                 section(.hidden, title: ChatKitStrings.sectionHidden, items: sections[.hidden] ?? [], open: $hiddenOpen)
             }
             .padding(.horizontal, style.metrics.page - 4)
@@ -936,7 +940,8 @@ struct ChatThreadsListView: View {
     /// One section: a header with its count (that folds it, where the section folds), its threads
     /// a page at a time, and "Mehr anzeigen" while there are more. An empty section shows nothing.
     @ViewBuilder
-    private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>) -> some View {
+    private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>,
+                         first: Bool = false) -> some View {
         if !items.isEmpty {
             let limit = limits[kind] ?? ChatThreadSections.pageSize(kind)
             if ChatThreadSections.isFoldable(kind) {
@@ -959,7 +964,7 @@ struct ChatThreadsListView: View {
                 }
                 .buttonStyle(.plain)
                 // A section break above every section but the first.
-                .padding(.top, kind == .pinned ? 0 : 10)
+                .padding(.top, first ? 0 : 10)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(open.wrappedValue ? "geöffnet" : "zugeklappt")
                 .accessibilityIdentifier("threads.section.\(kind.rawValue)")
@@ -968,7 +973,7 @@ struct ChatThreadsListView: View {
                 HStack(spacing: 6) { sectionTitle(title, count: items.count) }
                     .padding(.leading, 4)
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                    .padding(.top, kind == .pinned ? 0 : 10)
+                    .padding(.top, first ? 0 : 10)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("threads.section.\(kind.rawValue)")
