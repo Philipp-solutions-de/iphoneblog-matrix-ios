@@ -5,7 +5,7 @@ import SwiftUI
 /// it), Threads, and the Mediathek. Native, Element's views for room and thread, as in
 /// "one". A compact window has "one" instead: the room bar, the hub.
 ///
-/// The Foyer: `NavigationSplitView`, which a compact width would fold into list → room.
+/// The Foyer: the rooms beside the open one (WideListDetail).
 struct FoyerTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
@@ -29,15 +29,15 @@ struct FoyerTab: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: .constant(.all)) {
+        WideListDetail(listWidth: 300) {
             List(selection: selection) {
                 ForEach(rooms) { room in
                     FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id })
                         .tag(Router.FoyerItem.room(room.id))
                 }
             }
-            .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
-            .modifier(WideColumnTop())
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
         } detail: {
             NavigationStack(path: $router.foyerPath) {
                 detailRoot
@@ -46,10 +46,6 @@ struct FoyerTab: View {
                     }
             }
         }
-        .navigationSplitViewStyle(.balanced)
-        // Up into the tab bar's row: the list's and the open item's bars stand beside the tabs
-        // (Thorsten, 2026-12-10: "use the space up top").
-        .ignoresSafeArea(.container, edges: .top)
         .tint(Theme.teal)
         .task(id: session.isOneMember) { await session.loadOneRooms() }
         .onChange(of: session.oneRooms, initial: true) { chooseFirstRoom() }
@@ -135,10 +131,8 @@ struct ThreadsTab: View {
     @ObservedObject var session: ChatSession
 
     var body: some View {
-        NavigationSplitView(columnVisibility: .constant(.all)) {
+        WideListDetail(listWidth: 400) {
             ChatScreens.element.threadsScreen(host: session)
-                .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 520)
-                .modifier(WideColumnTop())
         } detail: {
             NavigationStack {
                 if let thread = router.threadsSelection {
@@ -151,10 +145,6 @@ struct ThreadsTab: View {
                 }
             }
         }
-        .navigationSplitViewStyle(.balanced)
-        // Up into the tab bar's row: the list's and the open item's bars stand beside the tabs
-        // (Thorsten, 2026-12-10: "use the space up top").
-        .ignoresSafeArea(.container, edges: .top)
         .tint(Theme.teal)
     }
 }
@@ -178,17 +168,45 @@ struct MediathekTab: View {
     }
 }
 
-/// The left column of the wide layout's lists (Foyer, Threads, Für dich): no title and no bar of
-/// its own, the list right under the tab bar (Thorsten, 2026-12-10: "use the space up top", "no
-/// headline", "padding top"). The column's own bar would stand below the tabs.
-struct WideColumnTop: ViewModifier {
-    /// The status bar and the floating tab bar above the list.
-    static let tabBarClearance: CGFloat = 84
+/// The wide layout's list tabs (Foyer, Threads, Für dich), as iPadOS 26 draws a list beside its
+/// detail under a floating tab bar (Thorsten, 2026-12-10: "the iOS solution"): one surface up to
+/// the top, the list as an inset panel with rounded corners below the tab bar, the open item
+/// beside it. Nothing of either reaches into the tab bar's row.
+struct WideListDetail<ListContent: View, Detail: View>: View {
+    var listWidth: CGFloat = 360
+    @ViewBuilder var list: () -> ListContent
+    @ViewBuilder var detail: () -> Detail
 
+    /// The floating tab bar's height below the status bar, plus a gap.
+    static var tabBarClearance: CGFloat { 62 }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            list()
+                .padding(.top, 8)
+                .frame(width: listWidth)
+                .background(Theme.panel)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .modifier(PanelGlass())
+            detail()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .padding(.horizontal, 12)
+        // Below the floating tab bar, which does not count into this view's safe area.
+        .padding(.top, Self.tabBarClearance)
+        .padding(.bottom, 12)
+        .background(Theme.background.ignoresSafeArea())
+    }
+}
+
+/// The panel's edge: Liquid Glass on iOS 26 and later, a hairline before.
+private struct PanelGlass: ViewModifier {
     func body(content: Content) -> some View {
-        content
-            .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: Self.tabBarClearance) }
-            .ignoresSafeArea(.container, edges: .top)
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        } else {
+            content.overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(.quaternary))
+        }
     }
 }

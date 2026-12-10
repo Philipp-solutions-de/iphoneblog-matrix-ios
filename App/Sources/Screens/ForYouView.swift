@@ -26,10 +26,8 @@ struct ForYouView: View {
     var body: some View {
         if router.wide {
             // Wide: the list beside what it opened, as the web chat (Thorsten, 2026-12-10).
-            NavigationSplitView(columnVisibility: .constant(.all)) {
+            WideListDetail(listWidth: 400) {
                 list
-                    .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 520)
-                    .modifier(WideColumnTop())
             } detail: {
                 NavigationStack {
                     if let route = router.forYouPath.last {
@@ -42,8 +40,6 @@ struct ForYouView: View {
                     }
                 }
             }
-            .navigationSplitViewStyle(.balanced)
-            .ignoresSafeArea(.container, edges: .top)
         } else {
             NavigationStack(path: $router.forYouPath) {
                 list
