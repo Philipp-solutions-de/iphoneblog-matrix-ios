@@ -360,7 +360,7 @@ final class SiteSearchTests: XCTestCase {
         model.opened(from: SearchRoom(id: "!a:x", name: "a"))
         model.onlyRoom = true
         XCTAssertEqual(model.filter, .all, "posts carry no room")
-        XCTAssertEqual(SiteSearchFilter.visible(signedIn: true, inRoom: true), [.all, .slack])
+        XCTAssertEqual(SiteSearchFilter.visible(signedIn: true, inRoom: true), [.all])
         XCTAssertEqual(SiteSearchFilter.visible(signedIn: true), SiteSearchFilter.allCases)
     }
 

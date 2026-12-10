@@ -1,8 +1,8 @@
 import XCTest
 @testable import iphoneblog
 
-/// Messages imported from Slack in search (hub#50): chat hits with `origin` "slack", and a
-/// "Slack" scope that asks for `origin=slack`.
+/// Messages imported from Slack in search (hub#50): chat hits with `origin` "slack", labelled
+/// "Slack" and found under Foyer; there is no Slack scope of its own (#310).
 @MainActor
 final class SlackSearchTests: XCTestCase {
     static let answer = Data("""
@@ -29,52 +29,38 @@ final class SlackSearchTests: XCTestCase {
         XCTAssertEqual(page.hits[0].more, "und 2 weitere Antworten")
     }
 
-    func testTheSlackFilterSitsNextToFoyerAndAsksForSlackOnly() throws {
-        let filters = SiteSearchFilter.allCases
-        let chat = try XCTUnwrap(filters.firstIndex(of: .chat))
-        XCTAssertEqual(filters.firstIndex(of: .slack), chat + 1)
-        XCTAssertEqual(SiteSearchFilter.slack.title, "Slack")
-        if SiteSearchFilter.slackByOrigin {
-            XCTAssertEqual(SiteSearchFilter.slack.types, [.chat])
-            XCTAssertEqual(SiteSearchFilter.slack.origin, "slack")
-        } else {
-            // Until the search API filters by origin (hub#50): its type `archive`.
-            XCTAssertEqual(SiteSearchFilter.slack.types, [.archive])
-            XCTAssertNil(SiteSearchFilter.slack.origin)
-        }
-        XCTAssertNil(SiteSearchFilter.chat.origin, "Foyer keeps the imported messages")
+    func testThereIsNoSlackChipFoyerFindsImportedMessages() throws {
+        XCTAssertEqual(SiteSearchFilter.allCases.map(\.title), ["Alle", "Beiträge", "Videos", "Links", "Foyer"],
+                       "no separate Slack scope (#310)")
+        XCTAssertEqual(SiteSearchFilter.visible(signedIn: true), SiteSearchFilter.allCases)
+        XCTAssertEqual(SiteSearchFilter.visible(signedIn: false), SiteSearchFilter.allCases)
         XCTAssertEqual(SiteSearchFilter.chat.types, [.chat, .discussion])
     }
 
-    func testTheSlackRequestCarriesOrigin() throws {
-        let client = SiteSearchClient(endpoint: URL(string: "https://example.org/_iphoneblog/v1/search")!, token: { nil }, refresh: {})
-        let request = try XCTUnwrap(client.request(query: "akku", types: [.chat], origin: "slack", page: 1, token: "t"))
-        let items = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
-        XCTAssertEqual(items.first { $0.name == "types" }?.value, "chat")
-        XCTAssertEqual(items.first { $0.name == "origin" }?.value, "slack")
-        let plain = try XCTUnwrap(client.request(query: "akku", types: nil, page: 1, token: nil))
-        XCTAssertFalse(plain.url?.absoluteString.contains("origin") ?? true)
-    }
-
-    func testTheSlackChipCountsItsOwn() throws {
-        let page = try SiteSearchPage.prepare(Self.answer)
-        XCTAssertEqual(SiteSearchFilter.slack.count(in: page.counts), 2)
-        XCTAssertEqual(SiteSearchFilter.slack.count(in: ["archive": 5]), 5, "the older type's count")
-        XCTAssertEqual(SiteSearchFilter.slack.count(in: [:]), 0)
-    }
-
-    func testOnlySignedInReadersSeeTheSlackChip() {
-        XCTAssertTrue(SiteSearchFilter.visible(signedIn: true).contains(.slack))
-        XCTAssertFalse(SiteSearchFilter.visible(signedIn: false).contains(.slack))
-        XCTAssertTrue(SiteSearchFilter.visible(signedIn: false).contains(.chat))
-    }
-
-    func testSigningOutLeavesTheSlackChip() {
+    func testTheFoyerRequestCarriesNoOrigin() async throws {
+        let seen = Seen()
         let model = SiteSearchModel()
         model.setAccount(token: { "t" }, refresh: {})
-        model.filter = .slack
-        model.setAccount(token: nil, refresh: {})
-        XCTAssertEqual(model.filter, .all)
+        model.setTransport { request in
+            await seen.add(request)
+            return (SlackSearchTests.answer, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        model.filter = .chat
+        model.query = "akku"
+        for _ in 0..<100 where model.state != .done { try await Task.sleep(for: .milliseconds(20)) }
+        let last = await seen.last
+        let url = try XCTUnwrap(last?.url)
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(items.first { $0.name == "types" }?.value, "chat,discussion")
+        XCTAssertNil(items.first { $0.name == "origin" }, "Foyer keeps the imported messages")
+        XCTAssertEqual(model.hits.filter(\.isSlack).map(\.label), ["Slack", "Slack", "Slack"],
+                       "a Foyer search labels its imported hits")
+    }
+
+    func testFoyerCountsImportedMessagesOnce() throws {
+        let page = try SiteSearchPage.prepare(Self.answer)
+        XCTAssertEqual(SiteSearchFilter.chat.count(in: page.counts), 3, "\"slack\" is a part of \"chat\"")
+        XCTAssertEqual(SiteSearchFilter.all.count(in: page.counts), 3)
     }
 
     func testASlackHitOpensItsRoomAtTheMessageOrItsThread() throws {
@@ -83,4 +69,9 @@ final class SlackSearchTests: XCTestCase {
         XCTAssertEqual(Router.target(for: page.hits[1], chat: true), .thread(roomID: "!room", rootEventID: "$Root"))
         XCTAssertEqual(Router.target(for: page.hits[3], chat: true), .message(roomID: "!room", eventID: "$D"))
     }
+}
+
+private actor Seen {
+    private(set) var last: URLRequest?
+    func add(_ request: URLRequest) { last = request }
 }

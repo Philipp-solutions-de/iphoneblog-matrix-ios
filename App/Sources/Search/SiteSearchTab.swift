@@ -42,9 +42,8 @@ struct TabViewSearch: ViewModifier {
     }
 }
 
-/// The search field of the search tab, with Alle · Beiträge · Videos · Links ·
-/// Foyer · Slack as its scopes (Slack signed in only: anonymous readers get no imported
-/// messages).
+/// The search field of the search tab, with Alle · Beiträge · Videos · Links · Foyer as its
+/// scopes (imported Slack messages are under Foyer, #310).
 struct SiteSearchField: ViewModifier {
     @ObservedObject var model: SiteSearchModel
 
