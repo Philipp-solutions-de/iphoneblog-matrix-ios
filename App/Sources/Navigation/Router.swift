@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import UIKit
 
 /// Where the app is: the tab, the open channel, the open thread, the sign-in sheet.
