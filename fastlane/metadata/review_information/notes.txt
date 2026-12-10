@@ -2,7 +2,7 @@ iPhoneBlog is the app of iPhoneBlog.de, an independent German news publication a
 
 HOW TO REVIEW (the demo account is a #one member, so every part is unlocked)
 1. Tab "one" → "Anmelden" → sign in with the demo account below on the website's page.
-2. Blog: the articles; tap "Diskussion" under one. The discussion is native, not web: reply, react, add a picture.
+2. Blog: the articles; tap "Kommentieren" under one. The discussion is native, not web: reply, react, add a picture.
 3. one: the members' rooms with threads, pictures and voice messages (native, built on Matrix).
 4. Für dich: messages that name you and threads you take part in with new replies.
 5. Ich: notification settings, blocked users, "Konto löschen".
@@ -17,9 +17,10 @@ USER-GENERATED CONTENT (1.2)
 - Report: long-press a message → "Melden", or tap a person → "Melden". Each report reaches our moderator by mail within minutes, with the reported content, the reason and both accounts.
 - The moderator removes content and blocks users on the server.
 - Block: tap a person → "Blockieren"; their messages disappear for this account on all devices. Ich → "Blockiert" undoes it.
-- Rules: on the first visit to #one a card says that posting means agreeing to the rules (no abuse, hate, advertising or anything illegal; zero tolerance) and links them; they are also under Ich → "Regeln für #one" (https://www.iphoneblog.de/regeln/).
+- The chat is new and its rooms are still empty. "Melden" and "Blockieren" are in every message's long-press menu and on every member's profile.
+- Rules: on the first visit to #one a card says that posting means agreeing to the rules (no abuse, hate, advertising or anything illegal; zero tolerance) and links them; they are also under Ich → Über die App → "Regeln für #one" (https://www.iphoneblog.de/regeln/).
 - Only #one members may write in the chat. Every member is a known account tied to iphoneblog.de with a paid membership; there are no anonymous accounts.
-- Moderation contact, also in the app under Ich: ao@iphoneblog.de (reports reach this address by mail).
+- Moderation contact, also in the app under Ich → Privatsphäre: ao@iphoneblog.de (reports reach this address by mail).
 - "Kontaktdaten teilen": a #one member can send their own email address and/or a phone number they type, with a short note, to one other member. It goes as a single email from chat@iphoneblog.de to that member's address on file; nothing appears in the chat, there is no reply in the app, and the recipient's address is never shown. Limits: 5 an hour, 20 a day, 2 a day to the same person. Unwanted mails can be forwarded to ao@iphoneblog.de.
 
 ACCOUNT DELETION (5.1.1(v))
