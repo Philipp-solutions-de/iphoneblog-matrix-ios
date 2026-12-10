@@ -433,6 +433,7 @@ struct ChatThreadSummary: View {
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var names = ChatKitThreadNames.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var thread: ChatThreadActivity.Thread? { activity.thread(roomID: roomID, rootEventID: rootEventID) }
     /// The server's count once fetched; the timeline's summary and the thread list can be off.
@@ -454,7 +455,15 @@ struct ChatThreadSummary: View {
     var body: some View {
         // The card shows until the server has answered, so its onAppear asks it; a card the
         // answer takes away comes back with the first reply (a new count or newest reply).
-        if hasThread { card }
+        if hasThread {
+            if sizeClass == .regular {
+                // iPad: as wide as its content, not the whole timeline (Thorsten, 2026-12-10).
+                card.fixedSize(horizontal: true, vertical: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                card
+            }
+        }
     }
 
     private var card: some View {
