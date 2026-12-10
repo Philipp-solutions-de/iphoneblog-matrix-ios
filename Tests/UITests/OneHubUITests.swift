@@ -45,8 +45,10 @@ final class OneHubUITests: XCTestCase {
     /// Every #one screen in light and dark, for the PR: the start screen at rest and swiped, a
     /// room, a thread, the Threads list, Videos and the episode page. #one is teal like the rest
     /// of the app; its red is only the title "#one" and its tab (Thorsten, 2026-12-04: "zu viel
-    /// rot"; until then the rule was the other way round, red and never teal). So outside the
-    /// navigation bar, the tab bar, posters and pictures, no screen may show a red pixel.
+    /// rot"; until then the rule was the other way round, red and never teal), and since #306 and
+    /// #302 (2026-12-09) the hub's tiles with their counts, the one tab's badge and the Videos
+    /// rows' top lines. So outside those, the navigation bar, the tab bar, posters and pictures,
+    /// no screen may show a red pixel.
     func testOneScreensInLightAndDarkWithoutRed() throws {
         // The room's end holds what earlier tests on the shard sent; a GIF with a cyan bar slipped
         // past the picture mask (2026-12-02, shard 2 after GIFPickerUITests). Text fills the
@@ -77,10 +79,10 @@ final class OneHubUITests: XCTestCase {
             XCTAssertGreaterThan(chatBadge(), 0, "the one tab has no unread badge (\(name)): \(badges.exists ? badges.label : "no debug.badges")")
             sleep(2)
             check(app, "one-\(name)")
-            // The one tab's icon red, its badge teal like every count (Kyrios, 2026-12-05; red was #111's).
+            // The one tab's icon red, its badge red too (#306, 2026-12-09: no teal on the #one tab).
             let pixels = tabPixels(app, "one")
             XCTAssertGreaterThan(pixels.red, 20, "the selected one tab is not red (\(name))")
-            XCTAssertGreaterThan(pixels.teal, 20, "the one tab's badge is not teal (\(name))")
+            XCTAssertLessThan(pixels.teal, 20, "the one tab's badge is teal (\(name))")
             flow.swipeLeft(velocity: .slow)
             sleep(1)
             check(app, "one-\(name)-swiped")
@@ -189,6 +191,16 @@ final class OneHubUITests: XCTestCase {
         // no navigation bar (2026-12-09).
         pictures += app.buttons.matching(NSPredicate(format: "identifier IN {'videos.row', 'episode.upnext'}")).allElementsBoundByIndex
             .map { CGRect(x: $0.frame.minX, y: $0.frame.minY - 4, width: 170, height: $0.frame.height + 8) }
+        // Red by #306 and #302 (2026-12-09): the hub tiles' counts, "Nochmal versuchen", the
+        // push card's "Später", and the Videos rows' top lines, whole rows wide.
+        // (The card's own identifier covers its buttons too.)
+        pictures += app.descendants(matching: .any).matching(identifier: "pushPrimer").allElementsBoundByIndex.map { $0.frame.insetBy(dx: -4, dy: -4) }
+        pictures += app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.videos.all', 'one.threads'}"))
+            .allElementsBoundByIndex.map(\.frame)
+        pictures += app.descendants(matching: .any).matching(identifier: "one.videos.notice").allElementsBoundByIndex.map(\.frame)
+        // "episode.upnext.list" too: the list's identifier covers its rows' (UpNextList).
+        pictures += app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'videos.row', 'episode.upnext', 'episode.upnext.list'}"))
+            .allElementsBoundByIndex.map { $0.frame.insetBy(dx: 0, dy: -4) }
         guard let image = shot.image.cgImage else { return }
         let width = image.width, height = image.height
         let scale = CGFloat(width) / app.frame.width

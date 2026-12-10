@@ -61,7 +61,7 @@ struct OneHubView: View {
                         if episodes.error != .notMember {
                             Button("Nochmal versuchen") { Task { await episodes.load() } }
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Theme.teal)
+                                .foregroundStyle(Theme.oneAccent)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1225,7 +1225,7 @@ struct OneRooms: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7)
                     .frame(minWidth: 22, minHeight: 22)
-                    .background(Theme.teal, in: Capsule())
+                    .background(Theme.oneAccent, in: Capsule())
             }
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
@@ -1235,7 +1235,7 @@ struct OneRooms: View {
         .padding(.horizontal, 14)
         // 20 % above half a room tile (Thorsten, 2026-12-06).
         .frame(maxWidth: .infinity, minHeight: 55, maxHeight: 55)
-        .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .background(unread ? Theme.oneHighlight : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name + (unread ? ", \(item.badge) ungelesen" : ""))
@@ -1258,7 +1258,7 @@ struct OneRooms: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .frame(minWidth: 22, minHeight: 22)
-                        .background(Theme.teal, in: Capsule())
+                        .background(Theme.oneAccent, in: Capsule())
                 }
             }
             Spacer(minLength: 8)
@@ -1270,7 +1270,7 @@ struct OneRooms: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 83, maxHeight: 83, alignment: .topLeading)
-        .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .background(unread ? Theme.oneHighlight : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
         .contentShape(RoundedRectangle(cornerRadius: 18))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((item.threads ? item.name : "#" + item.name)
