@@ -10,6 +10,12 @@ struct AudioEpisodePage: View {
     @ObservedObject var player: EpisodePlayer
     @State private var page = 0
     @State private var follow = true
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// iPad: the pages sit in a card of one width in the middle, the controls under it in the
+    /// same width; full width left the transcript a narrow column at the left edge (Thorsten,
+    /// 2026-12-10).
+    private var wide: Bool { MediathekLayout.applies(sizeClass) }
+    private static let cardWidth: CGFloat = 640
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,14 +25,23 @@ struct AudioEpisodePage: View {
                 transcript.tag(2)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .padding(.vertical, wide ? 8 : 0)
+            .background(wide ? Theme.background : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: wide ? 26 : 0, style: .continuous))
+            .frame(maxWidth: wide ? Self.cardWidth : .infinity)
+            .padding(.top, wide ? 12 : 0)
 
-            dots.padding(.vertical, 8)
-            AudioScrubber(player: player)
-                .padding(.horizontal, Theme.Space.page)
-            transport.padding(.top, 10)
-            extras.padding(.top, 14).padding(.bottom, 12)
+            VStack(spacing: 0) {
+                dots.padding(.vertical, 8)
+                AudioScrubber(player: player)
+                    .padding(.horizontal, Theme.Space.page)
+                transport.padding(.top, 10)
+                extras.padding(.top, 14).padding(.bottom, 12)
+            }
+            .frame(maxWidth: wide ? Self.cardWidth : .infinity)
         }
-        .background(Theme.background)
+        .frame(maxWidth: .infinity)
+        .background(wide ? Color(.systemGroupedBackground) : Theme.background)
         .navigationTitle(episode.week.map { "KW \($0)" } ?? "Podcast")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) } }
