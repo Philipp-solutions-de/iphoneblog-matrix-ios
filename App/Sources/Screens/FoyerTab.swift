@@ -354,12 +354,13 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
 struct WideCard: ViewModifier {
     var on = true
     /// A navigation bar at the card's top: iPadOS 26 gives it a top margin meant for the screen's
-    /// edge, which inside a card leaves the title a bar too low (Thorsten, 2026-12-10).
+    /// edge, which inside a card leaves the title a bar too low (Thorsten, 2026-12-10). Lifted by
+    /// that margin only: more cut the bar's round buttons to a teal arc (the thread's ✕).
     var liftsBar = false
     func body(content: Content) -> some View {
         if on {
             content
-                .padding(.top, liftsBar ? -38 : 0)
+                .padding(.top, liftsBar ? -24 : 0)
                 // The floating tab bar hands its height to the bars inside as a top inset; the
                 // card already stands below it, so the room's title would sit a bar too low.
                 .ignoresSafeArea(.container, edges: .top)
