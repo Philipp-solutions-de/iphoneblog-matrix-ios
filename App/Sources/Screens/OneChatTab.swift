@@ -933,8 +933,6 @@ private struct PillSurface: ViewModifier {
     let id: String
     let namespace: Namespace.ID
 
-    /// The open pill's teal, light enough to let the messages through (2026-12-07: "even more
-    /// transparent"); its white label keeps a thin shadow for contrast over what runs behind.
 
     func body(content: Content) -> some View {
         if style.isGlass, #available(iOS 26, *) {
