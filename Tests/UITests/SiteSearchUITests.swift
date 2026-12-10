@@ -155,6 +155,36 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-article-not-discussion")
     }
 
+    /// The filter pills stay over the hits once they show, a pill narrows the same word, and the
+    /// back button top left returns to the tab the search was opened from (#313).
+    func testThePillsStayOverTheHitsAndBackLeavesTheSearch() throws {
+        let app = launch()
+        XCTAssertTrue(app.tabBars.buttons["Blog"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Blog"].tap()
+        search(app, "akku")
+        XCTAssertTrue(hits(app).firstMatch.waitForExistence(timeout: 15), "no hits")
+        let field = app.searchFields.firstMatch
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
+        XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
+        let videos = app.buttons["site-search.scope.videos"]
+        XCTAssertTrue(videos.waitForExistence(timeout: 5), "no pills over the hits")
+        XCTAssertTrue(videos.isHittable, "the pills are not reachable with hits showing")
+        XCTAssertLessThan(videos.frame.maxY, hits(app).firstMatch.frame.minY + 1, "the pills are not above the hits")
+        attach(app, "site-search-pills-with-hits")
+        videos.tap()
+        XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["video"] }, "the pill did not ask for videos")
+        XCTAssertTrue(waitFor(10) { (try? self.searches().last?["q"] as? String) == "akku" }, "the pill lost the word")
+        XCTAssertTrue(app.buttons["site-search.scope.all"].isHittable, "the pills went with the new hits")
+        app.buttons["site-search.scope.all"].tap()
+
+        let back = app.buttons["site-search.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "no back button")
+        XCTAssertLessThan(back.frame.midX, app.frame.width / 2, "the back button is not on the left")
+        XCTAssertLessThan(back.frame.midY, app.frame.height / 4, "the back button is not at the top")
+        back.tap()
+        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "back did not return to the Blog tab")
+    }
+
     /// Dark mode, few hits and many (screenshots for the design round).
     func testDarkMode() throws {
         let app = launch(appearance: "dark")

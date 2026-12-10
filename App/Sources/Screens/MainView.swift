@@ -56,7 +56,10 @@ struct MainView: View {
         .modifier(MinimizesPageOnNavigation(router: router))
         .onChange(of: router.tab) { old, new in
             router.minimizePage()
-            if new == .search { model.siteSearch.opened(from: searchRoom(before: old)) }
+            if new == .search {
+                if old != .search { router.tabBeforeSearch = old }
+                model.siteSearch.opened(from: searchRoom(before: old))
+            }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
         .background(TabBadgeTint(isOne: isOneTab))
