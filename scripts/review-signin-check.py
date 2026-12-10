@@ -119,6 +119,15 @@ def walk(url, data=None, steps=12):
     fail("sign-in", f"more than {steps} redirects, last at {bare(url)}")
 
 
+def meaning(status):
+    """What a refused #one answer says: a server error is not a refusal."""
+    if status >= 500:
+        return "a server error on live, not an answer about membership"
+    if status in (401, 403):
+        return "refused: not a #one member on live, or the token was not accepted"
+    return "an unexpected answer"
+
+
 def describe(here, page):
     forms = "; ".join(f"{bare(urllib.parse.urljoin(here, f['action']))} {sorted(set(f['names']))}" for f in page.forms)
     return f"{bare(here)}, title '{page.title}', forms: {forms or 'none'}"
@@ -201,7 +210,7 @@ def main():
         # 5. #one is open to it, as Apple must see it: WordPress takes the app's token for episodes.
         status, _, _, _ = fetch(BLOG + "/wp-json/iphoneblog/v1/one/episodes?limit=1", headers=bearer)
         if status != 200:
-            fail("#one", f"the episode route answered {status}: not a #one member on live")
+            fail("#one", f"the episode route answered {status}: {meaning(status)}")
         print("ok: #one episodes answer 200 for the review account")
     finally:
         # 6. No session left behind.
