@@ -39,7 +39,7 @@ final class EditMentionUITests: XCTestCase {
         sleep(2)
         // The newest message sits just above the composer (message rows report no frame).
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 24)).press(forDuration: 1.2)
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 44)).press(forDuration: 1.2)
         let edit = app.buttons["Bearbeiten"]
         XCTAssertTrue(edit.waitForExistence(timeout: 15), "no Bearbeiten in the own message's menu")
         edit.tap()
