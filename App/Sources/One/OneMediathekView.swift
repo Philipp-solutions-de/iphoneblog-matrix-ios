@@ -13,6 +13,8 @@ struct OneMediathekView: View {
     @ObservedObject private var progress = PlaybackProgress.shared
     /// The carousel's front episode: the one that plays, muted.
     @State private var front: Episode.ID?
+    /// How much of each carousel card is on screen, 0 to 1.
+    @State private var shown: [Episode.ID: CGFloat] = [:]
     /// The front video's sound: off until the reader turns it on, and off again on the next card.
     @State private var previewMuted = true
 
@@ -77,7 +79,7 @@ struct OneMediathekView: View {
                     let height = MediathekLayout.heroHeight(width: window.width, height: window.height)
                     MediathekHero(episode: episode, entry: progress.entry(episode.videoID),
                                   height: height,
-                                  previewing: (front ?? list.first?.id) == episode.id,
+                                  previewing: playing(list) == episode.id,
                                   muted: $previewMuted) {
                         router.openEpisode(episode)
                     } play: {
@@ -86,6 +88,11 @@ struct OneMediathekView: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                     .frame(width: height * (episode.isAudio ? 1 : 16 / 9))
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        let frame = proxy.frame(in: .scrollView)
+                        guard let view = proxy.bounds(of: .scrollView), frame.width > 0 else { return 0 }
+                        return max(0, frame.intersection(view).width) / frame.width
+                    } action: { shown[episode.id] = $0 }
                 }
             }
             .scrollTargetLayout()
@@ -93,9 +100,16 @@ struct OneMediathekView: View {
         .contentMargins(.horizontal, inset, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $front)
-        .onChange(of: front) { previewMuted = true }
+        .onChange(of: playing(list)) { previewMuted = true }
         .padding(.top, 8)
         .accessibilityIdentifier("mediathek.carousel")
+    }
+
+    /// The carousel video that plays: of the videos wholly on screen, the one with the most of it
+    /// showing; none while no video is wholly in view (Thorsten, 2026-12-10).
+    private func playing(_ list: [Episode]) -> Episode.ID? {
+        list.filter { !$0.isAudio && (shown[$0.id] ?? 0) > 0.98 }
+            .max { (shown[$0.id] ?? 0) < (shown[$1.id] ?? 0) }?.id
     }
 
     /// Where the hero would stand: why there is none, or a quiet frame while the list loads.
