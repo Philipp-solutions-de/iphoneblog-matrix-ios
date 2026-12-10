@@ -119,12 +119,6 @@ struct FoyerTab: View {
         if let room = last ?? rooms.first { router.foyerSelection = .room(room.id) }
     }
 
-    /// Clear to opaque along a smooth curve: a straight ramp shows where it ends.
-    private static let easeIn: [Gradient.Stop] = (0...8).map { i in
-        let t = Double(i) / 8
-        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
-    }
-
     @ViewBuilder private var detailRoot: some View {
         switch router.foyerSelection {
         case .room(let id)?:
@@ -138,25 +132,10 @@ struct FoyerTab: View {
                 .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .navigationBar)
-                // The chat runs to the card's top edge and fades in over 40 points there (Thorsten,
-                // 2026-12-10). The padding only undoes the card's lift (WideCard).
-                .mask {
-                    VStack(spacing: 0) {
-                        LinearGradient(stops: Self.easeIn, startPoint: .top, endPoint: .bottom)
-                            .frame(height: 40)
-                        Color.black
-                    }
-                }
-                // and blurs in over its top 24 points: a material, strongest at the edge, eased out
-                // so it ends without a visible line (Thorsten, 2026-12-10: "hard cut, higher").
-                .overlay(alignment: .top) {
-                    Rectangle().fill(.ultraThinMaterial)
-                        .mask(LinearGradient(stops: Self.easeIn.reversed().map { .init(color: $0.color, location: 1 - $0.location) },
-                                             startPoint: .top, endPoint: .bottom))
-                        .frame(height: 24)
-                        .allowsHitTesting(false)
-                }
-                .padding(.top, 24)
+                .modifier(EdgeFade(top: true, bottom: false))
+                // Undoes the card's lift (WideCard) to the point, so the chat starts at the card's
+                // top edge: 8 points more left a white strip and a hard line (Thorsten, 2026-12-10).
+                .padding(.top, 16)
         case nil:
             ProgressView()
         }
@@ -357,7 +336,7 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
         HStack(spacing: Self.gap) {
             VStack(alignment: .leading, spacing: 4) {
                 header
-                list()
+                list().modifier(EdgeFade(top: false, bottom: true))  // its top is the fixed title
             }
             // The title sits clear of the card's rounded top, as Settings sets its large titles.
             .padding(.top, 22)
@@ -381,6 +360,43 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
 }
 
 /// One card of the wide layout: our background, rounded as the system's grouped cards.
+/// Content that scrolls to a card's edge fades and blurs in there instead of ending in a hard cut
+/// (Thorsten, 2026-12-10): 40 points of fade, 24 of blur, both along a smooth curve, since a straight
+/// ramp shows where it ends. Fixed content keeps clear of it with its own padding.
+struct EdgeFade: ViewModifier {
+    var top = true
+    var bottom = true
+    static let fade: CGFloat = 40
+    static let blur: CGFloat = 24
+
+    /// Clear to opaque along a smoothstep curve.
+    private static let ramp: [Gradient.Stop] = (0...8).map { i in
+        let t = Double(i) / 8
+        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
+    }
+    private static var rampDown: [Gradient.Stop] { ramp.reversed().map { .init(color: $0.color, location: 1 - $0.location) } }
+
+    func body(content: Content) -> some View {
+        content
+            .mask {
+                VStack(spacing: 0) {
+                    if top { LinearGradient(stops: Self.ramp, startPoint: .top, endPoint: .bottom).frame(height: Self.fade) }
+                    Color.black
+                    if bottom { LinearGradient(stops: Self.rampDown, startPoint: .top, endPoint: .bottom).frame(height: Self.fade) }
+                }
+            }
+            .overlay(alignment: .top) { if top { blurBand(Self.rampDown) } }
+            .overlay(alignment: .bottom) { if bottom { blurBand(Self.ramp) } }
+    }
+
+    private func blurBand(_ stops: [Gradient.Stop]) -> some View {
+        Rectangle().fill(.ultraThinMaterial)
+            .mask(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
+            .frame(height: Self.blur)
+            .allowsHitTesting(false)
+    }
+}
+
 struct WideCard: ViewModifier {
     var on = true
     /// A navigation bar at the card's top: iPadOS 26 gives it a top margin meant for the screen's
