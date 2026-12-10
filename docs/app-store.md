@@ -255,19 +255,33 @@ the contact entered by hand under App Review Information: a phone number in this
 would publish it. Before submitting, add a line on the word filter if it is on by then. The
 paragraph "PUBLISHER (5.2.1)" says that Thorsten publishes for the publication under a written
 agreement; Alex's signed brand authorization (iphoneblog-wordpress `docs/work/app-go-live.md`,
-step 1) is uploaded to App Review only if Apple asks. The demo
-account (entered by hand in App Store Connect, never in git) must be a #one member **on live**: Apple reviews
-against the App Store build, which signs in through live. That needs the chat on live (launch
-step, Thorsten's yes).
+step 1) is uploaded to App Review only if Apple asks.
+
+**The demo account** (#331) is `appreview`, a #one member **on live**: Apple reviews against the
+App Store build, which signs in through live. Thorsten decided on 2026-12-10 ("Wire up the
+reviewer in CI") that nobody types it any more; this replaces the earlier rule that it is entered
+by hand and kept in no secret.
+
+- **Password:** generated, never printed. It is `app_review_account` in infra's
+  `secrets.sops.yml` and the Actions secrets `REVIEW_ACCOUNT_USER` and `REVIEW_ACCOUNT_PASSWORD`
+  here. Never in git, an issue or a log.
+- **The WordPress account:** infra's role `review_account` makes it on live through WordPress:
+  Gold without Stripe, and the chat handle set to the login. A WordPress exemption keeps the
+  nightly Stripe reconcile from taking Gold from it.
+- **The check:** the workflow "Review account" (`scripts/review-signin-check.py`) signs in
+  through live the way the app does, then checks the chat ID, and that #one's episodes answer
+  200. It posts nothing and revokes its token. It runs by hand and before every listing upload.
+- **App Store Connect:** `fastlane ios store_listing` fills the demo user and password under App
+  Review Information from the same secrets.
 
 ## Upload
 
 `fastlane ios testflight` uploads a build to TestFlight; a release tag uploads the live app ([releasing.md](releasing.md)). `fastlane ios store_listing` uploads the App
 Store page: `fastlane/metadata` (texts, categories, review notes) and `fastlane/screenshots`, no
 binary, and it **never submits**. A person picks the build and presses "Submit for Review" in App
-Store Connect. The workflow "App Store listing" runs the lane by hand on `main`, with the `apple`
-environment's key. The demo account goes in by hand in App Store Connect (App Review
-Information), so its password is in no file and no secret.
+Store Connect. The workflow "App Store listing" runs the lane by hand on `main`, after the
+"Review account" check, with the `apple`
+environment's key. The demo account comes from the Actions secrets (#331, above).
 
 Not through the lane, because Apple's API does not take them with an API key: the App Privacy
 labels and the age rating. Thorsten answers them as Admin in App Store Connect, from the sections
