@@ -26,7 +26,7 @@ struct ForYouView: View {
     var body: some View {
         if router.wide {
             // Wide: the list beside what it opened, as the web chat (Thorsten, 2026-12-10).
-            WideListDetail(listWidth: 400) {
+            WideListDetail(title: "Für dich", listWidth: 380) {
                 list
             } detail: {
                 NavigationStack {

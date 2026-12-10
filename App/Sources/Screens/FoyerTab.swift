@@ -29,14 +29,14 @@ struct FoyerTab: View {
     }
 
     var body: some View {
-        WideListDetail(listWidth: 300) {
+        WideListDetail(title: "Foyer", listWidth: 320) {
             List(selection: selection) {
                 ForEach(rooms) { room in
                     FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id })
                         .tag(Router.FoyerItem.room(room.id))
                 }
             }
-            .listStyle(.sidebar)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
         } detail: {
             NavigationStack(path: $router.foyerPath) {
@@ -131,7 +131,7 @@ struct ThreadsTab: View {
     @ObservedObject var session: ChatSession
 
     var body: some View {
-        WideListDetail(listWidth: 400) {
+        WideListDetail(title: "Threads", listWidth: 380) {
             ChatScreens.element.threadsScreen(host: session)
         } detail: {
             NavigationStack {
@@ -168,11 +168,11 @@ struct MediathekTab: View {
     }
 }
 
-/// The wide layout's list tabs (Foyer, Threads, Für dich), as iPadOS 26 draws a list beside its
-/// detail under a floating tab bar (Thorsten, 2026-12-10: "the iOS solution"): one surface up to
-/// the top, the list as an inset panel with rounded corners below the tab bar, the open item
-/// beside it. Nothing of either reaches into the tab bar's row.
+/// The wide layout's list tabs (Foyer, Threads, Für dich), flat as Messages and Mail draw it on
+/// iPadOS (Thorsten, 2026-12-10, chose this over cards): the system background up to the top, the
+/// tab bar floating above, a large title over the list, a hairline between list and detail.
 struct WideListDetail<ListContent: View, Detail: View>: View {
+    var title: String
     var listWidth: CGFloat = 360
     @ViewBuilder var list: () -> ListContent
     @ViewBuilder var detail: () -> Detail
@@ -181,32 +181,20 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
     static var tabBarClearance: CGFloat { 62 }
 
     var body: some View {
-        HStack(spacing: 12) {
-            list()
-                .padding(.top, 8)
-                .frame(width: listWidth)
-                .background(Theme.panel)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .modifier(PanelGlass())
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.largeTitle.bold())
+                    .padding(.horizontal, 20)
+                    .accessibilityAddTraits(.isHeader)
+                list()
+            }
+            .frame(width: listWidth)
+            Rectangle().fill(Color(.separator)).frame(width: 0.5).ignoresSafeArea()
             detail()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .padding(.horizontal, 12)
-        // Below the floating tab bar, which does not count into this view's safe area.
         .padding(.top, Self.tabBarClearance)
-        .padding(.bottom, 12)
-        .background(Theme.background.ignoresSafeArea())
-    }
-}
-
-/// The panel's edge: Liquid Glass on iOS 26 and later, a hairline before.
-private struct PanelGlass: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        } else {
-            content.overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(.quaternary))
-        }
+        .background(Color(.systemBackground).ignoresSafeArea())
     }
 }

@@ -55,7 +55,12 @@ enum Theme {
     static let ink3 = dynamic(light: 0x6E6E6E, dark: 0x8A8A8A)
 
     /// Page, input fields and panels, hairlines.
-    static let background = dynamic(light: 0xFFFFFF, dark: 0x111111)
+    /// Dark: #111 on the iPhone; on the iPad the system's black, so our lists and Element's
+    /// conversation share one surface under the floating tab bar (WideListDetail).
+    static let background = Color(uiColor: UIColor { traits in
+        guard traits.userInterfaceStyle == .dark else { return UIColor(hex: 0xFFFFFF) }
+        return traits.userInterfaceIdiom == .pad ? .black : UIColor(hex: 0x111111)
+    })
     static let surface = dynamic(light: 0xF6F6F6, dark: 0x1C1C1C)
     static let panel = dynamic(light: 0xF7F7F7, dark: 0x1B1B1B)
     static let line = dynamic(light: 0xE4E4E4, dark: 0x2A2A2A)
