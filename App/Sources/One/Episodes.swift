@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 import UIKit
 import WebKit
 
@@ -426,9 +427,10 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var total = 0
     @Published private(set) var error: EpisodesError?
     @Published private(set) var hasLoaded = false
-    /// WordPress's own words for a refusal ("Zu diesem Chat-Namen gibt es kein Konto."): the
-    /// notice shows them, so a screenshot names the check that refused.
-    @Published private(set) var serverMessage: String?
+    /// WordPress's own words for a refusal ("No route was found matching the URL and request
+    /// method."): for the log only, never on screen (#316: the notice is ours, in German).
+    private(set) var serverMessage: String?
+    private static let log = Logger(subsystem: Brand.bundleID, category: "episodes")
     /// #one episodes play only after the server has confirmed access in this session: true once
     /// `load()` got the list from the route in this process, false again when a later `load()`
     /// is refused, fails or finds no network. The kept page shows before that, but nothing in it
@@ -478,7 +480,8 @@ final class EpisodesModel: ObservableObject {
         }
         // A route that refuses, as beta's did for every member (IPHONEBLOG_EPISODES_FAIL=403).
         if let status = env["IPHONEBLOG_EPISODES_FAIL"] {
-            return FailingEpisodesSource(error: status == "offline" ? .offline : status == "403" ? .notMember : status == "401" ? .signedOut : .unavailable,
+            return FailingEpisodesSource(error: status == "offline" ? .offline : status == "403" ? .notMember : status == "401" ? .signedOut
+                                            : status.hasPrefix("5") ? .failed : .unavailable,
                                          message: env["IPHONEBLOG_EPISODES_FAIL_MESSAGE"])
         }
         #endif
@@ -501,6 +504,7 @@ final class EpisodesModel: ObservableObject {
         } catch let refusal as EpisodesRefusal {
             error = refusal.kind
             serverMessage = refusal.message
+            Self.log.error("episodes refused: \(String(describing: refusal.kind), privacy: .public) \(refusal.message ?? "-", privacy: .public)")
             forgetIfRefused()
         } catch let failure as EpisodesError {
             error = failure
@@ -508,6 +512,8 @@ final class EpisodesModel: ObservableObject {
             forgetIfRefused()
         } catch {
             self.error = ConnectionStatus.isNetwork(error) ? .offline : .failed
+            serverMessage = nil
+            Self.log.error("episodes failed: \(String(describing: error), privacy: .public)")
             ConnectionStatus.shared.report(error)
         }
         // Any answer but the list: nothing starts until a later load confirms again.
@@ -543,16 +549,25 @@ final class EpisodesModel: ObservableObject {
     var notice: String? {
         // With the kept page on screen too, once the route did not confirm it.
         guard hasLoaded, episodes.isEmpty || !playbackConfirmed else { return nil }
-        if let serverMessage, error != nil, error != .failed { return serverMessage }
+        guard let error else { return "Noch keine Videos." }
+        return Self.notice(for: error)
+    }
+
+    /// What a failed load says: always our own German words, never the server's text, which
+    /// came in English ("No route was found matching the URL and request method.", #316). The
+    /// server's words go to the log (`serverMessage`).
+    static func notice(for error: EpisodesError) -> String {
         switch error {
-        case .notMember?: return "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."
-        case .signedOut?: return "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an."
-        case .unavailable?: return "Die Videos sind gerade nicht erreichbar."
-        case .offline?: return "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist."
-        case .failed?: return "Die Videos ließen sich nicht laden."
-        case nil: return "Noch keine Videos."
+        case .notMember: "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."
+        case .signedOut: "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an."
+        // No route (404 `rest_no_route`), a redirect to the gate, a server error (5xx).
+        case .unavailable, .failed: unreachable
+        case .offline: "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist."
         }
     }
+
+    /// The route is missing or broken (#316).
+    static let unreachable = "#one ist gerade nicht erreichbar."
 
     /// More pages behind the ones loaded.
     var hasMore: Bool { next != nil }

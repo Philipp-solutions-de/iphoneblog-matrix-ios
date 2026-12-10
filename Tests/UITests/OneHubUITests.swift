@@ -511,19 +511,20 @@ final class OneHubUITests: XCTestCase {
         save(app, "backswipe-hub")
     }
 
-    /// A member whose episode route refuses (beta's WordPress did for every member, 403, builds
-    /// 220 to 352) sees WordPress's reason in the Videos section, never an empty space above
-    /// tiles.
-    func testRefusedEpisodesShowANotice() throws {
-        let reason = "Zu diesem Chat-Namen gibt es kein Konto."
-        let app = try launch(["IPHONEBLOG_EPISODES_FIXTURE": "0", "IPHONEBLOG_EPISODES_FAIL": "403",
-                              "IPHONEBLOG_EPISODES_FAIL_MESSAGE": reason])
+    /// The episode route is missing (beta's WordPress answered 404 `rest_no_route`, #316): the
+    /// Videos section says so in German with "Nochmal versuchen", never the server's English.
+    func testMissingRouteShowsAGermanNotice() throws {
+        let english = "No route was found matching the URL and request method."
+        let app = try launch(["IPHONEBLOG_EPISODES_FIXTURE": "0", "IPHONEBLOG_EPISODES_FAIL": "404",
+                              "IPHONEBLOG_EPISODES_FAIL_MESSAGE": english])
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.waitForExistence(timeout: 120), "the hub did not open")
         let notice = app.descendants(matching: .any)["one.videos.notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 30), "no notice where the cover flow would be")
-        XCTAssertTrue(app.staticTexts[reason].exists, "WordPress's reason is not shown")
+        XCTAssertTrue(app.staticTexts["#one ist gerade nicht erreichbar."].exists, "the German notice is missing")
+        XCTAssertTrue(app.buttons["Nochmal versuchen"].exists, "no Nochmal versuchen")
+        XCTAssertFalse(app.staticTexts[english].exists, "the server's text is on screen")
         XCTAssertFalse(app.buttons.matching(identifier: "one.episode").firstMatch.exists)
-        save(app, "one-videos-refused")
+        save(app, "one-videos-unreachable")
     }
 
     /// No network (phlp, #bugs 2026-12-05): a banner above the tab bar says so, and the videos'

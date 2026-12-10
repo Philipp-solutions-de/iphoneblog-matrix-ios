@@ -16,7 +16,7 @@ final class OneEpisodesTests: XCTestCase {
     /// shows only Räume"); while loading, and with episodes, no notice.
     func testEmptyOrFailedListHasANotice() async {
         for (error, words) in [(EpisodesError.notMember, "#one-Mitglieder"), (.signedOut, "Anmeldung"),
-                               (.unavailable, "nicht erreichbar"), (.failed, "nicht laden")] {
+                               (.unavailable, "nicht erreichbar"), (.failed, "nicht erreichbar")] {
             let model = EpisodesModel(source: FailingEpisodesSource(error: error))
             XCTAssertNil(model.notice, "a notice before loading")
             await model.load()
@@ -27,14 +27,31 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertNil(fixture.notice)
     }
 
-    /// WordPress's own reason replaces the generic words, so a screenshot names the check
-    /// that refused (beta answered 403 to every member, builds 220 to 352).
-    func testWordPressReasonIsShown() async {
-        let model = EpisodesModel(source: FailingEpisodesSource(error: .notMember, message: "Zu diesem Chat-Namen gibt es kein Konto."))
+    /// The server's own words never reach the screen (#316): beta's WordPress answered 404
+    /// `rest_no_route` with "No route was found matching the URL and request method.", and the
+    /// hub showed it. A 404, a 500 and a dropped network say our German words; a 401 and a 403
+    /// their own German reason. WordPress's text stays for the log.
+    func testServerTextIsNeverShown() async {
+        let english = "No route was found matching the URL and request method."
+        let cases: [(EpisodesSource, String)] = [
+            (FailingEpisodesSource(error: .unavailable, message: english), "#one ist gerade nicht erreichbar."),
+            (FailingEpisodesSource(error: .failed, message: "Internal Server Error"), "#one ist gerade nicht erreichbar."),
+            (FailingEpisodesSource(error: .signedOut, message: "Expired token"),
+             "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an."),
+            (FailingEpisodesSource(error: .notMember, message: "Zu diesem Chat-Namen gibt es kein Konto."),
+             "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."),
+            (FailingEpisodesSource(error: .offline), "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist."),
+        ]
+        for (source, expected) in cases {
+            let model = EpisodesModel(source: source)
+            await model.load()
+            XCTAssertEqual(model.notice, expected)
+        }
+        let model = EpisodesModel(source: FailingEpisodesSource(error: .unavailable, message: english))
         await model.load()
-        XCTAssertEqual(model.notice, "Zu diesem Chat-Namen gibt es kein Konto.")
-        XCTAssertEqual(EpisodesRefusal.message(in: Data(#"{"code":"one_episodes_member","message":"Die Folgen gibt es für #one-Mitglieder.","data":{"status":403}}"#.utf8)),
-                       "Die Folgen gibt es für #one-Mitglieder.")
+        XCTAssertEqual(model.serverMessage, english, "the server's words are kept for the log")
+        let body = Data(#"{"code":"rest_no_route","message":"No route was found matching the URL and request method.","data":{"status":404}}"#.utf8)
+        XCTAssertEqual(EpisodesRefusal.message(in: body), english)
         XCTAssertNil(EpisodesRefusal.message(in: Data("<html>".utf8)))
     }
 
