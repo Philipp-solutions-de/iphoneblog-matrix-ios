@@ -8,16 +8,16 @@ enum OneRoomIcon {
         case "allgemein": return "bubble.left.and.bubble.right"
         case "entertainment": return "face.smiling"
         case "market": return "tag"
-        case "software": return "room.software"
+        // The cube everywhere, as the web chat and the Foyer have it (Thorsten, 2026-12-10).
+        case "software": return "cube"
         case "bugs": return "ladybug"
         case "releases": return "shippingbox"
         default: return "number"
         }
     }
 
-    /// Our own symbols in Assets.xcassets, which weigh and scale like SF Symbols: "room.software",
-    /// Feather's rounded square, an empty app icon (design/icons, MIT).
-    static let custom: Set<String> = ["room.software"]
+    /// Our own symbols in Assets.xcassets, which weigh and scale like SF Symbols. None in use.
+    static let custom: Set<String> = []
 
     /// The symbol drawn: an asset for our own, else the system's.
     static func image(_ symbol: String) -> Image {

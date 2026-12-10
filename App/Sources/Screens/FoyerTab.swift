@@ -181,12 +181,8 @@ private struct FoyerRoomRow: View {
     /// "#allgemein", as the web chat writes a room.
     static func hashName(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
 
-    /// Philip's symbol; our own asset ones (`room.software`) draw nothing in a list's label, so
-    /// the Foyer takes the web chat's cube for them.
-    private var icon: Image {
-        let symbol = OneRoomIcon.symbol(forRoom: name)
-        return OneRoomIcon.custom.contains(symbol) ? Image(systemName: "cube") : Image(systemName: symbol)
-    }
+    /// Philip's symbol, the same in every view (OneRoomIcon).
+    private var icon: Image { OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name)) }
 
     private var unread: Bool { (summary?.unreadMessages ?? 0) > 0 || (summary?.unreadMentions ?? 0) > 0 }
 

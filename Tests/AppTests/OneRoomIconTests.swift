@@ -15,13 +15,7 @@ final class OneRoomIconTests: XCTestCase {
     }
 
     func testNameCaseDoesNotMatter() {
-        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "Software"), "room.software")
-    }
-
-    func testOurOwnSymbolIsASymbol() {
-        // A symbolset, not a picture: it takes the pills' font weight like the system's.
-        let image = UIImage(named: "room.software")
-        XCTAssertNotNil(image?.symbolConfiguration, "room.software is no symbol image")
+        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "Software"), "cube")
     }
 
     func testAnUnnamedRoomGetsTheNumberSign() {
