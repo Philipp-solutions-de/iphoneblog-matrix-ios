@@ -209,7 +209,9 @@ private struct MessageComposerStyleModifier<Header: View>: ViewModifier {
     let header: Header
     let contentIncludesPadding: Bool
     
-    private let composerShape = RoundedRectangle(cornerRadius: 21, style: .circular)
+    // iphoneblog: Slack's capsule with the + inside, round ends on its 54 pt line; a taller field
+    // keeps that radius (Thorsten, 2026-12-10).
+    private var composerShape: RoundedRectangle { RoundedRectangle(cornerRadius: leadingRoom > 0 ? 27 : 21, style: .circular) }
     private let horizontalPadding: CGFloat = Compound.supportsGlass ? 16 : 12
     
     func body(content: Content) -> some View {
