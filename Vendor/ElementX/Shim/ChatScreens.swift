@@ -443,13 +443,12 @@ private struct ChatRoomScreen: View {
     private var style: ChatKitStyle { ChatKitStyle.current }
 
     @Environment(\.chatRoomHeaderHidden) private var headerHidden
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var composerHeight: CGFloat = 0
     @Environment(\.chatTimelineTopFade) private var topFade
 
     var body: some View {
         TimelineView(timelineContext: timelineContext)
-            .environment(\.chatTimelineBottomInset, sizeClass == .regular ? composerHeight : nil)
+            .environment(\.chatTimelineBottomInset, composerHeight)
             .modifier(ChatTimelineTopFade(height: topFade))
             .background(.compound.bgCanvasDefault)
             .modifier(RoomHeader(hidden: headerHidden, title: title, subtitle: subtitle, style: style))
@@ -759,32 +758,23 @@ struct ChatJumpToEndButton: View {
     }
 }
 
-/// The ground under the composer. iPad (regular width): no ground, the messages run on under it,
-/// and the composer's own glass + and field float over them (Thorsten, 2026-12-10). iPhone: the canvas colour, as before.
+/// The ground under the composer, the same on every width (Thorsten, 2026-12-10: "same code"):
+/// no ground, the messages run on under the composer's own glass capsule ("no glass behind
+/// glass"), and fade out toward the bottom edge, as they fade in at a card's top: no hard cut.
+/// The timeline runs past the bottom edge, so the fade hangs from the composer, not from it.
 struct ChatComposerGround: ViewModifier {
-    @Environment(\.horizontalSizeClass) private var sizeClass
-
     func body(content: Content) -> some View {
-        if sizeClass == .regular {
-            // The + and the field are glass themselves (Element X on iOS 26); no glass behind
-            // them (Thorsten, 2026-12-10: "no glass behind glass").
-            // Under the glass, the messages fade out toward the card's bottom edge, as they fade
-            // in at its top: no hard cut there (Thorsten, 2026-12-10). The timeline runs past
-            // the card's edge, so the fade hangs from the composer, not from the timeline.
-            content.padding(.bottom, 8)
-                .background(alignment: .top) {
-                    LinearGradient(stops: [.init(color: .clear, location: 0)] + (1...8).map { i in
-                        let t = Double(i) / 8
-                        return .init(color: Color.compound.bgCanvasDefault.opacity(t * t * (3 - 2 * t)), location: t * 0.45)
-                    } + [.init(color: Color.compound.bgCanvasDefault, location: 1)],
-                    startPoint: .top, endPoint: .bottom)
-                    .frame(height: 120)
-                    .offset(y: 12)
-                    .allowsHitTesting(false)
-                }
-        } else {
-            content.background(Color.compound.bgCanvasDefault.ignoresSafeArea())
-        }
+        content.padding(.bottom, 8)
+            .background(alignment: .top) {
+                LinearGradient(stops: [.init(color: .clear, location: 0)] + (1...8).map { i in
+                    let t = Double(i) / 8
+                    return .init(color: Color.compound.bgCanvasDefault.opacity(t * t * (3 - 2 * t)), location: t * 0.45)
+                } + [.init(color: Color.compound.bgCanvasDefault, location: 1)],
+                startPoint: .top, endPoint: .bottom)
+                .frame(height: 120)
+                .offset(y: 12)
+                .allowsHitTesting(false)
+            }
     }
 }
 

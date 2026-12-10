@@ -15,7 +15,6 @@ struct ThreadTimelineScreen: View {
     private let composerToolbar: ComposerToolbar
     /// iphoneblog: the article discussion draws its own header above the thread.
     @Environment(\.chatThreadHeaderHidden) private var headerHidden
-    @Environment(\.horizontalSizeClass) private var sizeClass // iPhoneBlog: glass composer
     @State private var composerHeight: CGFloat = 0
     @Environment(\.chatTimelineTopFade) private var topFade // iPhoneBlog: the iPad card's soft top
     
@@ -29,7 +28,7 @@ struct ThreadTimelineScreen: View {
     
     var body: some View {
         TimelineView(timelineContext: timelineContext)
-            .environment(\.chatTimelineBottomInset, sizeClass == .regular ? composerHeight : nil)
+            .environment(\.chatTimelineBottomInset, composerHeight)
             .modifier(ChatTimelineTopFade(height: topFade))
             .background(.compound.bgCanvasDefault)
             .toolbarRole(RoomHeaderView.toolbarRole)
