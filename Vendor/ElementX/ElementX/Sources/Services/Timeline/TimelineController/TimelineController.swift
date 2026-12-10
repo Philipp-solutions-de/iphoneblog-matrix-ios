@@ -593,8 +593,14 @@ class TimelineController: TimelineControllerProtocol {
             guard let event = item as? EventBasedTimelineItemProtocol, event.isOutgoing, let eventID = event.id.eventID else { return nil }
             return .init(eventID: eventID, body: event.body, date: event.timestamp)
         }
-        let replies = ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID, timelineEventIDs: eventIDs,
-                                                     ownMessages: own)
+        // The SDK's own local echoes, by transaction: those replies have their row already.
+        let echoed = Set(items.compactMap { item -> String? in
+            guard !item.id.uniqueID.value.hasPrefix(Self.pendingPrefix) else { return nil }
+            return item.id.transactionID
+        })
+        let replies = PendingReplyBook.drawn(ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID,
+                                                                            timelineEventIDs: eventIDs, ownMessages: own),
+                                             echoedTransactions: echoed)
         guard !replies.isEmpty else { return }
         let ownID = roomProxy.ownUserID
         // The writer as their own rows show them (name, picture), else by ID.

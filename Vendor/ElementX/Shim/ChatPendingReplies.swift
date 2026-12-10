@@ -119,6 +119,14 @@ nonisolated struct PendingReplyBook: Equatable {
         return replies.filter { $0.roomID == roomID && $0.threadRootID == threadRootID }
     }
 
+    /// The replies to draw, given the transactions the timeline already shows as its own local
+    /// echo: a reply whose transaction the SDK draws stays in the book (the real event still
+    /// ends it) but gets no second row. The SDK's thread timeline started drawing local echoes,
+    /// and for a moment both stood under the new message (Alex O., 2026-12-10, ios#342).
+    static func drawn(_ replies: [PendingReply], echoedTransactions: Set<String>) -> [PendingReply] {
+        replies.filter { reply in reply.transactionID.map { !echoedTransactions.contains($0) } ?? true }
+    }
+
     /// Sent replies whose thread was never opened again are let go after a while.
     mutating func forgetSent(before date: Date) {
         replies.removeAll { $0.eventID != nil && $0.createdAt < date }

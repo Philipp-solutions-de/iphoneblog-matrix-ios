@@ -52,7 +52,7 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot abort sending on \(itemID).")
              return
-@@ -340,12 +362,27 @@
+@@ -340,11 +362,26 @@
      
      // MARK: - Sending
      
@@ -69,17 +69,16 @@
                       inReplyToEventID: String?,
                       intentionalMentions: IntentionalMentions) async {
          MXLog.info("Send message in \(roomID)")
-         
++        
 +        // iphoneblog: a reply in a thread shows at once (Shim/ChatPendingReplies): the SDK's
 +        // thread timeline has no local echo.
 +        var pendingID: String?
 +        if case .thread(let rootEventID) = timelineKind {
 +            pendingID = ChatPendingReplies.shared.add(roomID: roomID, threadRootID: rootEventID, body: message, html: html)
 +        }
-+        
+         
          switch await activeTimeline.sendMessage(message,
                                                  html: html,
-                                                 inReplyToEventID: inReplyToEventID,
 @@ -356,6 +393,7 @@
              await donateSendMessageIntent()
          case .failure(let error):
@@ -96,7 +95,7 @@
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -516,14 +555,111 @@
+@@ -516,14 +555,117 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -138,8 +137,14 @@
 +            guard let event = item as? EventBasedTimelineItemProtocol, event.isOutgoing, let eventID = event.id.eventID else { return nil }
 +            return .init(eventID: eventID, body: event.body, date: event.timestamp)
 +        }
-+        let replies = ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID, timelineEventIDs: eventIDs,
-+                                                     ownMessages: own)
++        // The SDK's own local echoes, by transaction: those replies have their row already.
++        let echoed = Set(items.compactMap { item -> String? in
++            guard !item.id.uniqueID.value.hasPrefix(Self.pendingPrefix) else { return nil }
++            return item.id.transactionID
++        })
++        let replies = PendingReplyBook.drawn(ChatPendingReplies.shared.open(roomID: roomID, threadRootID: rootEventID,
++                                                                            timelineEventIDs: eventIDs, ownMessages: own),
++                                             echoedTransactions: echoed)
 +        guard !replies.isEmpty else { return }
 +        let ownID = roomProxy.ownUserID
 +        // The writer as their own rows show them (name, picture), else by ID.
@@ -159,7 +164,7 @@
 +                                              canBeRepliedTo: false, sender: sender,
 +                                              content: .init(body: reply.body), properties: properties))
 +        }
-+    }
+     }
 +
 +    /// The unique IDs of ChatKit's own rows for pending thread replies start so
 +    /// (TimelineTableViewController swaps such a row for its event without animating).
@@ -177,7 +182,7 @@
 +        if let indicator { items.append(indicator) }
 +        timelineItems = items
 +        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
-     }
++    }
 +
 +    /// The transaction behind a row ChatKit drew for a pending thread reply, once the send queue
 +    /// named it.
@@ -208,7 +213,7 @@
      
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
-@@ -570,6 +706,9 @@
+@@ -570,6 +712,9 @@
              return newTimelineItems
          }.value
          
@@ -218,7 +223,7 @@
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
          case .paginating:
-@@ -602,6 +741,11 @@
+@@ -602,6 +747,11 @@
              let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
              
              if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {
