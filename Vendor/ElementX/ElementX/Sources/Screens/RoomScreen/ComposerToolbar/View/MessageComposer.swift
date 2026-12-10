@@ -211,7 +211,7 @@ private struct MessageComposerStyleModifier<Header: View>: ViewModifier {
     
     // iphoneblog: Slack's capsule with the + inside, round ends on its 54 pt line; a taller field
     // keeps that radius (Thorsten, 2026-12-10).
-    private var composerShape: RoundedRectangle { RoundedRectangle(cornerRadius: leadingRoom > 0 ? 27 : 21, style: .circular) }
+    private var composerShape: RoundedRectangle { RoundedRectangle(cornerRadius: trailingRoom > 0 ? 27 : 21, style: .circular) }
     private let horizontalPadding: CGFloat = Compound.supportsGlass ? 16 : 12
     
     func body(content: Content) -> some View {
@@ -245,7 +245,7 @@ private struct MessageComposerStyleModifier<Header: View>: ViewModifier {
             
             content
                 .tint(.compound.iconAccentTertiary)
-                .padding(.vertical, contentIncludesPadding ? 0 : (leadingRoom > 0 ? 16 : (Compound.supportsGlass ? 11 : 10)))
+                .padding(.vertical, contentIncludesPadding ? 0 : (trailingRoom > 0 ? 16 : (Compound.supportsGlass ? 11 : 10)))
                 .padding(.horizontal, contentIncludesPadding ? 0 : horizontalPadding)
                 .padding(.trailing, trailingRoom)
                 .padding(.leading, leadingRoom)
