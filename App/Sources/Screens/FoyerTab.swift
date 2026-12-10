@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 
 /// The wide layout's chat tabs (an iPad's regular-width window, `Router.wide`; Thorsten,
@@ -35,11 +36,29 @@ struct FoyerTab: View {
     var body: some View {
         WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly,
                        detailIsCard: false) {
-            List(selection: selection) {
+            List {
                 ForEach(rooms) { room in
-                    FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
-                                 iconOnly: railOnly)
-                        .tag(Router.FoyerItem.room(room.id))
+                    let item = Router.FoyerItem.room(room.id)
+                    let chosen = router.foyerSelection == item
+                    Button { selection.wrappedValue = item } label: {
+                        FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
+                                     iconOnly: railOnly, chosen: chosen)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: 0, trailing: 14))
+                    // Hairlines between the rooms from the name on, as Mail draws them.
+                    .listRowSeparator(railOnly ? .hidden : .visible)
+                    .listRowSeparatorTint(Color(.separator))
+                    // The open room on a rounded teal ground, as Mail marks its open message
+                    // (Thorsten, 2026-12-10).
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(chosen ? Theme.teal : .clear)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                    )
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
             .listStyle(.plain)
@@ -53,11 +72,11 @@ struct FoyerTab: View {
                             destination(route).miniPlayerRoom(router)
                         }
                 }
-                .modifier(WideCard())
+                .modifier(WideCard(liftsBar: true))
                 if let thread = router.foyerThread {
                     // Room 55, thread 45 (Thorsten, 2026-12-10), each a card.
                     threadColumn(thread)
-                        .modifier(WideCard())
+                        .modifier(WideCard(liftsBar: true))
                         .padding(.leading, WideListDetail<EmptyView, EmptyView>.gap)
                         .frame(width: box.size.width * 0.45)
                         .transition(.move(edge: .trailing))
@@ -133,6 +152,7 @@ private struct FoyerRoomRow: View {
     let room: ChatSession.OneRoom
     let summary: RoomSummary?
     var iconOnly = false
+    var chosen = false
 
     private var name: String { room.name.hasPrefix("#") ? String(room.name.dropFirst()) : room.name }
 
@@ -152,6 +172,7 @@ private struct FoyerRoomRow: View {
         if iconOnly {
             icon
                 .font(.title3)
+                .foregroundStyle(chosen ? .white : Theme.teal)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .overlay(alignment: .topTrailing) {
@@ -170,16 +191,23 @@ private struct FoyerRoomRow: View {
                 Text(Self.hashName(name))
                 Spacer()
                 if let summary, summary.unreadMentions > 0 {
-                    Text("@").font(.subheadline.weight(.bold)).foregroundStyle(Theme.teal)
+                    Text("@").font(.subheadline.weight(.bold)).foregroundStyle(chosen ? .white : Theme.teal)
                 } else if let summary, summary.unreadMessages > 0 {
+                    // A count in a round badge, as Mail and Messages mark unread.
                     Text(summary.unreadMessages > 99 ? "99+" : "\(summary.unreadMessages)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(chosen ? Theme.teal : .white)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(chosen ? Color.white : Theme.teal, in: Capsule())
                 }
             }
         } icon: {
-            icon
+            icon.font(.system(size: 16))
         }
+        .foregroundStyle(chosen ? .white : .primary)
+        .tint(chosen ? .white : Theme.teal)
+        .padding(.vertical, 4)
         .accessibilityIdentifier("foyer.room.\(name)")
     }
 }
@@ -194,6 +222,7 @@ struct ThreadsTab: View {
     var body: some View {
         WideListDetail(title: "Threads", listWidth: 380) {
             ChatScreens.element.threadsScreen(host: session)
+                .environment(\.chatSelectedThread, router.threadsSelection?.rootEventID)
         } detail: {
             NavigationStack {
                 if let thread = router.threadsSelection {
@@ -249,6 +278,17 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
 
     /// The floating tab bar's height below the status bar, plus a gap.
     static var tabBarClearance: CGFloat { 62 }
+    /// The status bar's height, beside which the floating tab bar stands.
+    private static var statusBar: CGFloat { 24 }
+
+    /// The safe area's top as measured: iPadOS sometimes counts the floating tab bar into it and
+    /// sometimes not, which doubled the gap above the cards now and then (Thorsten, 2026-12-10).
+    @State private var safeTop: CGFloat = 24
+
+    /// From the safe area's top to just below the tab bar, whichever way iPadOS counted it.
+    private var clearance: CGFloat {
+        max(8, Self.statusBar + Self.tabBarClearance - safeTop)
+    }
 
     @ViewBuilder private var header: some View {
         let folded = railOnly?.wrappedValue ?? false
@@ -258,6 +298,7 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
             .padding(.horizontal, 20)
             .accessibilityAddTraits(.isHeader)
             .accessibilityHidden(folded)
+            .padding(.bottom, 12)
     }
 
     /// The fold handle sits on the hairline, halfway down, as a small round chevron: it moves the
@@ -295,11 +336,12 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
             .zIndex(1)
             detail()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .modifier(WideCard(on: detailIsCard))
+                .modifier(WideCard(on: detailIsCard, liftsBar: true))
         }
         .padding(.horizontal, Self.gap)
-        .padding(.top, Self.tabBarClearance)
+        .padding(.top, clearance)
         .padding(.bottom, Self.gap)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
     }
 }
@@ -307,9 +349,16 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
 /// One card of the wide layout: our background, rounded as the system's grouped cards.
 struct WideCard: ViewModifier {
     var on = true
+    /// A navigation bar at the card's top: iPadOS 26 gives it a top margin meant for the screen's
+    /// edge, which inside a card leaves the title a bar too low (Thorsten, 2026-12-10).
+    var liftsBar = false
     func body(content: Content) -> some View {
         if on {
             content
+                .padding(.top, liftsBar ? -38 : 0)
+                // The floating tab bar hands its height to the bars inside as a top inset; the
+                // card already stands below it, so the room's title would sit a bar too low.
+                .ignoresSafeArea(.container, edges: .top)
                 .background(Theme.background)
                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         } else {

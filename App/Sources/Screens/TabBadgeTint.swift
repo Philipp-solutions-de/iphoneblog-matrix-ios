@@ -39,7 +39,26 @@ struct TabBadgeTint: UIViewRepresentable {
                 bar.standardAppearance = appearance
                 bar.scrollEdgeAppearance = appearance
                 bar.items?.forEach { $0.badgeColor = colour }
+                // The iPad's floating tab bar at the top draws its own badges, red, and takes no
+                // appearance: paint them teal where they stand (Thorsten, 2026-12-10).
+                if window.traitCollection.userInterfaceIdiom == .pad {
+                    Self.paintBadges(in: window, colour: colour)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Self.paintBadges(in: window, colour: colour) }
+                }
             }
+        }
+
+        /// Every view of a badge in the window: its fill in our colour.
+        static func paintBadges(in view: UIView, colour: UIColor) {
+            if String(describing: type(of: view)).localizedCaseInsensitiveContains("badge") {
+                if view.backgroundColor != nil, view.backgroundColor != .clear { view.backgroundColor = colour }
+                for sub in view.subviews where sub.backgroundColor != nil && sub.backgroundColor != .clear {
+                    sub.backgroundColor = colour
+                }
+                (view as? UIImageView)?.tintColor = colour
+                view.subviews.compactMap { $0 as? UIImageView }.forEach { $0.tintColor = colour }
+            }
+            view.subviews.forEach { paintBadges(in: $0, colour: colour) }
         }
     }
 }

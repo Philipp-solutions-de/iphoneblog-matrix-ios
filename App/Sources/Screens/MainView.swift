@@ -242,7 +242,8 @@ struct MainView: View {
         }
         // Wide: "Ich" is the profile button at the top right, level with the tab bar.
         .overlay(alignment: .topTrailing) {
-            if let session, router.wide {
+            // Not over the search field the tab bar turns into (Thorsten, 2026-12-10).
+            if let session, router.wide, router.tab != .search {
                 ProfileButton(session: session) { router.showMe = true }
                     .padding(.trailing, 24)
                     .padding(.top, 6)

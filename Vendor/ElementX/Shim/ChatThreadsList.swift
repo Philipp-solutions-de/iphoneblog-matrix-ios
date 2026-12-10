@@ -821,6 +821,7 @@ nonisolated enum ChatThreadMenu {
 }
 
 struct ChatThreadsListView: View {
+    @Environment(\.chatSelectedThread) private var selectedThread
     @StateObject var model: ChatThreadsListModel
     @ObservedObject private var pins = ChatThreadPins.shared
     @ObservedObject private var hidden = ChatThreadHidden.shared
@@ -1006,6 +1007,18 @@ struct ChatThreadsListView: View {
         } label: {
             ChatThreadRow(entry: entry, isUnread: ChatThreadSeen.showsUnread(entry), compact: compact,
                           mediaProvider: mediaProvider)
+                // The thread open beside the list (iPad): a teal ground and rim, as the Foyer marks
+                // its open room (Thorsten, 2026-12-10).
+                .overlay {
+                    if selectedThread == entry.rootEventID {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(ChatKitStyle.current.colors.accent.opacity(0.14))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(ChatKitStyle.current.colors.accent, lineWidth: 2))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityAddTraits(selectedThread == entry.rootEventID ? .isSelected : [])
         }
         .buttonStyle(.plain)
         // Right: pin or unpin (#one's rooms). Left: "Gelesen" while the thread is unread, else hide
@@ -1199,4 +1212,9 @@ struct ChatThreadRow: View {
     private var newCount: Int? {
         activity.newReplies(roomID: entry.roomID, rootEventID: entry.rootEventID, followed: entry.isMine)
     }
+}
+
+public extension EnvironmentValues {
+    /// The root event of the thread open beside the threads list, which the list marks (iPad).
+    @Entry var chatSelectedThread: String?
 }
