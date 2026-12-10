@@ -146,9 +146,12 @@ final class ThreadNameUITests: XCTestCase {
         XCTAssertTrue(waitForHeader(app, containing: "Schon benannt \(stamp)", timeout: 120), "the thread did not open with its name")
         sleep(5) // the right to rename is known by now
         XCTAssertFalse(app.buttons["thread.menu"].exists, "a member got the thread menu on a named thread")
-        // Only the back button is left in the bar: no item on the right at all.
+        // Only the back button is left in the thread's header (in its page over the room, #330):
+        // no item on the right at all.
         let header = app.buttons["thread.header"]
-        let right = app.navigationBars.buttons.allElementsBoundByIndex.filter { $0.frame.minX > header.frame.maxX - 1 }
+        let bar = app.descendants(matching: .any)["thread.pageHeader"]
+        let buttons = bar.exists ? bar.buttons : app.navigationBars.buttons
+        let right = buttons.allElementsBoundByIndex.filter { $0.frame.minX > header.frame.maxX - 1 }
         XCTAssertTrue(right.isEmpty, "something sits right of the header: \(right.map(\.debugDescription))")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "member-thread"; shot.lifetime = .keepAlways; add(shot)
     }

@@ -159,8 +159,18 @@ public struct ChatKitStyle {
 public final class ChatHeaderRoots: ObservableObject {
     public static let shared = ChatHeaderRoots()
     @Published public private(set) var roots: Set<String> = []
+    /// Of those, the threads without a reply (#320): the screen shows "Noch keine Antworten" under
+    /// the header instead of the start post's count and date at the bottom.
+    @Published public private(set) var empty: Set<String> = []
     public func show(_ rootEventID: String) { if !roots.contains(rootEventID) { roots.insert(rootEventID) } }
-    public func hide(_ rootEventID: String) { roots.remove(rootEventID) }
+    public func hide(_ rootEventID: String) {
+        roots.remove(rootEventID)
+        empty.remove(rootEventID)
+    }
+    public func setEmpty(_ rootEventID: String, _ isEmpty: Bool) {
+        if isEmpty, !empty.contains(rootEventID) { empty.insert(rootEventID) }
+        if !isEmpty, empty.contains(rootEventID) { empty.remove(rootEventID) }
+    }
 }
 
 public extension EnvironmentValues {

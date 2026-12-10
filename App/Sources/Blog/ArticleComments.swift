@@ -11,6 +11,9 @@ struct ArticleComments: View {
     @ObservedObject var router: Router
     /// The footer's height changed (loading → replies); the web model places it again.
     var resized: (CGFloat) -> Void = { _ in }
+    /// Opens the article's discussion; nil: in the Blog tab. A post opened from the search
+    /// pushes it over the search instead (#323).
+    var discussion: ((URL) -> Void)?
 
     enum LoadState: Equatable { case loading, ready, empty, failed }
 
@@ -81,7 +84,7 @@ struct ArticleComments: View {
     }
 
     private func openDiscussion() {
-        router.blogPath.append(.article(article))
+        if let discussion { discussion(article) } else { router.blogPath.append(.article(article)) }
     }
 
     /// The existing thread only: a reader who scrolls to the end makes no thread; a tap on

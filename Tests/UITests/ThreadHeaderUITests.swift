@@ -88,6 +88,12 @@ final class ThreadHeaderUITests: XCTestCase {
         let header = app.descendants(matching: .any)["thread.header"]
         XCTAssertTrue(header.waitForExistence(timeout: 120), "thread did not open")
         sleep(2)
+        // Over the room, the back arrow and the menu are part of the thread's page, not of a
+        // navigation bar, so the back swipe moves them with the page (#330).
+        let back = app.buttons["thread.back"]
+        XCTAssertTrue(back.exists, "no back button in the thread's page")
+        XCTAssertEqual(app.navigationBars.count, 0, "a navigation bar over the thread: its items move on their own")
+        let resting = (back: back.frame, header: header.frame)
         // From the screen's edge a fifth of the way, slowly, hold still, and let go: the pop
         // cancels. A third of the way with a short hold completed the pop on CI's slower runner.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
@@ -96,7 +102,8 @@ final class ThreadHeaderUITests: XCTestCase {
         sleep(2)
         XCTAssertTrue(header.exists, "the swipe left the thread instead of cancelling")
         save(app, "cancelled-swipe")
-        let back = app.navigationBars.buttons.firstMatch
+        XCTAssertEqual(back.frame.minX, resting.back.minX, accuracy: 1, "the back button did not come back with the page")
+        XCTAssertEqual(header.frame.minX, resting.header.minX, accuracy: 1, "the header did not come back with the page")
         XCTAssertGreaterThanOrEqual(header.frame.minX, back.frame.maxX - 1,
                                     "the header runs under the back button: \(header.frame) vs \(back.frame)")
         XCTAssertLessThanOrEqual(header.frame.maxX, app.frame.width - 8, "the header runs off the screen: \(header.frame)")
@@ -127,7 +134,7 @@ final class ThreadHeaderUITests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "thread.header").count, 1, "a second thread opened")
 
         // In the room, the right swipe still answers in the thread.
-        app.navigationBars.buttons.firstMatch.tap()
+        app.tapBack()
         let roomComposer = app.textViews["Nachricht an #Allgemein"]
         XCTAssertTrue(roomComposer.waitForExistence(timeout: 30), "not back in the room")
         sleep(2)
@@ -169,7 +176,7 @@ final class ThreadHeaderUITests: XCTestCase {
         // A single tap opens a message's thread; the double tap's first tap may do so. Back to
         // the room for the long press.
         if app.descendants(matching: .any)["thread.header"].exists {
-            app.navigationBars.buttons.firstMatch.tap()
+            app.tapBack()
             XCTAssertTrue(composer.waitForExistence(timeout: 10))
             sleep(1)
         }

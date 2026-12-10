@@ -173,7 +173,9 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     private var webLoginRetries = 0
     private let log = Logger(subsystem: Brand.bundleID, category: "blog")
 
-    init(start: URL) {
+    /// `webBackSwipe`: the edge swipe goes back in the page's history. Off for a post over the
+    /// search, where the swipe belongs to the navigation stack and returns to the hits (#323).
+    init(start: URL, webBackSwipe: Bool = true) {
         self.start = start
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
@@ -193,7 +195,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.backgroundColor = background
         webView.scrollView.backgroundColor = background
         webView.underPageBackgroundColor = background
-        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsBackForwardNavigationGestures = webBackSwipe
         webView.navigationDelegate = self
         webView.uiDelegate = self
         #if DEBUG
@@ -575,7 +577,10 @@ enum BlogLinks {
 enum BlogLayout {
     /// Nothing wider than the screen: the page cannot slide sideways, and a too-wide picture is
     /// cut at the screen's edge instead of pushing the text out. The real fix is the theme's.
-    static let css = "html, body { overflow-x: clip !important; max-width: 100vw; }"
+    /// `body` only: on `html` the rule stopped the theme's `body { overflow-y: auto }` from
+    /// passing to the page, so `body` became a scroll box and the article's sticky headline
+    /// scrolled away (#318).
+    static let css = "body { overflow-x: clip !important; max-width: 100vw; }"
 
     /// Clear space between the page's last link and the tab bar, so it is easy to tap (#203,
     /// phlp on build 658: clearing the bar alone sat too close to it).

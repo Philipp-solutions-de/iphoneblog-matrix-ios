@@ -38,7 +38,7 @@ final class ModerationUITests: XCTestCase {
     }
 
     private func back(_ app: XCUIApplication) {
-        app.navigationBars.buttons.firstMatch.tap()
+        app.tapBack()
     }
 
     /// Ich › Privatsphäre: the blocked list opens (empty for the test user) and the moderation

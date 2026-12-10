@@ -47,7 +47,7 @@ final class ThreadGapUITests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 30), "Für dich opened no thread")
         XCTAssertTrue(text(app, "Erste Antwort").waitForExistence(timeout: 20), "the first reply is not in the thread")
         sleep(3)
-        app.navigationBars.buttons.firstMatch.tap()
+        app.tapBack()
         XCTAssertTrue(header.waitForNonExistence(timeout: 10), "the thread did not close")
 
         // Away; the room moves on by more than a sync's worth, the newest reply in the middle.

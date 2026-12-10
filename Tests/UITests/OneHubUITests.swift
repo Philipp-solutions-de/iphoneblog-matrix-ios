@@ -97,7 +97,7 @@ final class OneHubUITests: XCTestCase {
                 if app.textViews["Antworten…"].waitForExistence(timeout: 20) {
                     sleep(2)
                     check(app, "one-\(name)-thread")
-                    app.navigationBars.buttons.firstMatch.tap()
+                    app.tapBack()
                 }
             }
             // A room has no navigation bar (2026-12-07): back to the hub by the "one" tab.
@@ -108,7 +108,7 @@ final class OneHubUITests: XCTestCase {
                 threads.tap()
                 sleep(2)
                 check(app, "one-\(name)-threads")
-                app.navigationBars.buttons.firstMatch.tap()
+                app.tapBack()
             }
 
             app.buttons["one.videos.all"].tap()

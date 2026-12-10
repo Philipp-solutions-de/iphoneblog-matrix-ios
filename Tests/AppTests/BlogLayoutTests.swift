@@ -7,6 +7,9 @@ import XCTest
 final class BlogLayoutTests: XCTestCase {
     func testThePageIsClippedSidewaysNotScrolledBack() {
         XCTAssertTrue(BlogLayout.css.contains("overflow-x: clip"))
+        // On `html` it keeps the theme's sticky headline from sticking (#318).
+        XCTAssertTrue(BlogLayout.css.hasPrefix("body {"), BlogLayout.css)
+        XCTAssertFalse(BlogLayout.css.contains("html"), BlogLayout.css)
         let script = BlogLayout.clipSideways
         XCTAssertTrue(script.source.contains(BlogLayout.css))
         XCTAssertTrue(script.isForMainFrameOnly)
