@@ -139,8 +139,11 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
     /// In one room (`inRoom`) only Alle and Slack: posts, videos and links carry no room, and
     /// Foyer would show what Alle shows.
     static func visible(signedIn: Bool, inRoom: Bool = false) -> [SiteSearchFilter] {
-        let all = signedIn ? allCases : allCases.filter { $0 != .slack }
-        return inRoom ? all.filter { $0 == .all || $0 == .slack } : all
+        // No Slack chip for anyone for now (Thorsten, 2026-12-10: "filter it away in UI"); its
+        // removal from the search itself is another session's work.
+        let all = allCases.filter { $0 != .slack }
+        _ = signedIn
+        return inRoom ? all.filter { $0 == .all } : all
     }
 
     /// The chip's number from the answer's per-type counts (the Slack chip's under "slack").
