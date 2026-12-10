@@ -763,24 +763,22 @@ struct ChatComposerGround: ViewModifier {
 }
 
 /// The messages fade in over the timeline's top `height` points (the iPad card's edge), along a
-/// smooth curve; overlays such as the floating date stay sharp in front.
+/// smooth curve. A gradient of the card's colour over them, not a mask: the composer's glass
+/// cannot see through a masked layer, and it turned flat (Thorsten, 2026-12-10). Overlays added
+/// after it, such as the floating date, stay sharp in front.
 struct ChatTimelineTopFade: ViewModifier {
     let height: CGFloat
 
     func body(content: Content) -> some View {
-        if height > 0 {
-            content.mask {
-                VStack(spacing: 0) {
-                    LinearGradient(stops: (0...8).map { i in
-                        let t = Double(i) / 8
-                        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
-                    }, startPoint: .top, endPoint: .bottom)
-                    .frame(height: height)
-                    Color.black
-                }
+        content.overlay(alignment: .top) {
+            if height > 0 {
+                LinearGradient(stops: (0...8).map { i in
+                    let t = Double(i) / 8
+                    return .init(color: Color.compound.bgCanvasDefault.opacity(1 - t * t * (3 - 2 * t)), location: t)
+                }, startPoint: .top, endPoint: .bottom)
+                .frame(height: height)
+                .allowsHitTesting(false)
             }
-        } else {
-            content
         }
     }
 }

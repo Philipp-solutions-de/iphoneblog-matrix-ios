@@ -63,12 +63,15 @@ struct ForYouView: View {
             ResolvedThreadScreen(thread: thread, screens: screens, session: session, router: router, atFirstNew: true)
                 // The thread is #one's: the #one red, as in the chat tab.
                 .environment(\.oneTint, true)
+                .modifier(CardChatOnWide(wide: router.wide))
         case .message(let roomID, let eventID):
             ForYouRoomScreen(roomID: roomID, eventID: eventID, screens: screens, session: session)
                 .environment(\.oneTint, true)
+                .modifier(CardChatOnWide(wide: router.wide))
         case .room(let roomID):
             ForYouRoomScreen(roomID: roomID, eventID: nil, screens: screens, session: session)
                 .environment(\.oneTint, true)
+                .modifier(CardChatOnWide(wide: router.wide))
         case .discussion(let root):
             DiscussionView(route: .thread(rootEventID: root), session: session, router: router)
         }
@@ -382,5 +385,13 @@ struct ConversationRow: View {
         parts.append(MentionRow.shortTime(conversation.date))
         if isNew { parts.append("\(conversation.unread) ungelesen") }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// The Foyer's card layout for a chat opened from "Für dich", on the iPad only.
+private struct CardChatOnWide: ViewModifier {
+    let wide: Bool
+    func body(content: Content) -> some View {
+        if wide { content.modifier(CardChat()) } else { content }
     }
 }

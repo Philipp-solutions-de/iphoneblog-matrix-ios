@@ -146,15 +146,7 @@ struct FoyerTab: View {
                 .environment(\.chatRoomHeaderHidden, true)
                 .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.hidden, for: .navigationBar)
-                // The fade is the timeline's own, under the floating date (ChatRoomScreen).
-                .environment(\.chatTimelineTopFade, EdgeFade.fade)
-                // The card's colour behind the fade: without it the fade also took the room's own
-                // ground, and in dark mode the card's top ran to black (Thorsten, 2026-12-10).
-                .background(Theme.background)
-                // Undoes the card's lift (WideCard) to the point, so the chat starts at the card's
-                // top edge: 8 points more left a white strip and a hard line (Thorsten, 2026-12-10).
-                .padding(.top, 16)
+                .modifier(CardChat())
         case nil:
             ProgressView()
         }
@@ -255,6 +247,7 @@ struct ThreadsTab: View {
             NavigationStack {
                 if let thread = router.threadsSelection {
                     ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+                        .modifier(CardChat())
                         .id(thread)
                         .transition(.identity)
                         .miniPlayerRoom(router)
@@ -405,6 +398,21 @@ struct EdgeFade: ViewModifier {
             }
         // No material band: its tint drew a grey strip, light even in dark mode (Thorsten,
         // 2026-12-10: "just blur and transparency").
+    }
+}
+
+/// A chat at the top of an iPad card, laid out as the Foyer's room, the lead (Thorsten,
+/// 2026-12-10): no bar, the messages from the card's top edge, fading in there (the timeline's
+/// own fade, under the floating date). The list beside it names what is open.
+struct CardChat: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .toolbar(.hidden, for: .navigationBar)
+            // The card's colour behind it: in dark mode the top otherwise ran to black.
+            .background(Theme.background)
+            // Undoes the card's lift (WideCard) to the point: 8 points more left a white strip
+            // and a hard line.
+            .padding(.top, 16)
     }
 }
 
