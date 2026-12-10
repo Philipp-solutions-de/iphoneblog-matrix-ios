@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 import UIKit
 import WebKit
 
@@ -55,13 +56,40 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         kind == "podcast" || kind == "audio" || (!files.isEmpty && files.allSatisfy { $0.mime?.hasPrefix("audio/") == true })
     }
 
-    /// The small line above the title: "KW 42", "Folge 527", or nothing. No "Podcast" on screen
-    /// (2026-12-08: "nur KW …"); the headphones badge and the filter "Audio" say it.
-    var kindLabel: String? { isAudio ? week.map { "KW \($0)" } : numberLabel }
+    /// The small line above the title: "KW 42/2026", "Folge 527", or nothing. No "Podcast" on
+    /// screen (2026-12-08: "nur KW …"); the headphones badge and the filter "Audio" say it.
+    var kindLabel: String? { isAudio ? weekLabel : numberLabel }
 
-    /// What VoiceOver reads for the kind: "Podcast · KW 42", "Folge 527". The screen drops
+    /// What VoiceOver reads for the kind: "Podcast · KW 42/2026", "Folge 527". The screen drops
     /// "Podcast", the ear still needs it.
-    var spokenKindLabel: String? { isAudio ? (["Podcast"] + [week.map { "KW \($0)" }].compactMap { $0 }).joined(separator: " · ") : numberLabel }
+    var spokenKindLabel: String? { isAudio ? (["Podcast"] + [weekLabel].compactMap { $0 }).joined(separator: " · ") : numberLabel }
+
+    /// "KW 48/2026", as the web chat writes it (#314): a week number alone is ambiguous. The year
+    /// is the ISO week-based year, so the week of 29 Dec 2025 reads "KW 1/2026".
+    var weekLabel: String? {
+        guard let week else { return nil }
+        guard let date = publishedDate else { return "KW \(week)" }
+        return "KW \(week)/\(Self.weekYear(week: week, published: date))"
+    }
+
+    /// The ISO week-based year of `week`, from the date the episode came out. The route's week is
+    /// the title's; a podcast for week 52 that came out in the first days of January belongs to
+    /// the year before, and one for week 1 out in late December to the year after.
+    static func weekYear(week: Int, published date: Date, calendar: Calendar = isoCalendar) -> Int {
+        let parts = calendar.dateComponents([.weekOfYear, .yearForWeekOfYear], from: date)
+        let year = parts.yearForWeekOfYear ?? calendar.component(.year, from: date)
+        let dateWeek = parts.weekOfYear ?? week
+        if week >= 50, dateWeek <= 3 { return year - 1 }
+        if week <= 3, dateWeek >= 50 { return year + 1 }
+        return year
+    }
+
+    /// ISO 8601 weeks (Monday first, week 1 holds the first Thursday) in Germany's time zone.
+    static let isoCalendar: Calendar = {
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin") ?? .current
+        return calendar
+    }()
 
     enum CodingKeys: String, CodingKey {
         case postID = "post_id", number, title, published, durationS = "duration_s", videoID = "video_id"
@@ -94,14 +122,14 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     /// "Folge 527", or nothing for an item without a number.
     var numberLabel: String? { number.map { "Folge \($0)" } }
 
-    /// "Fr., 14. Nov.", as the design writes dates.
+    /// "Fr., 14. Nov. 2025": always with the year (#314), as the web chat writes dates.
     var dateLabel: String {
         guard let date = publishedDate else { return "" }
         return Self.dateFormat.string(from: date)
     }
 
-    /// "3. Nov.": the short date in the cover flow's caption, without the weekday (Thorsten,
-    /// 2026-12-06, design D).
+    /// "3. Nov. 2026": the short date in the cover flow's caption, without the weekday (Thorsten,
+    /// 2026-12-06, design D), with the year (#314).
     var shortDateLabel: String {
         guard let date = publishedDate else { return "" }
         return Self.shortDateFormat.string(from: date)
@@ -138,14 +166,16 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         format.locale = Locale(identifier: "de_DE")
         // A fixed pattern: the template "EEE d MMM" comes out as "Di. 17. Nov." or "Di., 17. Nov."
         // depending on the OS's ICU data, and CI and the phones differ.
-        format.dateFormat = "EEE, d. MMM"
+        format.timeZone = isoCalendar.timeZone
+        format.dateFormat = "EEE, d. MMM y"
         return format
     }()
 
     private static let shortDateFormat: DateFormatter = {
         let format = DateFormatter()
         format.locale = Locale(identifier: "de_DE")
-        format.dateFormat = "d. MMM"
+        format.timeZone = isoCalendar.timeZone
+        format.dateFormat = "d. MMM y"
         return format
     }()
 
@@ -426,9 +456,10 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var total = 0
     @Published private(set) var error: EpisodesError?
     @Published private(set) var hasLoaded = false
-    /// WordPress's own words for a refusal ("Zu diesem Chat-Namen gibt es kein Konto."): the
-    /// notice shows them, so a screenshot names the check that refused.
-    @Published private(set) var serverMessage: String?
+    /// WordPress's own words for a refusal ("No route was found matching the URL and request
+    /// method."): for the log only, never on screen (#316: the notice is ours, in German).
+    private(set) var serverMessage: String?
+    private static let log = Logger(subsystem: Brand.bundleID, category: "episodes")
     /// #one episodes play only after the server has confirmed access in this session: true once
     /// `load()` got the list from the route in this process, false again when a later `load()`
     /// is refused, fails or finds no network. The kept page shows before that, but nothing in it
@@ -478,7 +509,8 @@ final class EpisodesModel: ObservableObject {
         }
         // A route that refuses, as beta's did for every member (IPHONEBLOG_EPISODES_FAIL=403).
         if let status = env["IPHONEBLOG_EPISODES_FAIL"] {
-            return FailingEpisodesSource(error: status == "offline" ? .offline : status == "403" ? .notMember : status == "401" ? .signedOut : .unavailable,
+            return FailingEpisodesSource(error: status == "offline" ? .offline : status == "403" ? .notMember : status == "401" ? .signedOut
+                                            : status.hasPrefix("5") ? .failed : .unavailable,
                                          message: env["IPHONEBLOG_EPISODES_FAIL_MESSAGE"])
         }
         #endif
@@ -501,6 +533,7 @@ final class EpisodesModel: ObservableObject {
         } catch let refusal as EpisodesRefusal {
             error = refusal.kind
             serverMessage = refusal.message
+            Self.log.error("episodes refused: \(String(describing: refusal.kind), privacy: .public) \(refusal.message ?? "-", privacy: .public)")
             forgetIfRefused()
         } catch let failure as EpisodesError {
             error = failure
@@ -508,6 +541,8 @@ final class EpisodesModel: ObservableObject {
             forgetIfRefused()
         } catch {
             self.error = ConnectionStatus.isNetwork(error) ? .offline : .failed
+            serverMessage = nil
+            Self.log.error("episodes failed: \(String(describing: error), privacy: .public)")
             ConnectionStatus.shared.report(error)
         }
         // Any answer but the list: nothing starts until a later load confirms again.
@@ -543,16 +578,25 @@ final class EpisodesModel: ObservableObject {
     var notice: String? {
         // With the kept page on screen too, once the route did not confirm it.
         guard hasLoaded, episodes.isEmpty || !playbackConfirmed else { return nil }
-        if let serverMessage, error != nil, error != .failed { return serverMessage }
+        guard let error else { return "Noch keine Videos." }
+        return Self.notice(for: error)
+    }
+
+    /// What a failed load says: always our own German words, never the server's text, which
+    /// came in English ("No route was found matching the URL and request method.", #316). The
+    /// server's words go to the log (`serverMessage`).
+    static func notice(for error: EpisodesError) -> String {
         switch error {
-        case .notMember?: return "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."
-        case .signedOut?: return "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an."
-        case .unavailable?: return "Die Videos sind gerade nicht erreichbar."
-        case .offline?: return "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist."
-        case .failed?: return "Die Videos ließen sich nicht laden."
-        case nil: return "Noch keine Videos."
+        case .notMember: "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."
+        case .signedOut: "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an."
+        // No route (404 `rest_no_route`), a redirect to the gate, a server error (5xx).
+        case .unavailable, .failed: unreachable
+        case .offline: "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist."
         }
     }
+
+    /// The route is missing or broken (#316).
+    static let unreachable = "#one ist gerade nicht erreichbar."
 
     /// More pages behind the ones loaded.
     var hasMore: Bool { next != nil }

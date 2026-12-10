@@ -28,8 +28,9 @@ struct TabBadgeTint: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window,
                       let bar = TabLongPress.HookView.tabBar(from: window.rootViewController) else { return }
-                // Every count teal, the one tab's too (Kyrios, 2026-12-05); red was #111's.
-                let colour = UIColor(Theme.badge)
+                // Every count teal, but the one tab's own badge red (#306, 2026-12-09: no teal
+                // on the #one tab); other tabs keep theirs.
+                let colour = Self.colour(forTab: nil)
                 let appearance = bar.standardAppearance.copy()
                 for item in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
                              appearance.compactInlineLayoutAppearance] {
@@ -38,8 +39,27 @@ struct TabBadgeTint: UIViewRepresentable {
                 }
                 bar.standardAppearance = appearance
                 bar.scrollEdgeAppearance = appearance
-                bar.items?.forEach { $0.badgeColor = colour }
+                for tab in bar.items ?? [] {
+                    let own = Self.colour(forTab: tab.title)
+                    tab.badgeColor = own
+                    // The item's own appearance too: the bar's appearance would paint it teal.
+                    let mine = appearance.copy()
+                    for item in [mine.stackedLayoutAppearance, mine.inlineLayoutAppearance, mine.compactInlineLayoutAppearance] {
+                        item.normal.badgeBackgroundColor = own
+                        item.selected.badgeBackgroundColor = own
+                    }
+                    tab.standardAppearance = mine
+                    tab.scrollEdgeAppearance = mine
+                }
             }
         }
+
+        /// A tab's badge colour, by the tab's title: "one" (the #one tab) red, the others teal.
+        static func colour(forTab title: String?) -> UIColor {
+            UIColor(title == Self.oneTitle ? Theme.oneAccent : Theme.badge)
+        }
+
+        /// MainView's title of the #one tab.
+        static let oneTitle = "one"
     }
 }
