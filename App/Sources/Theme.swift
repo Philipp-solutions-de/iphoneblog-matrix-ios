@@ -178,6 +178,18 @@ extension Color {
     init(hex: UInt32) { self.init(uiColor: UIColor(hex: hex)) }
 }
 
+/// The cards and grouped sections (Ich's groups and profile, the #one hub's tiles): the iOS
+/// Settings app's grouped section, continuous corners (a squircle) at the system's radius, about
+/// 26 pt on iOS 26 and 10 pt before (#315).
+enum CardShape {
+    static var radius: CGFloat {
+        if #available(iOS 26, *) { return 26 }
+        return 10
+    }
+
+    static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+}
+
 /// The shape of a person's picture or initials, at any size (Theme.Size.avatarCornerFraction).
 enum AvatarShape {
     static func of(_ size: CGFloat) -> RoundedRectangle {

@@ -1235,8 +1235,8 @@ struct OneRooms: View {
         .padding(.horizontal, 14)
         // 20 % above half a room tile (Thorsten, 2026-12-06).
         .frame(maxWidth: .infinity, minHeight: 55, maxHeight: 55)
-        .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .background(unread ? Theme.tealSoft : Theme.surface, in: CardShape.shape)
+        .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name + (unread ? ", \(item.badge) ungelesen" : ""))
     }
@@ -1270,8 +1270,8 @@ struct OneRooms: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 83, maxHeight: 83, alignment: .topLeading)
-        .background(unread ? Theme.tealSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
-        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .background(unread ? Theme.tealSoft : Theme.surface, in: CardShape.shape)
+        .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((item.threads ? item.name : "#" + item.name)
                             + (unread ? ", \(item.badge) ungelesen" + (item.mention ? ", mit Erwähnung" : "") : ""))
