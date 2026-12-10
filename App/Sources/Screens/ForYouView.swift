@@ -176,8 +176,22 @@ struct ForYouView: View {
     }
 
     private func entry(_ conversation: ForYouModel.Conversation) -> some View {
-        Button { open(conversation) } label: { ConversationRow(conversation: conversation) }
+        Button { open(conversation) } label: {
+            ConversationRow(conversation: conversation)
+                // The conversation open beside the list (iPad): a teal ground and rim, as the
+                // Threads tab marks its open thread (Thorsten, 2026-12-10).
+                .overlay {
+                    if router.wide, isOpen(conversation) {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Theme.teal.opacity(0.14))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Theme.teal, lineWidth: 2))
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(router.wide && isOpen(conversation) ? .isSelected : [])
         // An inbox row's menu (the web's, chat-web#84): the one of the two that fits.
         .contextMenu {
             if conversation.unread > 0 {
@@ -197,6 +211,24 @@ struct ForYouView: View {
         // the old row: under "Gelesen" it still showed "1" and "1 ungelesen" (ReadStateUITests on
         // #115). The count in the id draws it anew.
         .id("\(conversation.id)|\(conversation.unread)")
+    }
+
+    /// Whether the detail beside the list shows this conversation.
+    private func isOpen(_ conversation: ForYouModel.Conversation) -> Bool {
+        guard let shown = router.forYouPath.last else { return false }
+        switch (conversation.open, shown) {
+        case (.thread(let roomID, let root), .thread(let t)): return t.roomID == roomID && t.rootEventID == root
+        case (.thread(_, let root), .discussion(let r)): return r == root
+        case (.room(let roomID), .room(let id)): return id == roomID
+        case (.mention(let m), .message(_, let eventID)): return m.id == eventID
+        case (.mention(let m), .thread(let t)):
+            if case .channel(_, let root?, _) = m.place { return root == t.rootEventID }
+            return false
+        case (.mention(let m), .discussion(let r)):
+            if case .discussion(let root, _) = m.place { return root == r }
+            return false
+        default: return false
+        }
     }
 
     private func open(_ conversation: ForYouModel.Conversation) {
