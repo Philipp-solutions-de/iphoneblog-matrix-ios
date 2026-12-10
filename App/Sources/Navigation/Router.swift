@@ -535,7 +535,11 @@ final class Router: ObservableObject {
         let route = ChatRoute.thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID))
         // From the Threads list, on top of it; in the Foyer, on top of the open room.
         if !outside, tab == .threads {
-            threadsSelection = ThreadRoute(roomID: roomID, rootEventID: rootEventID)
+            // At once, no animation: a fade of the whole thread ran at a low frame rate
+            // (Thorsten, 2026-12-10).
+            var instant = Transaction(animation: nil)
+            instant.disablesAnimations = true
+            withTransaction(instant) { threadsSelection = ThreadRoute(roomID: roomID, rootEventID: rootEventID) }
             return
         }
         if !outside, tab == .foyer, roomID != blogRoomID {

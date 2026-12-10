@@ -228,6 +228,7 @@ struct ThreadsTab: View {
                 if let thread = router.threadsSelection {
                     ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
                         .id(thread)
+                        .transition(.identity)
                         .miniPlayerRoom(router)
                 } else {
                     ContentUnavailableView("Kein Thread offen", systemImage: "bubble.left.and.text.bubble.right",
@@ -236,6 +237,7 @@ struct ThreadsTab: View {
                         .background(Theme.background)
                 }
             }
+            .animation(nil, value: router.threadsSelection)
         }
         .tint(Theme.teal)
     }
