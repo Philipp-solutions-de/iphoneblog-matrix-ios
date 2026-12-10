@@ -130,6 +130,10 @@ final class Router: ObservableObject {
         default: return nil
         }
     }
+    /// "Ich" in the wide layout: a sheet from the profile button at the top right, not a tab
+    /// (Thorsten, 2026-12-10: seven words overflow the iPad's top bar).
+    @Published var showMe = false
+
     /// The tabs that exist only in the wide layout.
     static let wideTabs: Set<Tab> = [.foyer, .threads, .mediathek]
 
@@ -140,6 +144,7 @@ final class Router: ObservableObject {
         didSet {
             guard wide != oldValue else { return }
             if wide, tab == .chat { tab = .foyer }
+            if wide, tab == .me { tab = .blog; showMe = true }
             if !wide, Self.wideTabs.contains(tab) { tab = .chat }
         }
     }

@@ -219,7 +219,7 @@ struct MainView: View {
             if !Self.searchAsRole {
                 Tab("Suche", systemImage: "magnifyingglass", value: Router.Tab.search) { searchScreen }
             }
-            if let session, router.isMember {
+            if let session, router.isMember, !router.wide {
                 Tab("Ich", systemImage: "person", value: Router.Tab.me) {
                     LazyTab(.me, router: router) { MeView(session: session, prefs: session.notificationPrefs, router: router) }
                 }
@@ -239,10 +239,26 @@ struct MainView: View {
         .onChange(of: MediathekLayout.applies(sizeClass) && router.isMember && session != nil, initial: true) { _, wide in
             router.wide = wide
         }
+        // Wide: "Ich" is the profile button at the top right, level with the tab bar.
+        .overlay(alignment: .topTrailing) {
+            if let session, router.wide {
+                ProfileButton(session: session) { router.showMe = true }
+                    .padding(.trailing, 24)
+                    .padding(.top, 6)
+            }
+        }
+        .sheet(isPresented: $router.showMe) {
+            if let session {
+                MeView(session: session, prefs: session.notificationPrefs, router: router)
+                    .environmentObject(model)
+            }
+        }
     }
 
     /// The search as the bar's search button (iPhone) rather than a tab of its own (iPad).
-    private static var searchAsRole: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    /// The iPad too (Thorsten, 2026-12-10): there the search role draws a loupe at the bar's end,
+    /// as Apple's own iPad apps do, instead of the word "Suche" that overflowed the top bar.
+    private static var searchAsRole: Bool { true }
 
     /// The room the search was opened from: #one's room on screen when the search tab came from
     /// the #one tab (hub#53).
@@ -323,5 +339,44 @@ private struct MinimizesPageOnNavigation: ViewModifier {
             .onChange(of: router.forYouPath) { router.minimizePage() }
             .onChange(of: router.mePath) { router.minimizePage() }
             .onChange(of: router.blogPageRequest) { router.minimizePage() }
+    }
+}
+
+/// "Ich" in the wide layout: the member's picture (or a person) in a circle, at the top right.
+private struct ProfileButton: View {
+    @ObservedObject var session: ChatSession
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Group {
+                if let avatar = session.avatar {
+                    Image(uiImage: avatar).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.regularMaterial)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .clipShape(Circle())
+            .modifier(ProfileGlass())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ich")
+        .accessibilityIdentifier("profile.button")
+    }
+}
+
+/// Liquid Glass on iOS 26 and later, a thin ring before.
+private struct ProfileGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            content.overlay(Circle().stroke(.quaternary))
+        }
     }
 }
