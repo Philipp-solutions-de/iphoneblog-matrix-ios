@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Screens/ThreadTimelineScreen/View/ThreadTimelineScreen.swift
 +++ b/ElementX/Sources/Screens/ThreadTimelineScreen/View/ThreadTimelineScreen.swift
-@@ -13,6 +13,10 @@
+@@ -13,6 +13,11 @@
      @ObservedObject private var context: ThreadTimelineScreenViewModelType.Context
      @ObservedObject private var timelineContext: TimelineViewModelType.Context
      private let composerToolbar: ComposerToolbar
@@ -8,14 +8,16 @@
 +    @Environment(\.chatThreadHeaderHidden) private var headerHidden
 +    @Environment(\.horizontalSizeClass) private var sizeClass // iPhoneBlog: glass composer
 +    @State private var composerHeight: CGFloat = 0
++    @Environment(\.chatTimelineTopFade) private var topFade // iPhoneBlog: the iPad card's soft top
      
      init(context: ThreadTimelineScreenViewModelType.Context,
           timelineContext: TimelineViewModelType.Context,
-@@ -24,10 +28,11 @@
+@@ -24,10 +29,12 @@
      
      var body: some View {
          TimelineView(timelineContext: timelineContext)
 +            .environment(\.chatTimelineBottomInset, sizeClass == .regular ? composerHeight : nil)
++            .modifier(ChatTimelineTopFade(height: topFade))
              .background(.compound.bgCanvasDefault)
              .toolbarRole(RoomHeaderView.toolbarRole)
              .fixesTitleViewOnCancelledPop()
@@ -24,7 +26,7 @@
              .navigationBarTitleDisplayMode(.inline)
              .toolbar { toolbar }
              .toolbarBackground(.visible, for: .navigationBar) // Fix the toolbar's background.
-@@ -39,8 +44,9 @@
+@@ -39,8 +46,9 @@
                  }
                  .padding(.top, 13)
              }
@@ -36,7 +38,7 @@
                      timelineContext.send(viewAction: .scrollToBottom)
                  }
              }
-@@ -48,7 +54,8 @@
+@@ -48,7 +56,8 @@
                  VStack(spacing: 0) {
                      composer
                          .padding(.top, 8)
@@ -46,7 +48,7 @@
                          .environmentObject(timelineContext)
                          .environment(\.timelineContext, timelineContext)
                          // Make sure the reply header honours the hideTimelineMedia setting too.
-@@ -80,6 +87,7 @@
+@@ -80,6 +89,7 @@
      private var toolbar: some ToolbarContent {
          // .principal + .primaryAction works better than .navigation leading + trailing
          // as the latter disables interaction in the action button for rooms with long names
@@ -54,7 +56,7 @@
          ToolbarItem(placement: .principal) {
              RoomHeaderView(roomName: L10n.commonThread,
                             roomSubtitle: context.viewState.roomTitle,
-@@ -90,6 +98,7 @@
+@@ -90,6 +100,7 @@
                  // There is no action but the iOS 26 designs have it looking like a button.
              }
          }

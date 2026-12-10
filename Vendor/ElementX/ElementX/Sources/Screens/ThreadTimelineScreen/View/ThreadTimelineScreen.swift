@@ -17,6 +17,7 @@ struct ThreadTimelineScreen: View {
     @Environment(\.chatThreadHeaderHidden) private var headerHidden
     @Environment(\.horizontalSizeClass) private var sizeClass // iPhoneBlog: glass composer
     @State private var composerHeight: CGFloat = 0
+    @Environment(\.chatTimelineTopFade) private var topFade // iPhoneBlog: the iPad card's soft top
     
     init(context: ThreadTimelineScreenViewModelType.Context,
          timelineContext: TimelineViewModelType.Context,
@@ -29,6 +30,7 @@ struct ThreadTimelineScreen: View {
     var body: some View {
         TimelineView(timelineContext: timelineContext)
             .environment(\.chatTimelineBottomInset, sizeClass == .regular ? composerHeight : nil)
+            .modifier(ChatTimelineTopFade(height: topFade))
             .background(.compound.bgCanvasDefault)
             .toolbarRole(RoomHeaderView.toolbarRole)
             .fixesTitleViewOnCancelledPop()

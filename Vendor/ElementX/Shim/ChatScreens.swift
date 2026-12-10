@@ -450,16 +450,7 @@ private struct ChatRoomScreen: View {
     var body: some View {
         TimelineView(timelineContext: timelineContext)
             .environment(\.chatTimelineBottomInset, sizeClass == .regular ? composerHeight : nil)
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(stops: (0...8).map { i in
-                        let t = Double(i) / 8
-                        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
-                    }, startPoint: .top, endPoint: .bottom)
-                    .frame(height: topFade)
-                    Color.black
-                }
-            }
+            .modifier(ChatTimelineTopFade(height: topFade))
             .background(.compound.bgCanvasDefault)
             .modifier(RoomHeader(hidden: headerHidden, title: title, subtitle: subtitle, style: style))
             .toolbarBackground(.visible, for: .navigationBar)
@@ -767,6 +758,29 @@ struct ChatComposerGround: ViewModifier {
             content.padding(.bottom, 8)
         } else {
             content.background(Color.compound.bgCanvasDefault.ignoresSafeArea())
+        }
+    }
+}
+
+/// The messages fade in over the timeline's top `height` points (the iPad card's edge), along a
+/// smooth curve; overlays such as the floating date stay sharp in front.
+struct ChatTimelineTopFade: ViewModifier {
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if height > 0 {
+            content.mask {
+                VStack(spacing: 0) {
+                    LinearGradient(stops: (0...8).map { i in
+                        let t = Double(i) / 8
+                        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
+                    }, startPoint: .top, endPoint: .bottom)
+                    .frame(height: height)
+                    Color.black
+                }
+            }
+        } else {
+            content
         }
     }
 }

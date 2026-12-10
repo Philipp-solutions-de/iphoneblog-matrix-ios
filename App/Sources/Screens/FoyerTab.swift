@@ -418,6 +418,9 @@ struct WideCard: ViewModifier {
         if on {
             content
                 .padding(.top, liftsBar ? -24 : 0)
+                // A chat in a card fades in at its top, rooms and threads alike (Thorsten,
+                // 2026-12-10: "the same at the top of Threads").
+                .environment(\.chatTimelineTopFade, liftsBar ? EdgeFade.fade : 0)
                 // The floating tab bar hands its height to the bars inside as a top inset; the
                 // card already stands below it, so the room's title would sit a bar too low.
                 .ignoresSafeArea(.container, edges: .top)
