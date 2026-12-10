@@ -206,7 +206,7 @@ struct VideoRow: View {
             }
                 .frame(width: episode.isAudio ? Self.audioWidth : Self.videoWidth)
             VStack(alignment: .leading, spacing: 3) {
-                // One line on top: "Folge 527 · Gesehen", "KW 42 · So., 18. Okt.", so the
+                // One line on top: "Folge 527 · Gesehen", "KW 42/2026 · So., 18. Okt. 2026", so the
                 // status takes no line of its own (Thorsten, 2026-12-06).
                 (Text(episode.kindLabel.map { $0 + " · " } ?? "").foregroundStyle(Theme.teal)
                  + Text(status ?? episode.dateLabel)

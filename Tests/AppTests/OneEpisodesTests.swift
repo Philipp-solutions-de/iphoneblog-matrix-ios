@@ -62,8 +62,31 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertEqual(page.episodes.map(\.number), [527, nil, 525])
         XCTAssertEqual(page.episodes[0].caption?.lang, "de")
         XCTAssertNil(page.episodes[1].poster)
-        XCTAssertEqual(page.episodes[0].dateLabel, "Di., 17. Nov.")
-        XCTAssertEqual(page.episodes[0].shortDateLabel, "17. Nov.")
+        XCTAssertEqual(page.episodes[0].dateLabel, "Di., 17. Nov. 2026")
+        XCTAssertEqual(page.episodes[0].shortDateLabel, "17. Nov. 2026")
+    }
+
+    /// Every episode date carries its year, every week label too (#314): "Mi., 25. Nov. 2026",
+    /// "KW 48/2026". A week's year is the ISO week-based year: the week of 29 Dec 2025 is
+    /// "KW 1/2026", and week 53 out on 3 Jan 2021 is "KW 53/2020".
+    func testDatesAndWeeksCarryTheYear() throws {
+        func episode(_ published: String, week: Int? = nil) throws -> Episode {
+            try JSONDecoder().decode(Episode.self, from: Data("""
+                {"post_id": 1, "title": "T", "published": "\(published)", "video_id": null, "kind": "podcast",
+                 "week": \(week.map(String.init) ?? "null"), "files": [], "captions": []}
+                """.utf8))
+        }
+        // This year and last year.
+        XCTAssertEqual(try episode("2026-11-25T06:00:00Z").dateLabel, "Mi., 25. Nov. 2026")
+        XCTAssertEqual(try episode("2025-01-18T09:00:00Z").dateLabel, "Sa., 18. Jan. 2025")
+        XCTAssertEqual(try episode("2025-01-18T09:00:00Z").shortDateLabel, "18. Jan. 2025")
+        // Week labels.
+        XCTAssertEqual(try episode("2026-11-29T09:00:00Z", week: 48).weekLabel, "KW 48/2026")
+        XCTAssertEqual(try episode("2025-12-29T09:00:00Z", week: 1).weekLabel, "KW 1/2026", "the turn of the year")
+        XCTAssertEqual(try episode("2025-12-28T09:00:00Z", week: 1).weekLabel, "KW 1/2026", "week 1's podcast out the Sunday before")
+        XCTAssertEqual(try episode("2021-01-03T09:00:00Z", week: 53).weekLabel, "KW 53/2020", "week 53 out in January")
+        XCTAssertEqual(try episode("2026-01-04T09:00:00Z", week: 1).weekLabel, "KW 1/2026")
+        XCTAssertNil(try episode("2026-11-29T09:00:00Z").weekLabel, "no week, no label")
     }
 
     /// D's badge (Thorsten, 2026-12-06: some podcasts showed only the headphones): the measured
@@ -104,8 +127,8 @@ final class OneEpisodesTests: XCTestCase {
         let page = try await FixtureEpisodesSource(podcast: true).page(before: nil)
         let podcast = try XCTUnwrap(page.episodes.first)
         XCTAssertTrue(podcast.isAudio)
-        XCTAssertEqual(podcast.kindLabel, "KW 49", "no \"Podcast\" on screen")
-        XCTAssertEqual(podcast.spokenKindLabel, "Podcast · KW 49", "VoiceOver says what it is")
+        XCTAssertEqual(podcast.kindLabel, "KW 49/2026", "no \"Podcast\" on screen")
+        XCTAssertEqual(podcast.spokenKindLabel, "Podcast · KW 49/2026", "VoiceOver says what it is")
         XCTAssertEqual(podcast.videoID, "podcast-91400", "a podcast's null video_id becomes a key from its post")
         XCTAssertNotNil(podcast.file(cellular: true), "the sound file is not chosen")
         XCTAssertFalse(page.episodes[1].isAudio)
@@ -125,7 +148,7 @@ final class OneEpisodesTests: XCTestCase {
              "files": [{"url": "https://x/KW42_2026.mp3", "width": null, "height": null, "mime": "audio/mpeg", "bytes": 11435120, "list": true}]}
             """#.utf8))
         XCTAssertTrue(routed.isAudio)
-        XCTAssertEqual(routed.kindLabel, "KW 42")
+        XCTAssertEqual(routed.kindLabel, "KW 42/2026")
         XCTAssertEqual(routed.videoID, "podcast-65766")
     }
 
