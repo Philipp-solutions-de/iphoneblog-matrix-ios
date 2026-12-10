@@ -15,9 +15,9 @@ final class ChatSession: ObservableObject, ChatHost {
     let rooms = RoomListModel()
     /// The #one episode list, one per account, from sign-in on (Thorsten, 2026-12-06): the Blog
     /// tab knows an article's episode even before #one was opened (BlogMedia).
-    lazy var episodes = EpisodesModel(source: EpisodesModel.source { [weak self] in
+    lazy var episodes = EpisodesModel(source: EpisodesModel.source(token: { [weak self] in
         await MainActor.run { try? self?.client.session().accessToken }
-    })
+    }, refresh: self.tokenRefresh))
     let mentions = MentionsModel()
     /// "Für dich": mentions, threads you are in, rooms with news.
     let forYou = ForYouModel()
@@ -800,6 +800,31 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     private enum TokenRefused: Error { case unknownToken }
+
+    // MARK: Fresh tokens for our own routes (#328)
+
+    private var refreshing: Task<Void, Never>?
+
+    /// A fresh access token after one of our own routes refused `refused`: the SDK refreshes it
+    /// on one of its own requests (the user directory, as AuthGuard's probe). Callers at the same
+    /// time share that request. Nil when no new token came.
+    func refreshedToken(after refused: String) async -> String? {
+        if let now = try? client.session().accessToken, now != refused { return now }
+        if refreshing == nil {
+            refreshing = Task { [client, userID] in
+                _ = try? await client.searchUsers(searchTerm: MentionsModel.localpart(userID), limit: 1)
+            }
+        }
+        await refreshing?.value
+        refreshing = nil
+        guard let now = try? client.session().accessToken, now != refused else { return nil }
+        return now
+    }
+
+    /// `refreshedToken(after:)` for the sources that run off the main actor.
+    nonisolated var tokenRefresh: TokenRetry.Refresh {
+        { [weak self] refused in await self?.refreshedToken(after: refused) }
+    }
 
     /// What AuthGuard asks: one SDK request that refreshes the token when due (the user
     /// directory needs a token), whoami with the token as it is now, and whether MAS answers.

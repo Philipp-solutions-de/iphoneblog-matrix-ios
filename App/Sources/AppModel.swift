@@ -18,6 +18,7 @@ final class AppModel: ObservableObject {
             // no blog). Read at each call, so a refreshed token counts.
             if case .signedIn(let session) = state {
                 DiscussionStore.shared.token = { [weak session] in try? session?.client.session().accessToken }
+                DiscussionStore.shared.refresh = session.tokenRefresh
                 // Playback progress goes to the account's progress service (ADR-0001 §7).
                 ProgressSync.shared.account = { [weak session] in session?.progressAccount() }
                 Task { await ProgressSync.shared.sync() }

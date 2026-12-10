@@ -250,6 +250,8 @@ extension EpisodesSource {
 /// Live has no gate.
 struct LiveEpisodesSource: EpisodesSource {
     let token: @Sendable () async -> String?
+    /// A fresh token after a 401, once (#328).
+    var refresh: TokenRetry.Refresh = { _ in nil }
     var limit = 60
 
     static var endpoint: URL? { blogEndpoint(path: "/wp-json/iphoneblog/v1/one/episodes") }
@@ -309,14 +311,16 @@ struct LiveEpisodesSource: EpisodesSource {
         }
         components.queryItems = [URLQueryItem(name: "limit", value: String(limit))] + query
         guard let url = components.url, let token = await token() else { throw EpisodesError.signedOut }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        for (field, value) in HTTPCookie.requestHeaderFields(with: await Self.webCookies(for: url)) {
-            request.setValue(value, forHTTPHeaderField: field)
+        let cookies = HTTPCookie.requestHeaderFields(with: await Self.webCookies(for: url))
+        // An expired token gets one fresh one; a second 401 is the refusal (#328).
+        let (data, status) = try await TokenRetry.send(token: token, refresh: refresh, status: { $0.1 }) { token in
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            for (field, value) in cookies { request.setValue(value, forHTTPHeaderField: field) }
+            let (data, response) = try await Self.session.data(for: request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         }
-        let (data, response) = try await Self.session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 200 { return (try JSONDecoder().decode(EpisodesPage.self, from: data), data) }
         let kind: EpisodesError
         switch status {
@@ -463,7 +467,8 @@ final class EpisodesModel: ObservableObject {
     }
 
     /// The source the app uses: the fixture in debug runs that ask for it, else the route.
-    static func source(token: @escaping @Sendable () async -> String?) -> EpisodesSource {
+    static func source(token: @escaping @Sendable () async -> String?,
+                       refresh: @escaping TokenRetry.Refresh = { _ in nil }) -> EpisodesSource {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
@@ -477,7 +482,7 @@ final class EpisodesModel: ObservableObject {
                                          message: env["IPHONEBLOG_EPISODES_FAIL_MESSAGE"])
         }
         #endif
-        return LiveEpisodesSource(token: token)
+        return LiveEpisodesSource(token: token, refresh: refresh)
     }
 
     func load() async {
