@@ -77,8 +77,9 @@ App Store Connect → App Information → Age Rating. Apple's questionnaire (tie
 - **Content** (mature themes, medical or wellness, sexuality or nudity, violence, chance-based
   activities including contests and loot boxes): **none** everywhere; no location sharing (the
   SDK's live location is not offered in the composer).
-- **Result**: the answers give 4+; Thorsten raises it to **12+** with "Override to Higher Age
-  Rating" (2026-12-09, ios#292): member conversations have no word filter.
+- **Result**: the answers give 4+; Thorsten raises it to **13+** with "Override to Higher Age
+  Rating" (hub docs/app-store/age-rating.md, ios#292): member conversations have no word filter.
+  Apple's tiers are 4+, 9+, 13+, 16+ and 18+; there is no 12+.
 
 ## Export compliance
 
