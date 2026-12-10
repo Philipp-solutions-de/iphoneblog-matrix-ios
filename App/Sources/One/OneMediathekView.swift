@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// #one's start screen on an iPad in a regular-width window, design B "Mediathek" (Thorsten,
@@ -10,6 +11,8 @@ struct OneMediathekView: View {
     @ObservedObject var router: Router
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject private var progress = PlaybackProgress.shared
+    /// The carousel's front episode: the one that plays, muted.
+    @State private var front: Episode.ID?
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
         self.session = session
@@ -24,14 +27,8 @@ struct OneMediathekView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     let shelves = shelves
-                    if let hero = shelves.hero {
-                        MediathekHero(episode: hero, entry: progress.entry(hero.videoID),
-                                      height: MediathekLayout.heroHeight(width: window.size.width, height: window.size.height)) {
-                            router.openEpisode(hero)
-                        } play: {
-                            router.openEpisode(hero)
-                            EpisodePlayers.shared.player(for: hero).play()
-                        }
+                    if shelves.hero != nil {
+                        carousel(shelves.carousel, window: window.size)
                         if episodes.notice != nil { notice.padding(.top, 16) }
                     } else {
                         notice.padding(.top, 16)
@@ -50,6 +47,11 @@ struct OneMediathekView: View {
             }
             .accessibilityIdentifier("one.mediathek")
         }
+        // The Mediathek's one highlight colour is the #one red: "Neu", "Alle", the progress
+        // (Thorsten, 2026-12-10).
+        .environment(\.episodeAccent, Theme.coral)
+        .environment(\.episodeAccentSoft, Theme.coralSoft)
+        .tint(Theme.coralText)
         // On the iPad no card: the full width on the system background (WideListDetail is cards).
         .background(router.wide ? Color(.systemBackground) : Theme.background)
         .navigationTitle("Mediathek")
@@ -59,6 +61,36 @@ struct OneMediathekView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await episodes.load() }
         .refreshable { await episodes.load() }
+    }
+
+    /// The five newest episodes side by side, swiped by hand, never on a timer; the next one shows
+    /// at the edge. The front one plays muted (Thorsten, 2026-12-10).
+    private func carousel(_ list: [Episode], window: CGSize) -> some View {
+        let inset: CGFloat = 48
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 14) {
+                ForEach(list) { episode in
+                    // Each card in its picture's shape: a video 16:9, a Kalenderwoche square.
+                    let height = MediathekLayout.heroHeight(width: window.width, height: window.height)
+                    MediathekHero(episode: episode, entry: progress.entry(episode.videoID),
+                                  height: height,
+                                  previewing: (front ?? list.first?.id) == episode.id) {
+                        router.openEpisode(episode)
+                    } play: {
+                        router.openEpisode(episode)
+                        EpisodePlayers.shared.player(for: episode).play()
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .frame(width: height * (episode.isAudio ? 1 : 16 / 9))
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, inset, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $front)
+        .padding(.top, 8)
+        .accessibilityIdentifier("mediathek.carousel")
     }
 
     /// Where the hero would stand: why there is none, or a quiet frame while the list loads.
@@ -73,7 +105,7 @@ struct OneMediathekView: View {
                 if episodes.error != .notMember {
                     Button("Nochmal versuchen") { Task { await episodes.load() } }
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.teal)
+                        .foregroundStyle(Theme.coralText)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -96,7 +128,7 @@ struct OneMediathekView: View {
                 if all {
                     Button("Alle") { router.openVideosList() }
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.teal)
+                        .foregroundStyle(Theme.coralText)
                         .accessibilityIdentifier("mediathek.\(id).all")
                 }
             }
@@ -125,6 +157,8 @@ private struct MediathekHero: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
     let height: CGFloat
+    /// The carousel's front card: its video plays under the text, muted and looping.
+    var previewing = false
     let open: () -> Void
     let play: () -> Void
 
@@ -144,6 +178,13 @@ private struct MediathekHero: View {
                     }
                 }
             }
+            .overlay {
+                if previewing, !episode.isAudio, let url = episode.file(cellular: NetworkKind.shared.cellular)?.url {
+                    MutedPreview(url: url)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.4), value: previewing)
             .clipped()
             .overlay { LinearGradient(colors: [.black.opacity(0), .black.opacity(0.78)], startPoint: .center, endPoint: .bottom) }
             .overlay(alignment: .bottomLeading) {
@@ -219,5 +260,44 @@ private struct MediathekCard: View {
         .frame(width: width)
         .accessibilityElement(children: .combine)
         .accessibilityLabel([episode.spokenKindLabel, episode.title, PlaybackProgress.shared.label(episode.videoID)].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// A video playing muted and looping, filled to its frame, with no controls: the Mediathek's front
+/// card. Its own player, so it records no progress and takes no audio session; it stops when it
+/// leaves the screen.
+private struct MutedPreview: UIViewRepresentable {
+    let url: URL
+
+    final class Coordinator {
+        let player = AVQueuePlayer()
+        var looper: AVPlayerLooper?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> PreviewView {
+        let view = PreviewView()
+        let player = context.coordinator.player
+        player.isMuted = true
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        context.coordinator.looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspectFill
+        player.play()
+        return view
+    }
+
+    func updateUIView(_ view: PreviewView, context: Context) {}
+
+    static func dismantleUIView(_ view: PreviewView, coordinator: Coordinator) {
+        coordinator.player.pause()
+        coordinator.looper?.disableLooping()
+        view.playerLayer.player = nil
+    }
+
+    final class PreviewView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer } // swiftlint:disable:this force_cast
     }
 }
