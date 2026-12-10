@@ -9,10 +9,12 @@
          
          // The tableview is flipped to display the newest items at the bottom.
          tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
-@@ -264,6 +266,32 @@
+@@ -262,6 +264,32 @@
+         tableView.contentOffset.y = -1
+         hasAppearedOnce = true
          paginatePublisher.send()
-     }
-     
++    }
++    
 +    override func viewWillDisappear(_ animated: Bool) {
 +        super.viewWillDisappear(animated)
 +        recordReadPosition() // iPhoneBlog
@@ -37,11 +39,9 @@
 +            tableView.contentInset.top = bottomOverlayInset
 +            tableView.verticalScrollIndicatorInsets.top = bottomOverlayInset
 +        }
-+    }
-+    
+     }
+     
      override func viewWillLayoutSubviews() {
-         super.viewWillLayoutSubviews()
-         
 @@ -361,7 +389,13 @@
          let newestItemIdentifier = snapshot.mainItemIdentifiers.first
          let currentNewestItemIdentifier = currentSnapshot.mainItemIdentifiers.first
@@ -57,7 +57,18 @@
          
          let layout: Layout? = if !isLive, newestItemIDChanged {
              snapshotLayout()
-@@ -399,6 +433,8 @@
+@@ -386,6 +420,10 @@
+         // Re-evaluate after the snapshot has been applied so the new layout is reflected.
+         DispatchQueue.main.async { [weak self] in
+             self?.updateReadMarkerVisibility()
++            // iPhoneBlog: and whether we are at the end. A snapshot moves the table without a
++            // scroll event, and "Zum Ende springen" stayed after the jump back to the live
++            // timeline (Thorsten, 2026-12-10).
++            if let self { self.scrollViewDidScroll(self.tableView) }
+             
+             // Make sure we paginate with the final timeline geometry
+             self?.paginatePublisher.send(())
+@@ -399,6 +437,8 @@
          }
          tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
          scrollDirectionPublisher.send(.bottom)
@@ -66,7 +77,7 @@
      }
      
      /// Scrolls to the oldest item in the timeline.
-@@ -432,7 +468,9 @@
+@@ -432,7 +472,9 @@
                  // Scrolling to the middle created a small bump in the timeline
                  // Using top, which is bottom in the reversed timeline helps with rendering
                  // in full long messages and images
@@ -77,7 +88,7 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -509,7 +547,12 @@
+@@ -509,7 +551,12 @@
          DispatchQueue.main.async { [weak self] in
              guard let self else { return }
              
@@ -91,7 +102,7 @@
              
              // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
              if self.isScrolledToBottom != isScrolledToBottom {
-@@ -555,17 +598,47 @@
+@@ -555,17 +602,48 @@
          isDraggingScrollView = false
          if !decelerate {
              scrollViewIsScrolling = false
@@ -106,9 +117,10 @@
      }
      
      func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
++        scrollViewDidScroll(scrollView) // iPhoneBlog: settle "Zum Ende springen" where the jump ended
          sendLastVisibleItemReadReceipt()
 +        recordReadPosition() // iPhoneBlog
-     }
++    }
 +    
 +    /// iPhoneBlog: where the reader is, for ChatReadPositions: the event at the top of the screen,
 +    /// or nil at the newest message. Rooms and threads only.
@@ -122,7 +134,7 @@
 +        }
 +        guard !timelineItemsIDs.isEmpty else { return }
 +        ChatReadPositions.shared.record(topmostVisibleEventID(), user: state.ownUserID, room: state.roomID, thread: thread)
-+    }
+     }
 +    
 +    /// The topmost fully visible item with an event; the table is flipped, so the highest row.
 +    private func topmostVisibleEventID() -> String? {

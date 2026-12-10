@@ -420,6 +420,10 @@ class TimelineTableViewController: UIViewController {
         // Re-evaluate after the snapshot has been applied so the new layout is reflected.
         DispatchQueue.main.async { [weak self] in
             self?.updateReadMarkerVisibility()
+            // iPhoneBlog: and whether we are at the end. A snapshot moves the table without a
+            // scroll event, and "Zum Ende springen" stayed after the jump back to the live
+            // timeline (Thorsten, 2026-12-10).
+            if let self { self.scrollViewDidScroll(self.tableView) }
             
             // Make sure we paginate with the final timeline geometry
             self?.paginatePublisher.send(())
@@ -609,6 +613,7 @@ extension TimelineTableViewController: UITableViewDelegate {
     }
     
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        scrollViewDidScroll(scrollView) // iPhoneBlog: settle "Zum Ende springen" where the jump ended
         sendLastVisibleItemReadReceipt()
         recordReadPosition() // iPhoneBlog
     }
