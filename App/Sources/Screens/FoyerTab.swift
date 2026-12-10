@@ -119,6 +119,12 @@ struct FoyerTab: View {
         if let room = last ?? rooms.first { router.foyerSelection = .room(room.id) }
     }
 
+    /// Clear to opaque along a smooth curve: a straight ramp shows where it ends.
+    private static let easeIn: [Gradient.Stop] = (0...8).map { i in
+        let t = Double(i) / 8
+        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
+    }
+
     @ViewBuilder private var detailRoot: some View {
         switch router.foyerSelection {
         case .room(let id)?:
@@ -136,16 +142,18 @@ struct FoyerTab: View {
                 // 2026-12-10). The padding only undoes the card's lift (WideCard).
                 .mask {
                     VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(stops: Self.easeIn, startPoint: .top, endPoint: .bottom)
                             .frame(height: 40)
                         Color.black
                     }
                 }
-                // and blurs in over the same 40 points: a material, strongest at the edge.
+                // and blurs in over its top 24 points: a material, strongest at the edge, eased out
+                // so it ends without a visible line (Thorsten, 2026-12-10: "hard cut, higher").
                 .overlay(alignment: .top) {
                     Rectangle().fill(.ultraThinMaterial)
-                        .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
-                        .frame(height: 40)
+                        .mask(LinearGradient(stops: Self.easeIn.reversed().map { .init(color: $0.color, location: 1 - $0.location) },
+                                             startPoint: .top, endPoint: .bottom))
+                        .frame(height: 24)
                         .allowsHitTesting(false)
                 }
                 .padding(.top, 24)
