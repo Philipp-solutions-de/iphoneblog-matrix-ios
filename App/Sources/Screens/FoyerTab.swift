@@ -1,0 +1,117 @@
+import SwiftUI
+
+/// The Foyer on the iPad (Thorsten, 2026-12-10): the #one rooms and the Threads in a sidebar, as
+/// the web chat's Foyer has them, the open one beside it. Native, Element's views for room and
+/// thread, as in "one". The iPhone has no such tab: its rooms are #one's room bar.
+struct FoyerTab: View {
+    @ObservedObject var router: Router
+    @ObservedObject var session: ChatSession
+    @ObservedObject private var roomList: RoomListModel
+
+    init(router: Router, session: ChatSession) {
+        self.router = router
+        self.session = session
+        roomList = session.rooms
+    }
+
+    /// The rooms a member can open, in #one's order.
+    private var rooms: [ChatSession.OneRoom] { session.oneRooms.filter { !$0.locked } }
+
+    /// A new choice in the sidebar starts its detail from the top.
+    private var selection: Binding<Router.FoyerItem?> {
+        Binding(get: { router.foyerSelection }, set: { item in
+            router.foyerPath = []
+            router.foyerSelection = item
+        })
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: selection) {
+                Section("Räume") {
+                    ForEach(rooms) { room in
+                        FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id })
+                            .tag(Router.FoyerItem.room(room.id))
+                    }
+                }
+                Section {
+                    Label("Threads", systemImage: "bubble.left.and.text.bubble.right")
+                        .tag(Router.FoyerItem.threads)
+                        .accessibilityIdentifier("foyer.threads")
+                }
+            }
+            .navigationTitle("Foyer")
+        } detail: {
+            NavigationStack(path: $router.foyerPath) {
+                detailRoot
+                    .navigationDestination(for: Router.ChatRoute.self) { route in
+                        destination(route).miniPlayerRoom(router)
+                    }
+            }
+        }
+        .tint(Theme.teal)
+        .task(id: session.isOneMember) { await session.loadOneRooms() }
+        .onChange(of: session.oneRooms, initial: true) { chooseFirstRoom() }
+    }
+
+    /// Nothing chosen yet: the room last read in #one, else the first.
+    private func chooseFirstRoom() {
+        guard router.foyerSelection == nil else { return }
+        let last = router.currentRoomID.flatMap { id in rooms.first { $0.id == id } }
+        if let room = last ?? rooms.first { router.foyerSelection = .room(room.id) }
+    }
+
+    @ViewBuilder private var detailRoot: some View {
+        switch router.foyerSelection {
+        case .room(let id)?:
+            ChatScreens.element.roomScreen(roomID: id, host: session)
+                .id(id)
+                .navigationTitle(rooms.first { $0.id == id }?.name ?? "")
+                .navigationBarTitleDisplayMode(.inline)
+        case .threads?:
+            ChatScreens.element.threadsScreen(host: session)
+                .navigationTitle("Threads")
+                .navigationBarTitleDisplayMode(.inline)
+        case nil:
+            ProgressView()
+        }
+    }
+
+    @ViewBuilder private func destination(_ route: Router.ChatRoute) -> some View {
+        switch route {
+        case .thread(let thread):
+            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+        case .room(let id):
+            ChatScreens.element.roomScreen(roomID: id, host: session).id(id)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+/// A room in the Foyer's sidebar: Philip's icon, the name, and its unread count ("@" for a mention).
+private struct FoyerRoomRow: View {
+    let room: ChatSession.OneRoom
+    let summary: RoomSummary?
+
+    private var name: String { room.name.hasPrefix("#") ? String(room.name.dropFirst()) : room.name }
+
+    var body: some View {
+        Label {
+            HStack {
+                Text(name)
+                Spacer()
+                if let summary, summary.unreadMentions > 0 {
+                    Text("@").font(.subheadline.weight(.bold)).foregroundStyle(Theme.teal)
+                } else if let summary, summary.unreadMessages > 0 {
+                    Text(summary.unreadMessages > 99 ? "99+" : "\(summary.unreadMessages)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } icon: {
+            OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name))
+        }
+        .accessibilityIdentifier("foyer.room.\(name)")
+    }
+}

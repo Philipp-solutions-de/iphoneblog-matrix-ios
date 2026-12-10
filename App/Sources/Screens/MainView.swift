@@ -182,6 +182,12 @@ struct MainView: View {
                 LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
             }
             .badge(router.chatBadge)
+            // iPad: the Foyer, rooms and Threads in a sidebar (FoyerTab). Members only.
+            if let session, router.isMember, Self.showsFoyer {
+                Tab("Foyer", systemImage: "sofa", value: Router.Tab.foyer) {
+                    LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
+                }
+            }
             if let session, router.isMember {
                 #if TWO
                 // "two": the same rooms on our own conversation views, to compare with "one"
@@ -216,6 +222,9 @@ struct MainView: View {
         // apart and turns into the field when it is chosen (iOS 26/27 search tab, #237).
         .modifier(TabViewSearch(model: model.siteSearch, enabled: Self.searchAsRole))
     }
+
+    /// The Foyer tab: iPad only; the iPhone's rooms are #one's room bar (and its 5 tabs are full).
+    private static var showsFoyer: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     /// The search as the bar's search button (iPhone) rather than a tab of its own (iPad).
     private static var searchAsRole: Bool { UIDevice.current.userInterfaceIdiom == .phone }

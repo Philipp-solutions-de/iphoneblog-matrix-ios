@@ -12,8 +12,10 @@ final class Router: ObservableObject {
     /// Every case is one tab in the bar, and there are never more than 5: a sixth goes behind
     /// "Mehr" (Thorsten, 2026-12-06: "Max 5, drop a tab"). RouterTests checks it; when "two"
     /// comes back, Thorsten decides which tab gives way.
+    /// `foyer`: iPad only (MainView), the rooms and Threads as the web chat's sidebar has them
+    /// (Thorsten, 2026-12-10). The iPhone keeps at most 5 tabs.
     enum Tab: Hashable, CaseIterable {
-        case blog, chat, forYou, me
+        case blog, chat, foyer, forYou, me
         #if TWO
         case two
         #endif
@@ -127,6 +129,15 @@ final class Router: ObservableObject {
         default: return nil
         }
     }
+    /// What the Foyer's sidebar has open (iPad): a room or the Threads list.
+    enum FoyerItem: Hashable {
+        case room(String)
+        case threads
+    }
+    @Published var foyerSelection: FoyerItem?
+    /// The Foyer's detail: a thread on top of its room or of the Threads list.
+    @Published var foyerPath: [ChatRoute] = []
+
     /// "Für dich": what a row opened, on top of the list (`ForYouRoute`).
     @Published var forYouPath: [ForYouRoute] = []
     /// Blog: the open discussion on top of the blog.
@@ -369,6 +380,14 @@ final class Router: ObservableObject {
             case .discussion(let root)?: return roomID == blogRoomID && root == threadRootEventID
             case nil: return false
             }
+        case .foyer:
+            switch foyerPath.last {
+            case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            case nil:
+                if case .room(let id)? = foyerSelection { return threadRootEventID == nil && id == roomID }
+                return false
+            default: return false
+            }
         #if TWO
         case .two:
             switch twoPath.last {
@@ -413,6 +432,7 @@ final class Router: ObservableObject {
             return route
         }
         chatPath = chatPath.map(correct)
+        foyerPath = foyerPath.map(correct)
         forYouPath = forYouPath.map { route in
             if case .thread(let thread) = route, thread.roomID == roomID, thread.rootEventID == wrong {
                 return .thread(ThreadRoute(roomID: roomID, rootEventID: root))
@@ -431,6 +451,11 @@ final class Router: ObservableObject {
         if !outside, tab == .forYou {
             forYouPath.append(roomID == blogRoomID ? .discussion(rootEventID: rootEventID)
                               : .thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID)))
+            return
+        }
+        // In the Foyer (iPad) the thread goes on top of the room or the Threads list beside it.
+        if !outside, tab == .foyer, roomID != blogRoomID {
+            foyerPath.append(.thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID)))
             return
         }
         if roomID == blogRoomID {
