@@ -15,13 +15,21 @@ final class OneRoomIconTests: XCTestCase {
     }
 
     func testNameCaseDoesNotMatter() {
-        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "Software"), "room.software")
+        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "Software"), "shippingbox")
     }
 
-    func testOurOwnSymbolIsASymbol() {
-        // A symbolset, not a picture: it takes the pills' font weight like the system's.
-        let image = UIImage(named: "room.software")
-        XCTAssertNotNil(image?.symbolConfiguration, "room.software is no symbol image")
+    /// The web chat's set (chat-web#122): a package, an outlined smiley, a floppy disk.
+    func testTheRoomsMatchTheWebChat() {
+        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "software"), "shippingbox")
+        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "entertainment"), "room.entertainment")
+        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "releases"), "room.releases")
+    }
+
+    func testOurOwnSymbolsAreSymbols() {
+        // Symbolsets, not pictures: they take the pills' font weight like the system's.
+        for name in OneRoomIcon.custom {
+            XCTAssertNotNil(UIImage(named: name)?.symbolConfiguration, "\(name) is no symbol image")
+        }
     }
 
     func testAnUnnamedRoomGetsTheNumberSign() {
