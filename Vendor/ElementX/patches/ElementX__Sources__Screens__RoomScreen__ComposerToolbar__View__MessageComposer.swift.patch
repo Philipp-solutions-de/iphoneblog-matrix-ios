@@ -9,9 +9,12 @@
      
      let header: Header
      let contentIncludesPadding: Bool
-@@ -243,6 +245,8 @@
+@@ -241,8 +243,10 @@
+             
+             content
                  .tint(.compound.iconAccentTertiary)
-                 .padding(.vertical, contentIncludesPadding ? 0 : (Compound.supportsGlass ? 11 : 10))
+-                .padding(.vertical, contentIncludesPadding ? 0 : (Compound.supportsGlass ? 11 : 10))
++                .padding(.vertical, contentIncludesPadding ? 0 : (leadingRoom > 0 ? 16 : (Compound.supportsGlass ? 11 : 10)))
                  .padding(.horizontal, contentIncludesPadding ? 0 : horizontalPadding)
 +                .padding(.trailing, trailingRoom)
 +                .padding(.leading, leadingRoom)

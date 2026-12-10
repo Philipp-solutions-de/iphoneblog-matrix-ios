@@ -179,6 +179,9 @@ public extension EnvironmentValues {
     @Entry var chatComposerTrailingRoom: CGFloat = 0
     /// Room at the composer field's left for the + button, which sits inside the field (iPad).
     @Entry var chatComposerLeadingRoom: CGFloat = 0
+    /// iPad: the +'s own glass circle dropped, as it sits inside the field's glass ("no glass on
+    /// glass", Thorsten, 2026-12-10).
+    @Entry var chatComposerPlainPlus = false
     /// Points over which the messages fade in at the timeline's top (the iPad card's edge); the
     /// floating date stays sharp in front.
     @Entry var chatTimelineTopFade: CGFloat = 0

@@ -183,13 +183,14 @@ struct ComposerToolbar: View {
                     // at the right (Thorsten, 2026-12-10).
                     let plus = !context.viewState.textOnly
                     messageComposer
-                        .environment(\.chatComposerTrailingRoom, 36)
-                        .environment(\.chatComposerLeadingRoom, plus ? 36 : 0)
+                        .environment(\.chatComposerTrailingRoom, 40)
+                        .environment(\.chatComposerLeadingRoom, plus ? 40 : 0)
                         .overlay(alignment: .bottomLeading) {
                             if plus {
                                 RoomAttachmentPicker(context: context)
-                                    .scaleEffect(0.8)
-                                    .padding(.leading, 2)
+                                    .environment(\.chatComposerPlainPlus, true)
+                                    .padding(.leading, 6)
+                                    .padding(.bottom, 6)
                             }
                         }
                         .overlay(alignment: .bottomTrailing) {
@@ -197,7 +198,8 @@ struct ComposerToolbar: View {
                                 .disabled(!context.viewState.showSendButton)
                                 .opacity(context.viewState.showSendButton ? 1 : 0.4)
                                 .scaleEffect(0.8)
-                                .padding(.trailing, 2)
+                                .padding(.trailing, 6)
+                                .padding(.bottom, 6)
                         }
                 } else {
                     messageComposer

@@ -243,7 +243,7 @@ private struct MessageComposerStyleModifier<Header: View>: ViewModifier {
             
             content
                 .tint(.compound.iconAccentTertiary)
-                .padding(.vertical, contentIncludesPadding ? 0 : (Compound.supportsGlass ? 11 : 10))
+                .padding(.vertical, contentIncludesPadding ? 0 : (leadingRoom > 0 ? 16 : (Compound.supportsGlass ? 11 : 10)))
                 .padding(.horizontal, contentIncludesPadding ? 0 : horizontalPadding)
                 .padding(.trailing, trailingRoom)
                 .padding(.leading, leadingRoom)
