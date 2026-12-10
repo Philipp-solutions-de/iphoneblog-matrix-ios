@@ -13,6 +13,8 @@ struct OneMediathekView: View {
     @ObservedObject private var progress = PlaybackProgress.shared
     /// The carousel's front episode: the one that plays, muted.
     @State private var front: Episode.ID?
+    /// The front video's sound: off until the reader turns it on, and off again on the next card.
+    @State private var previewMuted = true
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
         self.session = session
@@ -74,7 +76,8 @@ struct OneMediathekView: View {
                     let height = MediathekLayout.heroHeight(width: window.width, height: window.height)
                     MediathekHero(episode: episode, entry: progress.entry(episode.videoID),
                                   height: height,
-                                  previewing: (front ?? list.first?.id) == episode.id) {
+                                  previewing: (front ?? list.first?.id) == episode.id,
+                                  muted: $previewMuted) {
                         router.openEpisode(episode)
                     } play: {
                         router.openEpisode(episode)
@@ -89,6 +92,7 @@ struct OneMediathekView: View {
         .contentMargins(.horizontal, inset, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $front)
+        .onChange(of: front) { previewMuted = true }
         .padding(.top, 8)
         .accessibilityIdentifier("mediathek.carousel")
     }
@@ -159,6 +163,7 @@ private struct MediathekHero: View {
     let height: CGFloat
     /// The carousel's front card: its video plays under the text, muted and looping.
     var previewing = false
+    @Binding var muted: Bool
     let open: () -> Void
     let play: () -> Void
 
@@ -180,7 +185,8 @@ private struct MediathekHero: View {
             }
             .overlay {
                 if previewing, !episode.isAudio, let url = episode.file(cellular: NetworkKind.shared.cellular)?.url {
-                    MutedPreview(url: url)
+                    MutedPreview(url: url, muted: muted, videoID: episode.videoID,
+                                 duration: Double(episode.durationS ?? 0))
                         .transition(.opacity)
                 }
             }
@@ -231,6 +237,22 @@ private struct MediathekHero: View {
                 .padding(.bottom, 24)
                 .frame(maxWidth: 720, alignment: .leading)
             }
+        .overlay(alignment: .bottomTrailing) {
+            // Sound on or off for the playing card; only heard, it counts as watched.
+            if previewing, !episode.isAudio {
+                Button { muted.toggle() } label: {
+                    Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.5), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(20)
+                .accessibilityLabel(muted ? "Ton an" : "Ton aus")
+                .accessibilityIdentifier("mediathek.hero.mute")
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { if EpisodePlayGate.shared.confirmed { open() } }
         .accessibilityElement(children: .contain)
@@ -268,10 +290,14 @@ private struct MediathekCard: View {
 /// leaves the screen.
 private struct MutedPreview: UIViewRepresentable {
     let url: URL
+    var muted = true
+    var videoID = ""
+    var duration: Double = 0
 
     final class Coordinator {
         let player = AVQueuePlayer()
         var looper: AVPlayerLooper?
+        var observer: Any?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -282,16 +308,32 @@ private struct MutedPreview: UIViewRepresentable {
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false
         context.coordinator.looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        // Muted it counts for nothing; with the sound on, where it is goes into the progress as
+        // the episode player's would (Thorsten, 2026-12-10).
+        let videoID = videoID, duration = duration
+        context.coordinator.observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1),
+                                                                      queue: .main) { [weak player] time in
+            guard let player, !player.isMuted, duration > 0 else { return }
+            MainActor.assumeIsolated {
+                PlaybackProgress.shared.record(videoID, position: time.seconds, duration: duration)
+            }
+        }
         view.playerLayer.player = player
         view.playerLayer.videoGravity = .resizeAspectFill
         player.play()
         return view
     }
 
-    func updateUIView(_ view: PreviewView, context: Context) {}
+    func updateUIView(_ view: PreviewView, context: Context) {
+        let player = context.coordinator.player
+        guard player.isMuted != muted else { return }
+        if !muted { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
+        player.isMuted = muted
+    }
 
     static func dismantleUIView(_ view: PreviewView, coordinator: Coordinator) {
         coordinator.player.pause()
+        if let observer = coordinator.observer { coordinator.player.removeTimeObserver(observer) }
         coordinator.looper?.disableLooping()
         view.playerLayer.player = nil
     }
