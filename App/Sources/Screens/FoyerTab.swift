@@ -28,11 +28,15 @@ struct FoyerTab: View {
         })
     }
 
+    /// The rooms as icons only, a rail beside the room (Thorsten, 2026-12-10); kept across starts.
+    @AppStorage("ipad.foyerRail") private var railOnly = false
+
     var body: some View {
-        WideListDetail(title: "Foyer", listWidth: 320) {
+        WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly) {
             List(selection: selection) {
                 ForEach(rooms) { room in
-                    FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id })
+                    FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
+                                 iconOnly: railOnly)
                         .tag(Router.FoyerItem.room(room.id))
                 }
             }
@@ -90,6 +94,7 @@ struct FoyerTab: View {
 private struct FoyerRoomRow: View {
     let room: ChatSession.OneRoom
     let summary: RoomSummary?
+    var iconOnly = false
 
     private var name: String { room.name.hasPrefix("#") ? String(room.name.dropFirst()) : room.name }
 
@@ -103,7 +108,25 @@ private struct FoyerRoomRow: View {
         return OneRoomIcon.custom.contains(symbol) ? Image(systemName: "cube") : Image(systemName: symbol)
     }
 
+    private var unread: Bool { (summary?.unreadMessages ?? 0) > 0 || (summary?.unreadMentions ?? 0) > 0 }
+
     var body: some View {
+        if iconOnly {
+            icon
+                .font(.title3)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .overlay(alignment: .topTrailing) {
+                    if unread { Circle().fill(Theme.teal).frame(width: 8, height: 8) }
+                }
+                .accessibilityLabel(Self.hashName(name))
+                .accessibilityIdentifier("foyer.room.\(name)")
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         Label {
             HStack {
                 Text(Self.hashName(name))
@@ -174,22 +197,44 @@ struct MediathekTab: View {
 struct WideListDetail<ListContent: View, Detail: View>: View {
     var title: String
     var listWidth: CGFloat = 360
+    /// Set: the list can fold to an icon rail, by the button beside its title.
+    var railOnly: Binding<Bool>? = nil
     @ViewBuilder var list: () -> ListContent
     @ViewBuilder var detail: () -> Detail
 
     /// The floating tab bar's height below the status bar, plus a gap.
     static var tabBarClearance: CGFloat { 62 }
 
+    @ViewBuilder private var header: some View {
+        let folded = railOnly?.wrappedValue ?? false
+        HStack {
+            if !folded {
+                Text(title)
+                    .font(.largeTitle.bold())
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+            if let railOnly {
+                Button { withAnimation(.snappy) { railOnly.wrappedValue.toggle() } } label: {
+                    Image(systemName: "sidebar.left").font(.title3)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(folded ? "Räume ausklappen" : "Räume einklappen")
+                .frame(maxWidth: folded ? .infinity : nil)
+            }
+        }
+        .padding(.horizontal, folded ? 0 : 20)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.largeTitle.bold())
-                    .padding(.horizontal, 20)
-                    .accessibilityAddTraits(.isHeader)
+                header
                 list()
             }
             .frame(width: listWidth)
+            .animation(.snappy, value: listWidth)
             Rectangle().fill(Color(.separator)).frame(width: 0.5).ignoresSafeArea()
             detail()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
