@@ -100,15 +100,16 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
         let opened = try XCTUnwrap(articleLoads().last)
         XCTAssertTrue(opened.contains("/video-") && opened.contains("t=") && opened.contains("app=1"), opened)
-        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search (#323)")
 
-        // Opened again, it shows what it showed.
-        searchTab(app).tap()
+        // Back, it shows what it showed.
+        swipeBack(app)
         XCTAssertTrue(hits(app, containing: "Video").firstMatch.waitForExistence(timeout: 5), "the search forgot its hits")
     }
 
-    /// A post opens in the Blog tab's web view, a discussion reply in the article's discussion.
-    func testAPostOpensInTheBlogAndAReplyInItsDiscussion() throws {
+    /// A post opens over the search in a web view of its own, and the back swipe returns to the
+    /// hits, not to the Blog tab (#323); a discussion reply opens in the article's discussion.
+    func testAPostOpensOverTheSearchAndAReplyInItsDiscussion() throws {
         let app = launch()
         search(app, "akku")
         let post = hits(app, containing: "Beitrag 1 ").firstMatch
@@ -117,8 +118,15 @@ final class SiteSearchUITests: XCTestCase {
         post.tap()
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the post did not open")
         XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/post-1/"))
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the post did not open over the search")
+        XCTAssertFalse(app.tabBars.buttons["Blog"].isSelected, "the post opened in the Blog tab")
+        attach(app, "site-search-post-over-search")
 
-        searchTab(app).tap()
+        swipeBack(app)
+        XCTAssertTrue(waitFor(5) { !self.postPage(app).exists }, "the back swipe did not close the post")
+        XCTAssertTrue(post.waitForExistence(timeout: 5), "the back swipe did not return to the hits")
+        XCTAssertFalse(app.tabBars.buttons["Blog"].isSelected, "the back swipe went to the Blog tab")
+        attach(app, "site-search-back-to-hits")
         app.buttons.matching(NSPredicate(format: "label == 'Foyer'")).firstMatch.tap()
         XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["chat", "discussion"] }, "the chip did not ask for chat")
         XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "posts under Foyer")
@@ -141,7 +149,7 @@ final class SiteSearchUITests: XCTestCase {
         article.tap()
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
         XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/artikel-folge/"))
-        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search")
         sleep(2)
         XCTAssertFalse(app.staticTexts["DISKUSSION"].exists, "the discussion opened over the article")
         attach(app, "site-search-article-not-discussion")
@@ -234,10 +242,22 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(waitFor(10) { article.isHittable }, "the article is out of reach: \(article.frame)")
         article.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
-        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search")
     }
 
     // MARK: Helpers
+
+    /// A post a hit opened, over the search (SearchPostPage).
+    private func postPage(_ app: XCUIApplication) -> XCUIElement {
+        app.navigationBars["Beitrag"]
+    }
+
+    /// A finger from the left edge to the right: the system's back swipe.
+    private func swipeBack(_ app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 1200, thenHoldForDuration: 0)
+    }
 
     private func calls() throws -> [String: Any] {
         let url = try XCTUnwrap(URL(string: "\(fixture)/calls"))

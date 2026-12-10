@@ -270,7 +270,7 @@ struct MainView: View {
     }
 
     private var searchScreen: some View {
-        SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
+        SiteSearchTabScreen(model: model.siteSearch, router: router, session: session) { router.openSearchHit($0) }
             .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 
@@ -340,6 +340,7 @@ private struct MinimizesPageOnNavigation: ViewModifier {
             .onChange(of: router.forYouPath) { router.minimizePage() }
             .onChange(of: router.mePath) { router.minimizePage() }
             .onChange(of: router.blogPageRequest) { router.minimizePage() }
+            .onChange(of: router.searchPath) { router.minimizePage() }
     }
 }
 

@@ -173,7 +173,9 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     private var webLoginRetries = 0
     private let log = Logger(subsystem: Brand.bundleID, category: "blog")
 
-    init(start: URL) {
+    /// `webBackSwipe`: the edge swipe goes back in the page's history. Off for a post over the
+    /// search, where the swipe belongs to the navigation stack and returns to the hits (#323).
+    init(start: URL, webBackSwipe: Bool = true) {
         self.start = start
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
@@ -193,7 +195,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.backgroundColor = background
         webView.scrollView.backgroundColor = background
         webView.underPageBackgroundColor = background
-        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsBackForwardNavigationGestures = webBackSwipe
         webView.navigationDelegate = self
         webView.uiDelegate = self
         #if DEBUG

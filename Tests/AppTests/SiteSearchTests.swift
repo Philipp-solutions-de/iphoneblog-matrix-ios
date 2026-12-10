@@ -209,8 +209,10 @@ final class SiteSearchTests: XCTestCase {
         XCTAssertEqual(router.videoRequest, Router.VideoRequest(postID: 7, seconds: 90, page: page))
         XCTAssertEqual(router.chatPath, [])
         router.open(.blogPage(page))
-        XCTAssertEqual(router.tab, .blog)
-        XCTAssertEqual(router.blogPageRequest, page)
+        // A post opens over the search too, so back returns to the hits (#323).
+        XCTAssertEqual(router.tab, .search)
+        XCTAssertEqual(router.searchPath, [.post(page)])
+        XCTAssertNil(router.blogPageRequest, "the Blog tab's page stays as it was")
         router.open(.discussion(rootEventID: "$root"))
         XCTAssertEqual(router.blogPath, [.thread(rootEventID: "$root")])
     }

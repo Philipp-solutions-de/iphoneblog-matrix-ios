@@ -7,15 +7,28 @@ import SwiftUI
 /// the hits as a plain list.
 struct SiteSearchTabScreen: View {
     @ObservedObject var model: SiteSearchModel
+    @ObservedObject var router: Router
+    /// Nil while signed out.
+    let session: ChatSession?
     let open: (SiteSearchHit) -> Void
 
     var body: some View {
-        NavigationStack {
+        // A post a hit opens is pushed here, over the hits (#323).
+        NavigationStack(path: $router.searchPath) {
             SiteSearchResultsList(model: model, open: open)
                 .tabTitle("Suche", id: "search")
                 // The field on this tab only, on iPhone and iPad: on the tab view it showed on
                 // every tab and stayed over the article a hit opened.
                 .modifier(SiteSearchField(model: model))
+                .navigationDestination(for: Router.SearchRoute.self) { route in
+                    switch route {
+                    case .post(let url):
+                        SearchPostPage(post: url, router: router, session: session)
+                    case .discussion(let article):
+                        DiscussionView(route: .article(article), session: session, router: router)
+                            .miniPlayerRoom(router)
+                    }
+                }
         }
     }
 }
