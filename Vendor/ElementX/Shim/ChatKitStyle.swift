@@ -185,6 +185,10 @@ public extension EnvironmentValues {
     /// The composer's height where the timeline runs on under it (iPad's glass composer,
     /// ChatComposerGround); nil keeps the timeline above the composer.
     @Entry var chatTimelineBottomInset: CGFloat? = nil
+    /// The composer's top edge in window coordinates (SwiftUI's `.global`). The timeline runs on
+    /// under the composer and, on the iPhone, under the tab bar below it too: the table clears
+    /// everything from this line down, which the composer's height alone does not.
+    @Entry var chatComposerTop: CGFloat? = nil
     /// Room at the composer field's right for the send button, which sits inside the field (iPad).
     @Entry var chatComposerTrailingRoom: CGFloat = 0
     /// Room at the composer field's left for the + button, which sits inside the field (iPad).

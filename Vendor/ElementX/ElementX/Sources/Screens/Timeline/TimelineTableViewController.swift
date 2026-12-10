@@ -287,9 +287,38 @@ class TimelineTableViewController: UIViewController {
     var bottomOverlayInset: CGFloat = 0 {
         didSet {
             guard bottomOverlayInset != oldValue else { return }
-            tableView.contentInset.top = bottomOverlayInset
-            tableView.verticalScrollIndicatorInsets.top = bottomOverlayInset
+            applyBottomInset()
         }
+    }
+    
+    /// iPhoneBlog: the composer's top edge in window coordinates (`chatComposerTop`). The table
+    /// clears all of it from there down: on the iPhone the tab bar under the composer as well.
+    var composerTop: CGFloat? {
+        didSet {
+            guard composerTop != oldValue else { return }
+            applyBottomInset()
+        }
+    }
+    
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        applyBottomInset()
+    }
+    
+    /// iPhoneBlog: the inset arrives after the first layout (the composer is measured later). A
+    /// table resting at the newest stays there, so the newest message is never left under the
+    /// composer.
+    private func applyBottomInset() {
+        var inset = bottomOverlayInset
+        if inset > 0, let composerTop, view.window != nil {
+            inset = max(inset, view.convert(view.bounds, to: nil).maxY - composerTop)
+        }
+        let old = tableView.contentInset.top
+        guard abs(inset - old) > 0.5 else { return }
+        let atNewest = tableView.contentOffset.y <= -old + 1
+        tableView.contentInset.top = inset
+        tableView.verticalScrollIndicatorInsets.top = inset
+        if atNewest { tableView.contentOffset.y = inset > 0 ? -inset : -1 }
     }
     
     override func viewWillLayoutSubviews() {

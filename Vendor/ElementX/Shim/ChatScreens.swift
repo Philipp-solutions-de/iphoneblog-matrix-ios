@@ -444,11 +444,13 @@ private struct ChatRoomScreen: View {
 
     @Environment(\.chatRoomHeaderHidden) private var headerHidden
     @State private var composerHeight: CGFloat = 0
+    @State private var composerTop: CGFloat?
     @Environment(\.chatTimelineTopFade) private var topFade
 
     var body: some View {
         TimelineView(timelineContext: timelineContext)
             .environment(\.chatTimelineBottomInset, composerHeight)
+            .environment(\.chatComposerTop, composerTop)
             .modifier(ChatTimelineTopFade(height: topFade))
             .background(.compound.bgCanvasDefault)
             .modifier(RoomHeader(hidden: headerHidden, title: title, subtitle: subtitle, style: style))
@@ -480,6 +482,7 @@ private struct ChatRoomScreen: View {
                 .padding(.top, 8)
                 .modifier(ChatComposerGround())
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
                 .environmentObject(timelineContext)
                 .environment(\.timelineContext, timelineContext)
                 .environment(\.shouldAutomaticallyLoadImages, !timelineContext.viewState.hideTimelineMedia)

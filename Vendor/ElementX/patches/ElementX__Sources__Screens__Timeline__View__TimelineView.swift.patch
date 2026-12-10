@@ -1,29 +1,25 @@
 --- a/ElementX/Sources/Screens/Timeline/View/TimelineView.swift
 +++ b/ElementX/Sources/Screens/Timeline/View/TimelineView.swift
-@@ -13,9 +13,17 @@
+@@ -13,9 +13,12 @@
  struct TimelineView: View {
      @ObservedObject var timelineContext: TimelineViewModel.Context
      @State private var dragOver = false
 +    @Environment(\.chatTimelineBottomInset) private var underComposer // iPhoneBlog
-+    /// iPhoneBlog: what the timeline reaches under at the foot (the tab bar, the home indicator):
-+    /// the newest message must clear it as well as the composer above it.
-+    @State private var safeBottom: CGFloat = 0
      
      var body: some View {
          TimelineViewRepresentable()
-+            .environment(\.chatTimelineBottomInset, underComposer.map { $0 + safeBottom })
-+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
 +            // iPhoneBlog: on under the glass composer, which the table's inset then clears.
 +            .ignoresSafeArea(.container, edges: underComposer == nil ? [] : .bottom)
              .id(timelineContext.viewState.roomID)
              // It is tempting to inject these environment values last to avoid also injecting them into the sheets,
              // and that approach works great on iOS. But it doesn't work on macOS (as of 15.5) where the app goes 💥
-@@ -97,6 +105,8 @@
+@@ -97,6 +100,9 @@
      
      func updateUIViewController(_ uiViewController: TimelineTableViewController, context: Context) {
          context.coordinator.update(tableViewController: uiViewController)
 +        uiViewController.topOverlayInset = context.environment.chatTimelineTopInset // iPhoneBlog
 +        uiViewController.bottomOverlayInset = context.environment.chatTimelineBottomInset ?? 0 // iPhoneBlog
++        uiViewController.composerTop = context.environment.chatComposerTop // iPhoneBlog
      }
      
      func makeCoordinator() -> Coordinator {

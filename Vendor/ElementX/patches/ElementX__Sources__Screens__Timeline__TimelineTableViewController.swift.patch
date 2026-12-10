@@ -9,7 +9,7 @@
          
          // The tableview is flipped to display the newest items at the bottom.
          tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
-@@ -262,6 +264,32 @@
+@@ -262,8 +264,63 @@
          tableView.contentOffset.y = -1
          hasAppearedOnce = true
          paginatePublisher.send()
@@ -18,8 +18,8 @@
 +    override func viewWillDisappear(_ animated: Bool) {
 +        super.viewWillDisappear(animated)
 +        recordReadPosition() // iPhoneBlog
-+    }
-+    
+     }
+     
 +    /// iPhoneBlog: a bar floating over the top of the timeline (`chatTimelineTopInset`). The table
 +    /// is flipped, so the visual top is its bottom inset. Not through the safe area: the flipped
 +    /// table would put that at the visual bottom, and its self-sizing cells there grow by it.
@@ -36,13 +36,44 @@
 +    var bottomOverlayInset: CGFloat = 0 {
 +        didSet {
 +            guard bottomOverlayInset != oldValue else { return }
-+            tableView.contentInset.top = bottomOverlayInset
-+            tableView.verticalScrollIndicatorInsets.top = bottomOverlayInset
++            applyBottomInset()
 +        }
-     }
-     
++    }
++    
++    /// iPhoneBlog: the composer's top edge in window coordinates (`chatComposerTop`). The table
++    /// clears all of it from there down: on the iPhone the tab bar under the composer as well.
++    var composerTop: CGFloat? {
++        didSet {
++            guard composerTop != oldValue else { return }
++            applyBottomInset()
++        }
++    }
++    
++    override func viewDidLayoutSubviews() {
++        super.viewDidLayoutSubviews()
++        applyBottomInset()
++    }
++    
++    /// iPhoneBlog: the inset arrives after the first layout (the composer is measured later). A
++    /// table resting at the newest stays there, so the newest message is never left under the
++    /// composer.
++    private func applyBottomInset() {
++        var inset = bottomOverlayInset
++        if inset > 0, let composerTop, view.window != nil {
++            inset = max(inset, view.convert(view.bounds, to: nil).maxY - composerTop)
++        }
++        let old = tableView.contentInset.top
++        guard abs(inset - old) > 0.5 else { return }
++        let atNewest = tableView.contentOffset.y <= -old + 1
++        tableView.contentInset.top = inset
++        tableView.verticalScrollIndicatorInsets.top = inset
++        if atNewest { tableView.contentOffset.y = inset > 0 ? -inset : -1 }
++    }
++    
      override func viewWillLayoutSubviews() {
-@@ -361,7 +389,13 @@
+         super.viewWillLayoutSubviews()
+         
+@@ -361,7 +418,13 @@
          let newestItemIdentifier = snapshot.mainItemIdentifiers.first
          let currentNewestItemIdentifier = currentSnapshot.mainItemIdentifiers.first
          let newestItemIDChanged = snapshot.numberOfMainItems > 0 && currentSnapshot.numberOfMainItems > 0 && newestItemIdentifier != currentNewestItemIdentifier
@@ -57,7 +88,7 @@
          
          let layout: Layout? = if !isLive, newestItemIDChanged {
              snapshotLayout()
-@@ -386,6 +420,10 @@
+@@ -386,6 +449,10 @@
          // Re-evaluate after the snapshot has been applied so the new layout is reflected.
          DispatchQueue.main.async { [weak self] in
              self?.updateReadMarkerVisibility()
@@ -68,7 +99,7 @@
              
              // Make sure we paginate with the final timeline geometry
              self?.paginatePublisher.send(())
-@@ -399,6 +437,8 @@
+@@ -399,6 +466,8 @@
          }
          tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
          scrollDirectionPublisher.send(.bottom)
@@ -77,7 +108,7 @@
      }
      
      /// Scrolls to the oldest item in the timeline.
-@@ -432,7 +472,9 @@
+@@ -432,7 +501,9 @@
                  // Scrolling to the middle created a small bump in the timeline
                  // Using top, which is bottom in the reversed timeline helps with rendering
                  // in full long messages and images
@@ -88,7 +119,7 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -491,7 +533,10 @@
+@@ -491,7 +562,10 @@
          // These are already in reverse order because the table view is flipped
          for indexPath in visibleIndexPaths {
              if let visibleItemUniqueID = dataSource?.itemIdentifier(for: indexPath),
@@ -100,7 +131,7 @@
                  coordinator.send(viewAction: .sendReadReceiptIfNeeded(visibleItemID))
                  return
              }
-@@ -509,7 +554,12 @@
+@@ -509,7 +583,12 @@
          DispatchQueue.main.async { [weak self] in
              guard let self else { return }
              
@@ -114,7 +145,7 @@
              
              // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
              if self.isScrolledToBottom != isScrolledToBottom {
-@@ -555,17 +605,48 @@
+@@ -555,17 +634,48 @@
          isDraggingScrollView = false
          if !decelerate {
              scrollViewIsScrolling = false
@@ -132,7 +163,7 @@
 +        scrollViewDidScroll(scrollView) // iPhoneBlog: settle "Zum Ende springen" where the jump ended
          sendLastVisibleItemReadReceipt()
 +        recordReadPosition() // iPhoneBlog
-+    }
+     }
 +    
 +    /// iPhoneBlog: where the reader is, for ChatReadPositions: the event at the top of the screen,
 +    /// or nil at the newest message. Rooms and threads only.
@@ -146,7 +177,7 @@
 +        }
 +        guard !timelineItemsIDs.isEmpty else { return }
 +        ChatReadPositions.shared.record(topmostVisibleEventID(), user: state.ownUserID, room: state.roomID, thread: thread)
-     }
++    }
 +    
 +    /// The topmost fully visible item with an event; the table is flipped, so the highest row.
 +    private func topmostVisibleEventID() -> String? {
