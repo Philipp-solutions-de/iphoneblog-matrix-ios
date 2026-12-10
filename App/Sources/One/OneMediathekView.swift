@@ -2,22 +2,19 @@ import SwiftUI
 
 /// #one's start screen on an iPad in a regular-width window, design B "Mediathek" (Thorsten,
 /// 2026-12-06): the newest episode as a hero across the full width, below the tab bar; then
-/// shelves that scroll sideways (Weiterschauen, Videos, Kalenderwochen) and the rooms as tiles
-/// across the width. A compact window shows `OneHubView` instead (`MediathekLayout`).
+/// shelves that scroll sideways (Weiterschauen, Videos, Kalenderwochen). No rooms: they live in
+/// the Foyer (Thorsten, 2026-12-10). It is the wide layout's "Mediathek" tab; a compact window
+/// shows `OneHubView` in "one" instead (`MediathekLayout`).
 struct OneMediathekView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
     @ObservedObject var episodes: EpisodesModel
-    @ObservedObject private var roomList: RoomListModel
-    @ObservedObject private var forYou: ForYouModel
     @ObservedObject private var progress = PlaybackProgress.shared
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
         self.session = session
         self.router = router
         self.episodes = episodes
-        roomList = session.rooms
-        forYou = session.forYou
     }
 
     private var shelves: MediathekShelves { MediathekShelves(episodes: episodes.episodes, progress: progress.entries) }
@@ -48,17 +45,13 @@ struct OneMediathekView: View {
                     if !shelves.weeks.isEmpty {
                         shelf("Kalenderwochen", id: "weeks", episodes: shelves.weeks, width: 220, all: true)
                     }
-                    HubSection("Räume")
-                    OneRooms(items: OneRooms.items(session: session, roomList: roomList, forYou: forYou, router: router,
-                                                   videos: false, wide: false),
-                             columns: [GridItem(.adaptive(minimum: 200), spacing: 10)])
                 }
                 .padding(.bottom, 96)
             }
             .accessibilityIdentifier("one.mediathek")
         }
         .background(Theme.background)
-        .navigationTitle("#one")
+        .navigationTitle("Mediathek")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(OneHubTitleBar())
         .task { await episodes.load() }

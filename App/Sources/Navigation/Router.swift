@@ -143,11 +143,19 @@ final class Router: ObservableObject {
     @Published var wide = false {
         didSet {
             guard wide != oldValue else { return }
+            // The wide layout opens on the Mediathek (Thorsten, 2026-12-10): once per launch, when
+            // membership makes the layout wide and the reader is still on the start tab.
+            if wide, !openedWide {
+                openedWide = true
+                if tab == Self.startTab, tab == .blog { tab = .mediathek }
+            }
             if wide, tab == .chat { tab = .foyer }
             if wide, tab == .me { tab = .blog; showMe = true }
             if !wide, Self.wideTabs.contains(tab) { tab = .chat }
         }
     }
+
+    private var openedWide = false
 
     /// What the Foyer's sidebar has open: a room.
     enum FoyerItem: Hashable {

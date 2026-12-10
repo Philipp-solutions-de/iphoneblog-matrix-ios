@@ -173,11 +173,17 @@ struct MainView: View {
     /// stands apart at the end. Signed out or without #one: Blog, one, Suche. Never more than 5
     /// (Router.Tab).
     ///
-    /// Wide (an iPad's regular-width window, a member): Blog, Foyer, Threads, Für dich, Mediathek,
-    /// Suche, Ich, as the web chat's sidebar plus the Mediathek (Thorsten, 2026-12-10), in the
-    /// system's tab bar at the top, not a sidebar (Thorsten, 2026-12-10).
+    /// Wide (an iPad's regular-width window, a member): Mediathek, Blog, Foyer, Threads, Für dich,
+    /// the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
+    /// in the system's tab bar at the top, not a sidebar (Thorsten, 2026-12-10).
     private var tabs: some View {
         TabView(selection: $router.tab) {
+            // Wide: the Mediathek first, and where the app opens (Thorsten, 2026-12-10).
+            if let session, router.wide {
+                Tab("Mediathek", systemImage: "tv", value: Router.Tab.mediathek) {
+                    LazyTab(.mediathek, router: router) { MediathekTab(router: router, session: session) }
+                }
+            }
             Tab("Blog", systemImage: "doc.richtext", value: Router.Tab.blog) {
                 LazyTab(.blog, router: router) { BlogTab(router: router, session: session, web: model.blogWeb) }
             }
@@ -210,11 +216,6 @@ struct MainView: View {
                     LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                 }
                 .badge(router.forYouBadge)
-            }
-            if let session, router.wide {
-                Tab("Mediathek", systemImage: "tv", value: Router.Tab.mediathek) {
-                    LazyTab(.mediathek, router: router) { MediathekTab(router: router, session: session) }
-                }
             }
             if !Self.searchAsRole {
                 Tab("Suche", systemImage: "magnifyingglass", value: Router.Tab.search) { searchScreen }
