@@ -289,7 +289,9 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
 
     /// From the safe area's top to just below the tab bar, whichever way iPadOS counted it.
     private var clearance: CGFloat {
-        max(8, Self.statusBar + Self.tabBarClearance - safeTop)
+        // Counted in (portrait does, sometimes landscape): the safe area ends at the bar, so a
+        // gap; not counted: from the status bar down past the bar.
+        safeTop > Self.statusBar + 20 ? Self.gap : Self.statusBar + Self.tabBarClearance - safeTop
     }
 
     @ViewBuilder private var header: some View {

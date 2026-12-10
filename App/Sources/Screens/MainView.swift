@@ -191,7 +191,7 @@ struct MainView: View {
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
             if let session, router.wide {
-                Tab("Foyer", systemImage: "sofa", value: Router.Tab.foyer) {
+                Tab(Self.roomForBadge("Foyer", wide: true), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
                 .badge(router.chatBadge)
@@ -212,7 +212,7 @@ struct MainView: View {
                     LazyTab(.two, router: router) { TwoChatTab(router: router, session: session) }
                 }
                 #endif
-                Tab("Für dich", systemImage: "bell", value: Router.Tab.forYou) {
+                Tab(Self.roomForBadge("Für dich", wide: router.wide), systemImage: "bell", value: Router.Tab.forYou) {
                     LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                 }
                 .badge(router.forYouBadge)
@@ -261,6 +261,13 @@ struct MainView: View {
     /// The iPad too (Thorsten, 2026-12-10): there the search role draws a loupe at the bar's end,
     /// as Apple's own iPad apps do, instead of the word "Suche" that overflowed the top bar.
     private static var searchAsRole: Bool { true }
+
+    /// The iPad's top tab bar pins a badge to its label's corner, where it touches the next tab;
+    /// it has no setting for the room. An en space after the title gives the pill that room
+    /// (Thorsten, 2026-12-10). VoiceOver reads past it.
+    static func roomForBadge(_ title: String, wide: Bool) -> String {
+        wide ? title + "\u{2002}" : title
+    }
 
     /// The room the search was opened from: #one's room on screen when the search tab came from
     /// the #one tab (hub#53).
