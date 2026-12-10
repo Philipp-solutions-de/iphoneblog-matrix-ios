@@ -48,7 +48,9 @@ struct FoyerTab: View {
                     .buttonStyle(.plain)
                     .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: 0, trailing: 14))
                     // Hairlines between the rooms from the name on, as Mail draws them.
-                    .listRowSeparator(railOnly ? .hidden : .visible)
+                    // No hairline touching the teal selection, above or below it (Thorsten, 2026-12-10).
+                    .listRowSeparator(railOnly || chosen || nextIsChosen(room) ? .hidden : .visible, edges: .bottom)
+                    .listRowSeparator(.hidden, edges: .top)
                     .listRowSeparatorTint(Color(.separator))
                     // The open room on a rounded teal ground, as Mail marks its open message
                     // (Thorsten, 2026-12-10).
@@ -117,6 +119,13 @@ struct FoyerTab: View {
         guard router.foyerSelection == nil else { return }
         let last = router.currentRoomID.flatMap { id in rooms.first { $0.id == id } }
         if let room = last ?? rooms.first { router.foyerSelection = .room(room.id) }
+    }
+
+    /// Whether the room under this one is the chosen one: then no hairline between them.
+    private func nextIsChosen(_ room: some Identifiable) -> Bool {
+        guard let i = rooms.firstIndex(where: { $0.id as AnyHashable == room.id as AnyHashable }),
+              rooms.indices.contains(i + 1) else { return false }
+        return router.foyerSelection == .room(rooms[i + 1].id)
     }
 
     @ViewBuilder private var detailRoot: some View {
