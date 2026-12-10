@@ -56,7 +56,10 @@ struct MainView: View {
         .modifier(MinimizesPageOnNavigation(router: router))
         .onChange(of: router.tab) { old, new in
             router.minimizePage()
-            if new == .search { model.siteSearch.opened(from: searchRoom(before: old)) }
+            if new == .search {
+                if old != .search { router.tabBeforeSearch = old }
+                model.siteSearch.opened(from: searchRoom(before: old))
+            }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
         .background(TabBadgeTint(isOne: isOneTab))
@@ -270,7 +273,7 @@ struct MainView: View {
     }
 
     private var searchScreen: some View {
-        SiteSearchTabScreen(model: model.siteSearch) { router.openSearchHit($0) }
+        SiteSearchTabScreen(model: model.siteSearch, router: router, session: session) { router.openSearchHit($0) }
             .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 
@@ -340,6 +343,7 @@ private struct MinimizesPageOnNavigation: ViewModifier {
             .onChange(of: router.forYouPath) { router.minimizePage() }
             .onChange(of: router.mePath) { router.minimizePage() }
             .onChange(of: router.blogPageRequest) { router.minimizePage() }
+            .onChange(of: router.searchPath) { router.minimizePage() }
     }
 }
 

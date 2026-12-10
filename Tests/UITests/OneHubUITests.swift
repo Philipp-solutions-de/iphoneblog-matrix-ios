@@ -45,8 +45,10 @@ final class OneHubUITests: XCTestCase {
     /// Every #one screen in light and dark, for the PR: the start screen at rest and swiped, a
     /// room, a thread, the Threads list, Videos and the episode page. #one is teal like the rest
     /// of the app; its red is only the title "#one" and its tab (Thorsten, 2026-12-04: "zu viel
-    /// rot"; until then the rule was the other way round, red and never teal). So outside the
-    /// navigation bar, the tab bar, posters and pictures, no screen may show a red pixel.
+    /// rot"; until then the rule was the other way round, red and never teal), and since #306 and
+    /// #302 (2026-12-09) the hub's tiles with their counts, the one tab's badge and the Videos
+    /// rows' top lines. So outside those, the navigation bar, the tab bar, posters and pictures,
+    /// no screen may show a red pixel.
     func testOneScreensInLightAndDarkWithoutRed() throws {
         // The room's end holds what earlier tests on the shard sent; a GIF with a cyan bar slipped
         // past the picture mask (2026-12-02, shard 2 after GIFPickerUITests). Text fills the
@@ -77,10 +79,10 @@ final class OneHubUITests: XCTestCase {
             XCTAssertGreaterThan(chatBadge(), 0, "the one tab has no unread badge (\(name)): \(badges.exists ? badges.label : "no debug.badges")")
             sleep(2)
             check(app, "one-\(name)")
-            // The one tab's icon red, its badge teal like every count (Kyrios, 2026-12-05; red was #111's).
+            // The one tab's icon red, its badge red too (#306, 2026-12-09: no teal on the #one tab).
             let pixels = tabPixels(app, "one")
             XCTAssertGreaterThan(pixels.red, 20, "the selected one tab is not red (\(name))")
-            XCTAssertGreaterThan(pixels.teal, 20, "the one tab's badge is not teal (\(name))")
+            XCTAssertLessThan(pixels.teal, 20, "the one tab's badge is teal (\(name))")
             flow.swipeLeft(velocity: .slow)
             sleep(1)
             check(app, "one-\(name)-swiped")
@@ -97,7 +99,7 @@ final class OneHubUITests: XCTestCase {
                 if app.textViews["Antworten…"].waitForExistence(timeout: 20) {
                     sleep(2)
                     check(app, "one-\(name)-thread")
-                    app.navigationBars.buttons.firstMatch.tap()
+                    app.tapBack()
                 }
             }
             // A room has no navigation bar (2026-12-07): back to the hub by the "one" tab.
@@ -108,7 +110,7 @@ final class OneHubUITests: XCTestCase {
                 threads.tap()
                 sleep(2)
                 check(app, "one-\(name)-threads")
-                app.navigationBars.buttons.firstMatch.tap()
+                app.tapBack()
             }
 
             app.buttons["one.videos.all"].tap()
@@ -189,6 +191,16 @@ final class OneHubUITests: XCTestCase {
         // no navigation bar (2026-12-09).
         pictures += app.buttons.matching(NSPredicate(format: "identifier IN {'videos.row', 'episode.upnext'}")).allElementsBoundByIndex
             .map { CGRect(x: $0.frame.minX, y: $0.frame.minY - 4, width: 170, height: $0.frame.height + 8) }
+        // Red by #306 and #302 (2026-12-09): the hub tiles' counts, "Nochmal versuchen", the
+        // push card's "Später", and the Videos rows' top lines, whole rows wide.
+        // (The card's own identifier covers its buttons too.)
+        pictures += app.descendants(matching: .any).matching(identifier: "pushPrimer").allElementsBoundByIndex.map { $0.frame.insetBy(dx: -4, dy: -4) }
+        pictures += app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.videos.all', 'one.threads'}"))
+            .allElementsBoundByIndex.map(\.frame)
+        pictures += app.descendants(matching: .any).matching(identifier: "one.videos.notice").allElementsBoundByIndex.map(\.frame)
+        // "episode.upnext.list" too: the list's identifier covers its rows' (UpNextList).
+        pictures += app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'videos.row', 'episode.upnext', 'episode.upnext.list'}"))
+            .allElementsBoundByIndex.map { $0.frame.insetBy(dx: 0, dy: -4) }
         guard let image = shot.image.cgImage else { return }
         let width = image.width, height = image.height
         let scale = CGFloat(width) / app.frame.width
@@ -259,7 +271,7 @@ final class OneHubUITests: XCTestCase {
         all.tap()
         // No subtitle under the title (2026-12-06); the list opens on Video and says so (2026-12-08).
         XCTAssertTrue(app.staticTexts["videos.title"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Videos")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "#one")
         XCTAssertFalse(app.staticTexts["videos.subtitle"].exists, "a subtitle under the title")
         let rows = app.buttons.matching(identifier: "videos.row")
         XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 10), "fewer than three rows")
@@ -307,14 +319,15 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
         let filter = app.segmentedControls["videos.filter"]
         XCTAssertTrue(filter.exists, "no filter on top")
-        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Video", "Audio"])
+        // hub#87: "Video" and "Wochenrückblick", the page called "#one" either way.
+        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Video", "Wochenrückblick"])
         XCTAssertTrue(filter.buttons["Video"].isSelected, "Video is not the start")
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Videos")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "#one")
         XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.label.contains("Podcast") }, "a podcast under Video")
-        filter.buttons["Audio"].tap()
+        filter.buttons["Wochenrückblick"].tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Podcast") }, "a video under Audio")
-        XCTAssertEqual(app.staticTexts["videos.title"].label, "Audio", "the title does not follow the filter")
+        XCTAssertTrue(rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Podcast") }, "a video under Wochenrückblick")
+        XCTAssertEqual(app.staticTexts["videos.title"].label, "#one", "the title changed with the filter")
         save(app, "videos-podcast")
         filter.buttons["Video"].tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
@@ -413,7 +426,14 @@ final class OneHubUITests: XCTestCase {
             // Shown, or a tap on the picture shows the controls (a tap while they fade out may
             // hide them instead, so check again).
             for _ in 0..<3 {
-                if cc.exists, cc.isHittable { cc.tap(); return }
+                // At its place, not as an element: when the controls hid between the check and
+                // the tap, an element tap failed the test outright (rc10's batch run); a tap at
+                // the place only misses, and setCaptions checks and taps again.
+                if cc.exists, cc.isHittable {
+                    let frame = cc.frame
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+                    return
+                }
                 app.coordinate(withNormalizedOffset: .zero)
                     .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
                 _ = cc.waitForExistence(timeout: 2)
@@ -456,8 +476,23 @@ final class OneHubUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: third, object: caption)], timeout: 40), .completed,
                        "playback did not reach 9 s: \(caption.label)")
         save(app, "episode-playing")
+        // Paused before it goes down: the fixture is 40 s long, and on a slow runner it played
+        // to its end in the mini player, so the row read "Gesehen" instead of "Weiter ab"
+        // (rc10's batch run). Paused, the player keeps its controls; play/pause reads "Abspielen".
+        for _ in 0..<3 where !(playPause.exists && playPause.label == "Abspielen") {
+            if playPause.exists, playPause.isHittable {
+                let frame = playPause.frame
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            } else {
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
+            }
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Abspielen"), object: playPause)],
+                               timeout: 2)
+        }
+        XCTAssertTrue(playPause.exists && playPause.label == "Abspielen", "the video did not pause")
         app.swipeDownTheVideo()
-        // Playing on in the mini player under the hub, as YouTube does.
+        // On in the mini player under the hub, as YouTube does.
         XCTAssertTrue(app.descendants(matching: .any)["miniplayer"].waitForExistence(timeout: 10), "no mini player after the swipe down")
         app.buttons["miniplayer.close"].tap()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
@@ -511,19 +546,20 @@ final class OneHubUITests: XCTestCase {
         save(app, "backswipe-hub")
     }
 
-    /// A member whose episode route refuses (beta's WordPress did for every member, 403, builds
-    /// 220 to 352) sees WordPress's reason in the Videos section, never an empty space above
-    /// tiles.
-    func testRefusedEpisodesShowANotice() throws {
-        let reason = "Zu diesem Chat-Namen gibt es kein Konto."
-        let app = try launch(["IPHONEBLOG_EPISODES_FIXTURE": "0", "IPHONEBLOG_EPISODES_FAIL": "403",
-                              "IPHONEBLOG_EPISODES_FAIL_MESSAGE": reason])
+    /// The episode route is missing (beta's WordPress answered 404 `rest_no_route`, #316): the
+    /// Videos section says so in German with "Nochmal versuchen", never the server's English.
+    func testMissingRouteShowsAGermanNotice() throws {
+        let english = "No route was found matching the URL and request method."
+        let app = try launch(["IPHONEBLOG_EPISODES_FIXTURE": "0", "IPHONEBLOG_EPISODES_FAIL": "404",
+                              "IPHONEBLOG_EPISODES_FAIL_MESSAGE": english])
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.waitForExistence(timeout: 120), "the hub did not open")
         let notice = app.descendants(matching: .any)["one.videos.notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 30), "no notice where the cover flow would be")
-        XCTAssertTrue(app.staticTexts[reason].exists, "WordPress's reason is not shown")
+        XCTAssertTrue(app.staticTexts["#one ist gerade nicht erreichbar."].exists, "the German notice is missing")
+        XCTAssertTrue(app.buttons["Nochmal versuchen"].exists, "no Nochmal versuchen")
+        XCTAssertFalse(app.staticTexts[english].exists, "the server's text is on screen")
         XCTAssertFalse(app.buttons.matching(identifier: "one.episode").firstMatch.exists)
-        save(app, "one-videos-refused")
+        save(app, "one-videos-unreachable")
     }
 
     /// No network (phlp, #bugs 2026-12-05): a banner above the tab bar says so, and the videos'

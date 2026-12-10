@@ -127,3 +127,12 @@ enum SharedApp {
         }
     }
 }
+
+extension XCUIApplication {
+    /// Back one screen: the thread's own back button when the thread is open over a #one room,
+    /// whose header is part of the page there (#330), otherwise the navigation bar's.
+    func tapBack() {
+        let own = buttons["thread.back"]
+        if own.exists, own.isHittable { own.tap() } else { navigationBars.buttons.firstMatch.tap() }
+    }
+}

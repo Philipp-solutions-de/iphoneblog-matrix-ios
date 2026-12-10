@@ -99,6 +99,9 @@ final class ElementXChatScreens: ChatScreenProviding {
         // The header above shows the article: its start post is not repeated below it (the
         // rows watch ChatHeaderRoots and leave it out once the screen is on).
         return AnyView(screen
+            // No replies yet: one calm note right under the header, not the start post's date
+            // and count at the bottom above the composer (#320).
+            .overlay(alignment: .top) { EmptyDiscussionNote(rootEventID: rootEventID) }
             .onAppear { ChatHeaderRoots.shared.show(rootEventID) }
             .onDisappear { ChatHeaderRoots.shared.hide(rootEventID) })
     }
@@ -191,6 +194,26 @@ private final class HostAdapter: ChatKitHost {
     func pickGIF(roomID: String, send: @escaping @MainActor (ChatGIF) -> Void) {
         host?.pickGIF(roomID: roomID) { mxc, width, height, size in
             send(ChatGIF(mxc: mxc, width: width, height: height, size: size))
+        }
+    }
+}
+
+/// "Noch keine Antworten. Schreib die erste." under an article discussion's header while its
+/// thread has no reply (ChatHeaderRoots.empty, #320).
+private struct EmptyDiscussionNote: View {
+    let rootEventID: String
+    @ObservedObject private var roots = ChatHeaderRoots.shared
+
+    var body: some View {
+        if roots.empty.contains(rootEventID) {
+            Text("Noch keine Antworten. Schreib die erste.")
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.ink3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.vertical, Theme.Space.row)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("discussion.empty")
         }
     }
 }

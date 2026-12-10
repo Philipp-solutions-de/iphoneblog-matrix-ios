@@ -35,6 +35,12 @@ enum Theme {
     static let coralText = dynamic(light: 0xC4434A, dark: 0xEF8A8F)
     static let coralButton = dynamic(light: 0xC4434A, dark: 0xC4434A)
     static let coralSoft = dynamic(light: 0xFDECED, dark: 0x2E1819)
+    /// The #one tab's own red (#306, test chat 2026-12-09: "no teal on the #one tab"): the
+    /// highlight behind rooms with new posts, their counts, the tab's badge in the tab bar, the
+    /// Videos list's top lines (#302). The blog's $goldcolor, #EB686E, in both modes.
+    static let oneAccent = coral
+    /// Behind a room tile with new posts on the #one hub: a breath of the #one red.
+    static let oneHighlight = coralSoft
     /// #one's colour rules (Kyrios, 2026-12-05, after Alex O.'s proposal): red only for the
     /// "#one" heading, the one tab's icon and the Cover Flow (videos and podcasts); room signs,
     /// room icons and the videos button teal; every count and badge teal; buttons such as
@@ -176,6 +182,18 @@ extension UIColor {
 
 extension Color {
     init(hex: UInt32) { self.init(uiColor: UIColor(hex: hex)) }
+}
+
+/// The cards and grouped sections (Ich's groups and profile, the #one hub's tiles): the iOS
+/// Settings app's grouped section, continuous corners (a squircle) at the system's radius, about
+/// 26 pt on iOS 26 and 10 pt before (#315).
+enum CardShape {
+    static var radius: CGFloat {
+        if #available(iOS 26, *) { return 26 }
+        return 10
+    }
+
+    static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 }
 
 /// The shape of a person's picture or initials, at any size (Theme.Size.avatarCornerFraction).

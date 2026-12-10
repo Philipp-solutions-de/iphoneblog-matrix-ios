@@ -16,6 +16,11 @@ struct ResolvedThreadScreen: View {
     @ObservedObject var router: Router
     /// Opened from "Für dich": at the first reply not read yet, briefly tinted (issue 240).
     var atFirstNew = false
+    /// Over a screen without a navigation bar (a #one room): the header is drawn in the page and
+    /// the bar hidden. With the bar, the interactive pop to the bar-less room let UIKit move
+    /// the back arrow and the menu on their own, lagging and jumping behind the page (#330).
+    var headerInPage = false
+    @Environment(\.dismiss) private var dismiss
     @State private var checked: String?
     /// Whether the reader may name this thread now (ThreadNames' rule): only then the menu.
     @State private var mayRename = false
@@ -26,14 +31,17 @@ struct ResolvedThreadScreen: View {
                 // Element X's own header (the room's coloured letter) gives way to ThreadHeader.
                 screens.discussionScreen(roomID: thread.roomID, rootEventID: thread.rootEventID, host: session,
                                          startPostInHeader: false)
+                    .modifier(PageHeader(on: headerInPage) { pageHeader })
                     .toolbar {
-                        ToolbarItem(placement: .principal) {
-                            ThreadHeader(thread: thread, session: session, router: router)
+                        if !headerInPage {
+                            ToolbarItem(placement: .principal) {
+                                ThreadHeader(thread: thread, session: session, router: router)
+                            }
                         }
                         // Only for those who may rename: an item with nothing in it still gets its
                         // own glass circle on iOS 26 and later, and phlp saw an empty round button
                         // (#bugs, 2026-12-04).
-                        if mayRename {
+                        if mayRename, !headerInPage {
                             ToolbarItem(placement: .topBarTrailing) {
                                 ThreadNameMenu(thread: thread, session: session)
                             }
@@ -75,6 +83,41 @@ struct ResolvedThreadScreen: View {
         }
     }
 
+    /// The bar's three parts in the page: the back button as the room draws it (a 44 pt glass
+    /// circle), the header in the middle, the menu on the right for those who may rename.
+    private var pageHeader: some View {
+        HStack(spacing: 8) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .modifier(BackButtonSurface(glass: true))
+            .accessibilityLabel("Zurück")
+            .accessibilityIdentifier("thread.back")
+            ThreadHeader(thread: thread, session: session, router: router)
+                .frame(maxWidth: .infinity)
+            Group {
+                if mayRename {
+                    ThreadNameMenu(thread: thread, session: session)
+                        .font(.system(size: 20))
+                        .frame(width: 44, height: 44)
+                        .modifier(BackButtonSurface(glass: true))
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .background(Theme.background.ignoresSafeArea(edges: .top))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("thread.pageHeader")
+    }
+
     /// The thread screen opens on the first new reply instead of the read position: Element X
     /// puts it at the top without a scroll animation (it is the opening position, so Reduce
     /// Motion has nothing to calm), tints it once and moves VoiceOver to it. Nothing new: the
@@ -85,5 +128,24 @@ struct ResolvedThreadScreen: View {
               let eventID = await screens.firstNewReply(roomID: thread.roomID, rootEventID: thread.rootEventID),
               !Task.isCancelled else { return }
         screens.focus(roomID: thread.roomID, threadRootEventID: thread.rootEventID, eventID: eventID)
+    }
+}
+
+/// The header in the page instead of the navigation bar (#330): the bar hidden, the header on
+/// top of the page, and the system's back swipe turned on again (SwiftUI turns it off with the
+/// bar).
+private struct PageHeader<Header: View>: ViewModifier {
+    let on: Bool
+    @ViewBuilder let header: () -> Header
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) { header() }
+                .background(InteractiveBackSwipe())
+        } else {
+            content
+        }
     }
 }

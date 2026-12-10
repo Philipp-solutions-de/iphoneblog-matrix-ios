@@ -16,7 +16,7 @@ final class OneEpisodesTests: XCTestCase {
     /// shows only Räume"); while loading, and with episodes, no notice.
     func testEmptyOrFailedListHasANotice() async {
         for (error, words) in [(EpisodesError.notMember, "#one-Mitglieder"), (.signedOut, "Anmeldung"),
-                               (.unavailable, "nicht erreichbar"), (.failed, "nicht laden")] {
+                               (.unavailable, "nicht erreichbar"), (.failed, "nicht erreichbar")] {
             let model = EpisodesModel(source: FailingEpisodesSource(error: error))
             XCTAssertNil(model.notice, "a notice before loading")
             await model.load()
@@ -27,14 +27,31 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertNil(fixture.notice)
     }
 
-    /// WordPress's own reason replaces the generic words, so a screenshot names the check
-    /// that refused (beta answered 403 to every member, builds 220 to 352).
-    func testWordPressReasonIsShown() async {
-        let model = EpisodesModel(source: FailingEpisodesSource(error: .notMember, message: "Zu diesem Chat-Namen gibt es kein Konto."))
+    /// The server's own words never reach the screen (#316): beta's WordPress answered 404
+    /// `rest_no_route` with "No route was found matching the URL and request method.", and the
+    /// hub showed it. A 404, a 500 and a dropped network say our German words; a 401 and a 403
+    /// their own German reason. WordPress's text stays for the log.
+    func testServerTextIsNeverShown() async {
+        let english = "No route was found matching the URL and request method."
+        let cases: [(EpisodesSource, String)] = [
+            (FailingEpisodesSource(error: .unavailable, message: english), "#one ist gerade nicht erreichbar."),
+            (FailingEpisodesSource(error: .failed, message: "Internal Server Error"), "#one ist gerade nicht erreichbar."),
+            (FailingEpisodesSource(error: .signedOut, message: "Expired token"),
+             "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an."),
+            (FailingEpisodesSource(error: .notMember, message: "Zu diesem Chat-Namen gibt es kein Konto."),
+             "Die Videos gibt es für #one-Mitglieder. Dein Konto wird dafür gerade nicht erkannt."),
+            (FailingEpisodesSource(error: .offline), "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist."),
+        ]
+        for (source, expected) in cases {
+            let model = EpisodesModel(source: source)
+            await model.load()
+            XCTAssertEqual(model.notice, expected)
+        }
+        let model = EpisodesModel(source: FailingEpisodesSource(error: .unavailable, message: english))
         await model.load()
-        XCTAssertEqual(model.notice, "Zu diesem Chat-Namen gibt es kein Konto.")
-        XCTAssertEqual(EpisodesRefusal.message(in: Data(#"{"code":"one_episodes_member","message":"Die Folgen gibt es für #one-Mitglieder.","data":{"status":403}}"#.utf8)),
-                       "Die Folgen gibt es für #one-Mitglieder.")
+        XCTAssertEqual(model.serverMessage, english, "the server's words are kept for the log")
+        let body = Data(#"{"code":"rest_no_route","message":"No route was found matching the URL and request method.","data":{"status":404}}"#.utf8)
+        XCTAssertEqual(EpisodesRefusal.message(in: body), english)
         XCTAssertNil(EpisodesRefusal.message(in: Data("<html>".utf8)))
     }
 
@@ -45,8 +62,31 @@ final class OneEpisodesTests: XCTestCase {
         XCTAssertEqual(page.episodes.map(\.number), [527, nil, 525])
         XCTAssertEqual(page.episodes[0].caption?.lang, "de")
         XCTAssertNil(page.episodes[1].poster)
-        XCTAssertEqual(page.episodes[0].dateLabel, "Di., 17. Nov.")
-        XCTAssertEqual(page.episodes[0].shortDateLabel, "17. Nov.")
+        XCTAssertEqual(page.episodes[0].dateLabel, "Di., 17. Nov. 2026")
+        XCTAssertEqual(page.episodes[0].shortDateLabel, "17. Nov. 2026")
+    }
+
+    /// Every episode date carries its year, every week label too (#314): "Mi., 25. Nov. 2026",
+    /// "KW 48/2026". A week's year is the ISO week-based year: the week of 29 Dec 2025 is
+    /// "KW 1/2026", and week 53 out on 3 Jan 2021 is "KW 53/2020".
+    func testDatesAndWeeksCarryTheYear() throws {
+        func episode(_ published: String, week: Int? = nil) throws -> Episode {
+            try JSONDecoder().decode(Episode.self, from: Data("""
+                {"post_id": 1, "title": "T", "published": "\(published)", "video_id": null, "kind": "podcast",
+                 "week": \(week.map(String.init) ?? "null"), "files": [], "captions": []}
+                """.utf8))
+        }
+        // This year and last year.
+        XCTAssertEqual(try episode("2026-11-25T06:00:00Z").dateLabel, "Mi., 25. Nov. 2026")
+        XCTAssertEqual(try episode("2025-01-18T09:00:00Z").dateLabel, "Sa., 18. Jan. 2025")
+        XCTAssertEqual(try episode("2025-01-18T09:00:00Z").shortDateLabel, "18. Jan. 2025")
+        // Week labels.
+        XCTAssertEqual(try episode("2026-11-29T09:00:00Z", week: 48).weekLabel, "KW 48/2026")
+        XCTAssertEqual(try episode("2025-12-29T09:00:00Z", week: 1).weekLabel, "KW 1/2026", "the turn of the year")
+        XCTAssertEqual(try episode("2025-12-28T09:00:00Z", week: 1).weekLabel, "KW 1/2026", "week 1's podcast out the Sunday before")
+        XCTAssertEqual(try episode("2021-01-03T09:00:00Z", week: 53).weekLabel, "KW 53/2020", "week 53 out in January")
+        XCTAssertEqual(try episode("2026-01-04T09:00:00Z", week: 1).weekLabel, "KW 1/2026")
+        XCTAssertNil(try episode("2026-11-29T09:00:00Z").weekLabel, "no week, no label")
     }
 
     /// D's badge (Thorsten, 2026-12-06: some podcasts showed only the headphones): the measured
@@ -87,8 +127,8 @@ final class OneEpisodesTests: XCTestCase {
         let page = try await FixtureEpisodesSource(podcast: true).page(before: nil)
         let podcast = try XCTUnwrap(page.episodes.first)
         XCTAssertTrue(podcast.isAudio)
-        XCTAssertEqual(podcast.kindLabel, "KW 49", "no \"Podcast\" on screen")
-        XCTAssertEqual(podcast.spokenKindLabel, "Podcast · KW 49", "VoiceOver says what it is")
+        XCTAssertEqual(podcast.kindLabel, "KW 49/2026", "no \"Podcast\" on screen")
+        XCTAssertEqual(podcast.spokenKindLabel, "Podcast · KW 49/2026", "VoiceOver says what it is")
         XCTAssertEqual(podcast.videoID, "podcast-91400", "a podcast's null video_id becomes a key from its post")
         XCTAssertNotNil(podcast.file(cellular: true), "the sound file is not chosen")
         XCTAssertFalse(page.episodes[1].isAudio)
@@ -108,7 +148,7 @@ final class OneEpisodesTests: XCTestCase {
              "files": [{"url": "https://x/KW42_2026.mp3", "width": null, "height": null, "mime": "audio/mpeg", "bytes": 11435120, "list": true}]}
             """#.utf8))
         XCTAssertTrue(routed.isAudio)
-        XCTAssertEqual(routed.kindLabel, "KW 42")
+        XCTAssertEqual(routed.kindLabel, "KW 42/2026")
         XCTAssertEqual(routed.videoID, "podcast-65766")
     }
 

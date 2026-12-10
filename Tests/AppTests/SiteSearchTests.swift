@@ -56,6 +56,15 @@ final class SiteSearchTests: XCTestCase {
     }
 
     /// ADR-0010, "Distinct results": a hit's group size under it, by kind; nothing at 0.
+    /// "#one" carries its own "#": the badge draws no "#" symbol before it (#312).
+    func testTheOneBadgeShowsOneHash() {
+        XCTAssertNil(SiteSearchBadge.icon(kind: .one, label: "#one"))
+        XCTAssertEqual(SiteSearchBadge.icon(kind: .one, label: "Nur für one"), "number")
+        XCTAssertEqual(SiteSearchBadge.icon(kind: .post, label: "Beitrag"), "doc.text")
+        let shown = (SiteSearchBadge.icon(kind: .one, label: "#one") == nil ? "" : "# ") + "#one"
+        XCTAssertEqual(shown.filter { $0 == "#" }.count, 1)
+    }
+
     func testMoreLineUnderAGroupedHit() throws {
         XCTAssertEqual(SiteSearchPage.moreLine(0, kind: .chat), "")
         XCTAssertEqual(SiteSearchPage.moreLine(1, kind: .chat), "und 1 weitere Antwort")
@@ -200,8 +209,10 @@ final class SiteSearchTests: XCTestCase {
         XCTAssertEqual(router.videoRequest, Router.VideoRequest(postID: 7, seconds: 90, page: page))
         XCTAssertEqual(router.chatPath, [])
         router.open(.blogPage(page))
-        XCTAssertEqual(router.tab, .blog)
-        XCTAssertEqual(router.blogPageRequest, page)
+        // A post opens over the search too, so back returns to the hits (#323).
+        XCTAssertEqual(router.tab, .search)
+        XCTAssertEqual(router.searchPath, [.post(page)])
+        XCTAssertNil(router.blogPageRequest, "the Blog tab's page stays as it was")
         router.open(.discussion(rootEventID: "$root"))
         XCTAssertEqual(router.blogPath, [.thread(rootEventID: "$root")])
     }
@@ -360,7 +371,7 @@ final class SiteSearchTests: XCTestCase {
         model.opened(from: SearchRoom(id: "!a:x", name: "a"))
         model.onlyRoom = true
         XCTAssertEqual(model.filter, .all, "posts carry no room")
-        XCTAssertEqual(SiteSearchFilter.visible(signedIn: true, inRoom: true), [.all, .slack])
+        XCTAssertEqual(SiteSearchFilter.visible(signedIn: true, inRoom: true), [.all])
         XCTAssertEqual(SiteSearchFilter.visible(signedIn: true), SiteSearchFilter.allCases)
     }
 

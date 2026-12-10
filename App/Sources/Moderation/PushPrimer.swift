@@ -29,10 +29,12 @@ struct PushPrimerCard: View {
                 Button(action: allow) {
                     Text("Erlauben").padding(.horizontal, 18).frame(minHeight: 40)
                 }
-                    .buttonStyle(FilledButton(fill: Theme.button))
+                    // It stands only on #one: no teal there (#306); filled buttons in #one are
+                    // the neutral grey (Kyrios, 2026-12-05), as "Anmelden".
+                    .buttonStyle(FilledButton(fill: Theme.neutralButton))
                     .accessibilityIdentifier("pushPrimer.allow")
                 Button("Später", action: later)
-                    .foregroundStyle(Theme.teal)
+                    .foregroundStyle(Theme.oneAccent)
                     .padding(.leading, 8)
             }
         }

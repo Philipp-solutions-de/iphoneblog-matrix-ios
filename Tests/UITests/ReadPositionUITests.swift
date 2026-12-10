@@ -71,7 +71,7 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertLessThan(stopped, 28, "scrolling up did not move: \(shown(app, "Faden", stamp))")
         attach(app, "readpos-thread-stopped")
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tapBack()
         XCTAssertTrue(row.waitForExistence(timeout: 30), "back did not return to the room")
         row.tap()
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30))

@@ -116,4 +116,17 @@ final class ChatPendingRepliesTests: XCTestCase {
         book.forgetSent(before: .now.addingTimeInterval(-120))
         XCTAssertEqual(book.replies.map(\.id), ["new"])
     }
+
+    /// ios#342: while the SDK draws its own local echo of a reply, the reply gets no second row;
+    /// it stays in the book until its event arrives.
+    func testAReplyTheSDKEchoesIsNotDrawnTwice() {
+        var book = PendingReplyBook()
+        book.add(reply("a", body: "eins"))
+        book.add(reply("b", body: "zwei"))
+        book.noteLocal(roomID: "!r", transactionID: "t1")
+        let open = book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: [])
+        XCTAssertEqual(PendingReplyBook.drawn(open, echoedTransactions: ["t1"]).map(\.id), ["b"])
+        XCTAssertEqual(PendingReplyBook.drawn(open, echoedTransactions: []).map(\.id), ["a", "b"])
+        XCTAssertEqual(book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: []).map(\.id), ["a", "b"])
+    }
 }

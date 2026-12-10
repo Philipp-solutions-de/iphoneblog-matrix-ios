@@ -20,6 +20,10 @@ enum BlogMedia {
     document.addEventListener('play', function (event) {
       var media = event.target;
       if (!(media instanceof HTMLMediaElement)) return;
+      // A muted looping video is a GIF: it plays by itself and must neither pause the app's
+      // players nor start an episode (ios#333).
+      if (media.tagName === 'VIDEO' && (media.loop || media.hasAttribute('loop'))
+          && (media.muted || media.hasAttribute('muted'))) return;
       try {
         window.webkit.messageHandlers.\(handlerName).postMessage({
           src: media.currentSrc || media.src || '',

@@ -70,7 +70,7 @@ struct OneMediathekView: View {
                 if episodes.error != .notMember {
                     Button("Nochmal versuchen") { Task { await episodes.load() } }
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.teal)
+                        .foregroundStyle(Theme.oneAccent)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,7 +93,7 @@ struct OneMediathekView: View {
                 if all {
                     Button("Alle") { router.openVideosList() }
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.teal)
+                        .foregroundStyle(Theme.oneAccent)
                         .accessibilityIdentifier("mediathek.\(id).all")
                 }
             }
