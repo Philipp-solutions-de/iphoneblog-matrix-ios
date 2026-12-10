@@ -537,10 +537,12 @@ extension TimelineTableViewController: UITableViewDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             
-            // iPhoneBlog: at the newest message within a few points. The table is upside down, so
-            // the end sits at minus the inset; fractional offsets and the composer's inset left
-            // "Zum Ende springen" showing at the end (Thorsten, 2026-12-10).
-            let isScrolledToBottom = scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 24
+            // iPhoneBlog: near the newest message counts as the end, not only exactly there: the
+            // newest row on screen, or within 80 points of the end. The table is upside down, so
+            // the end sits at minus the inset. "Zum Ende springen" stayed at the end with an exact
+            // check and with 24 points (Thorsten, 2026-12-10: "not pixel perfect").
+            let newestVisible = self.tableView.indexPathsForVisibleRows?.contains(IndexPath(row: 0, section: 0)) ?? false
+            let isScrolledToBottom = newestVisible || scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 80
             
             // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
             if self.isScrolledToBottom != isScrolledToBottom {
