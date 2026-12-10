@@ -85,17 +85,18 @@ App Store Connect → App Information → Age Rating. Apple's questionnaire (tie
 
 The app uses HTTPS, which is exempt, and ships the Matrix SDK's own cryptography (vodozemac:
 Curve25519, Ed25519, AES-256, HMAC-SHA-256, HKDF), standard algorithms not provided by iOS.
-Thorsten's answer (2026-12-09, ios#292): "Declare. App is only offered in DACH and Finnland".
+Thorsten's answer (2026-12-09, ios#292): "Declare."
 
-- **Availability**: Germany, Austria, Switzerland and Finland only (Pricing and Availability).
-  No France, so no ANSSI declaration.
+- **Availability**: Germany, Austria, Switzerland, Finland and the USA (Pricing and
+  Availability; the USA added on 2026-12-10, Thorsten: "USA auch"). No France, so no ANSSI
+  declaration.
 - **App Store Connect**: "Standard encryption algorithms instead of, or in addition to, using
   or accessing the encryption within Apple's operating system"; available in France: no.
 - **The live app** says `ITSAppUsesNonExemptEncryption = true` (`brand/live.env`,
   `USES_NON_EXEMPT_ENCRYPTION`; `scripts/configure.sh` writes it). If App Store Connect gives a
   key, it goes into `EXPORT_COMPLIANCE_CODE` there, and live builds stop asking. The beta app
   still says `false` so its TestFlight builds reach testers without an answer per upload.
-- **US**: nothing to file. A free mass-market app with standard encryption is 5D992.c, and since
+- **US**, where the app is offered: nothing to file. A free mass-market app with standard encryption is 5D992.c, and since
   BIS's rule of March 2021 it needs no annual self-classification report.
 
 ## The External Link Account Entitlement (one link to #one on the website)

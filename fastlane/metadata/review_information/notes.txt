@@ -27,6 +27,6 @@ ACCOUNT DELETION (5.1.1(v))
 Ich → "Konto löschen" explains what is deleted and opens the website's deletion page, signed in. Confirming deletes the account at once, ends a running #one subscription at the end of its paid period without further charges, and deletes the chat account the next night.
 
 ENCRYPTION
-The connection is TLS. Messages are not end-to-end encrypted; the Matrix SDK contains its own standard cryptography (vodozemac), declared in export compliance as standard encryption. The app is offered in Germany, Austria, Switzerland and Finland.
+The connection is TLS. Messages are not end-to-end encrypted; the Matrix SDK contains its own standard cryptography (vodozemac), declared in export compliance as standard encryption. The app is offered in Germany, Austria, Switzerland, Finland and the USA.
 
 Contact for this review: see App Review Information.
