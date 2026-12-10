@@ -1,0 +1,39 @@
+name: Review account
+
+# Apple's review account signs in through live, as the App Store build does, and the check reads
+# what Apple will see: the chat account linked to WordPress, and #one open to it (#331, Thorsten
+# 2026-12-10: "Wire up the reviewer in CI"). It posts nothing and revokes its token.
+# scripts/review-signin-check.py. By hand, and before every App Store listing upload.
+#
+# Public repository: GitHub's runner, as store-listing. The secrets reach main's runs only.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      REVIEW_ACCOUNT_USER:
+        required: true
+      REVIEW_ACCOUNT_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-account
+  cancel-in-progress: false
+
+jobs:
+  sign-in:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Sign in through live and check the account
+        env:
+          REVIEW_ACCOUNT_USER: ${{ secrets.REVIEW_ACCOUNT_USER }}
+          REVIEW_ACCOUNT_PASSWORD: ${{ secrets.REVIEW_ACCOUNT_PASSWORD }}
+        run: python3 -I scripts/review-signin-check.py

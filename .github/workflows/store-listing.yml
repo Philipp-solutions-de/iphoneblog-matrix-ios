@@ -11,7 +11,15 @@ permissions:
   contents: read
 
 jobs:
+  # The demo account App Review gets must sign in on live first (#331).
+  review-account:
+    uses: ./.github/workflows/review-account.yml
+    secrets:
+      REVIEW_ACCOUNT_USER: ${{ secrets.REVIEW_ACCOUNT_USER }}
+      REVIEW_ACCOUNT_PASSWORD: ${{ secrets.REVIEW_ACCOUNT_PASSWORD }}
+
   listing:
+    needs: review-account
     if: github.ref == 'refs/heads/main'
     environment: apple
     runs-on: ubuntu-latest
@@ -34,4 +42,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          # App Review Information: the demo account, from the same secrets (#331).
+          REVIEW_ACCOUNT_USER: ${{ secrets.REVIEW_ACCOUNT_USER }}
+          REVIEW_ACCOUNT_PASSWORD: ${{ secrets.REVIEW_ACCOUNT_PASSWORD }}
         run: bundle exec fastlane ios store_listing
