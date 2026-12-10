@@ -189,7 +189,12 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         // pushed the scroll position back on every change and made the page jitter while
         // scrolling (Alex O., 17:15). Zooming in still pans.
         configuration.userContentController.addUserScript(BlogLayout.clipSideways)
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        // The page loads before SwiftUI lays the web view out (Blog is the start tab; the signed-in
+        // view replaces the signed-out one). At 0 points wide WebKit chose the smallest picture of
+        // every srcset (w320) and kept it once the view had its size: the newest article's lead
+        // image was blurry and blocky (Thorsten, iPad and iPhone, 2026-12-10). The screen's size
+        // until then makes it choose for the screen.
+        webView = WKWebView(frame: BlogLayout.startFrame(), configuration: configuration)
         super.init()
         // The page's audio and video go through the app's players (BlogMedia.swift).
         BlogMedia.install(in: webView.configuration) { [weak self] in self?.webView }
@@ -590,6 +595,15 @@ enum BlogLayout {
     /// the bar's height (with the home indicator) and the margin, less what the scroll view keeps
     /// clear by itself.
     static func bottomRoom(bar: CGFloat, kept: CGFloat) -> CGFloat { max(0, bar + pageEndMargin - max(0, kept)) }
+
+    /// The web view's frame before SwiftUI lays it out: the screen's, never zero, so the page's
+    /// pictures are chosen for the screen's width.
+    static func startFrame(screen: CGRect? = nil) -> CGRect {
+        let bounds = screen
+            ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds }.first
+            ?? UIScreen.main.bounds
+        return bounds.width > 0 ? CGRect(origin: .zero, size: bounds.size) : CGRect(x: 0, y: 0, width: 402, height: 874)
+    }
 
     static var clipSideways: WKUserScript {
         let source = """
