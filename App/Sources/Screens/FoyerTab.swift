@@ -123,10 +123,16 @@ struct FoyerTab: View {
         switch router.foyerSelection {
         case .room(let id)?:
             let room = rooms.first { $0.id == id }
+            // No name and topic over the room: the sidebar names it (Thorsten, 2026-12-10). The
+            // bar is gone too; the chat keeps a few points below the card's top edge, past the
+            // card's lift (WideCard). The title stays for the back button of a pushed thread.
             ChatScreens.element.roomScreen(roomID: id, host: session)
                 .id(id)
+                .environment(\.chatRoomHeaderHidden, true)
                 .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .navigationBar)
+                .padding(.top, 24 + 8)
         case nil:
             ProgressView()
         }
