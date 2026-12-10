@@ -164,8 +164,12 @@ final class Router: ObservableObject {
     @Published var foyerSelection: FoyerItem?
     /// The Foyer's detail: a thread or a search on top of the open room.
     @Published var foyerPath: [ChatRoute] = []
-    /// The Threads tab: a thread on top of the list.
+    /// The Threads tab: a thread on top of the list (unused while the list and the thread
+    /// stand side by side).
     @Published var threadsPath: [ChatRoute] = []
+    /// The Threads tab: the thread open beside the list, as the web chat has it (Thorsten,
+    /// 2026-12-10).
+    @Published var threadsSelection: ThreadRoute?
     /// "Mediathek": the full list of episodes on top of the Mediathek.
     @Published var mediathekPath: [ChatRoute] = []
 
@@ -175,6 +179,12 @@ final class Router: ObservableObject {
         foyerSelection = .room(roomID)
         foyerPath = routes
         tab = .foyer
+    }
+
+    /// What a row of "Für dich" opens: on top of the list, or in the wide layout beside it,
+    /// replacing what was open there (Thorsten, 2026-12-10, as the web chat).
+    private func pushForYou(_ route: ForYouRoute) {
+        if wide { forYouPath = [route] } else { forYouPath.append(route) }
     }
 
     /// The Mediathek's "Alle": on top of the tab it stands in.
@@ -371,7 +381,7 @@ final class Router: ObservableObject {
     }
 
     func openThreadsList() {
-        if wide { tab = .threads; threadsPath = []; return }
+        if wide { tab = .threads; return }
         #if TWO
         if tab == .two { twoPath.append(.threads); return }
         #endif
@@ -387,13 +397,13 @@ final class Router: ObservableObject {
             openThread(roomID: roomID, rootEventID: root)
         case .channel(let roomID, nil, _), .room(let roomID, _):
             if tab == .forYou, roomID != blogRoomID {
-                forYouPath.append(.message(roomID: roomID, eventID: mention.id))
+                pushForYou(.message(roomID: roomID, eventID: mention.id))
                 return
             }
             openMessage(roomID: roomID, eventID: mention.id)
         case .discussion(let root, _):
             if tab == .forYou {
-                forYouPath.append(.discussion(rootEventID: root))
+                pushForYou(.discussion(rootEventID: root))
                 return
             }
             tab = .blog
@@ -405,7 +415,7 @@ final class Router: ObservableObject {
     /// no room screen of its own; it opens the Blog tab as before.
     func openRoomFromForYou(_ roomID: String) {
         guard tab == .forYou, roomID != blogRoomID else { return openRoom(roomID) }
-        forYouPath.append(.room(roomID))
+        pushForYou(.room(roomID))
     }
 
     /// The timeline the reader sees: the top of the visible tab's stack. Only it sends read
@@ -428,10 +438,8 @@ final class Router: ObservableObject {
             case nil: return false
             }
         case .threads:
-            if case .thread(let thread)? = threadsPath.last {
-                return thread.roomID == roomID && thread.rootEventID == threadRootEventID
-            }
-            return false
+            guard let open = threadsSelection else { return false }
+            return open.roomID == roomID && open.rootEventID == threadRootEventID
         case .foyer:
             switch foyerPath.last {
             case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
@@ -487,6 +495,9 @@ final class Router: ObservableObject {
         chatPath = chatPath.map(correct)
         foyerPath = foyerPath.map(correct)
         threadsPath = threadsPath.map(correct)
+        if let open = threadsSelection, open.roomID == roomID, open.rootEventID == wrong {
+            threadsSelection = ThreadRoute(roomID: roomID, rootEventID: root)
+        }
         forYouPath = forYouPath.map { route in
             if case .thread(let thread) = route, thread.roomID == roomID, thread.rootEventID == wrong {
                 return .thread(ThreadRoute(roomID: roomID, rootEventID: root))
@@ -503,13 +514,16 @@ final class Router: ObservableObject {
         // back from a thread landed in the room; issue 214: from a discussion in the Blog tab).
         // A push still opens the thread's own tab.
         if !outside, tab == .forYou {
-            forYouPath.append(roomID == blogRoomID ? .discussion(rootEventID: rootEventID)
+            pushForYou(roomID == blogRoomID ? .discussion(rootEventID: rootEventID)
                               : .thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID)))
             return
         }
         let route = ChatRoute.thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID))
         // From the Threads list, on top of it; in the Foyer, on top of the open room.
-        if !outside, tab == .threads { threadsPath.append(route); return }
+        if !outside, tab == .threads {
+            threadsSelection = ThreadRoute(roomID: roomID, rootEventID: rootEventID)
+            return
+        }
         if !outside, tab == .foyer, roomID != blogRoomID { foyerPath.append(route); return }
         // Anywhere else in the wide layout: in the Foyer, over its room.
         if wide, roomID != blogRoomID { return showInFoyer(roomID, with: [route]) }

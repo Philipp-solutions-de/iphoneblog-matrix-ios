@@ -29,7 +29,7 @@ struct FoyerTab: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             List(selection: selection) {
                 Section("Räume") {
                     ForEach(rooms) { room in
@@ -39,6 +39,8 @@ struct FoyerTab: View {
                 }
             }
             .navigationTitle("Foyer")
+            .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             NavigationStack(path: $router.foyerPath) {
                 detailRoot
@@ -47,6 +49,7 @@ struct FoyerTab: View {
                     }
             }
         }
+        .navigationSplitViewStyle(.balanced)
         .tint(Theme.teal)
         .task(id: session.isOneMember) { await session.loadOneRooms() }
         .onChange(of: session.oneRooms, initial: true) { chooseFirstRoom() }
@@ -62,10 +65,12 @@ struct FoyerTab: View {
     @ViewBuilder private var detailRoot: some View {
         switch router.foyerSelection {
         case .room(let id)?:
+            let room = rooms.first { $0.id == id }
             ChatScreens.element.roomScreen(roomID: id, host: session)
                 .id(id)
-                .navigationTitle(rooms.first { $0.id == id }?.name ?? "")
+                .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
+                .modifier(RoomTopic(topic: room?.topic))
         case nil:
             ProgressView()
         }
@@ -93,10 +98,20 @@ private struct FoyerRoomRow: View {
 
     private var name: String { room.name.hasPrefix("#") ? String(room.name.dropFirst()) : room.name }
 
+    /// "#allgemein", as the web chat writes a room.
+    static func hashName(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
+
+    /// Philip's symbol; our own asset ones (`room.software`) draw nothing in a list's label, so
+    /// the Foyer takes the web chat's cube for them.
+    private var icon: Image {
+        let symbol = OneRoomIcon.symbol(forRoom: name)
+        return OneRoomIcon.custom.contains(symbol) ? Image(systemName: "cube") : Image(systemName: symbol)
+    }
+
     var body: some View {
         Label {
             HStack {
-                Text(name)
+                Text(Self.hashName(name))
                 Spacer()
                 if let summary, summary.unreadMentions > 0 {
                     Text("@").font(.subheadline.weight(.bold)).foregroundStyle(Theme.teal)
@@ -107,28 +122,38 @@ private struct FoyerRoomRow: View {
                 }
             }
         } icon: {
-            OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name))
+            icon
         }
         .accessibilityIdentifier("foyer.room.\(name)")
     }
 }
 
-/// Threads: every thread you take part in, newest activity first; a tap opens it on top.
+/// Threads: every thread you take part in, newest activity first, beside the open one, as the
+/// web chat has it (Thorsten, 2026-12-10). A tap in the list opens the thread on the right
+/// (Router.openThread → `threadsSelection`).
 struct ThreadsTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
 
     var body: some View {
-        NavigationStack(path: $router.threadsPath) {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             ChatScreens.element.threadsScreen(host: session)
                 .navigationTitle("Threads")
-                .navigationDestination(for: Router.ChatRoute.self) { route in
-                    if case .thread(let thread) = route {
-                        ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
-                            .miniPlayerRoom(router)
-                    }
+                .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 520)
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            NavigationStack {
+                if let thread = router.threadsSelection {
+                    ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+                        .id(thread)
+                        .miniPlayerRoom(router)
+                } else {
+                    ContentUnavailableView("Kein Thread offen", systemImage: "bubble.left.and.text.bubble.right",
+                                           description: Text("Wähle links einen Thread."))
                 }
+            }
         }
+        .navigationSplitViewStyle(.balanced)
         .tint(Theme.teal)
     }
 }
@@ -149,5 +174,18 @@ struct MediathekTab: View {
                 }
         }
         .task { await ProgressSync.shared.sync(force: false) }
+    }
+}
+
+/// The room's topic under its name in the bar (iOS 26), as the web chat's header shows it.
+private struct RoomTopic: ViewModifier {
+    let topic: String?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *), let topic {
+            content.navigationSubtitle(topic)
+        } else {
+            content
+        }
     }
 }

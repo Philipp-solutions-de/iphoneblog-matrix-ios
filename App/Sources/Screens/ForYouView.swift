@@ -24,15 +24,37 @@ struct ForYouView: View {
     /// What a row opens goes on top of the list (`Router.forYouPath`): back returns here, at the
     /// same place, not into the thread's room or the Blog tab (issue 214).
     var body: some View {
-        NavigationStack(path: $router.forYouPath) {
-            list
-                .tabTitle("Für dich", id: "foryou")
-                .navigationDestination(for: Router.ForYouRoute.self) { route in
-                    destination(route)
-                        .miniPlayerRoom(router)
-                        .toolbarBackground(Theme.background, for: .navigationBar)
-                        .toolbarBackground(.visible, for: .navigationBar)
+        if router.wide {
+            // Wide: the list beside what it opened, as the web chat (Thorsten, 2026-12-10).
+            NavigationSplitView(columnVisibility: .constant(.all)) {
+                list
+                    .navigationTitle("Für dich")
+                    .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 520)
+                    .toolbar(removing: .sidebarToggle)
+            } detail: {
+                NavigationStack {
+                    if let route = router.forYouPath.last {
+                        destination(route)
+                            .id(route)
+                            .miniPlayerRoom(router)
+                    } else {
+                        ContentUnavailableView("Nichts offen", systemImage: "tray",
+                                               description: Text("Wähle links ein Gespräch."))
+                    }
                 }
+            }
+            .navigationSplitViewStyle(.balanced)
+        } else {
+            NavigationStack(path: $router.forYouPath) {
+                list
+                    .tabTitle("Für dich", id: "foryou")
+                    .navigationDestination(for: Router.ForYouRoute.self) { route in
+                        destination(route)
+                            .miniPlayerRoom(router)
+                            .toolbarBackground(Theme.background, for: .navigationBar)
+                            .toolbarBackground(.visible, for: .navigationBar)
+                    }
+            }
         }
     }
 
