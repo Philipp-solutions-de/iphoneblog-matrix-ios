@@ -841,11 +841,13 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
     var body: some View {
         let share = min(max(unfolded, 0), 1)
         HStack(spacing: 0) {
-            // The icon folds away as the name unfolds: the open pill shows the name alone.
+            // The icon folds away as the name unfolds: the open pill shows the name alone. Not
+            // clipped to its slot: #allgemein's two bubbles are wider than 20 pt and lost both
+            // sides (#303). It has faded out before the slot is much narrower than the glyph, the
+            // name stays hidden until 70 %, and the pill's capsule clips whatever is left.
             icon
                 .frame(width: 20 * (1 - share))
                 .opacity(Double(max(0, 1 - share / 0.3)))
-                .clipped()
             // The name's room inside the open pill (14 pt padding each side); a narrower pill
             // ends the name in "…" (small iPhones, Display Zoom).
             text
