@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 
 /// The wide layout's chat tabs (an iPad's regular-width window, `Router.wide`; Thorsten,
@@ -5,7 +6,7 @@ import SwiftUI
 /// it), Threads, and the Mediathek. Native, Element's views for room and thread, as in
 /// "one". A compact window has "one" instead: the room bar, the hub.
 ///
-/// The Foyer: `NavigationSplitView`, which a compact width would fold into list → room.
+/// The Foyer: the rooms beside the open one (WideListDetail).
 struct FoyerTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
@@ -24,32 +25,101 @@ struct FoyerTab: View {
     private var selection: Binding<Router.FoyerItem?> {
         Binding(get: { router.foyerSelection }, set: { item in
             router.foyerPath = []
+            router.foyerThread = nil
             router.foyerSelection = item
         })
     }
 
+    /// The rooms as icons only, a rail beside the room (Thorsten, 2026-12-10); kept across starts.
+    @AppStorage("ipad.foyerRail") private var railOnly = false
+
     var body: some View {
-        NavigationSplitView {
-            List(selection: selection) {
-                Section("Räume") {
-                    ForEach(rooms) { room in
-                        FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id })
-                            .tag(Router.FoyerItem.room(room.id))
+        WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly,
+                       detailIsCard: false) {
+            List {
+                ForEach(rooms) { room in
+                    let item = Router.FoyerItem.room(room.id)
+                    let chosen = router.foyerSelection == item
+                    Button { selection.wrappedValue = item } label: {
+                        FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
+                                     iconOnly: railOnly, chosen: chosen)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    // The rail: the same inset on both sides, so the icon sits in the middle of its pill
+                    // (Thorsten, 2026-12-10).
+                    .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: 0, trailing: railOnly ? 8 : 14))
+                    // Our own hairlines, not the list's: those did not follow the selection, and
+                    // a grey line stayed above and below the teal room (Thorsten, 2026-12-10).
+                    .listRowSeparator(.hidden)
+                    // The open room on a rounded teal ground, as Mail marks its open message; a
+                    // hairline from the name on, as Mail draws it, but none touching the teal.
+                    .listRowBackground(
+                        ZStack(alignment: .bottom) {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(chosen ? Theme.teal : .clear)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                            if !railOnly, !chosen, !nextIsChosen(room), room.id != rooms.last?.id {
+                                Rectangle().fill(Color(.separator))
+                                    .frame(height: 1 / 3)
+                                    .padding(.leading, 58)
+                                    .padding(.trailing, 14)
+                            }
+                        }
+                    )
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
-            .navigationTitle("Foyer")
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         } detail: {
-            NavigationStack(path: $router.foyerPath) {
-                detailRoot
-                    .navigationDestination(for: Router.ChatRoute.self) { route in
-                        destination(route).miniPlayerRoom(router)
-                    }
+            GeometryReader { box in
+            HStack(spacing: 0) {
+                NavigationStack(path: $router.foyerPath) {
+                    detailRoot
+                        .navigationDestination(for: Router.ChatRoute.self) { route in
+                            destination(route).miniPlayerRoom(router)
+                        }
+                }
+                .modifier(WideCard(liftsBar: true))
+                if let thread = router.foyerThread {
+                    // Room 55, thread 45 (Thorsten, 2026-12-10), each a card.
+                    threadColumn(thread)
+                        .modifier(WideCard(liftsBar: true))
+                        .padding(.leading, WideListDetail<EmptyView, EmptyView>.gap)
+                        .frame(width: box.size.width * 0.45)
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            .animation(.snappy, value: router.foyerThread)
+            }
+        }
+        // Landscape: a thread opens in a column beside the room (Slack); narrower, on top of it.
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 1150 } action: { roomy in
+            router.foyerThreadColumn = roomy
+            if !roomy, let thread = router.foyerThread {
+                router.foyerThread = nil
+                router.foyerPath.append(.thread(thread))
             }
         }
         .tint(Theme.teal)
         .task(id: session.isOneMember) { await session.loadOneRooms() }
         .onChange(of: session.oneRooms, initial: true) { chooseFirstRoom() }
+    }
+
+    /// The thread beside the room, with a close button where Slack has it.
+    private func threadColumn(_ thread: Router.ThreadRoute) -> some View {
+        NavigationStack {
+            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+                .id(thread)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { router.foyerThread = nil } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("Thread schließen")
+                    }
+                }
+        }
     }
 
     /// Nothing chosen yet: the room last read in #one, else the first.
@@ -59,13 +129,26 @@ struct FoyerTab: View {
         if let room = last ?? rooms.first { router.foyerSelection = .room(room.id) }
     }
 
+    /// Whether the room under this one is the chosen one: then no hairline between them.
+    private func nextIsChosen(_ room: some Identifiable) -> Bool {
+        guard let i = rooms.firstIndex(where: { $0.id as AnyHashable == room.id as AnyHashable }),
+              rooms.indices.contains(i + 1) else { return false }
+        return router.foyerSelection == .room(rooms[i + 1].id)
+    }
+
     @ViewBuilder private var detailRoot: some View {
         switch router.foyerSelection {
         case .room(let id)?:
+            let room = rooms.first { $0.id == id }
+            // No name and topic over the room: the sidebar names it (Thorsten, 2026-12-10). The
+            // bar is gone too; the chat keeps a few points below the card's top edge, past the
+            // card's lift (WideCard). The title stays for the back button of a pushed thread.
             ChatScreens.element.roomScreen(roomID: id, host: session)
                 .id(id)
-                .navigationTitle(rooms.first { $0.id == id }?.name ?? "")
+                .environment(\.chatRoomHeaderHidden, true)
+                .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
+                .modifier(CardChat())
         case nil:
             ProgressView()
         }
@@ -90,44 +173,100 @@ struct FoyerTab: View {
 private struct FoyerRoomRow: View {
     let room: ChatSession.OneRoom
     let summary: RoomSummary?
+    var iconOnly = false
+    var chosen = false
 
     private var name: String { room.name.hasPrefix("#") ? String(room.name.dropFirst()) : room.name }
 
+    /// "#allgemein", as the web chat writes a room.
+    static func hashName(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
+
+    /// Philip's symbol, the same in every view (OneRoomIcon).
+    private var icon: Image { OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name)) }
+
+    private var unread: Bool { (summary?.unreadMessages ?? 0) > 0 || (summary?.unreadMentions ?? 0) > 0 }
+
     var body: some View {
+        if iconOnly {
+            icon
+                .font(.title3)
+                .foregroundStyle(chosen ? .white : Theme.teal)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .overlay(alignment: .topTrailing) {
+                    if unread { Circle().fill(Theme.teal).frame(width: 8, height: 8) }
+                }
+                .accessibilityLabel(Self.hashName(name))
+                .accessibilityIdentifier("foyer.room.\(name)")
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         Label {
             HStack {
-                Text(name)
+                Text(Self.hashName(name))
                 Spacer()
                 if let summary, summary.unreadMentions > 0 {
-                    Text("@").font(.subheadline.weight(.bold)).foregroundStyle(Theme.teal)
+                    Text("@").font(.subheadline.weight(.bold)).foregroundStyle(chosen ? .white : Theme.teal)
                 } else if let summary, summary.unreadMessages > 0 {
+                    // A count in a round badge, as Mail and Messages mark unread.
                     Text(summary.unreadMessages > 99 ? "99+" : "\(summary.unreadMessages)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(chosen ? Theme.teal : .white)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(chosen ? Color.white : Theme.teal, in: Capsule())
                 }
             }
         } icon: {
-            OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name))
+            icon.font(.system(size: 16))
         }
+        .foregroundStyle(chosen ? .white : .primary)
+        .tint(chosen ? .white : Theme.teal)
+        .padding(.vertical, 4)
         .accessibilityIdentifier("foyer.room.\(name)")
     }
 }
 
-/// Threads: every thread you take part in, newest activity first; a tap opens it on top.
+/// Threads: every thread you take part in, newest activity first, beside the open one, as the
+/// web chat has it (Thorsten, 2026-12-10). A tap in the list opens the thread on the right
+/// (Router.openThread → `threadsSelection`).
 struct ThreadsTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
 
     var body: some View {
-        NavigationStack(path: $router.threadsPath) {
+        WideListDetail(title: "Threads", listWidth: 380) {
             ChatScreens.element.threadsScreen(host: session)
-                .navigationTitle("Threads")
-                .navigationDestination(for: Router.ChatRoute.self) { route in
-                    if case .thread(let thread) = route {
-                        ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
-                            .miniPlayerRoom(router)
-                    }
+                .environment(\.chatSelectedThread, router.threadsSelection?.rootEventID)
+        } detail: {
+            NavigationStack {
+                if let thread = router.threadsSelection {
+                    ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+                        .modifier(CardChat())
+                        .id(thread)
+                        .transition(.identity)
+                        .miniPlayerRoom(router)
+                } else {
+                    ContentUnavailableView("Kein Thread offen", systemImage: "bubble.left.and.text.bubble.right",
+                                           description: Text("Wähle links einen Thread."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.background)
                 }
+            }
+            .animation(nil, value: router.threadsSelection)
+            // The list's menu names threads on the iPad (no header there): the app's rule and write.
+            .task {
+                let names = session.threadNames
+                ChatKitThreadNames.shared.mayRename = { roomID, root in
+                    await names.mayRename(roomID: roomID, rootEventID: root)
+                }
+                ChatKitThreadNames.shared.rename = { roomID, root, name in
+                    try await names.rename(roomID: roomID, rootEventID: root, to: name)
+                }
+            }
         }
         .tint(Theme.teal)
     }
@@ -149,5 +288,162 @@ struct MediathekTab: View {
                 }
         }
         .task { await ProgressSync.shared.sync(force: false) }
+    }
+}
+
+/// The wide layout's list tabs (Foyer, Threads, Für dich) as cards, as Settings draws grouped
+/// content on iPadOS (Thorsten, 2026-12-10): the grouped background up to the top, the tab bar
+/// floating above, the list and the open item each a rounded card in `Theme.background`.
+struct WideListDetail<ListContent: View, Detail: View>: View {
+    var title: String
+    var listWidth: CGFloat = 360
+    /// Set: the list can fold to an icon rail, by the button beside its title.
+    var railOnly: Binding<Bool>? = nil
+    /// False: the detail draws its own cards (the Foyer's room and thread column).
+    var detailIsCard = true
+    @ViewBuilder var list: () -> ListContent
+    @ViewBuilder var detail: () -> Detail
+
+    /// Between the cards and round them.
+    static var gap: CGFloat { 16 }
+
+    /// The floating tab bar's height below the status bar, plus a gap.
+    static var tabBarClearance: CGFloat { 62 }
+    /// The status bar's height, beside which the floating tab bar stands.
+    private static var statusBar: CGFloat { 24 }
+
+    /// The safe area's top as measured: iPadOS sometimes counts the floating tab bar into it and
+    /// sometimes not, which doubled the gap above the cards now and then (Thorsten, 2026-12-10).
+    @State private var safeTop: CGFloat = 24
+
+    /// From the safe area's top to just below the tab bar, whichever way iPadOS counted it.
+    private var clearance: CGFloat {
+        // Counted in (portrait does, sometimes landscape): the safe area ends at the bar, so a
+        // gap; not counted: from the status bar down past the bar.
+        safeTop > Self.statusBar + 20 ? Self.gap : Self.statusBar + Self.tabBarClearance - safeTop
+    }
+
+    @ViewBuilder private var header: some View {
+        let folded = railOnly?.wrappedValue ?? false
+        Text(folded ? " " : title)
+            .font(.largeTitle.bold())
+            .lineLimit(1)
+            .padding(.horizontal, 20)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHidden(folded)
+            .padding(.bottom, 12)
+    }
+
+    /// The fold handle sits on the hairline, halfway down, as a small round chevron: it moves the
+    /// line it stands on (Thorsten, 2026-12-10: "on the separating line").
+    @ViewBuilder private var foldHandle: some View {
+        if let railOnly {
+            Button { withAnimation(.snappy) { railOnly.wrappedValue.toggle() } } label: {
+                Image(systemName: railOnly.wrappedValue ? "chevron.compact.right" : "chevron.compact.left")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 44)
+                    .background(Color(.secondarySystemBackground), in: Capsule())
+                    .overlay(Capsule().stroke(Color(.separator), lineWidth: 0.5))
+                    .contentShape(Rectangle().inset(by: -11))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(railOnly.wrappedValue ? "Räume ausklappen" : "Räume einklappen")
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: Self.gap) {
+            VStack(alignment: .leading, spacing: 4) {
+                header
+                list().modifier(EdgeFade(top: false, bottom: true))  // its top is the fixed title
+            }
+            // The title sits clear of the card's rounded top, as Settings sets its large titles.
+            .padding(.top, 22)
+            .frame(width: listWidth)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .modifier(WideCard())
+            .animation(.snappy, value: listWidth)
+            // The fold handle stands in the gap between the cards.
+            .overlay(alignment: .trailing) { foldHandle.offset(x: Self.gap / 2 + 11) }
+            .zIndex(1)
+            detail()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(WideCard(on: detailIsCard, liftsBar: true))
+        }
+        .padding(.horizontal, Self.gap)
+        .padding(.top, clearance)
+        .padding(.bottom, Self.gap)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
+        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+    }
+}
+
+/// One card of the wide layout: our background, rounded as the system's grouped cards.
+/// Content that scrolls to a card's edge fades and blurs in there instead of ending in a hard cut
+/// (Thorsten, 2026-12-10): 40 points of fade along a smooth curve, since a straight ramp shows
+/// where it ends. Fixed content keeps clear of it with its own padding.
+struct EdgeFade: ViewModifier {
+    var top = true
+    var bottom = true
+    static let fade: CGFloat = 40
+
+    /// Clear to opaque along a smoothstep curve.
+    private static let ramp: [Gradient.Stop] = (0...8).map { i in
+        let t = Double(i) / 8
+        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
+    }
+    private static var rampDown: [Gradient.Stop] { ramp.reversed().map { .init(color: $0.color, location: 1 - $0.location) } }
+
+    func body(content: Content) -> some View {
+        content
+            .mask {
+                VStack(spacing: 0) {
+                    if top { LinearGradient(stops: Self.ramp, startPoint: .top, endPoint: .bottom).frame(height: Self.fade) }
+                    Color.black
+                    if bottom { LinearGradient(stops: Self.rampDown, startPoint: .top, endPoint: .bottom).frame(height: Self.fade) }
+                }
+            }
+        // No material band: its tint drew a grey strip, light even in dark mode (Thorsten,
+        // 2026-12-10: "just blur and transparency").
+    }
+}
+
+/// A chat at the top of an iPad card, laid out as the Foyer's room, the lead (Thorsten,
+/// 2026-12-10): no bar, the messages from the card's top edge, fading in there (the timeline's
+/// own fade, under the floating date). The list beside it names what is open.
+struct CardChat: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .toolbar(.hidden, for: .navigationBar)
+            // The card's colour behind it: in dark mode the top otherwise ran to black.
+            .background(Theme.background)
+            // Undoes the card's lift (WideCard) to the point: 8 points more left a white strip
+            // and a hard line.
+            .padding(.top, 16)
+    }
+}
+
+struct WideCard: ViewModifier {
+    var on = true
+    /// A navigation bar at the card's top: iPadOS 26 gives it a top margin meant for the screen's
+    /// edge, which inside a card leaves the title a bar too low (Thorsten, 2026-12-10). Lifted by
+    /// that margin only: more cut the bar's round buttons to a teal arc (the thread's ✕).
+    var liftsBar = false
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .padding(.top, liftsBar ? -24 : 0)
+                // A chat in a card fades in at its top, rooms and threads alike (Thorsten,
+                // 2026-12-10: "the same at the top of Threads").
+                .environment(\.chatTimelineTopFade, liftsBar ? EdgeFade.fade : 0)
+                // The floating tab bar hands its height to the bars inside as a top inset; the
+                // card already stands below it, so the room's title would sit a bar too low.
+                .ignoresSafeArea(.container, edges: .top)
+                .background(Theme.background)
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        } else {
+            content
+        }
     }
 }

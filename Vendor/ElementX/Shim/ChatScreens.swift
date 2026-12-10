@@ -443,9 +443,15 @@ private struct ChatRoomScreen: View {
     private var style: ChatKitStyle { ChatKitStyle.current }
 
     @Environment(\.chatRoomHeaderHidden) private var headerHidden
+    @State private var composerHeight: CGFloat = 0
+    @State private var composerTop: CGFloat?
+    @Environment(\.chatTimelineTopFade) private var topFade
 
     var body: some View {
         TimelineView(timelineContext: timelineContext)
+            .environment(\.chatTimelineBottomInset, composerHeight)
+            .environment(\.chatComposerTop, composerTop)
+            .modifier(ChatTimelineTopFade(height: topFade))
             .background(.compound.bgCanvasDefault)
             .modifier(RoomHeader(hidden: headerHidden, title: title, subtitle: subtitle, style: style))
             .toolbarBackground(.visible, for: .navigationBar)
@@ -474,7 +480,9 @@ private struct ChatRoomScreen: View {
                     }
                 }
                 .padding(.top, 8)
-                .background(Color.compound.bgCanvasDefault.ignoresSafeArea())
+                .modifier(ChatComposerGround())
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
                 .environmentObject(timelineContext)
                 .environment(\.timelineContext, timelineContext)
                 .environment(\.shouldAutomaticallyLoadImages, !timelineContext.viewState.hideTimelineMedia)
@@ -747,19 +755,73 @@ struct ChatJumpToEndButton: View {
 
     var body: some View {
         if !isHidden {
+            // A round glass button with an arrow at the right, as Slack has it, on every width
+            // (Thorsten, 2026-12-10).
             Button(action: action) {
-                Label("Zum Ende springen", systemImage: "arrow.down")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 34)
-                    .background(ChatKitStyle.current.colors.accent, in: Capsule())
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Color.compound.iconPrimary)
+                    .frame(width: 52, height: 52)
+                    .modifier(JumpGlass())
             }
             .buttonStyle(.plain)
-            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, 16)
+            .padding(.bottom, 12)
             .accessibilityLabel("Zum Ende springen")
             .accessibilityIdentifier("room.jumpToEnd")
             .transition(.opacity)
         }
+    }
+
+    private struct JumpGlass: ViewModifier {
+        func body(content: Content) -> some View {
+            if #available(iOS 26, *) {
+                content.glassEffect(.regular.interactive(), in: .circle)
+            } else {
+                content.background(.regularMaterial, in: Circle())
+            }
+        }
+    }
+}
+
+/// The ground under the composer, the same on every width (Thorsten, 2026-12-10: "same code"):
+/// no ground, the messages run on under the composer's own glass capsule ("no glass behind
+/// glass"), and fade out toward the bottom edge, as they fade in at a card's top: no hard cut.
+/// The timeline runs past the bottom edge, so the fade hangs from the composer, not from it.
+struct ChatComposerGround: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(.bottom, 8)
+            .background(alignment: .top) {
+                LinearGradient(stops: [.init(color: .clear, location: 0)] + (1...8).map { i in
+                    let t = Double(i) / 8
+                    return .init(color: Color.compound.bgCanvasDefault.opacity(t * t * (3 - 2 * t)), location: t * 0.45)
+                } + [.init(color: Color.compound.bgCanvasDefault, location: 1)],
+                startPoint: .top, endPoint: .bottom)
+                .frame(height: 120)
+                .offset(y: 12)
+                .allowsHitTesting(false)
+            }
+    }
+}
+
+/// The messages fade in over the timeline's top `height` points (the iPad card's edge), along a
+/// smooth curve. A gradient of the card's colour over them, not a mask: the composer's glass
+/// cannot see through a masked layer, and it turned flat (Thorsten, 2026-12-10). Overlays added
+/// after it, such as the floating date, stay sharp in front.
+struct ChatTimelineTopFade: ViewModifier {
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) { if height > 0 { fade(.top, .bottom) } }
+    }
+
+    private func fade(_ from: UnitPoint, _ to: UnitPoint) -> some View {
+        LinearGradient(stops: (0...8).map { i in
+            let t = Double(i) / 8
+            return .init(color: Color.compound.bgCanvasDefault.opacity(1 - t * t * (3 - 2 * t)), location: t)
+        }, startPoint: from, endPoint: to)
+        .frame(height: height)
+        .allowsHitTesting(false)
     }
 }

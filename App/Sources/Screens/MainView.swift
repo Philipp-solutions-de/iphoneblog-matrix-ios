@@ -62,7 +62,7 @@ struct MainView: View {
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.chatBadge)-\(router.forYouBadge)"))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
@@ -194,7 +194,7 @@ struct MainView: View {
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
             if let session, router.wide {
-                Tab("Foyer", systemImage: "sofa", value: Router.Tab.foyer) {
+                Tab(Self.roomForBadge("Foyer", wide: true), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
                 .badge(router.chatBadge)
@@ -215,7 +215,7 @@ struct MainView: View {
                     LazyTab(.two, router: router) { TwoChatTab(router: router, session: session) }
                 }
                 #endif
-                Tab("Für dich", systemImage: "bell", value: Router.Tab.forYou) {
+                Tab(Self.roomForBadge("Für dich", wide: router.wide), systemImage: "bell", value: Router.Tab.forYou) {
                     LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                 }
                 .badge(router.forYouBadge)
@@ -245,7 +245,8 @@ struct MainView: View {
         }
         // Wide: "Ich" is the profile button at the top right, level with the tab bar.
         .overlay(alignment: .topTrailing) {
-            if let session, router.wide {
+            // Not over the search field the tab bar turns into (Thorsten, 2026-12-10).
+            if let session, router.wide, router.tab != .search {
                 ProfileButton(session: session) { router.showMe = true }
                     .padding(.trailing, 24)
                     .padding(.top, 6)
@@ -255,6 +256,9 @@ struct MainView: View {
             if let session {
                 MeView(session: session, prefs: session.notificationPrefs, router: router)
                     .environmentObject(model)
+                    // A card on the iPad, not the sheet's see-through glass (Thorsten, 2026-12-10).
+                    .presentationBackground(Theme.group)
+                    .presentationCornerRadius(26)
             }
         }
     }
@@ -263,6 +267,13 @@ struct MainView: View {
     /// The iPad too (Thorsten, 2026-12-10): there the search role draws a loupe at the bar's end,
     /// as Apple's own iPad apps do, instead of the word "Suche" that overflowed the top bar.
     private static var searchAsRole: Bool { true }
+
+    /// The iPad's top tab bar pins a badge to its label's corner, where it touches the next tab;
+    /// it has no setting for the room. An en space after the title gives the pill that room
+    /// (Thorsten, 2026-12-10). VoiceOver reads past it.
+    static func roomForBadge(_ title: String, wide: Bool) -> String {
+        wide ? title + "\u{2002}" : title
+    }
 
     /// The room the search was opened from: #one's room on screen when the search tab came from
     /// the #one tab (hub#53).
@@ -376,12 +387,10 @@ private struct ProfileButton: View {
 }
 
 /// Liquid Glass on iOS 26 and later, a thin ring before.
+/// A hairline round the avatar. No Liquid Glass: its lens drew a stray teal arc under the
+/// picture, the app's tint caught in the glass (Thorsten, 2026-12-10).
 private struct ProfileGlass: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.glassEffect(.regular.interactive(), in: Circle())
-        } else {
-            content.overlay(Circle().stroke(.quaternary))
-        }
+        content.overlay(Circle().stroke(.quaternary))
     }
 }

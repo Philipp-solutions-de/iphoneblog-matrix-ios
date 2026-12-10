@@ -24,15 +24,35 @@ struct ForYouView: View {
     /// What a row opens goes on top of the list (`Router.forYouPath`): back returns here, at the
     /// same place, not into the thread's room or the Blog tab (issue 214).
     var body: some View {
-        NavigationStack(path: $router.forYouPath) {
-            list
-                .tabTitle("Für dich", id: "foryou")
-                .navigationDestination(for: Router.ForYouRoute.self) { route in
-                    destination(route)
-                        .miniPlayerRoom(router)
-                        .toolbarBackground(Theme.background, for: .navigationBar)
-                        .toolbarBackground(.visible, for: .navigationBar)
+        if router.wide {
+            // Wide: the list beside what it opened, as the web chat (Thorsten, 2026-12-10).
+            WideListDetail(title: "Für dich", listWidth: 380) {
+                list
+            } detail: {
+                NavigationStack {
+                    if let route = router.forYouPath.last {
+                        destination(route)
+                            .id(route)
+                            .miniPlayerRoom(router)
+                    } else {
+                        ContentUnavailableView("Nichts offen", systemImage: "tray",
+                                               description: Text("Wähle links ein Gespräch."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.background)
+                    }
                 }
+            }
+        } else {
+            NavigationStack(path: $router.forYouPath) {
+                list
+                    .tabTitle("Für dich", id: "foryou")
+                    .navigationDestination(for: Router.ForYouRoute.self) { route in
+                        destination(route)
+                            .miniPlayerRoom(router)
+                            .toolbarBackground(Theme.background, for: .navigationBar)
+                            .toolbarBackground(.visible, for: .navigationBar)
+                    }
+            }
         }
     }
 
@@ -43,12 +63,15 @@ struct ForYouView: View {
             ResolvedThreadScreen(thread: thread, screens: screens, session: session, router: router, atFirstNew: true)
                 // The thread is #one's: the #one red, as in the chat tab.
                 .environment(\.oneTint, true)
+                .modifier(CardChatOnWide(wide: router.wide))
         case .message(let roomID, let eventID):
             ForYouRoomScreen(roomID: roomID, eventID: eventID, screens: screens, session: session)
                 .environment(\.oneTint, true)
+                .modifier(CardChatOnWide(wide: router.wide))
         case .room(let roomID):
             ForYouRoomScreen(roomID: roomID, eventID: nil, screens: screens, session: session)
                 .environment(\.oneTint, true)
+                .modifier(CardChatOnWide(wide: router.wide))
         case .discussion(let root):
             DiscussionView(route: .thread(rootEventID: root), session: session, router: router)
         }
@@ -156,8 +179,22 @@ struct ForYouView: View {
     }
 
     private func entry(_ conversation: ForYouModel.Conversation) -> some View {
-        Button { open(conversation) } label: { ConversationRow(conversation: conversation) }
+        Button { open(conversation) } label: {
+            ConversationRow(conversation: conversation)
+                // The conversation open beside the list (iPad): a teal ground and rim, as the
+                // Threads tab marks its open thread (Thorsten, 2026-12-10).
+                .overlay {
+                    if router.wide, isOpen(conversation) {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Theme.teal.opacity(0.14))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Theme.teal, lineWidth: 2))
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(router.wide && isOpen(conversation) ? .isSelected : [])
         // An inbox row's menu (the web's, chat-web#84): the one of the two that fits.
         .contextMenu {
             if conversation.unread > 0 {
@@ -177,6 +214,24 @@ struct ForYouView: View {
         // the old row: under "Gelesen" it still showed "1" and "1 ungelesen" (ReadStateUITests on
         // #115). The count in the id draws it anew.
         .id("\(conversation.id)|\(conversation.unread)")
+    }
+
+    /// Whether the detail beside the list shows this conversation.
+    private func isOpen(_ conversation: ForYouModel.Conversation) -> Bool {
+        guard let shown = router.forYouPath.last else { return false }
+        switch (conversation.open, shown) {
+        case (.thread(let roomID, let root), .thread(let t)): return t.roomID == roomID && t.rootEventID == root
+        case (.thread(_, let root), .discussion(let r)): return r == root
+        case (.room(let roomID), .room(let id)): return id == roomID
+        case (.mention(let m), .message(_, let eventID)): return m.id == eventID
+        case (.mention(let m), .thread(let t)):
+            if case .channel(_, let root?, _) = m.place { return root == t.rootEventID }
+            return false
+        case (.mention(let m), .discussion(let r)):
+            if case .discussion(let root, _) = m.place { return root == r }
+            return false
+        default: return false
+        }
     }
 
     private func open(_ conversation: ForYouModel.Conversation) {
@@ -332,5 +387,13 @@ struct ConversationRow: View {
         parts.append(MentionRow.shortTime(conversation.date))
         if isNew { parts.append("\(conversation.unread) ungelesen") }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// The Foyer's card layout for a chat opened from "Für dich", on the iPad only.
+private struct CardChatOnWide: ViewModifier {
+    let wide: Bool
+    func body(content: Content) -> some View {
+        if wide { content.modifier(CardChat()) } else { content }
     }
 }

@@ -270,6 +270,10 @@ public final class ChatKitThreadNames: ObservableObject {
     /// Asks the app to fetch a thread's name (ThreadNames.load, at most once a minute per
     /// thread); the answer arrives in `names`. A thread card in the channel calls it on appear.
     public var load: ((_ roomID: String, _ rootEventID: String) -> Void)?
+    /// The app's rule and write for a thread's name (ThreadNames), for the list's menu on the
+    /// iPad, whose thread cards show no header to rename in (Thorsten, 2026-12-10).
+    public var mayRename: ((_ roomID: String, _ rootEventID: String) async -> Bool)?
+    public var rename: ((_ roomID: String, _ rootEventID: String, _ name: String) async throws -> Void)?
 }
 
 struct ChatThreadEntry: Identifiable, Equatable {
@@ -821,10 +825,17 @@ nonisolated enum ChatThreadMenu {
 }
 
 struct ChatThreadsListView: View {
+    @Environment(\.chatSelectedThread) private var selectedThread
     @StateObject var model: ChatThreadsListModel
     @ObservedObject private var pins = ChatThreadPins.shared
     @ObservedObject private var hidden = ChatThreadHidden.shared
     @ObservedObject private var marks = ChatThreadMarks.shared
+    @ObservedObject private var threadNames = ChatKitThreadNames.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Threads the reader may name (asked as their rows appear), the one being named, its draft.
+    @State private var renamable: Set<String> = []
+    @State private var renaming: ChatThreadEntry?
+    @State private var draft = ""
     let mediaProvider: MediaProviderProtocol?
     let open: (ChatThreadEntry) -> Void
     /// Cards or two-line rows, switched in place and kept (Thorsten, 2026-12-06, design A2).
@@ -891,10 +902,14 @@ struct ChatThreadsListView: View {
             .padding(.bottom, 10)
             .accessibilityIdentifier("threads.filter")
             LazyVStack(alignment: .leading, spacing: compact ? 8 : 10) {
-                section(.pinned, title: ChatKitStrings.sectionPinned, items: sections[.pinned] ?? [], open: $pinnedOpen)
+                section(.pinned, title: ChatKitStrings.sectionPinned, items: sections[.pinned] ?? [], open: $pinnedOpen,
+                        first: true)
                 // "Neueste" keeps its header even when it is the only section (Kyrios, 2026-12-07:
                 // "Ja, das brauchen wir"; build 678 had dropped it).
-                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: .constant(true))
+                // No section break above it when nothing is pinned (Thorsten, 2026-12-10: "too
+                // much room").
+                section(.recent, title: ChatKitStrings.sectionRecent, items: sections[.recent] ?? [], open: .constant(true),
+                        first: (sections[.pinned] ?? []).isEmpty)
                 section(.hidden, title: ChatKitStrings.sectionHidden, items: sections[.hidden] ?? [], open: $hiddenOpen)
             }
             .padding(.horizontal, style.metrics.page - 4)
@@ -923,6 +938,19 @@ struct ChatThreadsListView: View {
                                        description: Text(ChatKitStrings.noThreadsText))
             }
         }
+        .alert(renaming.flatMap { threadNames.name(roomID: $0.roomID, rootEventID: $0.rootEventID) } == nil
+               ? "Thread benennen" : "Namen ändern",
+               isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $draft)
+            Button("Abbrechen", role: .cancel) { renaming = nil }
+            Button("Sichern") {
+                let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let entry = renaming, !name.isEmpty {
+                    Task { try? await threadNames.rename?(entry.roomID, entry.rootEventID, name) }
+                }
+                renaming = nil
+            }
+        }
         .task { await model.start() }
         // The web or another device may have pinned or hidden something since.
         .onAppear {
@@ -935,7 +963,8 @@ struct ChatThreadsListView: View {
     /// One section: a header with its count (that folds it, where the section folds), its threads
     /// a page at a time, and "Mehr anzeigen" while there are more. An empty section shows nothing.
     @ViewBuilder
-    private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>) -> some View {
+    private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>,
+                         first: Bool = false) -> some View {
         if !items.isEmpty {
             let limit = limits[kind] ?? ChatThreadSections.pageSize(kind)
             if ChatThreadSections.isFoldable(kind) {
@@ -958,7 +987,7 @@ struct ChatThreadsListView: View {
                 }
                 .buttonStyle(.plain)
                 // A section break above every section but the first.
-                .padding(.top, kind == .pinned ? 0 : 10)
+                .padding(.top, first ? 0 : 10)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(open.wrappedValue ? "geöffnet" : "zugeklappt")
                 .accessibilityIdentifier("threads.section.\(kind.rawValue)")
@@ -967,7 +996,7 @@ struct ChatThreadsListView: View {
                 HStack(spacing: 6) { sectionTitle(title, count: items.count) }
                     .padding(.leading, 4)
                     .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                    .padding(.top, kind == .pinned ? 0 : 10)
+                    .padding(.top, first ? 0 : 10)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("threads.section.\(kind.rawValue)")
@@ -1006,6 +1035,18 @@ struct ChatThreadsListView: View {
         } label: {
             ChatThreadRow(entry: entry, isUnread: ChatThreadSeen.showsUnread(entry), compact: compact,
                           mediaProvider: mediaProvider)
+                // The thread open beside the list (iPad): a teal ground and rim, as the Foyer marks
+                // its open room (Thorsten, 2026-12-10).
+                .overlay {
+                    if selectedThread == entry.rootEventID {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(ChatKitStyle.current.colors.accent.opacity(0.14))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(ChatKitStyle.current.colors.accent, lineWidth: 2))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityAddTraits(selectedThread == entry.rootEventID ? .isSelected : [])
         }
         .buttonStyle(.plain)
         // Right: pin or unpin (#one's rooms). Left: "Gelesen" while the thread is unread, else hide
@@ -1046,6 +1087,23 @@ struct ChatThreadsListView: View {
                     }
                 }
             }
+            // iPad: naming lives here, as its thread card has no header (ThreadHeader on iPhone).
+            if sizeClass == .regular, renamable.contains(entry.id) {
+                let current = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
+                Section {
+                    Button {
+                        draft = current ?? ""
+                        renaming = entry
+                    } label: {
+                        Label(current == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
+                    }
+                    if current != nil {
+                        Button(role: .destructive) { Task { try? await threadNames.rename?(entry.roomID, entry.rootEventID, "") } } label: {
+                            Label("Namen entfernen", systemImage: "xmark")
+                        }
+                    }
+                }
+            }
             // The thread's link (its start post), as a message's menu has it (iOS #238).
             if let link = link(entry) {
                 Section {
@@ -1057,6 +1115,10 @@ struct ChatThreadsListView: View {
                     }
                 }
             }
+        }
+        .task(id: entry.id) {
+            guard sizeClass == .regular, let mayRename = threadNames.mayRename else { return }
+            if await mayRename(entry.roomID, entry.rootEventID) { renamable.insert(entry.id) }
         }
         .accessibilityAction(named: Text(pinTitle(entry))) {
             Task { await togglePin(entry) }
@@ -1199,4 +1261,9 @@ struct ChatThreadRow: View {
     private var newCount: Int? {
         activity.newReplies(roomID: entry.roomID, rootEventID: entry.rootEventID, followed: entry.isMine)
     }
+}
+
+public extension EnvironmentValues {
+    /// The root event of the thread open beside the threads list, which the list marks (iPad).
+    @Entry var chatSelectedThread: String?
 }

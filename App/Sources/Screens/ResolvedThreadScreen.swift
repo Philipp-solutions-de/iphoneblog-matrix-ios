@@ -41,7 +41,10 @@ struct ResolvedThreadScreen: View {
                         // Only for those who may rename: an item with nothing in it still gets its
                         // own glass circle on iOS 26 and later, and phlp saw an empty round button
                         // (#bugs, 2026-12-04).
-                        if mayRename, !headerInPage {
+                        // Not on the iPad's cards: the round button sat on the card's edge under
+                        // the profile picture (Thorsten, 2026-12-10); there the Threads list's menu
+                        // names the thread.
+                        if mayRename, !headerInPage, !router.wide {
                             ToolbarItem(placement: .topBarTrailing) {
                                 ThreadNameMenu(thread: thread, session: session)
                             }

@@ -12,8 +12,27 @@ import WysiwygComposer
 
 struct RoomAttachmentPicker: View {
     @ObservedObject var context: ComposerToolbarViewModel.Context
+    @Environment(\.chatComposerPlainPlus) private var plainPlus // iphoneblog: inside the field (iPad)
     
     var body: some View {
+        if plainPlus {
+            Menu {
+                menuContent
+            } label: {
+                CompoundIcon(\.plus, size: .medium, relativeTo: .compound.headingLG)
+                    .foregroundStyle(.compound.iconPrimary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.actionAddToTimeline)
+            .accessibilityIdentifier(A11yIdentifiers.roomScreen.composerToolbar.openComposeOptions)
+        } else {
+            glassPicker
+        }
+    }
+    
+    private var glassPicker: some View {
         // Use a menu instead of the popover/sheet shown in Figma because overriding the colour scheme
         // results in a rendering bug on 17.1: https://github.com/element-hq/element-x-ios/issues/2157
         Menu {

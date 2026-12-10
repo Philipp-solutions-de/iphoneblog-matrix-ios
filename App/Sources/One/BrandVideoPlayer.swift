@@ -21,6 +21,10 @@ struct BrandVideoPlayer: View {
     /// The next button beside play: the first of "Als Nächstes" (the video page only).
     var next: (() -> Void)?
     @State private var showControls = true
+    /// Read from the player itself, not the model's `playing`: in the iPad's full-screen copy the
+    /// model's value never reached the view, so the controls stayed and showed "Play" while the
+    /// video played (Thorsten, 2026-12-10).
+    @State private var isPlaying = false
     @State private var hideTask: Task<Void, Never>?
     @State private var flash: Int?   // -1 back, 1 on: the double tap's mark
     /// The seconds the double taps in a row add up to (+10, +20, …), and when the last one came.
@@ -57,7 +61,7 @@ struct BrandVideoPlayer: View {
                     .accessibilityIdentifier("player.caption")
             }
             if let flash { flashMark(flash) }
-            if showControls || voiceOver || !model.playing {
+            if showControls || voiceOver || !isPlaying {
                 controls.transition(.opacity)
             } else if !fullScreen {
                 // As YouTube: a thin red line along the foot while the controls are away.
@@ -68,7 +72,8 @@ struct BrandVideoPlayer: View {
         }
         .animation(.easeOut(duration: 0.2), value: showControls)
         .onAppear { scheduleHide() }
-        .onChange(of: model.playing) { scheduleHide() }
+        .onChange(of: isPlaying) { scheduleHide() }
+        .onReceive(model.player.publisher(for: \.rate).receive(on: RunLoop.main)) { isPlaying = $0 > 0 }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             orientationChanged()
         }
@@ -92,7 +97,7 @@ struct BrandVideoPlayer: View {
         }
         // Held: 2× while the finger stays (after YouTube).
         .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 20) {
-            guard boostedFrom == nil, model.playing else { return }
+            guard boostedFrom == nil, isPlaying else { return }
             boostedFrom = model.speed
             model.setSpeed(2)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -166,7 +171,7 @@ struct BrandVideoPlayer: View {
 
     private func scheduleHide() {
         hideTask?.cancel()
-        guard showControls, model.playing else { return }
+        guard showControls, isPlaying else { return }
         hideTask = Task {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
@@ -228,15 +233,15 @@ struct BrandVideoPlayer: View {
                     }
                     .accessibilityIdentifier("player.restart")
                     Button { model.togglePlay(); scheduleHide() } label: {
-                        Image(systemName: model.playing ? "pause.fill" : "play.fill")
+                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 32, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 66, height: 66)
                             .background(.black.opacity(0.4), in: Circle())
                             .contentTransition(.symbolEffect(.replace))
                     }
-                    .waitsForPlaybackConfirmation(model.episode != nil && !model.playing)
-                    .accessibilityLabel(model.playing ? "Pause" : "Abspielen")
+                    .waitsForPlaybackConfirmation(model.episode != nil && !isPlaying)
+                    .accessibilityLabel(isPlaying ? "Pause" : "Abspielen")
                     .accessibilityIdentifier("player.playPause")
                     circle("forward.end.fill", "Nächstes Video", size: 20, diameter: 50) {
                         next?()

@@ -13,9 +13,12 @@ import WysiwygComposer
 struct TimelineView: View {
     @ObservedObject var timelineContext: TimelineViewModel.Context
     @State private var dragOver = false
+    @Environment(\.chatTimelineBottomInset) private var underComposer // iPhoneBlog
     
     var body: some View {
         TimelineViewRepresentable()
+            // iPhoneBlog: on under the glass composer, which the table's inset then clears.
+            .ignoresSafeArea(.container, edges: underComposer == nil ? [] : .bottom)
             .id(timelineContext.viewState.roomID)
             // It is tempting to inject these environment values last to avoid also injecting them into the sheets,
             // and that approach works great on iOS. But it doesn't work on macOS (as of 15.5) where the app goes 💥
@@ -98,6 +101,8 @@ struct TimelineViewRepresentable: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: TimelineTableViewController, context: Context) {
         context.coordinator.update(tableViewController: uiViewController)
         uiViewController.topOverlayInset = context.environment.chatTimelineTopInset // iPhoneBlog
+        uiViewController.bottomOverlayInset = context.environment.chatTimelineBottomInset ?? 0 // iPhoneBlog
+        uiViewController.composerTop = context.environment.chatComposerTop // iPhoneBlog
     }
     
     func makeCoordinator() -> Coordinator {

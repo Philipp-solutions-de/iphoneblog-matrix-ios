@@ -151,6 +151,12 @@ private struct EpisodePage: View {
             // scrolls under it; then title, the description box, the comments and "Als Nächstes".
             VStack(spacing: 0) {
                 playerArea
+                    // iPad: the video at most 62 % of the window high, centred on black across the
+                    // full width and up under the status bar, as YouTube; it stood as a box on the
+                    // white page (Thorsten, 2026-12-10: "Broken").
+                    .frame(maxWidth: .infinity, maxHeight: UIDevice.current.userInterfaceIdiom == .pad
+                           && window.size.width > window.size.height * 1.1 ? window.size.height * 0.62 : nil)
+                    .background(Color.black.ignoresSafeArea(edges: .top).opacity(1 - fade))
                     .scaleEffect(1 - progress * 0.5, anchor: .topTrailing)
                     .offset(y: pull)
                     .simultaneousGesture(pullDown(travel: travel), including: .all)

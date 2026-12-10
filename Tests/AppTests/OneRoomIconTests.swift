@@ -15,12 +15,12 @@ final class OneRoomIconTests: XCTestCase {
     }
 
     func testNameCaseDoesNotMatter() {
-        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "Software"), "shippingbox")
+        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "Software"), "cube")
     }
 
-    /// The web chat's set (chat-web#122): a package, an outlined smiley, a floppy disk.
+    /// The web chat's set (chat-web#122): a cube (Thorsten, 2026-12-10), an outlined smiley, a floppy disk.
     func testTheRoomsMatchTheWebChat() {
-        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "software"), "shippingbox")
+        XCTAssertEqual(OneRoomIcon.symbol(forRoom: "software"), "cube")
         XCTAssertEqual(OneRoomIcon.symbol(forRoom: "entertainment"), "room.entertainment")
         XCTAssertEqual(OneRoomIcon.symbol(forRoom: "releases"), "room.releases")
     }

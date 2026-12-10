@@ -74,6 +74,7 @@ private struct BlogHome: View {
     /// The mini player over the page's end: the web view's own inset does not take the tab's
     /// extra safe area (MiniPlayerRoom), so its room is added here (#203, Kyrios 2026-12-07).
     @ObservedObject private var players = EpisodePlayers.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var miniPlayer: CGFloat { players.nowPlaying == nil ? 0 : MiniPlayerHost.room }
 
@@ -109,7 +110,10 @@ private struct BlogHome: View {
                 }
             }
             .toolbar {
+                // No logo on the iPad's wide layout: the tab bar above names the blog already
+                // (Thorsten, 2026-12-10). The bar stays, for its room and the back button.
                 ToolbarItem(placement: .principal) {
+                    if !MediathekLayout.applies(sizeClass) {
                     Button { web.goHome() } label: {
                         Image("Logo")
                             .resizable()
@@ -118,6 +122,7 @@ private struct BlogHome: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("iPhoneBlog.de, zum Anfang")
+                    }
                 }
             }
             .toolbarBackground(Theme.background, for: .navigationBar)

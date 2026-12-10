@@ -59,10 +59,58 @@ struct TabViewSearch: ViewModifier {
 /// (SiteSearchScopePills), not the field's scope bar, which went away once hits showed (#313).
 struct SiteSearchField: ViewModifier {
     @ObservedObject var model: SiteSearchModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The field active, with the keyboard up.
+    @FocusState private var focused: Bool
+
+    private var prompt: String { model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen" }
 
     func body(content: Content) -> some View {
+        if MediathekLayout.applies(sizeClass) {
+            // iPad: our own field below the tab bar, focused the moment the magnifier is chosen.
+            // The system's search field hid the tab bar while active (Thorsten, 2026-12-10: the
+            // top navigation stays visible, also while searching).
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) { wideField }
+                .onAppear {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { focused = true }
+                }
+        } else {
+            fields(content.searchable(text: $model.query, prompt: prompt))
+        }
+    }
+
+    /// The iPad's field, as the system draws one; the filters are the pills over the hits.
+    private var wideField: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(prompt, text: $model.query)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !model.query.isEmpty {
+                    Button { model.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Suchbegriff löschen")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 70)
+        .padding(.bottom, 10)
+        .background(Color(.systemBackground))
+    }
+
+    private func fields(_ content: some View) -> some View {
         content
-            .searchable(text: $model.query, prompt: model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen")
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
     }

@@ -282,6 +282,45 @@ class TimelineTableViewController: UIViewController {
         }
     }
     
+    /// iPhoneBlog: the glass composer the timeline runs on under (`chatTimelineBottomInset`); the
+    /// flipped table's visual bottom is its top inset.
+    var bottomOverlayInset: CGFloat = 0 {
+        didSet {
+            guard bottomOverlayInset != oldValue else { return }
+            applyBottomInset()
+        }
+    }
+    
+    /// iPhoneBlog: the composer's top edge in window coordinates (`chatComposerTop`). The table
+    /// clears all of it from there down: on the iPhone the tab bar under the composer as well.
+    var composerTop: CGFloat? {
+        didSet {
+            guard composerTop != oldValue else { return }
+            applyBottomInset()
+        }
+    }
+    
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        applyBottomInset()
+    }
+    
+    /// iPhoneBlog: the inset arrives after the first layout (the composer is measured later). A
+    /// table resting at the newest stays there, so the newest message is never left under the
+    /// composer.
+    private func applyBottomInset() {
+        var inset = bottomOverlayInset
+        if inset > 0, let composerTop, view.window != nil {
+            inset = max(inset, view.convert(view.bounds, to: nil).maxY - composerTop)
+        }
+        let old = tableView.contentInset.top
+        guard abs(inset - old) > 0.5 else { return }
+        let atNewest = tableView.contentOffset.y <= -old + 1
+        tableView.contentInset.top = inset
+        tableView.verticalScrollIndicatorInsets.top = inset
+        if atNewest { tableView.contentOffset.y = inset > 0 ? -inset : -1 }
+    }
+    
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         
@@ -410,6 +449,10 @@ class TimelineTableViewController: UIViewController {
         // Re-evaluate after the snapshot has been applied so the new layout is reflected.
         DispatchQueue.main.async { [weak self] in
             self?.updateReadMarkerVisibility()
+            // iPhoneBlog: and whether we are at the end. A snapshot moves the table without a
+            // scroll event, and "Zum Ende springen" stayed after the jump back to the live
+            // timeline (Thorsten, 2026-12-10).
+            if let self { self.scrollViewDidScroll(self.tableView) }
             
             // Make sure we paginate with the final timeline geometry
             self?.paginatePublisher.send(())
@@ -540,7 +583,12 @@ extension TimelineTableViewController: UITableViewDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             
-            let isScrolledToBottom = scrollView.contentOffset.y <= 0
+            // iPhoneBlog: near the newest message counts as the end, not only exactly there: the
+            // newest row on screen, or within 80 points of the end. The table is upside down, so
+            // the end sits at minus the inset. "Zum Ende springen" stayed at the end with an exact
+            // check and with 24 points (Thorsten, 2026-12-10: "not pixel perfect").
+            let newestVisible = self.tableView.indexPathsForVisibleRows?.contains(IndexPath(row: 0, section: 0)) ?? false
+            let isScrolledToBottom = newestVisible || scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 80
             
             // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
             if self.isScrolledToBottom != isScrolledToBottom {
@@ -597,6 +645,7 @@ extension TimelineTableViewController: UITableViewDelegate {
     }
     
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        scrollViewDidScroll(scrollView) // iPhoneBlog: settle "Zum Ende springen" where the jump ended
         sendLastVisibleItemReadReceipt()
         recordReadPosition() // iPhoneBlog
     }

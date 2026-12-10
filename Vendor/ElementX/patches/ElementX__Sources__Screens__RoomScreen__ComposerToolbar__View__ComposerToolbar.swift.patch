@@ -1,15 +1,21 @@
 --- a/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/View/ComposerToolbar.swift
 +++ b/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/View/ComposerToolbar.swift
-@@ -13,6 +13,8 @@
+@@ -13,7 +13,14 @@
  import WysiwygComposer
  
  struct ComposerToolbar: View {
 +    @Environment(\.chatComposerPlaceholder) private var chatComposerPlaceholder
 +    @Environment(\.chatShowsEncryptionNote) private var chatShowsEncryptionNote
      @Environment(\.verticalSizeClass) private var verticalSizeClass
++    /// iphoneblog: on the iPad the send button sits inside the field (Thorsten, 2026-12-10).
++    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
++    /// iphoneblog: Slack's capsule, + and send inside the field, on every width (Thorsten,
++    /// 2026-12-10: "iPhone needs the same input box").
++    private var sendInsideField: Bool { true }
      
      @ObservedObject var context: ComposerToolbarViewModel.Context
-@@ -37,6 +39,9 @@
+     
+@@ -37,6 +44,9 @@
      
      var body: some View {
          VStack(spacing: 8) {
@@ -19,7 +25,7 @@
              topBar
              
              if context.composerFormattingEnabled {
-@@ -61,7 +66,12 @@
+@@ -61,7 +71,12 @@
          }
          .readFrame($frame)
          .safeAreaInset(edge: .top) {
@@ -33,7 +39,7 @@
                  Label {
                      Text(L10n.commonNotEncrypted)
                          .font(.compound.bodySM)
-@@ -86,11 +96,37 @@
+@@ -86,28 +101,54 @@
      }
      
      private var suggestionView: some View {
@@ -53,7 +59,7 @@
 +                importedAuthorsHint
 +                    .background(Color.compound.bgCanvasDefault.padding(.top, -16))
 +            }
-+        }
+         }
 +    }
 +    
 +    /// iphoneblog: imported Slack authors can't be mentioned (ImportedAuthor.mentionHint).
@@ -66,7 +72,7 @@
 +        } icon: {
 +            CompoundIcon(\.info, size: .xSmall, relativeTo: .compound.bodySM)
 +                .foregroundStyle(.compound.iconSecondary)
-         }
++        }
 +        .frame(maxWidth: .infinity, alignment: .leading)
 +        .padding(.horizontal, 16)
 +        .padding(.vertical, 8)
@@ -75,7 +81,12 @@
      }
      
      private var topBar: some View {
-@@ -102,11 +138,11 @@
+         topBarLayout {
+             mainTopBarContent
+             
+-            if !context.composerFormattingEnabled {
++            if !context.composerFormattingEnabled, !sendInsideField || context.viewState.isUploading {
+                 if context.viewState.isUploading {
                      ProgressView()
                          .scaledFrame(size: Compound.supportsGlass ? 44 : 36, relativeTo: .compound.headingLG)
                          .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
@@ -83,25 +94,56 @@
 +                } else {
 +                    // iphoneblog: no voice messages to record; the send button stays, greyed until there is text.
                      sendButton
--                        .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
--                } else {
--                    voiceMessageRecordingButton(mode: context.viewState.isVoiceMessageModeActivated ? .recording : .idle)
 +                        .disabled(!context.viewState.showSendButton)
 +                        .opacity(context.viewState.showSendButton ? 1 : 0.4)
                          .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
+-                } else {
+-                    voiceMessageRecordingButton(mode: context.viewState.isVoiceMessageModeActivated ? .recording : .idle)
+-                        .scaledPadding(.vertical, trailingButtonVerticalPadding, relativeTo: .compound.headingLG)
                  }
              }
-@@ -134,7 +170,8 @@
+         }
+@@ -134,11 +175,37 @@
      private var mainTopBarContent: some View {
          ZStack(alignment: .bottom) {
              topBarLayout {
 -                if !context.composerFormattingEnabled {
 +                // iphoneblog: no + menu where only text may be sent (ChatTextOnly).
-+                if !context.composerFormattingEnabled, !context.viewState.textOnly {
++                if !context.composerFormattingEnabled, !context.viewState.textOnly, !sendInsideField || context.viewState.isUploading {
                      RoomAttachmentPicker(context: context)
                          .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
                  }
-@@ -252,7 +289,8 @@
+-                messageComposer
++                if sendInsideField, !context.composerFormattingEnabled, !context.viewState.isUploading {
++                    // iPad: one capsule as Slack draws it, the + inside at the left, send inside
++                    // at the right (Thorsten, 2026-12-10).
++                    let plus = !context.viewState.textOnly
++                    messageComposer
++                        .environment(\.chatComposerTrailingRoom, 40)
++                        .environment(\.chatComposerLeadingRoom, plus ? 40 : 0)
++                        .overlay(alignment: .bottomLeading) {
++                            if plus {
++                                RoomAttachmentPicker(context: context)
++                                    .environment(\.chatComposerPlainPlus, true)
++                                    .padding(.leading, 6)
++                                    .padding(.bottom, 6)
++                            }
++                        }
++                        .overlay(alignment: .bottomTrailing) {
++                            sendButton
++                                .disabled(!context.viewState.showSendButton)
++                                .opacity(context.viewState.showSendButton ? 1 : 0.4)
++                                .scaleEffect(0.8)
++                                .padding(.trailing, 6)
++                                .padding(.bottom, 6)
++                        }
++                } else {
++                    messageComposer
++                }
+             }
+             .opacity(context.viewState.isVoiceMessageModeActivated ? 0 : 1)
+             
+@@ -252,7 +319,8 @@
      }
      
      private var composerPlaceholder: String {

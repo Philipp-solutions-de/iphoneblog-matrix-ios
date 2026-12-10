@@ -37,6 +37,8 @@ enum MediathekLayout {
 struct MediathekShelves: Equatable {
     /// The newest episode, video or Kalenderwoche.
     let hero: Episode?
+    /// The carousel at the top: the five newest.
+    let carousel: [Episode]
     /// Started and not finished, the last watched first; an entry without a time (kept before
     /// sync existed) after the timed ones, in the route's order.
     let continueWatching: [Episode]
@@ -45,6 +47,7 @@ struct MediathekShelves: Equatable {
 
     init(episodes: [Episode], progress: [String: PlaybackProgress.Entry]) {
         hero = episodes.first
+        carousel = Array(episodes.prefix(5))
         let started = episodes.enumerated().filter { progress[$0.element.videoID]?.started == true }
         continueWatching = started.sorted { a, b in
             let at = progress[a.element.videoID]?.at, bt = progress[b.element.videoID]?.at

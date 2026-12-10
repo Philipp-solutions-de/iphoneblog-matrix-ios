@@ -114,6 +114,29 @@ struct ThreadHeader: View {
         .accessibilityIdentifier("thread.header")
         .accessibilityHint("Öffnet den Raum an dieser Stelle")
         .modifier(RenameAction(enabled: mayRename) { startEditing() })
+        // The thread menu's entries, for the iPad, which shows no menu button (ResolvedThreadScreen).
+        .contextMenu {
+            if mayRename, router.wide {
+                Button { startEditing() } label: {
+                    Label(threadName == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
+                }
+                if threadName != nil {
+                    Button(role: .destructive) { removeName() } label: {
+                        Label("Namen entfernen", systemImage: "xmark")
+                    }
+                }
+            }
+        }
+    }
+
+    private func removeName() {
+        Task {
+            do {
+                try await names.rename(roomID: thread.roomID, rootEventID: thread.rootEventID, to: "")
+            } catch {
+                failed = true
+            }
+        }
     }
 
     private var renameTap: some Gesture {

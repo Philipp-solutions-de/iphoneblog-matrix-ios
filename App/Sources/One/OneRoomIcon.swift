@@ -3,7 +3,7 @@ import UIKit
 
 /// The icon per #one room, shared by the hub's tiles, the room bar's pills and the Foyer. The same
 /// set as the web chat (Lucide, chat-web#122): #allgemein `messages-square`, #entertainment `smile`
-/// (outlined), #market `tag`, #software `package`, #bugs `bug`, #releases `save` (a floppy disk).
+/// (outlined), #market `tag`, #software `cube`, #bugs `bug`, #releases `save` (a floppy disk).
 /// Any other room, or a name we have no symbol for, gets a plain number sign.
 enum OneRoomIcon {
     static func symbol(forRoom name: String) -> String {
@@ -11,7 +11,8 @@ enum OneRoomIcon {
         case "allgemein": return "bubble.left.and.bubble.right"
         case "entertainment": return "room.entertainment"
         case "market": return "tag"
-        case "software": return "shippingbox"
+        // The cube, as the Foyer shows it, in every view (Thorsten, 2026-12-10).
+        case "software": return "cube"
         case "bugs": return "ladybug"
         case "releases": return "room.releases"
         default: return "number"

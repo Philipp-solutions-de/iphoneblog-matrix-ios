@@ -16,6 +16,11 @@ struct ComposerToolbar: View {
     @Environment(\.chatComposerPlaceholder) private var chatComposerPlaceholder
     @Environment(\.chatShowsEncryptionNote) private var chatShowsEncryptionNote
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// iphoneblog: on the iPad the send button sits inside the field (Thorsten, 2026-12-10).
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// iphoneblog: Slack's capsule, + and send inside the field, on every width (Thorsten,
+    /// 2026-12-10: "iPhone needs the same input box").
+    private var sendInsideField: Bool { true }
     
     @ObservedObject var context: ComposerToolbarViewModel.Context
     
@@ -133,7 +138,7 @@ struct ComposerToolbar: View {
         topBarLayout {
             mainTopBarContent
             
-            if !context.composerFormattingEnabled {
+            if !context.composerFormattingEnabled, !sendInsideField || context.viewState.isUploading {
                 if context.viewState.isUploading {
                     ProgressView()
                         .scaledFrame(size: Compound.supportsGlass ? 44 : 36, relativeTo: .compound.headingLG)
@@ -171,11 +176,36 @@ struct ComposerToolbar: View {
         ZStack(alignment: .bottom) {
             topBarLayout {
                 // iphoneblog: no + menu where only text may be sent (ChatTextOnly).
-                if !context.composerFormattingEnabled, !context.viewState.textOnly {
+                if !context.composerFormattingEnabled, !context.viewState.textOnly, !sendInsideField || context.viewState.isUploading {
                     RoomAttachmentPicker(context: context)
                         .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
                 }
-                messageComposer
+                if sendInsideField, !context.composerFormattingEnabled, !context.viewState.isUploading {
+                    // iPad: one capsule as Slack draws it, the + inside at the left, send inside
+                    // at the right (Thorsten, 2026-12-10).
+                    let plus = !context.viewState.textOnly
+                    messageComposer
+                        .environment(\.chatComposerTrailingRoom, 40)
+                        .environment(\.chatComposerLeadingRoom, plus ? 40 : 0)
+                        .overlay(alignment: .bottomLeading) {
+                            if plus {
+                                RoomAttachmentPicker(context: context)
+                                    .environment(\.chatComposerPlainPlus, true)
+                                    .padding(.leading, 6)
+                                    .padding(.bottom, 6)
+                            }
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            sendButton
+                                .disabled(!context.viewState.showSendButton)
+                                .opacity(context.viewState.showSendButton ? 1 : 0.4)
+                                .scaleEffect(0.8)
+                                .padding(.trailing, 6)
+                                .padding(.bottom, 6)
+                        }
+                } else {
+                    messageComposer
+                }
             }
             .opacity(context.viewState.isVoiceMessageModeActivated ? 0 : 1)
             
