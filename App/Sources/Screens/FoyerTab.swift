@@ -259,6 +259,16 @@ struct ThreadsTab: View {
                 }
             }
             .animation(nil, value: router.threadsSelection)
+            // The list's menu names threads on the iPad (no header there): the app's rule and write.
+            .task {
+                let names = session.threadNames
+                ChatKitThreadNames.shared.mayRename = { roomID, root in
+                    await names.mayRename(roomID: roomID, rootEventID: root)
+                }
+                ChatKitThreadNames.shared.rename = { roomID, root, name in
+                    try await names.rename(roomID: roomID, rootEventID: root, to: name)
+                }
+            }
         }
         .tint(Theme.teal)
     }
