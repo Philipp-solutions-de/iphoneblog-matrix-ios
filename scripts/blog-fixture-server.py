@@ -27,7 +27,8 @@
                 and an article for "folge" (the post opens its episode page);
                 each request is counted in /calls ("search"), with its `room=` values;
                 with `room=`, only chat hits, in that room (hub#53)
-/20…/           an article page, as a search hit opens it; counted in /calls ("article_loads")
+/20…/           an article page, as a search hit or article 2's "Weiterlesen 2" opens it, with its
+                "Kommentare lesen" link; counted in /calls ("article_loads")
 """
 import html, json, os, secrets, sys, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,7 +51,9 @@ def page():
     for i, link, title in ARTICLES:
         href = "iphoneblog-chat://diskussion?url=" + urllib.parse.quote(link, safe="")
         text = " ".join(["Ein Absatz Text, damit die Seite lang wird."] * 12)
-        body.append(f'<article><h2>{html.escape(title)}</h2><p>{text}</p>'
+        # Article 2 links to its own page, as a headline does on the blog (#319).
+        more = f'<p><a href="{urllib.parse.urlparse(link).path}?app=1">Weiterlesen {i}</a></p>' if i == 2 else ""
+        body.append(f'<article><h2>{html.escape(title)}</h2><p>{text}</p>{more}'
                     f'<p class="post__discussion"><a data-app-discussion href="{href}">Diskussion {i}</a></p></article>')
     # The blog's own viewport, viewport-fit=cover included: with it the page runs under the tab
     # bar unless the app gives it room (#203).
@@ -139,8 +142,13 @@ def search(query, headers):
                  "hits": hits[(page - 1) * limit:page * limit]}
 
 def article(path):
+    # The article's own "Kommentare lesen", as the theme prints it under a single article; the app
+    # hides it and shows the comments under the page (#319).
+    href = "iphoneblog-chat://diskussion?url=" + urllib.parse.quote("https://www.iphoneblog.de" + path, safe="")
     return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>'
-            f'<body class="app-view"><article><h1>Artikel unter {html.escape(path)}</h1><p>Text.</p></article></body></html>')
+            f'<body class="app-view"><article><h1>Artikel unter {html.escape(path)}</h1><p>Text.</p>'
+            f'<p class="post__discussion"><a class="discussion" data-app-discussion href="{href}">Kommentare lesen</a></p>'
+            '</article></body></html>')
 
 def thread(root):
     title = next((t for _, l, t in ARTICLES if EXISTING.get(l) == root or made.get(l) == root), "Artikel")

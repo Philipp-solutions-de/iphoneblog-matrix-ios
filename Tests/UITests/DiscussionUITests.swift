@@ -150,6 +150,36 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "reader-after-swipe-back")
     }
 
+    /// An article's own page shows its comments at its end (#319, Thorsten 2026-12-10: "web page +
+    /// comments"): the page's "Kommentare lesen" gives way to the replies and "Mitdiskutieren",
+    /// which opens the discussion; back returns to the article.
+    func testArticlePageShowsItsCommentsAtTheEnd() throws {
+        let app = try launch(member: false)
+        let web = app.webViews.firstMatch
+        let more = web.links["Weiterlesen 2"]
+        XCTAssertTrue(more.waitForExistence(timeout: 20), "blog page not loaded")
+        for _ in 0..<6 where !(more.isHittable && more.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
+        more.tap()
+        XCTAssertTrue(web.staticTexts["Artikel unter /2026/11/14/artikel-2/"].waitForExistence(timeout: 20), "article page not loaded")
+
+        let comments = app.otherElements["article.comments"]
+        XCTAssertTrue(comments.waitForExistence(timeout: 30), "no comments under the article")
+        XCTAssertTrue(app.staticTexts["Guter Punkt."].waitForExistence(timeout: 30), "the reply is not shown")
+        XCTAssertFalse(web.links["Kommentare lesen"].isHittable, "the page's own link still shows")
+        let join = app.buttons["article.comments.join"]
+        XCTAssertTrue(join.exists)
+        // Below the page's text, not over it.
+        XCTAssertGreaterThan(comments.frame.minY, web.staticTexts["Text."].frame.maxY)
+        for _ in 0..<4 where !(join.isHittable && join.frame.maxY < app.frame.height * 0.8) { web.swipeUp(velocity: .slow) }
+        attach(app, "article-comments")
+
+        join.tap()
+        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 30), "Mitdiskutieren did not open the discussion")
+        swipeBackFromLeftEdge(app)
+        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+        XCTAssertTrue(comments.waitForExistence(timeout: 5), "back did not return to the article")
+    }
+
     /// Signed out, an article without a thread: no empty screen, an offer to sign in.
     func testReaderWithoutThreadIsOfferedSignIn() throws {
         let app = try launch(member: false)
