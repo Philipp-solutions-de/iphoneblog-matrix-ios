@@ -284,7 +284,8 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
                 header
                 list()
             }
-            .padding(.top, 8)
+            // The title sits clear of the card's rounded top, as Settings sets its large titles.
+            .padding(.top, 22)
             .frame(width: listWidth)
             .frame(maxHeight: .infinity, alignment: .top)
             .modifier(WideCard())
