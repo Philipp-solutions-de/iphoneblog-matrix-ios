@@ -207,24 +207,30 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
 
     @ViewBuilder private var header: some View {
         let folded = railOnly?.wrappedValue ?? false
-        HStack {
-            if !folded {
-                Text(title)
-                    .font(.largeTitle.bold())
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
+        Text(folded ? " " : title)
+            .font(.largeTitle.bold())
+            .lineLimit(1)
+            .padding(.horizontal, 20)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHidden(folded)
+    }
+
+    /// The fold handle sits on the hairline, halfway down, as a small round chevron: it moves the
+    /// line it stands on (Thorsten, 2026-12-10: "on the separating line").
+    @ViewBuilder private var foldHandle: some View {
+        if let railOnly {
+            Button { withAnimation(.snappy) { railOnly.wrappedValue.toggle() } } label: {
+                Image(systemName: railOnly.wrappedValue ? "chevron.compact.right" : "chevron.compact.left")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 44)
+                    .background(Color(.secondarySystemBackground), in: Capsule())
+                    .overlay(Capsule().stroke(Color(.separator), lineWidth: 0.5))
+                    .contentShape(Rectangle().inset(by: -11))
             }
-            if let railOnly {
-                Button { withAnimation(.snappy) { railOnly.wrappedValue.toggle() } } label: {
-                    Image(systemName: "sidebar.left").font(.title3)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(folded ? "Räume ausklappen" : "Räume einklappen")
-                .frame(maxWidth: folded ? .infinity : nil)
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(railOnly.wrappedValue ? "Räume ausklappen" : "Räume einklappen")
         }
-        .padding(.horizontal, folded ? 0 : 20)
     }
 
     var body: some View {
@@ -236,6 +242,8 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
             .frame(width: listWidth)
             .animation(.snappy, value: listWidth)
             Rectangle().fill(Color(.separator)).frame(width: 0.5).ignoresSafeArea()
+                .overlay { foldHandle }
+                .zIndex(1)
             detail()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
