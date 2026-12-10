@@ -537,7 +537,10 @@ extension TimelineTableViewController: UITableViewDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             
-            let isScrolledToBottom = scrollView.contentOffset.y <= 0
+            // iPhoneBlog: at the newest message within a few points. The table is upside down, so
+            // the end sits at minus the inset; fractional offsets and the composer's inset left
+            // "Zum Ende springen" showing at the end (Thorsten, 2026-12-10).
+            let isScrolledToBottom = scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 24
             
             // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
             if self.isScrolledToBottom != isScrolledToBottom {
