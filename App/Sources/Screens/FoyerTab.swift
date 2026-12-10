@@ -33,7 +33,8 @@ struct FoyerTab: View {
     @AppStorage("ipad.foyerRail") private var railOnly = false
 
     var body: some View {
-        WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly) {
+        WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly,
+                       detailIsCard: false) {
             List(selection: selection) {
                 ForEach(rooms) { room in
                     FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
@@ -52,10 +53,12 @@ struct FoyerTab: View {
                             destination(route).miniPlayerRoom(router)
                         }
                 }
+                .modifier(WideCard())
                 if let thread = router.foyerThread {
-                    Rectangle().fill(Color(.separator)).frame(width: 0.5).ignoresSafeArea()
-                    // Room 55, thread 45 (Thorsten, 2026-12-10).
+                    // Room 55, thread 45 (Thorsten, 2026-12-10), each a card.
                     threadColumn(thread)
+                        .modifier(WideCard())
+                        .padding(.leading, WideListDetail<EmptyView, EmptyView>.gap)
                         .frame(width: box.size.width * 0.45)
                         .transition(.move(edge: .trailing))
                 }
@@ -200,6 +203,8 @@ struct ThreadsTab: View {
                 } else {
                     ContentUnavailableView("Kein Thread offen", systemImage: "bubble.left.and.text.bubble.right",
                                            description: Text("Wähle links einen Thread."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.background)
                 }
             }
         }
@@ -226,16 +231,21 @@ struct MediathekTab: View {
     }
 }
 
-/// The wide layout's list tabs (Foyer, Threads, Für dich), flat as Messages and Mail draw it on
-/// iPadOS (Thorsten, 2026-12-10, chose this over cards): the system background up to the top, the
-/// tab bar floating above, a large title over the list, a hairline between list and detail.
+/// The wide layout's list tabs (Foyer, Threads, Für dich) as cards, as Settings draws grouped
+/// content on iPadOS (Thorsten, 2026-12-10): the grouped background up to the top, the tab bar
+/// floating above, the list and the open item each a rounded card in `Theme.background`.
 struct WideListDetail<ListContent: View, Detail: View>: View {
     var title: String
     var listWidth: CGFloat = 360
     /// Set: the list can fold to an icon rail, by the button beside its title.
     var railOnly: Binding<Bool>? = nil
+    /// False: the detail draws its own cards (the Foyer's room and thread column).
+    var detailIsCard = true
     @ViewBuilder var list: () -> ListContent
     @ViewBuilder var detail: () -> Detail
+
+    /// Between the cards and round them.
+    static var gap: CGFloat { 16 }
 
     /// The floating tab bar's height below the status bar, plus a gap.
     static var tabBarClearance: CGFloat { 62 }
@@ -269,20 +279,40 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: Self.gap) {
             VStack(alignment: .leading, spacing: 4) {
                 header
                 list()
             }
+            .padding(.top, 8)
             .frame(width: listWidth)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .modifier(WideCard())
             .animation(.snappy, value: listWidth)
-            Rectangle().fill(Color(.separator)).frame(width: 0.5).ignoresSafeArea()
-                .overlay { foldHandle }
-                .zIndex(1)
+            // The fold handle stands in the gap between the cards.
+            .overlay(alignment: .trailing) { foldHandle.offset(x: Self.gap / 2 + 11) }
+            .zIndex(1)
             detail()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(WideCard(on: detailIsCard))
         }
+        .padding(.horizontal, Self.gap)
         .padding(.top, Self.tabBarClearance)
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .padding(.bottom, Self.gap)
+        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+    }
+}
+
+/// One card of the wide layout: our background, rounded as the system's grouped cards.
+struct WideCard: ViewModifier {
+    var on = true
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .background(Theme.background)
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        } else {
+            content
+        }
     }
 }

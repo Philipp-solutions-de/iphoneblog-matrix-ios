@@ -37,6 +37,8 @@ struct ForYouView: View {
                     } else {
                         ContentUnavailableView("Nichts offen", systemImage: "tray",
                                                description: Text("Wähle links ein Gespräch."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.background)
                     }
                 }
             }

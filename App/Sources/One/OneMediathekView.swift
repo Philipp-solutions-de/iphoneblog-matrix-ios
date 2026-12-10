@@ -50,7 +50,8 @@ struct OneMediathekView: View {
             }
             .accessibilityIdentifier("one.mediathek")
         }
-        .background(Theme.background)
+        // On the iPad no card: the full width on the system background (WideListDetail is cards).
+        .background(router.wide ? Color(.systemBackground) : Theme.background)
         .navigationTitle("Mediathek")
         .navigationBarTitleDisplayMode(.inline)
         // No "#one" title and no bar of its own: the tab says what this is, and the hero starts
