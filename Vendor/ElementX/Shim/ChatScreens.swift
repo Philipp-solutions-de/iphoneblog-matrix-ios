@@ -445,10 +445,21 @@ private struct ChatRoomScreen: View {
     @Environment(\.chatRoomHeaderHidden) private var headerHidden
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var composerHeight: CGFloat = 0
+    @Environment(\.chatTimelineTopFade) private var topFade
 
     var body: some View {
         TimelineView(timelineContext: timelineContext)
             .environment(\.chatTimelineBottomInset, sizeClass == .regular ? composerHeight : nil)
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(stops: (0...8).map { i in
+                        let t = Double(i) / 8
+                        return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
+                    }, startPoint: .top, endPoint: .bottom)
+                    .frame(height: topFade)
+                    Color.black
+                }
+            }
             .background(.compound.bgCanvasDefault)
             .modifier(RoomHeader(hidden: headerHidden, title: title, subtitle: subtitle, style: style))
             .toolbarBackground(.visible, for: .navigationBar)
@@ -744,28 +755,16 @@ struct ChatJumpToEndButton: View {
     }
 }
 
-/// The ground under the composer. iPad (regular width): glass, so the messages show through
-/// slightly as they scroll under it, fading in over its top edge as the card's top does
-/// (Thorsten, 2026-12-10). iPhone: the canvas colour, as before (not asked for there).
+/// The ground under the composer. iPad (regular width): no ground, the messages run on under it,
+/// and the composer's own glass + and field float over them (Thorsten, 2026-12-10). iPhone: the canvas colour, as before.
 struct ChatComposerGround: ViewModifier {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     func body(content: Content) -> some View {
         if sizeClass == .regular {
-            content.background {
-                Rectangle().fill(.regularMaterial)
-                    .mask {
-                        VStack(spacing: 0) {
-                            LinearGradient(stops: (0...8).map { i in
-                                let t = Double(i) / 8
-                                return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
-                            }, startPoint: .top, endPoint: .bottom)
-                            .frame(height: 16)
-                            Color.black
-                        }
-                    }
-                    .ignoresSafeArea()
-            }
+            // The + and the field are glass themselves (Element X on iOS 26); no glass behind
+            // them (Thorsten, 2026-12-10: "no glass behind glass").
+            content.padding(.bottom, 8)
         } else {
             content.background(Color.compound.bgCanvasDefault.ignoresSafeArea())
         }

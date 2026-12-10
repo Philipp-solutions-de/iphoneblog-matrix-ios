@@ -253,6 +253,9 @@ struct MainView: View {
             if let session {
                 MeView(session: session, prefs: session.notificationPrefs, router: router)
                     .environmentObject(model)
+                    // A card on the iPad, not the sheet's see-through glass (Thorsten, 2026-12-10).
+                    .presentationBackground(Theme.group)
+                    .presentationCornerRadius(26)
             }
         }
     }

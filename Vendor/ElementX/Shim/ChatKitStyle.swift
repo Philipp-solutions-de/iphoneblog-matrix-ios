@@ -175,6 +175,11 @@ public extension EnvironmentValues {
     /// The composer's height where the timeline runs on under it (iPad's glass composer,
     /// ChatComposerGround); nil keeps the timeline above the composer.
     @Entry var chatTimelineBottomInset: CGFloat? = nil
+    /// Room at the composer field's right for the send button, which sits inside the field (iPad).
+    @Entry var chatComposerTrailingRoom: CGFloat = 0
+    /// Points over which the messages fade in at the timeline's top (the iPad card's edge); the
+    /// floating date stays sharp in front.
+    @Entry var chatTimelineTopFade: CGFloat = 0
     /// Called once a room or thread screen has loaded and shows its timeline instead of the
     /// spinner: the #one room bar keeps the last room up until then.
     @Entry var chatScreenReady: (@MainActor () -> Void)? = nil

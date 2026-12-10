@@ -203,6 +203,7 @@ extension View {
 
 private struct MessageComposerStyleModifier<Header: View>: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.chatComposerTrailingRoom) private var trailingRoom // iphoneblog: the send button inside
     
     let header: Header
     let contentIncludesPadding: Bool
@@ -243,6 +244,7 @@ private struct MessageComposerStyleModifier<Header: View>: ViewModifier {
                 .tint(.compound.iconAccentTertiary)
                 .padding(.vertical, contentIncludesPadding ? 0 : (Compound.supportsGlass ? 11 : 10))
                 .padding(.horizontal, contentIncludesPadding ? 0 : horizontalPadding)
+                .padding(.trailing, trailingRoom)
         }
         .clipShape(composerShape)
     }

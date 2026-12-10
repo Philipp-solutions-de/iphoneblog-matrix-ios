@@ -132,7 +132,11 @@ struct FoyerTab: View {
                 .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .navigationBar)
-                .modifier(EdgeFade(top: true, bottom: false))
+                // The fade is the timeline's own, under the floating date (ChatRoomScreen).
+                .environment(\.chatTimelineTopFade, EdgeFade.fade)
+                // The card's colour behind the fade: without it the fade also took the room's own
+                // ground, and in dark mode the card's top ran to black (Thorsten, 2026-12-10).
+                .background(Theme.background)
                 // Undoes the card's lift (WideCard) to the point, so the chat starts at the card's
                 // top edge: 8 points more left a white strip and a hard line (Thorsten, 2026-12-10).
                 .padding(.top, 16)
@@ -361,13 +365,12 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
 
 /// One card of the wide layout: our background, rounded as the system's grouped cards.
 /// Content that scrolls to a card's edge fades and blurs in there instead of ending in a hard cut
-/// (Thorsten, 2026-12-10): 40 points of fade, 24 of blur, both along a smooth curve, since a straight
-/// ramp shows where it ends. Fixed content keeps clear of it with its own padding.
+/// (Thorsten, 2026-12-10): 40 points of fade along a smooth curve, since a straight ramp shows
+/// where it ends. Fixed content keeps clear of it with its own padding.
 struct EdgeFade: ViewModifier {
     var top = true
     var bottom = true
     static let fade: CGFloat = 40
-    static let blur: CGFloat = 24
 
     /// Clear to opaque along a smoothstep curve.
     private static let ramp: [Gradient.Stop] = (0...8).map { i in
@@ -385,15 +388,8 @@ struct EdgeFade: ViewModifier {
                     if bottom { LinearGradient(stops: Self.rampDown, startPoint: .top, endPoint: .bottom).frame(height: Self.fade) }
                 }
             }
-            .overlay(alignment: .top) { if top { blurBand(Self.rampDown) } }
-            .overlay(alignment: .bottom) { if bottom { blurBand(Self.ramp) } }
-    }
-
-    private func blurBand(_ stops: [Gradient.Stop]) -> some View {
-        Rectangle().fill(.ultraThinMaterial)
-            .mask(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
-            .frame(height: Self.blur)
-            .allowsHitTesting(false)
+        // No material band: its tint drew a grey strip, light even in dark mode (Thorsten,
+        // 2026-12-10: "just blur and transparency").
     }
 }
 

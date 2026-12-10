@@ -16,6 +16,9 @@ struct ComposerToolbar: View {
     @Environment(\.chatComposerPlaceholder) private var chatComposerPlaceholder
     @Environment(\.chatShowsEncryptionNote) private var chatShowsEncryptionNote
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// iphoneblog: on the iPad the send button sits inside the field (Thorsten, 2026-12-10).
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private var sendInsideField: Bool { horizontalSizeClass == .regular }
     
     @ObservedObject var context: ComposerToolbarViewModel.Context
     
@@ -133,7 +136,7 @@ struct ComposerToolbar: View {
         topBarLayout {
             mainTopBarContent
             
-            if !context.composerFormattingEnabled {
+            if !context.composerFormattingEnabled, !sendInsideField || context.viewState.isUploading {
                 if context.viewState.isUploading {
                     ProgressView()
                         .scaledFrame(size: Compound.supportsGlass ? 44 : 36, relativeTo: .compound.headingLG)
@@ -175,7 +178,19 @@ struct ComposerToolbar: View {
                     RoomAttachmentPicker(context: context)
                         .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
                 }
-                messageComposer
+                if sendInsideField, !context.composerFormattingEnabled, !context.viewState.isUploading {
+                    messageComposer
+                        .environment(\.chatComposerTrailingRoom, 36)
+                        .overlay(alignment: .bottomTrailing) {
+                            sendButton
+                                .disabled(!context.viewState.showSendButton)
+                                .opacity(context.viewState.showSendButton ? 1 : 0.4)
+                                .scaleEffect(0.8)
+                                .padding(.trailing, 2)
+                        }
+                } else {
+                    messageComposer
+                }
             }
             .opacity(context.viewState.isVoiceMessageModeActivated ? 0 : 1)
             
