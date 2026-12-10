@@ -62,7 +62,7 @@ struct MainView: View {
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.chatBadge)-\(router.forYouBadge)"))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
