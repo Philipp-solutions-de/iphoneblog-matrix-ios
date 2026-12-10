@@ -68,7 +68,8 @@ struct OneMediathekView: View {
     /// The five newest episodes side by side, swiped by hand, never on a timer; the next one shows
     /// at the edge. The front one plays muted (Thorsten, 2026-12-10).
     private func carousel(_ list: [Episode], window: CGSize) -> some View {
-        let inset: CGFloat = 48
+        // The shelves' margin, so the cards line up with the rows below (Thorsten, 2026-12-10).
+        let inset = Theme.Space.page
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 14) {
                 ForEach(list) { episode in
