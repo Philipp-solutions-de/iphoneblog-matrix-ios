@@ -31,16 +31,13 @@ struct FoyerTab: View {
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             List(selection: selection) {
-                Section("Räume") {
-                    ForEach(rooms) { room in
-                        FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id })
-                            .tag(Router.FoyerItem.room(room.id))
-                    }
+                ForEach(rooms) { room in
+                    FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id })
+                        .tag(Router.FoyerItem.room(room.id))
                 }
             }
-            .navigationTitle("Foyer")
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
-            .toolbar(removing: .sidebarToggle)
+            .modifier(WideColumnTop())
         } detail: {
             NavigationStack(path: $router.foyerPath) {
                 detailRoot
@@ -50,6 +47,9 @@ struct FoyerTab: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        // Up into the tab bar's row: the list's and the open item's bars stand beside the tabs
+        // (Thorsten, 2026-12-10: "use the space up top").
+        .ignoresSafeArea(.container, edges: .top)
         .tint(Theme.teal)
         .task(id: session.isOneMember) { await session.loadOneRooms() }
         .onChange(of: session.oneRooms, initial: true) { chooseFirstRoom() }
@@ -70,7 +70,6 @@ struct FoyerTab: View {
                 .id(id)
                 .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
-                .modifier(RoomTopic(topic: room?.topic))
         case nil:
             ProgressView()
         }
@@ -138,9 +137,8 @@ struct ThreadsTab: View {
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             ChatScreens.element.threadsScreen(host: session)
-                .navigationTitle("Threads")
                 .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 520)
-                .toolbar(removing: .sidebarToggle)
+                .modifier(WideColumnTop())
         } detail: {
             NavigationStack {
                 if let thread = router.threadsSelection {
@@ -154,6 +152,9 @@ struct ThreadsTab: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        // Up into the tab bar's row: the list's and the open item's bars stand beside the tabs
+        // (Thorsten, 2026-12-10: "use the space up top").
+        .ignoresSafeArea(.container, edges: .top)
         .tint(Theme.teal)
     }
 }
@@ -177,15 +178,17 @@ struct MediathekTab: View {
     }
 }
 
-/// The room's topic under its name in the bar (iOS 26), as the web chat's header shows it.
-private struct RoomTopic: ViewModifier {
-    let topic: String?
+/// The left column of the wide layout's lists (Foyer, Threads, Für dich): no title and no bar of
+/// its own, the list right under the tab bar (Thorsten, 2026-12-10: "use the space up top", "no
+/// headline", "padding top"). The column's own bar would stand below the tabs.
+struct WideColumnTop: ViewModifier {
+    /// The status bar and the floating tab bar above the list.
+    static let tabBarClearance: CGFloat = 84
 
     func body(content: Content) -> some View {
-        if #available(iOS 26, *), let topic {
-            content.navigationSubtitle(topic)
-        } else {
-            content
-        }
+        content
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: Self.tabBarClearance) }
+            .ignoresSafeArea(.container, edges: .top)
     }
 }

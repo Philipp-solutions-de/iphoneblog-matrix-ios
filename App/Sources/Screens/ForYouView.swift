@@ -28,9 +28,8 @@ struct ForYouView: View {
             // Wide: the list beside what it opened, as the web chat (Thorsten, 2026-12-10).
             NavigationSplitView(columnVisibility: .constant(.all)) {
                 list
-                    .navigationTitle("Für dich")
                     .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 520)
-                    .toolbar(removing: .sidebarToggle)
+                    .modifier(WideColumnTop())
             } detail: {
                 NavigationStack {
                     if let route = router.forYouPath.last {
@@ -44,6 +43,7 @@ struct ForYouView: View {
                 }
             }
             .navigationSplitViewStyle(.balanced)
+            .ignoresSafeArea(.container, edges: .top)
         } else {
             NavigationStack(path: $router.forYouPath) {
                 list

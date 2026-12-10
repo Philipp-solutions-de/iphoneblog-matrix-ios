@@ -53,7 +53,9 @@ struct OneMediathekView: View {
         .background(Theme.background)
         .navigationTitle("Mediathek")
         .navigationBarTitleDisplayMode(.inline)
-        .modifier(OneHubTitleBar())
+        // No "#one" title and no bar of its own: the tab says what this is, and the hero starts
+        // right under the tabs (Thorsten, 2026-12-10).
+        .toolbar(.hidden, for: .navigationBar)
         .task { await episodes.load() }
         .refreshable { await episodes.load() }
     }

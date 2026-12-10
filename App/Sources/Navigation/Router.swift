@@ -325,6 +325,9 @@ final class Router: ObservableObject {
         case "mentions", "foryou": return .forYou
         case "me": return .me
         case "search": return .search
+        case "foyer": return .foyer
+        case "threads": return .threads
+        case "mediathek": return .mediathek
         default: return .blog
         }
     }
