@@ -1,18 +1,1 @@
 Die App zu iPhoneBlog.de, dem unabhängigen Magazin über Apple, das iPhone und den App Store. Hier liest du alle Artikel, die Kommentare der Leserinnen und Leser und, als #one-Mitglied, die #one-Inhalte.
-
-ARTIKEL
-Alle Artikel von iPhoneBlog.de, wie auf der Website. Ohne Anmeldung.
-
-KOMMENTARE
-Unter jedem Artikel öffnet „Kommentieren“ die Kommentare. Lesen kann jeder. Wer angemeldet ist, antwortet direkt in der App, mit Bildern und Reaktionen.
-
-#ONE
-Die Mitgliedschaft von iPhoneBlog.de: #one-Artikel, Videos und der Podcast. Dazu die Räume, in denen Mitglieder über die Artikel sprechen. Bei Antworten und Erwähnungen gibt es auf Wunsch eine Mitteilung.
-
-ANMELDEN
-Mit deinem Konto von iphoneblog.de. Ein eigenes Passwort für die App gibt es nicht.
-
-RESPEKTVOLL
-Jeden Beitrag und jede Person kannst du melden und blockieren. Die Moderation von iPhoneBlog.de kümmert sich um jede Meldung.
-
-Keine Werbung, keine Analyse, kein Tracking. Alles läuft auf unserem eigenen Server in Deutschland.
