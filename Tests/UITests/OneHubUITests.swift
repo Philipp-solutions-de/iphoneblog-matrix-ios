@@ -200,6 +200,8 @@ final class OneHubUITests: XCTestCase {
         // The tab bar floats over the bottom eighth; its "one" is the app's, not #one's.
         let bottom = height * 7 / 8
         var red = 0
+        // Where the red sits, in points, for the failure message.
+        var box = CGRect.null
         for y in stride(from: 0, to: bottom, by: 2) {
             for x in stride(from: 0, to: width, by: 2) {
                 if masked.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) { continue }
@@ -212,10 +214,13 @@ final class OneHubUITests: XCTestCase {
                 else if maxC == g { hue = 60 * ((b - r) / delta + 2) }
                 else { hue = 60 * ((r - g) / delta + 4) }
                 if hue < 0 { hue += 360 }
-                if hue <= 12 || hue >= 345 { red += 1 }
+                if hue <= 12 || hue >= 345 {
+                    red += 1
+                    box = box.union(CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale, width: 1, height: 1))
+                }
             }
         }
-        XCTAssertLessThan(red, 40, "\(name): \(red) red pixels inside #one")
+        XCTAssertLessThan(red, 40, "\(name): \(red) red pixels inside #one, within \(box.integral) pt; masked: \(pictures.map(\.integral))")
     }
 
     /// A room tile counts a new message as unread and opens Chat on that room; the Threads tile
@@ -413,7 +418,7 @@ final class OneHubUITests: XCTestCase {
                     .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
                 _ = cc.waitForExistence(timeout: 2)
             }
-            XCTFail("no CC switch after taps on the picture")
+            XCTFail("no CC switch after taps on the picture: exists=\(cc.exists) hittable=\(cc.exists && cc.isHittable) frame=\(cc.exists ? cc.frame.integral : .null) picture=\(picture.integral) buttons=\(app.buttons.allElementsBoundByIndex.prefix(12).map(\.identifier))")
         }
         // The controls hide 3 s after the last touch. When CC still existed as the check ran but
         // was gone when the tap arrived, the tap went to the picture and only toggled the

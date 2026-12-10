@@ -59,10 +59,14 @@ final class DiscussionUITests: XCTestCase {
         // them again before the tap, or it lands on the picture and only toggles the controls.
         // A tap can still meet the controls as they fade: then it only toggles them. The label
         // says whether it reached the switch.
+        var seen: [String] = []
         for _ in 0..<3 where openCaptionsMenu(app).label != "Untertitel aus" {
-            openCaptionsMenu(app).tap()
+            let toggle = openCaptionsMenu(app)
+            seen.append("\(toggle.label) hittable=\(toggle.isHittable) at \(toggle.frame.integral)")
+            toggle.tap()
+            seen.append("after tap: \(toggle.exists ? toggle.label : "gone")")
         }
-        XCTAssertEqual(openCaptionsMenu(app).label, "Untertitel aus", "the switch did not turn the captions on")
+        XCTAssertEqual(openCaptionsMenu(app).label, "Untertitel aus", "the switch did not turn the captions on: \(seen)")
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "captions on, but none over the video")
         attach(app, "card-video-captions-on")
 
@@ -432,8 +436,10 @@ final class DiscussionUITests: XCTestCase {
         add(shot)
     }
 
+    /// The fixture's counters; /calls also holds lists (`article_loads`), so only the numbers.
     private func fixtureCalls() throws -> [String: Int] {
         let data = try Data(contentsOf: XCTUnwrap(URL(string: "\(fixture)/calls")))
-        return try JSONDecoder().decode([String: Int].self, from: data)
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return all.compactMapValues { $0 as? Int }
     }
 }
