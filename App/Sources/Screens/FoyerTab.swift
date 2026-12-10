@@ -141,6 +141,13 @@ struct FoyerTab: View {
                         Color.black
                     }
                 }
+                // and blurs in over the same 40 points: a material, strongest at the edge.
+                .overlay(alignment: .top) {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
+                        .frame(height: 40)
+                        .allowsHitTesting(false)
+                }
                 .padding(.top, 24)
         case nil:
             ProgressView()
