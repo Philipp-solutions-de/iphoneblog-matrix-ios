@@ -118,6 +118,8 @@ final class DiscussionStore {
     /// The account's Matrix token, nil while signed out. The server answers the Blog files
     /// (links.json, threads/, media/) only with one (Thorsten, 2026-11-30: signed out, no blog).
     var token: () -> String? = { nil }
+    /// A fresh token after a Blog file refused one, once (#328).
+    var refresh: TokenRetry.Refresh = { _ in nil }
     private let base: URL
     private let session: URLSession
 
@@ -178,7 +180,7 @@ final class DiscussionStore {
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         request.httpBody = try JSONEncoder().encode(["url": Self.canonical(articleURL).absoluteString])
         for attempt in 0..<3 {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await send(request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             switch status {
             case 200:
@@ -218,7 +220,7 @@ final class DiscussionStore {
     }
 
     private func loadLinks() async throws {
-        let (data, response) = try await session.data(for: authorized(base.appending(path: "links.json")))
+        let (data, response) = try await send(authorized(base.appending(path: "links.json")))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         let links = try GuestAPI.decoder.decode(GuestAPI.Links.self, from: data)
         byPath = Self.index(links)
@@ -230,6 +232,19 @@ final class DiscussionStore {
         Self.request(url, token: token())
     }
 
+    /// A Blog file request; with a token, an expired one gets one fresh one (#328).
+    private func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        guard let header = request.value(forHTTPHeaderField: "Authorization"), header.hasPrefix("Bearer ") else {
+            return try await session.data(for: request)
+        }
+        return try await TokenRetry.send(token: String(header.dropFirst(7)), refresh: refresh,
+                                         status: { ($0.1 as? HTTPURLResponse)?.statusCode ?? 0 }) { [session] token in
+            var request = request
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            return try await session.data(for: request)
+        }
+    }
+
     nonisolated static func request(_ url: URL, token: String?) -> URLRequest {
         var request = URLRequest(url: url)
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
@@ -238,7 +253,7 @@ final class DiscussionStore {
 
     /// A reply's picture from the Blog files, with the token.
     func image(_ url: URL) async -> UIImage? {
-        guard let (data, response) = try? await session.data(for: authorized(url)),
+        guard let (data, response) = try? await send(authorized(url)),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return UIImage(data: data)
     }
@@ -259,7 +274,7 @@ final class DiscussionStore {
         // and a cached copy hid a comment just sent (Thorsten, 2026-12-09).
         var request = authorized(url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await send(request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.fileDoesNotExist) }
         return try GuestAPI.decoder.decode(GuestAPI.ThreadPage.self, from: data)
     }

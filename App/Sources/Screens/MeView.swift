@@ -24,9 +24,9 @@ struct MeView: View {
         self.session = session
         self.prefs = prefs
         self.router = router
-        _videoFeed = StateObject(wrappedValue: VideoFeedModel(source: VideoFeedModel.source { [weak session] in
+        _videoFeed = StateObject(wrappedValue: VideoFeedModel(source: VideoFeedModel.source(token: { [weak session] in
             await MainActor.run { try? session?.client.session().accessToken }
-        }))
+        }, refresh: session.tokenRefresh)))
     }
 
     var body: some View {

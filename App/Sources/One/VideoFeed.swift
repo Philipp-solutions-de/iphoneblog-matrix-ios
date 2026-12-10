@@ -26,21 +26,25 @@ protocol VideoFeedSource: Sendable {
 /// the Blog web view's gate cookies on beta and follows no redirect.
 struct LiveVideoFeedSource: VideoFeedSource {
     let token: @Sendable () async -> String?
+    /// A fresh token after a 401, once (#328).
+    var refresh: TokenRetry.Refresh = { _ in nil }
 
     static var endpoint: URL? { LiveEpisodesSource.blogEndpoint(path: "/wp-json/iphoneblog/v1/one/feed") }
 
     func feed() async throws -> VideoFeed? {
         guard let url = Self.endpoint, let token = await token() else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        // The address is a password for the feed: no cache keeps it (the route says no-store too).
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        for (field, value) in HTTPCookie.requestHeaderFields(with: await LiveEpisodesSource.webCookies(for: url)) {
-            request.setValue(value, forHTTPHeaderField: field)
+        let cookies = HTTPCookie.requestHeaderFields(with: await LiveEpisodesSource.webCookies(for: url))
+        let (data, status) = try await TokenRetry.send(token: token, refresh: refresh, status: { $0.1 }) { token in
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            // The address is a password for the feed: no cache keeps it (the route says no-store too).
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            for (field, value) in cookies { request.setValue(value, forHTTPHeaderField: field) }
+            let (data, response) = try await LiveEpisodesSource.session.data(for: request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         }
-        let (data, response) = try await LiveEpisodesSource.session.data(for: request)
-        return Self.decode(status: (response as? HTTPURLResponse)?.statusCode ?? 0, data: data)
+        return Self.decode(status: status, data: data)
     }
 
     /// 200 with both addresses is a feed; every other answer (401, 403 for a non-member, 404 with
@@ -72,11 +76,12 @@ final class VideoFeedModel: ObservableObject {
     func clear() { feed = nil }
 
     /// The source the app uses: a fixed address in debug runs that ask for it, else the route.
-    static func source(token: @escaping @Sendable () async -> String?) -> VideoFeedSource {
+    static func source(token: @escaping @Sendable () async -> String?,
+                       refresh: @escaping TokenRetry.Refresh = { _ in nil }) -> VideoFeedSource {
         #if DEBUG
         if ProcessInfo.processInfo.environment["IPHONEBLOG_VIDEO_FEED_FIXTURE"] == "1" { return FixtureVideoFeedSource() }
         #endif
-        return LiveVideoFeedSource(token: token)
+        return LiveVideoFeedSource(token: token, refresh: refresh)
     }
 }
 
