@@ -426,7 +426,14 @@ final class OneHubUITests: XCTestCase {
             // Shown, or a tap on the picture shows the controls (a tap while they fade out may
             // hide them instead, so check again).
             for _ in 0..<3 {
-                if cc.exists, cc.isHittable { cc.tap(); return }
+                // At its place, not as an element: when the controls hid between the check and
+                // the tap, an element tap failed the test outright (rc10's batch run); a tap at
+                // the place only misses, and setCaptions checks and taps again.
+                if cc.exists, cc.isHittable {
+                    let frame = cc.frame
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+                    return
+                }
                 app.coordinate(withNormalizedOffset: .zero)
                     .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
                 _ = cc.waitForExistence(timeout: 2)
@@ -469,8 +476,23 @@ final class OneHubUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: third, object: caption)], timeout: 40), .completed,
                        "playback did not reach 9 s: \(caption.label)")
         save(app, "episode-playing")
+        // Paused before it goes down: the fixture is 40 s long, and on a slow runner it played
+        // to its end in the mini player, so the row read "Gesehen" instead of "Weiter ab"
+        // (rc10's batch run). Paused, the player keeps its controls; play/pause reads "Abspielen".
+        for _ in 0..<3 where !(playPause.exists && playPause.label == "Abspielen") {
+            if playPause.exists, playPause.isHittable {
+                let frame = playPause.frame
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            } else {
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
+            }
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Abspielen"), object: playPause)],
+                               timeout: 2)
+        }
+        XCTAssertTrue(playPause.exists && playPause.label == "Abspielen", "the video did not pause")
         app.swipeDownTheVideo()
-        // Playing on in the mini player under the hub, as YouTube does.
+        // On in the mini player under the hub, as YouTube does.
         XCTAssertTrue(app.descendants(matching: .any)["miniplayer"].waitForExistence(timeout: 10), "no mini player after the swipe down")
         app.buttons["miniplayer.close"].tap()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
