@@ -22,6 +22,8 @@ struct MainView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    /// Regular on an iPad's full screen and wide windows: the wide tabs (Router.wide).
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var confirmReadAll = false
     /// A search hit's place, opened as the search overlay closes.
     @State private var searchTarget: Router.SearchTarget?
@@ -170,6 +172,10 @@ struct MainView: View {
     /// (Thorsten, 2026-12-06), so the search is a plain tab, not iOS's search tab, which always
     /// stands apart at the end. Signed out or without #one: Blog, one, Suche. Never more than 5
     /// (Router.Tab).
+    ///
+    /// Wide (an iPad's regular-width window, a member): Blog, Foyer, Threads, Für dich, one TV,
+    /// Suche, Ich, as the web chat's sidebar plus the Mediathek (Thorsten, 2026-12-10). The
+    /// system's adaptable tab bar draws them as a sidebar on the iPad and as the bar on the iPhone.
     private var tabs: some View {
         TabView(selection: $router.tab) {
             Tab("Blog", systemImage: "doc.richtext", value: Router.Tab.blog) {
@@ -178,15 +184,19 @@ struct MainView: View {
             // #one for everyone: the rooms for members, otherwise sign-in or "Nur für
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
-            Tab("one", systemImage: "number", value: Router.Tab.chat) {
-                LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
-            }
-            .badge(router.chatBadge)
-            // iPad: the Foyer, rooms and Threads in a sidebar (FoyerTab). Members only.
-            if let session, router.isMember, Self.showsFoyer {
+            if let session, router.wide {
                 Tab("Foyer", systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
+                .badge(router.chatBadge)
+                Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: Router.Tab.threads) {
+                    LazyTab(.threads, router: router) { ThreadsTab(router: router, session: session) }
+                }
+            } else {
+                Tab("one", systemImage: "number", value: Router.Tab.chat) {
+                    LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
+                }
+                .badge(router.chatBadge)
             }
             if let session, router.isMember {
                 #if TWO
@@ -200,6 +210,11 @@ struct MainView: View {
                     LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                 }
                 .badge(router.forYouBadge)
+            }
+            if let session, router.wide {
+                Tab("one TV", systemImage: "tv", value: Router.Tab.tv) {
+                    LazyTab(.tv, router: router) { OneTVTab(router: router, session: session) }
+                }
             }
             if !Self.searchAsRole {
                 Tab("Suche", systemImage: "magnifyingglass", value: Router.Tab.search) { searchScreen }
@@ -220,11 +235,12 @@ struct MainView: View {
         }
         // On iPhone the search field belongs to the tab view, so the bar sets the search button
         // apart and turns into the field when it is chosen (iOS 26/27 search tab, #237).
+        .tabViewStyle(.sidebarAdaptable)
         .modifier(TabViewSearch(model: model.siteSearch, enabled: Self.searchAsRole))
+        .onChange(of: MediathekLayout.applies(sizeClass) && router.isMember && session != nil, initial: true) { _, wide in
+            router.wide = wide
+        }
     }
-
-    /// The Foyer tab: iPad only; the iPhone's rooms are #one's room bar (and its 5 tabs are full).
-    private static var showsFoyer: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     /// The search as the bar's search button (iPhone) rather than a tab of its own (iPad).
     private static var searchAsRole: Bool { UIDevice.current.userInterfaceIdiom == .phone }
@@ -242,12 +258,13 @@ struct MainView: View {
             .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 
-    /// "one" and "two" both show #one's rooms, in the #one red.
+    /// "one" and "two" both show #one's rooms, in the #one red; "one TV" is #one's too. The Foyer
+    /// and Threads stay teal, as the web chat's sidebar.
     private var isOneTab: Bool {
         #if TWO
-        router.tab == .chat || router.tab == .two
+        router.tab == .chat || router.tab == .two || router.tab == .tv
         #else
-        router.tab == .chat
+        router.tab == .chat || router.tab == .tv
         #endif
     }
 

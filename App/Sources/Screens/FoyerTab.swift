@@ -1,8 +1,11 @@
 import SwiftUI
 
-/// The Foyer on the iPad (Thorsten, 2026-12-10): the #one rooms and the Threads in a sidebar, as
-/// the web chat's Foyer has them, the open one beside it. Native, Element's views for room and
-/// thread, as in "one". The iPhone has no such tab: its rooms are #one's room bar.
+/// The wide layout's chat tabs (an iPad's regular-width window, `Router.wide`; Thorsten,
+/// 2026-12-10), as the web chat has them: the Foyer (the #one rooms in a list, the open one beside
+/// it), Threads, and "one TV" (the Mediathek). Native, Element's views for room and thread, as in
+/// "one". A compact window has "one" instead: the room bar, the hub.
+///
+/// The Foyer: `NavigationSplitView`, which a compact width would fold into list → room.
 struct FoyerTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
@@ -34,11 +37,6 @@ struct FoyerTab: View {
                             .tag(Router.FoyerItem.room(room.id))
                     }
                 }
-                Section {
-                    Label("Threads", systemImage: "bubble.left.and.text.bubble.right")
-                        .tag(Router.FoyerItem.threads)
-                        .accessibilityIdentifier("foyer.threads")
-                }
             }
             .navigationTitle("Foyer")
         } detail: {
@@ -68,10 +66,6 @@ struct FoyerTab: View {
                 .id(id)
                 .navigationTitle(rooms.first { $0.id == id }?.name ?? "")
                 .navigationBarTitleDisplayMode(.inline)
-        case .threads?:
-            ChatScreens.element.threadsScreen(host: session)
-                .navigationTitle("Threads")
-                .navigationBarTitleDisplayMode(.inline)
         case nil:
             ProgressView()
         }
@@ -83,6 +77,9 @@ struct FoyerTab: View {
             ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
         case .room(let id):
             ChatScreens.element.roomScreen(roomID: id, host: session).id(id)
+        case .search(let roomIDs, let current):
+            ChatSearchView(model: ChatSearchModel(session: session, roomIDs: roomIDs, current: current), router: router,
+                           roomName: session.oneRooms.first { $0.id == current }?.name)
         default:
             EmptyView()
         }
@@ -113,5 +110,44 @@ private struct FoyerRoomRow: View {
             OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name))
         }
         .accessibilityIdentifier("foyer.room.\(name)")
+    }
+}
+
+/// Threads: every thread you take part in, newest activity first; a tap opens it on top.
+struct ThreadsTab: View {
+    @ObservedObject var router: Router
+    @ObservedObject var session: ChatSession
+
+    var body: some View {
+        NavigationStack(path: $router.threadsPath) {
+            ChatScreens.element.threadsScreen(host: session)
+                .navigationTitle("Threads")
+                .navigationDestination(for: Router.ChatRoute.self) { route in
+                    if case .thread(let thread) = route {
+                        ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+                            .miniPlayerRoom(router)
+                    }
+                }
+        }
+        .tint(Theme.teal)
+    }
+}
+
+/// "one TV": the Mediathek, its shelves and "Alle", in a tab of its own. An episode opens in the
+/// page layer over every tab (Router.watching).
+struct OneTVTab: View {
+    @ObservedObject var router: Router
+    @ObservedObject var session: ChatSession
+
+    var body: some View {
+        NavigationStack(path: $router.tvPath) {
+            OneMediathekView(session: session, router: router, episodes: session.episodes)
+                .navigationDestination(for: Router.ChatRoute.self) { route in
+                    if case .videos = route {
+                        VideosView(episodes: session.episodes, router: router).miniPlayerRoom(router)
+                    }
+                }
+        }
+        .task { await ProgressSync.shared.sync(force: false) }
     }
 }

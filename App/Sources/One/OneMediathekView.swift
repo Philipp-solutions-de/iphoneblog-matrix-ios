@@ -98,7 +98,7 @@ struct OneMediathekView: View {
         VStack(alignment: .leading, spacing: 0) {
             HubSection(title) {
                 if all {
-                    Button("Alle") { router.chatPath.append(.videos) }
+                    Button("Alle") { router.openVideosList() }
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.teal)
                         .accessibilityIdentifier("mediathek.\(id).all")
