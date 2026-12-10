@@ -293,6 +293,10 @@ struct BrandVideoPlayer: View {
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
+                // The whole 44 pt square takes the tap. Under the plain button style only the
+                // icon's drawn pixels did: a tap in the hollow middle of the CC bubble or beside
+                // the thin chevron did nothing (rc9's full run, #338).
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
     }
