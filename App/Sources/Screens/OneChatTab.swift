@@ -521,7 +521,9 @@ private struct RoomBar: View {
         let widest = rooms.map(Self.labelWidth).max() ?? 0
         let others = CGFloat(rooms.count - 1)
         let free = width - Self.spacing - Theme.Space.page - others * Self.spacing - widest
-        return min(Self.inactive.upperBound, max(Self.inactive.lowerBound, (free / others).rounded(.down)))
+        // 6 points narrower than the room allows: the open pill gets what they give (Thorsten,
+        // 2026-12-10: "the others a little smaller, the active one a little wider").
+        return min(Self.inactive.upperBound, max(Self.inactive.lowerBound, (free / others).rounded(.down))) - 6
     }
 
     /// The open pill: what the row leaves beside three other pills. On a small iPhone or with
@@ -677,9 +679,9 @@ private struct RoomBar: View {
         let range = span(of: open, open: open)
         return Group {
             if #available(iOS 26, *) {
-                Color.clear.glassEffect(.regular.tint(Theme.roomPillOpen.opacity(PillSurface.openTint)), in: .capsule)
+                Color.clear.glassEffect(.regular, in: .capsule)
             } else {
-                Capsule().fill(Theme.roomPillOpen)
+                Capsule().fill(.ultraThinMaterial)
             }
         }
         .frame(width: max(0, range.upperBound - range.lowerBound), height: Self.height)
@@ -699,7 +701,7 @@ private struct RoomBar: View {
         let left = min(max(x - w / 2, -Self.spacing + 4), end + Theme.Space.page - 4 - w)
         return ZStack {
             if #available(iOS 26, *) {
-                Color.clear.glassEffect(.regular.tint(Theme.roomPillOpen.opacity(0.3)), in: .capsule)
+                Color.clear.glassEffect(.regular, in: .capsule)
             } else {
                 Capsule().fill(.ultraThinMaterial)
             }
@@ -709,8 +711,7 @@ private struct RoomBar: View {
                     Text("#\(under.name)").lineLimit(1).fixedSize()
                 }
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.45), radius: 1.5, y: 0.5)
+                .foregroundStyle(style.isGlass ? Theme.ink : .white)
                 .scaleEffect(Self.lensZoom)
                 .id(under.id)
                 .transition(.opacity)
@@ -787,8 +788,8 @@ private struct RoomBar: View {
                 }
                 .accessibilityHidden(true)
             }
-            .foregroundStyle(selected ? .white : style.isGlass ? Theme.ink2 : Theme.ink3)
-            .shadow(color: selected && style.isGlass ? .black.opacity(0.45) : .clear, radius: 1.5, y: 0.5)
+            // Glass: no teal on the open pill, its name in ink on clear glass (Thorsten, 2026-12-10).
+            .foregroundStyle(style.isGlass ? (selected ? Theme.ink : Theme.ink2) : selected ? .white : Theme.ink3)
             .clipShape(Capsule())
             .modifier(PillSurface(style: style, selected: selected, bare: lensOn, id: room.id, namespace: pill))
             .contentShape(Capsule())
@@ -934,7 +935,6 @@ private struct PillSurface: ViewModifier {
 
     /// The open pill's teal, light enough to let the messages through (2026-12-07: "even more
     /// transparent"); its white label keeps a thin shadow for contrast over what runs behind.
-    static let openTint = 0.45
 
     func body(content: Content) -> some View {
         if style.isGlass, #available(iOS 26, *) {
@@ -950,7 +950,7 @@ private struct PillSurface: ViewModifier {
             } else {
                 content
                     // The teal translucent too, as glass: an opaque tint made a solid pill.
-                    .glassEffect(selected ? .regular.tint(Theme.roomPillOpen.opacity(Self.openTint)).interactive() : .regular.interactive(), in: .capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
                     .glassEffectID(id, in: namespace)
             }
         } else if bare, selected {
@@ -963,7 +963,7 @@ private struct PillSurface: ViewModifier {
                     } else {
                         Capsule().fill(Theme.roomPill)
                     }
-                    if selected {
+                    if selected, !style.isGlass {
                         Capsule().fill(Theme.roomPillOpen)
                             .matchedGeometryEffect(id: "open", in: namespace)
                     }
