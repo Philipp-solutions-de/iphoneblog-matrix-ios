@@ -295,8 +295,10 @@ struct ConversationRow: View {
     private var avatars: some View {
         HStack(spacing: -6) {
             ForEach(Array(conversation.people.prefix(3).enumerated()), id: \.offset) { _, person in
+                // The ring that parts the overlapping avatars takes the avatars' own shape: a
+                // circle on the rounded square drew two shapes on a letter avatar (#311).
                 MemberAvatar(userID: person.id, name: person.name, roomID: conversation.roomID, size: 20)
-                    .overlay(Circle().stroke(isNew ? Theme.tealSoft : Theme.surface, lineWidth: 1.5))
+                    .overlay(AvatarShape.of(20).stroke(isNew ? Theme.tealSoft : Theme.surface, lineWidth: 1.5))
             }
         }
     }
