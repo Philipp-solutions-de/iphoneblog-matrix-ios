@@ -220,12 +220,11 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-video-post")
         // The video page covers the tabs: down, back to the search.
         app.swipeDownTheVideo()
-        // Over the search, not in #one: closing it returns to the hits (2026-12-09). Asked once
-        // the tabs are back; under the video page there is no tab bar to ask (rc9's full run).
-        let oneTab = app.tabBars.buttons["one"]
-        XCTAssertTrue(oneTab.waitForExistence(timeout: 10), "no tab bar after the video page went down")
-        XCTAssertFalse(oneTab.isSelected, "the episode moved the reader to #one")
-        app.tabBars.buttons["Suche"].firstMatch.tap()
+        // Over the search, not in #one: closing it returns to the hits (2026-12-09). The search
+        // is open again then, and an open search on iPhone hides the tab bar (#237), so the check
+        // is the hits, not a tab (rc10's full run: the hits were back, no tab bar to ask).
+        XCTAssertTrue(waitFor(10) { video.isHittable }, "the video page went down, but not back to the hits")
+        XCTAssertFalse(app.staticTexts["episode.title"].exists, "the video page is still open")
 
         // An article stays an article.
         search(app, "folge")
