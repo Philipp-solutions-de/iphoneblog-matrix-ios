@@ -132,6 +132,14 @@ struct FoyerTab: View {
                 .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .navigationBar)
+                // The chat fades in over its top 10 points instead of a hard cut (Thorsten).
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 10)
+                        Color.black
+                    }
+                }
                 .padding(.top, 24 + 8)
         case nil:
             ProgressView()
