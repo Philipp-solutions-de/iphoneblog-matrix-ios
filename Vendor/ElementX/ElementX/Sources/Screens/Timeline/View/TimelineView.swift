@@ -14,9 +14,14 @@ struct TimelineView: View {
     @ObservedObject var timelineContext: TimelineViewModel.Context
     @State private var dragOver = false
     @Environment(\.chatTimelineBottomInset) private var underComposer // iPhoneBlog
+    /// iPhoneBlog: what the timeline reaches under at the foot (the tab bar, the home indicator):
+    /// the newest message must clear it as well as the composer above it.
+    @State private var safeBottom: CGFloat = 0
     
     var body: some View {
         TimelineViewRepresentable()
+            .environment(\.chatTimelineBottomInset, underComposer.map { $0 + safeBottom })
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
             // iPhoneBlog: on under the glass composer, which the table's inset then clears.
             .ignoresSafeArea(.container, edges: underComposer == nil ? [] : .bottom)
             .id(timelineContext.viewState.roomID)
