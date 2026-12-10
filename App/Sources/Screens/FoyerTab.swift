@@ -24,6 +24,7 @@ struct FoyerTab: View {
     private var selection: Binding<Router.FoyerItem?> {
         Binding(get: { router.foyerSelection }, set: { item in
             router.foyerPath = []
+            router.foyerThread = nil
             router.foyerSelection = item
         })
     }
@@ -43,16 +44,47 @@ struct FoyerTab: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
         } detail: {
-            NavigationStack(path: $router.foyerPath) {
-                detailRoot
-                    .navigationDestination(for: Router.ChatRoute.self) { route in
-                        destination(route).miniPlayerRoom(router)
-                    }
+            HStack(spacing: 0) {
+                NavigationStack(path: $router.foyerPath) {
+                    detailRoot
+                        .navigationDestination(for: Router.ChatRoute.self) { route in
+                            destination(route).miniPlayerRoom(router)
+                        }
+                }
+                if let thread = router.foyerThread {
+                    Rectangle().fill(Color(.separator)).frame(width: 0.5).ignoresSafeArea()
+                    threadColumn(thread)
+                        .frame(width: 400)
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            .animation(.snappy, value: router.foyerThread)
+        }
+        // Landscape: a thread opens in a column beside the room (Slack); narrower, on top of it.
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 1150 } action: { roomy in
+            router.foyerThreadColumn = roomy
+            if !roomy, let thread = router.foyerThread {
+                router.foyerThread = nil
+                router.foyerPath.append(.thread(thread))
             }
         }
         .tint(Theme.teal)
         .task(id: session.isOneMember) { await session.loadOneRooms() }
         .onChange(of: session.oneRooms, initial: true) { chooseFirstRoom() }
+    }
+
+    /// The thread beside the room, with a close button where Slack has it.
+    private func threadColumn(_ thread: Router.ThreadRoute) -> some View {
+        NavigationStack {
+            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+                .id(thread)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { router.foyerThread = nil } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("Thread schließen")
+                    }
+                }
+        }
     }
 
     /// Nothing chosen yet: the room last read in #one, else the first.

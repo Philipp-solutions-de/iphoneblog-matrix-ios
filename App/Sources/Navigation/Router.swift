@@ -164,6 +164,11 @@ final class Router: ObservableObject {
     @Published var foyerSelection: FoyerItem?
     /// The Foyer's detail: a thread or a search on top of the open room.
     @Published var foyerPath: [ChatRoute] = []
+    /// The Foyer in landscape: the thread open in a column beside the room, as Slack has it
+    /// (Thorsten, 2026-12-10). Set only while `foyerThreadColumn`.
+    @Published var foyerThread: ThreadRoute?
+    /// The Foyer is wide enough for a thread column (FoyerTab measures it).
+    var foyerThreadColumn = false
     /// The Threads tab: a thread on top of the list (unused while the list and the thread
     /// stand side by side).
     @Published var threadsPath: [ChatRoute] = []
@@ -177,7 +182,13 @@ final class Router: ObservableObject {
     private func showInFoyer(_ roomID: String, with routes: [ChatRoute] = []) {
         currentRoomID = roomID
         foyerSelection = .room(roomID)
-        foyerPath = routes
+        foyerThread = nil
+        if foyerThreadColumn, routes.count == 1, case .thread(let thread) = routes[0] {
+            foyerPath = []
+            foyerThread = thread
+        } else {
+            foyerPath = routes
+        }
         tab = .foyer
     }
 
@@ -527,7 +538,14 @@ final class Router: ObservableObject {
             threadsSelection = ThreadRoute(roomID: roomID, rootEventID: rootEventID)
             return
         }
-        if !outside, tab == .foyer, roomID != blogRoomID { foyerPath.append(route); return }
+        if !outside, tab == .foyer, roomID != blogRoomID {
+            if foyerThreadColumn {
+                foyerThread = ThreadRoute(roomID: roomID, rootEventID: rootEventID)
+            } else {
+                foyerPath.append(route)
+            }
+            return
+        }
         // Anywhere else in the wide layout: in the Foyer, over its room.
         if wide, roomID != blogRoomID { return showInFoyer(roomID, with: [route]) }
         if roomID == blogRoomID {
