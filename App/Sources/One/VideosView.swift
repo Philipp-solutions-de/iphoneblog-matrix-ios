@@ -156,19 +156,16 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .video: "Video"
-        case .podcast: "Audio"
+        // "Wochenrückblick" for the audio episodes (hub#87, 2026-12-10).
+        case .podcast: "Wochenrückblick"
         case .all: "Alle"
         }
     }
     /// The screen's title: "Alle" holds videos and podcasts, so it says both (#bugs, 2026-12-06:
     /// "beim Filter „Alle“ in der Überschrift nur „Videos“. Das ergibt keinen Sinn").
-    var heading: String {
-        switch self {
-        case .video: "Videos"
-        case .podcast: "Audio"
-        case .all: "Alle Videos und Folgen"
-        }
-    }
+    /// Since hub#87 (2026-12-10) the page is called "#one" whatever the filter shows; the
+    /// segments say which.
+    var heading: String { "#one" }
     func includes(_ episode: Episode) -> Bool {
         switch self {
         case .video: !episode.isAudio
