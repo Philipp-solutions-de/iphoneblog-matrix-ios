@@ -29,6 +29,10 @@ struct BlogTab: View {
         }
         .onAppear {
             web.openDiscussion = { [weak router] article in router?.blogPath.append(.article(article)) }
+            web.commentsFooter = { [weak router] article, resized in
+                guard let router else { return nil }
+                return AnyView(ArticleComments(article: article, router: router, resized: resized))
+            }
             BlogMedia.openEpisode = { [weak router] episode in router?.openEpisode(episode) }
             openRequestedPage()
         }
@@ -142,6 +146,16 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     let webView: WKWebView
     /// A tap on "Diskussion": the article's permalink.
     var openDiscussion: ((URL) -> Void)?
+    /// The comments under a single article's page (#319); BlogTab sets it. The closure it gets
+    /// reports the footer's height.
+    var commentsFooter: ((URL, @escaping (CGFloat) -> Void) -> AnyView?)?
+
+    /// The comments footer on the page shown now, in the web view's scroll view under the content.
+    private var footer: UIHostingController<AnyView>?
+    private var footerHeight: CGFloat = 0
+    /// The room for the tab bar and the mini player (setBottomBar); the footer's height comes on top.
+    private var barRoom: CGFloat = 0
+    private var contentSizeObservation: NSKeyValueObservation?
 
     /// The signed-in person, for WordPress's web login (BlogWebLogin.swift).
     struct Member {
@@ -209,11 +223,67 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     /// already keeps clear by itself, and the mini player's room while it shows.
     func setBottomBar(_ bar: CGFloat, miniPlayer: CGFloat = 0) {
         let scrollView = webView.scrollView
-        let extra = BlogLayout.bottomRoom(bar: bar, kept: scrollView.adjustedContentInset.bottom - scrollView.contentInset.bottom)
+        barRoom = BlogLayout.bottomRoom(bar: bar, kept: scrollView.adjustedContentInset.bottom - scrollView.contentInset.bottom)
             + miniPlayer
-        guard scrollView.contentInset.bottom != extra else { return }
-        scrollView.contentInset.bottom = extra
-        scrollView.verticalScrollIndicatorInsets.bottom = extra
+        applyBottomInset()
+    }
+
+    private func applyBottomInset() {
+        let scrollView = webView.scrollView
+        let inset = barRoom + footerHeight
+        guard scrollView.contentInset.bottom != inset else { return }
+        scrollView.contentInset.bottom = inset
+        scrollView.verticalScrollIndicatorInsets.bottom = barRoom
+    }
+
+    // MARK: Comments footer (#319)
+
+    /// After a page loaded: a single article gets its comments under the content.
+    private func attachFooterIfArticle() async {
+        guard let page = webView.url, let make = commentsFooter else { return }
+        let links = (try? await webView.callAsyncJavaScript(ArticleFooter.findLinks, arguments: [:], in: nil,
+                                                             contentWorld: .defaultClient)) as? [String] ?? []
+        // Another page may have started loading meanwhile.
+        guard webView.url == page,
+              let found = ArticleFooter.article(onPage: page, discussionLinks: links, blogHost: start.host()) else { return }
+        _ = try? await webView.callAsyncJavaScript(ArticleFooter.hideLink, arguments: ["index": found.index], in: nil,
+                                                   contentWorld: .defaultClient)
+        guard webView.url == page, let view = make(found.url, { [weak self] height in self?.footerResized(height) }) else { return }
+        removeFooter()
+        let host = UIHostingController(rootView: view)
+        host.safeAreaRegions = []
+        host.view.backgroundColor = UIColor(Theme.background)
+        let scrollView = webView.scrollView
+        let width = scrollView.bounds.width
+        footerHeight = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        scrollView.addSubview(host.view)
+        footer = host
+        contentSizeObservation = scrollView.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.layoutFooter() }
+        }
+        layoutFooter()
+    }
+
+    private func footerResized(_ height: CGFloat) {
+        guard footer != nil, abs(height - footerHeight) > 0.5 else { return }
+        footerHeight = height
+        layoutFooter()
+    }
+
+    private func layoutFooter() {
+        guard let footer else { return }
+        let scrollView = webView.scrollView
+        footer.view.frame = ArticleFooter.frame(contentHeight: scrollView.contentSize.height, width: scrollView.bounds.width,
+                                                footerHeight: footerHeight)
+        applyBottomInset()
+    }
+
+    private func removeFooter() {
+        contentSizeObservation = nil
+        footer?.view.removeFromSuperview()
+        footer = nil
+        footerHeight = 0
+        applyBottomInset()
     }
 
     func retry() {
@@ -245,7 +315,10 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     private func finished(failed: Bool) {
         webView.scrollView.refreshControl?.endRefreshing()
         if !failed { phase = .ready } else if phase != .ready { phase = .failed }
-        if !failed { Task { await webLoginIfNeeded() } }
+        if !failed {
+            Task { await webLoginIfNeeded() }
+            Task { await attachFooterIfArticle() }
+        }
     }
 
     // MARK: WordPress session for members
@@ -379,6 +452,11 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             Task { await webLoginIfNeeded() }
         }
         return .cancel
+    }
+
+    /// A new page replaces the one shown: its comments go with it.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        removeFooter()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
