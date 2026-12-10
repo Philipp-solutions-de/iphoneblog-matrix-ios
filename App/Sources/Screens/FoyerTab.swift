@@ -44,6 +44,7 @@ struct FoyerTab: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
         } detail: {
+            GeometryReader { box in
             HStack(spacing: 0) {
                 NavigationStack(path: $router.foyerPath) {
                     detailRoot
@@ -53,12 +54,14 @@ struct FoyerTab: View {
                 }
                 if let thread = router.foyerThread {
                     Rectangle().fill(Color(.separator)).frame(width: 0.5).ignoresSafeArea()
+                    // Room 55, thread 45 (Thorsten, 2026-12-10).
                     threadColumn(thread)
-                        .frame(width: 400)
+                        .frame(width: box.size.width * 0.45)
                         .transition(.move(edge: .trailing))
                 }
             }
             .animation(.snappy, value: router.foyerThread)
+            }
         }
         // Landscape: a thread opens in a column beside the room (Slack); narrower, on top of it.
         .onGeometryChange(for: Bool.self) { $0.size.width >= 1150 } action: { roomy in
