@@ -373,12 +373,10 @@ private struct ProfileButton: View {
 }
 
 /// Liquid Glass on iOS 26 and later, a thin ring before.
+/// A hairline round the avatar. No Liquid Glass: its lens drew a stray teal arc under the
+/// picture, the app's tint caught in the glass (Thorsten, 2026-12-10).
 private struct ProfileGlass: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.glassEffect(.regular.interactive(), in: Circle())
-        } else {
-            content.overlay(Circle().stroke(.quaternary))
-        }
+        content.overlay(Circle().stroke(.quaternary))
     }
 }
