@@ -191,8 +191,12 @@ final class GIFPickerUITests: XCTestCase {
         wait(for: [done], timeout: 10)
     }
 
+    /// The fixture's counters. /calls also holds lists (the blog's `article_loads`, filled by
+    /// another test in the same run), so only the numbers are read (rc9's full run).
     private func fixtureCalls() throws -> [String: Int] {
-        try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: XCTUnwrap(URL(string: "\(fixture)/calls"))))
+        let data = try Data(contentsOf: XCTUnwrap(URL(string: "\(fixture)/calls")))
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return all.compactMapValues { $0 as? Int }
     }
 
     private func fixtureState() throws -> [String: Any] {
