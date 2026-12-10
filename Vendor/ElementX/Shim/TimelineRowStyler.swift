@@ -146,10 +146,14 @@ struct TimelineItemRowStylerView<Content: View>: View {
     /// Listed by the chat server as a bot (ChatKitBots), never guessed from the name.
     private var isBot: Bool { ChatKitBots.isBot(timelineItem.sender.id) }
 
+    @Environment(\.horizontalSizeClass) private var rowSizeClass
+
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
-                .font(style.fonts.senderName)
+                // iPad: the name as large as the post below it, the body's own font (Thorsten,
+                // 2026-12-10); the iPhone keeps its 16 pt.
+                .font(rowSizeClass == .regular ? .compound.bodyLGSemibold : style.fonts.senderName)
                 .foregroundStyle(isBot ? style.colors.bot : style.colors.ink)
                 .lineLimit(1)
                 .accessibilityHidden(true) // read by the accessibility modifier below

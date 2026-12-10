@@ -46,7 +46,9 @@ struct FoyerTab: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: 0, trailing: 14))
+                    // The rail: the same inset on both sides, so the icon sits in the middle of its pill
+                    // (Thorsten, 2026-12-10).
+                    .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: 0, trailing: railOnly ? 8 : 14))
                     // Our own hairlines, not the list's: those did not follow the selection, and
                     // a grey line stayed above and below the teal room (Thorsten, 2026-12-10).
                     .listRowSeparator(.hidden)
