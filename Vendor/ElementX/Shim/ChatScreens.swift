@@ -755,7 +755,20 @@ struct ChatComposerGround: ViewModifier {
         if sizeClass == .regular {
             // The + and the field are glass themselves (Element X on iOS 26); no glass behind
             // them (Thorsten, 2026-12-10: "no glass behind glass").
+            // Under the glass, the messages fade out toward the card's bottom edge, as they fade
+            // in at its top: no hard cut there (Thorsten, 2026-12-10). The timeline runs past
+            // the card's edge, so the fade hangs from the composer, not from the timeline.
             content.padding(.bottom, 8)
+                .background(alignment: .top) {
+                    LinearGradient(stops: [.init(color: .clear, location: 0)] + (1...8).map { i in
+                        let t = Double(i) / 8
+                        return .init(color: Color.compound.bgCanvasDefault.opacity(t * t * (3 - 2 * t)), location: t * 0.45)
+                    } + [.init(color: Color.compound.bgCanvasDefault, location: 1)],
+                    startPoint: .top, endPoint: .bottom)
+                    .frame(height: 120)
+                    .offset(y: 12)
+                    .allowsHitTesting(false)
+                }
         } else {
             content.background(Color.compound.bgCanvasDefault.ignoresSafeArea())
         }
@@ -770,15 +783,15 @@ struct ChatTimelineTopFade: ViewModifier {
     let height: CGFloat
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .top) {
-            if height > 0 {
-                LinearGradient(stops: (0...8).map { i in
-                    let t = Double(i) / 8
-                    return .init(color: Color.compound.bgCanvasDefault.opacity(1 - t * t * (3 - 2 * t)), location: t)
-                }, startPoint: .top, endPoint: .bottom)
-                .frame(height: height)
-                .allowsHitTesting(false)
-            }
-        }
+        content.overlay(alignment: .top) { if height > 0 { fade(.top, .bottom) } }
+    }
+
+    private func fade(_ from: UnitPoint, _ to: UnitPoint) -> some View {
+        LinearGradient(stops: (0...8).map { i in
+            let t = Double(i) / 8
+            return .init(color: Color.compound.bgCanvasDefault.opacity(1 - t * t * (3 - 2 * t)), location: t)
+        }, startPoint: from, endPoint: to)
+        .frame(height: height)
+        .allowsHitTesting(false)
     }
 }
