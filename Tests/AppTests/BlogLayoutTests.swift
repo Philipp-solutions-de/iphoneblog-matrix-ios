@@ -11,6 +11,14 @@ final class BlogLayoutTests: XCTestCase {
         XCTAssertTrue(script.source.contains(BlogLayout.css))
         XCTAssertTrue(script.isForMainFrameOnly)
     }
+
+    /// A page loaded at 0 points wide took the smallest srcset picture (w320) for good
+    /// (2026-12-10): the web view starts at the screen's size.
+    func testTheWebViewNeverStartsAtZeroWidth() {
+        XCTAssertEqual(BlogLayout.startFrame(screen: CGRect(x: 0, y: 0, width: 1024, height: 1366)).width, 1024)
+        XCTAssertGreaterThan(BlogLayout.startFrame(screen: .zero).width, 0)
+        XCTAssertGreaterThan(BlogWebModel(start: URL(string: "about:blank")!).webView.frame.width, 0)
+    }
 }
 
 /// The page's end clears the tab bar (#203).
