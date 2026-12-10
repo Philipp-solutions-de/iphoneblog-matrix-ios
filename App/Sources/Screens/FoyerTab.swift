@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The wide layout's chat tabs (an iPad's regular-width window, `Router.wide`; Thorsten,
 /// 2026-12-10), as the web chat has them: the Foyer (the #one rooms in a list, the open one beside
-/// it), Threads, and "one TV" (the Mediathek). Native, Element's views for room and thread, as in
+/// it), Threads, and the Mediathek. Native, Element's views for room and thread, as in
 /// "one". A compact window has "one" instead: the room bar, the hub.
 ///
 /// The Foyer: `NavigationSplitView`, which a compact width would fold into list → room.
@@ -133,14 +133,14 @@ struct ThreadsTab: View {
     }
 }
 
-/// "one TV": the Mediathek, its shelves and "Alle", in a tab of its own. An episode opens in the
+/// The Mediathek: its shelves and "Alle", in a tab of its own. An episode opens in the
 /// page layer over every tab (Router.watching).
-struct OneTVTab: View {
+struct MediathekTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
 
     var body: some View {
-        NavigationStack(path: $router.tvPath) {
+        NavigationStack(path: $router.mediathekPath) {
             OneMediathekView(session: session, router: router, episodes: session.episodes)
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     if case .videos = route {

@@ -173,7 +173,7 @@ struct MainView: View {
     /// stands apart at the end. Signed out or without #one: Blog, one, Suche. Never more than 5
     /// (Router.Tab).
     ///
-    /// Wide (an iPad's regular-width window, a member): Blog, Foyer, Threads, Für dich, one TV,
+    /// Wide (an iPad's regular-width window, a member): Blog, Foyer, Threads, Für dich, Mediathek,
     /// Suche, Ich, as the web chat's sidebar plus the Mediathek (Thorsten, 2026-12-10). The
     /// system's adaptable tab bar draws them as a sidebar on the iPad and as the bar on the iPhone.
     private var tabs: some View {
@@ -212,8 +212,8 @@ struct MainView: View {
                 .badge(router.forYouBadge)
             }
             if let session, router.wide {
-                Tab("one TV", systemImage: "tv", value: Router.Tab.tv) {
-                    LazyTab(.tv, router: router) { OneTVTab(router: router, session: session) }
+                Tab("Mediathek", systemImage: "tv", value: Router.Tab.mediathek) {
+                    LazyTab(.mediathek, router: router) { MediathekTab(router: router, session: session) }
                 }
             }
             if !Self.searchAsRole {
@@ -258,13 +258,13 @@ struct MainView: View {
             .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 
-    /// "one" and "two" both show #one's rooms, in the #one red; "one TV" is #one's too. The Foyer
+    /// "one" and "two" both show #one's rooms, in the #one red; "Mediathek" is #one's too. The Foyer
     /// and Threads stay teal, as the web chat's sidebar.
     private var isOneTab: Bool {
         #if TWO
-        router.tab == .chat || router.tab == .two || router.tab == .tv
+        router.tab == .chat || router.tab == .two || router.tab == .mediathek
         #else
-        router.tab == .chat || router.tab == .tv
+        router.tab == .chat || router.tab == .mediathek
         #endif
     }
 

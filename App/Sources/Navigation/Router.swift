@@ -13,10 +13,10 @@ final class Router: ObservableObject {
     /// "Mehr" (Thorsten, 2026-12-06: "Max 5, drop a tab"). RouterTests checks it; when "two"
     /// comes back, Thorsten decides which tab gives way.
     /// `foyer`, `threads`, `tv`: the wide layout only (an iPad's regular-width window, `wide`):
-    /// the web chat's sidebar plus the Mediathek as "one TV" (Thorsten, 2026-12-10). There they
+    /// the web chat's sidebar plus the Mediathek as "Mediathek" (Thorsten, 2026-12-10). There they
     /// take the place of "one". The iPhone keeps at most 5 tabs.
     enum Tab: Hashable, CaseIterable {
-        case blog, chat, foyer, threads, forYou, tv, me
+        case blog, chat, foyer, threads, forYou, mediathek, me
         #if TWO
         case two
         #endif
@@ -131,9 +131,9 @@ final class Router: ObservableObject {
         }
     }
     /// The tabs that exist only in the wide layout.
-    static let wideTabs: Set<Tab> = [.foyer, .threads, .tv]
+    static let wideTabs: Set<Tab> = [.foyer, .threads, .mediathek]
 
-    /// An iPad's regular-width window with a member signed in: Foyer, Threads and "one TV"
+    /// An iPad's regular-width window with a member signed in: Foyer, Threads and "Mediathek"
     /// instead of "one" (MainView sets it; MediathekLayout decides wide). Rooms and threads
     /// opened from anywhere then land in the Foyer, the room list in its sidebar.
     @Published var wide = false {
@@ -153,8 +153,8 @@ final class Router: ObservableObject {
     @Published var foyerPath: [ChatRoute] = []
     /// The Threads tab: a thread on top of the list.
     @Published var threadsPath: [ChatRoute] = []
-    /// "one TV": the full list of episodes on top of the Mediathek.
-    @Published var tvPath: [ChatRoute] = []
+    /// "Mediathek": the full list of episodes on top of the Mediathek.
+    @Published var mediathekPath: [ChatRoute] = []
 
     /// The Foyer with a room open, `routes` on top.
     private func showInFoyer(_ roomID: String, with routes: [ChatRoute] = []) {
@@ -166,7 +166,7 @@ final class Router: ObservableObject {
 
     /// The Mediathek's "Alle": on top of the tab it stands in.
     func openVideosList() {
-        if tab == .tv { tvPath.append(.videos) } else { chatPath.append(.videos) }
+        if tab == .mediathek { mediathekPath.append(.videos) } else { chatPath.append(.videos) }
     }
 
     /// "Für dich": what a row opened, on top of the list (`ForYouRoute`).
