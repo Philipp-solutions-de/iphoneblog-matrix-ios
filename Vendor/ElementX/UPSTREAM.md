@@ -69,6 +69,9 @@ controller, media provider) do the rest.
 | `Other/Extensions/Bundle.swift` | `Bundle.app` means ChatKit's bundle, where the strings and assets are; Element X's meaning stays as `hostApp` |
 | `Other/Pills/PillAttachmentViewProvider.swift` | a preview-only mock in a non-preview code path |
 | `Other/Pills/PillView.swift` | others' mentions in soft teal (`MentionPillColors`), not a dark badge |
+| `Screens/Timeline/TimelineTableViewController.swift` | the composer's height as top inset (the table is upside down) so messages run under the iPad composer; "at the end" within 80 pt or with the newest row on screen, re-checked after a snapshot and after the jump, so "Zum Ende springen" hides |
+| `Screens/Timeline/View/TimelineView.swift` | the timeline under the floating composer (`chatTimelineBottomInset`) |
+| `Screens/ThreadTimelineScreen/View/ThreadTimelineScreen.swift` | as a room: composer measured and floating, the card's top fade, "Zum Ende springen" |
 | `Screens/Timeline/View/Style/TimelineStyler.swift` | messages as rows in the design's Slack style (`Shim/TimelineRowStyler.swift`), not bubbles |
 | `Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift` | no Forward and no Pin in the message menu; "Im Thread antworten" first |
 | `Screens/RoomScreen/ComposerToolbar/View/RoomAttachmentPicker.swift` | the + menu offers text formatting, photos, camera and files: no polls |
