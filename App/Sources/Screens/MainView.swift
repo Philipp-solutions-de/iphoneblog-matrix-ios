@@ -22,6 +22,8 @@ struct MainView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    /// Regular on an iPad's full screen and wide windows: the wide tabs (Router.wide).
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var confirmReadAll = false
     /// A search hit's place, opened as the search overlay closes.
     @State private var searchTarget: Router.SearchTarget?
@@ -170,18 +172,38 @@ struct MainView: View {
     /// (Thorsten, 2026-12-06), so the search is a plain tab, not iOS's search tab, which always
     /// stands apart at the end. Signed out or without #one: Blog, one, Suche. Never more than 5
     /// (Router.Tab).
+    ///
+    /// Wide (an iPad's regular-width window, a member): Mediathek, Blog, Foyer, Threads, Für dich,
+    /// the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
+    /// in the system's tab bar at the top, not a sidebar (Thorsten, 2026-12-10).
     private var tabs: some View {
         TabView(selection: $router.tab) {
+            // Wide: the Mediathek first, and where the app opens (Thorsten, 2026-12-10).
+            if let session, router.wide {
+                Tab("Mediathek", systemImage: "tv", value: Router.Tab.mediathek) {
+                    LazyTab(.mediathek, router: router) { MediathekTab(router: router, session: session) }
+                }
+            }
             Tab("Blog", systemImage: "doc.richtext", value: Router.Tab.blog) {
                 LazyTab(.blog, router: router) { BlogTab(router: router, session: session, web: model.blogWeb) }
             }
             // #one for everyone: the rooms for members, otherwise sign-in or "Nur für
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
-            Tab("one", systemImage: "number", value: Router.Tab.chat) {
-                LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
+            if let session, router.wide {
+                Tab("Foyer", systemImage: "sofa", value: Router.Tab.foyer) {
+                    LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
+                }
+                .badge(router.chatBadge)
+                Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: Router.Tab.threads) {
+                    LazyTab(.threads, router: router) { ThreadsTab(router: router, session: session) }
+                }
+            } else {
+                Tab("one", systemImage: "number", value: Router.Tab.chat) {
+                    LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
+                }
+                .badge(router.chatBadge)
             }
-            .badge(router.chatBadge)
             if let session, router.isMember {
                 #if TWO
                 // "two": the same rooms on our own conversation views, to compare with "one"
@@ -198,7 +220,7 @@ struct MainView: View {
             if !Self.searchAsRole {
                 Tab("Suche", systemImage: "magnifyingglass", value: Router.Tab.search) { searchScreen }
             }
-            if let session, router.isMember {
+            if let session, router.isMember, !router.wide {
                 Tab("Ich", systemImage: "person", value: Router.Tab.me) {
                     LazyTab(.me, router: router) { MeView(session: session, prefs: session.notificationPrefs, router: router) }
                 }
@@ -215,10 +237,29 @@ struct MainView: View {
         // On iPhone the search field belongs to the tab view, so the bar sets the search button
         // apart and turns into the field when it is chosen (iOS 26/27 search tab, #237).
         .modifier(TabViewSearch(model: model.siteSearch, enabled: Self.searchAsRole))
+        .onChange(of: MediathekLayout.applies(sizeClass) && router.isMember && session != nil, initial: true) { _, wide in
+            router.wide = wide
+        }
+        // Wide: "Ich" is the profile button at the top right, level with the tab bar.
+        .overlay(alignment: .topTrailing) {
+            if let session, router.wide {
+                ProfileButton(session: session) { router.showMe = true }
+                    .padding(.trailing, 24)
+                    .padding(.top, 6)
+            }
+        }
+        .sheet(isPresented: $router.showMe) {
+            if let session {
+                MeView(session: session, prefs: session.notificationPrefs, router: router)
+                    .environmentObject(model)
+            }
+        }
     }
 
     /// The search as the bar's search button (iPhone) rather than a tab of its own (iPad).
-    private static var searchAsRole: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    /// The iPad too (Thorsten, 2026-12-10): there the search role draws a loupe at the bar's end,
+    /// as Apple's own iPad apps do, instead of the word "Suche" that overflowed the top bar.
+    private static var searchAsRole: Bool { true }
 
     /// The room the search was opened from: #one's room on screen when the search tab came from
     /// the #one tab (hub#53).
@@ -233,12 +274,13 @@ struct MainView: View {
             .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 
-    /// "one" and "two" both show #one's rooms, in the #one red.
+    /// "one" and "two" both show #one's rooms, in the #one red; "Mediathek" is #one's too. The Foyer
+    /// and Threads stay teal, as the web chat's sidebar.
     private var isOneTab: Bool {
         #if TWO
-        router.tab == .chat || router.tab == .two
+        router.tab == .chat || router.tab == .two || router.tab == .mediathek
         #else
-        router.tab == .chat
+        router.tab == .chat || router.tab == .mediathek
         #endif
     }
 
@@ -298,5 +340,44 @@ private struct MinimizesPageOnNavigation: ViewModifier {
             .onChange(of: router.forYouPath) { router.minimizePage() }
             .onChange(of: router.mePath) { router.minimizePage() }
             .onChange(of: router.blogPageRequest) { router.minimizePage() }
+    }
+}
+
+/// "Ich" in the wide layout: the member's picture (or a person) in a circle, at the top right.
+private struct ProfileButton: View {
+    @ObservedObject var session: ChatSession
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Group {
+                if let avatar = session.avatar {
+                    Image(uiImage: avatar).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.regularMaterial)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .clipShape(Circle())
+            .modifier(ProfileGlass())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ich")
+        .accessibilityIdentifier("profile.button")
+    }
+}
+
+/// Liquid Glass on iOS 26 and later, a thin ring before.
+private struct ProfileGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            content.overlay(Circle().stroke(.quaternary))
+        }
     }
 }

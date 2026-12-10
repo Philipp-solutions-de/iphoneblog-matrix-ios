@@ -12,8 +12,11 @@ final class Router: ObservableObject {
     /// Every case is one tab in the bar, and there are never more than 5: a sixth goes behind
     /// "Mehr" (Thorsten, 2026-12-06: "Max 5, drop a tab"). RouterTests checks it; when "two"
     /// comes back, Thorsten decides which tab gives way.
+    /// `foyer`, `threads`, `tv`: the wide layout only (an iPad's regular-width window, `wide`):
+    /// the web chat's sidebar plus the Mediathek as "Mediathek" (Thorsten, 2026-12-10). There they
+    /// take the place of "one". The iPhone keeps at most 5 tabs.
     enum Tab: Hashable, CaseIterable {
-        case blog, chat, forYou, me
+        case blog, chat, foyer, threads, forYou, mediathek, me
         #if TWO
         case two
         #endif
@@ -127,6 +130,58 @@ final class Router: ObservableObject {
         default: return nil
         }
     }
+    /// "Ich" in the wide layout: a sheet from the profile button at the top right, not a tab
+    /// (Thorsten, 2026-12-10: seven words overflow the iPad's top bar).
+    @Published var showMe = false
+
+    /// The tabs that exist only in the wide layout.
+    static let wideTabs: Set<Tab> = [.foyer, .threads, .mediathek]
+
+    /// An iPad's regular-width window with a member signed in: Foyer, Threads and "Mediathek"
+    /// instead of "one" (MainView sets it; MediathekLayout decides wide). Rooms and threads
+    /// opened from anywhere then land in the Foyer, the room list in its sidebar.
+    @Published var wide = false {
+        didSet {
+            guard wide != oldValue else { return }
+            // The wide layout opens on the Mediathek (Thorsten, 2026-12-10): once per launch, when
+            // membership makes the layout wide and the reader is still on the start tab.
+            if wide, !openedWide {
+                openedWide = true
+                if tab == Self.startTab, tab == .blog { tab = .mediathek }
+            }
+            if wide, tab == .chat { tab = .foyer }
+            if wide, tab == .me { tab = .blog; showMe = true }
+            if !wide, Self.wideTabs.contains(tab) { tab = .chat }
+        }
+    }
+
+    private var openedWide = false
+
+    /// What the Foyer's sidebar has open: a room.
+    enum FoyerItem: Hashable {
+        case room(String)
+    }
+    @Published var foyerSelection: FoyerItem?
+    /// The Foyer's detail: a thread or a search on top of the open room.
+    @Published var foyerPath: [ChatRoute] = []
+    /// The Threads tab: a thread on top of the list.
+    @Published var threadsPath: [ChatRoute] = []
+    /// "Mediathek": the full list of episodes on top of the Mediathek.
+    @Published var mediathekPath: [ChatRoute] = []
+
+    /// The Foyer with a room open, `routes` on top.
+    private func showInFoyer(_ roomID: String, with routes: [ChatRoute] = []) {
+        currentRoomID = roomID
+        foyerSelection = .room(roomID)
+        foyerPath = routes
+        tab = .foyer
+    }
+
+    /// The Mediathek's "Alle": on top of the tab it stands in.
+    func openVideosList() {
+        if tab == .mediathek { mediathekPath.append(.videos) } else { chatPath.append(.videos) }
+    }
+
     /// "Für dich": what a row opened, on top of the list (`ForYouRoute`).
     @Published var forYouPath: [ForYouRoute] = []
     /// Blog: the open discussion on top of the blog.
@@ -182,7 +237,7 @@ final class Router: ObservableObject {
     /// ChatSession whenever membership changes, so the tabs follow without a restart.
     @Published var isMember = false {
         didSet {
-            if !isMember, tab == .forYou || tab == .me { tab = .chat }
+            if !isMember, tab == .forYou || tab == .me || Self.wideTabs.contains(tab) { tab = .chat }
             #if TWO
             if !isMember, tab == .two { tab = .chat }
             #endif
@@ -302,6 +357,7 @@ final class Router: ObservableObject {
             blogPath = []
             return
         }
+        if wide { return showInFoyer(roomID) }
         currentRoomID = roomID
         showRoom(in: chatTab(outside: outside))
     }
@@ -309,11 +365,13 @@ final class Router: ObservableObject {
     /// Chat from the hub: the tile, "Alle", or a row of "Gerade aktiv" (that room).
     func openChat(roomID: String? = nil) {
         if let roomID { currentRoomID = roomID }
+        if wide, let id = currentRoomID { return showInFoyer(id) }
         tab = .chat
         chatPath = [.chat]
     }
 
     func openThreadsList() {
+        if wide { tab = .threads; threadsPath = []; return }
         #if TWO
         if tab == .two { twoPath.append(.threads); return }
         #endif
@@ -369,6 +427,19 @@ final class Router: ObservableObject {
             case .discussion(let root)?: return roomID == blogRoomID && root == threadRootEventID
             case nil: return false
             }
+        case .threads:
+            if case .thread(let thread)? = threadsPath.last {
+                return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            }
+            return false
+        case .foyer:
+            switch foyerPath.last {
+            case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            case nil:
+                if case .room(let id)? = foyerSelection { return threadRootEventID == nil && id == roomID }
+                return false
+            default: return false
+            }
         #if TWO
         case .two:
             switch twoPath.last {
@@ -391,6 +462,7 @@ final class Router: ObservableObject {
     }
 
     func openSearch(in roomIDs: [String], current: String? = nil) {
+        if wide, tab == .foyer { foyerPath.append(.search(roomIDs, current: current)); return }
         #if TWO
         if tab == .two { twoPath.append(.search(roomIDs, current: current)); return }
         #endif
@@ -413,6 +485,8 @@ final class Router: ObservableObject {
             return route
         }
         chatPath = chatPath.map(correct)
+        foyerPath = foyerPath.map(correct)
+        threadsPath = threadsPath.map(correct)
         forYouPath = forYouPath.map { route in
             if case .thread(let thread) = route, thread.roomID == roomID, thread.rootEventID == wrong {
                 return .thread(ThreadRoute(roomID: roomID, rootEventID: root))
@@ -433,6 +507,12 @@ final class Router: ObservableObject {
                               : .thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID)))
             return
         }
+        let route = ChatRoute.thread(ThreadRoute(roomID: roomID, rootEventID: rootEventID))
+        // From the Threads list, on top of it; in the Foyer, on top of the open room.
+        if !outside, tab == .threads { threadsPath.append(route); return }
+        if !outside, tab == .foyer, roomID != blogRoomID { foyerPath.append(route); return }
+        // Anywhere else in the wide layout: in the Foyer, over its room.
+        if wide, roomID != blogRoomID { return showInFoyer(roomID, with: [route]) }
         if roomID == blogRoomID {
             tab = .blog
             blogPath = [.thread(rootEventID: rootEventID)]
