@@ -96,9 +96,11 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The filter chips over the list. Each names the server's types it shows.
+/// The filter chips over the list. Each names the server's types it shows. Messages imported
+/// from Slack are chat in the community's rooms, so Foyer finds them; they keep their "Slack"
+/// label (#310, reversing the separate Slack chip of #273).
 enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, posts, videos, links, chat, slack
+    case all, posts, videos, links, chat
 
     var id: String { rawValue }
 
@@ -109,7 +111,6 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .videos: return "Videos"
         case .links: return "Links"
         case .chat: return "Foyer"
-        case .slack: return "Slack"
         }
     }
 
@@ -120,36 +121,21 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .posts: return [.post, .one]
         case .videos: return [.video]
         case .links: return [.link]
-        // The Blog's discussions are chat too: replies under an article.
+        // The Blog's discussions are chat too: replies under an article. No `origin`: the
+        // imported Slack messages are in (#310).
         case .chat: return [.chat, .discussion]
-        // Slack's history is chat in the community's rooms; `origin` narrows it.
-        case .slack: return Self.slackByOrigin ? [.chat] : [.archive]
         }
     }
 
-    /// `origin=slack`: only the messages imported from Slack (hub#50).
-    var origin: String? { self == .slack && Self.slackByOrigin ? "slack" : nil }
-
-    /// The Slack scope asks for `types=chat&origin=slack` (hub#50). False would ask for the older
-    /// type `archive` instead; hits of that type are labelled "Slack" either way.
-    static let slackByOrigin = true
-
-    /// The chips a reader sees: Slack only when signed in, since anonymous readers get no
-    /// imported messages.
-    /// In one room (`inRoom`) only Alle and Slack: posts, videos and links carry no room, and
-    /// Foyer would show what Alle shows.
+    /// The chips a reader sees. In one room (`inRoom`) only Alle: posts, videos and links carry
+    /// no room, and Foyer would show what Alle shows.
     static func visible(signedIn: Bool, inRoom: Bool = false) -> [SiteSearchFilter] {
-        // No Slack chip for anyone for now (Thorsten, 2026-12-10: "filter it away in UI"); its
-        // removal from the search itself is another session's work.
-        let all = allCases.filter { $0 != .slack }
-        _ = signedIn
-        return inRoom ? all.filter { $0 == .all } : all
+        inRoom ? [.all] : allCases
     }
 
-    /// The chip's number from the answer's per-type counts (the Slack chip's under "slack").
+    /// The chip's number from the answer's per-type counts.
     func count(in counts: [String: Int]) -> Int {
-        if self == .slack { return (counts["slack"] ?? 0) + (counts["archive"] ?? 0) }
-        guard let types else { return counts.values.reduce(0, +) }
+        guard let types else { return counts.filter { $0.key != "slack" }.values.reduce(0, +) }
         return types.reduce(0) { $0 + (counts[$1.rawValue] ?? 0) }
     }
 }
@@ -529,8 +515,6 @@ final class SiteSearchModel: ObservableObject {
     func setAccount(token: (@Sendable () async -> String?)?, refresh: @escaping @Sendable () async -> Void) {
         client = SiteSearchClient(endpoint: client.endpoint, token: token ?? { nil }, refresh: refresh, transport: client.transport)
         signedIn = token != nil
-        // Signed out, the Slack chip goes; its hits were the account's.
-        if !signedIn, filter == .slack { filter = .all }
         if !trimmed.isEmpty { schedule(pause: false) }
     }
 
@@ -558,13 +542,13 @@ final class SiteSearchModel: ObservableObject {
             return
         }
         state = .searching
-        let generation = generation, types = filter.types, origin = filter.origin, rooms = rooms, client = client
+        let generation = generation, types = filter.types, rooms = rooms, client = client
         task = Task { [weak self] in
             if pause {
                 do { try await Task.sleep(for: Self.typingPause) } catch { return }
             }
             let result: Result<SiteSearchPage, Error>
-            do { result = .success(try await client.search(term, types: types, origin: origin, rooms: rooms, page: 1)) } catch { result = .failure(error) }
+            do { result = .success(try await client.search(term, types: types, rooms: rooms, page: 1)) } catch { result = .failure(error) }
             self?.finish(result, generation: generation, page: 1)
         }
     }
@@ -572,10 +556,10 @@ final class SiteSearchModel: ObservableObject {
     func loadMore() {
         guard canLoadMore else { return }
         loadingMore = true
-        let generation = generation, types = filter.types, origin = filter.origin, rooms = rooms, client = client, term = trimmed, next = page + 1
+        let generation = generation, types = filter.types, rooms = rooms, client = client, term = trimmed, next = page + 1
         moreTask = Task { [weak self] in
             let result: Result<SiteSearchPage, Error>
-            do { result = .success(try await client.search(term, types: types, origin: origin, rooms: rooms, page: next)) } catch { result = .failure(error) }
+            do { result = .success(try await client.search(term, types: types, rooms: rooms, page: next)) } catch { result = .failure(error) }
             self?.finish(result, generation: generation, page: next)
         }
     }

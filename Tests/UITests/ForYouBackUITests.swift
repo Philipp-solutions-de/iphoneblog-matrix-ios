@@ -86,7 +86,7 @@ final class ForYouBackUITests: XCTestCase {
             row(app, text).tap()
             XCTAssertTrue(opened.waitForExistence(timeout: 45), "\(what): Für dich opened nothing (\(how))")
             XCTAssertTrue(forYou.isSelected, "\(what) did not open in Für dich (\(how))")
-            if how == "after the swipe" { swipeBack(app) } else { app.navigationBars.buttons.firstMatch.tap() }
+            if how == "after the swipe" { swipeBack(app) } else { app.tapBack() }
             assertBackInForYou(app, text, "\(what), \(how)", gone: opened)
         }
     }
@@ -156,7 +156,7 @@ final class ForYouBackUITests: XCTestCase {
             entry.tap()
             XCTAssertTrue(send.waitForExistence(timeout: 45), "Für dich opened no room (\(how))")
             XCTAssertTrue(forYou.isSelected, "the room did not open in Für dich (\(how))")
-            if n == 0 { swipeBack(app) } else { app.navigationBars.buttons.firstMatch.tap() }
+            if n == 0 { swipeBack(app) } else { app.tapBack() }
             XCTAssertTrue(send.waitForNonExistence(timeout: 10), "\(how): the room is still open")
             XCTAssertTrue(forYou.isSelected, "\(how): not in Für dich")
             XCTAssertTrue(app.staticTexts["Für dich"].waitForExistence(timeout: 10), "\(how): no Für dich title")
@@ -184,7 +184,7 @@ final class ForYouBackUITests: XCTestCase {
         // The back button.
         row(app, text).tap()
         XCTAssertTrue(threadHeader(app).waitForExistence(timeout: 30), "Für dich opened no thread the second time")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.tapBack()
         assertBackInForYou(app, text, "after the back button")
     }
 
@@ -199,7 +199,7 @@ final class ForYouBackUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 60), "the thread is not in the list")
         entry.tap()
         XCTAssertTrue(threadHeader(app).waitForExistence(timeout: 30), "the list opened no thread")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.tapBack()
         XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "back does not return to the list")
         XCTAssertFalse(app.buttons["room-send_button"].exists, "back landed in the room")
     }

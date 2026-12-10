@@ -61,7 +61,7 @@ struct OneHubView: View {
                         if episodes.error != .notMember {
                             Button("Nochmal versuchen") { Task { await episodes.load() } }
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Theme.coralText)
+                                .foregroundStyle(Theme.oneAccent)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1086,10 +1086,10 @@ struct EpisodeCard: View {
         .animation(.easeOut(duration: 0.15), value: front)
     }
 
-    /// The small line above the title: "KW 48", or "Folge 525 · 3. Nov.". No "Podcast" in the
+    /// The small line above the title: "KW 48/2026", or "Folge 525 · 3. Nov. 2026". No "Podcast" in the
     /// cover flow (2026-12-08): the headphones badge says it already.
     private var headline: String? {
-        if episode.isAudio { return episode.week.map { "KW \($0)" } }
+        if episode.isAudio { return episode.weekLabel }
         guard style == .dauer else { return episode.kindLabel }
         let parts = [episode.numberLabel, episode.shortDateLabel].compactMap { $0 }.filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -1146,7 +1146,7 @@ extension OneRooms {
                       videos: Bool, wide: Bool) -> [Item] {
         var items: [Item] = []
         if videos {
-            items.append(.init(id: "videos", name: "Alle Videos und Folgen", threads: true, wide: wide,
+            items.append(.init(id: "videos", name: "Alle Videos und Wochenrückblicke", threads: true, wide: wide,
                                badge: 0, mention: false, accessibilityID: "one.videos.all") { [router] in router.chatPath.append(.videos) })
         }
         // Every named thread is listed.
@@ -1225,7 +1225,7 @@ struct OneRooms: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7)
                     .frame(minWidth: 22, minHeight: 22)
-                    .background(Theme.coralButton, in: Capsule()) // #one: red counts (Thorsten, 2026-12-10)
+                    .background(Theme.oneAccent, in: Capsule())
             }
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
@@ -1235,8 +1235,8 @@ struct OneRooms: View {
         .padding(.horizontal, 14)
         // 20 % above half a room tile (Thorsten, 2026-12-06).
         .frame(maxWidth: .infinity, minHeight: 55, maxHeight: 55)
-        .background(unread ? Theme.coralSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .background(unread ? Theme.oneHighlight : Theme.surface, in: CardShape.shape)
+        .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.name + (unread ? ", \(item.badge) ungelesen" : ""))
     }
@@ -1258,7 +1258,7 @@ struct OneRooms: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .frame(minWidth: 22, minHeight: 22)
-                        .background(Theme.coralButton, in: Capsule()) // #one: red counts (Thorsten, 2026-12-10)
+                        .background(Theme.oneAccent, in: Capsule())
                 }
             }
             Spacer(minLength: 8)
@@ -1270,8 +1270,8 @@ struct OneRooms: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 83, maxHeight: 83, alignment: .topLeading)
-        .background(unread ? Theme.coralSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 18))
-        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .background(unread ? Theme.oneHighlight : Theme.surface, in: CardShape.shape)
+        .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((item.threads ? item.name : "#" + item.name)
                             + (unread ? ", \(item.badge) ungelesen" + (item.mention ? ", mit Erwähnung" : "") : ""))

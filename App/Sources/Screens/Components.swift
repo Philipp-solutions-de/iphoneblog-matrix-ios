@@ -101,7 +101,7 @@ struct SettingsGroup<Content: View>: View {
                 }
             }
         }
-        .background(Theme.cell, in: RoundedRectangle(cornerRadius: Theme.Size.groupCorner))
+        .background(Theme.cell, in: CardShape.shape)
         .padding(.horizontal, Theme.Space.page)
     }
 }

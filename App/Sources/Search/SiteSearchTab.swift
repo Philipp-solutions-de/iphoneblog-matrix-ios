@@ -7,15 +7,28 @@ import SwiftUI
 /// the hits as a plain list.
 struct SiteSearchTabScreen: View {
     @ObservedObject var model: SiteSearchModel
+    @ObservedObject var router: Router
+    /// Nil while signed out.
+    let session: ChatSession?
     let open: (SiteSearchHit) -> Void
 
     var body: some View {
-        NavigationStack {
-            SiteSearchResultsList(model: model, open: open)
+        // A post a hit opens is pushed here, over the hits (#323).
+        NavigationStack(path: $router.searchPath) {
+            SiteSearchResultsList(model: model, open: open, back: { router.tab = router.tabBeforeSearch })
                 .tabTitle("Suche", id: "search")
                 // The field on this tab only, on iPhone and iPad: on the tab view it showed on
                 // every tab and stayed over the article a hit opened.
                 .modifier(SiteSearchField(model: model))
+                .navigationDestination(for: Router.SearchRoute.self) { route in
+                    switch route {
+                    case .post(let url):
+                        SearchPostPage(post: url, router: router, session: session)
+                    case .discussion(let article):
+                        DiscussionView(route: .article(article), session: session, router: router)
+                            .miniPlayerRoom(router)
+                    }
+                }
         }
     }
 }
@@ -42,9 +55,8 @@ struct TabViewSearch: ViewModifier {
     }
 }
 
-/// The search field of the search tab, with Alle · Beiträge · Videos · Links ·
-/// Foyer · Slack as its scopes (Slack signed in only: anonymous readers get no imported
-/// messages).
+/// The search field of the search tab. Its filters are the pills over the hits
+/// (SiteSearchScopePills), not the field's scope bar, which went away once hits showed (#313).
 struct SiteSearchField: ViewModifier {
     @ObservedObject var model: SiteSearchModel
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -69,7 +81,7 @@ struct SiteSearchField: ViewModifier {
         }
     }
 
-    /// The iPad's field and its filters, as the system draws a search field and its scope bar.
+    /// The iPad's field, as the system draws one; the filters are the pills over the hits.
     private var wideField: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
@@ -90,10 +102,6 @@ struct SiteSearchField: ViewModifier {
             .padding(.horizontal, 14)
             .frame(height: 44)
             .background(Color(.tertiarySystemFill), in: Capsule())
-            Picker("Filter", selection: $model.filter) {
-                ForEach(SiteSearchFilter.visible(signedIn: model.signedIn, inRoom: model.onlyRoom)) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
         }
         .padding(.horizontal, 20)
         .padding(.top, 70)
@@ -103,9 +111,6 @@ struct SiteSearchField: ViewModifier {
 
     private func fields(_ content: some View) -> some View {
         content
-            .searchScopes($model.filter, activation: .onSearchPresentation) {
-                ForEach(SiteSearchFilter.visible(signedIn: model.signedIn, inRoom: model.onlyRoom)) { Text($0.title).tag($0) }
-            }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
     }
@@ -115,6 +120,8 @@ struct SiteSearchField: ViewModifier {
 struct SiteSearchResultsList: View {
     @ObservedObject var model: SiteSearchModel
     let open: (SiteSearchHit) -> Void
+    /// Back to the tab the search was opened from (#313).
+    var back: (() -> Void)?
 
     var body: some View {
         List {
@@ -149,6 +156,64 @@ struct SiteSearchResultsList: View {
             }
         }
         .accessibilityIdentifier("site-search.list")
+        // Over the hits, always: a reader narrows a search without typing it again (#313).
+        .safeAreaInset(edge: .top, spacing: 0) { SiteSearchScopePills(model: model, back: back) }
+    }
+}
+
+/// Alle · Beiträge · Videos · Links · Foyer (imported Slack messages are under Foyer, #310),
+/// as a row of pills above the hits (no pills when only one would show, in one room), and
+/// before them the back button: iOS hides the navigation bar while the search is active, so
+/// it sits here, top left, as the system draws it (a 44 pt glass circle, #313).
+struct SiteSearchScopePills: View {
+    @ObservedObject var model: SiteSearchModel
+    var back: (() -> Void)?
+
+    var body: some View {
+        let filters = SiteSearchFilter.visible(signedIn: model.signedIn, inRoom: model.onlyRoom)
+        if filters.count > 1 || back != nil {
+            HStack(spacing: 4) {
+                if let back {
+                    Button(action: back) {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(Color.primary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(BackButtonSurface(glass: true))
+                    .accessibilityLabel("Zurück")
+                    .accessibilityIdentifier("site-search.back")
+                    .padding(.leading, 16)
+                }
+                if filters.count > 1 { pills(filters) } else { Spacer() }
+            }
+            .background(Theme.background)
+        }
+    }
+
+    private func pills(_ filters: [SiteSearchFilter]) -> some View {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(filters) { filter in
+                        let selected = filter == model.filter
+                        Button { model.filter = filter } label: {
+                            Text(filter.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(selected ? Color.white : Theme.ink)
+                                .padding(.horizontal, 14)
+                                .frame(height: 34)
+                                .background(selected ? Theme.button : Theme.roomPill, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("site-search.scope.\(filter.rawValue)")
+                    }
+                }
+                .padding(.horizontal, back == nil ? 16 : 8)
+                .padding(.vertical, 8)
+            }
     }
 }
 

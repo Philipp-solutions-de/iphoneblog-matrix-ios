@@ -71,7 +71,7 @@ final class MediathekTests: XCTestCase {
         XCTAssertEqual(MediathekShelves.kicker(video, entry: entry(1)), "Gewusst wie")
         XCTAssertTrue(MediathekShelves.meta(video).hasPrefix("Folge 527 · "), MediathekShelves.meta(video))
         XCTAssertTrue(MediathekShelves.meta(video).hasSuffix(" · 25:32"), MediathekShelves.meta(video))
-        XCTAssertTrue(MediathekShelves.meta(week).hasPrefix("KW 49 · "), MediathekShelves.meta(week))
+        XCTAssertTrue(MediathekShelves.meta(week).hasPrefix("KW 49/2026 · "), MediathekShelves.meta(week))
         XCTAssertEqual(MediathekShelves.playLabel(video, entry: nil), "Abspielen")
         XCTAssertEqual(MediathekShelves.playLabel(video, entry: entry(3)), "Abspielen")
         XCTAssertEqual(MediathekShelves.playLabel(video, entry: entry(372, of: 1532)), "Weiter ab 6:12")

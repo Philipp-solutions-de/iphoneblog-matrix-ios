@@ -100,15 +100,16 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
         let opened = try XCTUnwrap(articleLoads().last)
         XCTAssertTrue(opened.contains("/video-") && opened.contains("t=") && opened.contains("app=1"), opened)
-        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search (#323)")
 
-        // Opened again, it shows what it showed.
-        searchTab(app).tap()
+        // Back, it shows what it showed.
+        swipeBack(app)
         XCTAssertTrue(hits(app, containing: "Video").firstMatch.waitForExistence(timeout: 5), "the search forgot its hits")
     }
 
-    /// A post opens in the Blog tab's web view, a discussion reply in the article's discussion.
-    func testAPostOpensInTheBlogAndAReplyInItsDiscussion() throws {
+    /// A post opens over the search in a web view of its own, and the back swipe returns to the
+    /// hits, not to the Blog tab (#323); a discussion reply opens in the article's discussion.
+    func testAPostOpensOverTheSearchAndAReplyInItsDiscussion() throws {
         let app = launch()
         search(app, "akku")
         let post = hits(app, containing: "Beitrag 1 ").firstMatch
@@ -117,8 +118,15 @@ final class SiteSearchUITests: XCTestCase {
         post.tap()
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the post did not open")
         XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/post-1/"))
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the post did not open over the search")
+        XCTAssertFalse(app.tabBars.buttons["Blog"].isSelected, "the post opened in the Blog tab")
+        attach(app, "site-search-post-over-search")
 
-        searchTab(app).tap()
+        swipeBack(app)
+        XCTAssertTrue(waitFor(5) { !self.postPage(app).exists }, "the back swipe did not close the post")
+        XCTAssertTrue(post.waitForExistence(timeout: 5), "the back swipe did not return to the hits")
+        XCTAssertFalse(app.tabBars.buttons["Blog"].isSelected, "the back swipe went to the Blog tab")
+        attach(app, "site-search-back-to-hits")
         app.buttons.matching(NSPredicate(format: "label == 'Foyer'")).firstMatch.tap()
         XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["chat", "discussion"] }, "the chip did not ask for chat")
         XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "posts under Foyer")
@@ -141,10 +149,40 @@ final class SiteSearchUITests: XCTestCase {
         article.tap()
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
         XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/artikel-folge/"))
-        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search")
         sleep(2)
         XCTAssertFalse(app.staticTexts["DISKUSSION"].exists, "the discussion opened over the article")
         attach(app, "site-search-article-not-discussion")
+    }
+
+    /// The filter pills stay over the hits once they show, a pill narrows the same word, and the
+    /// back button top left returns to the tab the search was opened from (#313).
+    func testThePillsStayOverTheHitsAndBackLeavesTheSearch() throws {
+        let app = launch()
+        XCTAssertTrue(app.tabBars.buttons["Blog"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Blog"].tap()
+        search(app, "akku")
+        XCTAssertTrue(hits(app).firstMatch.waitForExistence(timeout: 15), "no hits")
+        let field = app.searchFields.firstMatch
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
+        XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
+        let videos = app.buttons["site-search.scope.videos"]
+        XCTAssertTrue(videos.waitForExistence(timeout: 5), "no pills over the hits")
+        XCTAssertTrue(videos.isHittable, "the pills are not reachable with hits showing")
+        XCTAssertLessThan(videos.frame.maxY, hits(app).firstMatch.frame.minY + 1, "the pills are not above the hits")
+        attach(app, "site-search-pills-with-hits")
+        videos.tap()
+        XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["video"] }, "the pill did not ask for videos")
+        XCTAssertTrue(waitFor(10) { (try? self.searches().last?["q"] as? String) == "akku" }, "the pill lost the word")
+        XCTAssertTrue(app.buttons["site-search.scope.all"].isHittable, "the pills went with the new hits")
+        app.buttons["site-search.scope.all"].tap()
+
+        let back = app.buttons["site-search.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "no back button")
+        XCTAssertLessThan(back.frame.midX, app.frame.width / 2, "the back button is not on the left")
+        XCTAssertLessThan(back.frame.midY, app.frame.height / 4, "the back button is not at the top")
+        back.tap()
+        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "back did not return to the Blog tab")
     }
 
     /// Dark mode, few hits and many (screenshots for the design round).
@@ -220,12 +258,11 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-video-post")
         // The video page covers the tabs: down, back to the search.
         app.swipeDownTheVideo()
-        // Over the search, not in #one: closing it returns to the hits (2026-12-09). Asked once
-        // the tabs are back; under the video page there is no tab bar to ask (rc9's full run).
-        let oneTab = app.tabBars.buttons["one"]
-        XCTAssertTrue(oneTab.waitForExistence(timeout: 10), "no tab bar after the video page went down")
-        XCTAssertFalse(oneTab.isSelected, "the episode moved the reader to #one")
-        app.tabBars.buttons["Suche"].firstMatch.tap()
+        // Over the search, not in #one: closing it returns to the hits (2026-12-09). The search
+        // is open again then, and an open search on iPhone hides the tab bar (#237), so the check
+        // is the hits, not a tab (rc10's full run: the hits were back, no tab bar to ask).
+        XCTAssertTrue(waitFor(10) { video.isHittable }, "the video page went down, but not back to the hits")
+        XCTAssertFalse(app.staticTexts["episode.title"].exists, "the video page is still open")
 
         // An article stays an article.
         search(app, "folge")
@@ -234,10 +271,22 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(waitFor(10) { article.isHittable }, "the article is out of reach: \(article.frame)")
         article.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         XCTAssertTrue(waitFor(15) { ((try? self.articleLoads()) ?? []).count > loads }, "the article did not open")
-        XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "the article opened, but not in the Blog tab")
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search")
     }
 
     // MARK: Helpers
+
+    /// A post a hit opened, over the search (SearchPostPage).
+    private func postPage(_ app: XCUIApplication) -> XCUIElement {
+        app.navigationBars["Beitrag"]
+    }
+
+    /// A finger from the left edge to the right: the system's back swipe.
+    private func swipeBack(_ app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 1200, thenHoldForDuration: 0)
+    }
 
     private func calls() throws -> [String: Any] {
         let url = try XCTUnwrap(URL(string: "\(fixture)/calls"))

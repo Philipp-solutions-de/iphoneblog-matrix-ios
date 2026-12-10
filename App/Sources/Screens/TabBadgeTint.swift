@@ -28,9 +28,9 @@ struct TabBadgeTint: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window,
                       let bar = TabLongPress.HookView.tabBar(from: window.rootViewController) else { return }
-                // Red while #one is open, teal elsewhere (Thorsten, 2026-12-10: "pills in one need
-                // to be red").
-                let colour = UIColor(self.isOne ? Theme.coralButton : Theme.badge)
+                // Every count teal, but the one tab's own badge red (#306, 2026-12-09: no teal
+                // on the #one tab); other tabs keep theirs.
+                let colour = Self.colour(forTab: nil)
                 let appearance = bar.standardAppearance.copy()
                 for item in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
                              appearance.compactInlineLayoutAppearance] {
@@ -39,14 +39,30 @@ struct TabBadgeTint: UIViewRepresentable {
                 }
                 bar.standardAppearance = appearance
                 bar.scrollEdgeAppearance = appearance
-                bar.items?.forEach { $0.badgeColor = colour }
+                for tab in bar.items ?? [] {
+                    let own = Self.colour(forTab: tab.title)
+                    tab.badgeColor = own
+                    // The item's own appearance too: the bar's appearance would paint it teal.
+                    let mine = appearance.copy()
+                    for item in [mine.stackedLayoutAppearance, mine.inlineLayoutAppearance, mine.compactInlineLayoutAppearance] {
+                        item.normal.badgeBackgroundColor = own
+                        item.selected.badgeBackgroundColor = own
+                    }
+                    tab.standardAppearance = mine
+                    tab.scrollEdgeAppearance = mine
+                }
                 // The iPad's floating tab bar at the top draws its own badges, red, and takes no
-                // appearance: paint them in our colour where they stand (Thorsten, 2026-12-10).
+                // appearance: paint them teal where they stand (Thorsten, 2026-12-10).
                 if window.traitCollection.userInterfaceIdiom == .pad {
                     Self.paintBadges(in: window, colour: colour)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Self.paintBadges(in: window, colour: colour) }
                 }
             }
+        }
+
+        /// A tab's badge colour, by the tab's title: "one" (the #one tab) red, the others teal.
+        static func colour(forTab title: String?) -> UIColor {
+            UIColor(title == Self.oneTitle ? Theme.oneAccent : Theme.badge)
         }
 
         /// Every view of a badge in the window: its fill in our colour.
@@ -61,5 +77,8 @@ struct TabBadgeTint: UIViewRepresentable {
             }
             view.subviews.forEach { paintBadges(in: $0, colour: colour) }
         }
+
+        /// MainView's title of the #one tab.
+        static let oneTitle = "one"
     }
 }

@@ -42,7 +42,7 @@ struct AudioEpisodePage: View {
         }
         .frame(maxWidth: .infinity)
         .background(wide ? Color(.systemGroupedBackground) : Theme.background)
-        .navigationTitle(episode.week.map { "KW \($0)" } ?? "Podcast")
+        .navigationTitle(episode.weekLabel ?? "Podcast")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) } }
         // The captions load with the file, so the transcript is there before playing.

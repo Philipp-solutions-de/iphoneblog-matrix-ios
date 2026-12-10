@@ -234,9 +234,18 @@ final class Router: ObservableObject {
     /// Opens a hit where it lives; MainView sets it (the search styles' lists call it).
     var openSearchHit: (SiteSearchHit) -> Void = { _ in }
 
-    /// A blog page for the Blog tab's web view to load (a search hit); BlogTab loads it and
-    /// clears it.
+    /// A blog page for the Blog tab's web view to load; BlogTab loads it and clears it.
     @Published var blogPageRequest: URL?
+
+    /// A step over the search's hits (#323): a post a hit opened, in a web view of its own, and
+    /// that post's discussion. Back, or the back swipe, returns to the hits.
+    enum SearchRoute: Hashable {
+        case post(URL)
+        case discussion(URL)
+    }
+    @Published var searchPath: [SearchRoute] = []
+    /// The tab the search was opened from: its back button returns there (#313).
+    var tabBeforeSearch: Tab = .blog
     /// A person's profile sheet; `shareNow` opens "Kontaktdaten an <Name> senden" in it at once.
     struct Person: Identifiable, Hashable {
         let userID: String
@@ -291,6 +300,7 @@ final class Router: ObservableObject {
             watching = nil
             videoRequest = nil
             blogPath = []
+            searchPath = []
             chatPath = []
             mePath = []
             forYouPath = []
@@ -581,7 +591,7 @@ final class Router: ObservableObject {
         showRoom(in: target, with: [thread])
     }
 
-    /// Where a search hit opens (ADR-0010): a post in the Blog tab's web view (a video or podcast
+    /// Where a search hit opens (ADR-0010): a post over the search in a web view of its own (a video or podcast
     /// post in its episode page), a video in its episode page at the passage, a chat message in its room or thread, a discussion reply in
     /// the article's discussion, a link in Safari. Pure, so it is tested without screens.
     enum SearchTarget: Equatable {
@@ -630,9 +640,10 @@ final class Router: ObservableObject {
     func open(_ target: SearchTarget) {
         switch target {
         case .blogPage(let url):
-            tab = .blog
-            blogPath = []
-            blogPageRequest = url
+            // Over the search, as a video opens: back returns to the hits, not to the Blog tab's
+            // page before (#323).
+            tab = .search
+            searchPath = [.post(url)]
         case .video(let postID, let seconds, let page):
             // Over the search, so closing the page returns to the hits.
             videoRequest = VideoRequest(postID: postID, seconds: seconds, page: page)
@@ -654,6 +665,7 @@ final class Router: ObservableObject {
         videoRequest = nil
         currentRoomID = nil
         tab = .blog
+        searchPath = []
         chatPath = []
         mePath = []
         forYouPath = []

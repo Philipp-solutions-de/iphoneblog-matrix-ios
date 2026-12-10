@@ -553,6 +553,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             .store(in: &cancellables)
         coordinator.start()
         loadRoot()
+        catchUp()
         if ChatReplyRequests.shared.take(rootEventID) {
             // The composer takes focus only once its view is on screen, after the push.
             focusTask = Task { [weak self] in
@@ -584,8 +585,31 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
 
     private var rootLoad: Task<Void, Never>?
 
+    /// The thread's newest reply, when the view lacks it (ios#337). The SDK builds a thread's
+    /// timeline from its own cache, which misses a reply that came while the app was away (a
+    /// gap in the sync): the view ended one reply early, nothing could read that reply, and the
+    /// thread stayed "neu" in Für dich for good. The server's thread relations name the newest
+    /// reply; when the view has not got it once it settled, the view goes to it as a link does,
+    /// on a timeline loaded from the server around it, where it shows and gets read.
+    private func catchUp() {
+        catchUpTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let self, !Task.isCancelled,
+                  let fetched = await ChatThreadActivity.shared.fetchRepliers?(roomID, rootEventID),
+                  let newest = fetched.log.max(by: { $0.date < $1.date })?.eventID,
+                  !Task.isCancelled else { return }
+            let shown = sheets.timelineController.timelineItems.contains { $0.id.eventID == newest }
+            guard !shown else { return }
+            MXLog.info("Thread \(rootEventID): newest reply not in the view, loading it from the server")
+            coordinator.timelineContext.send(viewAction: .focusOnEventID(newest))
+        }
+    }
+
+    private var catchUpTask: Task<Void, Never>?
+
     func stop() {
         rootLoad?.cancel()
+        catchUpTask?.cancel()
         focusTask?.cancel()
         coordinator.stop()
     }

@@ -88,7 +88,19 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -509,7 +551,12 @@
+@@ -491,7 +533,10 @@
+         // These are already in reverse order because the table view is flipped
+         for indexPath in visibleIndexPaths {
+             if let visibleItemUniqueID = dataSource?.itemIdentifier(for: indexPath),
+-               let visibleItemID = timelineItemsDictionary[visibleItemUniqueID]?.identifier {
++               let visibleItemID = timelineItemsDictionary[visibleItemUniqueID]?.identifier,
++               // iphoneblog: the newest visible *event*. A virtual row at the end (a day line, a
++               // marker) has no event to receipt, and the receipt then went nowhere (ios#337).
++               visibleItemID.eventID != nil {
+                 coordinator.send(viewAction: .sendReadReceiptIfNeeded(visibleItemID))
+                 return
+             }
+@@ -509,7 +554,12 @@
          DispatchQueue.main.async { [weak self] in
              guard let self else { return }
              
@@ -102,7 +114,7 @@
              
              // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
              if self.isScrolledToBottom != isScrolledToBottom {
-@@ -555,17 +602,48 @@
+@@ -555,17 +605,48 @@
          isDraggingScrollView = false
          if !decelerate {
              scrollViewIsScrolling = false

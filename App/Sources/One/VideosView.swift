@@ -51,7 +51,7 @@ struct VideosView: View {
                     if episodes.error != .notMember {
                         Button("Nochmal versuchen") { Task { await episodes.load() } }
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Theme.teal)
+                            .foregroundStyle(Theme.oneAccent)
                     }
                 }
                 .listRowBackground(Theme.background)
@@ -102,6 +102,9 @@ struct VideosView: View {
                     Label("Sortieren", systemImage: "arrow.up.arrow.down")
                         .labelStyle(.iconOnly)
                 }
+                // White in dark mode, black in light, as the back button's chevron beside it, not
+                // the app's teal (#302).
+                .tint(.primary)
                 .accessibilityLabel("Sortieren: \(order.title)")
                 .accessibilityIdentifier("videos.sort")
             }
@@ -156,19 +159,16 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .video: "Video"
-        case .podcast: "Audio"
+        // "Wochenrückblick" for the audio episodes (hub#87, 2026-12-10).
+        case .podcast: "Wochenrückblick"
         case .all: "Alle"
         }
     }
     /// The screen's title: "Alle" holds videos and podcasts, so it says both (#bugs, 2026-12-06:
     /// "beim Filter „Alle“ in der Überschrift nur „Videos“. Das ergibt keinen Sinn").
-    var heading: String {
-        switch self {
-        case .video: "Videos"
-        case .podcast: "Audio"
-        case .all: "Alle Videos und Folgen"
-        }
-    }
+    /// Since hub#87 (2026-12-10) the page is called "#one" whatever the filter shows; the
+    /// segments say which.
+    var heading: String { "#one" }
     func includes(_ episode: Episode) -> Bool {
         switch self {
         case .video: !episode.isAudio
@@ -206,11 +206,12 @@ struct VideoRow: View {
             }
                 .frame(width: episode.isAudio ? Self.audioWidth : Self.videoWidth)
             VStack(alignment: .leading, spacing: 3) {
-                // One line on top: "Folge 527 · Gesehen", "KW 42 · So., 18. Okt.", so the
+                // One line on top: "Folge 527 · Gesehen", "KW 42/2026 · So., 18. Okt. 2026", so the
                 // status takes no line of its own (Thorsten, 2026-12-06).
-                (Text(episode.kindLabel.map { $0 + " · " } ?? "").foregroundStyle(Theme.teal)
+                // In the #one red, in Video and Audio alike (#302); a date or "Gesehen" grey.
+                (Text(episode.kindLabel.map { $0 + " · " } ?? "").foregroundStyle(Theme.oneAccent)
                  + Text(status ?? episode.dateLabel)
-                    .foregroundStyle(status?.hasPrefix("Weiter") == true ? Theme.teal : Theme.ink3)
+                    .foregroundStyle(status?.hasPrefix("Weiter") == true ? Theme.oneAccent : Theme.ink3)
                     .fontWeight(status?.hasPrefix("Weiter") == true ? .bold : .medium))
                     .font(.system(size: 12, weight: .bold))
                     .lineLimit(1)

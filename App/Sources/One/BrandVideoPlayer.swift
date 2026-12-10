@@ -298,6 +298,10 @@ struct BrandVideoPlayer: View {
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
+                // The whole 44 pt square takes the tap. Under the plain button style only the
+                // icon's drawn pixels did: a tap in the hollow middle of the CC bubble or beside
+                // the thin chevron did nothing (rc9's full run, #338).
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
     }
@@ -339,17 +343,21 @@ private struct VideoScrubber: View {
             let duration = max(model.duration, 1)
             let position = dragging ?? model.position
             GeometryReader { proxy in
-                let x = proxy.size.width * min(1, position / duration)
+                let knob: CGFloat = dragging == nil ? 12 : 18
+                let x = ScrubberKnob.centre(progress: position / duration, width: proxy.size.width, diameter: knob)
                 ZStack(alignment: .leading) {
                     Rectangle().fill(.white.opacity(0.3)).frame(height: dragging == nil ? 3 : 5)
                     Rectangle().fill(Theme.coral).frame(width: x, height: dragging == nil ? 3 : 5)
-                    Circle().fill(Theme.coral).frame(width: dragging == nil ? 12 : 18, height: dragging == nil ? 12 : 18)
-                        .offset(x: x - (dragging == nil ? 6 : 9))
+                    Circle().fill(Theme.coral).frame(width: knob, height: knob)
+                        .offset(x: x - knob / 2)
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { dragging = min(max(0, $0.location.x / proxy.size.width), 1) * duration; touched() }
+                    .onChanged {
+                        dragging = ScrubberKnob.progress(at: $0.location.x, width: proxy.size.width, diameter: knob) * duration
+                        touched()
+                    }
                     .onEnded { _ in if let dragging { model.seek(to: dragging) }; dragging = nil })
             }
             .frame(height: 24)
@@ -360,6 +368,24 @@ private struct VideoScrubber: View {
                 model.skip(direction == .increment ? 10 : -10)
             }
         }
+    }
+}
+
+/// Where the scrubber's knob stands (#307): its centre runs from half its width inside the left
+/// edge to half its width inside the right one, so the whole dot shows at 0:00 and at the end.
+/// The knob had its centre on the bar's ends and was cut in half there.
+enum ScrubberKnob {
+    static func centre(progress: Double, width: CGFloat, diameter: CGFloat) -> CGFloat {
+        let radius = diameter / 2
+        let track = max(0, width - diameter)
+        return radius + track * CGFloat(min(max(progress, 0), 1))
+    }
+
+    /// The progress a finger at `x` asks for: the inverse of `centre`.
+    static func progress(at x: CGFloat, width: CGFloat, diameter: CGFloat) -> Double {
+        let track = width - diameter
+        guard track > 0 else { return 0 }
+        return Double(min(max((x - diameter / 2) / track, 0), 1))
     }
 }
 

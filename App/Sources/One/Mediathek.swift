@@ -71,7 +71,7 @@ struct MediathekShelves: Equatable {
 
     /// "Folge 527 · Fr., 14. Nov. · 25:32", or the week for a podcast.
     static func meta(_ episode: Episode) -> String {
-        let label = episode.isAudio ? episode.week.map { "KW \($0)" } : episode.numberLabel
+        let label = episode.isAudio ? episode.weekLabel : episode.numberLabel
         let length = episode.durationS.map { Episode.duration(Double($0)) }
         return [label, episode.dateLabel.isEmpty ? nil : episode.dateLabel, length].compactMap { $0 }.joined(separator: " · ")
     }

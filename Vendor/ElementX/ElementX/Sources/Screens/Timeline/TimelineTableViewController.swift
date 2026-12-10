@@ -533,7 +533,10 @@ class TimelineTableViewController: UIViewController {
         // These are already in reverse order because the table view is flipped
         for indexPath in visibleIndexPaths {
             if let visibleItemUniqueID = dataSource?.itemIdentifier(for: indexPath),
-               let visibleItemID = timelineItemsDictionary[visibleItemUniqueID]?.identifier {
+               let visibleItemID = timelineItemsDictionary[visibleItemUniqueID]?.identifier,
+               // iphoneblog: the newest visible *event*. A virtual row at the end (a day line, a
+               // marker) has no event to receipt, and the receipt then went nowhere (ios#337).
+               visibleItemID.eventID != nil {
                 coordinator.send(viewAction: .sendReadReceiptIfNeeded(visibleItemID))
                 return
             }

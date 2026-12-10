@@ -38,7 +38,7 @@ final class ModerationUITests: XCTestCase {
     }
 
     private func back(_ app: XCUIApplication) {
-        app.navigationBars.buttons.firstMatch.tap()
+        app.tapBack()
     }
 
     /// Ich › Privatsphäre: the blocked list opens (empty for the test user) and the moderation
@@ -70,6 +70,24 @@ final class ModerationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["me.clearProgress"].waitForExistence(timeout: 20), "no Wiedergabeverlauf row on Ich › #one")
         XCTAssertTrue(app.buttons["me.videoFeed.subscribe"].waitForExistence(timeout: 30), "no feed row for a member")
         XCTAssertTrue(app.buttons["me.videoFeed.copy"].exists, "no copy row for a member")
+    }
+
+    /// Ich › Über die App: "Regeln für #one" is there and opens the rules page, the rules
+    /// members agree to (App Review 1.2, ios#292; go-live missed it on rc8, which predates it).
+    func testIchLinksTheRulesForOne() throws {
+        let app = try launch(["IPHONEBLOG_START_TAB": "me"])
+        openPage(app, "me.page.about")
+        let rules = app.buttons["me.rules"]
+        XCTAssertTrue(rules.waitForExistence(timeout: 20), "no \"Regeln für #one\" row")
+        XCTAssertEqual(rules.label, "Regeln für #one")
+        for _ in 0..<4 where !rules.isHittable { app.swipeDown() }
+        rules.tap()
+        // The in-app Safari is its own process: its sheet covering the row is the check, as for
+        // Impressum.
+        XCTAssertTrue(waitUntil(20) { !rules.isHittable }, "Regeln für #one did not open")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(waitUntil(20) { rules.isHittable }, "the rules page did not close")
     }
 
     /// Ich › Über die App: the provider line, "Impressum" opens the imprint page as "Datenschutz" does, and

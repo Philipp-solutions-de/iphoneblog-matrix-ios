@@ -50,6 +50,10 @@ struct UpNextList: View {
                 }
             }
             .padding(.horizontal, Theme.Space.page)
+            // A container: without it the list's identifier replaced each row's "episode.upnext",
+            // and no test found the rows (rc10's full run: the red-pixel check left their coral
+            // progress badge unmasked).
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("episode.upnext.list")
         }
     }

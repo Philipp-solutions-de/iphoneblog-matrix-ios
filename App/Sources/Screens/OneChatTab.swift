@@ -239,7 +239,10 @@ struct OneChatTab: View {
         case .room(let roomID):
             ChatScreens.element.roomScreen(roomID: roomID, host: session).id(roomID)
         case .thread(let thread):
-            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+            // Over the room, which has no navigation bar: the thread's header is part of its page,
+            // so the back swipe moves arrow, title and menu with it (#330).
+            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router,
+                                 headerInPage: router.chatPath.firstIndex(of: route).map { $0 > 0 && router.chatPath[$0 - 1] == .chat } ?? false)
         case .threads:
             ChatScreens.element.threadsScreen(host: session)
                 .navigationTitle("Threads")
@@ -842,13 +845,15 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
     var body: some View {
         let share = min(max(unfolded, 0), 1)
         HStack(spacing: 0) {
-            // The icon folds away as the name unfolds: the open pill shows the name alone.
+            // The icon folds away as the name unfolds: the open pill shows the name alone. Not
+            // clipped to its slot: #allgemein's two bubbles are wider than 20 pt and lost both
+            // sides (#303). It has faded out before the slot is much narrower than the glyph, the
+            // name stays hidden until 70 %, and the pill's capsule clips whatever is left.
             icon
                 // 26 pt: the two bubbles of #allgemein are wider than 20 and were cut (Thorsten,
                 // 2026-12-10).
                 .frame(width: 26 * (1 - share))
                 .opacity(Double(max(0, 1 - share / 0.3)))
-                .clipped()
             // The name's room inside the open pill (14 pt padding each side); a narrower pill
             // ends the name in "…" (small iPhones, Display Zoom).
             text
@@ -973,7 +978,7 @@ private struct PillSurface: ViewModifier {
 
 /// The back button's surface: Liquid Glass like the pills (iOS 26), else thin material or the
 /// teal style's grey.
-private struct BackButtonSurface: ViewModifier {
+struct BackButtonSurface: ViewModifier {
     let glass: Bool
 
     func body(content: Content) -> some View {
@@ -993,7 +998,7 @@ private struct BackButtonSurface: ViewModifier {
 /// turns the system's interactive pop off with a hidden bar; this turns it back on while the
 /// room is on screen and gives the old delegate back when it leaves. It replaced a strip at the
 /// left edge that closed the room after 60 pt without following the finger (2026-12-07).
-private struct InteractiveBackSwipe: UIViewControllerRepresentable {
+struct InteractiveBackSwipe: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
 

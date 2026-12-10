@@ -124,8 +124,17 @@ enum BlogPlayerBar {
         return { media: media, el: wrap, play: button, app: false };
       }
 
+      // A muted video that loops is the blog's stand-in for a GIF: it plays by itself and has
+      // nothing to pause. With the app's button it showed "pause" on every one of them while they
+      // ran, as if all were playing (ios#333, hub#89).
+      function isGif(media) {
+        return media.tagName === 'VIDEO' && (media.loop || media.hasAttribute('loop'))
+          && (media.muted || media.hasAttribute('muted'));
+      }
+
       function enhance(media) {
         if (media.dataset.ipb || !media.parentNode) return;
+        if (isGif(media)) { media.dataset.ipb = 'gif'; return; }
         media.dataset.ipb = '1';
         media.controls = false;
         media.removeAttribute('controls');

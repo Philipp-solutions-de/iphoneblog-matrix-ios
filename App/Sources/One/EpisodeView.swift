@@ -76,7 +76,7 @@ private struct AudioPageLayer: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(episode.week.map { "KW \($0)" } ?? "Podcast")
+                Text(episode.weekLabel ?? "Podcast")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                 HStack {

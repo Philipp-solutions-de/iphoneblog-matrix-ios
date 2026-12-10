@@ -95,12 +95,14 @@ struct SiteSearchRow: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !hit.snippet.characters.isEmpty {
                 Text(hit.snippet)
                     .font(.system(size: 15.5))
                     .foregroundStyle(Theme.ink2)
                     .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !hit.more.isEmpty {
                 Text(hit.more)
@@ -116,6 +118,9 @@ struct SiteSearchRow: View {
                     .lineLimit(1)
             }
         }
+        // A button's label centres text of several lines; a hit reads from the left like the
+        // heading and the date line (#312).
+        .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -130,7 +135,9 @@ struct SiteSearchBadge: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 10, weight: .bold))
+            if let icon = Self.icon(kind: kind, label: label) {
+                Image(systemName: icon).font(.system(size: 10, weight: .bold))
+            }
             Text(label).font(Theme.Font.badge)
         }
         .foregroundStyle(kind == .one ? Theme.coralText : (kind == .link ? Theme.ink2 : Theme.teal))
@@ -140,7 +147,10 @@ struct SiteSearchBadge: View {
         .accessibilityLabel(label)
     }
 
-    private var icon: String {
+    /// The badge's symbol; none where the label starts with its own "#" ("#one"), so the badge
+    /// shows one "#", not "# #one" (#312).
+    static func icon(kind: SiteSearchHit.Kind, label: String) -> String? {
+        if label.hasPrefix("#") { return nil }
         switch kind {
         case .post: return "doc.text"
         case .one: return "number"
