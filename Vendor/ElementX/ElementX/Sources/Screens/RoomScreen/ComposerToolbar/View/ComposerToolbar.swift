@@ -174,13 +174,24 @@ struct ComposerToolbar: View {
         ZStack(alignment: .bottom) {
             topBarLayout {
                 // iphoneblog: no + menu where only text may be sent (ChatTextOnly).
-                if !context.composerFormattingEnabled, !context.viewState.textOnly {
+                if !context.composerFormattingEnabled, !context.viewState.textOnly, !sendInsideField || context.viewState.isUploading {
                     RoomAttachmentPicker(context: context)
                         .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
                 }
                 if sendInsideField, !context.composerFormattingEnabled, !context.viewState.isUploading {
+                    // iPad: one capsule as Slack draws it, the + inside at the left, send inside
+                    // at the right (Thorsten, 2026-12-10).
+                    let plus = !context.viewState.textOnly
                     messageComposer
                         .environment(\.chatComposerTrailingRoom, 36)
+                        .environment(\.chatComposerLeadingRoom, plus ? 36 : 0)
+                        .overlay(alignment: .bottomLeading) {
+                            if plus {
+                                RoomAttachmentPicker(context: context)
+                                    .scaleEffect(0.8)
+                                    .padding(.leading, 2)
+                            }
+                        }
                         .overlay(alignment: .bottomTrailing) {
                             sendButton
                                 .disabled(!context.viewState.showSendButton)

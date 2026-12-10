@@ -177,6 +177,8 @@ public extension EnvironmentValues {
     @Entry var chatTimelineBottomInset: CGFloat? = nil
     /// Room at the composer field's right for the send button, which sits inside the field (iPad).
     @Entry var chatComposerTrailingRoom: CGFloat = 0
+    /// Room at the composer field's left for the + button, which sits inside the field (iPad).
+    @Entry var chatComposerLeadingRoom: CGFloat = 0
     /// Points over which the messages fade in at the timeline's top (the iPad card's edge); the
     /// floating date stays sharp in front.
     @Entry var chatTimelineTopFade: CGFloat = 0

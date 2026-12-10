@@ -726,22 +726,51 @@ final class ChatTimelineContextBox {
 struct ChatJumpToEndButton: View {
     let isHidden: Bool
     let action: () -> Void
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         if !isHidden {
-            Button(action: action) {
-                Label("Zum Ende springen", systemImage: "arrow.down")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 34)
-                    .background(ChatKitStyle.current.colors.accent, in: Capsule())
+            Group {
+                if sizeClass == .regular {
+                    // iPad: a round glass button with an arrow at the right, as Slack has it
+                    // (Thorsten, 2026-12-10).
+                    Button(action: action) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(Color.compound.iconPrimary)
+                            .frame(width: 52, height: 52)
+                            .modifier(JumpGlass())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 12)
+                } else {
+                    Button(action: action) {
+                        Label("Zum Ende springen", systemImage: "arrow.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 34)
+                            .background(ChatKitStyle.current.colors.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 10)
+                }
             }
-            .buttonStyle(.plain)
-            .padding(.bottom, 10)
             .accessibilityLabel("Zum Ende springen")
             .accessibilityIdentifier("room.jumpToEnd")
             .transition(.opacity)
+        }
+    }
+
+    private struct JumpGlass: ViewModifier {
+        func body(content: Content) -> some View {
+            if #available(iOS 26, *) {
+                content.glassEffect(.regular.interactive(), in: .circle)
+            } else {
+                content.background(.regularMaterial, in: Circle())
+            }
         }
     }
 }

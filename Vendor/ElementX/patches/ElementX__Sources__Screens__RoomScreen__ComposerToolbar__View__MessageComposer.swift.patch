@@ -1,18 +1,20 @@
 --- a/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/View/MessageComposer.swift
 +++ b/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/View/MessageComposer.swift
-@@ -203,6 +203,7 @@
+@@ -203,6 +203,8 @@
  
  private struct MessageComposerStyleModifier<Header: View>: ViewModifier {
      @Environment(\.isEnabled) private var isEnabled
 +    @Environment(\.chatComposerTrailingRoom) private var trailingRoom // iphoneblog: the send button inside
++    @Environment(\.chatComposerLeadingRoom) private var leadingRoom // iphoneblog: the + inside
      
      let header: Header
      let contentIncludesPadding: Bool
-@@ -243,6 +244,7 @@
+@@ -243,6 +245,8 @@
                  .tint(.compound.iconAccentTertiary)
                  .padding(.vertical, contentIncludesPadding ? 0 : (Compound.supportsGlass ? 11 : 10))
                  .padding(.horizontal, contentIncludesPadding ? 0 : horizontalPadding)
 +                .padding(.trailing, trailingRoom)
++                .padding(.leading, leadingRoom)
          }
          .clipShape(composerShape)
      }

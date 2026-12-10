@@ -58,8 +58,8 @@
 +                    .background(Color.compound.bgCanvasDefault.padding(.top, -16))
 +            }
          }
-     }
-     
++    }
++    
 +    /// iphoneblog: imported Slack authors can't be mentioned (ImportedAuthor.mentionHint).
 +    private var importedAuthorsHint: some View {
 +        Label {
@@ -76,8 +76,8 @@
 +        .padding(.vertical, 8)
 +        .background(Color.compound.bgCanvasDefault)
 +        .accessibilityIdentifier("imported-authors-mention-hint")
-+    }
-+    
+     }
+     
      private var topBar: some View {
          topBarLayout {
              mainTopBarContent
@@ -101,20 +101,31 @@
                  }
              }
          }
-@@ -134,11 +173,24 @@
+@@ -134,11 +173,35 @@
      private var mainTopBarContent: some View {
          ZStack(alignment: .bottom) {
              topBarLayout {
 -                if !context.composerFormattingEnabled {
 +                // iphoneblog: no + menu where only text may be sent (ChatTextOnly).
-+                if !context.composerFormattingEnabled, !context.viewState.textOnly {
++                if !context.composerFormattingEnabled, !context.viewState.textOnly, !sendInsideField || context.viewState.isUploading {
                      RoomAttachmentPicker(context: context)
                          .scaledPadding(.vertical, buttonVerticalPadding, relativeTo: .compound.headingLG)
                  }
 -                messageComposer
 +                if sendInsideField, !context.composerFormattingEnabled, !context.viewState.isUploading {
++                    // iPad: one capsule as Slack draws it, the + inside at the left, send inside
++                    // at the right (Thorsten, 2026-12-10).
++                    let plus = !context.viewState.textOnly
 +                    messageComposer
 +                        .environment(\.chatComposerTrailingRoom, 36)
++                        .environment(\.chatComposerLeadingRoom, plus ? 36 : 0)
++                        .overlay(alignment: .bottomLeading) {
++                            if plus {
++                                RoomAttachmentPicker(context: context)
++                                    .scaleEffect(0.8)
++                                    .padding(.leading, 2)
++                            }
++                        }
 +                        .overlay(alignment: .bottomTrailing) {
 +                            sendButton
 +                                .disabled(!context.viewState.showSendButton)
@@ -128,7 +139,7 @@
              }
              .opacity(context.viewState.isVoiceMessageModeActivated ? 0 : 1)
              
-@@ -252,7 +304,8 @@
+@@ -252,7 +315,8 @@
      }
      
      private var composerPlaceholder: String {
