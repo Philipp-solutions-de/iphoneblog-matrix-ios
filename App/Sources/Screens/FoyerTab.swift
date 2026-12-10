@@ -47,18 +47,24 @@ struct FoyerTab: View {
                     }
                     .buttonStyle(.plain)
                     .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: 0, trailing: 14))
-                    // Hairlines between the rooms from the name on, as Mail draws them.
-                    // No hairline touching the teal selection, above or below it (Thorsten, 2026-12-10).
-                    .listRowSeparator(railOnly || chosen || nextIsChosen(room) ? .hidden : .visible, edges: .bottom)
-                    .listRowSeparator(.hidden, edges: .top)
-                    .listRowSeparatorTint(Color(.separator))
-                    // The open room on a rounded teal ground, as Mail marks its open message
-                    // (Thorsten, 2026-12-10).
+                    // Our own hairlines, not the list's: those did not follow the selection, and
+                    // a grey line stayed above and below the teal room (Thorsten, 2026-12-10).
+                    .listRowSeparator(.hidden)
+                    // The open room on a rounded teal ground, as Mail marks its open message; a
+                    // hairline from the name on, as Mail draws it, but none touching the teal.
                     .listRowBackground(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(chosen ? Theme.teal : .clear)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
+                        ZStack(alignment: .bottom) {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(chosen ? Theme.teal : .clear)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                            if !railOnly, !chosen, !nextIsChosen(room), room.id != rooms.last?.id {
+                                Rectangle().fill(Color(.separator))
+                                    .frame(height: 1 / 3)
+                                    .padding(.leading, 58)
+                                    .padding(.trailing, 14)
+                            }
+                        }
                     )
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }

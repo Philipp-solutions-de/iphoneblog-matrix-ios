@@ -69,6 +69,9 @@ struct OneMediathekView: View {
 
     /// The five newest episodes side by side, swiped by hand, never on a timer; the next one shows
     /// at the edge. The front one plays muted (Thorsten, 2026-12-10).
+    /// The reflection's height under the carousel.
+    private static let reflection: CGFloat = 72
+
     private func carousel(_ list: [Episode], window: CGSize) -> some View {
         // The shelves' margin, so the cards line up with the rows below (Thorsten, 2026-12-10).
         let inset = Theme.Space.page
@@ -77,16 +80,29 @@ struct OneMediathekView: View {
                 ForEach(list) { episode in
                     // Each card in its picture's shape: a video 16:9, a Kalenderwoche square.
                     let height = MediathekLayout.heroHeight(width: window.width, height: window.height)
-                    MediathekHero(episode: episode, entry: progress.entry(episode.videoID),
-                                  height: height,
-                                  previewing: playing(list) == episode.id,
-                                  muted: $previewMuted) {
+                    let card = MediathekHero(episode: episode, entry: progress.entry(episode.videoID),
+                                             height: height,
+                                             previewing: playing(list) == episode.id,
+                                             muted: $previewMuted) {
                         router.openEpisode(episode)
                     } play: {
                         router.openEpisode(episode)
                         EpisodePlayers.shared.player(for: episode).play()
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    VStack(spacing: 4) {
+                        card
+                        // Its reflection in the gap below, as in Cover Flow: the card itself
+                        // mirrored, the playing video included, fading out (Thorsten, 2026-12-10).
+                        card
+                            .environment(\.carouselReflection, true)
+                            .scaleEffect(x: 1, y: -1)
+                            .frame(height: Self.reflection, alignment: .top)
+                            .clipped()
+                            .mask(LinearGradient(colors: [.black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     .frame(width: height * (episode.isAudio ? 1 : 16 / 9))
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         let frame = proxy.frame(in: .scrollView)
@@ -179,6 +195,8 @@ private struct MediathekHero: View {
     /// The carousel's front card: its video plays under the text, muted and looping.
     var previewing = false
     @Binding var muted: Bool
+    /// The mirrored copy under the carousel: no sound button, its video only shown.
+    @Environment(\.carouselReflection) private var reflection
     let open: () -> Void
     let play: () -> Void
 
@@ -201,7 +219,7 @@ private struct MediathekHero: View {
             .overlay {
                 if previewing, !episode.isAudio, let url = episode.file(cellular: NetworkKind.shared.cellular)?.url {
                     MutedPreview(url: url, muted: muted, videoID: episode.videoID,
-                                 duration: Double(episode.durationS ?? 0))
+                                 duration: Double(episode.durationS ?? 0), mirror: reflection)
                         .transition(.opacity)
                 }
             }
@@ -254,7 +272,7 @@ private struct MediathekHero: View {
             }
         .overlay(alignment: .bottomTrailing) {
             // Sound on or off for the playing card; only heard, it counts as watched.
-            if previewing, !episode.isAudio {
+            if previewing, !episode.isAudio, !reflection {
                 Button { muted.toggle() } label: {
                     Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.system(size: 17, weight: .semibold))
@@ -303,15 +321,49 @@ private struct MediathekCard: View {
 /// A video playing muted and looping, filled to its frame, with no controls: the Mediathek's front
 /// card. Its own player, so it records no progress and takes no audio session; it stops when it
 /// leaves the screen.
+/// The carousel's preview players, one per file, shared by a card and its reflection: two layers
+/// on one player show the same frame. Kept while a view holds them.
+@MainActor
+private final class PreviewPlayers {
+    static let shared = PreviewPlayers()
+    private var held: [URL: (player: AVQueuePlayer, looper: AVPlayerLooper, count: Int)] = [:]
+
+    func acquire(_ url: URL) -> AVQueuePlayer {
+        if var entry = held[url] {
+            entry.count += 1
+            held[url] = entry
+            return entry.player
+        }
+        let player = AVQueuePlayer()
+        player.isMuted = true
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        held[url] = (player, looper, 1)
+        player.play()
+        return player
+    }
+
+    func release(_ url: URL) {
+        guard var entry = held[url] else { return }
+        entry.count -= 1
+        if entry.count > 0 { held[url] = entry; return }
+        entry.player.pause()
+        entry.looper.disableLooping()
+        held[url] = nil
+    }
+}
+
 private struct MutedPreview: UIViewRepresentable {
     let url: URL
     var muted = true
     var videoID = ""
     var duration: Double = 0
+    /// The reflection's copy: shows the card's player, owns nothing of it.
+    var mirror = false
 
     final class Coordinator {
-        let player = AVQueuePlayer()
-        var looper: AVPlayerLooper?
+        var player: AVQueuePlayer?
+        var url: URL?
         var observer: Any?
     }
 
@@ -319,37 +371,35 @@ private struct MutedPreview: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
-        let player = context.coordinator.player
-        player.isMuted = true
-        player.preventsDisplaySleepDuringVideoPlayback = false
-        context.coordinator.looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-        // Muted it counts for nothing; with the sound on, where it is goes into the progress as
-        // the episode player's would (Thorsten, 2026-12-10).
-        let videoID = videoID, duration = duration
-        context.coordinator.observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1),
-                                                                      queue: .main) { [weak player] time in
-            guard let player, !player.isMuted, duration > 0 else { return }
-            MainActor.assumeIsolated {
-                PlaybackProgress.shared.record(videoID, position: time.seconds, duration: duration)
+        let player = PreviewPlayers.shared.acquire(url)
+        context.coordinator.player = player
+        context.coordinator.url = url
+        if !mirror {
+            // Muted it counts for nothing; with the sound on, where it is goes into the progress
+            // as the episode player's would (Thorsten, 2026-12-10).
+            let videoID = videoID, duration = duration
+            context.coordinator.observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 1),
+                                                                          queue: .main) { [weak player] time in
+                guard let player, !player.isMuted, duration > 0 else { return }
+                MainActor.assumeIsolated {
+                    PlaybackProgress.shared.record(videoID, position: time.seconds, duration: duration)
+                }
             }
         }
         view.playerLayer.player = player
         view.playerLayer.videoGravity = .resizeAspectFill
-        player.play()
         return view
     }
 
     func updateUIView(_ view: PreviewView, context: Context) {
-        let player = context.coordinator.player
-        guard player.isMuted != muted else { return }
+        guard !mirror, let player = context.coordinator.player, player.isMuted != muted else { return }
         if !muted { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
         player.isMuted = muted
     }
 
     static func dismantleUIView(_ view: PreviewView, coordinator: Coordinator) {
-        coordinator.player.pause()
-        if let observer = coordinator.observer { coordinator.player.removeTimeObserver(observer) }
-        coordinator.looper?.disableLooping()
+        if let observer = coordinator.observer { coordinator.player?.removeTimeObserver(observer) }
+        if let url = coordinator.url { PreviewPlayers.shared.release(url) }
         view.playerLayer.player = nil
     }
 
@@ -357,4 +407,9 @@ private struct MutedPreview: UIViewRepresentable {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
         var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer } // swiftlint:disable:this force_cast
     }
+}
+
+extension EnvironmentValues {
+    /// The carousel card drawn as its reflection.
+    @Entry var carouselReflection = false
 }
