@@ -9,15 +9,17 @@
          
          // The tableview is flipped to display the newest items at the bottom.
          tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
-@@ -264,6 +266,22 @@
+@@ -262,8 +264,24 @@
+         tableView.contentOffset.y = -1
+         hasAppearedOnce = true
          paginatePublisher.send()
-     }
-     
++    }
++    
 +    override func viewWillDisappear(_ animated: Bool) {
 +        super.viewWillDisappear(animated)
 +        recordReadPosition() // iPhoneBlog
-+    }
-+    
+     }
+     
 +    /// iPhoneBlog: a bar floating over the top of the timeline (`chatTimelineTopInset`). The table
 +    /// is flipped, so the visual top is its bottom inset. Not through the safe area: the flipped
 +    /// table would put that at the visual bottom, and its self-sizing cells there grow by it.
@@ -67,7 +69,19 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -555,17 +583,47 @@
+@@ -491,7 +519,10 @@
+         // These are already in reverse order because the table view is flipped
+         for indexPath in visibleIndexPaths {
+             if let visibleItemUniqueID = dataSource?.itemIdentifier(for: indexPath),
+-               let visibleItemID = timelineItemsDictionary[visibleItemUniqueID]?.identifier {
++               let visibleItemID = timelineItemsDictionary[visibleItemUniqueID]?.identifier,
++               // iphoneblog: the newest visible *event*. A virtual row at the end (a day line, a
++               // marker) has no event to receipt, and the receipt then went nowhere (ios#337).
++               visibleItemID.eventID != nil {
+                 coordinator.send(viewAction: .sendReadReceiptIfNeeded(visibleItemID))
+                 return
+             }
+@@ -555,17 +586,47 @@
          isDraggingScrollView = false
          if !decelerate {
              scrollViewIsScrolling = false
@@ -84,7 +98,7 @@
      func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
          sendLastVisibleItemReadReceipt()
 +        recordReadPosition() // iPhoneBlog
-+    }
+     }
 +    
 +    /// iPhoneBlog: where the reader is, for ChatReadPositions: the event at the top of the screen,
 +    /// or nil at the newest message. Rooms and threads only.
@@ -98,7 +112,7 @@
 +        }
 +        guard !timelineItemsIDs.isEmpty else { return }
 +        ChatReadPositions.shared.record(topmostVisibleEventID(), user: state.ownUserID, room: state.roomID, thread: thread)
-     }
++    }
 +    
 +    /// The topmost fully visible item with an event; the table is flipped, so the highest row.
 +    private func topmostVisibleEventID() -> String? {
