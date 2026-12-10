@@ -39,10 +39,12 @@ enum BlogPlayerBar {
         .ipb-video .ipb-play { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px;
           border-radius: 32px; margin: -32px 0 0 -32px; background: rgba(0,0,0,0.55); }
         .ipb-video .ipb-play svg { width: 26px; height: 26px; }
+        .ipb-one .ipb-play, .ipb-one .ipb-fill { background: #C4434A; }
         @media (prefers-color-scheme: dark) {
           .ipb-bar { background: #1E2121; color: #f2f2f2; }
           .ipb-play { background: #3DB8B1; }
           .ipb-fill { background: #3DB8B1; }
+          .ipb-one .ipb-play, .ipb-one .ipb-fill { background: #EB686E; }
           .ipb-line { background: rgba(255,255,255,0.16); }
           .ipb-time { color: #9a9a9a; }
         }`;
@@ -88,7 +90,9 @@ enum BlogPlayerBar {
 
       function enhanceAudio(media) {
         var el = document.createElement('div');
-        el.className = 'ipb-bar';
+        // #one's articles (single.php marks them .post--one) play in #one's red, the rest in
+        // teal (Thorsten, 2026-12-10).
+        el.className = document.querySelector('.post--one') ? 'ipb-bar ipb-one' : 'ipb-bar';
         el.innerHTML = '<button class="ipb-play" type="button"></button>' +
           '<div class="ipb-main"><div class="ipb-title"></div>' +
           '<div class="ipb-track"><div class="ipb-line"><div class="ipb-fill"></div></div></div>' +
