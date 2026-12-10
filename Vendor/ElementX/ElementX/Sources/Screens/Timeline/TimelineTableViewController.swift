@@ -282,6 +282,16 @@ class TimelineTableViewController: UIViewController {
         }
     }
     
+    /// iPhoneBlog: the glass composer the timeline runs on under (`chatTimelineBottomInset`); the
+    /// flipped table's visual bottom is its top inset.
+    var bottomOverlayInset: CGFloat = 0 {
+        didSet {
+            guard bottomOverlayInset != oldValue else { return }
+            tableView.contentInset.top = bottomOverlayInset
+            tableView.verticalScrollIndicatorInsets.top = bottomOverlayInset
+        }
+    }
+    
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         

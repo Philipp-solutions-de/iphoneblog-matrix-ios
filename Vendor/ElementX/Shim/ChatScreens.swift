@@ -443,9 +443,12 @@ private struct ChatRoomScreen: View {
     private var style: ChatKitStyle { ChatKitStyle.current }
 
     @Environment(\.chatRoomHeaderHidden) private var headerHidden
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var composerHeight: CGFloat = 0
 
     var body: some View {
         TimelineView(timelineContext: timelineContext)
+            .environment(\.chatTimelineBottomInset, sizeClass == .regular ? composerHeight : nil)
             .background(.compound.bgCanvasDefault)
             .modifier(RoomHeader(hidden: headerHidden, title: title, subtitle: subtitle, style: style))
             .toolbarBackground(.visible, for: .navigationBar)
@@ -474,7 +477,8 @@ private struct ChatRoomScreen: View {
                     }
                 }
                 .padding(.top, 8)
-                .background(Color.compound.bgCanvasDefault.ignoresSafeArea())
+                .modifier(ChatComposerGround())
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                 .environmentObject(timelineContext)
                 .environment(\.timelineContext, timelineContext)
                 .environment(\.shouldAutomaticallyLoadImages, !timelineContext.viewState.hideTimelineMedia)
@@ -736,6 +740,34 @@ struct ChatJumpToEndButton: View {
             .accessibilityLabel("Zum Ende springen")
             .accessibilityIdentifier("room.jumpToEnd")
             .transition(.opacity)
+        }
+    }
+}
+
+/// The ground under the composer. iPad (regular width): glass, so the messages show through
+/// slightly as they scroll under it, fading in over its top edge as the card's top does
+/// (Thorsten, 2026-12-10). iPhone: the canvas colour, as before (not asked for there).
+struct ChatComposerGround: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        if sizeClass == .regular {
+            content.background {
+                Rectangle().fill(.regularMaterial)
+                    .mask {
+                        VStack(spacing: 0) {
+                            LinearGradient(stops: (0...8).map { i in
+                                let t = Double(i) / 8
+                                return .init(color: .black.opacity(t * t * (3 - 2 * t)), location: t)
+                            }, startPoint: .top, endPoint: .bottom)
+                            .frame(height: 16)
+                            Color.black
+                        }
+                    }
+                    .ignoresSafeArea()
+            }
+        } else {
+            content.background(Color.compound.bgCanvasDefault.ignoresSafeArea())
         }
     }
 }

@@ -15,6 +15,8 @@ struct ThreadTimelineScreen: View {
     private let composerToolbar: ComposerToolbar
     /// iphoneblog: the article discussion draws its own header above the thread.
     @Environment(\.chatThreadHeaderHidden) private var headerHidden
+    @Environment(\.horizontalSizeClass) private var sizeClass // iPhoneBlog: glass composer
+    @State private var composerHeight: CGFloat = 0
     
     init(context: ThreadTimelineScreenViewModelType.Context,
          timelineContext: TimelineViewModelType.Context,
@@ -26,6 +28,7 @@ struct ThreadTimelineScreen: View {
     
     var body: some View {
         TimelineView(timelineContext: timelineContext)
+            .environment(\.chatTimelineBottomInset, sizeClass == .regular ? composerHeight : nil)
             .background(.compound.bgCanvasDefault)
             .toolbarRole(RoomHeaderView.toolbarRole)
             .fixesTitleViewOnCancelledPop()
@@ -51,7 +54,8 @@ struct ThreadTimelineScreen: View {
                 VStack(spacing: 0) {
                     composer
                         .padding(.top, 8)
-                        .background(Color.compound.bgCanvasDefault.ignoresSafeArea())
+                        .modifier(ChatComposerGround())
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                         .environmentObject(timelineContext)
                         .environment(\.timelineContext, timelineContext)
                         // Make sure the reply header honours the hideTimelineMedia setting too.

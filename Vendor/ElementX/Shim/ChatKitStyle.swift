@@ -172,6 +172,9 @@ public extension EnvironmentValues {
     /// The height of a bar the app floats over the top of the timeline (the #one room bar in its
     /// Glass style): the messages run on behind it, and the oldest one scrolls clear of it.
     @Entry var chatTimelineTopInset: CGFloat = 0
+    /// The composer's height where the timeline runs on under it (iPad's glass composer,
+    /// ChatComposerGround); nil keeps the timeline above the composer.
+    @Entry var chatTimelineBottomInset: CGFloat? = nil
     /// Called once a room or thread screen has loaded and shows its timeline instead of the
     /// spinner: the #one room bar keeps the last room up until then.
     @Entry var chatScreenReady: (@MainActor () -> Void)? = nil
