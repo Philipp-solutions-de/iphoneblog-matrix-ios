@@ -28,7 +28,7 @@
 +    /// iphoneblog: the text names an imported author anyway, typed or pasted (hub#52).
 +    var importedAuthorMentioned = false
 +    
-+    /// iphoneblog: the hint under the ＠ list (ImportedAuthor.mentionHint).
++    /// iphoneblog: the hint above the ＠ list (ImportedAuthor.mentionHint, ios#353).
 +    var showsImportedListHint: Bool {
 +        importedAuthorsInList
 +    }

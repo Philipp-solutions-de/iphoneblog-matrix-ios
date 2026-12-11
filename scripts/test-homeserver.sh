@@ -134,6 +134,13 @@ anna="$(login anna "$reader_password")"
 curl -fs -X PUT "$url/_matrix/client/v3/profile/@anna:localhost/displayname" -H "Authorization: Bearer $anna" \
     -d '{"displayname":"Anna K."}' >/dev/null
 curl -fs -X POST "$url/_matrix/client/v3/join/$allgemein" -H "Authorization: Bearer $anna" -d '{}' >/dev/null
+# An author imported from Slack in Allgemein: the ＠ list leaves them out and shows its hint under
+# the real people (hub#52; MentionHintUITests, ios#353).
+slack_password="$(openssl rand -hex 16)"
+run register_new_matrix_user -c homeserver.yaml -u slack_u0test -p "$slack_password" --no-admin "$url" >/dev/null
+slack="$(login slack_u0test "$slack_password")"
+curl -fs -X POST "$url/_matrix/client/v3/join/$allgemein" -H "Authorization: Bearer $slack" -d '{}' >/dev/null
+curl -fs -X POST "$url/_matrix/client/v3/logout" -H "Authorization: Bearer $slack" >/dev/null
 reply() { # token, txn, text
     curl -fs -X PUT "$url/_matrix/client/v3/rooms/$allgemein/send/m.room.message/$2" -H "Authorization: Bearer $1" \
         -d "{\"msgtype\":\"m.text\",\"body\":\"$3\",\"m.relates_to\":{\"rel_type\":\"m.thread\",\"event_id\":\"$hello\"}}" >/dev/null

@@ -5,7 +5,7 @@
      
      private(set) var suggestionsPublisher: AnyPublisher<[SuggestionItem], Never> = Empty().eraseToAnyPublisher()
 +    /// iPhoneBlog: whether the ＠ list is open in a room with authors imported from Slack, who
-+    /// can't be mentioned; the composer then says so under the list (ImportedAuthor.mentionHint).
++    /// can't be mentioned; the composer then says so above the list (ImportedAuthor.mentionHint).
 +    private(set) var importedAuthorsHintPublisher: AnyPublisher<Bool, Never> = Empty().eraseToAnyPublisher()
      
      private let suggestionTriggerSubject = CurrentValueSubject<SuggestionTrigger?, Never>(nil)
