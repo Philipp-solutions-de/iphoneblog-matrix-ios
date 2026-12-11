@@ -275,7 +275,7 @@ struct OneRoomView: View {
     }
 
     /// The rooms the bar offers (`OneRoomBar`); a room outside it, #releases opened from the hub,
-    /// shows no bar at all.
+    /// gets the bar's back button and its name, without pills (ios#354).
     private var barRooms: [ChatSession.OneRoom] { session.oneRooms.filter(OneRoomBar.shows) }
 
     private func summary(_ id: String) -> RoomSummary? { roomList.rooms.first { $0.id == id } }
@@ -296,6 +296,11 @@ struct OneRoomView: View {
         if barRooms.contains(where: { $0.id == current }) {
             RoomBar(rooms: barRooms, current: current, summary: summary, style: pillStyle,
                     menu: openVariants) { router.openRoom($0) }
+        } else if let room = session.oneRooms.first(where: { $0.id == current }) {
+            // Without it, #releases and #bugs had no name and no way back but the edge swipe
+            // (ios#354).
+            RoomBar(rooms: [], current: current, summary: summary, style: pillStyle,
+                    menu: openVariants, select: { router.openRoom($0) }, outside: room)
         }
     }
 
@@ -446,6 +451,8 @@ private struct RoomBar: View {
     /// A long press on the open pill: the design variants (debug builds).
     let menu: () -> Void
     let select: (String) -> Void
+    /// A room the pills leave out (`OneRoomBar`): the back button and its name in their place.
+    var outside: ChatSession.OneRoom? = nil
 
     /// The pill shown as open: moves at once on a tap; `current` follows after the spring.
     @State private var shown: String?
@@ -582,7 +589,18 @@ private struct RoomBar: View {
         HStack(spacing: 0) {
             backButton
                 .padding(.leading, Theme.Space.page)
-            pills
+            if let outside {
+                Text("#\(outside.name)")
+                    .font(Font(Self.font))
+                    .foregroundStyle(style.isGlass ? Color.primary : Theme.ink)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: Self.backSize, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("one.roomBar.title")
+            } else {
+                pills
+            }
         }
         // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
         .padding(.top, 15)
