@@ -3,7 +3,8 @@ import WebKit
 /// The article's audio and video in the app's own look, not WebKit's grey iOS controls
 /// (Thorsten, 2026-12-09: "No iOS native controls please"). App only: the website keeps its
 /// player. Each audio becomes a card: a round teal play button, its title, a progress line and
-/// the time. Each video keeps its picture, without controls, under a round play button.
+/// the time. Each video keeps its picture, without controls, under a round play button, and gets
+/// the same progress line and time below it, with a full-screen button (ios#349).
 ///
 /// The bar only starts things: a play of the element is the existing BlogMedia path, so an
 /// episode plays in the app's player (mini player, lock screen). While it does, the app writes
@@ -39,6 +40,14 @@ enum BlogPlayerBar {
         .ipb-video .ipb-play { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px;
           border-radius: 32px; margin: -32px 0 0 -32px; background: rgba(0,0,0,0.55); }
         .ipb-video .ipb-play svg { width: 26px; height: 26px; }
+        .ipb-pic { position: relative; }
+        .ipb-strip { display: flex; align-items: center; gap: 12px; padding: 6px 2px 0;
+          font-family: -apple-system, system-ui; -webkit-user-select: none; user-select: none; }
+        .ipb-strip .ipb-main { flex: 1; min-width: 0; }
+        .ipb-strip .ipb-track { margin-top: 0; }
+        .ipb-full { flex: none; width: 44px; height: 44px; border: 0; padding: 0; background: none;
+          display: flex; align-items: center; justify-content: center; }
+        .ipb-full svg { width: 22px; height: 22px; fill: #6b6b6b; }
         .ipb-one .ipb-play, .ipb-one .ipb-fill { background: #C4434A; }
         @media (prefers-color-scheme: dark) {
           .ipb-bar { background: #1E2121; color: #f2f2f2; }
@@ -47,9 +56,11 @@ enum BlogPlayerBar {
           .ipb-one .ipb-play, .ipb-one .ipb-fill { background: #EB686E; }
           .ipb-line { background: rgba(255,255,255,0.16); }
           .ipb-time { color: #9a9a9a; }
+          .ipb-full svg { fill: #9a9a9a; }
         }`;
       var PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg>';
       var PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+      var FULL = '<svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg>';
       var bars = [];
 
       function post(message) {
@@ -103,25 +114,38 @@ enum BlogPlayerBar {
         var bar = { media: media, el: el, play: el.querySelector('.ipb-play'), fill: el.querySelector('.ipb-fill'),
                     elapsed: el.querySelector('.ipb-elapsed'), remaining: el.querySelector('.ipb-remaining'),
                     app: false, duration: 0 };
-        el.querySelector('.ipb-track').addEventListener('click', function (event) {
-          var rect = event.currentTarget.getBoundingClientRect();
-          var share = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-          if (bar.app) { post({ action: 'seek', src: fileName(media), page: location.href, share: share }); return; }
-          if (isFinite(media.duration)) { media.currentTime = share * media.duration; local(bar); }
-        });
         return bar;
       }
 
+      // The picture under the round button, and below it the audio card's progress line and
+      // time with a full-screen button: without them a video could only be paused (ios#349).
       function enhanceVideo(media) {
         var wrap = document.createElement('div');
-        wrap.className = 'ipb-video';
+        wrap.className = document.querySelector('.post--one') ? 'ipb-video ipb-one' : 'ipb-video';
         media.parentNode.insertBefore(wrap, media);
-        wrap.appendChild(media);
+        var pic = document.createElement('div');
+        pic.className = 'ipb-pic';
+        wrap.appendChild(pic);
+        pic.appendChild(media);
         var button = document.createElement('button');
         button.className = 'ipb-play';
         button.type = 'button';
-        wrap.appendChild(button);
-        return { media: media, el: wrap, play: button, app: false };
+        pic.appendChild(button);
+        var strip = document.createElement('div');
+        strip.className = 'ipb-strip';
+        strip.innerHTML = '<div class="ipb-main"><div class="ipb-track"><div class="ipb-line"><div class="ipb-fill"></div></div></div>' +
+          '<div class="ipb-time"><span class="ipb-elapsed">0:00</span><span class="ipb-remaining"></span></div></div>' +
+          '<button class="ipb-full" type="button" aria-label="Vollbild">' + FULL + '</button>';
+        wrap.appendChild(strip);
+        strip.querySelector('.ipb-full').addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (media.webkitEnterFullscreen) { media.webkitEnterFullscreen(); }
+          else if (media.requestFullscreen) { media.requestFullscreen(); }
+        });
+        return { media: media, el: wrap, play: button, fill: strip.querySelector('.ipb-fill'),
+                 elapsed: strip.querySelector('.ipb-elapsed'), remaining: strip.querySelector('.ipb-remaining'),
+                 app: false, duration: 0 };
       }
 
       // A muted video that loops is the blog's stand-in for a GIF: it plays by itself and has
@@ -143,11 +167,19 @@ enum BlogPlayerBar {
           if (bar.app) { post({ action: 'toggle', src: fileName(media), page: location.href }); return; }
           if (media.paused) { media.play(); } else { media.pause(); }
         }
+        bar.el.querySelector('.ipb-track').addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          var rect = event.currentTarget.getBoundingClientRect();
+          var share = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+          if (bar.app) { post({ action: 'seek', src: fileName(media), page: location.href, share: share }); return; }
+          if (isFinite(media.duration)) { media.currentTime = share * media.duration; local(bar); }
+        });
         // A tap anywhere on a video's picture or an audio's card (but its progress line): a
         // known video opens the app's video page, a known audio plays in the app's mini player
         // (BlogMedia.played, Thorsten 2026-12-09).
         bar.el.addEventListener('click', function (event) {
-          if (event.target.closest && event.target.closest('.ipb-track')) return;
+          if (event.target.closest && event.target.closest('.ipb-track, .ipb-time, .ipb-full')) return;
           event.preventDefault();
           event.stopPropagation();
           press();
