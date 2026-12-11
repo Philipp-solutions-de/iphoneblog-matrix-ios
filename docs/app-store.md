@@ -238,6 +238,10 @@ about the Passwords app, and a mention of Lena.
 6. `6_fuer-dich`: Für dich, the mention of Lena.
 7. `7_ich`: Ich, the profile and its five pages (Mitteilungen, #one, Privatsphäre, Konto, Über die App).
 
+The iPad set has four of them (1, 2, 4, 7): on the iPad's top tab bar the script's start
+tabs for 3, 5 and 6 land on the wrong page (an error on Mediathek, the room again, an empty
+Für dich), so those are left out until the script follows the iPad layout.
+
 No prices, no "Chat" in a caption; the tab is "#one". Take the shots from the build that is
 submitted: run the script on that commit.
 
