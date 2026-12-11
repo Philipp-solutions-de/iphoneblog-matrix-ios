@@ -92,10 +92,22 @@ Thorsten's answer (2026-12-09, ios#292): "Declare."
   declaration.
 - **App Store Connect**: "Standard encryption algorithms instead of, or in addition to, using
   or accessing the encryption within Apple's operating system"; available in France: no.
-- **The live app** says `ITSAppUsesNonExemptEncryption = true` (`brand/live.env`,
-  `USES_NON_EXEMPT_ENCRYPTION`; `scripts/configure.sh` writes it). If App Store Connect gives a
-  key, it goes into `EXPORT_COMPLIANCE_CODE` there, and live builds stop asking. The beta app
-  still says `false` so its TestFlight builds reach testers without an answer per upload.
+- **The live app** has no `ITSAppUsesNonExemptEncryption` key (`brand/live.env` leaves
+  `USES_NON_EXEMPT_ENCRYPTION` unset; `scripts/configure.sh` then deletes the key). Each live
+  build shows "Missing Compliance" in App Store Connect, and the answer there is: yes, standard
+  encryption algorithms in addition to the OS's; available in France: no. That path needs no
+  documents.
+  - Why not `true`: `true` without `ITSEncryptionExportComplianceCode` tells Apple an approved
+    encryption document exists. For "standard, not France" App Store Connect creates none and
+    issues no code (saving that dialog sends nothing), so v1.0.0-rc11's upload failed with
+    altool 90592 ("export compliance key value []"). The same case elsewhere:
+    [keycard-pal#343](https://github.com/mmlado/keycard-pal/pull/343),
+    [s.is#219](https://github.com/Hcagil/s.is/pull/219).
+  - Why not `false`: the Matrix SDK ships its own cryptography (vodozemac, rustls, OpenSSL).
+  - If App Store Connect ever gives a code, it goes into `EXPORT_COMPLIANCE_CODE` together with
+    `USES_NON_EXEMPT_ENCRYPTION="true"`, and live builds stop asking.
+  - The beta app still says `false`, so its TestFlight builds reach testers without an answer
+    per upload (a separate decision).
 - **US**, where the app is offered: nothing to file. A free mass-market app with standard encryption is 5D992.c, and since
   BIS's rule of March 2021 it needs no annual self-classification report.
 

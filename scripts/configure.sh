@@ -92,7 +92,14 @@ export APP_DISPLAY_NAME APP_ICON DEVICE_FAMILY TEAM_ID BUNDLE_ID APP_GROUP_ID MA
 xcodegen --quiet --spec project.yml
 
 # Export compliance per app (ios#292): a plist bool, which project.yml's ${} cannot write.
-/usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption ${USES_NON_EXEMPT_ENCRYPTION:-false}" App/Info.plist
+# Unset in the brand: no key at all, and App Store Connect asks the encryption question per build
+# ("Missing Compliance"). The live app does that: `true` without an approved document's code
+# fails the upload with altool 90592 (docs/app-store.md).
+if [[ -n "${USES_NON_EXEMPT_ENCRYPTION:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption $USES_NON_EXEMPT_ENCRYPTION" App/Info.plist
+else
+    /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" App/Info.plist 2>/dev/null || true
+fi
 /usr/libexec/PlistBuddy -c "Delete :ITSEncryptionExportComplianceCode" App/Info.plist 2>/dev/null || true
 if [[ -n "${EXPORT_COMPLIANCE_CODE:-}" ]]; then
     /usr/libexec/PlistBuddy -c "Add :ITSEncryptionExportComplianceCode string $EXPORT_COMPLIANCE_CODE" App/Info.plist
