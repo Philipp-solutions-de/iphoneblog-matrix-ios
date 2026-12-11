@@ -423,13 +423,14 @@ final class OneHubUITests: XCTestCase {
         // The small CC switch top right (2026-12-09).
         let cc = app.buttons["player.captions"]
         func tapCC() {
-            // Shown, or a tap on the picture shows the controls (a tap while they fade out may
-            // hide them instead, so check again).
-            for _ in 0..<3 {
-                // At its place, not as an element: when the controls hid between the check and
-                // the tap, an element tap failed the test outright (rc10's batch run); a tap at
-                // the place only misses, and setCaptions checks and taps again.
-                if cc.exists, cc.isHittable {
+            // A tap on the picture toggles the controls (BrandVideoPlayer.toggleControls), so it
+            // goes only to a picture whose controls are hidden. While the CC switch exists the
+            // tap goes to its place, hittable or not: a hittable check that failed during the
+            // controls' fade sent the next tap to the picture, which hid them, and three such
+            // rounds failed v1.0.0-rc12. If they hid between the check and the tap, that tap
+            // lands on the picture and shows them; setCaptions checks and taps again.
+            for _ in 0..<4 {
+                if cc.waitForExistence(timeout: 0.5) {
                     let frame = cc.frame
                     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
                     return
@@ -438,7 +439,7 @@ final class OneHubUITests: XCTestCase {
                     .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
                 _ = cc.waitForExistence(timeout: 2)
             }
-            XCTFail("no CC switch after taps on the picture: exists=\(cc.exists) hittable=\(cc.exists && cc.isHittable) frame=\(cc.exists ? cc.frame.integral : .null) picture=\(picture.integral) buttons=\(app.buttons.allElementsBoundByIndex.prefix(12).map(\.identifier))")
+            XCTFail("no CC switch after taps on the picture: exists=\(cc.exists) frame=\(cc.exists ? cc.frame.integral : .null) picture=\(picture.integral) buttons=\(app.buttons.allElementsBoundByIndex.prefix(12).map(\.identifier))")
         }
         // The controls hide 3 s after the last touch. When CC still existed as the check ran but
         // was gone when the tap arrived, the tap went to the picture and only toggled the
