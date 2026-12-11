@@ -39,7 +39,7 @@
                  Label {
                      Text(L10n.commonNotEncrypted)
                          .font(.compound.bodySM)
-@@ -86,28 +101,54 @@
+@@ -86,28 +101,55 @@
      }
      
      private var suggestionView: some View {
@@ -48,20 +48,21 @@
 -                                 showBackgroundShadow: !context.composerExpanded) { suggestion in
 -            context.send(viewAction: .selectedSuggestion(suggestion))
 +        VStack(spacing: 0) {
++            // iphoneblog: above the ＠ list in a room with imported Slack authors (hub#52). Not
++            // under it: the list shows four and a half rows, the half one telling that it
++            // scrolls, and a hint right under that cut-off row looked as if it covered the
++            // person in it (ios#353). Above, the half row borders the composer as in every room.
++            if context.viewState.showsImportedListHint {
++                importedAuthorsHint
++            }
 +            CompletionSuggestionView(mediaProvider: context.mediaProvider,
 +                                     items: context.viewState.suggestions,
 +                                     showBackgroundShadow: !context.composerExpanded) { suggestion in
 +                context.send(viewAction: .selectedSuggestion(suggestion))
 +            }
-+            // iphoneblog: under the ＠ list in a room with imported Slack authors (hub#52); its
-+            // background reaches up under the list's bottom padding, so no timeline shows between.
-+            if context.viewState.showsImportedListHint {
-+                importedAuthorsHint
-+                    .background(Color.compound.bgCanvasDefault.padding(.top, -16))
-+            }
          }
-+    }
-+    
+     }
+     
 +    /// iphoneblog: imported Slack authors can't be mentioned (ImportedAuthor.mentionHint).
 +    private var importedAuthorsHint: some View {
 +        Label {
@@ -78,8 +79,8 @@
 +        .padding(.vertical, 8)
 +        .background(Color.compound.bgCanvasDefault)
 +        .accessibilityIdentifier("imported-authors-mention-hint")
-     }
-     
++    }
++    
      private var topBar: some View {
          topBarLayout {
              mainTopBarContent
@@ -103,7 +104,7 @@
                  }
              }
          }
-@@ -134,11 +175,37 @@
+@@ -134,11 +176,37 @@
      private var mainTopBarContent: some View {
          ZStack(alignment: .bottom) {
              topBarLayout {
@@ -143,7 +144,7 @@
              }
              .opacity(context.viewState.isVoiceMessageModeActivated ? 0 : 1)
              
-@@ -252,7 +319,8 @@
+@@ -252,7 +320,8 @@
      }
      
      private var composerPlaceholder: String {

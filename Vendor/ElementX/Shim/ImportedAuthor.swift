@@ -4,7 +4,7 @@
 // Authors imported from Slack. The importer gives each of them a user in the `@slack_` namespace.
 // A reply never reaches the real person, so nothing may suggest they can be addressed (hub#51):
 // their avatar is black and white with a small Slack badge, wherever an avatar shows, and they
-// never appear in the ＠ list or as a mention. The composer says so under the ＠ list, and above
+// never appear in the ＠ list or as a mention. The composer says so above the ＠ list, and above
 // the send button when the text names one anyway; such a name goes out as plain text, with no
 // m.mentions entry (hub#52). This file is the one place that decides who counts;
 // ChatKit and the app (MemberAvatar, ProfileSheet) both compile it (project.yml), so all of it
@@ -21,7 +21,7 @@ nonisolated enum ImportedAuthor {
         userID.hasPrefix(prefix)
     }
 
-    /// The hint at the composer: under the ＠ list in a room with imported authors, and above the
+    /// The hint at the composer: above the ＠ list in a room with imported authors, and above the
     /// send button when the text names one anyway (hub#52; the web chat shows the same words).
     static let mentionHint = "Importierte Slack-Autoren kann man nicht erwähnen – sie bekommen keine Nachricht."
 

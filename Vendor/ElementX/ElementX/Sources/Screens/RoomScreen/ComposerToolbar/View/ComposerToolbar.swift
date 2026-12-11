@@ -102,18 +102,17 @@ struct ComposerToolbar: View {
     
     private var suggestionView: some View {
         VStack(spacing: 0) {
+            // iphoneblog: above the ＠ list in a room with imported Slack authors (hub#52). Not
+            // under it: the list shows four and a half rows, the half one telling that it
+            // scrolls, and a hint right under that cut-off row looked as if it covered the
+            // person in it (ios#353). Above, the half row borders the composer as in every room.
+            if context.viewState.showsImportedListHint {
+                importedAuthorsHint
+            }
             CompletionSuggestionView(mediaProvider: context.mediaProvider,
                                      items: context.viewState.suggestions,
                                      showBackgroundShadow: !context.composerExpanded) { suggestion in
                 context.send(viewAction: .selectedSuggestion(suggestion))
-            }
-            // iphoneblog: under the ＠ list in a room with imported Slack authors (hub#52); its
-            // background reaches up under the list's bottom padding (6 pt, CompletionSuggestionView),
-            // so no timeline shows between, and no further: at 16 pt it covered the last person
-            // in the list (ios#353).
-            if context.viewState.showsImportedListHint {
-                importedAuthorsHint
-                    .background(Color.compound.bgCanvasDefault.padding(.top, -6))
             }
         }
     }

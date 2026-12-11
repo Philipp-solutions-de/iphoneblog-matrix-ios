@@ -1,6 +1,6 @@
 import XCTest
 
-/// The hint under the ＠ list in a room with imported Slack authors covers no real person
+/// The hint at the ＠ list in a room with imported Slack authors sits above it and covers no real person
 /// (ios#353, a tester on 2026-12-11: "Hinweis für slack user überdeckt Auswahl der echten User").
 /// The test server's Allgemein has one imported author (scripts/test-homeserver.sh).
 final class MentionHintUITests: XCTestCase {
@@ -37,11 +37,14 @@ final class MentionHintUITests: XCTestCase {
         for person in people { XCTAssertTrue(person.waitForExistence(timeout: 10), "\(person) missing from the ＠ list") }
         sleep(1)
         save(app, "mention-hint")
+        // Above the list, not under its cut-off last row (the list shows four and a half rows).
         let hintFrame = hint.frame
         for person in people {
             let row = person.frame
             XCTAssertFalse(row.intersects(hintFrame.insetBy(dx: 0, dy: 0.5)),
                            "the hint \(hintFrame.integral) covers \(person.label) \(row.integral)")
+            XCTAssertLessThanOrEqual(hintFrame.maxY, row.minY + 0.5,
+                                     "the hint \(hintFrame.integral) is not above \(person.label) \(row.integral)")
         }
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "slack_")).firstMatch.exists,
                        "an imported author is in the ＠ list")
