@@ -85,17 +85,18 @@ App Store Connect → App Information → Age Rating. Apple's questionnaire (tie
 
 The app uses HTTPS, which is exempt, and ships the Matrix SDK's own cryptography (vodozemac:
 Curve25519, Ed25519, AES-256, HMAC-SHA-256, HKDF), standard algorithms not provided by iOS.
-Thorsten's answer (2026-12-09, ios#292): "Declare. App is only offered in DACH and Finnland".
+Thorsten's answer (2026-12-09, ios#292): "Declare."
 
-- **Availability**: Germany, Austria, Switzerland and Finland only (Pricing and Availability).
-  No France, so no ANSSI declaration.
+- **Availability**: Germany, Austria, Switzerland, Finland and the USA (Pricing and
+  Availability; the USA added on 2026-12-10, Thorsten: "USA auch"). No France, so no ANSSI
+  declaration.
 - **App Store Connect**: "Standard encryption algorithms instead of, or in addition to, using
   or accessing the encryption within Apple's operating system"; available in France: no.
 - **The live app** says `ITSAppUsesNonExemptEncryption = true` (`brand/live.env`,
   `USES_NON_EXEMPT_ENCRYPTION`; `scripts/configure.sh` writes it). If App Store Connect gives a
   key, it goes into `EXPORT_COMPLIANCE_CODE` there, and live builds stop asking. The beta app
   still says `false` so its TestFlight builds reach testers without an answer per upload.
-- **US**: nothing to file. A free mass-market app with standard encryption is 5D992.c, and since
+- **US**, where the app is offered: nothing to file. A free mass-market app with standard encryption is 5D992.c, and since
   BIS's rule of March 2021 it needs no annual self-classification report.
 
 ## The External Link Account Entitlement (one link to #one on the website)
@@ -206,20 +207,15 @@ Apple asks.
 
 ## Store listing
 
-`fastlane/metadata/{de-DE,en-US}/`, `fastlane/metadata/primary_category.txt`. The listing
-presents the app as a news app: free articles and #one, the paid content, are the product; the
-discussions exist to talk about the news (Thorsten, 2026-11-17).
-**No "Chat"** in name, subtitle, screenshots or the entitlement request (Thorsten, 2026-11-17);
-the words are #one, Community, #one-connect. **The name is "iPhoneBlog"**, option 1 (Thorsten,
-2026-11-21); "iPhoneBlog.de" if the store name is taken.
+`fastlane/metadata/{de-DE,en-US}/`, `fastlane/metadata/primary_category.txt`. The app is the
+companion to iPhoneBlog.de, a news site, not a chat app (Thorsten, 2026-12-10: "We don't want
+to be seen as a chat app"). The listing leads with the articles; comments and the #one members'
+rooms come second. **No "Chat"** in name, subtitle, description, screenshots or the entitlement
+request (Thorsten, 2026-11-17), and no voice messages, which the app does not have. Texts are
+plain language, short sentences. **The name is "iPhoneBlog"** (Thorsten, 2026-11-21); the
+subtitle is "Apple-News von iPhoneBlog.de" (28 characters).
 
-| | Name | Subtitle de | Subtitle en | Verdict |
-|---|---|---|---|---|
-| 1 | iPhoneBlog (10) | Apple-News, #one, Diskussion (28) | Apple news, #one, discussion (28) | **Recommended.** The publication's own name, which readers search for; the subtitle names the content first. Strongest for the reader-app case. |
-| 2 | iPhoneBlog Connect (18) | Apple-News, #one, Diskussion (28) | Apple news, #one, discussion (28) | Not recommended. "Connect" names the side effect, the talking, not the news, and reads as a social or messaging app; readers do not search for it. | |
-| 3 | iPhoneBlog #one (15) | Apple-News und Diskussion (25) | Apple news and discussion (25) | Possible. Names the paid content, which fits the reader-app case, but most articles are free; non-members may think the app is members only. |
-
-All within Apple's 30 characters (counted with spaces). Category: **primary News, no secondary.**
+Category: **primary News, no secondary.**
 Social Networking would invite the reviewer to judge the app as a social network first, and
 the reader-app case rests on it being a publication.
 
@@ -241,6 +237,10 @@ about the Passwords app, and a mention of Lena.
 5. `5_thread`: a thread in the members' room.
 6. `6_fuer-dich`: Für dich, the mention of Lena.
 7. `7_ich`: Ich, the profile and its five pages (Mitteilungen, #one, Privatsphäre, Konto, Über die App).
+
+The iPad set has four of them (1, 2, 4, 7): on the iPad's top tab bar the script's start
+tabs for 3, 5 and 6 land on the wrong page (an error on Mediathek, the room again, an empty
+Für dich), so those are left out until the script follows the iPad layout.
 
 No prices, no "Chat" in a caption; the tab is "#one". Take the shots from the build that is
 submitted: run the script on that commit.

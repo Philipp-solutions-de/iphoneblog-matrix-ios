@@ -1,1 +1,1 @@
-iPhoneBlog,iphone,apple,ios,mac,news,blog,magazine,discussion,comments,video,podcast,one,foyer
+iphone,apple,ios,ipad,mac,news,magazine,blog,german,comments,podcast,video,one,tech
