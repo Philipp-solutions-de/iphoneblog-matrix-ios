@@ -1,1 +1,1 @@
-iphone,apple,ios,ipad,mac,nachrichten,news,magazin,blog,kommentare,podcast,video,one,technik
+apple,ios,ipad,mac,news,magazin,technik,kommentare,podcast,video,chat,community,one,artikel
