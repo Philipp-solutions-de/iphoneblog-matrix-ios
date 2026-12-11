@@ -604,10 +604,10 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             // Missing twice, 3 s apart: a thread still loading its first page (a discussion the
             // server just made) brings the reply by itself, and a jump then took the reader away
             // from the start post (DiscussionUITests, v1.0.0-rc10's tag run, first try).
-            func shown() -> Bool { self.sheets.timelineController.timelineItems.contains { $0.id.eventID == newest } }
-            guard !shown() else { return }
+            guard !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }) else { return }
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, !shown() else { return }
+            guard !Task.isCancelled,
+                  !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }) else { return }
             MXLog.info("Thread \(rootEventID): newest reply not in the view, loading it from the server")
             coordinator.timelineContext.send(viewAction: .focusOnEventID(newest))
         }
