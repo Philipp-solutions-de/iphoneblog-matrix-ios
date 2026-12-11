@@ -39,7 +39,7 @@ final class MessageMenuUITests: XCTestCase {
         sleep(2)
         // Message text reports no frame to XCUITest; the newest message sits just above the
         // composer, so the long press goes there.
-        let above = composer.frame.minY - 24
+        let above = composer.frame.minY - 48
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.4, dy: above))
             .press(forDuration: 1.2)
 
@@ -84,7 +84,7 @@ final class MessageMenuUITests: XCTestCase {
         // Answer in the message's thread (a tap on it opens the thread), then copy that reply's link.
         composer.clearText()
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 24)).tap()
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48)).tap()
         XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 20), "the message's thread did not open")
         let reply = app.textViews["room-message_composer"].firstMatch
         _ = try sendAndLongPress(app, composer: reply, body: "Antwort \(Int(Date().timeIntervalSince1970))")
@@ -160,7 +160,7 @@ final class MessageMenuUITests: XCTestCase {
         XCTAssertTrue(sent.waitForExistence(timeout: 60), "the test message did not appear")
         sleep(2)
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 24))
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48))
             .press(forDuration: 1.2)
         return sent
     }

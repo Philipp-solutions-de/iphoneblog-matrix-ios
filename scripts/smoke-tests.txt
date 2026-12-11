@@ -31,3 +31,6 @@ DiscussionUITests/testMemberSeesTheRepliesOnTheFirstOpen
 OneHubUITests/testRoomsAndThreadsRows
 OneHubUITests/testVideosListsEveryEpisodeWithItsState
 SearchUITests/testFromARoomTheSwitchNarrowsTheSearchToIt
+# The long press on the newest message, just above the composer: a composer change that moves
+# it fails here, on the PR (v1.0.0-rc10's tag run caught it only in the full suite).
+MessageMenuUITests/testMenuIsGermanAndSelectsText

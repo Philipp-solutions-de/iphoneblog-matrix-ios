@@ -41,7 +41,7 @@ final class DeletedReplyUITests: XCTestCase {
 
         // Delete it: the newest message sits just above the composer.
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 24)).press(forDuration: 1.2)
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48)).press(forDuration: 1.2)
         let remove = app.buttons["Nachricht entfernen"]
         XCTAssertTrue(remove.waitForExistence(timeout: 15), "no Nachricht entfernen in the own reply's menu")
         remove.tap()

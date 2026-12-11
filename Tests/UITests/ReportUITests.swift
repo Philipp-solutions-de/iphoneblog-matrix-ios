@@ -34,7 +34,7 @@ final class ReportUITests: XCTestCase {
         sleep(2)
         // The newest message sits just above the composer (message rows report no frame).
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 24)).press(forDuration: 1.2)
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48)).press(forDuration: 1.2)
 
         let report = app.buttons["Melden"]
         XCTAssertTrue(report.waitForExistence(timeout: 15), "no Melden in another member's message menu")
