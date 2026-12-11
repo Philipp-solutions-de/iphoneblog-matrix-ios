@@ -124,7 +124,7 @@ final class ThreadHeaderUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 30))
         sleep(2)
         // As SwipeUITests swipes: 30 % to 90 % of the width, fast, along the newest row.
-        let y = composer.frame.minY - 44
+        let y = composer.frame.minY - 48
         let row = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.3, dy: y))
         row.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.9, dy: y)),
                   withVelocity: .fast, thenHoldForDuration: 0.05)
@@ -163,7 +163,7 @@ final class ThreadHeaderUITests: XCTestCase {
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 30), "no composer")
         let target = app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 44))
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48))
         target.doubleTap()
         sleep(1)
         save(app, "double-tap")
