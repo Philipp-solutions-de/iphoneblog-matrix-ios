@@ -225,7 +225,8 @@ to be seen as a chat app"). The listing leads with the articles; comments and th
 rooms come second. **No "Chat"** in name, subtitle, description, screenshots or the entitlement
 request (Thorsten, 2026-11-17), and no voice messages, which the app does not have. Texts are
 plain language, short sentences. **The name is "iPhoneBlog"** (Thorsten, 2026-11-21); the
-subtitle is "Apple-News von iPhoneBlog.de" (28 characters).
+German subtitle is "Mehr als nur mitlesen." (Thorsten, 2026-12-11; 22 characters). The English texts translate
+the German ones; the description adds "The articles are in German."
 
 Category: **primary News, no secondary.**
 Social Networking would invite the reviewer to judge the app as a social network first, and
