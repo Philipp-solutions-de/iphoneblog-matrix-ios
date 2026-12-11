@@ -108,10 +108,12 @@ struct ComposerToolbar: View {
                 context.send(viewAction: .selectedSuggestion(suggestion))
             }
             // iphoneblog: under the ＠ list in a room with imported Slack authors (hub#52); its
-            // background reaches up under the list's bottom padding, so no timeline shows between.
+            // background reaches up under the list's bottom padding (6 pt, CompletionSuggestionView),
+            // so no timeline shows between, and no further: at 16 pt it covered the last person
+            // in the list (ios#353).
             if context.viewState.showsImportedListHint {
                 importedAuthorsHint
-                    .background(Color.compound.bgCanvasDefault.padding(.top, -16))
+                    .background(Color.compound.bgCanvasDefault.padding(.top, -6))
             }
         }
     }
