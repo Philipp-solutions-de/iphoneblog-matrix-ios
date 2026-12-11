@@ -601,8 +601,13 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
                   let fetched = await ChatThreadActivity.shared.fetchRepliers?(roomID, rootEventID),
                   let newest = fetched.log.max(by: { $0.date < $1.date })?.eventID,
                   !Task.isCancelled else { return }
-            let shown = sheets.timelineController.timelineItems.contains { $0.id.eventID == newest }
-            guard !shown else { return }
+            // Missing twice, 3 s apart: a thread still loading its first page (a discussion the
+            // server just made) brings the reply by itself, and a jump then took the reader away
+            // from the start post (DiscussionUITests, v1.0.0-rc10's tag run, first try).
+            func shown() -> Bool { self.sheets.timelineController.timelineItems.contains { $0.id.eventID == newest } }
+            guard !shown() else { return }
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, !shown() else { return }
             MXLog.info("Thread \(rootEventID): newest reply not in the view, loading it from the server")
             coordinator.timelineContext.send(viewAction: .focusOnEventID(newest))
         }

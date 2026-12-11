@@ -73,7 +73,7 @@ final class ProfileUITests: XCTestCase {
         // The newest message sits just above the composer; its avatar is at the row's left,
         // level with the name above the text. Message rows report no frame to XCUITest.
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: 34, dy: composer.frame.minY - 57)).tap()
+            .withOffset(CGVector(dx: 34, dy: composer.frame.minY - 52)).tap()
 
         // A room admin (as Thorsten, and the tester who made the test room) first gets Element X's
         // member sheet with removal and ban; its "Profil ansehen" must lead to the profile.
