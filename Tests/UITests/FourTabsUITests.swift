@@ -95,6 +95,33 @@ final class FourTabsUITests: XCTestCase {
         save(app, "read-only-room")
     }
 
+    /// A room the pills leave out (#releases, opened from its hub tile): the bar still shows the
+    /// back button and the room's name (ios#354: there was no bar at all, no way back but the
+    /// edge swipe).
+    func testARoomOutsideThePillsHasItsNameAndAWayBack() throws {
+        let me = try TestServer.signIn(1)
+        let team = try TestServer.signIn(2)
+        defer { me.signOut(); team.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let releases = try team.createReadOnlyRoom("releases")
+        try team.send("Build \(stamp) ist live", in: releases)
+        try me.join(releases)
+        let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
+        try me.addChild(releases, toSpace: space, order: "x\(stamp)")
+        let app = launch(tab: "chat", room: releases)
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Build \(stamp) ist live")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 120), "the room did not open")
+        let title = app.descendants(matching: .any).matching(identifier: "one.roomBar.title").firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "no room name above #releases")
+        XCTAssertEqual(title.label, "#releases")
+        let back = app.buttons["one.roomBar.back"]
+        XCTAssertTrue(back.exists && back.isHittable, "no back button above #releases")
+        XCTAssertFalse(app.buttons.matching(identifier: "one-room").firstMatch.exists, "pills above a room they leave out")
+        save(app, "room-outside-the-pills")
+        back.tap()
+        XCTAssertTrue(message.waitForNonExistence(timeout: 10), "the back button did not leave #releases")
+    }
+
     /// More rooms than fit: a room with news out of sight leaves a dot at the edge.
     func testDotForANewsRoomOutOfSight() throws {
         let me = try TestServer.signIn(1)
