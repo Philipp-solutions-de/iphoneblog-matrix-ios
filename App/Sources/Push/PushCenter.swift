@@ -90,8 +90,10 @@ final class PushCenter: NSObject, ObservableObject {
 extension PushCenter: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        // In the foreground the room list shows the message; a banner would only repeat it.
-        [.badge]
+        // In the foreground the room list shows the message; a banner would only repeat it. Nor
+        // the push's number on the icon: while the app runs, the icon follows the tab badges,
+        // and the server's count left a number there after everything was read (ios#366).
+        []
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
