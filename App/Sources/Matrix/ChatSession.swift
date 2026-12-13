@@ -75,6 +75,10 @@ final class ChatSession: ObservableObject, ChatHost {
         self.router = router
         userID = try client.userId()
         AvatarStore.shared.client = client
+        foregroundWatch = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                                                 object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.iconMayHaveChanged() }
+        }
         refreshWatch = NotificationCenter.default.addObserver(forName: KeychainSessionDelegate.didSave, object: nil,
                                                               queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.authGuard.noteRefresh() }
@@ -611,13 +615,23 @@ final class ChatSession: ObservableObject, ChatHost {
     /// server's unread count, and the app never set it back: with everything read, the icon
     /// kept its "1" (Thorsten, #bugs 2026-12-02, "In the App all is read."). Zero clears it.
     private func setIconBadge(_ count: Int) {
-        guard count != iconBadge else { return }
-        iconBadge = count
+        writeIconBadge(iconBadge.update(count))
+    }
+
+    /// Back in front: a push may have set the icon while the app was away, so the app's count
+    /// goes on it again, even when that count has not changed (ios#366).
+    private func iconMayHaveChanged() {
+        writeIconBadge(iconBadge.iconMayHaveChanged())
+    }
+
+    private func writeIconBadge(_ count: Int?) {
+        guard let count else { return }
         Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
     }
 
-    /// The last number set on the icon; nil until the first, so a stale push number is replaced.
-    private var iconBadge: Int?
+    /// What the app last wrote on the icon, and its own count (IconBadge).
+    private var iconBadge = IconBadge()
+    private var foregroundWatch: NSObjectProtocol?
 
     // MARK: GIFs aus dem Chat
 
