@@ -232,6 +232,40 @@ final class BlogLoadUITests: XCTestCase {
         return mini
     }
 
+    /// The Blog page and an article start under the bars and keep inside the sides, on iPhone and
+    /// iPad (the app is portrait only, OrientationGate): the web view keeps no room of its own
+    /// since ios#368. The article's comments still come under it.
+    func testPageTopsAndSidesClearTheBars() throws {
+        let app = try launch(tab: "blog", blog: "/blog/?app=1")
+        let web = app.webViews.firstMatch
+        // The iPad opens on Mediathek; its tab bar at the top has "Blog" as a button.
+        if !web.staticTexts["Artikel 1"].waitForExistence(timeout: 30) { app.buttons["Blog"].firstMatch.tap() }
+        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded")
+        for _ in 0..<3 { web.swipeDown(velocity: .fast) }
+        sleep(2)
+        attach(app, "top-blog")
+        assertClear(web.staticTexts["Artikel 1"], app, "the Blog page's first article")
+        let more = web.links["Weiterlesen 2"]
+        for _ in 0..<6 where !(more.exists && more.isHittable) { web.swipeUp(velocity: .slow) }
+        more.tap()
+        let title = web.staticTexts["Artikel unter /2026/11/14/artikel-2/"]
+        XCTAssertTrue(title.waitForExistence(timeout: 30), "article page not loaded")
+        XCTAssertTrue(app.otherElements["article.comments"].waitForExistence(timeout: 30), "no comments under the article")
+        sleep(1)
+        attach(app, "top-article")
+        assertClear(title, app, "the article's title")
+    }
+
+    /// Below every navigation bar near the top and inside the window's sides.
+    private func assertClear(_ element: XCUIElement, _ app: XCUIApplication, _ what: String) {
+        let frame = element.frame
+        let barBottom = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.frame.minY < 200 }
+            .map(\.frame.maxY).max() ?? 0
+        XCTAssertGreaterThanOrEqual(frame.minY, barBottom, "\(what) at \(frame) is under the navigation bar (to \(barBottom))")
+        XCTAssertGreaterThanOrEqual(frame.minX, app.frame.minX + 8, "\(what) at \(frame) touches the left edge")
+        XCTAssertLessThanOrEqual(frame.minX, app.frame.width * 0.5, "\(what) at \(frame) is pushed right")
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

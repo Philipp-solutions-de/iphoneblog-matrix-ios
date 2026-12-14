@@ -155,6 +155,87 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-article-not-discussion")
     }
 
+    /// At the end of an article opened from the search, "Mitdiskutieren" sits above the bar at
+    /// the bottom, not under it (hub#100: in the Blog tab it did, from the search it was covered).
+    func testMitdiskutierenAtAnArticlesEndClearsTheBottomBar() throws {
+        try mitdiskutierenClearsTheBottomBar(launch())
+    }
+
+    /// The same signed in, as the tester was: five tabs (ios#368).
+    func testMitdiskutierenClearsTheBottomBarForAMember() throws {
+        let app = try launchMember()
+        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in as a member")
+        try mitdiskutierenClearsTheBottomBar(app)
+    }
+
+    /// The tops of the Blog page and of an article from the search start under the navigation
+    /// bar, not under the status bar or the Dynamic Island, and the text keeps inside the sides.
+    /// The web view keeps no room of its own since ios#368.
+    func testPageTopsClearTheBars() throws {
+        try pageTopsClearTheBars(launch(), "out")
+    }
+
+    func testPageTopsClearTheBarsForAMember() throws {
+        let app = try launchMember()
+        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in as a member")
+        try pageTopsClearTheBars(app, "member")
+    }
+
+    private func pageTopsClearTheBars(_ app: XCUIApplication, _ who: String) throws {
+        let blog = app.tabBars.buttons["Blog"].firstMatch
+        if blog.waitForExistence(timeout: 10) { blog.tap() }
+        let web = app.webViews.firstMatch
+        let first = web.staticTexts["Artikel 1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60), "blog page not loaded (\(who))")
+        for _ in 0..<3 { web.swipeDown(velocity: .fast) }
+        sleep(2)
+        attach(app, "top-blog-\(who)")
+        assertClear(first, app, "the Blog page's first article (\(who))")
+
+        search(app, "akku")
+        let post = hits(app, containing: "Beitrag 6 ").firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit (\(who))")
+        post.tap()
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open (\(who))")
+        let title = app.webViews.firstMatch.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Artikel unter'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 30), "no article title (\(who))")
+        sleep(2)
+        attach(app, "top-article-\(who)")
+        assertClear(title, app, "the article's title (\(who))")
+    }
+
+    /// Below every navigation bar on screen and inside the window's sides.
+    private func assertClear(_ element: XCUIElement, _ app: XCUIApplication, _ what: String) {
+        let frame = element.frame
+        let barBottom = app.navigationBars.allElementsBoundByIndex.filter { $0.exists && $0.frame.minY < 200 }
+            .map(\.frame.maxY).max() ?? 0
+        XCTAssertGreaterThanOrEqual(frame.minY, barBottom, "\(what) at \(frame) is under the navigation bar (to \(barBottom))")
+        XCTAssertGreaterThanOrEqual(frame.minX, app.frame.minX + 8, "\(what) at \(frame) touches the left edge")
+        XCTAssertLessThanOrEqual(frame.minX, app.frame.width * 0.5, "\(what) at \(frame) is pushed right")
+    }
+
+    private func mitdiskutierenClearsTheBottomBar(_ app: XCUIApplication) throws {
+        // A long post whose picture grows after the load, as the tester's review (fixture: post 6).
+        search(app, "akku")
+        let post = hits(app, containing: "Beitrag 6 ").firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit")
+        post.tap()
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open over the search")
+        sleep(3)
+        let join = app.buttons["article.comments.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 30), "no Mitdiskutieren under the article")
+        // To the page's very end: the last swipes change nothing once it is there.
+        let web = app.webViews.firstMatch
+        for _ in 0..<8 { web.swipeUp(velocity: .fast) }
+        sleep(1)
+        attach(app, "search-post-end")
+        let bars = app.tabBars.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
+        let barTop = bars.map(\.frame.minY).min() ?? app.frame.maxY
+        XCTAssertLessThanOrEqual(join.frame.maxY, barTop,
+                                 "Mitdiskutieren \(join.frame) is under the bottom bar (top at \(barTop)), bars: \(bars.map(\.frame))")
+        XCTAssertTrue(join.isHittable, "Mitdiskutieren is covered")
+    }
+
     /// The filter pills stay over the hits once they show, a pill narrows the same word, and the
     /// back button top left returns to the tab the search was opened from (#313).
     func testThePillsStayOverTheHitsAndBackLeavesTheSearch() throws {
@@ -207,27 +288,7 @@ final class SiteSearchUITests: XCTestCase {
     /// (Thorsten, 2026-12-06: "Max 5"); its hits come from blog and #one, and a video post opens
     /// its episode page, not the article (Thorsten, 2026-12-06), while an article stays one.
     func testAMemberSeesFiveTabsAndAVideoPostOpensItsEpisode() throws {
-        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
-              let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
-            throw XCTSkip("no test homeserver configured")
-        }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
-            "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
-            "IPHONEBLOG_BLOG_API": "\(fixture)/api",
-            "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
-            "IPHONEBLOG_START_TAB": "blog",
-            "IPHONEBLOG_EPISODES_FIXTURE": "1",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": user,
-            "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        let app = try launchMember()
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in as a member")
         XCTAssertTrue(searchTab(app).waitForExistence(timeout: 10), "no search tab beside four tabs")
         for tab in ["Blog", "one", "Für dich", "Ich"] {
@@ -279,6 +340,32 @@ final class SiteSearchUITests: XCTestCase {
     /// A post a hit opened, over the search (SearchPostPage).
     private func postPage(_ app: XCUIApplication) -> XCUIElement {
         app.navigationBars["Beitrag"]
+    }
+
+    /// Signed in as a member on the test homeserver (five tabs).
+    private func launchMember() throws -> XCUIApplication {
+        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
+              let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
+            throw XCTSkip("no test homeserver configured")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
+            "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
+            "IPHONEBLOG_BLOG_API": "\(fixture)/api",
+            "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
+            "IPHONEBLOG_START_TAB": "blog",
+            "IPHONEBLOG_EPISODES_FIXTURE": "1",
+            "IPHONEBLOG_HOMESERVER": server,
+            "IPHONEBLOG_DEV_USER": user,
+            "IPHONEBLOG_DEV_PASSWORD": password,
+            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
+            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
+            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
+        ]
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        SharedApp.launch(app)
+        return app
     }
 
     /// A finger from the left edge to the right: the system's back swipe.

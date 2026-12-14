@@ -145,8 +145,18 @@ def article(path):
     # The article's own "Kommentare lesen", as the theme prints it under a single article; the app
     # hides it and shows the comments under the page (#319).
     href = "iphoneblog-chat://diskussion?url=" + urllib.parse.quote("https://www.iphoneblog.de" + path, safe="")
-    return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>'
-            f'<body class="app-view"><article><h1>Artikel unter {html.escape(path)}</h1><p>Text.</p>'
+    # Post 6 is long, as a real review, and its picture takes its height only after the load
+    # (ios#368: the page's end is found after it has grown).
+    long = ""
+    if "/post-6/" in path:
+        long = ('<div id="pic" style="height:0;background:#4a948d"></div>'
+                + "".join(f"<p>Absatz {n}: Richtig schwierig ist das alles nicht, aber lang.</p>" for n in range(40))
+                + '<script>setTimeout(() => { document.getElementById("pic").style.height = "600px" }, 1500)</script>')
+    # Post 6 has the theme's viewport too: the page runs under the bars (viewport-fit=cover).
+    viewport = ("minimum-scale=1.0, initial-scale=1, width=device-width, viewport-fit=cover" if long else "width=device-width")
+    return ('<!doctype html><html><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="{viewport}"></head>'
+            f'<body class="app-view"><article><h1>Artikel unter {html.escape(path)}</h1><p>Text.</p>{long}'
             f'<p class="post__discussion"><a class="discussion" data-app-discussion href="{href}">Kommentare lesen</a></p>'
             '</article></body></html>')
 
