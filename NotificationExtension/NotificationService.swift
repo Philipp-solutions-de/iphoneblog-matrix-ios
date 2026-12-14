@@ -22,6 +22,9 @@ final class NotificationService: UNNotificationServiceExtension {
         bestAttempt = content
 
         let userInfo = request.content.userInfo
+        // The server's count on the icon: the push carries it as `unread_count`, and without
+        // this the icon stayed as it was until the app was opened (PushBadge, ios#373).
+        if let badge = PushBadge.badge(from: userInfo) { content.badge = badge }
         guard let roomID = userInfo["room_id"] as? String,
               let eventID = userInfo["event_id"] as? String else {
             return deliver()
