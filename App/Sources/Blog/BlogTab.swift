@@ -216,6 +216,11 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.scrollView.refreshControl = refresh
         webView.scrollView.alwaysBounceHorizontal = false
         webView.scrollView.showsHorizontalScrollIndicator = false
+        // The room under the page is the app's alone (setBottomBar): the web view keeps none of its
+        // own. It kept the bar's height until a page with viewport-fit=cover (the blog's theme)
+        // loaded and then none, after the app had subtracted it; "Mitdiskutieren" stayed under
+        // the bar in an article opened from the search (ios#368).
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
         #if DEBUG && targetEnvironment(simulator)
         if TestGate.cookie() != nil {
             // Set before the first request, or the first page meets the gate (TestGate.swift).
