@@ -69,14 +69,20 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          INVITE_EMAIL: ${{ inputs.email }}
           INVITE_GROUP: ${{ inputs.group }}
           TEAM_INVITE: ${{ inputs.team }}
-          INVITE_FIRST: ${{ inputs.first }}
-          INVITE_LAST: ${{ inputs.last }}
           TESTERS_CHECK: ${{ inputs.check }}
           TESTERS_FIX: ${{ inputs.fix }}
+        # The address and the names never go through `env:` or `${{ }}`: the runner prints both
+        # in the log before any command runs, and this repository is public. They are read from
+        # the event file and masked before anything can print them.
         run: |
-          # The address stays out of the log.
-          if [ -n "$INVITE_EMAIL" ]; then echo "::add-mask::$INVITE_EMAIL"; fi
+          read_input() { jq -r --arg k "$1" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH"; }
+          INVITE_EMAIL="$(read_input email)"
+          INVITE_FIRST="$(read_input first)"
+          INVITE_LAST="$(read_input last)"
+          for value in "$INVITE_EMAIL" "$INVITE_FIRST" "$INVITE_LAST"; do
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done
+          export INVITE_EMAIL INVITE_FIRST INVITE_LAST
           bundle exec fastlane ios testers
