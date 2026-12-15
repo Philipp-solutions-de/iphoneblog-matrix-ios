@@ -1,0 +1,187 @@
+name: Nightly iPad tests
+
+# No other UI test runs on an iPad, so the iPad layout breaks unseen (ios#393). Every night the
+# tests scripts/ipad-tests.txt lists run on main, on one iPad simulator, one shard, on our own
+# Macs only, never on GitHub's hosted runners (Thorsten, 2026-12-15; docs/mac-runner.md,
+# "Nightly iPad run"). A red scheduled run opens or updates one issue (label ipad-failure).
+#
+# **Three slots, as in nightly.yml:** GitHub delivers this repository's schedules 7 to 12 hours
+# late, so the first slot that arrives runs and the later ones skip. Each slot sits 2.5 hours
+# after one of nightly.yml's, behind its full run. A run skips when main already passed an iPad
+# run, or when an iPad run started in the last 20 hours: one run a day at most.
+on:
+  schedule:
+    - cron: "47 21 * * *"   # 21:47 UTC
+    - cron: "47 0 * * *"    # 00:47 UTC
+    - cron: "47 3 * * *"    # 03:47 UTC, 04:47 Berlin in winter
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipad-nightly
+  cancel-in-progress: false
+
+jobs:
+  due:
+    name: Is a run due?
+    # On GitHub's Ubuntu runner: the repository is public, so its minutes are free.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A hand start always runs.
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          head="$(gh api "repos/$GH_REPO/commits/main" --jq .sha)"
+          last="$(gh run list --workflow ipad-nightly.yml --branch main --limit 20 \
+            --json headSha,conclusion --jq '[.[] | select(.conclusion == "success")][0].headSha // ""')"
+          if [[ "$head" == "$last" ]]; then
+            echo "main ($head) already passed an iPad run; nothing to test" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          since="$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+          recent="$(gh run list --workflow ipad-nightly.yml --branch main --limit 20 \
+            --json createdAt,conclusion,url,databaseId \
+            --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .createdAt >= \"$since\" and .conclusion != \"cancelled\" and .conclusion != \"skipped\")][0].url // \"\"")"
+          if [[ -n "$recent" ]]; then
+            echo "an iPad run started in the last 20 hours ($recent); this slot skips" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+  # The job id is `test` on purpose: the Macs' runner hook takes a simulator slot only for the
+  # jobs `test` and `perf` (scripts/mac-runner/simulator-slot.sh, docs/mac-runner.md "Simulator
+  # slots"). The build runs in this job too, holding the slot a few minutes longer: at night the
+  # Macs are idle, and one job saves handing the products between jobs.
+  test:
+    name: iPad tests
+    needs: due
+    if: needs.due.outputs.run == 'true'
+    # Our own Macs, never GitHub's (no hosted fallback): the run waits for a free instance.
+    runs-on: [self-hosted, macOS]
+    # Room for the wait for a simulator slot behind another run's shard (build.yml, "test").
+    timeout-minutes: 180
+    env:
+      DEVICE_TYPE: iPad Pro 11-inch (M5)
+      TEST_WITHOUT_BUILDING: "1"
+    steps:
+      - name: Start the clock
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Its own simulator beside the instance's iPhone (its .env's DEVICE_NAME), and its own
+      # golden one ("<name> iPad (golden)"): build.sh finds a simulator by name alone.
+      - name: The iPad simulator's name
+        run: echo "DEVICE_NAME=${DEVICE_NAME:-ci} iPad" >> "$GITHUB_ENV"
+
+      - name: Low priority (self-hosted Mac)
+        run: nohup scripts/mac-runner/lower-priority.sh >/dev/null 2>&1 &
+
+      - name: Xcode
+        timeout-minutes: 10
+        run: scripts/ci-xcode.sh
+
+      - name: Install tools
+        run: scripts/install-xcodegen.sh build/tools >> "$GITHUB_PATH"
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+
+      - name: Generate the project
+        run: scripts/configure.sh
+
+      - name: Build the app and the UI test bundle
+        timeout-minutes: 45
+        env:
+          SPM_DIR: ${{ format('{0}/spm', runner.workspace) }}
+        run: |
+          scripts/mac-runner/one-build.sh scripts/build.sh build-for-testing
+          echo "BUILT=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Which UI tests
+        timeout-minutes: 10
+        run: |
+          scripts/build.sh enumerate-ui
+          scripts/ui-shards.py build/ui-tests.json --smoke scripts/ipad-tests.txt > build/ui-shard.txt
+          cat build/ui-shard.txt
+
+      - name: Start a test homeserver
+        timeout-minutes: 10
+        run: scripts/test-homeserver.sh start
+
+      - name: UI tests on the iPad
+        timeout-minutes: 60
+        run: |
+          set -a; . build/test-homeserver.env; set +a
+          UI_TESTS_FILE=build/ui-shard.txt scripts/build.sh ui
+
+      - name: Stop the test homeserver
+        if: always()
+        run: scripts/test-homeserver.sh stop
+
+      - name: Mac time
+        if: always()
+        run: |
+          now=$(date +%s)
+          build=$(( ${BUILT:-$now} - STARTED )); total=$(( now - STARTED ))
+          echo "Mac time: build $(( build / 60 ))m$(( build % 60 ))s, all $(( total / 60 ))m$(( total % 60 ))s on $RUNNER_NAME" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The job's processes and their priority
+        if: always()
+        run: scripts/mac-runner/lower-priority.sh report
+
+      - name: Shut down the iPad simulator
+        if: always()
+        run: scripts/mac-runner/shutdown-simulator.sh
+
+      - name: Failure screenshots
+        if: failure()
+        timeout-minutes: 10
+        run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-ipad
+          path: |
+            build/*.log
+            build/synapse/homeserver.log
+            build/shots
+          if-no-files-found: ignore
+
+  report:
+    name: Report a red iPad run
+    needs: [due, test]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create ipad-failure --color B60205 --description "Nightly iPad run is red" 2>/dev/null || true
+          open="$(gh issue list --label ipad-failure --state open --json number --jq '.[0].number')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Still red: $RUN_URL"
+          else
+            gh issue create --title "Nightly iPad run failed" --label ipad-failure --body "$RUN_URL"
+          fi

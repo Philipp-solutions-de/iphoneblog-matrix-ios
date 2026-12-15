@@ -18,6 +18,13 @@ import Foundation
 /// as its Beitragsdiskussion. The chat server's apple-app-site-association names the app for
 /// "/r/*" and for "/" with any fragment, so iOS hands both forms to the app when it is installed.
 /// matrix.to links to rooms and messages keep working.
+///
+/// The live app also reads the permanent link domain (hub#107, ios#428):
+///
+///   https://ipho.fi/r/<room>[/$<event>]             the same path, the same segments
+///
+/// ipho.fi redirects /r/* to the web chat, so a link outlives the chat's move to
+/// www.iphoneblog.de. Its host comes from brand.env (CHAT_LINK_URL); beta's is the test chat.
 struct ChatLink: Equatable {
     /// A room by alias (full, "#one-chat:iphoneblog.de") or by ID ("!abc…", room v12 has no server).
     let room: String
@@ -31,6 +38,9 @@ struct ChatLink: Equatable {
     /// The web chat's origin and our server name, from brand.env.
     static var base: URL { URL(string: Brand.homeserverURL)! } // swiftlint:disable:this force_unwrapping
     static var serverName: String { Brand.serverName }
+    /// The origin share links name, from brand.env: live the permanent link domain ipho.fi
+    /// (hub#107: ipho.fi/r/* redirects to the web chat, wherever it lives), beta the test chat.
+    static var linkBase: URL { URL(string: Brand.chatLinkURL)! } // swiftlint:disable:this force_unwrapping
 
     // MARK: Build
 
@@ -68,9 +78,18 @@ struct ChatLink: Equatable {
 
     /// Our chat links and matrix.to links to a room or a room's message. Users, other hosts and
     /// the web chat's own view states (#/<room>/t/…) return nil; the caller opens those as before.
-    static func parse(_ url: URL) -> ChatLink? {
+    static func parse(_ url: URL) -> ChatLink? { parse(url, linkBase: linkBase) }
+
+    /// `linkBase` is there for the tests; the app always reads its own brand's. (No default
+    /// argument: `ChatLink.parse` stays usable as a `(URL) -> ChatLink?`.)
+    static func parse(_ url: URL, linkBase: URL) -> ChatLink? {
         guard url.scheme == "https", let host = url.host?.lowercased() else { return nil }
         let fragment = url.fragment(percentEncoded: true) ?? ""
+        // The link domain (ipho.fi on live) knows only /r/<room>[/$<event>].
+        if host == linkBase.host?.lowercased(), host != base.host?.lowercased() {
+            let path = url.path(percentEncoded: true)
+            return path.hasPrefix("/r/") ? parseOwn(String(path.dropFirst(3))) : nil
+        }
         if host == base.host?.lowercased() {
             let path = url.path(percentEncoded: true)
             // /r/<room>[/$<event>]: the form both apps write (web #80 and #111, iOS #287).

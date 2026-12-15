@@ -54,6 +54,7 @@ enum Brand {
 
     static let serverName = "$MATRIX_SERVER_NAME"
     static let homeserverURL = "$MATRIX_HOMESERVER_URL"
+    static let chatLinkURL = "$CHAT_LINK_URL"
 
     static let oauthClientID = "$OAUTH_CLIENT_ID"
     static let oauthIssuerURL = "$OAUTH_ISSUER_URL"

@@ -84,6 +84,42 @@ final class ChatLinkTests: XCTestCase {
         XCTAssertNil(ChatLink.parse(URL(string: "http://\(host)/r/one-chat/$ev")!))
     }
 
+    /// The live app's link domain (hub#107, ios#428): ipho.fi/r/<room>[/$<event>] reads like the
+    /// chat's own /r/ form. The tests pass the live link base, since they build with either brand.
+    func testReadsTheLinkDomain() {
+        let ipho = URL(string: "https://ipho.fi")!
+        func parse(_ string: String) -> ChatLink? { ChatLink.parse(URL(string: string)!, linkBase: ipho) }
+        XCTAssertEqual(parse("https://ipho.fi/r/one-chat"), ChatLink(room: "#one-chat:\(server)"))
+        XCTAssertEqual(parse("https://ipho.fi/r/one-chat/$Ev3nt_x-Y"),
+                       ChatLink(room: "#one-chat:\(server)", eventID: "$Ev3nt_x-Y"))
+        XCTAssertEqual(parse("https://IPHO.FI/r/%21abcDEF_12%3Aiphoneblog.de/$reply%2Bx"),
+                       ChatLink(room: "!abcDEF_12:iphoneblog.de", eventID: "$reply+x"))
+        XCTAssertEqual(parse("https://ipho.fi/r/blog/%24root/?via=x#top"),
+                       ChatLink(room: "#blog:\(server)", eventID: "$root"))
+        // ipho.fi carries nothing but /r/: no fragment form, no other paths, no plain http.
+        for string in ["https://ipho.fi/", "https://ipho.fi/#/one-chat/$ev", "https://ipho.fi/r/",
+                       "https://ipho.fi/rooms/one-chat", "https://ipho.fi/r/one-chat/$ev/more",
+                       "https://ipho.fi/r/%21abc%2F..%2Fevil/$ev", "https://ipho.fi/r/one-chat/ev",
+                       "http://ipho.fi/r/one-chat", "https://www.ipho.fi/r/one-chat"] {
+            XCTAssertNil(parse(string), string)
+        }
+        // Every older form still opens next to it.
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/r/one-chat/$ev")!, linkBase: ipho),
+                       ChatLink(room: "#one-chat:\(server)", eventID: "$ev"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "\(chat)/#/one-chat/$ev")!, linkBase: ipho),
+                       ChatLink(room: "#one-chat:\(server)", eventID: "$ev"))
+        XCTAssertEqual(ChatLink.parse(URL(string: "https://matrix.to/#/!abc:iphoneblog.de/$ev")!, linkBase: ipho),
+                       ChatLink(room: "!abc:iphoneblog.de", eventID: "$ev"))
+    }
+
+    /// The brand's own link base: live names ipho.fi, beta its test chat (brand/*.env).
+    func testLinkBaseFollowsTheBrand() {
+        let expected = Brand.app == "live" ? "ipho.fi" : ChatLink.base.host
+        XCTAssertEqual(ChatLink.linkBase.host, expected)
+        XCTAssertEqual(ChatLink.parse(URL(string: "https://\(ChatLink.linkBase.host!)/r/one-chat")!),
+                       ChatLink(room: "#one-chat:\(server)"))
+    }
+
     /// The path form the apps write and the older fragment form of the same message are the
     /// same link: links shared before iOS #287 keep opening.
     func testPathAndFragmentFormAgree() {
