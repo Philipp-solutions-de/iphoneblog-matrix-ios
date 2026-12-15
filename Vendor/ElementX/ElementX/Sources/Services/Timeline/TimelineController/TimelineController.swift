@@ -147,7 +147,7 @@ class TimelineController: TimelineControllerProtocol {
                 let roomID = roomProxy.id, upTo = item.timestamp
                 Task { @MainActor in ChatThreadActivity.shared.noteReceipt(roomID: roomID, rootEventID: threadRootEventID, upTo: upTo) }
             }
-            ChatReadPositions.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
+            ChatReadStart.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
         }
     }
     

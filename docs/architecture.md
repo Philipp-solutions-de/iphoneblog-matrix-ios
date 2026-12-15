@@ -254,6 +254,16 @@ and refusals counted before it, never count. The app restores its session once p
 second restore after iOS rebuilt the scene ran two clients that refreshed the same token 45 ms
 apart, which MAS treats as reuse and answers by revoking the session (Alex's logouts,
 2026-11-17).
+**Where a room opens.** The reading position is this account's read receipt (ios#416), so it is
+the same on every device and in the web chat: a room opens with the first message of someone
+else after the newest of its receipts (main or unthreaded, public or private) on top, with "Zum
+Ende springen"; with nothing unread, at the end. The room screen asks the server before it opens
+(Shim `ChatReadStart`: the SDK's receipts, then `/context` on the receipt, at most 2 s, else the
+end); a thread takes its first new reply from `ChatThreadActivity` by the same receipts. Scrolling
+back and leaving is not remembered, since a receipt never moves back. Until ios#416 the position
+was the message at the top of the screen, kept on the device only (`ChatReadPositions`, removed
+with its UserDefaults keys).
+
 **The Neu divider.** A room shows "Neu" above the first message after the reader's
 `m.fully_read`, which moves only when the reader leaves the room (Shim `ChatScreens`,
 `moveFullyRead`). The SDK draws its read marker only when that event came with the room's first

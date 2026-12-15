@@ -1,0 +1,69 @@
+import IBChatKit
+import XCTest
+
+/// Where a room opens (ios#416): the first message of someone else after this account's newest
+/// read receipt; nothing unread opens at the end (ChatReadStart).
+@MainActor
+final class ReadStartTests: XCTestCase {
+    private typealias Event = ChatReadStart.Event
+    private let me = "@me:x"
+
+    func testOpensOnTheFirstMessageAfterTheReceipt() {
+        let after = [Event(id: "$1", sender: "@a:x", type: "m.room.message"),
+                     Event(id: "$2", sender: "@b:x", type: "m.room.message")]
+        XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$1")
+    }
+
+    func testNothingAfterTheReceiptOpensAtTheEnd() {
+        XCTAssertNil(ChatReadStart.firstUnread(after: [], ownUserID: me))
+    }
+
+    func testOwnMessageReadsWhatCameBefore() {
+        let after = [Event(id: "$1", sender: "@a:x", type: "m.room.message"),
+                     Event(id: "$2", sender: me, type: "m.room.message"),
+                     Event(id: "$3", sender: "@a:x", type: "m.room.message")]
+        XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$3")
+        XCTAssertNil(ChatReadStart.firstUnread(after: Array(after.prefix(2)), ownUserID: me))
+    }
+
+    func testThreadRepliesEditsAndOtherEventsAreSkipped() {
+        let after = [Event(id: "$reply", sender: "@a:x", type: "m.room.message", relType: "m.thread"),
+                     Event(id: "$edit", sender: "@a:x", type: "m.room.message", relType: "m.replace"),
+                     Event(id: "$reaction", sender: "@a:x", type: "m.reaction", relType: "m.annotation"),
+                     Event(id: "$name", sender: "@a:x", type: "m.room.name"),
+                     Event(id: "$reply2", sender: "@a:x", type: "m.room.message", relType: "m.reference"),
+                     Event(id: "$later", sender: "@b:x", type: "m.room.message")]
+        XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$reply2")
+    }
+
+    func testEncryptedMessagesCount() {
+        let after = [Event(id: "$e", sender: "@a:x", type: "m.room.encrypted")]
+        XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$e")
+    }
+
+    func testOwnThreadReplyDoesNotReadTheRoom() {
+        let after = [Event(id: "$1", sender: "@a:x", type: "m.room.message"),
+                     Event(id: "$mine", sender: me, type: "m.room.message", relType: "m.thread")]
+        XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$1")
+    }
+
+    /// Public and private, main and unthreaded receipts: the newest by server time is the position.
+    func testNewestReceiptWins() {
+        XCTAssertEqual(ChatReadStart.newest([("$old", 100), ("$new", 300), ("$mid", 200)]), "$new")
+        XCTAssertNil(ChatReadStart.newest([]))
+    }
+
+    /// The device-only store's data goes once; other keys stay.
+    func testStoredPositionsAreRemoved() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ReadStartTests"))
+        defaults.removePersistentDomain(forName: "ReadStartTests")
+        defer { defaults.removePersistentDomain(forName: "ReadStartTests") }
+        defaults.set(["readpos.@me:x.!r:x.main": 1.0], forKey: "readpos.index")
+        defaults.set(["event": "$e", "at": 1.0], forKey: "readpos.@me:x.!r:x.main")
+        defaults.set(true, forKey: "other")
+        ChatReadStart.removeStoredPositions(from: defaults)
+        XCTAssertNil(defaults.object(forKey: "readpos.index"))
+        XCTAssertNil(defaults.object(forKey: "readpos.@me:x.!r:x.main"))
+        XCTAssertEqual(defaults.object(forKey: "other") as? Bool, true)
+    }
+}

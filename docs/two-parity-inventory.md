@@ -30,7 +30,7 @@ alle Test grün sind. Ich will identisches Verhalten, Features und Optik."
 | Background → foreground shows a new message | testMessageWrittenInBackgroundShows | SyncResume |
 | Opens at the newest; jump-to-end button only away from the end | testOpensAtNewestAndJumpsToEnd | ReadPosition (part) |
 | Older history loads on scroll up without jumping | testScrollUpLoadsHistoryInPlace | none |
-| Read position restored after relaunch | testReadPositionRestored | ReadPosition.testRoomOpensWhereTheReaderStopped |
+| Opens at the first unread message (the read receipt, ios#416) | testReadPositionRestored | ReadPosition.testRoomOpensAtTheFirstUnreadMessage |
 | "Neu" divider at m.fully_read | testNeuDivider | ReadPosition.testFullyReadFollowsTheReader, FourTabs.testNeuDividerWithoutJumpPill |
 | Receipts reach the server; badge clears | testReadingClearsTheBadge | Receipts.testRoomReadToTheEndMovesTheUnthreadedReceipt |
 | Hidden events after the last message read too | testHiddenEventsAreReadToo | Receipts.testHiddenEventsAfterTheLastMessageAreReadToo |
@@ -112,7 +112,7 @@ alle Test grün sind. Ich will identisches Verhalten, Features und Optik."
 | Start post shows | testStartPostShows | ThreadName.testTheStartPostShowsInTheThread |
 | Thread naming (creator / member) | testThreadNaming | ThreadName.* |
 | Thread reply echo and count grows live | testThreadReplyEchoAndCount | none (Discussion only) |
-| Thread read position | testThreadReadPosition | ReadPosition.testThreadOpensWhereTheReaderStopped |
+| Thread opens at the first unread reply (ios#416) | testThreadReadPosition | ReadPosition.testThreadOpensAtTheFirstUnreadReply |
 | Receipts in threads accepted | testThreadReceipts | Receipts.testOpeningAThreadSendsNoReceipt… |
 
 ### G Search, profile, links (group `Navigation`)

@@ -266,11 +266,6 @@ class TimelineTableViewController: UIViewController {
         paginatePublisher.send()
     }
     
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        recordReadPosition() // iPhoneBlog
-    }
-    
     /// iPhoneBlog: a bar floating over the top of the timeline (`chatTimelineTopInset`). The table
     /// is flipped, so the visual top is its bottom inset. Not through the safe area: the flipped
     /// table would put that at the visual bottom, and its self-sizing cells there grow by it.
@@ -466,8 +461,6 @@ class TimelineTableViewController: UIViewController {
         }
         tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
         scrollDirectionPublisher.send(.bottom)
-        // iPhoneBlog: back at the newest (an animated scroll records when it ends).
-        if !animated { DispatchQueue.main.async { [weak self] in self?.recordReadPosition() } }
     }
     
     /// Scrolls to the oldest item in the timeline.
@@ -501,9 +494,11 @@ class TimelineTableViewController: UIViewController {
                 // Scrolling to the middle created a small bump in the timeline
                 // Using top, which is bottom in the reversed timeline helps with rendering
                 // in full long messages and images
-                // iPhoneBlog: a restored read position goes to the visual top (ChatReadPositions).
-                let position: UITableView.ScrollPosition = ChatReadPositions.shared.didRestore(eventID) ? .bottom : .top
+                // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart).
+                let isStart = ChatReadStart.shared.didOpen(eventID)
+                let position: UITableView.ScrollPosition = isStart ? .bottom : .top
                 tableView.scrollToRow(at: indexPath, at: position, animated: animated)
+                if isStart { settleStart(eventID: eventID) }
                 coordinator.send(viewAction: .scrolledToFocussedItem)
                 // Ensure VoiceOver focus happens after the scroll animation (if any)
                 DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
@@ -513,6 +508,26 @@ class TimelineTableViewController: UIViewController {
                 }
             }
         }
+    }
+    
+    /// iPhoneBlog: the start message's top edge right under the bar floating over the timeline.
+    /// `scrollToRow` stops at the adjusted inset, and the flipped table adds the safe area at the
+    /// screen's bottom (the tab bar) to it at the visual top: the message sat 83 pt, two or three
+    /// rows, below the bar. Again on the next run loop, once the rows below it are laid out.
+    private func settleStart(eventID: String) {
+        let settle = { [weak self] in
+            guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
+                  let indexPath = dataSource?.indexPath(for: key) else { return }
+            tableView.layoutIfNeeded()
+            let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
+            let delta = row.minY - max(topOverlayInset, view.safeAreaInsets.top)
+            guard abs(delta) > 0.5 else { return }
+            let inset = tableView.adjustedContentInset
+            let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
+            tableView.contentOffset.y = min(max(tableView.contentOffset.y - delta, -inset.top), highest)
+        }
+        settle()
+        DispatchQueue.main.async { settle() }
     }
     
     /// Checks whether or not pagination is needed in either direction and requests one if so.
@@ -634,47 +649,17 @@ extension TimelineTableViewController: UITableViewDelegate {
         isDraggingScrollView = false
         if !decelerate {
             scrollViewIsScrolling = false
-            recordReadPosition() // iPhoneBlog
         }
     }
     
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         sendLastVisibleItemReadReceipt()
         scrollViewIsScrolling = false
-        recordReadPosition() // iPhoneBlog
     }
     
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         scrollViewDidScroll(scrollView) // iPhoneBlog: settle "Zum Ende springen" where the jump ended
         sendLastVisibleItemReadReceipt()
-        recordReadPosition() // iPhoneBlog
-    }
-    
-    /// iPhoneBlog: where the reader is, for ChatReadPositions: the event at the top of the screen,
-    /// or nil at the newest message. Rooms and threads only.
-    private func recordReadPosition() {
-        let state = coordinator.context.viewState
-        let thread: String?
-        switch state.timelineKind {
-        case .live, .detached: thread = nil
-        case .thread(let rootEventID): thread = rootEventID
-        default: return
-        }
-        guard !timelineItemsIDs.isEmpty else { return }
-        ChatReadPositions.shared.record(topmostVisibleEventID(), user: state.ownUserID, room: state.roomID, thread: thread)
-    }
-    
-    /// The topmost fully visible item with an event; the table is flipped, so the highest row.
-    private func topmostVisibleEventID() -> String? {
-        let atNewest = tableView.contentOffset.y <= 1 && (isLive || paginationState.forward == .endReached)
-        guard !atNewest, let paths = tableView.indexPathsForVisibleRows?.sorted(by: >) else { return nil }
-        var partlyVisible: String?
-        for path in paths {
-            guard let id = dataSource?.itemIdentifier(for: path), let eventID = timelineItemsDictionary[id]?.identifier.eventID else { continue }
-            if tableView.bounds.contains(tableView.rectForRow(at: path)) { return eventID }
-            if partlyVisible == nil { partlyVisible = eventID }
-        }
-        return partlyVisible
     }
 }
 

@@ -122,9 +122,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                    mediaProvider: userSession.mediaProvider,
                    contentScannerService: userSession.contentScannerService)
         
-        // iPhoneBlog: no "Lädt" toast for a restored read position, which opens quietly and falls
-        // back to the newest message if its event is gone (ChatReadPositions).
-        if let focussedEventID, !ChatReadPositions.shared.isRestoring(focussedEventID) {
+        // iPhoneBlog: no "Lädt" toast for the first unread message a room opens on, which opens
+        // quietly and falls back to the newest message if its event is gone (ChatReadStart).
+        if let focussedEventID, !ChatReadStart.shared.isOpening(focussedEventID) {
             // The timeline controller will start loading a detached timeline.
             showFocusLoadingIndicator()
         }

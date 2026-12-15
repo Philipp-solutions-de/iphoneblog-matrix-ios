@@ -1,9 +1,10 @@
 import XCTest
 
-/// Tweetbot's read position (Thorsten, 2026-11-19): a room and a thread open where the reader
-/// stopped, with "Zum Ende springen" to the newest; at the newest they open there, without it.
-/// Kept on the device (ChatReadPositions). Rooms of their own in #one, so the shared channel's
-/// seeded messages stay in reach for other tests.
+/// The reading position is this account's read receipt (ios#416): a room and a thread open with
+/// the first unread message on top, on every device, with "Zum Ende springen" to the newest;
+/// with nothing unread they open at the end, without it. The receipt comes from the test
+/// harness, as another device or the web chat would send it. Rooms of their own in #one, so the
+/// shared channel's seeded messages stay in reach for other tests.
 final class ReadPositionUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -11,52 +12,48 @@ final class ReadPositionUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testRoomOpensWhereTheReaderStopped() throws {
+    func testRoomOpensAtTheFirstUnreadMessage() throws {
         let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); other.signOut() }
         let stamp = Int(Date().timeIntervalSince1970)
         let room = try makeRoom("Lesetest \(stamp)", me: me, other: other)
-        for n in 1...40 { try other.send("Lesen \(n) \(stamp)", in: room) }
+        var ids: [String] = []
+        for n in 1...40 { ids.append(try other.send("Lesen \(n) \(stamp)", in: room)) }
+        // Read up to "Lesen 15" elsewhere.
+        try me.readReceipt(ids[14], in: room, thread: nil)
 
         var app = launch(room: room)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
-        XCTAssertTrue(waitFor(30) { self.visible(app, "Lesen", 40, stamp) }, "the room does not open at the newest, \(shown(app, "Lesen", stamp))")
-        XCTAssertFalse(app.buttons["room.jumpToEnd"].exists, "a jump button at the newest")
-        for _ in 0..<4 { app.swipeDown(velocity: .slow) }
-        sleep(2)
-        let stopped = try XCTUnwrap(topmost(app, "Lesen", stamp), "no message on screen after scrolling up")
-        XCTAssertLessThan(stopped, 28, "scrolling up did not move: \(shown(app, "Lesen", stamp))")
-        XCTAssertTrue(app.buttons["room.jumpToEnd"].waitForExistence(timeout: 5), "no Zum Ende springen away from the newest")
-        attach(app, "readpos-stopped")
-
-        // Gone and back: a new launch reads the position from the device.
-        app.terminate()
-        app = launch(room: room)
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120))
-        XCTAssertTrue(waitFor(30) { abs((self.topmost(app, "Lesen", stamp) ?? 99) - stopped) <= 1 },
-                      "opened at \(topmost(app, "Lesen", stamp) ?? -1), stopped at \(stopped)")
+        XCTAssertTrue(waitFor(30) { self.topmost(app, "Lesen", stamp).map { abs($0 - 16) <= 1 } ?? false },
+                      "the room does not open at the first unread message (16), \(shown(app, "Lesen", stamp))")
+        XCTAssertFalse(visible(app, "Lesen", 40, stamp), "the room opened at the end")
         let jump = app.buttons["room.jumpToEnd"]
-        XCTAssertTrue(jump.waitForExistence(timeout: 10), "no Zum Ende springen at a restored position")
-        attach(app, "readpos-restored")
+        XCTAssertTrue(jump.waitForExistence(timeout: 10), "no Zum Ende springen at the first unread message")
+        attach(app, "readpos-first-unread")
         jump.tap()
         XCTAssertTrue(waitFor(30) { self.visible(app, "Lesen", 40, stamp) }, "Zum Ende springen did not show the newest, \(shown(app, "Lesen", stamp))")
         XCTAssertTrue(jump.waitForNonExistence(timeout: 10), "the jump button stays at the newest")
+        // The receipt for the newest goes out; then nothing is unread.
+        XCTAssertTrue(waitFor(30) { (try? me.receiptsCover(ids[39], in: room, thread: nil)) == true }, "no receipt for the newest message")
 
         app.terminate()
         app = launch(room: room)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120))
-        XCTAssertTrue(waitFor(30) { self.visible(app, "Lesen", 40, stamp) }, "left at the newest, it does not open there, \(shown(app, "Lesen", stamp))")
+        XCTAssertTrue(waitFor(30) { self.visible(app, "Lesen", 40, stamp) }, "read to the end, it does not open there, \(shown(app, "Lesen", stamp))")
         sleep(2)
-        XCTAssertFalse(app.buttons["room.jumpToEnd"].exists, "a jump button after leaving at the newest")
+        XCTAssertFalse(app.buttons["room.jumpToEnd"].exists, "a jump button with nothing unread")
     }
 
-    func testThreadOpensWhereTheReaderStopped() throws {
+    func testThreadOpensAtTheFirstUnreadReply() throws {
         let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); other.signOut() }
         let stamp = Int(Date().timeIntervalSince1970)
         let room = try makeRoom("Fadentest \(stamp)", me: me, other: other)
         let root = try other.send("Fadenanfang \(stamp)", in: room)
-        for n in 1...40 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }
+        var ids: [String] = []
+        for n in 1...40 { ids.append(try other.send("Faden \(n) \(stamp)", in: room, thread: root)) }
+        // Read up to "Faden 10" elsewhere, with the thread's own receipt.
+        try me.readReceipt(ids[9], in: room, thread: root)
 
         let app = launch(room: room)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
@@ -64,22 +61,12 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 30), "no thread row")
         row.tap()
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
-        XCTAssertTrue(waitFor(30) { self.visible(app, "Faden", 40, stamp) }, "the thread does not open at the newest, \(shown(app, "Faden", stamp))")
-        for _ in 0..<3 { app.swipeDown(velocity: .slow) }
-        sleep(2)
-        let stopped = try XCTUnwrap(topmost(app, "Faden", stamp), "no reply on screen after scrolling up")
-        XCTAssertLessThan(stopped, 28, "scrolling up did not move: \(shown(app, "Faden", stamp))")
-        attach(app, "readpos-thread-stopped")
-
-        app.tapBack()
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "back did not return to the room")
-        row.tap()
-        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30))
-        XCTAssertTrue(waitFor(30) { abs((self.topmost(app, "Faden", stamp) ?? 99) - stopped) <= 1 },
-                      "the thread opened at \(topmost(app, "Faden", stamp) ?? -1), stopped at \(stopped)")
+        XCTAssertTrue(waitFor(30) { self.topmost(app, "Faden", stamp).map { abs($0 - 11) <= 1 } ?? false },
+                      "the thread does not open at the first unread reply (11), \(shown(app, "Faden", stamp))")
+        XCTAssertFalse(visible(app, "Faden", 40, stamp), "the thread opened at the end")
         let jump = app.buttons["room.jumpToEnd"]
         XCTAssertTrue(jump.waitForExistence(timeout: 10), "no Zum Ende springen in the thread")
-        attach(app, "readpos-thread-restored")
+        attach(app, "readpos-thread-first-unread")
         jump.tap()
         XCTAssertTrue(waitFor(30) { self.visible(app, "Faden", 40, stamp) }, "Zum Ende springen did not show the newest reply, \(shown(app, "Faden", stamp))")
     }
@@ -168,8 +155,8 @@ final class ReadPositionUITests: XCTestCase {
             "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
             "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-            // Every other test starts without saved positions; these test them across a relaunch.
-            "IPHONEBLOG_KEEP_READPOS": "1",
+            // Other tests open rooms at the end; these test the start at the first unread message.
+            "IPHONEBLOG_READ_START": "1",
         ]
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         SharedApp.launch(app)
