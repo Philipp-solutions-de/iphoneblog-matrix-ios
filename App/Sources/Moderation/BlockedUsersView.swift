@@ -13,7 +13,7 @@ struct BlockedUsersView: View {
             }
             ForEach(users ?? [], id: \.self) { userID in
                 HStack {
-                    Text(userID).foregroundStyle(Theme.ink)
+                    Text(MentionsModel.shownID(userID)).foregroundStyle(Theme.ink)
                     Spacer()
                     Button("Aufheben") { Task { await unblock(userID) } }
                         .foregroundStyle(Theme.teal)

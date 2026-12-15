@@ -215,7 +215,7 @@ struct MeView: View {
                 Text(session.displayName ?? MentionsModel.localpart(session.userID))
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Theme.ink)
-                Text(session.userID)
+                Text(MentionsModel.shownID(session.userID))
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.ink3)
                 HStack(spacing: 12) {

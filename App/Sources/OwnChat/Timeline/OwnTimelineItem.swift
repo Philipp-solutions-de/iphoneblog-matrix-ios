@@ -143,7 +143,7 @@ extension OwnTimelineItem {
                 },
                 sendState: state, threadRootEventID: like.threadRoot, threadReplies: replies, inReplyToEventID: replyTo))
         case .roomMembership(let userID, let displayName, let change, _):
-            let who = displayName ?? userID
+            let who = displayName ?? MentionsModel.localpart(userID)
             switch change {
             case .joined?, .invitationAccepted?: return .state("\(who) ist beigetreten")
             case .left?: return .state("\(who) hat den Raum verlassen")
