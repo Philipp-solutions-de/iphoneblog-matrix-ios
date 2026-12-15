@@ -246,17 +246,20 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
     private let sheets: ChatSheets
     private var cancellables = Set<AnyCancellable>()
 
-    init(session: ChatKitSession, roomProxy: JoinedRoomProxyProtocol, presenter: ChatScreenPresenter, host: ChatKitHost) {
+    /// - Parameter firstUnread: the first message after this account's read receipt
+    ///   (ChatReadStart), on top when the room opens; nil opens it at the end.
+    init(session: ChatKitSession, roomProxy: JoinedRoomProxyProtocol, firstUnread: String?, presenter: ChatScreenPresenter,
+         host: ChatKitHost) {
         self.session = session
         self.roomProxy = roomProxy
         self.host = host
 
         let itemFactory = session.timelineItemFactory()
-        // Where the reader stopped here (ChatReadPositions), unless a search result is about to
-        // show a message of its own.
+        // The first unread message (ChatReadStart), unless a search result is about to show a
+        // message of its own.
         let pending = ChatFocusRequests.shared.pending
         let readPosition = pending?.roomID == roomProxy.id && pending?.threadRootEventID == nil ? nil
-            : ChatReadPositions.shared.restore(user: roomProxy.ownUserID, room: roomProxy.id, thread: nil)
+            : ChatReadStart.shared.start(firstUnread)
         let timelineController = session.timelineControllerFactory.buildTimelineController(roomProxy: roomProxy,
                                                                                             initialFocussedEventID: readPosition,
                                                                                             timelineItemFactory: itemFactory,
@@ -318,7 +321,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
     /// stayed days old (Thorsten's #one/Allgemein, build 178). On leaving, it moves to the newest
     /// message the reader's receipts named this visit; never backwards.
     func moveFullyRead() {
-        let seen = Set(ChatReadPositions.shared.takeSeen(room: roomProxy.id))
+        let seen = Set(ChatReadStart.shared.takeSeen(room: roomProxy.id))
         guard !seen.isEmpty else { return }
         let loaded = timelineController.timelineItems.compactMap { $0.id.eventID } // oldest first
         guard let newest = loaded.lastIndex(where: seen.contains) else { return }
@@ -508,6 +511,10 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         roomID = roomProxy.id
         self.rootEventID = rootEventID
         let itemFactory = session.timelineItemFactory()
+        // The first reply after this account's receipt (ChatReadStart), asked while the
+        // timeline builds; not needed when a link names a reply.
+        let linked = ChatFocusRequests.shared.pending.map { $0.roomID == roomProxy.id && $0.threadRootEventID == rootEventID } ?? false
+        async let firstNew = linked || !ChatReadStart.isOn ? nil : ChatThreadActivity.shared.firstNewReply(roomID: roomProxy.id, rootEventID: rootEventID)
         let result = await session.timelineControllerFactory.buildThreadTimelineController(threadRootEventID: rootEventID,
                                                                                             initialFocussedEventID: nil,
                                                                                             roomProxy: roomProxy,
@@ -516,16 +523,16 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         guard case let .success(timelineController) = result else { throw ChatKitError.threadUnavailable }
         sheets = ChatSheets(session: session, presenter: presenter, timelineController: timelineController, roomProxy: roomProxy)
 
-        // A reply a link named (ChatFocusRequests), else where the reader stopped in this thread
-        // (ChatReadPositions). Only the view model gets it: the controller would focus the
-        // room's timeline, not the thread's, on an event it lacks.
+        // A reply a link named (ChatFocusRequests), else the first reply not read yet
+        // (ChatReadStart); nothing new opens at the end. Only the view model gets it: the
+        // controller would focus the room's timeline, not the thread's, on an event it lacks.
         let readPosition: String?
         if let request = ChatFocusRequests.shared.pending, request.roomID == roomProxy.id,
            request.threadRootEventID == rootEventID {
             ChatFocusRequests.shared.pending = nil
-            readPosition = ChatReadPositions.shared.opening(request.eventID)
+            readPosition = ChatReadStart.shared.link(request.eventID)
         } else {
-            readPosition = ChatReadPositions.shared.restore(user: roomProxy.ownUserID, room: roomProxy.id, thread: rootEventID)
+            readPosition = ChatReadStart.shared.start(await firstNew)
         }
         let parameters = ThreadTimelineScreenCoordinatorParameters(userSession: session.userSession,
                                                                    roomProxy: roomProxy,
@@ -753,7 +760,7 @@ final class ChatTimelineContextBox {
 }
 
 /// "Zum Ende springen": the capsule over the composer while the reader is not at the newest
-/// message, in the style of the pill it replaces (ChatReadPositions).
+/// message, in the style of the pill it replaces.
 struct ChatJumpToEndButton: View {
     let isHidden: Bool
     let action: () -> Void

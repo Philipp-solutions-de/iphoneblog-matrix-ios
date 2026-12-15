@@ -48,7 +48,7 @@ struct ThreadTimelineScreen: View {
                 .padding(.top, 13)
             }
             .overlay(alignment: .bottom) {
-                // iPhoneBlog: "Zum Ende springen", as in a room (ChatReadPositions).
+                // iPhoneBlog: "Zum Ende springen", as in a room (ChatJumpToEndButton).
                 ChatJumpToEndButton(isHidden: !timelineContext.viewState.shouldShowScrollToBottomButton) {
                     timelineContext.send(viewAction: .scrollToBottom)
                 }

@@ -109,6 +109,7 @@ public final class ChatKitSession {
     public init(client: Client, roomListService: RoomListService) throws {
         let settings = UserSettings()
         ChatPostingNotice.shared.client = client
+        ChatReadStart.removeStoredPositions()
         clientProxy = try ChatClientProxy(client: client)
         userSession = ChatUserSession(clientProxy: clientProxy, userSettings: settings)
         self.roomListService = roomListService
@@ -123,7 +124,10 @@ public final class ChatKitSession {
             ChatOpenTrace.begin("room \(roomID.prefix(8))")
             let roomProxy = try await joinedRoomProxy(roomID)
             ChatOpenTrace.mark("proxy")
-            let coordinator = ChatRoomCoordinator(session: self, roomProxy: roomProxy, presenter: presenter, host: host)
+            let firstUnread = await ChatReadStart.room(client: clientProxy.client, roomID: roomID, ownUserID: clientProxy.userID)
+            ChatOpenTrace.mark("first unread")
+            let coordinator = ChatRoomCoordinator(session: self, roomProxy: roomProxy, firstUnread: firstUnread,
+                                                  presenter: presenter, host: host)
             ChatOpenTrace.mark("coordinator")
             return coordinator
         })

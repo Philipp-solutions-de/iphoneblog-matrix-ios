@@ -111,9 +111,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
             .padding(.horizontal, style.metrics.page)
             .padding(.top, showsSender ? style.metrics.groupSpacing : style.metrics.messageSpacing)
             .padding(.bottom, 2)
-            // A message shown on request (a search hit) fades in and out once; a restored read
-            // position not at all. Element X's lasting green band read as a status (Thorsten).
-            .modifier(ChatFocusFlash(isOn: isFocussed && !(focussedEventID.map(ChatReadPositions.shared.isQuiet) ?? false)))
+            // A message shown on request (a search hit) fades in and out once; the first unread
+            // message a room opens on (ChatReadStart) not at all. Element X's lasting green band read as a status (Thorsten).
+            .modifier(ChatFocusFlash(isOn: isFocussed && !(focussedEventID.map(ChatReadStart.shared.isQuiet) ?? false)))
 
             if isThreadRoot { threadRootFooter }
         }
