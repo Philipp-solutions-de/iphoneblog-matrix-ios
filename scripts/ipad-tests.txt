@@ -1,0 +1,13 @@
+# The iPad smoke tests: what the nightly iPad run (ipad-nightly.yml) runs on one iPad simulator,
+# one shard, on our own Macs (docs/mac-runner.md, "Nightly iPad run"). No other UI test runs on
+# an iPad, so these are the ones that see the iPad layout. One Class/test per line;
+# scripts/ui-shards.py --smoke fails when one of them no longer exists.
+
+# The Mediathek, the iPad's start screen (ios#387 makes these pass on an iPad)
+MediathekUITests/testLandscapeShowsHeroShelvesAndRooms
+MediathekUITests/testPortraitShowsHeroShelvesAndRooms
+MediathekUITests/testCompactWindowKeepsTheIPhoneHub
+MediathekUITests/testHeroPlaysAndMiniPlayerSitsInTheCorner
+
+# The Blog page and an article clear the iPad's bars
+BlogLoadUITests/testPageTopsAndSidesClearTheBars
