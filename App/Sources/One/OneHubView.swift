@@ -38,6 +38,9 @@ struct OneHubView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                // The notifications card in the page, above the videos: pinned over the page, the
+                // cover flow slid under it while scrolling (#360).
+                PushPrimerSlot()
                 // Episodes once the route answered with some; until then, or without the route,
                 // the rooms alone.
                 if !episodes.episodes.isEmpty {
