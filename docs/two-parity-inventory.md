@@ -1,5 +1,9 @@
 # #two parity suite: every #one feature and its planned test
 
+**Status 2026-12-15: planned only.** The test target `ParityUITests` (`Tests/ParityUITests/`), the
+base class `ParityCase` and the script `scripts/parity-tests.sh` described below do not exist yet;
+`docs/two.md` says the same.
+
 Thorsten, 2026-12-05: "Bitte erstelle anhand von #one umfangreiche (UI)Tests über jedes Feature.
 Die sollen nicht in CI. Aber ich will dass du #two Test-Driven entwickelst. Du bist fertig wenn
 alle Test grün sind. Ich will identisches Verhalten, Features und Optik."

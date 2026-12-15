@@ -482,8 +482,7 @@ PR #53, 2026-11-20, the same code on both runners:
 Building and unit testing are four times as fast; the UI tests are not, so the gain is the
 queue and the first 20 minutes. RichMessagesUITests alone takes 22.5 minutes on the Mac. The
 runner has no window session (a LaunchDaemon), so the simulator may render without the GPU;
-splitting the UI tests into parallel simulators is the next lever (architecture.md, "Open
-points", CI time).
+the UI tests are split into four shards on parallel simulators (see "Test shards", above).
 
 **The simulator is an iPhone 17 Pro, chosen by name.** The iOS 27.2 runtime's default devices
 hold only the iPhone Duo, a foldable whose inner screen gets the iPad layout without a tab bar;
