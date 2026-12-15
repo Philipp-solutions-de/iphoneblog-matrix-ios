@@ -13,6 +13,8 @@ struct MeView: View {
     @State private var confirmSignOut = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var avatarBusy = false
+    /// TestFlight or Xcode copy (StoreKit); the start-timing line is for testers, never the App Store.
+    @State private var isTestBuild = false
     /// The picked picture while the person places it (AvatarCropView).
     @State private var cropping: PickedImage?
     /// The upload's share, 0 to 1, while it runs (Alex: the web gave no feedback at all).
@@ -101,7 +103,7 @@ struct MeView: View {
                     .padding(.top, 18)
                 // The last launch's timing, for testers to send (2026-11-21, docs/performance.md):
                 // a tap copies build, device and every start-up step with its time.
-                if let summary = StartTrace.lastSummary {
+                if isTestBuild, let summary = StartTrace.lastSummary {
                     Button {
                         UIPasteboard.general.string = StartTrace.lastReport
                         router.notice = "Ladezeit kopiert."
@@ -119,6 +121,7 @@ struct MeView: View {
             }
         }
         .background(Theme.group)
+        .task { isTestBuild = MetricsReporter.isTestBuild(await MetricsReporter.currentEnvironment()) }
         .confirmationDialog("Auf diesem Gerät abmelden?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) { Task { await model.signOut() } }
         } message: {
