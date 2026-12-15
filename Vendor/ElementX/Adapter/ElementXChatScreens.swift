@@ -40,6 +40,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitReads.seen = { [weak host] roomID, threadRoot, eventID, isPrivate in
             host?.didSee(roomID: roomID, threadRootEventID: threadRoot, eventID: eventID, isPrivate: isPrivate)
         }
+        ChatKitReads.failed = { [weak host] text in host?.showMessage(text) }
         ChatGIFLibrary.isOffered = { [weak host] roomID in host?.offersGIFs(roomID: roomID) ?? false }
         ChatTextOnly.isTextOnly = { [weak host] roomID in host?.isTextOnly(roomID: roomID) ?? false }
         ChatTextOnly.showHint = { [weak host] in host?.showMessage(ChatTextOnly.hint) }
@@ -60,6 +61,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitContacts.share = nil
         ChatKitReads.isOnScreen = nil
         ChatKitReads.seen = nil
+        ChatKitReads.failed = nil
         ChatKitBots.ids = []
         ChatImported.reset()
         // Signed out: no flag of the last account stays, and nothing writes for it.

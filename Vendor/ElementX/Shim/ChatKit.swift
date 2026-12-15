@@ -276,6 +276,8 @@ public enum ChatKitReads {
     /// Whether this timeline (room, thread root or nil) is the screen the reader sees now: a
     /// timeline kept alive behind another tab or screen sends no read receipt.
     public static var isOnScreen: ((String, String?) -> Bool)?
+    /// A read receipt from "Gelesen" did not reach the server: the text to show the reader.
+    public static var failed: ((String) -> Void)?
 }
 
 /// "Kontaktdaten an <Name> senden" from a long press on a sender's name or avatar. The app sets it and

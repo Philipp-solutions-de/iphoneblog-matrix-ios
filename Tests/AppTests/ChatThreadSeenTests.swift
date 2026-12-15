@@ -59,6 +59,17 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertTrue(ChatThreadSeen.isUnread(others(at: reply), receipt: nil), "never read anywhere")
     }
 
+    /// ios#379: a receipt the server never got is taken back, so the thread is unread again here,
+    /// as it is on the web.
+    func testAnUndoneReceiptLeavesTheThreadUnread() {
+        let entry = others(at: Date(timeIntervalSince1970: 1_000))
+        ChatThreadActivity.shared.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID,
+                                              upTo: entry.lastActivity)
+        XCTAssertFalse(ChatThreadSeen.isUnread(entry, receipt: nil), "read at once")
+        ChatThreadActivity.shared.undoReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, to: nil)
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry, receipt: nil))
+    }
+
     /// hub#54: opening a thread reads nothing by itself. Only a receipt does, and the web sees the
     /// same receipt. Before, "opened here" made a thread read on the phone that the web kept unread.
     func testOpeningAloneReadsNothing() {
