@@ -139,6 +139,25 @@ final class RouterTests: XCTestCase {
         XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$reply"))
     }
 
+    /// ios#377: on a wide iPad the Foyer shows a thread in a column beside its room. Both are on
+    /// screen, so both send receipts; before, the thread stayed "neu" here and on the web.
+    func testAThreadInTheFoyerColumnIsOnScreen() {
+        let router = Router()
+        router.foyerThreadColumn = true
+        router.foyerSelection = .room("!a")
+        router.tab = .foyer
+        router.openThread(roomID: "!a", rootEventID: "$r")
+        XCTAssertEqual(router.foyerThread, Router.ThreadRoute(roomID: "!a", rootEventID: "$r"))
+        XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$r"))
+        XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil), "the room beside it too")
+        XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$other"))
+        router.correctThread(roomID: "!a", from: "$r", to: "$root")
+        XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"), "correctThread moves the column")
+        XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$r"))
+        router.tab = .me
+        XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"), "another tab in front")
+    }
+
     /// The hub is no timeline: nothing on it sends a receipt; Chat on top is the room on screen.
     func testHubSendsNoReceiptChatDoes() {
         let router = Router()

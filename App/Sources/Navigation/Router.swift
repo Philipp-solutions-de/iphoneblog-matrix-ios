@@ -466,6 +466,11 @@ final class Router: ObservableObject {
             guard let open = threadsSelection else { return false }
             return open.roomID == roomID && open.rootEventID == threadRootEventID
         case .foyer:
+            // The thread in the column beside the room (landscape iPad) is on screen too: it sent
+            // no receipt and stayed "neu" here and on the web (ios#377).
+            if let open = foyerThread, foyerPath.isEmpty, threadRootEventID != nil {
+                return open.roomID == roomID && open.rootEventID == threadRootEventID
+            }
             switch foyerPath.last {
             case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
             case nil:
@@ -522,6 +527,9 @@ final class Router: ObservableObject {
         threadsPath = threadsPath.map(correct)
         if let open = threadsSelection, open.roomID == roomID, open.rootEventID == wrong {
             threadsSelection = ThreadRoute(roomID: roomID, rootEventID: root)
+        }
+        if let open = foyerThread, open.roomID == roomID, open.rootEventID == wrong {
+            foyerThread = ThreadRoute(roomID: roomID, rootEventID: root)
         }
         forYouPath = forYouPath.map { route in
             if case .thread(let thread) = route, thread.roomID == roomID, thread.rootEventID == wrong {
