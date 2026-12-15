@@ -78,8 +78,11 @@ struct ChatLink: Equatable {
 
     /// Our chat links and matrix.to links to a room or a room's message. Users, other hosts and
     /// the web chat's own view states (#/<room>/t/…) return nil; the caller opens those as before.
-    /// `linkBase` is there for the tests; the app always reads its own brand's.
-    static func parse(_ url: URL, linkBase: URL = ChatLink.linkBase) -> ChatLink? {
+    static func parse(_ url: URL) -> ChatLink? { parse(url, linkBase: linkBase) }
+
+    /// `linkBase` is there for the tests; the app always reads its own brand's. (No default
+    /// argument: `ChatLink.parse` stays usable as a `(URL) -> ChatLink?`.)
+    static func parse(_ url: URL, linkBase: URL) -> ChatLink? {
         guard url.scheme == "https", let host = url.host?.lowercased() else { return nil }
         let fragment = url.fragment(percentEncoded: true) ?? ""
         // The link domain (ipho.fi on live) knows only /r/<room>[/$<event>].
