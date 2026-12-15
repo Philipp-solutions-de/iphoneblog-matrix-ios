@@ -163,7 +163,7 @@ struct MainView: View {
         // (IPHONEBLOG_EXPOSE_BADGES=1; debug builds only).
         .overlay(alignment: .topLeading) {
             if ProcessInfo.processInfo.environment["IPHONEBLOG_EXPOSE_BADGES"] == "1" {
-                Text("foryou=\(router.forYouBadge) chat=\(router.chatBadge) blog=\(router.blogBadge)")
+                Text("foryou=\(router.forYouBadge) chat=\(router.chatBadge)")
                     .font(.system(size: 1)).opacity(0.02)
                     .accessibilityIdentifier("debug.badges")
             }
@@ -190,7 +190,6 @@ struct MainView: View {
             Tab("Blog", systemImage: "doc.richtext", value: Router.Tab.blog) {
                 LazyTab(.blog, router: router) { BlogTab(router: router, session: session, web: model.blogWeb) }
             }
-            .badge(router.blogBadge)
             // #one for everyone: the rooms for members, otherwise sign-in or "Nur für
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).

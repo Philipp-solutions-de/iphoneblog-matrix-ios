@@ -25,7 +25,7 @@ final class ChatSession: ObservableObject, ChatHost {
     let threadNames = ThreadNames()
     /// Threads marked "ungelesen", here or on the web (ThreadMarks).
     let threadMarks = ThreadMarks()
-    /// Blog articles read here or on the web, and the Blog tab's number (ArticleReads, ios#414).
+    /// Blog articles read here or on the web: the dots on the Blog list (ArticleReads, ios#414).
     let articleReads = ArticleReads()
     let notificationPrefs = NotificationPrefs()
     let router: Router

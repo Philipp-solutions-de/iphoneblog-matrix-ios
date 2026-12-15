@@ -3,7 +3,7 @@ import XCTest
 /// Blog articles are read when their card was scrolled past or the article was opened, never by
 /// opening the Blog tab alone (ios#414, rules 4 and 12 of hub#102). Another member posts three
 /// articles as the article bot does, for cards 2, 3 and 4 of the blog fixture; the app's list
-/// (`de.iphoneblog.read_articles`), the Blog room's receipt and the Blog tab's number follow.
+/// (`de.iphoneblog.read_articles`), the Blog room's receipt and the dots ("Neu") on the cards follow; no tab counts them.
 /// Needs the test homeserver and the blog fixture (scripts/build.sh ui).
 final class ArticleReadUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -35,15 +35,14 @@ final class ArticleReadUITests: XCTestCase {
         let app = launch()
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "blog page not loaded")
-        XCTAssertTrue(waitForBadge(app, 3), "the Blog tab does not count three unread articles: \(badges(app))")
-        XCTAssertTrue(web.images["Ungelesen"].waitForExistence(timeout: 10), "no dot on an unread card")
+        XCTAssertTrue(waitForDots(web, 3), "not three unread cards with a dot: \(dots(web))")
         attach(app, "blog-unread-dots")
 
         // Opening the tab reads nothing.
         sleep(4)
         XCTAssertEqual(try readIDs(me, blog), [], "opening the Blog tab read articles")
         XCTAssertFalse(try me.receiptsCover(third, in: blog, thread: nil), "opening the Blog tab moved the receipt")
-        XCTAssertEqual(blogBadge(app), 3, "opening the Blog tab read articles")
+        XCTAssertEqual(dots(web), 3, "opening the Blog tab read articles")
 
         // Article 2 opened from its card: the newest, read out of order, so it goes in the list and
         // the receipt stays (articles 3 and 4 are unread).
@@ -52,25 +51,24 @@ final class ArticleReadUITests: XCTestCase {
         more.tap()
         let page = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Artikel unter")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 20), "the article did not open")
-        XCTAssertTrue(waitForBadge(app, 2), "opening article 2 did not read it: \(badges(app))")
+        app.buttons["iPhoneBlog.de, zum Anfang"].tap()
+        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 20), "not back on the list")
+        XCTAssertTrue(waitForDots(web, 2), "opening article 2 did not read it: \(dots(web)) dots")
         XCTAssertTrue(try wait { try self.readIDs(me, blog) == [second] }, "article 2 is not in the list: \(try readIDs(me, blog))")
         XCTAssertFalse(try me.receiptsCover(third, in: blog, thread: nil), "the receipt passed an unread article")
 
-        // Back to the list and past card 3: read, and as the oldest the receipt goes on it.
-        app.buttons["iPhoneBlog.de, zum Anfang"].tap()
-        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 20), "not back on the list")
+        // Past card 3: read, and as the oldest the receipt goes on it.
         scrollPast(web.links["Diskussion 3"], in: web)
-        XCTAssertTrue(waitForBadge(app, atMost: 1), "scrolling past card 3 did not read it: \(badges(app))")
+        XCTAssertTrue(waitForDots(web, atMost: 1), "scrolling past card 3 did not read it: \(dots(web)) dots")
         XCTAssertTrue(try wait { try me.receiptsCover(third, in: blog, thread: nil) }, "no receipt on the article scrolled past")
 
         // Past card 4: all read, the receipt on the newest, the list empty, and the server counts
         // nothing in the Blog room (#374).
         scrollPast(web.links["Diskussion 4"], in: web)
-        XCTAssertTrue(waitForBadge(app, 0), "all read, but the Blog tab still counts: \(badges(app))")
+        XCTAssertTrue(waitForDots(web, 0), "all read, but \(dots(web)) dots stayed")
         XCTAssertTrue(try wait { try me.receiptsCover(second, in: blog, thread: nil) }, "the receipt did not reach the newest article")
         XCTAssertTrue(try wait { try self.readIDs(me, blog).isEmpty }, "IDs below the receipt stayed in the list: \(try readIDs(me, blog))")
         XCTAssertTrue(try wait { try me.notificationCount(in: blog) == 0 }, "the server still counts the Blog room")
-        XCTAssertFalse(web.images["Ungelesen"].exists, "a dot stayed on a read card")
     }
 
     /// Slow swipes until the card's last link is above the page's top edge, then one more, so the
@@ -87,7 +85,7 @@ final class ArticleReadUITests: XCTestCase {
         app.launchEnvironment = [
             "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_EXPOSE_BADGES": "1",
+            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
             "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
             "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
@@ -102,18 +100,15 @@ final class ArticleReadUITests: XCTestCase {
         try me.roomAccountData(type, in: blog)?["event_ids"] as? [String] ?? []
     }
 
-    private func badges(_ app: XCUIApplication) -> String {
-        app.descendants(matching: .any)["debug.badges"].label
+    /// The unread dots on the page's cards (ArticleSeen), on screen or not.
+    private func dots(_ web: XCUIElement) -> Int {
+        web.images.matching(NSPredicate(format: "label == %@", "Neu")).count
     }
 
-    private func blogBadge(_ app: XCUIApplication) -> Int? {
-        guard let part = badges(app).split(separator: " ").first(where: { $0.hasPrefix("blog=") }) else { return nil }
-        return Int(part.dropFirst("blog=".count))
-    }
-
-    private func waitForBadge(_ app: XCUIApplication, _ value: Int? = nil, atMost: Int? = nil, seconds: Int = 60) -> Bool {
+    private func waitForDots(_ web: XCUIElement, _ value: Int? = nil, atMost: Int? = nil, seconds: Int = 60) -> Bool {
         for _ in 0..<seconds {
-            if let badge = blogBadge(app), value.map({ badge == $0 }) ?? true, atMost.map({ badge <= $0 }) ?? true { return true }
+            let count = dots(web)
+            if value.map({ count == $0 }) ?? true, atMost.map({ count <= $0 }) ?? true { return true }
             sleep(1)
         }
         return false

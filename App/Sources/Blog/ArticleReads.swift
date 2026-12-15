@@ -33,7 +33,8 @@ final class ArticleReads: ObservableObject {
 
     /// Path keys (DiscussionStore.key) of the unread articles: the dots on the cards.
     @Published private(set) var unreadKeys: Set<String> = []
-    /// How many articles are unread: the Blog tab's number.
+    /// How many articles are unread. No tab shows it (hub#102: the dots only); kept for the
+    /// notification work that follows.
     @Published private(set) var unreadCount = 0
 
     struct Article: Equatable {
@@ -163,7 +164,6 @@ final class ArticleReads: ObservableObject {
         loading?.cancel()
         flushTask?.cancel()
         if Self.current === self { Self.current = nil }
-        session?.router.blogBadge = 0
         session = nil
         unreadKeys = []
         unreadCount = 0
@@ -277,7 +277,6 @@ final class ArticleReads: ObservableObject {
         let keys = Set(unread.compactMap(\.key))
         if keys != unreadKeys { unreadKeys = keys }
         if unread.count != unreadCount { unreadCount = unread.count }
-        if let router = session?.router, router.blogBadge != unread.count { router.blogBadge = unread.count }
     }
 
     // MARK: Marking read

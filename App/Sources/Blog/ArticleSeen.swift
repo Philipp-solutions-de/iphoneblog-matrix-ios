@@ -57,7 +57,7 @@ enum ArticleSeen {
             dot = document.createElement('span');
             dot.className = 'iphoneblog-unread';
             dot.setAttribute('role', 'img');
-            dot.setAttribute('aria-label', 'Ungelesen');
+            dot.setAttribute('aria-label', 'Neu');
             title.insertBefore(dot, title.firstChild);
           } else if (!unread[c.key] && dot) {
             dot.remove();

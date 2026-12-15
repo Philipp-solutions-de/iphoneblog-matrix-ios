@@ -264,8 +264,6 @@ final class Router: ObservableObject {
     /// current; MainView observes only the router, so they live here.
     @Published var chatBadge = 0
     @Published var forYouBadge = 0
-    /// Unread blog articles (ArticleReads); 0 while signed out (ChatSession.stop).
-    @Published var blogBadge = 0
     /// A #one member: only members see #one-Chat and @Mentions (Thorsten, 2026-11-16). Set by
     /// ChatSession whenever membership changes, so the tabs follow without a restart.
     @Published var isMember = false {
