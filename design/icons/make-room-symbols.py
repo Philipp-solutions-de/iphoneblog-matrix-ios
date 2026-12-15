@@ -1,5 +1,5 @@
 """SF Symbols templates for our own room symbols, made from the web chat's Lucide icons
-(design/icons/room-*.svg): their strokes turned into outlines at three weights. Needs
+(design/icons/room-*.svg): their strokes turned into outlines at every weight and scale. Needs
 skia-python (pip install skia-python). Writes every symbolset under the asset catalog:
 
     python design/icons/make-room-symbols.py App/Resources/Assets.xcassets
@@ -29,8 +29,23 @@ ICONS = {
 CAP = 70.459          # cap height in the template's rows
 UNIT = 3.3            # template units per Lucide unit at Small scale: as tall as the SF Symbols beside it
 SB = 3.0              # side bearing
-weights = {"Ultralight": 1.8, "Regular": 6.0, "Black": 11.5}
-cols = {"Ultralight": 559.0, "Regular": 1391.5, "Black": 2224.0}
+# Every weight at every scale drawn as its own glyph (#355). Three weights only (Ultralight,
+# Regular, Black, and Regular-M) did not work: outlines made at different stroke widths do not
+# share their points, so SF Symbols cannot interpolate between them and drew every weight between
+# as Regular, and at Medium scale every weight as Regular-M. The pills' semibold room symbols came
+# out at Regular, two thirds of the stroke of the system symbols beside them.
+# The stroke widths (template units) are the system's "circle" at 100 pt, measured with NSImage.
+WEIGHTS = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
+STROKES = {
+    "S": [2.2, 3.4, 5.8, 7.5, 8.7, 9.7, 10.9, 12.6, 14.2],
+    "M": [2.4, 3.7, 6.3, 8.3, 9.9, 11.2, 12.9, 15.2, 17.4],
+    "L": [2.4, 3.9, 6.9, 9.1, 11.1, 12.8, 14.8, 17.9, 20.2],
+}
+# Template units per Lucide unit at each scale (Small is 0.783 of Medium, Large 1.28 of Medium)
+# and each row's baseline in the template.
+UNITS = {"S": UNIT, "M": UNIT / 0.783, "L": UNIT / 0.783 * 1.28}
+BASES = {"S": 696.0, "M": 1126.0, "L": 1556.0}
+cols = {w: 300.0 + 300.0 * i for i, w in enumerate(WEIGHTS)}
 
 
 def parse(d):
@@ -114,6 +129,9 @@ def glyph(strokes, box, t, unit=UNIT):
         filled = skia.Path()
         paint.getFillPath(src, filled)
         out = skia.Op(out, filled, skia.PathOp.kUnion_PathOp)
+    # The union comes out even-odd; SF Symbols fills nonzero, which filled in the floppy's holes
+    # from Regular up once those weights had their own glyphs. Turn the holes around.
+    out = skia.AsWinding(out)
     # The drawing spans box (Lucide units): its left edge at the side bearing, centred on the cap.
     lo, hi = box
     half = t / unit / 2
@@ -131,22 +149,17 @@ def template(name, lucide, box, strokes):
            f'<!--Derived from Lucide "{lucide}" (ISC, Lucide Contributors; Feather portions MIT, Cole Bemis).-->',
            ' <g id="Notes"><text style="stroke:none;fill:black;font-family:sans-serif;font-size:13;" transform="matrix(1 0 0 1 263 322)">Small</text></g>',
            ' <g id="Guides">']
-    for row, base in (("S", 696.0), ("M", 1126.0), ("L", 1556.0)):
+    for row, base in BASES.items():
         out.append(f'  <line id="Baseline-{row}" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="{base}" y2="{base}"/>')
         out.append(f'  <line id="Capline-{row}" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="{base-CAP:.3f}" y2="{base-CAP:.3f}"/>')
     syms = []
-    for w, t in weights.items():
-        d, width = glyph(strokes, box, t)
-        x = cols[w]
-        out.append(f'  <line id="left-margin-{w}-S" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="{x}" x2="{x}" y1="600.785" y2="720.121"/>')
-        out.append(f'  <line id="right-margin-{w}-S" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="{x+width:.3f}" x2="{x+width:.3f}" y1="600.785" y2="720.121"/>')
-        syms.append(f'  <g id="{w}-S" transform="matrix(1 0 0 1 {x} 696)">\n   <path d="{d}"/>\n  </g>')
-    # Regular-M, which Xcode requires: the Small glyph at Medium scale (Small is 0.783 of Medium).
-    d, width = glyph(strokes, box, 7.0, UNIT / 0.783)
-    x = cols["Regular"]
-    out.append(f'  <line id="left-margin-Regular-M" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="{x}" x2="{x}" y1="1030.79" y2="1150.12"/>')
-    out.append(f'  <line id="right-margin-Regular-M" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="{x+width:.3f}" x2="{x+width:.3f}" y1="1030.79" y2="1150.12"/>')
-    syms.append(f'  <g id="Regular-M" transform="matrix(1 0 0 1 {x} 1126)">\n   <path d="{d}"/>\n  </g>')
+    for row, base in BASES.items():
+        for w, t in zip(WEIGHTS, STROKES[row]):
+            d, width = glyph(strokes, box, t, UNITS[row])
+            x = cols[w]
+            out.append(f'  <line id="left-margin-{w}-{row}" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="{x}" x2="{x}" y1="{base-95.215:.3f}" y2="{base+24.121:.3f}"/>')
+            out.append(f'  <line id="right-margin-{w}-{row}" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="{x+width:.3f}" x2="{x+width:.3f}" y1="{base-95.215:.3f}" y2="{base+24.121:.3f}"/>')
+            syms.append(f'  <g id="{w}-{row}" transform="matrix(1 0 0 1 {x} {base})">\n   <path d="{d}"/>\n  </g>')
     out.append(' </g>')
     out.append(' <g id="Symbols">')
     out += syms
