@@ -1,32 +1,32 @@
 import Foundation
+import MatrixRustSDK
 import OSLog
 import UIKit
 
-/// Which blog articles this account has read (ios#414; rules 4, 15 and 17 of hub#102, v2). An
-/// article is read once its card was on screen in the Blog list and then left it upwards, or once
-/// it was opened (its page from the list, a link or the search, or its discussion from a push or
-/// a mention). Opening the Blog tab alone reads nothing. An unread article has a dot ("Neu") on its
-/// card; no tab counts them.
+/// Which blog articles this account has read (ios#414, rules of hub#102 as decided 2026-12-15).
+/// An article is read once its card was on screen in the Blog list and then left it upwards, or
+/// once it was opened (its page from the list, a link or the search, or its discussion from a
+/// push or a mention). Opening the Blog tab alone reads nothing. An unread article has a dot
+/// ("Neu") on its card; no tab counts them.
 ///
 /// Each article is an event on the Blog room's main timeline (the article bot's root, with the
-/// `de.iphoneblog.article` field). The state lives on the server, the same for the app and the
+/// `de.iphoneblog.article` field). What is read lives on the server, the same for the app and the
 /// web chat (chat-web#125):
 ///
 ///     room account data of the Blog room
 ///     type     de.iphoneblog.read_articles
-///     content  { "since": 1765790000000, "read_up_to_ts": 1765800000000,
-///                "event_ids": ["$article", …] }                        other keys stay
+///     content  { "up_to": "$article", "read": ["$article", …] }   other keys stay
 ///
-/// - `since`: when the account first counted articles (ms). Articles older than it, by event or
-///   by `published_ts`, start read. The first client that finds no `since` writes the current
-///   time; nobody changes it afterwards.
-/// - `read_up_to_ts`: every article whose event is no newer than this (ms) is read. It moves to
-///   the newest article below which every article is read; IDs at or below it leave the list.
-/// - `event_ids`: articles read out of order, newer than `read_up_to_ts`.
+/// - An article is read when it is at or before `up_to` on the timeline, or listed in `read`.
+/// - `up_to` moves to the newest article below which every article is read; IDs at or before it
+///   leave `read`, so `read` holds only articles read out of order.
+/// - The first client that finds no `up_to` sets it to the newest article there is: older articles
+///   start read (counted from the account's first sign-in, rule 12).
 ///
-/// What is read is the account data's alone, never a read receipt. The main receipt in the Blog
-/// room, which would clear an article's notification (#374), is not sent yet: how is still to be
-/// decided (`receipt(upTo:opened:)`).
+/// Reading an article also sends the main read receipt in the Blog room on it, if it is newer
+/// than the current receipt; so does `up_to`. That clears its notification and those of older
+/// articles (#374; receipts cover everything older, accepted by Thorsten). The receipt runs ahead
+/// of what was read, so it is never used for the dots.
 @MainActor
 final class ArticleReads: ObservableObject {
     static let eventType = "de.iphoneblog.read_articles"
@@ -35,33 +35,34 @@ final class ArticleReads: ObservableObject {
 
     /// Path keys (DiscussionStore.key) of the unread articles: the dots on the cards.
     @Published private(set) var unreadKeys: Set<String> = []
-    /// How many articles are unread. No tab shows it (hub#102: the dots only); kept for the
-    /// notification work that follows.
+    /// How many articles are unread. No tab shows it (hub#102: the dots only).
     @Published private(set) var unreadCount = 0
 
     struct Article: Equatable {
         let id: String
-        /// The event's server time, ms.
+        /// The event's server time, ms: the timeline's order.
         let ts: Int64
-        /// When the article was published (the bot's field), ms; nil when the field lacks it.
-        let published: Int64?
         /// DiscussionStore.key of the article's link; nil without a link.
         let key: String?
     }
 
     private weak var session: ChatSession?
     private var roomID: String?
-    /// Newest first: the Blog room's articles newer than `since` and `read_up_to_ts`.
+    /// Newest first: the Blog room's articles after `up_to`.
     private var window: [Article] = []
-    /// The window reaches `since` or `read_up_to_ts`; only then may that move and IDs go.
+    /// The window reaches `up_to` (or the room's start); only then may `up_to` move.
     private var windowComplete = false
+    /// The account data as last read or written, so a write keeps keys we do not know.
     private var content: [String: Any]?
+    private var receiptTs: Int64?
+    /// Event times looked up, by ID.
+    private var times: [String: Int64] = [:]
     /// Read here and not yet on the server.
     private var pending: [String] = []
-    /// Opened here, for the receipt to come (`receipt(upTo:opened:)`).
-    private var opened: [String] = []
-    /// Opened pages not yet matched to an article (the window was still loading).
-    private var pendingKeys: [String: Bool] = [:]
+    /// Read here but not in the window (newer than the last look, or at or before `up_to`):
+    /// matched after the next load, by page key or event ID.
+    private var pendingKeys: Set<String> = []
+    private var pendingIDs: Set<String> = []
     private var loading: Task<Void, Never>?
     private var reloadAgain = false
     private var lastLoad: Date?
@@ -73,27 +74,24 @@ final class ArticleReads: ObservableObject {
     // MARK: Rules (pure, for the unit tests and the web chat to match)
 
     struct Stored: Equatable {
-        var since: Int64?
-        var readUpTo: Int64?
-        var ids: [String]
+        var upTo: String?
+        var read: [String]
     }
 
     /// The account data's content; junk is ignored, each ID once, in order.
     nonisolated static func parse(_ content: [String: Any]?) -> Stored {
-        let since = (content?["since"] as? NSNumber)?.int64Value
-        let readUpTo = (content?["read_up_to_ts"] as? NSNumber)?.int64Value
+        let upTo = (content?["up_to"] as? String).flatMap { $0.hasPrefix("$") ? $0 : nil }
         var seen = Set<String>()
-        let ids = (content?["event_ids"] as? [Any] ?? []).compactMap { $0 as? String }
+        let read = (content?["read"] as? [Any] ?? []).compactMap { $0 as? String }
             .filter { $0.hasPrefix("$") && seen.insert($0).inserted }
-        return Stored(since: since, readUpTo: readUpTo, ids: ids)
+        return Stored(upTo: upTo, read: read)
     }
 
     /// The content to write: other keys stay as they were.
     nonisolated static func content(_ base: [String: Any]?, _ stored: Stored) -> [String: Any] {
         var result = base ?? [:]
-        if let since = stored.since { result["since"] = NSNumber(value: since) }
-        if let readUpTo = stored.readUpTo { result["read_up_to_ts"] = NSNumber(value: readUpTo) }
-        result["event_ids"] = stored.ids
+        if let upTo = stored.upTo { result["up_to"] = upTo } else { result.removeValue(forKey: "up_to") }
+        result["read"] = stored.read
         return result
     }
 
@@ -106,30 +104,24 @@ final class ArticleReads: ObservableObject {
               content["m.relates_to"] == nil,
               let ts = (event["origin_server_ts"] as? NSNumber)?.int64Value else { return nil }
         let key = (field["link"] as? String).flatMap(URL.init(string:)).map(DiscussionStore.key(for:))
-        return Article(id: id, ts: ts, published: (field["published_ts"] as? NSNumber)?.int64Value, key: key)
+        return Article(id: id, ts: ts, key: key)
     }
 
-    nonisolated static func isRead(_ article: Article, _ stored: Stored, read: Set<String>) -> Bool {
-        let since = stored.since ?? .max
-        return article.ts < since || (article.published ?? article.ts) < since
-            || article.ts <= stored.readUpTo ?? .min || read.contains(article.id)
-    }
-
-    /// The newest article below which every article is read (itself included): where
-    /// `read_up_to_ts` goes. `newestFirst` is the whole window after the current
-    /// `read_up_to_ts`; nil when its oldest article is unread or there is none.
-    nonisolated static func allReadUpTo(newestFirst: [Article], _ stored: Stored, read: Set<String>) -> Article? {
+    /// The newest article below which every article is read (itself included): where `up_to`
+    /// goes. `newestFirst` holds every article after the current `up_to`; nil when its oldest is
+    /// unread or there is none.
+    nonisolated static func newUpTo(newestFirst: [Article], read: Set<String>) -> Article? {
         var target: Article?
         for article in newestFirst.reversed() {
-            guard isRead(article, stored, read: read) else { break }
+            guard read.contains(article.id) else { break }
             target = article
         }
         return target
     }
 
-    /// The list after `read_up_to_ts` moved to `target`: only articles newer than it stay. IDs
-    /// the window does not hold are older or no article, and go too.
-    nonisolated static func pruned(_ ids: [String], newestFirst: [Article], target: String?) -> [String] {
+    /// `read` after `up_to` moved to `target`: only articles newer than it stay. IDs the window
+    /// does not hold are at or before `up_to`, or no article, and go too.
+    nonisolated static func pruned(_ read: [String], newestFirst: [Article], target: String?) -> [String] {
         let newer: [Article]
         if let target, let index = newestFirst.firstIndex(where: { $0.id == target }) {
             newer = Array(newestFirst[..<index])
@@ -137,7 +129,15 @@ final class ArticleReads: ObservableObject {
             newer = newestFirst
         }
         let keep = Set(newer.map(\.id))
-        return ids.filter { keep.contains($0) }
+        return read.filter { keep.contains($0) }
+    }
+
+    /// Where the receipt goes: the newest of the articles read (`ids`, `up_to` among them), if
+    /// newer than the current receipt. Nil: no receipt to send.
+    nonisolated static func receiptTarget(read ids: [String], times: [String: Int64], current: Int64?) -> String? {
+        let newest = ids.compactMap { id in times[id].map { (id, $0) } }.max { $0.1 < $1.1 }
+        guard let newest, newest.1 > current ?? .min else { return nil }
+        return newest.0
     }
 
     // MARK: Session
@@ -177,7 +177,7 @@ final class ArticleReads: ObservableObject {
 
     // MARK: Reading what is read
 
-    /// Reads the list and the newest articles again: at most every 10 seconds
+    /// Reads the list, the receipt and the newest articles again: at most every 10 seconds
     /// unless forced.
     func reload(force: Bool = false) {
         if !force, let lastLoad, Date().timeIntervalSince(lastLoad) < 10 { return }
@@ -193,42 +193,79 @@ final class ArticleReads: ObservableObject {
 
     private func load() async {
         guard let session, let roomID, let path = Self.path(userID: session.userID, roomID: roomID) else { return }
-        // The list first: `since` bounds how far back the articles are read.
-        var stored: [String: Any]
-        do {
-            let data = try await session.api("GET", path)
-            stored = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        } catch {
-            guard session.lastAPIStatus == 404 else { return }
-            stored = [:]
-        }
+        guard var stored = await fetch(path: path, session: session) else { return }
         var parsed = Self.parse(stored)
-        if parsed.since == nil {
+        if parsed.upTo == nil {
             // The account's first count: every article so far starts read (rule 12).
-            parsed.since = Int64(Date().timeIntervalSince1970 * 1000)
-            stored = Self.content(stored, parsed)
-            guard await put(stored, path: path) else { return }
+            guard let newest = await articles(after: nil, session: session, roomID: roomID, first: true) else { return }
+            if let top = newest.articles.first {
+                times[top.id] = top.ts
+                parsed = Stored(upTo: top.id, read: [])
+                stored = Self.content(stored, parsed)
+                guard await put(stored, path: path) else { return }
+            }
         }
         content = stored
-        let bound = max(parsed.since ?? 0, parsed.readUpTo ?? 0)
-        guard let (articles, complete) = await articles(after: bound, session: session, roomID: roomID) else { return }
-        window = articles
-        windowComplete = complete
-        for (key, wasOpened) in pendingKeys {
-            guard let id = articles.first(where: { $0.key == key })?.id else { continue }
-            if !pending.contains(id) { pending.append(id) }
-            if wasOpened, !opened.contains(id) { opened.append(id) }
+        var upTo: (id: String, ts: Int64)?
+        if let id = parsed.upTo {
+            guard let ts = await eventTime(id, roomID: roomID, session: session) else { return }
+            upTo = (id, ts)
         }
-        pendingKeys = [:]
+        await loadReceipt(session: session, roomID: roomID)
+        guard let found = await articles(after: upTo, session: session, roomID: roomID) else { return }
+        window = found.articles
+        windowComplete = found.complete
+        for article in window { times[article.id] = article.ts }
+        for article in window where pendingIDs.contains(article.id) || pendingKeys.contains(article.key ?? "") {
+            if !pending.contains(article.id) { pending.append(article.id) }
+        }
+        pendingKeys = []
+        pendingIDs = []
         publish()
-        if !pending.isEmpty || !opened.isEmpty || (complete && Self.allReadUpTo(newestFirst: articles, parsed, read: readSet) != nil) {
+        let receiptDue = upTo.map { $0.ts > receiptTs ?? .min } ?? false
+        if !pending.isEmpty || receiptDue || (windowComplete && Self.newUpTo(newestFirst: window, read: readSet) != nil) {
             scheduleFlush(after: .zero)
         }
     }
 
-    /// The Blog room's articles newer than `bound`, newest first, and whether the walk back reached
-    /// `bound` (else it stopped at its page limit). Nil when the server did not answer.
-    private func articles(after bound: Int64, session: ChatSession, roomID: String) async -> ([Article], Bool)? {
+    /// The account data; empty when the event does not exist, nil when the call failed.
+    private func fetch(path: String, session: ChatSession) async -> [String: Any]? {
+        do {
+            let data = try await session.api("GET", path)
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        } catch {
+            return session.lastAPIStatus == 404 ? [:] : nil
+        }
+    }
+
+    /// The newest of the account's receipts in the Blog room (main or unthreaded, public or
+    /// private, any device): a receipt is sent only past it.
+    private func loadReceipt(session: ChatSession, roomID: String) async {
+        guard let room = try? session.client.getRoom(roomId: roomID) else { return }
+        for type in [ReceiptType.read, .readPrivate] {
+            for thread in [ReceiptThread.main, .unthreaded] {
+                guard let receipt = try? await room.loadUserReceipt(receiptType: type, thread: thread, userId: session.userID),
+                      let ts = await eventTime(receipt.eventId, roomID: roomID, session: session) else { continue }
+                if ts > receiptTs ?? .min { receiptTs = ts }
+            }
+        }
+    }
+
+    private func eventTime(_ eventID: String, roomID: String, session: ChatSession) async -> Int64? {
+        if let known = times[eventID] { return known }
+        guard let room = Self.encode(roomID), let event = Self.encode(eventID),
+              let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(event)"),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ts = (json["origin_server_ts"] as? NSNumber)?.int64Value else { return nil }
+        times[eventID] = ts
+        return ts
+    }
+
+    /// The Blog room's articles after `upTo` (its ID and time), newest first, and whether the walk
+    /// back reached it or the room's start (else it stopped at its page limit). `first`: only the
+    /// newest article. Nil when the server did not answer.
+    private func articles(after upTo: (id: String, ts: Int64)?, session: ChatSession, roomID: String,
+                          first: Bool = false) async -> (articles: [Article], complete: Bool)? {
         guard let room = Self.encode(roomID) else { return nil }
         let filter = #"{"types":["m.room.message"],"lazy_load_members":true}"#
         let encodedFilter = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
@@ -241,9 +278,14 @@ final class ArticleReads: ObservableObject {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
             let chunk = json["chunk"] as? [[String: Any]] ?? []
             for event in chunk {
-                let ts = (event["origin_server_ts"] as? NSNumber)?.int64Value ?? .max
-                if ts <= bound { return (result, true) }
-                if let article = Self.article(event) { result.append(article) }
+                if let upTo {
+                    let ts = (event["origin_server_ts"] as? NSNumber)?.int64Value ?? .max
+                    if event["event_id"] as? String == upTo.id || ts < upTo.ts { return (result, true) }
+                }
+                if let article = Self.article(event) {
+                    result.append(article)
+                    if first { return (result, true) }
+                }
             }
             guard !chunk.isEmpty, let end = json["end"] as? String else { return (result, true) }
             from = end
@@ -251,12 +293,11 @@ final class ArticleReads: ObservableObject {
         return (result, false)
     }
 
-    private var readSet: Set<String> { Set(Self.parse(content).ids + pending) }
+    private var readSet: Set<String> { Set(Self.parse(content).read + pending) }
 
     private func publish() {
-        let stored = Self.parse(content)
         let read = readSet
-        let unread = window.filter { !Self.isRead($0, stored, read: read) }
+        let unread = window.filter { !read.contains($0.id) }
         let keys = Set(unread.compactMap(\.key))
         if keys != unreadKeys { unreadKeys = keys }
         if unread.count != unreadCount { unreadCount = unread.count }
@@ -271,19 +312,24 @@ final class ArticleReads: ObservableObject {
         let key = DiscussionStore.key(for: url)
         guard key != "/" else { return }
         if let id = window.first(where: { $0.key == key })?.id {
-            read(eventID: id, opened: opened)
+            read(eventID: id)
         } else if opened || loading != nil {
-            pendingKeys[key] = opened || pendingKeys[key] == true
+            pendingKeys.insert(key)
             if opened { reload(force: true) }
         }
     }
 
-    /// An article read by its root event: its discussion opened (a push, a mention, a link) or
-    /// its card scrolled past (`opened` false).
-    func read(eventID: String, opened: Bool = true) {
-        if opened, !self.opened.contains(eventID) { self.opened.append(eventID) }
-        guard opened || !readSet.contains(eventID) else { return }
-        if !readSet.contains(eventID) { pending.append(eventID) }
+    /// An article read by its root event: its card scrolled past, its page or its discussion
+    /// opened (a push, a mention, a link).
+    func read(eventID: String) {
+        guard window.contains(where: { $0.id == eventID }) else {
+            // Newer than the last look, or read already (at or before `up_to`).
+            pendingIDs.insert(eventID)
+            reload(force: true)
+            return
+        }
+        guard !readSet.contains(eventID) else { return }
+        pending.append(eventID)
         publish()
         scheduleFlush(after: .seconds(1))
     }
@@ -298,50 +344,51 @@ final class ArticleReads: ObservableObject {
         }
     }
 
-    /// The server's newest list plus the reads made here; `read_up_to_ts` moves when it can, and the
-    /// IDs at or below it go. On failure the reads stay pending for the next try.
+    /// The server's newest list plus the reads made here; `up_to` moves when it can, and the IDs
+    /// at or before it go. Then the receipt on the newest article read. On failure the reads stay
+    /// pending for the next try.
     private func flush() async {
         guard let session, let roomID, let path = Self.path(userID: session.userID, roomID: roomID) else { return }
-        let base: [String: Any]
-        do {
-            let data = try await session.api("GET", path)
-            base = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-        } catch {
-            guard session.lastAPIStatus == 404 else { return retryLater() }
-            base = [:]
-        }
+        guard let base = await fetch(path: path, session: session) else { return retryLater() }
         let server = Self.parse(base)
-        let local = Self.parse(content)
-        var stored = Stored(since: server.since ?? local.since ?? Int64(Date().timeIntervalSince1970 * 1000),
-                            readUpTo: [server.readUpTo, local.readUpTo].compactMap { $0 }.max(), ids: server.ids)
         let sent = pending
-        let openedNow = opened
-        for id in sent where !stored.ids.contains(id) { stored.ids.append(id) }
-        var trim: Int?
-        var boundary: Article?
-        if windowComplete, let target = Self.allReadUpTo(newestFirst: window, stored, read: Set(stored.ids)) {
-            stored.readUpTo = max(stored.readUpTo ?? .min, target.ts)
-            stored.ids = Self.pruned(stored.ids, newestFirst: window, target: target.id)
-            trim = window.firstIndex(of: target)
-            boundary = target
+        var stored = server
+        // Another device may have moved `up_to` since: the newer one counts.
+        let local = Self.parse(content).upTo
+        if let local, local != server.upTo, let localTs = await eventTime(local, roomID: roomID, session: session) {
+            var serverTs: Int64?
+            if let other = server.upTo { serverTs = await eventTime(other, roomID: roomID, session: session) }
+            if localTs > serverTs ?? .min { stored.upTo = local }
+        }
+        for id in sent where !stored.read.contains(id) { stored.read.append(id) }
+        let bound = stored.upTo.flatMap { times[$0] }
+        let after = window.filter { $0.ts >= bound ?? .min && $0.id != stored.upTo }
+        var trimmed: [Article]?
+        if windowComplete, let target = Self.newUpTo(newestFirst: after, read: Set(stored.read)) {
+            stored.upTo = target.id
+            stored.read = Self.pruned(stored.read, newestFirst: after, target: target.id)
+            trimmed = Array(after[..<(after.firstIndex(of: target) ?? after.count)])
         }
         let new = Self.content(base, stored)
         if server != stored {
             guard await put(new, path: path) else { return retryLater() }
         }
         content = new
-        if let trim { window = Array(window[..<trim]) }
+        if let trimmed { window = trimmed }
         pending.removeAll { sent.contains($0) }
-        opened.removeAll { openedNow.contains($0) }
         publish()
-        receipt(upTo: boundary, opened: openedNow)
+        // The receipt on the newest article read, ahead of `up_to` if need be (#374).
+        let candidates = sent + [stored.upTo].compactMap { $0 }
+        if let target = Self.receiptTarget(read: candidates, times: times, current: receiptTs),
+           let room = try? session.client.getRoom(roomId: roomID) {
+            do {
+                try await room.sendSingleReceipt(receiptType: .read, thread: .main, eventId: target)
+                receiptTs = times[target]
+            } catch {
+                log.error("receipt failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
-
-    /// TODO(ios#414): the main read receipt in the Blog room, which clears an article's
-    /// notification on the server (#374). Thorsten still decides how: on the newest article
-    /// below which all are read (`upTo`), and/or on each article opened (`opened`), which would
-    /// clear older articles' notifications too. Until then the app sends no receipt here.
-    private func receipt(upTo boundary: Article?, opened: [String]) {}
 
     private func retryLater() { scheduleFlush(after: .seconds(30)) }
 
@@ -365,3 +412,4 @@ final class ArticleReads: ObservableObject {
         part.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#")))
     }
 }
+

@@ -1,9 +1,10 @@
 import XCTest
 
 /// Blog articles are read when their card was scrolled past or the article was opened, never by
-/// opening the Blog tab alone (ios#414, rules 4 and 12 of hub#102). Another member posts three
-/// articles as the article bot does, for cards 2, 3 and 4 of the blog fixture; the app's list
-/// (`de.iphoneblog.read_articles`) and the dots ("Neu") on the cards follow; no tab counts them.
+/// opening the Blog tab alone (ios#414). Another member posts four articles as the article bot
+/// does, for cards 1 to 4 of the blog fixture, card 1 the newest. Reading one sends the Blog room's
+/// receipt on it, which clears the notifications (#374); the dots ("Neu") come from the account
+/// data `de.iphoneblog.read_articles` alone, so the older cards keep theirs.
 /// Needs the test homeserver and the blog fixture (scripts/build.sh ui).
 final class ArticleReadUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -14,64 +15,78 @@ final class ArticleReadUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// The fixture's card links (scripts/blog-fixture-server.py, ARTICLES).
+    private func link(_ number: Int) -> String {
+        number == 1 ? "https://www.iphoneblog.de/2023/02/28/tipp-in-der-reader-darstellung-verschickt-apple-mail-einen-kompletten-web-artikel/"
+            : "https://www.iphoneblog.de/2026/11/\(16 - number)/artikel-\(number)/"
+    }
+
     func testScrollingPastAndOpeningReadArticles() throws {
         let blog = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"].flatMap { $0.isEmpty ? nil : $0 }, "no test Blog room")
         let me = try TestServer.signIn(1)
         let bot = try TestServer.signIn(2)
-        defer { me.signOut(); bot.signOut() }
+        defer { try? me.setRoomRule(blog, notify: nil); me.signOut(); bot.signOut() }
         try bot.join(blog)
-        // As at the account's first count: everything posted so far is read.
-        try me.setRoomAccountData(type, in: blog, ["since": Int64(Date().timeIntervalSince1970 * 1000) - 2000, "event_ids": []])
-        sleep(3)
-        // Oldest first on the timeline: cards 3 and 4, then card 2 (opened out of order below).
-        let ids = try [3, 4, 2].map { number in
+        // Every article notifies, so the server's count shows what the receipt clears.
+        try me.setRoomRule(blog, notify: true)
+        func post(_ number: Int) throws -> String {
             try bot.sendContent(["msgtype": "m.text", "body": "Artikel \(number)",
-                                 "de.iphoneblog.article": ["title": "Artikel \(number)",
-                                                           "link": "https://www.iphoneblog.de/2026/11/\(16 - number)/artikel-\(number)/"]],
-                                in: blog)
+                                 "de.iphoneblog.article": ["title": "Artikel \(number)", "link": link(number)]], in: blog)
         }
-        let second = ids[2]
+        // As after the account's first count: everything so far read, nothing counted.
+        let before = try post(0)
+        try me.setRoomAccountData(type, in: blog, ["up_to": before, "read": [] as [String]])
+        try me.readReceipt(before, in: blog, thread: "main")
+        // Oldest first on the timeline: card 4 … card 1, so card 1 at the top is the newest.
+        let ids = try [4, 3, 2, 1].map(post)
+        let (second, first) = (ids[2], ids[3])
+        XCTAssertTrue(try wait { try me.notificationCount(in: blog) >= 4 }, "the new articles do not count on the server")
 
         let app = launch()
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "blog page not loaded")
-        XCTAssertTrue(waitForDots(web, 3), "not three unread cards with a dot: \(dots(web))")
+        XCTAssertTrue(waitForDots(web, 4), "not four unread cards with a dot: \(dots(web))")
         attach(app, "blog-unread-dots")
 
         // Opening the tab reads nothing.
         sleep(4)
         XCTAssertEqual(try readIDs(me, blog), [], "opening the Blog tab read articles")
-        XCTAssertEqual(dots(web), 3, "opening the Blog tab read articles")
+        XCTAssertEqual(dots(web), 4, "opening the Blog tab read articles")
+        XCTAssertGreaterThanOrEqual(try me.notificationCount(in: blog), 4, "opening the Blog tab cleared notifications")
 
-        // Article 2 opened from its card: the newest, read out of order, so it goes in the list;
-        // 3 and 4 keep their dots.
+        // Past the top card: read, and its receipt clears the Blog room's notifications, the
+        // older articles' too; their cards keep the dot.
+        scrollPast(web.links["Diskussion 1"], in: web)
+        XCTAssertTrue(try wait { try me.notificationCount(in: blog) == 0 }, "scrolling past the top card left notifications")
+        XCTAssertTrue(try wait { try self.readIDs(me, blog) == [first] }, "article 1 is not in the list: \(try readIDs(me, blog))")
+        XCTAssertTrue(waitForDots(web, 3), "the older cards lost their dots: \(dots(web))")
+        attach(app, "blog-top-card-read")
+
+        // Article 2 opened from its card: read out of order too.
         let more = web.links["Weiterlesen 2"]
         for _ in 0..<6 where !(more.isHittable && more.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
         more.tap()
         let page = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Artikel unter")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 20), "the article did not open")
+        XCTAssertTrue(try wait { try Set(self.readIDs(me, blog)) == [first, second] }, "article 2 is not in the list: \(try readIDs(me, blog))")
+
+        // Back to the list and past cards 3 and 4: all read, `up_to` on the newest, `read` empty.
         app.buttons["iPhoneBlog.de, zum Anfang"].tap()
         XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 20), "not back on the list")
-        XCTAssertTrue(waitForDots(web, 2), "opening article 2 did not read it: \(dots(web)) dots")
-        XCTAssertTrue(try wait { try self.readIDs(me, blog) == [second] }, "article 2 is not in the list: \(try readIDs(me, blog))")
-
-        // Past card 3: read, and as the oldest read_up_to_ts moves to it; 2 stays in the list.
-        scrollPast(web.links["Diskussion 3"], in: web)
-        XCTAssertTrue(waitForDots(web, atMost: 1), "scrolling past card 3 did not read it: \(dots(web)) dots")
-        XCTAssertTrue(try wait { try self.readIDs(me, blog) == [second] }, "the list changed: \(try readIDs(me, blog))")
-        XCTAssertTrue(try wait { try self.readUpTo(me, blog) != nil }, "read_up_to_ts did not move to article 3")
-
-        // Past card 4: all read, read_up_to_ts on the newest, the list empty.
+        XCTAssertTrue(waitForDots(web, 2), "cards 3 and 4 do not show their dots: \(dots(web))")
         scrollPast(web.links["Diskussion 4"], in: web)
         XCTAssertTrue(waitForDots(web, 0), "all read, but \(dots(web)) dots stayed")
-        XCTAssertTrue(try wait { try self.readIDs(me, blog).isEmpty }, "IDs at or below read_up_to_ts stayed in the list: \(try readIDs(me, blog))")
+        XCTAssertTrue(try wait { try self.upTo(me, blog) == first }, "up_to did not move to the newest article")
+        XCTAssertTrue(try wait { try self.readIDs(me, blog).isEmpty }, "IDs at or before up_to stayed in read: \(try readIDs(me, blog))")
+        attach(app, "blog-all-read")
     }
 
-    /// Slow swipes until the card's last link is above the page's top edge, then one more, so the
-    /// whole card has left the screen upwards.
+    /// Slow swipes until the card's last link is above the page's top edge, then a short drag,
+    /// so the whole card has left the screen upwards and the next one has not.
     private func scrollPast(_ link: XCUIElement, in web: XCUIElement) {
         for _ in 0..<15 where !(link.exists && link.frame.maxY < web.frame.minY) { web.swipeUp(velocity: .slow) }
-        web.swipeUp(velocity: .slow)
+        web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            .press(forDuration: 0.1, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
     }
 
     // MARK: Helpers
@@ -92,12 +107,12 @@ final class ArticleReadUITests: XCTestCase {
         return app
     }
 
-    private func readUpTo(_ me: TestServer, _ blog: String) throws -> Int64? {
-        (try me.roomAccountData(type, in: blog)?["read_up_to_ts"] as? NSNumber)?.int64Value
+    private func upTo(_ me: TestServer, _ blog: String) throws -> String? {
+        try me.roomAccountData(type, in: blog)?["up_to"] as? String
     }
 
     private func readIDs(_ me: TestServer, _ blog: String) throws -> [String] {
-        try me.roomAccountData(type, in: blog)?["event_ids"] as? [String] ?? []
+        try me.roomAccountData(type, in: blog)?["read"] as? [String] ?? []
     }
 
     /// The unread dots on the page's cards (ArticleSeen), on screen or not.

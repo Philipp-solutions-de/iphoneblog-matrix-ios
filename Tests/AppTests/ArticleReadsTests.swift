@@ -1,55 +1,55 @@
-@testable import iphoneblog
 import XCTest
+@testable import iphoneblog
 
-/// The read-articles list (ios#414): the format the web chat shares (chat-web#125), what counts
-/// as read, where `read_up_to_ts` and the scroll receipt go, and which IDs leave the list.
+/// The read-articles list (ios#414): the format the web chat shares (chat-web#125,
+/// `{"up_to": <event ID>, "read": [<event IDs>]}`), where `up_to` moves, which IDs leave `read`,
+/// and where the Blog room's receipt goes.
 final class ArticleReadsTests: XCTestCase {
     private typealias Rules = ArticleReads
-    private let since: Int64 = 1_000
 
-    private func article(_ id: String, ts: Int64, published: Int64? = nil, link: String? = nil) -> ArticleReads.Article {
-        ArticleReads.Article(id: id, ts: ts, published: published, key: link.flatMap(URL.init(string:)).map(DiscussionStore.key(for:)))
+    private func article(_ id: String, ts: Int64, link: String? = nil) -> ArticleReads.Article {
+        ArticleReads.Article(id: id, ts: ts, key: link.flatMap(URL.init(string:)).map(DiscussionStore.key(for:)))
     }
-
-    private var stored: ArticleReads.Stored { ArticleReads.Stored(since: since, readUpTo: nil, ids: []) }
 
     // MARK: Format
 
-    func testParseReadsAllThreeKeysAndIDsOnceInOrder() {
-        let parsed = Rules.parse(["since": 1_765_790_000_000, "read_up_to_ts": 1_765_800_000_000,
-                                  "event_ids": ["$b", "$a", "$b", 7, "kein", "$c"]])
-        XCTAssertEqual(parsed.since, 1_765_790_000_000)
-        XCTAssertEqual(parsed.readUpTo, 1_765_800_000_000)
-        XCTAssertEqual(parsed.ids, ["$b", "$a", "$c"])
+    func testFormatRoundTrips() throws {
+        let stored = ArticleReads.Stored(upTo: "$up", read: ["$b", "$a"])
+        let data = try JSONSerialization.data(withJSONObject: Rules.content(nil, stored))
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["up_to"] as? String, "$up")
+        XCTAssertEqual(json["read"] as? [String], ["$b", "$a"])
+        XCTAssertEqual(Set(json.keys), ["up_to", "read"])
+        XCTAssertEqual(Rules.parse(json), stored)
+    }
+
+    func testParseTakesEachIDOnceInOrderAndDropsJunk() {
+        let parsed = Rules.parse(["up_to": "$up", "read": ["$b", "$a", "$b", 7, "kein", "$c"]])
+        XCTAssertEqual(parsed, ArticleReads.Stored(upTo: "$up", read: ["$b", "$a", "$c"]))
+        XCTAssertNil(Rules.parse(["up_to": "kein"]).upTo)
     }
 
     func testParseOfNothingIsEmpty() {
-        XCTAssertEqual(Rules.parse(nil), ArticleReads.Stored(since: nil, readUpTo: nil, ids: []))
-        XCTAssertEqual(Rules.parse(["event_ids": "$a"]).ids, [])
+        XCTAssertEqual(Rules.parse(nil), ArticleReads.Stored(upTo: nil, read: []))
+        XCTAssertEqual(Rules.parse(["read": "$a"]).read, [])
     }
 
-    func testContentKeepsOtherKeys() throws {
-        let content = Rules.content(["web": "x", "event_ids": ["$old"]], ArticleReads.Stored(since: 5, readUpTo: 9, ids: ["$new"]))
+    func testContentKeepsOtherKeys() {
+        let content = Rules.content(["web": "x", "read": ["$old"]], ArticleReads.Stored(upTo: "$up", read: ["$new"]))
         XCTAssertEqual(content["web"] as? String, "x")
-        XCTAssertEqual((content["since"] as? NSNumber)?.int64Value, 5)
-        XCTAssertEqual((content["read_up_to_ts"] as? NSNumber)?.int64Value, 9)
-        XCTAssertEqual(content["event_ids"] as? [String], ["$new"])
-        // It is valid JSON, as the server stores it, and reads back the same.
-        let data = try JSONSerialization.data(withJSONObject: content)
-        XCTAssertEqual(Rules.parse(try JSONSerialization.jsonObject(with: data) as? [String: Any]),
-                       ArticleReads.Stored(since: 5, readUpTo: 9, ids: ["$new"]))
+        XCTAssertEqual(content["up_to"] as? String, "$up")
+        XCTAssertEqual(content["read"] as? [String], ["$new"])
     }
 
     // MARK: Which events are articles
 
     func testOnlyMainTimelineArticlesCount() {
         let root: [String: Any] = ["event_id": "$a", "origin_server_ts": 2_000,
-                                   "content": ["body": "x", "de.iphoneblog.article": ["link": "https://www.iphoneblog.de/2026/12/15/Artikel/",
-                                                                                      "published_ts": 1_500]]]
+                                   "content": ["body": "x", "de.iphoneblog.article": ["link": "https://www.iphoneblog.de/2026/12/15/Artikel/"]]]
         let found = Rules.article(root)
         XCTAssertEqual(found?.id, "$a")
+        XCTAssertEqual(found?.ts, 2_000)
         XCTAssertEqual(found?.key, "/2026/12/15/artikel/")
-        XCTAssertEqual(found?.published, 1_500)
         let reply: [String: Any] = ["event_id": "$r", "origin_server_ts": 2_000,
                                     "content": ["body": "x", "m.relates_to": ["rel_type": "m.thread", "event_id": "$a"]]]
         XCTAssertNil(Rules.article(reply))
@@ -59,66 +59,51 @@ final class ArticleReadsTests: XCTestCase {
         XCTAssertNil(Rules.article(["event_id": "$m", "origin_server_ts": 2_000, "content": ["body": "Hallo"]]))
     }
 
-    // MARK: Read or not
+    // MARK: Where up_to goes
 
-    func testArticlesBeforeTheFirstSignInStartRead() {
-        XCTAssertTrue(Rules.isRead(article("$old", ts: 999), stored, read: []))
-        // An old article whose event was made later (its discussion opened only now) is old.
-        XCTAssertTrue(Rules.isRead(article("$late", ts: 5_000, published: 10), stored, read: []))
-        XCTAssertFalse(Rules.isRead(article("$new", ts: 1_000), stored, read: []))
-        XCTAssertTrue(Rules.isRead(article("$new", ts: 1_000), stored, read: ["$new"]))
-    }
-
-    func testEverythingUpToReadUpToIsRead() {
-        let moved = ArticleReads.Stored(since: since, readUpTo: 3_000, ids: [])
-        XCTAssertTrue(Rules.isRead(article("$c", ts: 3_000), moved, read: []))
-        XCTAssertFalse(Rules.isRead(article("$d", ts: 4_000), moved, read: []))
-    }
-
-    /// Nothing counted before the account's first look: no `since`, nothing unread.
-    func testWithoutSinceNothingIsUnread() {
-        XCTAssertTrue(Rules.isRead(article("$a", ts: 5_000), ArticleReads.Stored(since: nil, readUpTo: nil, ids: []), read: []))
-    }
-
-    // MARK: Where read_up_to_ts and the receipt go
-
-    /// Newest first: d c b a, all after read_up_to_ts.
+    /// Newest first: d c b a, all after `up_to`.
     private var window: [ArticleReads.Article] {
         [article("$d", ts: 4_000), article("$c", ts: 3_000), article("$b", ts: 2_000), article("$a", ts: 1_500)]
     }
 
-    func testTheNewestArticleBelowWhichAllAreRead() {
-        XCTAssertEqual(Rules.allReadUpTo(newestFirst: window, stored, read: ["$a", "$b", "$d"])?.id, "$b")
-        XCTAssertEqual(Rules.allReadUpTo(newestFirst: window, stored, read: ["$a", "$b", "$c", "$d"])?.id, "$d")
+    func testUpToGoesOnTheNewestArticleBelowWhichAllAreRead() {
+        XCTAssertEqual(Rules.newUpTo(newestFirst: window, read: ["$a", "$b", "$d"])?.id, "$b")
+        XCTAssertEqual(Rules.newUpTo(newestFirst: window, read: ["$a", "$b", "$c", "$d"])?.id, "$d")
     }
 
-    /// Opening the newest article (d) moves the receipt there, but a and c keep their dots.
-    func testOpeningOutOfOrderLeavesOlderUnread() {
-        XCTAssertNil(Rules.allReadUpTo(newestFirst: window, stored, read: ["$d"]))
-        XCTAssertEqual(window.filter { !Rules.isRead($0, stored, read: ["$d", "$b"]) }.map(\.id), ["$c", "$a"])
-    }
-
-    func testNothingWhileTheOldestIsUnread() {
-        XCTAssertNil(Rules.allReadUpTo(newestFirst: window, stored, read: ["$b", "$c", "$d"]))
-        XCTAssertNil(Rules.allReadUpTo(newestFirst: [], stored, read: []))
-    }
-
-    func testArticlesFromBeforeSinceDoNotHoldItBack() {
-        let mixed = [article("$new", ts: 3_000), article("$old", ts: 900)]
-        XCTAssertEqual(Rules.allReadUpTo(newestFirst: mixed, stored, read: [])?.id, "$old")
-        XCTAssertEqual(Rules.allReadUpTo(newestFirst: mixed, stored, read: ["$new"])?.id, "$new")
+    func testUpToStaysWhileTheOldestIsUnread() {
+        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: ["$b", "$c", "$d"]))
+        XCTAssertNil(Rules.newUpTo(newestFirst: [], read: []))
     }
 
     // MARK: Pruning
 
-    func testIDsAtOrBelowTheBoundaryLeaveTheList() {
+    func testIDsAtOrBeforeUpToLeaveRead() {
         XCTAssertEqual(Rules.pruned(["$d", "$a", "$b"], newestFirst: window, target: "$b"), ["$d"])
         XCTAssertEqual(Rules.pruned(["$d", "$c"], newestFirst: window, target: "$d"), [])
     }
 
     func testIDsTheWindowDoesNotHoldLeave() {
-        // Older than read_up_to_ts already, or no article at all.
+        // At or before `up_to` already, or no article at all.
         XCTAssertEqual(Rules.pruned(["$gone", "$d"], newestFirst: window, target: nil), ["$d"])
+    }
+
+    // MARK: The receipt
+
+    private var times: [String: Int64] { ["$a": 1_500, "$b": 2_000, "$c": 3_000, "$d": 4_000] }
+
+    /// The newest card read gets the receipt, though older ones are unread: their dots stay,
+    /// the receipt clears their notifications (Thorsten, 2026-12-15).
+    func testReceiptGoesOnTheNewestArticleRead() {
+        XCTAssertEqual(Rules.receiptTarget(read: ["$b", "$d"], times: times, current: 1_500), "$d")
+        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: ["$d"]), "the dots of a, b, c stay")
+    }
+
+    func testReceiptNeverMovesBack() {
+        XCTAssertNil(Rules.receiptTarget(read: ["$b"], times: times, current: 3_000))
+        XCTAssertNil(Rules.receiptTarget(read: ["$c"], times: times, current: 3_000))
+        XCTAssertEqual(Rules.receiptTarget(read: ["$c"], times: times, current: nil), "$c")
+        XCTAssertNil(Rules.receiptTarget(read: ["$unknown"], times: times, current: nil))
     }
 
     func testPathIsTheBlogRoomsAccountData() {
