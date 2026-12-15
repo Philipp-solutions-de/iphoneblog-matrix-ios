@@ -45,8 +45,7 @@ final class GifUITests: XCTestCase {
         // Wait for the picture itself, not a fixed time: a slow CI runner took more than six
         // seconds to load it (2026-11-19), and two shots of the placeholder are equal.
         let loaded = app.descendants(matching: .any).matching(identifier: "timeline-image.loaded")
-        let until = Date().addingTimeInterval(60)
-        while Date() < until, loaded.count == 0 { sleep(1) }
+        XCTAssertTrue(waitUntil(timeout: 60) { loaded.count > 0 }, "no picture loaded in the channel")
         // The newest picture, this test's GIF, is the lowest on screen. Not the last in the
         // accessibility order: the timeline is built from the bottom, and since build.sh's library
         // GIF really arrives (2026-11-20) another test's GIF can come last there.
@@ -72,26 +71,21 @@ final class GifUITests: XCTestCase {
         let before = Date()
         app.buttons["composer_toolbar-open_compose_options"].tap()
         app.buttons["room-attachment_picker_photo_library"].tap()
-        // build.sh added the GIF today; the picker labels each picture with its date, in the
-        // system's language (it runs outside the app): "Foto, 16. November, 16:34" here,
-        // "Photo, November 16, 4:34 PM" on CI's English simulator. No year for this year's.
-        func today(_ locale: String, _ format: String) -> String {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: locale)
-            formatter.dateFormat = format
-            return formatter.string(from: .now)
-        }
-        let added = app.images.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@",
-                                                    today("de_DE", "dd. MMMM,"), today("en_US", "MMMM d,")))
+        // build.sh puts the GIF and a photo dated 2001 into the library (scripts/build.sh,
+        // test_photos). The picker labels each picture with its date, in the system's language
+        // (it runs outside the app): "Foto, 16. November, 16:34" here, "Photo, November 16,
+        // 4:34 PM" on CI's English simulator. Not by today's date: CI's golden simulator imported
+        // the GIF on the day it was built, so a match on today skipped this test there every day
+        // after (ios#405). Any picture not from 2001 is a GIF from build.sh.
+        let added = PhotoPicker.gifs(in: app)
         guard added.firstMatch.waitForExistence(timeout: 45) else {
-            // CI's simulator does not show the GIF that build.sh adds (simctl addmedia); list what
-            // it shows, and leave this check to local runs. testGifPlaysInTheChannel still runs.
             let labels = app.images.allElementsBoundByIndex.prefix(12).map(\.label)
-            throw XCTSkip("no picture from today in the photo picker; it shows: \(labels)")
+            XCTFail("no GIF from build.sh in the photo picker; it shows: \(labels)")
+            return
         }
         // Earlier local runs added the GIF too; any of them will do, as long as it is on screen.
         let gif = added.allElementsBoundByIndex.first { $0.isHittable } ?? added.firstMatch
-        sleep(1)
+        XCTAssertTrue(gif.waitUntilHittable(timeout: 10), "the GIF in the picker takes no tap")
         gif.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         app.buttons["Add"].tap()
         // Into the strip above the composer, then its Senden (#233: no upload preview).

@@ -25,7 +25,7 @@ final class MessageMenuUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         SharedApp.launch(app)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
-        sleep(3)
+        XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.waitUntilHittable(timeout: 30), "the composer takes no tap")
 
         // A text message of its own, so the menu belongs to text, then a long press on it.
         let body = "Menütest \(Int(Date().timeIntervalSince1970))"
@@ -113,7 +113,7 @@ final class MessageMenuUITests: XCTestCase {
         let copy = app.buttons["Link kopieren"]
         XCTAssertTrue(copy.waitForExistence(timeout: 20), "no \"Link kopieren\" in the menu")
         copy.tap()
-        sleep(1)
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "the menu did not close")
         composer.press(forDuration: 1.2)
         let paste = app.menuItems.matching(NSPredicate(format: "label IN %@", ["Einsetzen", "Paste"])).firstMatch
         XCTAssertTrue(paste.waitForExistence(timeout: 10), "no paste in the composer's menu")
@@ -145,7 +145,7 @@ final class MessageMenuUITests: XCTestCase {
         SharedApp.launch(app)
         guard startInRoom else { return app }
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
-        sleep(3)
+        XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.waitUntilHittable(timeout: 30), "the composer takes no tap")
         return app
     }
 

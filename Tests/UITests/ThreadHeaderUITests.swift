@@ -99,7 +99,8 @@ final class ThreadHeaderUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
                    withVelocity: .slow, thenHoldForDuration: 1.0)
-        sleep(2)
+        // The page springs back: wait until the back button is where it rested.
+        waitUntil(timeout: 5) { abs(back.frame.minX - resting.back.minX) <= 1 }
         XCTAssertTrue(header.exists, "the swipe left the thread instead of cancelling")
         save(app, "cancelled-swipe")
         XCTAssertEqual(back.frame.minX, resting.back.minX, accuracy: 1, "the back button did not come back with the page")
@@ -121,8 +122,7 @@ final class ThreadHeaderUITests: XCTestCase {
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 120), "thread did not open")
-        XCTAssertTrue(composer.waitForExistence(timeout: 30))
-        sleep(2)
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 30), "the composer takes no tap")
         // As SwipeUITests swipes: 30 % to 90 % of the width, fast, along the newest row.
         let y = composer.frame.minY - 48
         let row = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.3, dy: y))
@@ -137,6 +137,8 @@ final class ThreadHeaderUITests: XCTestCase {
         app.tapBack()
         let roomComposer = app.textViews["Nachricht an #Allgemein"]
         XCTAssertTrue(roomComposer.waitForExistence(timeout: 30), "not back in the room")
+        // The swipe goes to the middle of the screen, where the room's rows must have settled
+        // after the pop; the composer is there before them (ios#405: waiting for it failed).
         sleep(2)
         let mid = app.frame.height * 0.5
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.3, dy: mid))
@@ -177,8 +179,7 @@ final class ThreadHeaderUITests: XCTestCase {
         // the room for the long press.
         if app.descendants(matching: .any)["thread.header"].exists {
             app.tapBack()
-            XCTAssertTrue(composer.waitForExistence(timeout: 10))
-            sleep(1)
+            XCTAssertTrue(composer.waitUntilHittable(timeout: 10), "not back in the room")
         }
 
         // The menu's way still works: a long press on the row, as MessageMenuUITests does it.

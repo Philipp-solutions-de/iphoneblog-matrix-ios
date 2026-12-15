@@ -39,7 +39,7 @@ You need Xcode 27, `xcodegen` and, for the sign-in test, `uv` (`brew install xco
 ```bash
 scripts/configure.sh               # brand.env + brand/beta.env → App/Generated/, iphoneblog.xcodeproj (IPHONEBLOG_APP=live for the live app)
 scripts/build.sh build             # arm64 simulator build
-scripts/build.sh test              # unit tests
+scripts/build.sh test              # unit tests (UNIT_ONLY=Class[/test] for a part)
 scripts/test-homeserver.sh start   # throwaway Synapse on 127.0.0.1:8008 with a user and two rooms
 set -a; . build/test-homeserver.env; set +a
 scripts/build.sh integration       # sign in and list rooms against it

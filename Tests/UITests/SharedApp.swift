@@ -32,7 +32,7 @@ enum SharedApp {
     private static let scheme = "de.iphoneblog.chat"
     /// Launch environment entries the app acts on only while it starts.
     /// IPHONEBLOG_OPEN_URL is read once in AppModel's start, so a reused app would ignore it.
-    private static let launchActions: Set<String> = ["IPHONEBLOG_PLAYBACK_RESET", "IPHONEBLOG_PLAYBACK_SEED", "IPHONEBLOG_OPEN_URL"]
+    private static let launchActions: Set<String> = ["IPHONEBLOG_PLAYBACK_RESET", "IPHONEBLOG_PLAYBACK_SEED", "IPHONEBLOG_EPISODES_CACHE_RESET", "IPHONEBLOG_OPEN_URL"]
 
     /// Launches `app` with its launchEnvironment and launchArguments, or moves the running app
     /// to the same start place. Use the returned app.

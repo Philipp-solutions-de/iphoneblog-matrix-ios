@@ -242,7 +242,7 @@ final class DiscussionUITests: XCTestCase {
         // Kamera or GIFs. A channel's composer keeps it (GIFPickerUITests opens it there).
         XCTAssertFalse(app.buttons["composer_toolbar-open_compose_options"].exists,
                        "a Blog discussion offers attachments")
-        sleep(3) // the thread loads
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 30), "the composer takes no tap")
         composer.tap()
         let marker = "antwort\(Int.random(in: 1000...9999))"
         composer.typeText("Meine \(marker)")

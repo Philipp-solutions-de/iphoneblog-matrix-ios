@@ -44,8 +44,8 @@ struct PushPrimerCard: View {
     }
 }
 
-/// The card where it belongs: on top of #one's room bar, once, until iOS has been asked or the
-/// member said "Später".
+/// The card where it belongs: at the top of the #one hub's page, scrolling with it (#360), once,
+/// until iOS has been asked or the member said "Später".
 struct PushPrimerSlot: View {
     @ObservedObject private var push = PushCenter.shared
     @AppStorage(PushPrimer.askedKey) private var shown = false

@@ -3,7 +3,7 @@
 # gets it when the holder gives it back or dies, only the holder can give it back, and a Mac
 # with two slots lets two jobs hold one each; with the shared directory (the Mac Studio) CI takes
 # only its own slot and sessions only theirs, the third session waits, and a killed session's
-# slot is free again.
+# slot is free again; each session slot has its own simulator (#431).
 #   scripts/mac-runner/test-simulator-slot.sh
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -67,10 +67,27 @@ unset SIMULATOR_SLOTS
 "$here/simulator-slot.sh" init "ci 1" "session 2 3" >/dev/null
 sh="$SIMULATOR_SLOT_SHARED"
 check "init: a sticky directory everyone can write" '[[ "$(stat -c %a "$sh" 2>/dev/null || stat -f %Mp%Lp "$sh")" == 1777 ]]'
-session() { SIMULATOR_SLOT_CLASS=session SLOT_WORKER_PID="$1" "$here/simulator-slot.sh" "$2"; }
+session() { SIMULATOR_SLOT_CLASS=session SLOT_WORKER_PID="$1" "$here/simulator-slot.sh" "${@:2}"; }
 worker; s1=$!; worker; s2=$!; worker; s3=$!; worker; c1=$!; worker; c2=$!
 session "$s1" take >/dev/null; session "$s2" take >/dev/null
 check "shared: two sessions take slots 2 and 3" '[[ "$(cat "$sh/2/pid")" == "$s1" && "$(cat "$sh/3/pid")" == "$s2" && ! -e "$sh/1" ]]'
+# One simulator per session slot (#431): each holder learns its slot's number, names its
+# simulator after it and records it in its own slot only.
+check "held: each session knows its own slot" '[[ "$(session "$s1" held)" == 2 && "$(session "$s2" held)" == 3 && -z "$(session "$s3" held)" ]]'
+session "$s1" device UDID-SLOT-2; session "$s2" device UDID-SLOT-3; session "$s3" device UDID-NOBODY
+check "device: each slot records its own holder's simulator" '[[ "$(cat "$sh/2/device")" == UDID-SLOT-2 && "$(cat "$sh/3/device")" == UDID-SLOT-3 ]]'
+# build.sh's way (scripts/session-slot.sh): take the slot with no simulator yet, then name it
+# after the slot. Two runs at once get two slots and two names.
+session "$s1" give >/dev/null; session "$s2" give >/dev/null
+names="$(for i in 1 2; do bash -c '
+    cd "$1" && . scripts/session-slot.sh
+    session_slot_take "" "test $2" 2>/dev/null
+    session_slot_device "UDID-RUN-$2"
+    echo "$SESSION_SLOT_NUMBER $(cat "$3/$SESSION_SLOT_NUMBER/device")"
+    sleep 3' run "$here/../.." "$i" "$sh" 2>/dev/null & done; wait)"
+check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]'
+check "two runs: both slots given back on exit" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
+session "$s1" take >/dev/null; session "$s2" take >/dev/null
 session "$s3" take 2> "$tmp/s3.err" > /dev/null & waiter=$!
 sleep 7
 check "shared: the third session waits, CI's slot stays free" 'kill -0 "$waiter" 2>/dev/null && [[ ! -e "$sh/1" ]]'

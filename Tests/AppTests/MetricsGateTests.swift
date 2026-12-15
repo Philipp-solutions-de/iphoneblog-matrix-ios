@@ -10,4 +10,12 @@ final class MetricsGateTests: XCTestCase {
         XCTAssertFalse(MetricsReporter.mayReport(.production))
         XCTAssertFalse(MetricsReporter.mayReport(nil))
     }
+
+    /// The "Ladezeit beim letzten Start" line in Ich follows the same rule.
+    func testStartTimingLineOnlyInTestBuilds() {
+        XCTAssertTrue(MetricsReporter.isTestBuild(.sandbox))
+        XCTAssertTrue(MetricsReporter.isTestBuild(.xcode))
+        XCTAssertFalse(MetricsReporter.isTestBuild(.production))
+        XCTAssertFalse(MetricsReporter.isTestBuild(nil))
+    }
 }

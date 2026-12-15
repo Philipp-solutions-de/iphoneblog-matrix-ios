@@ -195,7 +195,7 @@ final class EpisodePlayer: ObservableObject {
         for player in all.allObjects where player.rate > 0 { player.pause() }
     }
 
-    /// Set by the Blog tab: pauses the audio and video in its web page.
+    /// Set by BlogMedia: pauses the audio and video of every live blog page (ios#382).
     static var pauseWebMedia: (() -> Void)?
 
     func pause() {

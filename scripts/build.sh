@@ -26,8 +26,26 @@ stamp() { echo "build.sh: $(date +%H:%M:%S) $*" >&2; }
 # the iPad layout without a tab bar, and every tab test failed on it (docs/mac-runner.md).
 # DEVICE_NAME gives each Mac runner instance its own simulator (its .env sets it).
 device_type="${DEVICE_TYPE:-iPhone 17 Pro}"
-device_name="${DEVICE_NAME:-$device_type}"
 device="${DEVICE:-}"
+
+# **A simulator slot before a simulator boots** (docs/mac-runner.md, "Simulator slots"): on the
+# Mac Studio the local sessions share two, and a run that finds none free waits. Given back, and
+# the simulator shut down, when this script ends, also on a failure or Ctrl-C. `build`,
+# `build-for-testing` and device builds boot none and take none; CI takes its slot in the
+# runner's hook.
+. scripts/session-slot.sh
+case "$action" in
+    test|ui|integration) session_slot_take "$device" "$(basename "$here") build.sh $action" ;;
+esac
+# **One simulator per session slot** (#431): two sessions on "iPhone 17 Pro" reset its keychain
+# and shut it down under each other's running tests. A run in slot 2 uses "iPhone 17 Pro
+# (slot 2)", created here the first time. DEVICE or DEVICE_NAME still win; without a slot (CI,
+# a Mac without the shared slot directory) the name stays the device type.
+if [[ -z "${DEVICE_NAME:-}" && -z "$device" && -n "$SESSION_SLOT_NUMBER" ]]; then
+    device_name="$device_type (slot $SESSION_SLOT_NUMBER)"
+else
+    device_name="${DEVICE_NAME:-$device_type}"
+fi
 if [[ -z "$device" && "$action" != build && "$action" != build-for-testing && "$action" != enumerate-ui ]]; then
     read -r runtime device < <(xcrun simctl list -j devices available runtimes | DEVICE_TYPE="$device_name" python3 -c '
 import json, os, re, sys
@@ -47,6 +65,10 @@ print(newest, match[0] if match else "")
     if [[ -z "$device" && -n "${runtime:-}" ]]; then
         device="$(xcrun simctl create "$device_name" "$device_type" "$runtime")"
         echo "build.sh: created $device_name ($device_type) on $runtime ($device)" >&2
+    fi
+    if [[ -n "$device" ]]; then
+        session_slot_device "$device"
+        echo "build.sh: simulator $device_name ($device)" >&2
     fi
 fi
 
@@ -292,16 +314,6 @@ photo_library_settled() {
     return 1
 }
 
-# **A simulator slot before a simulator boots** (docs/mac-runner.md, "Simulator slots"): on the
-# Mac Studio the local sessions share two, and a run that finds none free waits. Given back, and
-# the simulator shut down, when this script ends, also on a failure or Ctrl-C. `build`,
-# `build-for-testing` and device builds boot none and take none; CI takes its slot in the
-# runner's hook.
-. scripts/session-slot.sh
-case "$action" in
-    test|ui|integration) session_slot_take "$device" "$(basename "$here") build.sh $action" ;;
-esac
-
 case "$action" in
     build-for-testing)
         for scheme in iphoneblog Integration UITests; do
@@ -348,8 +360,11 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # In CI the job's one simulator (fresh_simulator): the unit tests would otherwise boot
         # the runner's old one, which the next step deletes for a clone.
         [[ "${CI:-}" != true ]] || fresh_simulator
+        # UNIT_ONLY=AlleRuleTests (or Class/test) runs a part.
+        unit_only=()
+        [[ -n "${UNIT_ONLY:-}" ]] && unit_only+=(-only-testing:"AppTests/$UNIT_ONLY")
         set_test_args iphoneblog
-        run test "${test_args[@]}" "$(test_verb)"
+        run test "${test_args[@]}" ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
         ;;
     integration)
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }

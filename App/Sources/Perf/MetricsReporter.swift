@@ -34,6 +34,18 @@ final class MetricsReporter: NSObject, MXMetricManagerSubscriber, @unchecked Sen
         environment == .sandbox || environment == .xcode
     }
 
+    /// Where this copy came from, per StoreKit; nil when unknown or unverifiable.
+    static func currentEnvironment() async -> AppStore.Environment? {
+        switch try? await AppTransaction.shared {
+        case .verified(let app)?: app.environment
+        default: nil
+        }
+    }
+
+    /// Whether this is a TestFlight or Xcode build (not the App Store, not unknown): the one
+    /// rule for tester-only diagnostics, the speed reports and the "Ladezeit" line in Ich.
+    static func isTestBuild(_ environment: AppStore.Environment?) -> Bool { mayReport(environment) }
+
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
@@ -57,11 +69,7 @@ final class MetricsReporter: NSObject, MXMetricManagerSubscriber, @unchecked Sen
     func start() {
         maxFPS = UIScreen.main.maximumFramesPerSecond
         Task { @MainActor in
-            let transaction = try? await AppTransaction.shared
-            let environment: AppStore.Environment? = switch transaction {
-            case .verified(let app)?: app.environment
-            default: nil
-            }
+            let environment = await Self.currentEnvironment()
             // The marker sits in the log's format string, which the compiler keeps as a C string;
             // the release check looks for it there. A short Swift string constant would not do:
             // Swift keeps strings up to 15 bytes inside the code, where grep cannot see them.

@@ -60,9 +60,7 @@ final class TwoTabUITests: XCTestCase {
         XCTAssertGreaterThan(text.frame.maxY, composer.frame.minY - 200, "the new message is not at the end")
         // Sent: no "Wird gesendet" left.
         let sending = timeline.descendants(matching: .any)["two.message.sending"]
-        let deadline = Date().addingTimeInterval(30)
-        while sending.exists, Date() < deadline { usleep(300_000) }
-        XCTAssertFalse(sending.exists, "the message stayed sending")
+        XCTAssertTrue(sending.waitForNonExistence(timeout: 30), "the message stayed sending")
         attach(app, "two-room-sent")
     }
 

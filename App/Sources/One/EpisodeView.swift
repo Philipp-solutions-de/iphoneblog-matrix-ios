@@ -442,13 +442,8 @@ enum ShowNotes {
         return decode(String(match[match.index(after: first)..<last]))
     }
 
-    private static func decode(_ text: String) -> String {
-        var out = text
-        for (entity, value) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&#8211;", "–"), ("&#8217;", "’"), ("&amp;", "&")] {
-            out = out.replacingOccurrences(of: entity, with: value)
-        }
-        return out
-    }
+    /// Every character reference WordPress writes (ios#384).
+    private static func decode(_ text: String) -> String { HTMLEntities.decode(text) }
 }
 
 extension Router {

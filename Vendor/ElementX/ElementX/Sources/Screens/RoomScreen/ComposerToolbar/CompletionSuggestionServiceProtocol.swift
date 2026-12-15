@@ -62,7 +62,7 @@ struct SuggestionItem: Identifiable, Equatable {
         case .allUsers:
             PillUtilities.everyone
         case .user(let user):
-            user.displayName ?? user.id
+            user.displayName ?? ChatMentionScope.shownID(user.id)
         case .room(let room):
             room.name
         }
@@ -82,7 +82,7 @@ struct SuggestionItem: Identifiable, Equatable {
         case .allUsers:
             PillUtilities.atRoom
         case .user(let user):
-            user.displayName == nil ? nil : user.id
+            user.displayName == nil ? nil : ChatMentionScope.shownID(user.id)
         case .room(let room):
             room.canonicalAlias
         }

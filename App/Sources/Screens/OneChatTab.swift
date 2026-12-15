@@ -179,7 +179,6 @@ struct OneChatTab: View {
                 .safeAreaInset(edge: .top) {
                     VStack(spacing: 0) {
                         RulesNoticeSlot { router.presentedURL = LegalPage.rules.url }
-                        PushPrimerSlot()
                     }
                 }
                 .modifier(OneNavigationBar())
