@@ -93,7 +93,7 @@ Every other UI test runs on an iPhone, so the iPad layout had no test (ios#393).
 runs the tests `scripts/ipad-tests.txt` lists (the Mediathek and the Blog page's bars) once a
 night on `main`, on one iPad simulator, one shard, on our own Macs only: `[self-hosted, macOS]`,
 never GitHub's hosted runners (Thorsten, 2026-12-15). One job builds and tests; its id is `test`
-so the runner hook takes a simulator slot for it. The simulator is "<DEVICE_NAME> iPad", with its
+so the runner hook takes a simulator slot for it. The simulator is "iPad (<DEVICE_NAME>)", with its
 own golden simulator beside the instance's iPhone. Slots 21:47, 00:47 and 03:47 UTC, 2.5 hours
 after nightly.yml's; a slot skips when `main` already passed an iPad run or an iPad run started in
 the last 20 hours. A red scheduled run opens or updates one issue labelled `ipad-failure`. The
