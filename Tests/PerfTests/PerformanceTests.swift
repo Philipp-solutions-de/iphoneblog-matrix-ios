@@ -134,7 +134,10 @@ final class PerformanceTests: XCTestCase {
         measure(metrics: [XCTClockMetric(), XCTOSSignpostMetric.navigationTransitionMetric], options: options) {
             summary.tap()
             XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 20), "thread did not open")
-            app.navigationBars.buttons.firstMatch.tap()
+            // Over a #one room the thread's back arrow is part of its page, not of a navigation
+            // bar (#330); the bar's only where the thread opens without that page.
+            let back = app.buttons["thread.back"]
+            if back.waitForExistence(timeout: 5) { back.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
             XCTAssertTrue(summary.waitForExistence(timeout: 10))
         }
     }
