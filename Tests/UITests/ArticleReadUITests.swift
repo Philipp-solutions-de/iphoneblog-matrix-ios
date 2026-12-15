@@ -26,6 +26,8 @@ final class ArticleReadUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         let bot = try TestServer.signIn(2)
         defer { try? me.setRoomRule(blog, notify: nil); me.signOut(); bot.signOut() }
+        // The app joins the Blog room when it starts; the counts before that need the member in it.
+        try me.join(blog)
         try bot.join(blog)
         // Every article notifies, so the server's count shows what the receipt clears.
         try me.setRoomRule(blog, notify: true)
@@ -58,7 +60,7 @@ final class ArticleReadUITests: XCTestCase {
         // older articles' too; their cards keep the dot.
         scrollPast(web.links["Diskussion 1"], in: web)
         XCTAssertTrue(try wait { try me.notificationCount(in: blog) == 0 }, "scrolling past the top card left notifications")
-        XCTAssertTrue(try wait { try self.readIDs(me, blog) == [first] }, "article 1 is not in the list: \(try readIDs(me, blog))")
+        XCTAssertTrue(try wait { try self.readIDs(me, blog) == [first] }, "article 1 is not in the list: \((try? readIDs(me, blog)) ?? [])")
         XCTAssertTrue(waitForDots(web, 3), "the older cards lost their dots: \(dots(web))")
         attach(app, "blog-top-card-read")
 
@@ -68,7 +70,7 @@ final class ArticleReadUITests: XCTestCase {
         more.tap()
         let page = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Artikel unter")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 20), "the article did not open")
-        XCTAssertTrue(try wait { try Set(self.readIDs(me, blog)) == [first, second] }, "article 2 is not in the list: \(try readIDs(me, blog))")
+        XCTAssertTrue(try wait { try Set(self.readIDs(me, blog)) == [first, second] }, "article 2 is not in the list: \((try? readIDs(me, blog)) ?? [])")
 
         // Back to the list and past cards 3 and 4: all read, `up_to` on the newest, `read` empty.
         app.buttons["iPhoneBlog.de, zum Anfang"].tap()
@@ -77,16 +79,20 @@ final class ArticleReadUITests: XCTestCase {
         scrollPast(web.links["Diskussion 4"], in: web)
         XCTAssertTrue(waitForDots(web, 0), "all read, but \(dots(web)) dots stayed")
         XCTAssertTrue(try wait { try self.upTo(me, blog) == first }, "up_to did not move to the newest article")
-        XCTAssertTrue(try wait { try self.readIDs(me, blog).isEmpty }, "IDs at or before up_to stayed in read: \(try readIDs(me, blog))")
+        XCTAssertTrue(try wait { try self.readIDs(me, blog).isEmpty }, "IDs at or before up_to stayed in read: \((try? readIDs(me, blog)) ?? [])")
         attach(app, "blog-all-read")
     }
 
-    /// Slow swipes until the card's last link is above the page's top edge, then a short drag,
-    /// so the whole card has left the screen upwards and the next one has not.
+    /// Short held drags, which do not fling, until the card's last link is above the page's top
+    /// edge, then one more, so the whole card has left the screen upwards and the next one has not.
     private func scrollPast(_ link: XCUIElement, in web: XCUIElement) {
-        for _ in 0..<15 where !(link.exists && link.frame.maxY < web.frame.minY) { web.swipeUp(velocity: .slow) }
-        web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-            .press(forDuration: 0.1, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        func drag() {
+            web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.2, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        for _ in 0..<60 where !(link.exists && link.frame.maxY < web.frame.minY) { drag() }
+        drag()
     }
 
     // MARK: Helpers
