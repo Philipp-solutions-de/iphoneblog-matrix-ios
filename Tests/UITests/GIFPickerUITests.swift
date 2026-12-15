@@ -92,20 +92,15 @@ final class GIFPickerUITests: XCTestCase {
         let app = launch(["IPHONEBLOG_START_ROOM": room])
         app.buttons["composer_toolbar-open_compose_options"].tap()
         app.buttons["room-attachment_picker_photo_library"].tap()
-        // build.sh adds the fixture GIF today; the picker labels pictures with their date (GifUITests).
-        func today(_ locale: String, _ format: String) -> String {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: locale)
-            formatter.dateFormat = format
-            return formatter.string(from: .now)
-        }
-        let added = app.images.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@",
-                                                    today("de_DE", "dd. MMMM,"), today("en_US", "MMMM d,")))
+        // build.sh's GIF, found as GifUITests finds it (PhotoPicker.gifs).
+        let added = PhotoPicker.gifs(in: app)
         guard added.firstMatch.waitForExistence(timeout: 45) else {
-            throw XCTSkip("no picture from today in the photo picker (CI's simulator, GifUITests)")
+            let labels = app.images.allElementsBoundByIndex.prefix(12).map(\.label)
+            XCTFail("no GIF from build.sh in the photo picker; it shows: \(labels)")
+            return
         }
         let gif = added.allElementsBoundByIndex.first { $0.isHittable } ?? added.firstMatch
-        sleep(1)
+        XCTAssertTrue(gif.waitUntilHittable(timeout: 10), "the GIF in the picker takes no tap")
         gif.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         app.buttons["Add"].tap()
 
@@ -121,8 +116,7 @@ final class GIFPickerUITests: XCTestCase {
         // The composer's Senden: the GIF waits above it with its tag field (#233: no upload preview).
         let sendButton = app.buttons["room-send_button"].firstMatch
         sendButton.tap()
-        sleep(2)
-        XCTAssertTrue(field.exists, "the GIF went out with a tag the server refuses")
+        assertStays(for: 2, "the GIF went out with a tag the server refuses") { field.exists }
         if app.alerts.firstMatch.exists { app.alerts.buttons.firstMatch.tap() }
 
         field.tap()

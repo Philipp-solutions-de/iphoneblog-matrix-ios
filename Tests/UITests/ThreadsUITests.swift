@@ -240,8 +240,8 @@ final class ThreadsUITests: XCTestCase {
         let app = try openChannel()
         let row = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS '3 Antworten'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "no thread row reading 3 Antworten")
-        sleep(3) // the repliers' fetch lands; the count must stay
-        XCTAssertTrue(row.exists, "the count changed after the repliers loaded")
+        // The repliers' fetch lands a moment later; the count must stay through it.
+        assertStays(for: 3, "the count changed after the repliers loaded") { row.exists }
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS 'Noch keine Antworten'")).firstMatch.exists,
                        "a thread row reads Noch keine Antworten")
         attach(app, "thread-count")
@@ -394,12 +394,11 @@ final class ThreadsUITests: XCTestCase {
         // Hidden: gone with the folded section, or "ausgeblendet" under an open one. The section's
         // fold is kept on the device, so a run after one that left it open (CI's retry,
         // v1.0.0-rc3) sees the row move there instead of disappearing.
-        let deadline = Date.now.addingTimeInterval(15)
         func isHidden() -> Bool {
             guard let snapshot = try? row.snapshot() else { return true } // gone
             return snapshot.value as? String == "ausgeblendet"
         }
-        while !isHidden(), Date.now < deadline { usleep(500_000) }
+        waitUntil(timeout: 15) { isHidden() }
         XCTAssertTrue(isHidden(), "a swipe to the left did not hide it")
         let hidden = try XCTUnwrap(me.accountData("de.iphoneblog.hidden_threads"), "nothing hidden in the account data")
         XCTAssertTrue((hidden["hidden"] as? [[String: Any]] ?? []).contains { $0["event_id"] as? String == older }, "\(hidden)")

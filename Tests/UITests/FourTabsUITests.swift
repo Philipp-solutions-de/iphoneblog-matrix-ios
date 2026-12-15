@@ -334,8 +334,9 @@ final class FourTabsUITests: XCTestCase {
         // iOS 26 shows the cancel action only as a tap outside the dialog.
         if app.buttons["Abbrechen"].exists { app.buttons["Abbrechen"].tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap() }
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5), "the dialog did not close")
-        sleep(2)
-        XCTAssertEqual(badge(app) ?? 0, before, "cancelling still read something")
+        assertStays(for: 2, "cancelling still read something: the badge reads \(badge(app) ?? 0), not \(before)") {
+            (self.badge(app) ?? 0) == before
+        }
         app.tabBars.buttons["Für dich"].press(forDuration: 1.0)
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the second long press does not ask")
         confirm.tap()
@@ -376,18 +377,15 @@ final class FourTabsUITests: XCTestCase {
 
     /// The thread's count reaches the badge a sync after the mention's.
     private func waitForBadge(_ app: XCUIApplication, atLeast value: Int) -> Bool {
-        for _ in 0..<20 { if let b = badge(app), b >= value { return true }; sleep(1) }
-        return false
+        waitUntil(timeout: 20) { (self.badge(app) ?? Int.min) >= value }
     }
 
     private func waitForBadge(_ app: XCUIApplication, atMost value: Int) -> Bool {
-        for _ in 0..<20 { if let b = badge(app), b <= value { return true }; sleep(1) }
-        return false
+        waitUntil(timeout: 20) { (self.badge(app) ?? Int.max) <= value }
     }
 
     private func waitForBadge(_ app: XCUIApplication, above value: Int) -> Bool {
-        for _ in 0..<30 { if let b = badge(app), b > value { return true }; sleep(1) }
-        return false
+        waitUntil(timeout: 30) { (self.badge(app) ?? Int.min) > value }
     }
 
     private func save(_ app: XCUIApplication, _ name: String) {
