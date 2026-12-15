@@ -197,6 +197,28 @@ final class RouterTests: XCTestCase {
         XCTAssertNil(router.blogRoomID)
     }
 
+    /// Signing out on an iPad leaves nothing of the wide layout either: the next account would
+    /// start on the last one's open room and thread (#380).
+    func testResetAfterSignOutClearsTheWideLayout() {
+        let router = Router()
+        let thread = Router.ThreadRoute(roomID: "!a", rootEventID: "$r")
+        router.foyerSelection = .room("!a")
+        router.foyerPath = [.thread(thread)]
+        router.foyerThread = thread
+        router.threadsSelection = thread
+        router.threadsPath = [.thread(thread)]
+        router.mediathekPath = [.videos]
+        router.showMe = true
+        router.reset()
+        XCTAssertNil(router.foyerSelection, "the last account's room is still chosen in the Foyer")
+        XCTAssertTrue(router.foyerPath.isEmpty)
+        XCTAssertNil(router.foyerThread)
+        XCTAssertNil(router.threadsSelection, "the last account's thread is still open in Threads")
+        XCTAssertTrue(router.threadsPath.isEmpty)
+        XCTAssertTrue(router.mediathekPath.isEmpty)
+        XCTAssertFalse(router.showMe, "the Ich sheet is still up")
+    }
+
     /// Only the timeline on top of the visible tab reads (sends receipts).
     func testOnlyTheTimelineOnTopIsOnScreen() {
         let router = Router()

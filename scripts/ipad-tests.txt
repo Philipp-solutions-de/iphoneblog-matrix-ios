@@ -4,10 +4,16 @@
 # scripts/ui-shards.py --smoke fails when one of them no longer exists.
 
 # The Mediathek, the iPad's start screen (ios#387 makes these pass on an iPad)
-MediathekUITests/testLandscapeShowsHeroShelvesAndRooms
-MediathekUITests/testPortraitShowsHeroShelvesAndRooms
+MediathekUITests/testLandscapeShowsHeroAndShelves
+MediathekUITests/testPortraitShowsHeroAndShelves
 MediathekUITests/testCompactWindowKeepsTheIPhoneHub
 MediathekUITests/testHeroPlaysAndMiniPlayerSitsInTheCorner
+
+# The wide layout's Threads and Für dich, and the mini player's room (ios#381, ios#385)
+MediathekUITests/testThreadsDensitySwitchIsReachable
+MediathekUITests/testAThreadFromTheThreadsListLeadsToItsRoom
+MediathekUITests/testAThreadFromFuerDichLeadsToItsRoom
+MediathekUITests/testMiniPlayerTakesRoomOnlyWhereItStands
 
 # The Blog page and an article clear the iPad's bars
 BlogLoadUITests/testPageTopsAndSidesClearTheBars

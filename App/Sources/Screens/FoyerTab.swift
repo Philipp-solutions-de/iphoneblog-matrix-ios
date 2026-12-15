@@ -78,6 +78,7 @@ struct FoyerTab: View {
             HStack(spacing: 0) {
                 NavigationStack(path: $router.foyerPath) {
                     detailRoot
+                        .miniPlayerRoom(router)
                         .navigationDestination(for: Router.ChatRoute.self) { route in
                             destination(route).miniPlayerRoom(router)
                         }
@@ -113,6 +114,7 @@ struct FoyerTab: View {
         NavigationStack {
             ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
                 .id(thread)
+                .miniPlayerRoom(router)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { router.foyerThread = nil } label: { Image(systemName: "xmark") }
@@ -236,9 +238,11 @@ private struct FoyerRoomRow: View {
 struct ThreadsTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
+    /// The list's density, the same setting as its toolbar button on iPhone (ChatThreadsList).
+    @AppStorage("threads.compact") private var compact = false
 
     var body: some View {
-        WideListDetail(title: "Threads", listWidth: 380) {
+        WideListDetail(title: "Threads", listWidth: 380, accessory: AnyView(densitySwitch)) {
             ChatScreens.element.threadsScreen(host: session)
                 .environment(\.chatSelectedThread, router.threadsSelection?.rootEventID)
         } detail: {
@@ -246,6 +250,7 @@ struct ThreadsTab: View {
                 if let thread = router.threadsSelection {
                     ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
                         .modifier(CardChat())
+                        .overlay(alignment: .topTrailing) { ThreadRoomLink(thread: thread, session: session, router: router) }
                         .id(thread)
                         .transition(.identity)
                         .miniPlayerRoom(router)
@@ -269,6 +274,19 @@ struct ThreadsTab: View {
             }
         }
         .tint(Theme.teal)
+    }
+
+    /// Cards or two-line rows: on iPhone in the list's navigation bar, which this layout has not
+    /// (#381). It shows the view a tap switches to.
+    private var densitySwitch: some View {
+        Button { compact.toggle() } label: {
+            Image(systemName: compact ? "rectangle.grid.1x2" : "list.bullet")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(compact ? "Ausführlich anzeigen" : "Kompakt anzeigen")
+        .accessibilityIdentifier("threads.density")
     }
 }
 
@@ -301,6 +319,9 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
     var railOnly: Binding<Bool>? = nil
     /// False: the detail draws its own cards (the Foyer's room and thread column).
     var detailIsCard = true
+    /// Beside the title: the list's own controls, which iPhone has in the navigation bar this
+    /// layout lacks (#381), such as the Threads list's density switch.
+    var accessory: AnyView? = nil
     @ViewBuilder var list: () -> ListContent
     @ViewBuilder var detail: () -> Detail
 
@@ -325,13 +346,19 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
 
     @ViewBuilder private var header: some View {
         let folded = railOnly?.wrappedValue ?? false
-        Text(folded ? " " : title)
-            .font(.largeTitle.bold())
-            .lineLimit(1)
-            .padding(.horizontal, 20)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityHidden(folded)
-            .padding(.bottom, 12)
+        HStack(alignment: .firstTextBaseline) {
+            Text(folded ? " " : title)
+                .font(.largeTitle.bold())
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHidden(folded)
+            if let accessory, !folded {
+                Spacer(minLength: 8)
+                accessory
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
     }
 
     /// The fold handle sits on the hairline, halfway down, as a small round chevron: it moves the
