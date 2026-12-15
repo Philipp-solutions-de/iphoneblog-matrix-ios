@@ -25,6 +25,8 @@ import Foundation
 ///
 /// ipho.fi redirects /r/* to the web chat, so a link outlives the chat's move to
 /// www.iphoneblog.de. Its host comes from brand.env (CHAT_LINK_URL); beta's is the test chat.
+/// The live app writes its links there too (ios#429), so the chat host above is what beta
+/// writes and what older links name.
 struct ChatLink: Equatable {
     /// A room by alias (full, "#one-chat:iphoneblog.de") or by ID ("!abc…", room v12 has no server).
     let room: String
@@ -44,12 +46,18 @@ struct ChatLink: Equatable {
 
     // MARK: Build
 
-    /// The link "Link kopieren" copies and "Link teilen" shares. `alias` is the room's canonical
-    /// alias, if any.
+    /// The link "Link kopieren" copies and "Link teilen" shares, on the brand's link base: live
+    /// https://ipho.fi/r/…, beta the test chat (ios#429). `alias` is the room's canonical alias,
+    /// if any.
     static func url(roomID: String, alias: String?, eventID: String?) -> URL? {
+        url(roomID: roomID, alias: alias, eventID: eventID, linkBase: linkBase)
+    }
+
+    /// `linkBase` is there for the tests; the app always writes its own brand's.
+    static func url(roomID: String, alias: String?, eventID: String?, linkBase: URL) -> URL? {
         var segments = [roomSegment(roomID: roomID, alias: alias)]
         if let eventID { segments.append(eventID) }
-        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        var components = URLComponents(url: linkBase, resolvingAgainstBaseURL: false)
         components?.percentEncodedPath = "/r/" + segments.map(encode).joined(separator: "/")
         components?.query = nil
         components?.fragment = nil
