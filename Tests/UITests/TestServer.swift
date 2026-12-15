@@ -332,7 +332,7 @@ struct TestServer {
     }
 
     /// Whether this account's own receipts mark the event read, as the web chat and the app judge
-    /// it (MentionsModel.withReadState): a receipt of the event's thread ("main" for the room's
+    /// it (ReadState): a receipt of the event's thread ("main" for the room's
     /// timeline) or an unthreaded one, at an event no older than it.
     func receiptsCover(_ eventID: String, in room: String, thread: String?) throws -> Bool {
         let filter = #"{"room":{"rooms":["\#(room)"],"timeline":{"limit":1},"state":{"lazy_load_members":true}},"presence":{"not_types":["*"]},"account_data":{"not_types":["*"]}}"#

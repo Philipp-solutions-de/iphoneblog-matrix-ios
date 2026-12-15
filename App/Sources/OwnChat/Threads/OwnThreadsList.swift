@@ -40,7 +40,6 @@ struct OwnThreadsListView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(store.entries) { entry in
                     Button {
-                        store.markSeen(roomID: entry.roomID, rootEventID: entry.rootEventID)
                         open(entry)
                     } label: {
                         OwnThreadRow(entry: entry, store: store)

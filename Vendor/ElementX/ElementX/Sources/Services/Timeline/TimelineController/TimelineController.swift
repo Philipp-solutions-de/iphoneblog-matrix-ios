@@ -136,18 +136,23 @@ class TimelineController: TimelineControllerProtocol {
             return
         }
         
+        // iphoneblog: the room or thread reads as read up to this message at once, in @Mentions,
+        // Für dich and the thread lists, before the sync brings the receipt back (the app's
+        // ReadState, ios#412); a receipt that fails puts it back.
+        var threadRootEventID: String?
+        if case let .thread(rootEventID) = timelineKind { threadRootEventID = rootEventID }
+        var undo: ChatReadUndo?
+        if let item = timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol {
+            undo = ChatReads.sending(roomID: roomProxy.id, root: threadRootEventID, upTo: item.timestamp)
+        }
         let result = await activeTimeline.sendReadReceipt(for: eventID, type: receiptType)
-        // iphoneblog: tell the app what was seen, so @Mentions and the room count follow (ChatKitReads).
+        // iphoneblog: tell the app what was seen (ChatKitReads).
         if case .success = result {
-            var threadRootEventID: String?
-            if case let .thread(rootEventID) = timelineKind { threadRootEventID = rootEventID }
             ChatKitReads.seen?(roomProxy.id, threadRootEventID, eventID, receiptType == .readPrivate)
-            // The thread reads as read up to this message at once, here and in its lists (hub#54).
-            if let threadRootEventID, let item = timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol {
-                let roomID = roomProxy.id, upTo = item.timestamp
-                Task { @MainActor in ChatThreadActivity.shared.noteReceipt(roomID: roomID, rootEventID: threadRootEventID, upTo: upTo) }
-            }
             ChatReadStart.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
+        } else if let undo {
+            // Sent by scrolling, not asked for: put back without a notice; the next one retries.
+            undo(nil)
         }
     }
     

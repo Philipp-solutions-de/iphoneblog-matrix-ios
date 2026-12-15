@@ -1,11 +1,25 @@
 @testable import IBChatKit
+@testable import iphoneblog
 import XCTest
 
 /// The Threads list's left swipe: "Gelesen" for a thread the row shows unread, else "Ausblenden"
-/// (Thorsten, 2026-12-06). ChatThreadSeen caches where the receipts stand in UserDefaults; every
-/// case uses a thread key no other test or run has seen.
+/// (Thorsten, 2026-12-06), and the rows' unread rule on ReadState (ios#412). Every case uses a
+/// thread key no other test or run has seen; the shared read state is cleared after each.
 @MainActor
 final class ChatThreadSeenTests: XCTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        await MainActor.run { ChatKitReadState.current = ReadState.shared }
+    }
+
+    override func tearDown() async throws {
+        await MainActor.run {
+            ReadState.shared.forgetAll()
+            ChatThreadSeen.forgetAll()
+        }
+        try await super.tearDown()
+    }
+
     private func entry(latestIsOwn: Bool, replies: Int = 1, isMine: Bool = true,
                        latestEventID: String? = "$reply") -> ChatThreadEntry {
         ChatThreadEntry(roomID: "!r:test", roomName: "Allgemein", isDirect: false,
@@ -45,82 +59,55 @@ final class ChatThreadSeenTests: XCTestCase {
                         latestIsOwn: false, lastActivity: time, isMine: true, latestEventID: "$reply")
     }
 
+    private var state: ReadState { .shared }
+
     /// Read on the web, never opened here: the receipt covers the newest reply, so the badge
     /// must not count it (the row already showed it read).
     func testAReceiptCoveringTheNewestReplyIsRead() {
         let reply = Date(timeIntervalSince1970: 1_000)
-        XCTAssertFalse(ChatThreadSeen.isUnread(others(at: reply), receipt: reply))
-        XCTAssertFalse(ChatThreadSeen.isUnread(others(at: reply), receipt: reply.addingTimeInterval(60)))
+        let atReply = others(at: reply)
+        state.merge(roomID: atReply.roomID, root: atReply.rootEventID, reply)
+        XCTAssertFalse(ChatThreadSeen.isUnread(atReply))
+        let later = others(at: reply)
+        state.merge(roomID: later.roomID, root: later.rootEventID, reply.addingTimeInterval(60))
+        XCTAssertFalse(ChatThreadSeen.isUnread(later))
     }
 
     func testAReplyAfterTheReceiptIsUnread() {
         let reply = Date(timeIntervalSince1970: 1_000)
-        XCTAssertTrue(ChatThreadSeen.isUnread(others(at: reply), receipt: reply.addingTimeInterval(-1)))
-        XCTAssertTrue(ChatThreadSeen.isUnread(others(at: reply), receipt: nil), "never read anywhere")
+        let entry = others(at: reply)
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry), "never read anywhere")
+        state.merge(roomID: entry.roomID, root: entry.rootEventID, reply.addingTimeInterval(-1))
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry))
     }
 
     /// ios#379: a receipt the server never got is taken back, so the thread is unread again here,
     /// as it is on the web.
     func testAnUndoneReceiptLeavesTheThreadUnread() {
         let entry = others(at: Date(timeIntervalSince1970: 1_000))
-        ChatThreadActivity.shared.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID,
-                                              upTo: entry.lastActivity)
-        XCTAssertFalse(ChatThreadSeen.isUnread(entry, receipt: nil), "read at once")
-        ChatThreadActivity.shared.undoReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, to: nil)
-        XCTAssertTrue(ChatThreadSeen.isUnread(entry, receipt: nil))
+        let undo = state.sending(roomID: entry.roomID, root: entry.rootEventID, upTo: entry.lastActivity)
+        XCTAssertFalse(ChatThreadSeen.isUnread(entry), "read at once")
+        undo(nil)
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry))
     }
 
     /// ios#378: sign-out forgets the account's thread receipts, so the next account starts clean.
     func testSignOutForgetsTheReceipts() {
         let entry = others(at: Date(timeIntervalSince1970: 1_000))
-        ChatThreadActivity.shared.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID,
-                                              upTo: entry.lastActivity)
-        XCTAssertNotNil(ChatThreadSeen.cached(key: entry.id))
+        state.sending(roomID: entry.roomID, root: entry.rootEventID, upTo: entry.lastActivity)
+        XCTAssertFalse(ChatThreadSeen.isUnread(entry))
+        ReadState.shared.forgetAll()
         ChatThreadSeen.forgetAll()
-        XCTAssertNil(ChatThreadSeen.cached(key: entry.id))
-        XCTAssertTrue(ChatThreadSeen.isUnread(entry, receipt: nil))
-    }
-
-    /// ios#378: the cache is one per account.
-    func testTheCacheIsPerAccount() {
-        let entry = others(at: Date(timeIntervalSince1970: 1_000))
-        ChatThreadActivity.shared.ownUserID = "@a:test"
-        defer { ChatThreadActivity.shared.ownUserID = "" }
-        ChatThreadActivity.shared.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID,
-                                              upTo: entry.lastActivity)
-        XCTAssertNotNil(ChatThreadSeen.cached(key: entry.id))
-        ChatThreadActivity.shared.ownUserID = "@b:test"
-        XCTAssertNil(ChatThreadSeen.cached(key: entry.id), "another account sees nothing of it")
-    }
-
-    /// ios#378: the cache keeps only the newest receipts.
-    func testTheCacheKeepsTheNewest() {
-        let all = ["old": 1.0, "mid": 2.0, "new": 3.0]
-        XCTAssertEqual(ChatThreadSeen.pruned(all, limit: 2), ["mid": 2.0, "new": 3.0])
-        XCTAssertEqual(ChatThreadSeen.pruned(all, limit: 5), all)
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry))
     }
 
     /// hub#54: opening a thread reads nothing by itself. Only a receipt does, and the web sees the
     /// same receipt. Before, "opened here" made a thread read on the phone that the web kept unread.
     func testOpeningAloneReadsNothing() {
         let entry = others(at: Date(timeIntervalSince1970: 1_000))
+        state.merge(roomID: entry.roomID, root: entry.rootEventID, Date(timeIntervalSince1970: 500))
         ChatThreadActivity.shared.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
-        XCTAssertTrue(ChatThreadSeen.isUnread(entry, receipt: Date(timeIntervalSince1970: 500)))
-    }
-
-    /// The receipt this device sent reads the thread at once, before the sync brings it back,
-    /// and an older lookup that answers later does not move it back.
-    func testOwnReceiptReadsAtOnceAndNeverMovesBack() {
-        let entry = others(at: Date(timeIntervalSince1970: 1_000))
-        let activity = ChatThreadActivity.shared
-        activity.setReceipt(Date(timeIntervalSince1970: 500), key: entry.id, entry: entry)
         XCTAssertTrue(ChatThreadSeen.isUnread(entry))
-        activity.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, upTo: entry.lastActivity)
-        XCTAssertFalse(ChatThreadSeen.isUnread(entry), "read up to the reply the receipt names")
-        activity.setReceipt(Date(timeIntervalSince1970: 600), key: entry.id, entry: entry)
-        XCTAssertEqual(activity.receipt(key: entry.id), entry.lastActivity, "an older answer must not move it back")
-        XCTAssertFalse(ChatThreadSeen.isUnread(entry))
-        XCTAssertEqual(ChatThreadSeen.cached(key: entry.id), entry.lastActivity, "kept for the next launch")
     }
 
     /// The badge path: a thread that looks unread gets its receipt looked up, even when no row
@@ -129,17 +116,15 @@ final class ChatThreadSeenTests: XCTestCase {
         let activity = ChatThreadActivity.shared
         let entry = others(at: Date(timeIntervalSince1970: 1_000))
         XCTAssertTrue(ChatThreadSeen.isUnread(entry))
-        let previous = activity.fetchReadMark
-        defer { activity.fetchReadMark = previous }
         var asked = 0
-        activity.fetchReadMark = { _, root in
-            if root == entry.rootEventID { asked += 1 }
-            return entry.lastActivity
-        }
+        state.signIn(userID: "", receipts: { _, thread in
+            guard thread == .thread(entry.rootEventID) else { return [] }
+            asked += 1
+            return ["$read"]
+        }, eventTime: { _, _ in entry.lastActivity })
         activity.checkReadMarks([entry])
         activity.checkReadMarks([entry]) // same newest reply: asked once
-        for _ in 0..<50 where activity.receipt(key: entry.id) == nil { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertEqual(activity.receipt(key: entry.id), entry.lastActivity)
+        for _ in 0..<50 where ChatThreadSeen.isUnread(entry) { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(asked, 1)
         XCTAssertFalse(ChatThreadSeen.isUnread(entry), "badge, Für dich and row now agree: read")
     }
@@ -151,18 +136,17 @@ final class ChatThreadSeenTests: XCTestCase {
         let activity = ChatThreadActivity.shared
         let entry = others(at: Date(timeIntervalSince1970: 2_000))
         activity.update(activity.threads, unreadInvolved: 1, involved: [entry.id: entry.lastActivity])
-        let previous = activity.fetchReadMark
-        defer { activity.fetchReadMark = previous }
         var asked = 0
-        activity.fetchReadMark = { _, root in
-            guard root == entry.rootEventID else { return nil }
+        state.signIn(userID: "", receipts: { _, thread in
+            guard thread == .thread(entry.rootEventID) else { return [] }
             asked += 1
-            return asked == 1 ? nil : entry.lastActivity // not synced yet, then there
-        }
+            return asked == 1 ? [] : ["$read-on-web"] // not synced yet, then there
+        }, eventTime: { _, _ in entry.lastActivity })
         activity.recheckReadMarks()
         for _ in 0..<100 where ChatThreadSeen.isUnread(entry) { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertFalse(ChatThreadSeen.isUnread(entry), "the receipt read on the web reads the thread here")
         XCTAssertEqual(asked, 2, "asked again once the first answer had nothing")
+        XCTAssertEqual(activity.unreadInvolved, 0, "the Threads row's count follows")
     }
 
     /// A thread marked "ungelesen" (here or on the web, iOS #280) shows unread and offers "Gelesen",

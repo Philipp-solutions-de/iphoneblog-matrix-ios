@@ -71,32 +71,22 @@ struct OwnThreadSummary: Equatable {
     var serverReplies: Int?
 }
 
-// MARK: - Seen on this device
+// MARK: - Read up to here
 
-/// When you last opened each thread, on this device. A thread with a newer reply from someone
-/// else counts as unread. Same key and format as the Element-side list ("chatkit.threadSeen",
-/// `roomID|rootEventID` → seconds since 1970), so both tabs share the read state.
+/// Whether a thread has news: a newer reply from someone else than this account has read, by its
+/// read receipts on any device, as tab "one" judges it (ReadState, ios#412). Opening a thread reads
+/// nothing by itself; the receipts its timeline sends do (hub#54).
+@MainActor
 struct OwnThreadSeen {
-    static let storageKey = "chatkit.threadSeen"
-    let defaults: UserDefaults
-
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-
-    private var all: [String: Double] { defaults.dictionary(forKey: Self.storageKey) as? [String: Double] ?? [:] }
-
-    func markSeen(roomID: String, rootEventID: String, at date: Date = .now) {
-        var all = all
-        all[OwnThreadsStore.key(roomID, rootEventID)] = date.timeIntervalSince1970
-        defaults.set(all, forKey: Self.storageKey)
-    }
+    var state: ReadState = .shared
 
     func isUnread(key: String, lastActivity: Date) -> Bool {
-        guard let seen = all[key] else { return true }
-        return lastActivity.timeIntervalSince1970 > seen
+        guard let bar = key.firstIndex(of: "|") else { return true }
+        return state.isUnread(roomID: String(key[..<bar]), root: String(key[key.index(after: bar)...]), date: lastActivity)
     }
 
-    /// Unread: a thread of yours where someone else wrote the latest reply, after you last
-    /// opened it here. A named thread you never wrote in is never unread.
+    /// Unread: a thread of yours where someone else wrote the latest reply, after what you read.
+    /// A named thread you never wrote in is never unread.
     func isUnread(_ entry: OwnThreadEntry) -> Bool {
         guard entry.isMine, !entry.latestIsOwn, entry.replies > 0 else { return false }
         return isUnread(key: entry.id, lastActivity: entry.lastActivity)
@@ -143,13 +133,12 @@ final class OwnThreadsStore: ObservableObject {
     private var watches = Set<AnyCancellable>()
     private static let log = Logger(subsystem: "de.iphoneblog", category: "OwnThreads")
 
-    init(client: Client?, ownUserID: String, defaults: UserDefaults = .standard) {
+    init(client: Client?, ownUserID: String, readState: ReadState = .shared) {
         self.client = client
         self.ownUserID = ownUserID
-        seen = OwnThreadSeen(defaults: defaults)
-        // The other tab's thread screen marks threads seen through the same key: recount then.
-        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
-            .debounce(for: .milliseconds(200), scheduler: RunLoop.main)
+        seen = OwnThreadSeen(state: readState)
+        // A receipt from either tab or any device: recount (ReadState, ios#412).
+        readState.$revision.dropFirst().removeDuplicates()
             .sink { [weak self] _ in self?.publish() }
             .store(in: &watches)
     }
@@ -198,12 +187,6 @@ final class OwnThreadsStore: ObservableObject {
     }
 
     // MARK: Writing
-
-    /// A thread was opened (or "Alle gelesen"): its replies are seen now, on this device.
-    func markSeen(roomID: String, rootEventID: String) {
-        seen.markSeen(roomID: roomID, rootEventID: rootEventID)
-        publish()
-    }
 
     /// Asks the server for a thread's reply count when the SDK's count changed since last time.
     /// A visible row calls it, as in tab "one".

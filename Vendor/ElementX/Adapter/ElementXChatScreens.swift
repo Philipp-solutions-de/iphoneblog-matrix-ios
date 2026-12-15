@@ -40,7 +40,10 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitReads.seen = { [weak host] roomID, threadRoot, eventID, isPrivate in
             host?.didSee(roomID: roomID, threadRootEventID: threadRoot, eventID: eventID, isPrivate: isPrivate)
         }
-        ChatKitReads.failed = { [weak host] text in host?.showMessage(text) }
+        // The one receipt lookup (ios#412); a receipt from "Gelesen" that did not reach the server
+        // says so (ios#379).
+        ChatKitReadState.current = ReadState.shared
+        ReadState.shared.failureNotice = { [weak host] text in host?.showMessage(text) }
         ChatGIFLibrary.isOffered = { [weak host] roomID in host?.offersGIFs(roomID: roomID) ?? false }
         ChatTextOnly.isTextOnly = { [weak host] roomID in host?.isTextOnly(roomID: roomID) ?? false }
         ChatTextOnly.showHint = { [weak host] in host?.showMessage(ChatTextOnly.hint) }
@@ -61,10 +64,10 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitContacts.share = nil
         ChatKitReads.isOnScreen = nil
         ChatKitReads.seen = nil
-        ChatKitReads.failed = nil
         ChatKitBots.ids = []
         ChatImported.reset()
-        // The last account's thread receipts, on disk and in memory (ios#378).
+        // The last account's read state, on disk and in memory (ios#378, ios#412).
+        ReadState.shared.forgetAll()
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []

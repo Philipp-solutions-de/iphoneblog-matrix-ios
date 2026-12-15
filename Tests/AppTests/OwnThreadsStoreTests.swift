@@ -3,17 +3,19 @@
 import XCTest
 @testable import iphoneblog
 
-/// #two's threads data (App/Sources/OwnChat/Threads): the same threads, order, unread state and
-/// storage as tab "one"'s list, without ChatKit.
+/// #two's threads data (App/Sources/OwnChat/Threads): the same threads, order and unread state
+/// (ReadState) as tab "one"'s list.
 @MainActor
 final class OwnThreadsStoreTests: XCTestCase {
     private let me = "@alex:iphoneblog.de"
     private var defaults: UserDefaults!
     private var suite: String!
+    private var readState: ReadState!
 
     override func setUp() {
         suite = "own-threads-tests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)
+        readState = ReadState(defaults: defaults)
     }
 
     override func tearDown() {
@@ -61,10 +63,10 @@ final class OwnThreadsStoreTests: XCTestCase {
         XCTAssertEqual(untitled[0].root.text, "Hallo")
     }
 
-    // MARK: Unread and seen
+    // MARK: Unread and read
 
-    func testUnreadUntilSeenAndNeverForOwnLatestReply() {
-        let store = OwnThreadsStore(client: nil, ownUserID: me, defaults: defaults)
+    func testUnreadUntilReadAndNeverForOwnLatestReply() {
+        let store = OwnThreadsStore(client: nil, ownUserID: me, readState: readState)
         let bea = "@bea:iphoneblog.de"
         store.apply([source(root: event("$news", me, at: 100), latest: event("$r", bea, at: 1_000)),
                      source(root: event("$mine", me, at: 100), latest: event("$m", me, at: 2_000)),
@@ -74,7 +76,8 @@ final class OwnThreadsStoreTests: XCTestCase {
         XCTAssertEqual(store.involved.map(\.isUnread), [false, false, true])
         XCTAssertEqual(store.unreadCount, 1)
 
-        store.markSeen(roomID: "!a:x", rootEventID: "$news")
+        // A receipt, this device's or the web's, reads it (ReadState, ios#412).
+        readState.sending(roomID: "!a:x", root: "$news", upTo: Date(timeIntervalSince1970: 1_000))
         XCTAssertEqual(store.unreadCount, 0)
         XCTAssertFalse(store.involved[2].isUnread)
 
@@ -84,18 +87,13 @@ final class OwnThreadsStoreTests: XCTestCase {
         XCTAssertEqual(store.unreadCount, 1)
     }
 
-    func testSeenStateUsesTabOnesKeyAndFormat() {
-        // Tab "one" (ChatThreadSeen) writes "chatkit.threadSeen": [roomID|root: seconds since 1970].
-        XCTAssertEqual(OwnThreadSeen.storageKey, "chatkit.threadSeen")
-        defaults.set(["!a:x|$t": 500.0], forKey: "chatkit.threadSeen")
-        let seen = OwnThreadSeen(defaults: defaults)
+    /// Tab "one" and "two" ask the same read state: a receipt in one is read in the other.
+    func testUnreadStateIsTabOnesReadState() {
+        let seen = OwnThreadSeen(state: readState)
+        readState.merge(roomID: "!a:x", root: "$t", Date(timeIntervalSince1970: 500))
         XCTAssertFalse(seen.isUnread(key: "!a:x|$t", lastActivity: Date(timeIntervalSince1970: 400)))
         XCTAssertTrue(seen.isUnread(key: "!a:x|$t", lastActivity: Date(timeIntervalSince1970: 600)))
         XCTAssertTrue(seen.isUnread(key: "!a:x|$never", lastActivity: Date(timeIntervalSince1970: 1)))
-
-        seen.markSeen(roomID: "!b:x", rootEventID: "$u", at: Date(timeIntervalSince1970: 700))
-        let stored = defaults.dictionary(forKey: "chatkit.threadSeen") as? [String: Double]
-        XCTAssertEqual(stored, ["!a:x|$t": 500, "!b:x|$u": 700])
     }
 
     // MARK: Counts
@@ -118,7 +116,7 @@ final class OwnThreadsStoreTests: XCTestCase {
         XCTAssertTrue(OwnThreads.isBot("@blog:iphoneblog.de"))
         XCTAssertFalse(OwnThreads.isBot("@bea:iphoneblog.de"))
 
-        let store = OwnThreadsStore(client: nil, ownUserID: me, defaults: defaults)
+        let store = OwnThreadsStore(client: nil, ownUserID: me, readState: readState)
         store.names = ["!a:x|$t": "Bugs in 1.0"]
         XCTAssertEqual(store.name(roomID: "!a:x", rootEventID: "$t"), "Bugs in 1.0")
         XCTAssertNil(store.name(roomID: "!a:x", rootEventID: "$other"))
