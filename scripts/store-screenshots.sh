@@ -4,10 +4,13 @@
 # `fastlane ios store_listing` uploads them; Apple sorts them by size into the iPhone and iPad sets.
 # Run it once per device: the iPad's files start with "ipad-", and each run replaces only its own.
 #
-#   scripts/store-screenshots.sh <simulator-udid> <blog-api-url> <blog-web-url> <article-url>
+#   scripts/store-screenshots.sh <simulator> <blog-api-url> <blog-web-url> <article-url>
 #
-# <simulator-udid>  an iPhone 17 Pro Max (1320 x 2868, Apple's 6.9" size) or an iPad Pro 13-inch
-#                   (2064 x 2752, Apple's 13" size), portrait
+# <simulator>       "iPhone 17 Pro Max" (1320 x 2868, Apple's 6.9" size) or "iPad Pro 13-inch (M5)"
+#                   (2064 x 2752, Apple's 13" size), portrait: a simulator type, and the run uses
+#                   its session slot's own simulator of that type ("iPhone 17 Pro Max (slot 2)",
+#                   made on the newest runtime the first time; scripts/simulator.sh), so it never
+#                   resets one another run is using. A UDID instead names one simulator, as before.
 # <blog-api-url>    serves threads.json, threads/ and links.json, e.g.
 #                   https://chat.iphoneblog.de/_iphoneblog/v1/blog
 # <blog-web-url>    the blog's app view, e.g. https://www.iphoneblog.de/?app=1
@@ -20,10 +23,22 @@
 # the in-app push primer counts as shown, so it does not cover the #one room.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-dev="$1"; api="$2"; web="$3"; article="$4"
+target="$1"; api="$2"; web="$3"; article="$4"
 out="$here/fastlane/screenshots/de-DE"
 app="$here/build/DerivedData/Build/Products/Debug-iphonesimulator/iphoneblog.app"
 id="$("$here/scripts/bundle-id.sh")"
+# A simulator slot before the simulator boots, then the slot's simulator of that type
+# (scripts/session-slot.sh, scripts/simulator.sh).
+. "$here/scripts/session-slot.sh"
+. "$here/scripts/simulator.sh"
+if [[ "$target" =~ ^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]]; then
+    simulator_take "store-screenshots.sh" "" "$target" "" ""
+else
+    simulator_take "store-screenshots.sh" "$target" "" "" "$target"
+fi
+dev="$sim_device"
+[[ -n "$dev" ]] || { echo "store-screenshots.sh: no $target simulator" >&2; exit 1; }
+
 # The iPad set gets its own names, so one run does not replace the other.
 prefix=""
 if xcrun simctl list devices -j | python3 -c 'import json,sys
@@ -39,9 +54,6 @@ else
     find "$out" -name '*.png' ! -name 'ipad-*' -delete
 fi
 
-# A simulator slot before the simulator boots (scripts/session-slot.sh).
-. "$here/scripts/session-slot.sh"
-session_slot_take "$dev" "store-screenshots.sh"
 xcrun simctl boot "$dev" 2>/dev/null || true
 xcrun simctl bootstatus "$dev" -b >/dev/null
 xcrun simctl ui "$dev" appearance light

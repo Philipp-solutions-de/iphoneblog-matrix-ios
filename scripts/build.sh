@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Build and test for the iOS Simulator, arm64 only (the Matrix SDK ships no x86_64
-# simulator slice). Signing is ad hoc, which the simulator accepts.
+# Build and test for the iOS Simulator, arm64 only and signed ad hoc (scripts/xcodebuild-common.sh).
 #
 #   scripts/build.sh build              build the app
 #   scripts/build.sh build-for-testing  build the app and every test bundle once, for CI's shards
@@ -8,90 +7,52 @@
 #   scripts/build.sh ui                 run the UI tests (blog → discussion → swipe back)
 #   scripts/build.sh integration        run the sign-in test against a test homeserver
 #                                       (needs IPHONEBLOG_TEST_* in the environment,
-#                                       see scripts/test-homeserver.sh)
+#                                       see scripts/homeserver.sh)
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 # Lowest CPU priority on Thorsten's Mac (scripts/low-priority.sh).
 . scripts/low-priority.sh
+# The xcodebuild flags build.sh and perf.sh share, and pass_to_tests.
+. scripts/xcodebuild-common.sh
 mkdir -p build
 action="${1:-build}"
 # A line with the time, so a CI log shows what each phase of setting up a test run costs.
 stamp() { echo "build.sh: $(date +%H:%M:%S) $*" >&2; }
 
 # An iPhone 17 Pro on the newest iOS runtime, created when the machine has none; DEVICE=<udid>
-# picks another (the 393 pt screenshots for design pages). Never "the first iPhone": the
-# iOS 27.2 runtime's default set holds only the iPhone Duo, a foldable whose inner screen gets
-# the iPad layout without a tab bar, and every tab test failed on it (docs/mac-runner.md).
-# DEVICE_NAME gives each Mac runner instance its own simulator (its .env sets it).
+# picks another (the 393 pt screenshots for design pages). DEVICE_NAME gives each Mac runner
+# instance its own simulator (its .env sets it).
 device_type="${DEVICE_TYPE:-iPhone 17 Pro}"
 device="${DEVICE:-}"
+runtime=""
+device_name="${DEVICE_NAME:-$device_type}"
 
 # **A simulator slot before a simulator boots** (docs/mac-runner.md, "Simulator slots"): on the
 # Mac Studio the local sessions share two, and a run that finds none free waits. Given back, and
 # the simulator shut down, when this script ends, also on a failure or Ctrl-C. `build`,
 # `build-for-testing` and device builds boot none and take none; CI takes its slot in the
 # runner's hook.
-. scripts/session-slot.sh
-case "$action" in
-    test|ui|integration) session_slot_take "$device" "$(basename "$here") build.sh $action" ;;
-esac
 # **One simulator per session slot** (#431): two sessions on "iPhone 17 Pro" reset its keychain
 # and shut it down under each other's running tests. A run in slot 2 uses "iPhone 17 Pro
 # (slot 2)", created here the first time. DEVICE or DEVICE_NAME still win; without a slot (CI,
-# a Mac without the shared slot directory) the name stays the device type.
-if [[ -z "${DEVICE_NAME:-}" && -z "$device" && -n "$SESSION_SLOT_NUMBER" ]]; then
-    device_name="$device_type (slot $SESSION_SLOT_NUMBER)"
-else
-    device_name="${DEVICE_NAME:-$device_type}"
-fi
-if [[ -z "$device" && "$action" != build && "$action" != build-for-testing && "$action" != enumerate-ui ]]; then
-    read -r runtime device < <(xcrun simctl list -j devices available runtimes | DEVICE_TYPE="$device_name" python3 -c '
-import json, os, re, sys
-data = json.load(sys.stdin)
-want = os.environ["DEVICE_TYPE"]
-runtimes = [r for r in data["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
-# The general runtime before a device-specific one of the same version (iOS-27-2-iPhone19-4
-# runs only the Duo).
-runtimes.sort(key=lambda r: (tuple(int(x) for x in r["version"].split(".")),
-                             re.search(r"iOS-\d+(-\d+)*$", r["identifier"]) is not None))
-if not runtimes:
-    sys.exit(1)
-newest = runtimes[-1]["identifier"]
-match = [d["udid"] for d in data["devices"].get(newest, []) if d["name"] == want]
-print(newest, match[0] if match else "")
-') || true
-    if [[ -z "$device" && -n "${runtime:-}" ]]; then
-        device="$(xcrun simctl create "$device_name" "$device_type" "$runtime")"
-        echo "build.sh: created $device_name ($device_type) on $runtime ($device)" >&2
-    fi
-    if [[ -n "$device" ]]; then
-        session_slot_device "$device"
-        echo "build.sh: simulator $device_name ($device)" >&2
-    fi
-fi
+# a Mac without the shared slot directory) the name stays the device type (scripts/simulator.sh).
+. scripts/session-slot.sh
+. scripts/simulator.sh
+case "$action" in
+    test|ui|integration)
+        simulator_take "$(basename "$here") build.sh $action" "$device_type" "$device" "${DEVICE_NAME:-}" "$device_type"
+        device="$sim_device" runtime="$sim_runtime"
+        [[ -z "$sim_name" ]] || device_name="$sim_name"
+        ;;
+esac
 
-common=(
-    -project iphoneblog.xcodeproj
-    -derivedDataPath build/DerivedData
-    -skipPackagePluginValidation
-    -skipMacroValidation
-    ARCHS=arm64
-    ONLY_ACTIVE_ARCH=YES
-    CODE_SIGN_IDENTITY=-
-    CODE_SIGN_STYLE=Manual
-    DEVELOPMENT_TEAM=
-    COMPILER_INDEX_STORE_ENABLE=NO
-)
+common=("${xcodebuild_common[@]}" "${simulator_signing[@]}")
 # #two, our own chat views (docs/two.md), is in no build by default: IPHONEBLOG_TWO=1 adds the
 # compiler flag TWO, beside DEBUG in Debug ($(inherited) keeps each configuration's own).
 if [[ "${IPHONEBLOG_TWO:-}" == 1 ]]; then
     common+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) TWO')
-fi
-# A self-hosted CI Mac keeps the Swift packages outside the checkout (build.yml, SPM_DIR).
-if [[ -n "${SPM_DIR:-}" ]]; then
-    common+=(-clonedSourcePackagesDirPath "$SPM_DIR")
 fi
 
 run() {
@@ -401,10 +362,9 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         session_slot_exit_hook 'kill "$fixture" 2>/dev/null'
         sleep 1
         export TEST_RUNNER_IPHONEBLOG_FIXTURE="http://127.0.0.1:$fixture_port"
-        for name in TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG; do
-            var="IPHONEBLOG_$name"
-            [[ -n "${!var:-}" ]] && export "TEST_RUNNER_$var=${!var}"
-        done
+        pass_to_tests TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 \
+            TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS \
+            TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG
         rm -rf build/ui.xcresult
         stamp "xcodebuild starts"
         # UI_ONLY=RichMessagesUITests (or Class/test) runs a part; UI_TESTS_FILE names a file with
