@@ -39,7 +39,10 @@ final class BlogLoadUITests: XCTestCase {
     func testHubAsksForEpisodesWithTheGateSession() throws {
         try post("/gate/reset")
         let gateBefore = try count("gate_starts"), gatedBefore = try count("episodes_gated")
-        var app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true)
+        // Without the page an earlier run kept: the hub shows a kept page before the route
+        // answers, and the second half of this test keeps one (#370).
+        var app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
+                             extra: ["IPHONEBLOG_EPISODES_CACHE_RESET": "1"])
         XCTAssertTrue(app.descendants(matching: .any)["tab.title.one"].waitForExistence(timeout: 120), "no hub")
         XCTAssertTrue(waitFor(30) { (try? self.count("episodes_gated")) ?? 0 > gatedBefore }, "the hub did not ask for episodes")
         sleep(2)

@@ -514,7 +514,13 @@ final class EpisodesModel: ObservableObject {
                                          message: env["IPHONEBLOG_EPISODES_FAIL_MESSAGE"])
         }
         #endif
-        return LiveEpisodesSource(token: token, refresh: refresh)
+        let live = LiveEpisodesSource(token: token, refresh: refresh)
+        #if DEBUG
+        // UI tests: start without the page an earlier run kept, which the hub would show before
+        // the route answers (#370: the simulator kept it between runs).
+        if env["IPHONEBLOG_EPISODES_CACHE_RESET"] == "1" { live.clearCache() }
+        #endif
+        return live
     }
 
     func load() async {
