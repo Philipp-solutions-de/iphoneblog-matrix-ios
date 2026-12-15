@@ -157,10 +157,9 @@ its discussion read it too. Opening the Blog tab reads nothing. The state is roo
 the Blog room, `de.iphoneblog.read_articles`: `{ "since": <ms>, "read_up_to_ts": <ms>,
 "event_ids": [...] }`. Articles older than `since` (the account's first count) start read, every
 article up to `read_up_to_ts` is read, and the IDs are the ones read out of order. Unread ones get
-a dot ("Neu") on their card; no tab counts them. The main receipt in the Blog room clears the
-notifications (#374): it follows `read_up_to_ts`, and opening an article puts it on that article
-at once, which clears older articles' notifications too (receipts cover everything older) while
-their dots stay (`ArticleReads.swift`).
+a dot ("Neu") on their card; no tab counts them (`ArticleReads.swift`). What is read is the
+account data's alone; the Blog room's receipt, which clears an article's notification (#374),
+follows in a second change once it is decided how.
 
 **#one opens on draft B** (Thorsten, 2026-11-20, replacing the hub of 2026-11-18): "Videos"
 with "Alle" and the newest episodes as a cover flow (the centred one full size, its neighbours

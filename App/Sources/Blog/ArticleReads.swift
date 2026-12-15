@@ -1,5 +1,4 @@
 import Foundation
-import MatrixRustSDK
 import OSLog
 import UIKit
 
@@ -25,11 +24,9 @@ import UIKit
 ///   the newest article below which every article is read; IDs at or below it leave the list.
 /// - `event_ids`: articles read out of order, newer than `read_up_to_ts`.
 ///
-/// The main read receipt in the Blog room is what clears an article's notification (#374). It
-/// follows `read_up_to_ts`, and opening an article sends it on that article at once. A receipt
-/// covers everything older, so opening clears older articles' notifications too (Matrix allows no
-/// other way), while their dots stay until each is scrolled past or opened. So the receipt does
-/// not say what is read; the account data does. A receipt never moves back.
+/// What is read is the account data's alone, never a read receipt. The main receipt in the Blog
+/// room, which would clear an article's notification (#374), is not sent yet: how is still to be
+/// decided (`receipt(upTo:opened:)`).
 @MainActor
 final class ArticleReads: ObservableObject {
     static let eventType = "de.iphoneblog.read_articles"
@@ -58,12 +55,10 @@ final class ArticleReads: ObservableObject {
     private var window: [Article] = []
     /// The window reaches `since` or `read_up_to_ts`; only then may that move and IDs go.
     private var windowComplete = false
-    private var receiptTs: Int64?
-    private var receiptID: String?
     private var content: [String: Any]?
     /// Read here and not yet on the server.
     private var pending: [String] = []
-    /// Opened here: the receipt goes on the newest of them.
+    /// Opened here, for the receipt to come (`receipt(upTo:opened:)`).
     private var opened: [String] = []
     /// Opened pages not yet matched to an article (the window was still loading).
     private var pendingKeys: [String: Bool] = [:]
@@ -121,7 +116,7 @@ final class ArticleReads: ObservableObject {
     }
 
     /// The newest article below which every article is read (itself included): where
-    /// `read_up_to_ts` and the receipt go. `newestFirst` is the whole window after the current
+    /// `read_up_to_ts` goes. `newestFirst` is the whole window after the current
     /// `read_up_to_ts`; nil when its oldest article is unread or there is none.
     nonisolated static func allReadUpTo(newestFirst: [Article], _ stored: Stored, read: Set<String>) -> Article? {
         var target: Article?
@@ -182,7 +177,7 @@ final class ArticleReads: ObservableObject {
 
     // MARK: Reading what is read
 
-    /// Reads the list, the receipt and the newest articles again: at most every 10 seconds
+    /// Reads the list and the newest articles again: at most every 10 seconds
     /// unless forced.
     func reload(force: Bool = false) {
         if !force, let lastLoad, Date().timeIntervalSince(lastLoad) < 10 { return }
@@ -215,7 +210,6 @@ final class ArticleReads: ObservableObject {
             guard await put(stored, path: path) else { return }
         }
         content = stored
-        await loadReceipt(session: session, roomID: roomID)
         let bound = max(parsed.since ?? 0, parsed.readUpTo ?? 0)
         guard let (articles, complete) = await articles(after: bound, session: session, roomID: roomID) else { return }
         window = articles
@@ -230,33 +224,6 @@ final class ArticleReads: ObservableObject {
         if !pending.isEmpty || !opened.isEmpty || (complete && Self.allReadUpTo(newestFirst: articles, parsed, read: readSet) != nil) {
             scheduleFlush(after: .zero)
         }
-    }
-
-    /// The newer of the account's main and unthreaded receipts in the Blog room, public or
-    /// private, any device.
-    private func loadReceipt(session: ChatSession, roomID: String) async {
-        guard let room = try? session.client.getRoom(roomId: roomID) else { return }
-        var best: (String, Int64)?
-        for type in [ReceiptType.read, .readPrivate] {
-            for thread in [ReceiptThread.main, .unthreaded] {
-                guard let receipt = try? await room.loadUserReceipt(receiptType: type, thread: thread, userId: session.userID),
-                      let ts = await eventTime(receipt.eventId, roomID: roomID, session: session) else { continue }
-                if ts > best?.1 ?? .min { best = (receipt.eventId, ts) }
-            }
-        }
-        if let best {
-            receiptID = best.0
-            receiptTs = best.1
-        }
-    }
-
-    private func eventTime(_ eventID: String, roomID: String, session: ChatSession) async -> Int64? {
-        if eventID == receiptID, let receiptTs { return receiptTs }
-        if let known = window.first(where: { $0.id == eventID }) { return known.ts }
-        guard let room = Self.encode(roomID), let event = Self.encode(eventID),
-              let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(event)"),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return (json["origin_server_ts"] as? NSNumber)?.int64Value
     }
 
     /// The Blog room's articles newer than `bound`, newest first, and whether the walk back reached
@@ -312,7 +279,7 @@ final class ArticleReads: ObservableObject {
     }
 
     /// An article read by its root event: its discussion opened (a push, a mention, a link) or
-    /// its card scrolled past (`opened` false). Opened, the receipt goes on it.
+    /// its card scrolled past (`opened` false).
     func read(eventID: String, opened: Bool = true) {
         if opened, !self.opened.contains(eventID) { self.opened.append(eventID) }
         guard opened || !readSet.contains(eventID) else { return }
@@ -331,7 +298,7 @@ final class ArticleReads: ObservableObject {
         }
     }
 
-    /// The server's newest list plus the reads made here; the receipt moves when it can, and the
+    /// The server's newest list plus the reads made here; `read_up_to_ts` moves when it can, and the
     /// IDs at or below it go. On failure the reads stay pending for the next try.
     private func flush() async {
         guard let session, let roomID, let path = Self.path(userID: session.userID, roomID: roomID) else { return }
@@ -350,17 +317,13 @@ final class ArticleReads: ObservableObject {
         let sent = pending
         let openedNow = opened
         for id in sent where !stored.ids.contains(id) { stored.ids.append(id) }
-        // Where the receipt goes: the newest of the article all below which are read and the
-        // articles opened here.
         var trim: Int?
+        var boundary: Article?
         if windowComplete, let target = Self.allReadUpTo(newestFirst: window, stored, read: Set(stored.ids)) {
             stored.readUpTo = max(stored.readUpTo ?? .min, target.ts)
             stored.ids = Self.pruned(stored.ids, newestFirst: window, target: target.id)
             trim = window.firstIndex(of: target)
-            want(receiptOn: target.id, ts: target.ts)
-        }
-        for id in openedNow {
-            if let ts = await eventTime(id, roomID: roomID, session: session) { want(receiptOn: id, ts: ts) }
+            boundary = target
         }
         let new = Self.content(base, stored)
         if server != stored {
@@ -371,31 +334,14 @@ final class ArticleReads: ObservableObject {
         pending.removeAll { sent.contains($0) }
         opened.removeAll { openedNow.contains($0) }
         publish()
-        await sendReceipt(session: session, roomID: roomID)
+        receipt(upTo: boundary, opened: openedNow)
     }
 
-    /// The receipt still to send, if newer than the one on the server.
-    private var wantedReceipt: (id: String, ts: Int64)?
-
-    private func want(receiptOn id: String, ts: Int64) {
-        if ts > max(wantedReceipt?.ts ?? .min, receiptTs ?? .min) { wantedReceipt = (id, ts) }
-    }
-
-    /// A receipt never moves back; a failed one is tried again with the next write.
-    private func sendReceipt(session: ChatSession, roomID: String) async {
-        guard let wanted = wantedReceipt else { return }
-        guard wanted.ts > receiptTs ?? .min else { wantedReceipt = nil; return }
-        guard let room = try? session.client.getRoom(roomId: roomID) else { return }
-        do {
-            try await room.sendSingleReceipt(receiptType: .read, thread: .main, eventId: wanted.id)
-            receiptID = wanted.id
-            receiptTs = wanted.ts
-            if wantedReceipt?.id == wanted.id { wantedReceipt = nil }
-        } catch {
-            log.error("receipt failed: \(error.localizedDescription, privacy: .public)")
-            retryLater()
-        }
-    }
+    /// TODO(ios#414): the main read receipt in the Blog room, which clears an article's
+    /// notification on the server (#374). Thorsten still decides how: on the newest article
+    /// below which all are read (`upTo`), and/or on each article opened (`opened`), which would
+    /// clear older articles' notifications too. Until then the app sends no receipt here.
+    private func receipt(upTo boundary: Article?, opened: [String]) {}
 
     private func retryLater() { scheduleFlush(after: .seconds(30)) }
 

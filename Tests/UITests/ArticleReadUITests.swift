@@ -3,7 +3,7 @@ import XCTest
 /// Blog articles are read when their card was scrolled past or the article was opened, never by
 /// opening the Blog tab alone (ios#414, rules 4 and 12 of hub#102). Another member posts three
 /// articles as the article bot does, for cards 2, 3 and 4 of the blog fixture; the app's list
-/// (`de.iphoneblog.read_articles`), the Blog room's receipt and the dots ("Neu") on the cards follow; no tab counts them.
+/// (`de.iphoneblog.read_articles`) and the dots ("Neu") on the cards follow; no tab counts them.
 /// Needs the test homeserver and the blog fixture (scripts/build.sh ui).
 final class ArticleReadUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
@@ -30,7 +30,7 @@ final class ArticleReadUITests: XCTestCase {
                                                            "link": "https://www.iphoneblog.de/2026/11/\(16 - number)/artikel-\(number)/"]],
                                 in: blog)
         }
-        let (third, second) = (ids[0], ids[2])
+        let second = ids[2]
 
         let app = launch()
         let web = app.webViews.firstMatch
@@ -41,12 +41,10 @@ final class ArticleReadUITests: XCTestCase {
         // Opening the tab reads nothing.
         sleep(4)
         XCTAssertEqual(try readIDs(me, blog), [], "opening the Blog tab read articles")
-        XCTAssertFalse(try me.receiptsCover(third, in: blog, thread: nil), "opening the Blog tab moved the receipt")
         XCTAssertEqual(dots(web), 3, "opening the Blog tab read articles")
 
-        // Article 2 opened from its card: the newest, read out of order, so it goes in the list. The
-        // receipt goes on it, which covers 3 and 4 on the server too (Matrix receipts cover
-        // everything older), but their dots stay (hub#102 v2, rule 15).
+        // Article 2 opened from its card: the newest, read out of order, so it goes in the list;
+        // 3 and 4 keep their dots.
         let more = web.links["Weiterlesen 2"]
         for _ in 0..<6 where !(more.isHittable && more.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
         more.tap()
@@ -56,19 +54,17 @@ final class ArticleReadUITests: XCTestCase {
         XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 20), "not back on the list")
         XCTAssertTrue(waitForDots(web, 2), "opening article 2 did not read it: \(dots(web)) dots")
         XCTAssertTrue(try wait { try self.readIDs(me, blog) == [second] }, "article 2 is not in the list: \(try readIDs(me, blog))")
-        XCTAssertTrue(try wait { try me.receiptsCover(second, in: blog, thread: nil) }, "opening article 2 sent no receipt on it")
 
-        // Past card 3: read, and as the oldest the receipt goes on it.
+        // Past card 3: read, and as the oldest read_up_to_ts moves to it; 2 stays in the list.
         scrollPast(web.links["Diskussion 3"], in: web)
         XCTAssertTrue(waitForDots(web, atMost: 1), "scrolling past card 3 did not read it: \(dots(web)) dots")
         XCTAssertTrue(try wait { try self.readIDs(me, blog) == [second] }, "the list changed: \(try readIDs(me, blog))")
         XCTAssertTrue(try wait { try self.readUpTo(me, blog) != nil }, "read_up_to_ts did not move to article 3")
 
-        // Past card 4: all read, the list empty, and the server counts nothing in the Blog room (#374).
+        // Past card 4: all read, read_up_to_ts on the newest, the list empty.
         scrollPast(web.links["Diskussion 4"], in: web)
         XCTAssertTrue(waitForDots(web, 0), "all read, but \(dots(web)) dots stayed")
-        XCTAssertTrue(try wait { try self.readIDs(me, blog).isEmpty }, "IDs below the receipt stayed in the list: \(try readIDs(me, blog))")
-        XCTAssertTrue(try wait { try me.notificationCount(in: blog) == 0 }, "the server still counts the Blog room")
+        XCTAssertTrue(try wait { try self.readIDs(me, blog).isEmpty }, "IDs at or below read_up_to_ts stayed in the list: \(try readIDs(me, blog))")
     }
 
     /// Slow swipes until the card's last link is above the page's top edge, then one more, so the
