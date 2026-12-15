@@ -205,6 +205,20 @@ final class ChatThreadActivity: ObservableObject {
         objectWillChange.send()
     }
 
+    /// The receipt this device sent did not reach the server ("Gelesen" with an expired token,
+    /// ios#379): the thread reads as before again, so the phone does not show it read while
+    /// the web and the other devices show it unread.
+    func undoReceipt(roomID: String, rootEventID: String, to previous: Date?) {
+        let key = Self.key(roomID, rootEventID)
+        ChatThreadSeen.replace(key: key, previous)
+        if var thread = threads[key] {
+            thread.receiptRead = previous
+            threads[key] = thread
+        }
+        recountInvolved()
+        objectWillChange.send()
+    }
+
     private func recountInvolved() {
         // A thread marked "ungelesen" (ChatThreadMarks) stays counted whatever its receipt says.
         let marked = ChatThreadMarks.shared.marked
@@ -373,21 +387,26 @@ final class ChatThreadsListModel: ObservableObject {
     /// "Gelesen" from a swipe or Für dich: a threaded read receipt on the newest reply, so the web
     /// and the other devices see it read too, and read here at once (noteReceipt).
     func markRead(_ entry: ChatThreadEntry) async {
-        ChatThreadActivity.shared.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
-        ChatThreadActivity.shared.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, upTo: entry.lastActivity)
+        let activity = ChatThreadActivity.shared
+        let before = ChatThreadSeen.readUpTo(key: entry.id, receipt: activity.receipt(key: entry.id))
+        activity.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
+        activity.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, upTo: entry.lastActivity)
         objectWillChange.send()
+        // Through the SDK, which renews an expired token; the hand-built request before sent the
+        // token as it was and ignored the answer, so "Gelesen" could fail without a word (ios#379).
         let eventID = entry.latestEventID ?? entry.rootEventID
-        guard let session = try? client.session(),
-              let room = entry.roomID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "!:"))),
-              let event = eventID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "$:"))),
-              let url = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v3/rooms/\(room)/receipt/m.read/\(event)") else { return }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["thread_id": entry.rootEventID])
-        _ = try? await URLSession.shared.data(for: request)
+        do {
+            guard let room = try client.getRoom(roomId: entry.roomID) else { throw ThreadReceiptFailed() }
+            try await room.sendSingleReceipt(receiptType: .read, thread: .thread(threadRootEventId: entry.rootEventID),
+                                             eventId: eventID)
+        } catch {
+            activity.undoReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, to: before)
+            objectWillChange.send()
+            ChatKitReads.failed?("Das ließ sich gerade nicht als gelesen markieren.")
+        }
     }
+
+    private struct ThreadReceiptFailed: Error {}
 
     func start() async {
         Task { await ChatThreadPins.shared.load() }
@@ -753,6 +772,14 @@ public enum ChatThreadSeen {
             UserDefaults.standard.set(pruned(all), forKey: key)
         }
         return best
+    }
+
+    /// Puts the cached receipt of `roomID|rootEventID` back to `date` (nil: none), even when that is
+    /// older: only for a receipt this device sent that the server never got.
+    static func replace(key entryKey: String, _ date: Date?) {
+        var all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
+        all[entryKey] = date?.timeIntervalSince1970
+        UserDefaults.standard.set(all, forKey: key)
     }
 
     /// The cached receipt of the thread `roomID|rootEventID`.

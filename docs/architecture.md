@@ -237,7 +237,8 @@ this account's read receipts leave unread, on any device and on the web (`ChatTh
 hub#54): opening a thread reads nothing by itself, the receipts its timeline sends for the
 replies on screen do. Never "opened on this device", which the web cannot see. The receipts
 are cached on the device per account and forgotten at sign-out (ios#378). A thread in the
-Foyer's side column on iPad counts as on screen (ios#377). Not built: "Auch an #one senden" (Matrix has no event that is
+Foyer's side column on iPad counts as on screen (ios#377). "Gelesen" sends its receipt through the SDK and takes it back, with a notice,
+when the server did not get it (ios#379). Not built: "Auch an #one senden" (Matrix has no event that is
 both a thread reply and a channel message; it would take two events), push for replies in
 threads you are in without a mention (Synapse sends none), and thread rows in the Blog tab,
 which shows the website.
