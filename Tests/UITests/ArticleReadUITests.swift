@@ -44,8 +44,9 @@ final class ArticleReadUITests: XCTestCase {
         XCTAssertFalse(try me.receiptsCover(third, in: blog, thread: nil), "opening the Blog tab moved the receipt")
         XCTAssertEqual(dots(web), 3, "opening the Blog tab read articles")
 
-        // Article 2 opened from its card: the newest, read out of order, so it goes in the list and
-        // the receipt stays (articles 3 and 4 are unread).
+        // Article 2 opened from its card: the newest, read out of order, so it goes in the list. The
+        // receipt goes on it, which covers 3 and 4 on the server too (Matrix receipts cover
+        // everything older), but their dots stay (hub#102 v2, rule 15).
         let more = web.links["Weiterlesen 2"]
         for _ in 0..<6 where !(more.isHittable && more.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
         more.tap()
@@ -55,18 +56,17 @@ final class ArticleReadUITests: XCTestCase {
         XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 20), "not back on the list")
         XCTAssertTrue(waitForDots(web, 2), "opening article 2 did not read it: \(dots(web)) dots")
         XCTAssertTrue(try wait { try self.readIDs(me, blog) == [second] }, "article 2 is not in the list: \(try readIDs(me, blog))")
-        XCTAssertFalse(try me.receiptsCover(third, in: blog, thread: nil), "the receipt passed an unread article")
+        XCTAssertTrue(try wait { try me.receiptsCover(second, in: blog, thread: nil) }, "opening article 2 sent no receipt on it")
 
         // Past card 3: read, and as the oldest the receipt goes on it.
         scrollPast(web.links["Diskussion 3"], in: web)
         XCTAssertTrue(waitForDots(web, atMost: 1), "scrolling past card 3 did not read it: \(dots(web)) dots")
-        XCTAssertTrue(try wait { try me.receiptsCover(third, in: blog, thread: nil) }, "no receipt on the article scrolled past")
+        XCTAssertTrue(try wait { try self.readIDs(me, blog) == [second] }, "the list changed: \(try readIDs(me, blog))")
+        XCTAssertTrue(try wait { try self.readUpTo(me, blog) != nil }, "read_up_to_ts did not move to article 3")
 
-        // Past card 4: all read, the receipt on the newest, the list empty, and the server counts
-        // nothing in the Blog room (#374).
+        // Past card 4: all read, the list empty, and the server counts nothing in the Blog room (#374).
         scrollPast(web.links["Diskussion 4"], in: web)
         XCTAssertTrue(waitForDots(web, 0), "all read, but \(dots(web)) dots stayed")
-        XCTAssertTrue(try wait { try me.receiptsCover(second, in: blog, thread: nil) }, "the receipt did not reach the newest article")
         XCTAssertTrue(try wait { try self.readIDs(me, blog).isEmpty }, "IDs below the receipt stayed in the list: \(try readIDs(me, blog))")
         XCTAssertTrue(try wait { try me.notificationCount(in: blog) == 0 }, "the server still counts the Blog room")
     }
@@ -94,6 +94,10 @@ final class ArticleReadUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         SharedApp.launch(app)
         return app
+    }
+
+    private func readUpTo(_ me: TestServer, _ blog: String) throws -> Int64? {
+        (try me.roomAccountData(type, in: blog)?["read_up_to_ts"] as? NSNumber)?.int64Value
     }
 
     private func readIDs(_ me: TestServer, _ blog: String) throws -> [String] {
