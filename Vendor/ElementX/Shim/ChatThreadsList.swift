@@ -866,6 +866,7 @@ struct ChatThreadsListView: View {
     @ObservedObject private var hidden = ChatThreadHidden.shared
     @ObservedObject private var marks = ChatThreadMarks.shared
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
+    @ObservedObject private var follows = ChatThreadFollows.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// Threads the reader may name (asked as their rows appear), the one being named, its draft.
     @State private var renamable: Set<String> = []
@@ -890,6 +891,7 @@ struct ChatThreadsListView: View {
 
     private func isPinnedEntry(_ entry: ChatThreadEntry) -> Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     private func isHiddenEntry(_ entry: ChatThreadEntry) -> Bool { hidden.isHidden(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+    private func isFollowedEntry(_ entry: ChatThreadEntry) -> Bool { follows.isFollowed(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     private func pinTitle(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? ChatKitStrings.unpin : ChatKitStrings.pin }
     private func pinSymbol(_ entry: ChatThreadEntry) -> String { isPinnedEntry(entry) ? "pin.slash.fill" : "pin.fill" }
     private func hideTitle(_ entry: ChatThreadEntry) -> String { isHiddenEntry(entry) ? ChatKitStrings.unhide : ChatKitStrings.hide }
@@ -1122,6 +1124,15 @@ struct ChatThreadsListView: View {
                     }
                 }
             }
+            // Every reply a notification, or only mentions (ios#418): an account push rule.
+            if let set = follows.set {
+                Section {
+                    Toggle(isOn: Binding(get: { isFollowedEntry(entry) },
+                                         set: { set(entry.roomID, entry.rootEventID, $0) })) {
+                        Label("Mitteilungen für diesen Thread", systemImage: "bell")
+                    }
+                }
+            }
             // iPad: naming lives here, as its thread card has no header (ThreadHeader on iPhone).
             if sizeClass == .regular, renamable.contains(entry.id) {
                 let current = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
@@ -1170,8 +1181,8 @@ struct ChatThreadsListView: View {
         .accessibilityAction(named: Text("Link teilen")) {
             if let link = link(entry) { ChatLinkShare.present(link) }
         }
-        // A new row for every state its menu shows (ChatThreadMenu).
-        .id(ChatThreadMenu.identity(entry.id, items: menuItems(entry)))
+        // A new row for every state its menu shows (ChatThreadMenu), the notification switch's too.
+        .id(ChatThreadMenu.identity(entry.id, items: menuItems(entry)) + (isFollowedEntry(entry) ? "|follow" : ""))
     }
 
     private func link(_ entry: ChatThreadEntry) -> URL? {

@@ -386,6 +386,24 @@ on Ich are server push rules for the same reason: "Neue Artikel" is an override 
 `de.iphoneblog.article` field, while the Blog room itself stays on mentions only, so replies
 under articles do not ring.
 
+**Notifications for one thread** (ios#418, the web's chat-web#128). A thread is not a
+notification by default; a mention in it still is. "Mitteilungen für diesen Thread" in the
+thread's menu and in the Threads list's row menu writes an account push rule, so every device
+and the web follow it:
+
+    kind        underride
+    rule_id     de.iphoneblog.thread.<room ID>.<root event ID>
+    conditions  event_match room_id = <room ID>
+                event_match content.m\.relates_to.rel_type = m.thread
+                event_match content.m\.relates_to.event_id = <root event ID>
+    actions     notify, {set_tweak: sound, value: default}
+
+Off deletes the rule. An underride, not an override: a user's override runs before the server's
+own overrides, so on Synapse it took the highlight off a mention in the thread; after them a
+mention keeps its highlight, and reactions, edits and notices stay quiet. A room set to "Aus"
+(an override) silences its followed threads too. The app reads the followed threads back from
+the rules' conditions (`NotificationPrefs.followedThreads`), so a rule the web wrote counts.
+
 **The app in the share sheet** (Thorsten, 2026-11-26: "Die app soll unter 'share' auftauchen.
 Mit raumauswahl"; content at 22:02: "Webseiten, Bilder, text, links", no videos). A share
 extension (`ShareExtension/`, bundle id `<BUNDLE_ID>.share`) takes a web page or link, text and

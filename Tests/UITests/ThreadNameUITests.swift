@@ -37,6 +37,16 @@ final class ThreadNameUITests: XCTestCase {
         app.alerts.textFields.firstMatch
     }
 
+    /// The thread menu is there for the notification switch, without "Thread benennen"; closed again.
+    private func assertMenuWithoutNaming(_ app: XCUIApplication, _ context: String) {
+        let menu = app.buttons["thread.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), "no thread menu \(context)")
+        menu.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["thread.notify"].waitForExistence(timeout: 5), "no notification switch \(context)")
+        XCTAssertFalse(app.buttons["thread.rename"].exists, "a member may name the thread \(context)")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
     private func waitForHeader(_ app: XCUIApplication, containing text: String, timeout: TimeInterval) -> Bool {
         let header = app.buttons["thread.header"]
         let deadline = Date().addingTimeInterval(timeout)
@@ -130,8 +140,8 @@ final class ThreadNameUITests: XCTestCase {
         XCTAssertEqual(events.first?.content["name"] as? String, "Per Titel \(stamp)")
     }
 
-    /// A member may not rename a thread that has a title: no thread menu, and no empty button
-    /// where it would be (phlp, #bugs 2026-12-04: an empty glass circle top right).
+    /// A member may not rename a thread that has a title: the thread menu holds only the
+    /// notification switch (ios#418), no naming.
     func testAMemberGetsNoThreadMenuOnANamedThread() throws {
         let creator = try TestServer.signIn(2), member = try TestServer.signIn(3)
         defer { creator.signOut(); member.signOut() }
@@ -145,14 +155,7 @@ final class ThreadNameUITests: XCTestCase {
         let app = launch(thread: root, in: room, as: "3")
         XCTAssertTrue(waitForHeader(app, containing: "Schon benannt \(stamp)", timeout: 120), "the thread did not open with its name")
         sleep(5) // the right to rename is known by now
-        XCTAssertFalse(app.buttons["thread.menu"].exists, "a member got the thread menu on a named thread")
-        // Only the back button is left in the thread's header (in its page over the room, #330):
-        // no item on the right at all.
-        let header = app.buttons["thread.header"]
-        let bar = app.descendants(matching: .any)["thread.pageHeader"]
-        let buttons = bar.exists ? bar.buttons : app.navigationBars.buttons
-        let right = buttons.allElementsBoundByIndex.filter { $0.frame.minX > header.frame.maxX - 1 }
-        XCTAssertTrue(right.isEmpty, "something sits right of the header: \(right.map(\.debugDescription))")
+        assertMenuWithoutNaming(app, "on a named thread")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "member-thread"; shot.lifetime = .keepAlways; add(shot)
     }
 
@@ -171,7 +174,7 @@ final class ThreadNameUITests: XCTestCase {
         let header = app.buttons["thread.header"]
         XCTAssertTrue(header.waitForExistence(timeout: 120), "the thread did not open")
         sleep(5) // the right to rename is known by now
-        XCTAssertFalse(app.buttons["thread.menu"].exists, "a member got the thread menu on someone else's untitled thread")
+        assertMenuWithoutNaming(app, "on someone else's untitled thread")
         // The title line: right of the 28 pt picture, in the upper half.
         header.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.25)).withOffset(CGVector(dx: 50, dy: 0)).tap()
         XCTAssertFalse(renameField(app).waitForExistence(timeout: 3), "a tap on the title made it editable for a member")

@@ -68,6 +68,8 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatThreadMarks.shared.marked = []
         ChatThreadMarks.shared.set = nil
         ChatThreadMarks.shared.refresh = nil
+        ChatThreadFollows.shared.followed = []
+        ChatThreadFollows.shared.set = nil
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
