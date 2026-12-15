@@ -174,11 +174,13 @@ targets:
         # auth.phso.de, and WebKit offers a passkey there only to an app that domain names in
         # its apple-app-site-association (infra, moon). Fastfile `register` turns the
         # capability on for the App ID.
-        # applinks: chat links on chat.iphoneblog.de open the message in the app (ChatLink); the
-        # chat server's apple-app-site-association names the app for "/" with a fragment.
+        # applinks: chat links on chat.iphoneblog.de and on the link domain ipho.fi open the
+        # message in the app (ChatLink); each host's apple-app-site-association names the app
+        # for /r/* (and the chat server also for "/" with a fragment).
         com.apple.developer.associated-domains:
           - webcredentials:auth.phso.de
           - applinks:chat.iphoneblog.de
+          - applinks:ipho.fi
     settings:
       base:
         PRODUCT_NAME: iphoneblog

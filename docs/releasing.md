@@ -95,7 +95,9 @@ names it.
 
 - Sygnal: the test chat's Sygnal carries the beta app's app id
   `de.iphoneblog.matrix.preview.ios.prod`.
-- `applinks`: chat.beta.iphoneblog.de names the beta app; chat.iphoneblog.de the live app.
+- `applinks`: chat.beta.iphoneblog.de names the beta app; chat.iphoneblog.de and the link domain
+  ipho.fi the live app. Both apps claim ipho.fi, but only the live app reads its links
+  (`CHAT_LINK_URL` in `brand/live.env`); ipho.fi leads to the live chat.
 - MAS: the test chat's MAS knows the app under the same static client id as the live one
   (`OAUTH_CLIENT_ID`), with the redirect `de.iphoneblog.beta.chat:/oauth/callback`.
 - The test chat has no search and no play progress; those calls answer 404 there.

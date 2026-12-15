@@ -308,7 +308,10 @@ the Threads list. The web chat at that address copies and routes the same form (
 `messagePath`, #287 and web #111), so a link works without the app; with the app installed, iOS
 hands it over as a universal link (`applinks:chat.iphoneblog.de`; the chat server's
 apple-app-site-association names the app for `/r/*`, and for `/` with a fragment, the older form
-`/#/<room>/$<event>` that the app still opens). The link names
+`/#/<room>/$<event>` that the app still opens). The live app also opens the same path on the
+permanent link domain, `https://ipho.fi/r/<room>/$<event>` (hub#107, `applinks:ipho.fi`,
+`CHAT_LINK_URL` in brand.env): ipho.fi redirects `/r/*` to the web chat, today
+chat.iphoneblog.de, later www.iphoneblog.de, so such a link never changes. The link names
 no thread: the opener reads the event and opens its thread if it replies in one, else the room
 scrolled to the message, so a link stays right when a message moves into a thread. A message in the Blog room, root or reply,
 opens its Beitragsdiskussion. The app also reads the path form `/r/<room>/$<event>` agreed with the
