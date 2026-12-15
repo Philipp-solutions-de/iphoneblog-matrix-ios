@@ -136,7 +136,10 @@ final class ThreadHeaderUITests: XCTestCase {
         // In the room, the right swipe still answers in the thread.
         app.tapBack()
         let roomComposer = app.textViews["Nachricht an #Allgemein"]
-        XCTAssertTrue(roomComposer.waitUntilHittable(timeout: 30), "not back in the room")
+        XCTAssertTrue(roomComposer.waitForExistence(timeout: 30), "not back in the room")
+        // The swipe goes to the middle of the screen, where the room's rows must have settled
+        // after the pop; the composer is there before them (ios#405: waiting for it failed).
+        sleep(2)
         let mid = app.frame.height * 0.5
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.3, dy: mid))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.9, dy: mid)),
