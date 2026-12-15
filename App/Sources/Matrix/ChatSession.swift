@@ -54,6 +54,7 @@ final class ChatSession: ObservableObject, ChatHost {
     private var membershipWatch: AnyCancellable?
     private var membershipTimer: Task<Void, Never>?
     private var badgeWatch: AnyCancellable?
+    private var oneRoomNames: AnyCancellable?
     /// Called once AuthGuard is sure the session is over (AppModel signs out).
     var onAuthLost: (() -> Void)?
     /// Checks every token error before anyone signs out (AuthGuard).
@@ -260,6 +261,10 @@ final class ChatSession: ObservableObject, ChatHost {
         membershipWatch = rooms.$rooms
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
             .sink { [weak self] _ in Task { await self?.refreshMembership() } }
+        // A #one room loaded before the sync named it gets its name once the sync has it (issue 363).
+        oneRoomNames = rooms.$rooms
+            .receive(on: RunLoop.main)
+            .sink { [weak self] summaries in self?.nameOneRooms(from: summaries) }
         // The tab badges and each room's mention count follow the room list and @Mentions.
         badgeWatch = rooms.$rooms.combineLatest(mentions.$items, $isOneMember, forYou.$threads)
             .combineLatest(threadMarks.$marked)
@@ -417,8 +422,9 @@ final class ChatSession: ObservableObject, ChatHost {
         if let data = try? await api("GET", "/_iphoneblog/v1/rooms"),
            let response = try? JSONDecoder().decode(Response.self, from: data) {
             let list = response.rooms.map { room in
-                let given = room.name.flatMap { $0.isEmpty ? nil : $0 }
-                let shown = given ?? (try? client.getRoom(roomId: room.room_id))?.displayName().flatMap { $0.isEmpty ? nil : $0 } ?? room.room_id
+                let shown = Self.oneRoomName(id: room.room_id, candidates: [
+                    room.name, (try? client.getRoom(roomId: room.room_id))?.displayName(),
+                ], stored: stored(room.room_id))
                 return OneRoom(id: room.room_id, name: shown, topic: room.topic.flatMap { $0.isEmpty ? nil : $0 },
                                locked: room.locked ?? !isOneMember)
             }
@@ -427,10 +433,68 @@ final class ChatSession: ObservableObject, ChatHost {
         }
         let ids = spaceOrder.isEmpty ? rooms.channelIDs.sorted() : spaceOrder
         let list = ids.map { id in
-            OneRoom(id: id, name: rooms.rooms.first { $0.id == id }?.name ?? ((try? client.getRoom(roomId: id))?.displayName() ?? id),
-                    topic: nil, locked: !isOneMember)
+            OneRoom(id: id, name: Self.oneRoomName(id: id, candidates: [
+                rooms.rooms.first { $0.id == id }?.name, (try? client.getRoom(roomId: id))?.displayName(),
+            ], stored: stored(id)), topic: nil, locked: !isOneMember)
         }
         if list != oneRooms { oneRooms = list }
+        // The endpoint failed (no network, a timeout, a server error): ask it once more a little
+        // later, for the topics and the order it gives (issue 363). The sync names rooms meanwhile.
+        if !oneRoomsRetried {
+            oneRoomsRetried = true
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(30))
+                guard let self, !self.stopped else { return }
+                await self.loadOneRooms()
+            }
+        }
+    }
+
+    /// One later try of the rooms endpoint per session after it failed (issue 363).
+    private var oneRoomsRetried = false
+
+    /// Shown for a #one room whose name nobody knows yet, until the sync names it (issue 363).
+    static let unnamedOneRoom = "…"
+
+    /// Whether a name can stand on a room pill: not empty, not the placeholder, and never a
+    /// room ID, which some fallbacks (the SDK, the room list) give for a room not yet named.
+    static func isReadableRoomName(_ name: String?, id: String) -> Bool {
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return false }
+        return name != id && !name.hasPrefix("!") && !name.hasPrefix("#!") && name != unnamedOneRoom
+    }
+
+    /// The name a #one room shows (issue 363): the first readable candidate, in order, else the
+    /// name it had before (this launch or the last one), else the placeholder. Never its ID.
+    static func oneRoomName(id: String, candidates: [String?], stored: String?) -> String {
+        if let name = candidates.first(where: { isReadableRoomName($0, id: id) }) ?? nil { return name }
+        if isReadableRoomName(stored, id: id), let stored { return stored }
+        return unnamedOneRoom
+    }
+
+    /// The rooms with names the sync has given since (issue 363): a room still without a readable
+    /// name takes the room list's once it is one. The rest stay as they are.
+    static func named(_ list: [OneRoom], from summaries: [RoomSummary]) -> [OneRoom] {
+        list.map { room in
+            guard !isReadableRoomName(room.name, id: room.id),
+                  let name = summaries.first(where: { $0.id == room.id })?.name,
+                  isReadableRoomName(name, id: room.id) else { return room }
+            var room = room
+            room.name = name
+            return room
+        }
+    }
+
+    /// The name a room had in the list before this load, if any.
+    private func stored(_ id: String) -> String? {
+        oneRooms.first { $0.id == id }?.name
+    }
+
+    /// Puts the sync's names on rooms that have none yet, and keeps them for the next launch.
+    private func nameOneRooms(from summaries: [RoomSummary]) {
+        let list = Self.named(oneRooms, from: summaries)
+        guard list != oneRooms else { return }
+        oneRooms = list
+        saveWarmStart()
     }
 
     private func setMembership(_ member: Bool, channels: Set<String>) {
@@ -456,7 +520,13 @@ final class ChatSession: ObservableObject, ChatHost {
         oneChannelID = warm.oneChannelID
         spaceOrder = warm.spaceOrder
         setMembership(warm.isMember, channels: Set(warm.channels))
-        if warm.oneRooms != oneRooms { oneRooms = warm.oneRooms }
+        // A list kept by an earlier build may hold a room ID as a name (issue 363).
+        let kept = warm.oneRooms.map { room in
+            var room = room
+            room.name = Self.oneRoomName(id: room.id, candidates: [room.name], stored: nil)
+            return room
+        }
+        if kept != oneRooms { oneRooms = kept }
     }
 
     /// Kept after every fresh look at the server, so the next launch starts from it.
