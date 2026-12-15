@@ -272,8 +272,7 @@ final class BlogLoadUITests: XCTestCase {
         let logo = app.navigationBars.buttons["iPhoneBlog.de, zum Anfang"]
         XCTAssertFalse(back.exists, "a back chevron on the Blog page itself")
         let more = web.links["Weiterlesen 2"]
-        for _ in 0..<6 where !(more.exists && more.isHittable) { web.swipeUp(velocity: .slow) }
-        more.tap()
+        openArticle(more, in: web, app)
         let title = web.staticTexts["Artikel unter /2026/11/14/artikel-2/"]
         XCTAssertTrue(title.waitForExistence(timeout: 30), "article page not loaded")
         if UIDevice.current.userInterfaceIdiom == .pad {
@@ -286,8 +285,7 @@ final class BlogLoadUITests: XCTestCase {
             XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "the chevron did not return to the Blog page")
             XCTAssertTrue(waitFor(10) { !back.exists }, "the back chevron stays on the Blog page")
             // The second way: the selected Blog tab tapped again leads to the Blog page.
-            for _ in 0..<6 where !(more.exists && more.isHittable) { web.swipeUp(velocity: .slow) }
-            more.tap()
+            openArticle(more, in: web, app)
             XCTAssertTrue(title.waitForExistence(timeout: 30), "article page not loaded a second time")
             app.buttons["Blog"].firstMatch.tap()
             XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "the Blog tab tapped again did not return to the Blog page")
@@ -297,6 +295,17 @@ final class BlogLoadUITests: XCTestCase {
             logo.tap()
             XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "the logo did not return to the Blog page")
         }
+    }
+
+    /// Scrolls the link clear of the iPhone's tab bar, which lies over the page's end, and taps it.
+    private func openArticle(_ link: XCUIElement, in web: XCUIElement, _ app: XCUIApplication) {
+        // The iPad's tab bar is at the top and covers nothing here.
+        let bar = app.tabBars.firstMatch
+        let barTop = bar.exists && bar.frame.minY > app.frame.midY ? bar.frame.minY : app.frame.maxY
+        for _ in 0..<8 where !(link.exists && link.isHittable && link.frame.maxY < barTop - 40) {
+            web.swipeUp(velocity: .slow)
+        }
+        link.tap()
     }
 
     /// Below every navigation bar near the top and inside the window's sides.

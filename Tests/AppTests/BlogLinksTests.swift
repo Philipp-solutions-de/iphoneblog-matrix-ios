@@ -87,7 +87,10 @@ final class LegalPageTests: XCTestCase {
         let url = try XCTUnwrap(LegalPage.privacy.url)
         XCTAssertNotEqual(url.host(), URL(string: Brand.oauthPolicyURI)?.host())
     }
+}
 
+/// The iPad's back chevron on the Blog tab (BlogWebModel.showsBack).
+final class BlogBackChevronTests: XCTestCase {
     /// The iPad's back chevron (ios#371): only where the history leads somewhere, never on the
     /// start page (the web login loads it a second time).
     @MainActor
