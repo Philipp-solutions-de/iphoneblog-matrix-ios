@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// "Für dich" (Thorsten, 2026-11-17): mentions, threads you are in with new replies, and the
-/// #one rooms with news, newest first. "Alles · Erwähnungen · Threads" on top; "Alle gelesen"
-/// clears exactly what the filter shows. A tap opens the place: the thread at the reply, the
-/// room at the message, the article's discussion.
+/// "Für dich", the notification centre (ios#413): the account's notifications, one row per
+/// conversation, newest first; the count above the list is the tab's badge and the app icon's
+/// number. "Alle gelesen" reads every notification shown: the tick in the bar on iPhone, a button
+/// in the list's header on iPad, a long press on the tab on both. A tap opens the place: the
+/// thread at the reply, the room at the message, the article's discussion.
 struct ForYouView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var model: ForYouModel
     @ObservedObject var router: Router
     /// The inbox alone, no filters (Thorsten, 2026-12-06, design A2): what needs you on top,
     /// the read ones folded under "Gelesen". Every thread, yours too, is in #one → Threads.
-    private let filter: ForYouModel.Filter = .all
     @State private var showRead = false
 
     /// What was new when "Für dich" opened stays under "Neu" until it opens again: a read entry
@@ -19,7 +19,7 @@ struct ForYouView: View {
     /// A thread was pushed from here: its `onAppear` on the way back is not a new visit.
     @State private var backFromThread = false
 
-    private var conversations: [ForYouModel.Conversation] { model.conversations(filter, me: session.userID) }
+    private var conversations: [ForYouModel.Conversation] { model.conversations(me: session.userID) }
 
     /// What a row opens goes on top of the list (`Router.forYouPath`): back returns here, at the
     /// same place, not into the thread's room or the Blog tab (issue 214).
@@ -81,19 +81,35 @@ struct ForYouView: View {
         let all = conversations
         let fresh = all.filter { $0.unread > 0 || newWhenOpened.contains($0.id) }
         let read = all.filter { $0.unread == 0 && !newWhenOpened.contains($0.id) }
+        let count = model.count
         VStack(spacing: 0) {
-            // The count as Mail says it (no "Dinge"): "3 ungelesen", "Alles gelesen".
-            Text(fresh.isEmpty ? "Alles gelesen" : "\(fresh.count) ungelesen")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.ink2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Theme.Space.page)
+            // The count as Mail says it (no "Dinge"): "3 ungelesen", "Alles gelesen". In messages,
+            // as the tab badge and the app icon (ios#413).
+            HStack {
+                Text(count == 0 ? "Alles gelesen" : "\(count) ungelesen")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.ink2)
+                    .accessibilityIdentifier("foryou.count")
+                Spacer()
+                // iPad: no bar over the list, so "Alle gelesen" stands in its header (#381).
+                if router.wide, count > 0 {
+                    Button { Task { await model.markAllRead() } } label: {
+                        Label("Alle gelesen", systemImage: "checkmark")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .tint(Theme.teal)
+                    .accessibilityIdentifier("foryou.markAllRead")
+                }
+            }
+            .padding(.horizontal, Theme.Space.page)
             .padding(.bottom, 10)
 
             if all.isEmpty {
                 if session.mentions.hasLoaded {
                     ContentUnavailableView("Alles gelesen", systemImage: "checkmark.circle",
-                                           description: Text("Wenn dich jemand erwähnt oder in deinen Threads antwortet, steht es hier."))
+                                           description: Text("Wenn dich jemand erwähnt, ein Thread, dem du folgst, Antworten bekommt, oder ein neuer Artikel erscheint, steht es hier."))
                 } else {
                     ProgressView().frame(maxHeight: .infinity)
                 }
@@ -132,9 +148,9 @@ struct ForYouView: View {
         .background(Theme.background)
         // "Alle gelesen" as the tab's glass button on the right of its title (#200).
         .toolbar {
-            if model.unreadCount(filter) > 0 {
+            if !router.wide, count > 0 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await model.markAllRead(filter) } } label: {
+                    Button { Task { await model.markAllRead() } } label: {
                         Image(systemName: "checkmark")
                     }
                     .tint(Theme.teal)
@@ -195,9 +211,10 @@ struct ForYouView: View {
         }
             .buttonStyle(.plain)
             .accessibilityAddTraits(router.wide && isOpen(conversation) ? .isSelected : [])
-        // An inbox row's menu (the web's, chat-web#84): the one of the two that fits.
+        // An inbox row's menu (the web's, chat-web#84): the one of the two that fits. A mark
+        // "ungelesen" shows on the tile in #one or Threads (Neu), not here; "Gelesen" takes it.
         .contextMenu {
-            if conversation.unread > 0 {
+            if conversation.unread > 0 || model.isMarked(conversation) {
                 Button { Task { await model.markRead(conversation) } } label: {
                     Label("Als gelesen markieren", systemImage: "checkmark.circle")
                 }
@@ -207,8 +224,11 @@ struct ForYouView: View {
                 }
             }
         }
-        .accessibilityAction(named: Text(conversation.unread > 0 ? "Als gelesen markieren" : "Als ungelesen markieren")) {
-            Task { conversation.unread > 0 ? await model.markRead(conversation) : await model.markUnread(conversation) }
+        .accessibilityAction(named: Text(conversation.unread > 0 || model.isMarked(conversation) ? "Als gelesen markieren" : "Als ungelesen markieren")) {
+            Task {
+                conversation.unread > 0 || model.isMarked(conversation)
+                    ? await model.markRead(conversation) : await model.markUnread(conversation)
+            }
         }
         // A read entry moves from "Neu" to "Gelesen" under the same id, and the lazy stack kept
         // the old row: under "Gelesen" it still showed "1" and "1 ungelesen" (ReadStateUITests on
@@ -222,7 +242,7 @@ struct ForYouView: View {
         switch (conversation.open, shown) {
         case (.thread(let roomID, let root), .thread(let t)): return t.roomID == roomID && t.rootEventID == root
         case (.thread(_, let root), .discussion(let r)): return r == root
-        case (.room(let roomID), .room(let id)): return id == roomID
+        case (.mention(let m), .room(let id)): return m.threadRoot == nil && !m.isArticle && m.roomID == id
         case (.mention(let m), .message(_, let eventID)): return m.id == eventID
         case (.mention(let m), .thread(let t)):
             if case .channel(_, let root?, _) = m.place { return root == t.rootEventID }
@@ -238,7 +258,6 @@ struct ForYouView: View {
         switch conversation.open {
         case .thread(let roomID, let root): router.openThread(roomID: roomID, rootEventID: root)
         case .mention(let mention): router.open(mention)
-        case .room(let roomID): router.openRoomFromForYou(roomID)
         }
     }
 }
@@ -284,6 +303,9 @@ struct ConversationRow: View {
                 Text(MentionRow.shortTime(conversation.date)).font(.system(size: 12)).monospacedDigit()
             }
             .foregroundStyle(Theme.ink3)
+            if conversation.reason == .article {
+                Text(conversation.topic).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.ink).lineLimit(2)
+            }
             if conversation.threadRoot != nil {
                 if conversation.named {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -320,7 +342,8 @@ struct ConversationRow: View {
                     Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink3)
                 }
             } else if isNew {
-                Text(conversation.reason == .room ? "\(conversation.unread) neue Nachrichten" : "\(conversation.unread) neu")
+                Text(conversation.reason == .room ? (conversation.unread == 1 ? "1 neue Nachricht" : "\(conversation.unread) neue Nachrichten")
+                     : "\(conversation.unread) neu")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.teal)
             }
         }
@@ -340,8 +363,9 @@ struct ConversationRow: View {
         let why: String
         switch conversation.reason {
         case .mention: why = "erwähnt dich"
-        case .thread: why = isNew ? "Antwort in deinem Thread" : "Dein Thread"
+        case .thread: why = "Thread, dem du folgst"
         case .room: why = "Neue Nachrichten"
+        case .article: why = "Neuer Artikel"
         }
         return [conversation.place, why].filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -361,8 +385,9 @@ struct ConversationRow: View {
     private var reason: String {
         switch conversation.reason {
         case .mention: "Erwähnt dich"
-        case .thread: "Dein Thread"
+        case .thread: "Thread, dem du folgst"
         case .room: "Neue Nachrichten"
+        case .article: "Neuer Artikel"
         }
     }
 

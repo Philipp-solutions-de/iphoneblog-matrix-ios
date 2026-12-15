@@ -5,9 +5,12 @@ import MatrixRustSDK
 import OSLog
 import UIKit
 
-/// @Mentions (preview 4): every event that mentions me, newest first, from the server's
-/// notification list (`GET /notifications?only=highlight`). The server keeps it across devices
-/// and marks an entry read once my read receipt passes it.
+/// Für dich's notifications (ios#413, rules v2 of 2026-12-15): every message the account's push
+/// rules made a notification, newest first, from the server's list (`GET /notifications`, not
+/// only highlights): mentions and replies, every message of a room on "Alle", the replies in a
+/// followed thread, new articles; nothing of a room on "Aus". The server keeps it across devices.
+/// Unread = not covered by this account's receipts (ReadState, #412). The type keeps its old name:
+/// a highlight is still a mention (`highlight`).
 @MainActor
 final class MentionsModel: ObservableObject {
     struct Mention: Identifiable, Equatable {
@@ -35,10 +38,20 @@ final class MentionsModel: ObservableObject {
         /// No receipt of this account at or after it ("read up to here", Thorsten's decision A,
         /// 2026-11-17), as `ReadState` knows it (ios#412).
         var unread: Bool
+        /// A mention of me or a reply to me (the push rule's highlight tweak); else a message of a
+        /// room on "Alle", a reply in a followed thread, a new article.
+        var highlight = true
+        /// A new article on the Blog room's timeline; `place` is its discussion.
+        var isArticle = false
+
+        /// What a row of Für dich groups by: the thread, an article (each its own row), or nil for
+        /// a room's own timeline.
+        var conversationRoot: String? { threadRoot ?? (isArticle ? id : nil) }
     }
 
     @Published private(set) var items: [Mention] = []
     @Published private(set) var hasLoaded = false
+    /// Für dich's number: its unread notifications, in messages (= its tab badge = the app icon).
     var unreadCount: Int { items.filter(\.unread).count }
 
     private weak var session: ChatSession?
@@ -65,8 +78,8 @@ final class MentionsModel: ObservableObject {
         reload()
     }
 
-    /// "Alle als gelesen" (Thorsten, 2026-11-17: in build 133 it did nothing for thread replies).
-    /// Receipts for exactly what the list shows, under "read up to here": per thread a threaded
+    /// "Alle gelesen": every notification Für dich shows (Thorsten, 2026-11-17: in build 133 it
+    /// did nothing for thread replies). Receipts for exactly what the list shows, under "read up to here": per thread a threaded
     /// receipt on its newest unread mention, per room's own timeline a "main" one on its newest
     /// unread mention, as the web chat sends them. Failures are said, and the list reloads.
     func markAllRead() async {
@@ -173,18 +186,31 @@ final class MentionsModel: ObservableObject {
         loading = Task { await load() }
     }
 
+    /// Pages on while every notification of a page is unread, so all unread ones are in (the
+    /// web's loadUnreadNotifications), at most `maxPages` pages of 50.
+    static let maxPages = 4
+
     private func load() async {
         guard let session else { return }
         do {
-            let data = try await session.api("GET", "/_matrix/client/v3/notifications?only=highlight&limit=50")
-            let page = try JSONDecoder().decode(NotificationPage.self, from: data)
             var result: [Mention] = []
-            for entry in page.notifications {
-                guard let mention = await mention(from: entry, session: session) else { continue }
-                result.append(mention)
+            var from: String?
+            for _ in 0..<Self.maxPages {
+                var path = "/_matrix/client/v3/notifications?limit=50"
+                if let token = from?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) { path += "&from=\(token)" }
+                let data = try await session.api("GET", path)
+                let page = try JSONDecoder().decode(NotificationPage.self, from: data)
+                var fresh: [Mention] = []
+                for entry in page.notifications {
+                    guard let mention = await mention(from: entry, session: session) else { continue }
+                    fresh.append(mention)
+                }
+                fresh = await withReadState(fresh)
+                result += fresh
+                guard !Task.isCancelled else { return }
+                from = page.nextToken
+                if from == nil || fresh.contains(where: { !$0.unread }) { break }
             }
-            result = await withReadState(result)
-            guard !Task.isCancelled else { return }
             if result != items { items = result }
             hasLoaded = true
         } catch {
@@ -193,19 +219,43 @@ final class MentionsModel: ObservableObject {
         }
     }
 
+    /// A notification Für dich lists: a message by someone else, not an edit (reactions, edits
+    /// and notices stay quiet under the rules anyway; a rule written elsewhere may not).
+    nonisolated static func isNotification(type: String?, relType: String?, sender: String, me: String) -> Bool {
+        type == "m.room.message" && relType != "m.replace" && sender != me
+    }
+
+    /// The push rule set the highlight tweak: a mention of me or a reply to me.
+    nonisolated static func isHighlight(_ actions: [Any]) -> Bool {
+        actions.contains { action in
+            guard let tweak = action as? [String: Any], tweak["set_tweak"] as? String == "highlight" else { return false }
+            return (tweak["value"] as? Bool) ?? true
+        }
+    }
+
     private func mention(from entry: NotificationPage.Entry, session: ChatSession) async -> Mention? {
         let event = entry.event
-        guard event.sender != session.userID, let raw = event.content?.body else { return nil }
+        guard Self.isNotification(type: event.type, relType: event.content?.relatesTo?.relType,
+                                  sender: event.sender, me: session.userID),
+              let raw = event.content?.body ?? event.content?.article?.title else { return nil }
         // Any client's message as plain text, mentions as "@Name" (PushText, the one preview helper).
         let body = PushText.plain(body: raw, formattedBody: event.content?.formattedBody)
         // No direct messages in this app (Thorsten, 2026-11-16): a mention in one stays out.
         if session.rooms.rooms.first(where: { $0.id == entry.roomId })?.isDirect == true { return nil }
         let thread = event.content?.relatesTo?.relType == "m.thread" ? event.content?.relatesTo?.eventId : nil
         let place: Mention.Place
+        var isArticle = false
         if entry.roomId == session.blogRoomID {
-            guard let root = thread else { return nil }
-            let title = await threadTitle(root)
-            place = .discussion(rootEventID: root, title: title)
+            if let root = thread {
+                let title = await threadTitle(root)
+                place = .discussion(rootEventID: root, title: title)
+            } else if let article = event.content?.article {
+                // A new article ("Neue Artikel" on): its row opens its discussion.
+                isArticle = true
+                place = .discussion(rootEventID: event.eventId, title: article.title)
+            } else {
+                return nil
+            }
         } else if session.rooms.channelIDs.contains(entry.roomId) {
             let name = session.oneRooms.first { $0.id == entry.roomId }?.name
                 ?? session.rooms.rooms.first { $0.id == entry.roomId }?.name
@@ -218,7 +268,8 @@ final class MentionsModel: ObservableObject {
                        body: body,
                        mentioned: PushText.mentions(body: raw, formattedBody: event.content?.formattedBody),
                        date: Date(milliseconds: event.originServerTs ?? entry.ts),
-                       threadRoot: thread, unread: !entry.read)
+                       threadRoot: thread, unread: !entry.read,
+                       highlight: Self.isHighlight(entry.actions), isArticle: isArticle)
     }
 
     /// An article's title by its thread root, fetched once per app run.
@@ -247,18 +298,58 @@ final class MentionsModel: ObservableObject {
             let read: Bool
             let roomId: String
             let ts: Int64
+            /// The push rule's actions, as JSON values ("notify", {"set_tweak": …}).
+            let actions: [Any]
 
-            enum CodingKeys: String, CodingKey { case event, read, roomId = "room_id", ts }
+            enum CodingKeys: String, CodingKey { case event, read, roomId = "room_id", ts, actions }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                event = try container.decode(Event.self, forKey: .event)
+                read = try container.decode(Bool.self, forKey: .read)
+                roomId = try container.decode(String.self, forKey: .roomId)
+                ts = try container.decode(Int64.self, forKey: .ts)
+                actions = (try? container.decode([Action].self, forKey: .actions))?.map(\.value) ?? []
+            }
+        }
+
+        /// One push action: a string, or a tweak object of strings and booleans.
+        struct Action: Decodable {
+            let value: Any
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if let text = try? container.decode(String.self) {
+                    value = text
+                } else if let tweak = try? container.decode([String: Tweak].self) {
+                    value = tweak.mapValues(\.value)
+                } else {
+                    value = NSNull()
+                }
+            }
+        }
+
+        struct Tweak: Decodable {
+            let value: Any
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if let flag = try? container.decode(Bool.self) { value = flag }
+                else if let text = try? container.decode(String.self) { value = text }
+                else if let number = try? container.decode(Double.self) { value = number }
+                else { value = NSNull() }
+            }
         }
 
         struct Event: Decodable {
             let eventId: String
             let sender: String
+            let type: String?
             let originServerTs: Int64?
             let content: Content?
 
             enum CodingKeys: String, CodingKey {
-                case eventId = "event_id", sender, originServerTs = "origin_server_ts", content
+                case eventId = "event_id", sender, type, originServerTs = "origin_server_ts", content
             }
         }
 
@@ -266,8 +357,16 @@ final class MentionsModel: ObservableObject {
             let body: String?
             let formattedBody: String?
             let relatesTo: Relation?
+            let article: Article?
 
-            enum CodingKeys: String, CodingKey { case body, formattedBody = "formatted_body", relatesTo = "m.relates_to" }
+            enum CodingKeys: String, CodingKey {
+                case body, formattedBody = "formatted_body", relatesTo = "m.relates_to", article = "de.iphoneblog.article"
+            }
+        }
+
+        /// The bot's field on an article (BlogAPI).
+        struct Article: Decodable {
+            let title: String?
         }
 
         struct Relation: Decodable {
@@ -278,6 +377,9 @@ final class MentionsModel: ObservableObject {
         }
 
         let notifications: [Entry]
+        let nextToken: String?
+
+        enum CodingKeys: String, CodingKey { case notifications, nextToken = "next_token" }
     }
 }
 

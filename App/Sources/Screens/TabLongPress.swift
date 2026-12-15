@@ -7,18 +7,23 @@ import UIKit
 struct TabLongPress: UIViewRepresentable {
     /// The tab's position in the bar, counted from 0.
     let index: Int
+    /// The tab's title: where a tab bar shows it, the press must start on it. The iPad's floating
+    /// tab bar at the top is not the UITabBar whose width `index` divides (ios#413).
+    var title: String? = nil
     let action: () -> Void
 
     func makeUIView(context: Context) -> HookView { HookView() }
 
     func updateUIView(_ view: HookView, context: Context) {
         view.index = index
+        view.title = title
         view.action = action
         view.attach()
     }
 
     final class HookView: UIView, UIGestureRecognizerDelegate {
         var index = 0
+        var title: String?
         var action: () -> Void = {}
         private weak var hookedWindow: UIWindow?
 
@@ -42,13 +47,33 @@ struct TabLongPress: UIViewRepresentable {
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
         @objc private func pressed(_ press: UILongPressGestureRecognizer) {
-            guard press.state == .began, let window = hookedWindow, let bar = Self.tabBar(from: window.rootViewController),
+            guard press.state == .began, let window = hookedWindow else { return }
+            if let title, let frame = Self.tabFrame(title: title, in: window, inBar: false) {
+                if frame.contains(press.location(in: window)) { action() }
+                return
+            }
+            guard let bar = Self.tabBar(from: window.rootViewController),
                   let count = bar.items?.count, count > 0 else { return }
             let point = press.location(in: bar)
             guard bar.bounds.contains(point) else { return }
             let slot = Int(point.x / (bar.bounds.width / CGFloat(count)))
             guard slot == index else { return }
             action()
+        }
+
+        /// The frame, in the window, of the visible tab item titled `title`: a view inside a tab
+        /// bar (any view whose type says "TabBar") that VoiceOver reads with that title.
+        static func tabFrame(title: String, in view: UIView, inBar: Bool) -> CGRect? {
+            guard !view.isHidden, view.alpha > 0.01 else { return nil }
+            let bar = inBar || String(describing: type(of: view)).contains("TabBar")
+            if bar, view.isAccessibilityElement, view.accessibilityLabel?.hasPrefix(title) == true,
+               let window = view.window, view.bounds.width > 0 {
+                return view.convert(view.bounds, to: window)
+            }
+            for child in view.subviews {
+                if let frame = tabFrame(title: title, in: child, inBar: bar) { return frame }
+            }
+            return nil
         }
 
         /// The tab bar of the tab bar controller SwiftUI's TabView builds.

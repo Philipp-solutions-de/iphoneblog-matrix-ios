@@ -62,12 +62,13 @@ struct MainView: View {
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.chatBadge)-\(router.forYouBadge)"))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge)"))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
-                // Blog, one, (two,) Für dich: the third slot, the fourth with tab two.
-                TabLongPress(index: Self.forYouSlot) {
+                // Blog, one, (two,) Für dich: the third slot, the fourth with tab two. Wide:
+                // Mediathek, Blog, Foyer, Threads, Für dich (ios#413: on both sizes).
+                TabLongPress(index: router.wide ? Self.forYouSlot + 2 : Self.forYouSlot, title: "Für dich") {
                     guard router.forYouBadge > 0 else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     confirmReadAll = true
@@ -80,7 +81,7 @@ struct MainView: View {
             Button("Alle als gelesen markieren") {
                 guard let session else { return }
                 Task {
-                    await session.forYou.markAllRead(.all)
+                    await session.forYou.markAllRead()
                     router.notice = "Alles als gelesen markiert."
                 }
             }
@@ -159,11 +160,11 @@ struct MainView: View {
         }
         .animation(.default, value: router.notice)
         #if DEBUG
-        // UI tests read the tab badges here: iOS 26's tab bar does not expose them
+        // UI tests read Für dich's badge and the number written on the icon here: iOS 26's tab bar does not expose them
         // (IPHONEBLOG_EXPOSE_BADGES=1; debug builds only).
         .overlay(alignment: .topLeading) {
             if ProcessInfo.processInfo.environment["IPHONEBLOG_EXPOSE_BADGES"] == "1" {
-                Text("foryou=\(router.forYouBadge) chat=\(router.chatBadge)")
+                Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
                     .font(.system(size: 1)).opacity(0.02)
                     .accessibilityIdentifier("debug.badges")
             }
@@ -197,7 +198,6 @@ struct MainView: View {
                 Tab(Self.roomForBadge("Foyer", wide: true), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
-                .badge(router.chatBadge)
                 Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: Router.Tab.threads) {
                     LazyTab(.threads, router: router) { ThreadsTab(router: router, session: session) }
                 }
@@ -205,7 +205,6 @@ struct MainView: View {
                 Tab("one", systemImage: "number", value: Router.Tab.chat) {
                     LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
                 }
-                .badge(router.chatBadge)
             }
             if let session, router.isMember {
                 #if TWO

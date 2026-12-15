@@ -29,7 +29,7 @@ final class BadgesUITests: XCTestCase {
         SharedApp.launch(app)
 
         // iOS 26's tab bar draws badges but does not expose them to accessibility, so the count
-        // itself is checked in the sign-in test (Router.forYouBadge, chatBadge); here the
+        // itself is checked in the sign-in test (Router.forYouBadge, iconBadge); here the
         // screenshot keeps the badges, and Für dich must list the mention as unread.
         let mentionsTab = app.tabBars.buttons["Für dich"]
         XCTAssertTrue(mentionsTab.waitForExistence(timeout: 120), "not signed in")
