@@ -26,8 +26,9 @@ iPad and Apple-silicon Macs.
 
 ## Decisions
 
-**SwiftUI, iOS 18.5 and later.** One view tree for iPhone and iPad: `NavigationSplitView`
-gives the iPad a channel column beside the conversation, and the iPhone a stack. The same
+**SwiftUI, iOS 18.5 and later.** One view tree for iPhone and iPad: a `TabView` with a
+`NavigationStack` per tab (`MainView.swift`); in a regular-width iPad window the tab bar stands at the top
+and the Mediathek and Foyer tabs are added. There is no split view. The same
 build runs on Apple-silicon Macs as an iPad app ("Designed for iPad"); no Mac-specific work.
 iOS 18 covers every iPhone from the XS on, the same set as iOS 17; ChatKit (below) needs 18.5.
 
@@ -166,8 +167,8 @@ from the route the rooms show alone.
 regular-width window (full screen in either orientation, the larger Split View half, a wide
 Stage Manager window) the newest episode, video or Kalenderwoche, fills the width under the tab
 bar with "Abspielen" or "Weiter ab", then shelves scroll sideways: Weiterschauen (started on any
-device, the last watched first), Videos and Kalenderwochen with "Alle", and the rooms as tiles
-across the width (`OneMediathekView.swift`, `Mediathek.swift`). A compact window and every iPhone
+device, the last watched first), Videos and Kalenderwochen with "Alle". The rooms are not on it; they live in the Foyer tab
+(Thorsten, 2026-12-10; `OneMediathekView.swift`, `Mediathek.swift`). A compact window and every iPhone
 keep the cover flow hub: shelves squeezed into a third of the screen read worse than the iPhone
 screen. In a regular-width iPad window the mini player is a card of 400 pt in the bottom trailing corner, since the iPad's
 tab bar stands at the top. `MediathekUITests` runs on an iPad simulator only.
@@ -222,8 +223,9 @@ for news. Counts come from the server's thread relations (`ChatThreadActivity`):
 timeline summary and thread list counted 3 and 9 for a thread with 6 replies. Unread is what
 this account's read receipts leave unread, on any device and on the web (`ChatThreadSeen`,
 hub#54): opening a thread reads nothing by itself, the receipts its timeline sends for the
-replies on screen do. Never "opened on this device", which the web cannot see. A thread in the Foyer's side column
-on iPad counts as on screen (ios#377). Not built: "Auch an #one senden" (Matrix has no event that is
+replies on screen do. Never "opened on this device", which the web cannot see. The receipts
+are cached on the device per account and forgotten at sign-out (ios#378). A thread in the
+Foyer's side column on iPad counts as on screen (ios#377). Not built: "Auch an #one senden" (Matrix has no event that is
 both a thread reply and a channel message; it would take two events), push for replies in
 threads you are in without a mention (Synapse sends none), and thread rows in the Blog tab,
 which shows the website.
@@ -441,7 +443,7 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
 
 - `scripts/sync-elementx.sh <tag>` copies the listed paths from an Element X release into
   `Vendor/ElementX/`, strips SwiftUI previews and mocks, and reapplies
-  `Vendor/ElementX/patches/*.patch` (nine small, named edits today). A re-sync is a diff to
+  `Vendor/ElementX/patches/*.patch` (43 small, named edits today, one per upstream file). A re-sync is a diff to
   review, not a hand merge. We re-sync when a fix we need lands upstream, not on every release.
   CI checks that the copy matches tag plus patches.
 - Where upstream code names a part we left out, a same-named file in `Shim/` stands in, so the
@@ -557,26 +559,12 @@ API change small, which costs less than a monthly jump over eight releases.
 
 ## Open points
 
-- **CI time.** "Build and test" runs build, unit tests, the sign-in test and 74 UI tests in one
-  job on GitHub's hosted `xcode-27` runner. Measured 2026-11-19: 87 minutes in the morning
-  (UI step 69 minutes: 63 in the tests, slowest RichMessages 12, Threads 7, ThreadHeader 5,
-  Contacts 5). In the evening the UI step took 66 minutes on one run and over 87 on two
-  others, which hit the 120-minute job limit with no test failed. The limit is 180 minutes for now. Every new screen adds
-  tests (hub, GIF picker, Markup), and five branches building at once share GitHub's macOS
-  slots. Options, not yet decided:
-  1. **Split the UI tests into three or four parallel jobs.** Build once (`build-for-testing`),
-     hand the products to a matrix of `test-without-building -only-testing:` shards, each with
-     its own test homeserver. About 30 to 35 minutes per run. Minutes stay free (public
-     repository), but each run takes four macOS slots instead of one, so busy evenings queue.
-     About a day's work.
-  2. **On a pull request, run only the suites its files touch; the full set on `main`.** A map
-     from paths to suites, plus the full set whenever `Vendor/`, `project.yml` or
-     `TestServer.swift` change. 15 to 40 minutes per PR, free, half a day's work. A break the
-     map misses shows up on `main` after the merge, where the build also gates TestFlight.
-  3. **A self-hosted Mac.** Decided 2026-11-20: Thorsten's Mac Studio, as its own user, with
-     forks kept on GitHub's runners (docs/mac-runner.md). Measured: 89 minutes from push to
-     result against 168 on GitHub, but the UI tests take 80 minutes on both; the gain is the
-     queue and a four times faster build. Option 1 (parallel UI test shards) is the next step.
+- **CI time.** Decided and built: "Build" builds once, then the full suite runs as four parallel
+  UI test shards (`scripts/ui-shards.py`, `build.yml`), each with its own test homeserver; a pull
+  request runs the smoke set on one shard. Runners: the Mac Studio and a second Mac, forks and
+  overflow on GitHub (docs/mac-runner.md). Measured before the split (2026-11-19, one job, 74 UI
+  tests): 87 minutes, and over 120 on busy evenings. A full run is about 62 minutes of Mac
+  time, a smoke run about 15 (docs/mac-runner.md, "Smoke and full runs").
 
 - Fonts: the blog uses Foro and Foro Sans, licensed for the web. Using them in the app needs
   an app licence from the foundry; until then the app uses the system font (SF Pro).
