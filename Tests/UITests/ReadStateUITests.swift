@@ -127,8 +127,9 @@ final class ReadStateUITests: XCTestCase {
         defer { me.signOut(); other.signOut() }
         let stamp = Int(Date().timeIntervalSince1970)
         let root = try me.send("Mein Thread \(stamp)", in: room)
-        try other.send("Neue Antwort eins", in: room, thread: root)
-        try other.send("Neue Antwort zwei", in: room, thread: root)
+        // Mentions: Für dich lists notifications only, not every thread I am in (ios#413).
+        try other.send("Neue Antwort eins", in: room, mention: me.userID, thread: root)
+        try other.send("Neue Antwort zwei", in: room, mention: me.userID, thread: root)
 
         let app = launch(tab: "foryou")
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")

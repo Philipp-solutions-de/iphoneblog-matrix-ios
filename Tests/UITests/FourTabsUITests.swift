@@ -294,7 +294,8 @@ final class FourTabsUITests: XCTestCase {
         // My own message first: sending moves my read receipt, which would read an older mention.
         let root = try me.send("Fd Thread \(stamp)", in: room)
         try other.send("Fd Erwähnung \(stamp)", in: room, mention: me.userID)
-        try other.send("Fd Antwort \(stamp)", in: room, thread: root)
+        // A mention: Für dich lists notifications only (ios#413).
+        try other.send("Fd Antwort \(stamp)", in: room, mention: me.userID, thread: root)
 
         let app = launch(tab: "foryou")
         let mentionRow = row(app, "Fd Erwähnung \(stamp)"), threadRow = row(app, "Fd Thread \(stamp)")
@@ -311,8 +312,7 @@ final class FourTabsUITests: XCTestCase {
         if !mentionRow.exists { fold.tap() }
         XCTAssertTrue(mentionRow.waitForExistence(timeout: 10), "the read mention is not under Gelesen")
         XCTAssertFalse(mentionRow.label.contains("ungelesen"), "the mention is still new after Alle gelesen")
-        // A read thread without a mention leaves the inbox: every thread is in #one › Threads
-        // (ForYouModel.conversations, .all).
+        // Read, the thread folds under "Gelesen" or leaves; it is in #one › Threads either way.
         XCTAssertTrue(threadRow.waitForNonExistence(timeout: 10) || !threadRow.label.contains("ungelesen"), "the thread is still new after Alle gelesen")
     }
 
