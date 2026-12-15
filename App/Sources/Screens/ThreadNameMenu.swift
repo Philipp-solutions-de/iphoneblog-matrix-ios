@@ -34,24 +34,24 @@ struct ThreadNameMenu: View {
                 Label("Mitteilungen für diesen Thread", systemImage: "bell")
             }
             .accessibilityIdentifier("thread.notify")
+            // A divider, not a Section: in a Section the buttons lost their identifiers.
             if mayRename {
-                Section {
-                    Button {
-                        draft = current ?? ""
-                        editing = true
-                    } label: {
-                        Label(current == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
-                    }
-                    .accessibilityIdentifier("thread.rename")
-                    if current != nil {
-                        Button(role: .destructive) {
-                            save("")
-                        } label: {
-                            Label("Namen entfernen", systemImage: "xmark")
-                        }
-                        .accessibilityIdentifier("thread.rename.remove")
-                    }
+                Divider()
+                Button {
+                    draft = current ?? ""
+                    editing = true
+                } label: {
+                    Label(current == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
                 }
+                .accessibilityIdentifier("thread.rename")
+            }
+            if mayRename, current != nil {
+                Button(role: .destructive) {
+                    save("")
+                } label: {
+                    Label("Namen entfernen", systemImage: "xmark")
+                }
+                .accessibilityIdentifier("thread.rename.remove")
             }
         } label: {
             Image(systemName: "ellipsis.circle")
