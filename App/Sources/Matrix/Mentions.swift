@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import IBChatKit
 import MatrixRustSDK
 import OSLog
 import UIKit
@@ -323,6 +324,10 @@ final class NotificationPrefs: ObservableObject {
     @Published private(set) var mentions = true
     /// Each #one room's push mode; "Nur Erwähnungen" unless someone chose otherwise.
     @Published private(set) var roomModes: [String: ChannelMode] = [:]
+    /// `roomID|rootEventID` of every thread whose replies are all notifications (ios#418).
+    @Published private(set) var followedThreads: Set<String> = [] {
+        didSet { ChatThreadFollows.shared.followed = followedThreads }
+    }
     @Published private(set) var hasLoaded = false
 
     /// An override rule: in the Blog room, an event that carries an article (only the bot posts
@@ -339,9 +344,14 @@ final class NotificationPrefs: ObservableObject {
     /// next read had no such rule, and the row jumped back to "Nur Erwähnungen"); for a while
     /// the choice counts over what is read.
     private var confirmed: [String: (mode: ChannelMode, at: Date)] = [:]
+    /// The same for the thread switches, by `roomID|rootEventID`.
+    private var confirmedThreads: [String: (on: Bool, at: Date)] = [:]
 
     func attach(to session: ChatSession) {
         self.session = session
+        ChatThreadFollows.shared.set = { [weak self] roomID, root, on in
+            self?.setFollowing(on, roomID: roomID, rootEventID: root)
+        }
         Task { await load() }
     }
 
@@ -402,6 +412,9 @@ final class NotificationPrefs: ObservableObject {
             }
             confirmed = confirmed.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
             roomModes = Self.merge(read: read.modes, confirmed: confirmed.mapValues(\.mode))
+            confirmedThreads = confirmedThreads.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
+            followedThreads = Self.merge(followed: Self.followedThreads(rules: rules),
+                                         confirmed: confirmedThreads.mapValues(\.on))
         }
         hasLoaded = true
     }
@@ -508,6 +521,91 @@ final class NotificationPrefs: ObservableObject {
                 confirmed[roomID] = nil
                 await load()
             }
+        }
+    }
+
+    // MARK: Per thread (ios#418)
+    //
+    // "Mitteilungen für diesen Thread": every reply in the thread is a notification. The web
+    // writes the same rule (chat-web#128). An underride, not an override: a user's override runs
+    // before the server's own, so it took the highlight off a mention in the thread (checked on
+    // Synapse 1.165, 2026-12-15); after them, a mention keeps it, and reactions, edits and notices
+    // stay quiet. A room set to "Aus" (an override) silences its followed threads too.
+
+    nonisolated static let threadRulePrefix = "de.iphoneblog.thread."
+
+    nonisolated static func threadKey(_ roomID: String, _ rootEventID: String) -> String { "\(roomID)|\(rootEventID)" }
+
+    /// `de.iphoneblog.thread.<room ID>.<root event ID>`, about 100 characters on our server.
+    nonisolated static func threadRuleID(roomID: String, rootEventID: String) -> String {
+        "\(threadRulePrefix)\(roomID).\(rootEventID)"
+    }
+
+    /// The rule's body: a reply in the thread (m.thread on its root) in its room rings like
+    /// "Alle". The dotted key `m.relates_to` is escaped (Matrix 1.7).
+    nonisolated static func threadRule(roomID: String, rootEventID: String) -> [String: Any] {
+        [
+            "conditions": [
+                ["kind": "event_match", "key": "room_id", "pattern": roomID],
+                ["kind": "event_match", "key": "content.m\\.relates_to.rel_type", "pattern": "m.thread"],
+                ["kind": "event_match", "key": "content.m\\.relates_to.event_id", "pattern": rootEventID],
+            ],
+            "actions": ["notify", ["set_tweak": "sound", "value": "default"]],
+        ]
+    }
+
+    /// The followed threads in the account's rules: enabled underrides with our prefix that
+    /// notify, read by their conditions (a rule the web wrote counts the same).
+    nonisolated static func followedThreads(rules: [String: Any]) -> Set<String> {
+        var followed: Set<String> = []
+        for rule in (rules["underride"] as? [[String: Any]]) ?? [] {
+            guard (rule["rule_id"] as? String)?.hasPrefix(threadRulePrefix) == true,
+                  (rule["enabled"] as? Bool) ?? true,
+                  ((rule["actions"] as? [Any]) ?? []).contains(where: { ($0 as? String) == "notify" }) else { continue }
+            var pattern: [String: String] = [:]
+            for condition in (rule["conditions"] as? [[String: Any]]) ?? [] where condition["kind"] as? String == "event_match" {
+                if let key = condition["key"] as? String, let value = condition["pattern"] as? String { pattern[key] = value }
+            }
+            guard let room = pattern["room_id"], let root = pattern["content.m\\.relates_to.event_id"],
+                  pattern["content.m\\.relates_to.rel_type"] == "m.thread" else { continue }
+            followed.insert(threadKey(room, root))
+        }
+        return followed
+    }
+
+    /// What was read, and over it the switches the server just took.
+    nonisolated static func merge(followed: Set<String>, confirmed: [String: Bool]) -> Set<String> {
+        var shown = followed
+        for (key, on) in confirmed {
+            if on { shown.insert(key) } else { shown.remove(key) }
+        }
+        return shown
+    }
+
+    func isFollowing(roomID: String, rootEventID: String) -> Bool {
+        followedThreads.contains(Self.threadKey(roomID, rootEventID))
+    }
+
+    func setFollowing(_ on: Bool, roomID: String, rootEventID: String) {
+        guard let session else { return }
+        let key = Self.threadKey(roomID, rootEventID)
+        if on { followedThreads.insert(key) } else { followedThreads.remove(key) }
+        confirmedThreads[key] = (on, .now)
+        let path = Self.rulePath("underride", Self.threadRuleID(roomID: roomID, rootEventID: rootEventID))
+        Task {
+            do {
+                if on {
+                    let rule = Self.threadRule(roomID: roomID, rootEventID: rootEventID)
+                    _ = try await session.api("PUT", path, body: JSONSerialization.data(withJSONObject: rule))
+                } else {
+                    _ = try await session.api("DELETE", path)
+                }
+                confirmedThreads[key] = (on, .now)
+            } catch {
+                log.error("thread rule failed: \(error.localizedDescription, privacy: .public)")
+                confirmedThreads[key] = nil
+            }
+            await load()
         }
     }
 

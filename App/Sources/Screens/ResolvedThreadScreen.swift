@@ -22,7 +22,7 @@ struct ResolvedThreadScreen: View {
     var headerInPage = false
     @Environment(\.dismiss) private var dismiss
     @State private var checked: String?
-    /// Whether the reader may name this thread now (ThreadNames' rule): only then the menu.
+    /// Whether the reader may name this thread now (ThreadNames' rule): only then the menu names it.
     @State private var mayRename = false
 
     var body: some View {
@@ -38,15 +38,13 @@ struct ResolvedThreadScreen: View {
                                 ThreadHeader(thread: thread, session: session, router: router)
                             }
                         }
-                        // Only for those who may rename: an item with nothing in it still gets its
-                        // own glass circle on iOS 26 and later, and phlp saw an empty round button
-                        // (#bugs, 2026-12-04).
+                        // For everyone: the notification switch (ios#418); naming for those who may.
                         // Not on the iPad's cards: the round button sat on the card's edge under
                         // the profile picture (Thorsten, 2026-12-10); there the Threads list's menu
-                        // names the thread.
-                        if mayRename, !headerInPage, !router.wide {
+                        // has both.
+                        if !headerInPage, !router.wide {
                             ToolbarItem(placement: .topBarTrailing) {
-                                ThreadNameMenu(thread: thread, session: session)
+                                ThreadNameMenu(thread: thread, session: session, mayRename: mayRename)
                             }
                         }
                     }
@@ -87,7 +85,7 @@ struct ResolvedThreadScreen: View {
     }
 
     /// The bar's three parts in the page: the back button as the room draws it (a 44 pt glass
-    /// circle), the header in the middle, the menu on the right for those who may rename.
+    /// circle), the header in the middle, the thread menu on the right.
     private var pageHeader: some View {
         HStack(spacing: 8) {
             Button { dismiss() } label: {
@@ -103,16 +101,10 @@ struct ResolvedThreadScreen: View {
             .accessibilityIdentifier("thread.back")
             ThreadHeader(thread: thread, session: session, router: router)
                 .frame(maxWidth: .infinity)
-            Group {
-                if mayRename {
-                    ThreadNameMenu(thread: thread, session: session)
-                        .font(.system(size: 20))
-                        .frame(width: 44, height: 44)
-                        .modifier(BackButtonSurface(glass: true))
-                } else {
-                    Color.clear.frame(width: 44, height: 44)
-                }
-            }
+            ThreadNameMenu(thread: thread, session: session, mayRename: mayRename)
+                .font(.system(size: 20))
+                .frame(width: 44, height: 44)
+                .modifier(BackButtonSurface(glass: true))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
