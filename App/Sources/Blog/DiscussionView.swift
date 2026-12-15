@@ -186,6 +186,9 @@ struct DiscussionView: View {
         case .thread(let id):
             rootEventID = id
         }
+        // An article's discussion opened, from the list, a push, a mention or a link: the
+        // article counts as read (ios#414).
+        if let rootEventID { session?.articleReads.read(eventID: rootEventID) }
         guard let rootEventID else {
             state = .signInToStart
             return

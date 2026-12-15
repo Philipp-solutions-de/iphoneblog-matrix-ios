@@ -173,6 +173,19 @@ struct TestServer {
         return result["errcode"] == nil ? result : nil
     }
 
+    /// One of this user's room account data entries, or nil.
+    func roomAccountData(_ type: String, in room: String) throws -> [String: Any]? {
+        let result = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/rooms/\(Self.encode(room))/account_data/\(type)",
+                                   method: "GET", token: token, body: nil)
+        return result["errcode"] == nil ? result : nil
+    }
+
+    /// Writes one of this user's room account data entries.
+    func setRoomAccountData(_ type: String, in room: String, _ content: [String: Any]) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/rooms/\(Self.encode(room))/account_data/\(type)",
+                          method: "PUT", token: token, body: content)
+    }
+
     /// Server admin only: the reasons of the newest event reports and user reports Synapse holds.
     func reportReasons() throws -> (events: [String], users: [String]) {
         let events = try Self.call(base, "/_synapse/admin/v1/event_reports?dir=b&limit=50", method: "GET", token: token, body: nil)

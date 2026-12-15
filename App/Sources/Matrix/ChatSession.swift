@@ -25,6 +25,8 @@ final class ChatSession: ObservableObject, ChatHost {
     let threadNames = ThreadNames()
     /// Threads marked "ungelesen", here or on the web (ThreadMarks).
     let threadMarks = ThreadMarks()
+    /// Blog articles read here or on the web: the dots on the Blog list (ArticleReads, ios#414).
+    let articleReads = ArticleReads()
     let notificationPrefs = NotificationPrefs()
     let router: Router
     /// The Blog room and whether this person may use #one-Chat; set once sync runs.
@@ -239,6 +241,7 @@ final class ChatSession: ObservableObject, ChatHost {
             if (try? client.getRoom(roomId: blog.roomId)) == nil {
                 _ = try? await client.joinRoomById(roomId: blog.roomId)
             }
+            articleReads.attach(to: self, roomID: blog.roomId)
         } else {
             log.error("blog room alias does not resolve")
         }
@@ -569,6 +572,7 @@ final class ChatSession: ObservableObject, ChatHost {
 
     func stop() async {
         stopped = true
+        articleReads.stop()
         authGuard.cancel()
         restartTask?.cancel()
         await syncService?.stop()
