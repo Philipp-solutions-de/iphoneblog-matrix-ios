@@ -70,6 +70,20 @@ final class ChatThreadActivity: ObservableObject {
     /// Where this account's read receipts stand in the thread `roomID|rootEventID`, once known.
     func receipt(key: String) -> Date? { threads[key]?.receiptRead }
 
+    /// Signed out: nothing of the last account's threads stays in memory (ios#378).
+    func reset() {
+        ownUserID = ""
+        threads = [:]
+        unreadInvolved = 0
+        fetched = [:]
+        markChecked = [:]
+        markAskedFor = [:]
+        involved = [:]
+        lastRecheck = .distantPast
+        fetchRepliers = nil
+        fetchReadMark = nil
+    }
+
     /// The threads you take part in that could be unread (key → last activity), so opening one
     /// recounts the Threads row at once.
     private var involved: [String: Date] = [:]
@@ -704,8 +718,29 @@ private final class ThreadItemsListener: ThreadListEntriesListener, @unchecked S
 /// read anywhere shows read right after a launch; never "opened here", which the web cannot see.
 /// Before, the app stored when a thread was opened ("chatkit.threadSeen"), so a thread opened but
 /// not read to its end showed read on the phone and unread on the web.
-enum ChatThreadSeen {
-    private static let key = "chatkit.threadReceipt"
+public enum ChatThreadSeen {
+    private static let prefix = "chatkit.threadReceipt"
+    /// The most threads kept on disk per account; the oldest receipts go first.
+    static let limit = 2000
+
+    /// One cache per account (ios#378): a second account on the same device saw the first one's
+    /// threads as read, since the cache was one for the device and outlived sign-out.
+    static var key: String { "\(prefix).\(ChatThreadActivity.shared.ownUserID)" }
+
+    /// Sign-out: every account's cache goes, the old one for the whole device too, and the
+    /// receipts held in memory.
+    public static func forgetAll() {
+        for stored in UserDefaults.standard.dictionaryRepresentation().keys where stored.hasPrefix(prefix) {
+            UserDefaults.standard.removeObject(forKey: stored)
+        }
+        ChatThreadActivity.shared.reset()
+    }
+
+    /// The newest `limit` receipts of `all`, so the cache cannot grow without end.
+    static func pruned(_ all: [String: Double], limit: Int = limit) -> [String: Double] {
+        guard all.count > limit else { return all }
+        return Dictionary(uniqueKeysWithValues: all.sorted { $0.value > $1.value }.prefix(limit).map { ($0.key, $0.value) })
+    }
 
     /// The newer of the two, cached for the thread `roomID|rootEventID`. A receipt never moves
     /// back on the server, so an older answer (a lookup that started before this device's own
@@ -715,7 +750,7 @@ enum ChatThreadSeen {
         if let best, best != cached(key: entryKey) {
             var all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
             all[entryKey] = best.timeIntervalSince1970
-            UserDefaults.standard.set(all, forKey: key)
+            UserDefaults.standard.set(pruned(all), forKey: key)
         }
         return best
     }
