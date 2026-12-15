@@ -6,7 +6,7 @@ import UIKit
 /// was not in sync, play/pause unreliable, no cover). The system player filled them on its own;
 /// the app's own player (BrandVideoPlayer, AudioEpisodePage) does not, so this does: title, show,
 /// cover, length, place and speed of the episode that plays last, and the lock screen's buttons
-/// (play, pause, skip back and on, drag) act on that episode's player.
+/// (play, pause, drag) act on that episode's player; skip back and on are NowPlayingSkip's.
 @MainActor
 enum NowPlaying {
     /// The player the lock screen shows and steers.
@@ -43,11 +43,8 @@ enum NowPlaying {
         if let artwork, artwork.url == player.artworkURL { info[MPMediaItemPropertyArtwork] = artwork.art }
         center.nowPlayingInfo = info
         center.playbackState = player.playing ? .playing : .paused
-        // A podcast skips 15 back and 30 on, as its page; a video 10 either way.
-        let audio = player.episode?.isAudio == true
-        let commands = MPRemoteCommandCenter.shared()
-        commands.skipBackwardCommand.preferredIntervals = [audio ? 15 : 10]
-        commands.skipForwardCommand.preferredIntervals = [audio ? 30 : 10]
+        // The skip buttons and their intervals are NowPlayingSkip's alone: a second handler here
+        // moved the player twice per press (ios#383).
     }
 
     /// Gone (the mini player was swiped away): the lock screen empties.
@@ -85,7 +82,7 @@ enum NowPlaying {
         let commands = MPRemoteCommandCenter.shared()
         func on(_ command: MPRemoteCommand, _ action: @escaping @MainActor (EpisodePlayer, MPRemoteCommandEvent) -> Void) {
             command.isEnabled = true
-            command.addTarget { event in
+            RemoteCommandTargets.add(command) { event in
                 MainActor.assumeIsolated {
                     guard let player = current else { return .noActionableNowPlayingItem }
                     action(player, event)
@@ -96,12 +93,6 @@ enum NowPlaying {
         on(commands.playCommand) { player, _ in if !player.playing { player.play() } }
         on(commands.pauseCommand) { player, _ in player.pause() }
         on(commands.togglePlayPauseCommand) { player, _ in player.togglePlay() }
-        on(commands.skipBackwardCommand) { player, event in
-            player.skip(-((event as? MPSkipIntervalCommandEvent)?.interval ?? 10))
-        }
-        on(commands.skipForwardCommand) { player, event in
-            player.skip((event as? MPSkipIntervalCommandEvent)?.interval ?? 10)
-        }
         on(commands.changePlaybackPositionCommand) { player, event in
             if let event = event as? MPChangePlaybackPositionCommandEvent { player.seek(to: event.positionTime) }
         }
