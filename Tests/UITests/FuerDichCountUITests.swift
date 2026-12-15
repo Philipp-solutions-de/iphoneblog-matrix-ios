@@ -51,7 +51,21 @@ final class FuerDichCountUITests: XCTestCase {
             XCTAssertLessThan(pixels.teal, 20, "the one tab carries a badge")
         }
 
-        // "Alle gelesen": every notification, so all three numbers go to 0.
+        // The long press on the Für dich tab, on both sizes: asked, then everything read.
+        let tab = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Für dich'")).firstMatch
+        tab.press(forDuration: 1.0)
+        let confirm = app.buttons.matching(identifier: "foryou.confirmReadAll").firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the long press on Für dich asks nothing")
+        confirm.tap()
+        XCTAssertNotNil(waitForNumbers(app) { $0.list == 0 && $0.badge == 0 && $0.icon == 0 },
+                        "after the long press: \(numbersText(app))")
+
+        // "Alle gelesen" (iPhone: the tick in the bar; iPad: the list's header): every
+        // notification, so all three numbers go to 0.
+        try other.send("Zählen noch eine \(stamp)", in: room, mention: me.userID)
+        XCTAssertNotNil(waitForNumbers(app, timeout: 60) { $0.list == 1 && $0.badge == 1 && $0.icon == 1 },
+                        "one more mention: \(numbersText(app))")
+        save(app, isPad ? "fuer-dich-one-ipad" : "fuer-dich-one")
         markAllRead(app)
         XCTAssertNotNil(waitForNumbers(app) { $0.list == 0 && $0.badge == 0 && $0.icon == 0 },
                         "after Alle gelesen: \(numbersText(app))")
