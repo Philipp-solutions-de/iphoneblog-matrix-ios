@@ -54,11 +54,10 @@ final class MediathekUITests: XCTestCase {
     func testHeroPlaysAndMiniPlayerSitsInTheCorner() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = try launch(["IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
-        let play = app.buttons["mediathek.hero.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 120), "no hero")
-        play.tap()
+        XCTAssertTrue(app.buttons["mediathek.hero.play"].firstMatch.waitForExistence(timeout: 120), "no hero")
+        heroPlay(app).tap()
         XCTAssertTrue(app.descendants(matching: .any)["episode.title"].waitForExistence(timeout: 20), "the episode did not open")
-        app.swipeDownTheVideo()
+        closeEpisode(app)
         let mini = app.descendants(matching: .any)["miniplayer"]
         XCTAssertTrue(mini.waitForExistence(timeout: 20), "no mini player after leaving the episode")
         let window = app.windows.firstMatch.frame
@@ -128,11 +127,10 @@ final class MediathekUITests: XCTestCase {
         save(app, "foyer-without-miniplayer")
 
         try openTab("Mediathek", in: app)
-        let play = app.buttons["mediathek.hero.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 120), "no hero")
-        play.tap()
+        XCTAssertTrue(app.buttons["mediathek.hero.play"].firstMatch.waitForExistence(timeout: 120), "no hero")
+        heroPlay(app).tap()
         XCTAssertTrue(app.descendants(matching: .any)["episode.title"].waitForExistence(timeout: 20), "the episode did not open")
-        app.swipeDownTheVideo()
+        closeEpisode(app)
         let mini = app.descendants(matching: .any)["miniplayer"]
         XCTAssertTrue(mini.waitForExistence(timeout: 20), "no mini player after leaving the episode")
         try openTab("Foyer", in: app)
@@ -141,8 +139,21 @@ final class MediathekUITests: XCTestCase {
         save(app, "foyer-with-miniplayer")
         let card = mini.frame, composer = send.frame
         XCTAssertLessThanOrEqual(composer.maxY, card.minY, "the card covers the composer: card \(card), send button \(composer)")
-        XCTAssertGreaterThan(composer.maxY, card.minY - 30, "the composer is lifted further than the card needs: card \(card), send button \(composer)")
+        // The send button sits inside the composer's padding: 60 pt still catches a room taken twice.
+        XCTAssertGreaterThan(composer.maxY, card.minY - 60, "the composer is lifted further than the card needs: card \(card), send button \(composer)")
         XCTAssertLessThan(composer.maxY, composerBefore.maxY, "the composer did not move for the card")
+        // The room list beside the card keeps its foot: no room across the whole width (#385).
+        let list = try XCTUnwrap(column(holding: rooms.firstMatch, in: app), "no scrolling list around the rooms")
+        XCTAssertGreaterThan(list.frame.maxY, card.minY, "the list beside the card ends above it: list \(list.frame), card \(card)")
+    }
+
+    /// The scrolling list a cell is in: the column's own length, not the cell's.
+    private func column(holding cell: XCUIElement, in app: XCUIApplication) -> XCUIElement? {
+        let point = CGPoint(x: cell.frame.midX, y: cell.frame.midY)
+        let kinds: [XCUIElement.ElementType] = [.collectionView, .table, .scrollView]
+        return kinds.lazy.flatMap { app.descendants(matching: $0).allElementsBoundByIndex }
+            .filter { $0.frame.contains(point) }
+            .min { $0.frame.width < $1.frame.width }
     }
 
     private func checkMediathek(_ app: XCUIApplication) throws {
@@ -150,7 +161,7 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(any["one.mediathek"].waitForExistence(timeout: 120), "no Mediathek on a full-screen iPad")
         XCTAssertFalse(any["one.coverflow"].exists, "the iPhone cover flow on a full-screen iPad")
         XCTAssertTrue(any["mediathek.hero"].waitForExistence(timeout: 30), "no hero")
-        XCTAssertTrue(app.buttons["mediathek.hero.play"].label.contains("Abspielen"), app.buttons["mediathek.hero.play"].label)
+        XCTAssertTrue(heroPlay(app).label.contains("Abspielen"), heroPlay(app).label)
         XCTAssertTrue(app.staticTexts["NEU · KALENDERWOCHEN"].exists, "the hero is not the newest episode, a Kalenderwoche")
         XCTAssertTrue(any["mediathek.continue"].exists, "no Weiterschauen with a started episode")
         XCTAssertTrue(app.buttons.matching(identifier: "mediathek.continue.episode").firstMatch.label.contains("Weiter ab 6:12"),
@@ -159,12 +170,30 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(any["mediathek.weeks"].exists, "no Kalenderwochen shelf")
     }
 
-    /// The wide layout's tab, in the bar at the top.
-    private func openTab(_ name: String, in app: XCUIApplication) throws {
-        let tab = app.tabBars.buttons[name].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 120), "no tab \(name)")
-        tab.tap()
+    /// The iPad's episode page doesn't follow a swipe down from the video: its chevron closes it.
+    private func closeEpisode(_ app: XCUIApplication) {
+        app.buttons["episode.close"].firstMatch.tap()
+        _ = app.descendants(matching: .any)["episode.title"].waitForNonExistence(timeout: 10)
     }
+
+    /// The hero is a carousel with a play button on every page: the one on screen.
+    private func heroPlay(_ app: XCUIApplication) -> XCUIElement {
+        let all = app.buttons.matching(identifier: "mediathek.hero.play")
+        return all.allElementsBoundByIndex.first { $0.isHittable } ?? all.firstMatch
+    }
+
+    /// The wide layout's tab, in the floating bar at the top. iPadOS 26 shows it as plain buttons,
+    /// not a TabBar, and a tab with room for a badge has a space after its name ("Foyer ").
+    private func openTab(_ name: String, in app: XCUIApplication) throws {
+        XCTAssertTrue(app.buttons.matching(Self.tabNamed(name)).firstMatch.waitForExistence(timeout: 120), "no tab \(name)")
+        try XCTUnwrap(tab(name, in: app), "no tab \(name) in the bar").tap()
+    }
+
+    private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement? {
+        app.buttons.matching(Self.tabNamed(name)).allElementsBoundByIndex.first { $0.frame.minY < 100 && $0.isHittable }
+    }
+
+    private static func tabNamed(_ name: String) -> NSPredicate { NSPredicate(format: "label BEGINSWITH %@", name) }
 
     /// A thread of another member's with a reply of hers and one of the tester's, so it is in
     /// Threads and, with her last reply, new in Für dich. Returns the stamp in its texts.
@@ -192,7 +221,7 @@ final class MediathekUITests: XCTestCase {
         save(app, shot)
         link.tap()
         XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 30), "the tap did not open the room")
-        XCTAssertTrue(app.tabBars.buttons["Foyer"].firstMatch.isSelected, "the room did not open in the Foyer")
+        XCTAssertTrue(try XCTUnwrap(tab("Foyer", in: app)).isSelected, "the room did not open in the Foyer")
     }
 
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {
