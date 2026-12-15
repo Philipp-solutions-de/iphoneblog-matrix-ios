@@ -40,7 +40,19 @@ enum BlogMedia {
         configuration.userContentController.addUserScript(BlogPlayerBar.script)
         BlogPlayerBar.startMirroring(webView)
         configuration.userContentController.add(Handler(webView: webView), name: handlerName)
-        EpisodePlayer.pauseWebMedia = { pause(webView()) }
+        // Every page that lives, not only the last one made: the Blog tab's page and an article
+        // opened from search are both paused when an app player starts (ios#382).
+        pages.append(webView)
+        EpisodePlayer.pauseWebMedia = { pauseEveryPage() }
+    }
+
+    /// The blog web views installed so far; a page that went away answers nil and is dropped.
+    private static var pages: [() -> WKWebView?] = []
+
+    /// Pauses the audio and video of every live blog page.
+    static func pauseEveryPage() {
+        pages.removeAll { $0() == nil }
+        for page in pages { pause(page()) }
     }
 
     /// Every audio and video of the page, in embeds' frames too.
