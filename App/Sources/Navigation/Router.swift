@@ -682,6 +682,14 @@ final class Router: ObservableObject {
         #endif
         blogPath = []
         blogRoomID = nil
+        // The wide layout's choices too (#380): the next account starts on nothing of this one's.
+        foyerSelection = nil
+        foyerPath = []
+        foyerThread = nil
+        threadsPath = []
+        threadsSelection = nil
+        mediathekPath = []
+        showMe = false
         chatBadge = 0
         forYouBadge = 0
         isMember = false

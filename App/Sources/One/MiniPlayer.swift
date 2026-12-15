@@ -46,6 +46,8 @@ struct MiniPlayerHost: ViewModifier {
             if let player = players.nowPlaying, Self.showsCard(players, router: router) {
                 MiniPlayer(player: player, router: router, players: players)
                     .frame(maxWidth: corner ? Self.cornerWidth : .infinity)
+                    // Where the corner card stands, for the screens beside and under it (#385).
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { MiniPlayerCard.shared.frame = $0 }
                     .padding(.horizontal, corner ? 20 : 8)
                     .padding(.bottom, corner ? 20 : Self.overTabBar)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -69,14 +71,58 @@ struct MiniPlayerHost: ViewModifier {
 /// (BlogHome reads the safe area). On every tab's root, from MainView, and on every screen a
 /// tab's NavigationStack pushes (`miniPlayerRoom`): the padding on the stack reaches only its
 /// root, so a room's composer and the Threads list's end stayed under the card (#242).
+///
+/// On an iPad's regular-width window the card is a corner card (MiniPlayerHost): a screen keeps
+/// room only when it stands under the card, and only as much as the card's real height needs
+/// (#385). The wide layout's list tabs keep it per column (LazyTab, WideListDetail), so the list
+/// beside the open room or thread keeps its height.
 struct MiniPlayerRoom: ViewModifier {
     @ObservedObject var players: EpisodePlayers
     @ObservedObject var router: Router
     /// With the keyboard up the card is gone, and so is its room: the field sits on the keyboard.
     @ObservedObject private var keyboard = KeyboardPresence.shared
+    @ObservedObject private var card = MiniPlayerCard.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// This screen's frame in the window, and its foot without the safe area below it.
+    @State private var place = MiniPlayerCard.Place()
+    /// False: the screen's columns keep the room themselves (the wide layout's list tabs).
+    var on = true
+
+    /// Between the card's top and what ends above it.
+    static let gap: CGFloat = 8
 
     func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, MiniPlayerHost.showsCard(players, router: router) ? MiniPlayerHost.room : 0)
+        content
+            .safeAreaPadding(.bottom, room)
+            .onGeometryChange(for: MiniPlayerCard.Place.self) { proxy in
+                let frame = proxy.frame(in: .global)
+                return .init(frame: frame, foot: frame.maxY - proxy.safeAreaInsets.bottom)
+            } action: { place = $0 }
+    }
+
+    private var room: CGFloat {
+        guard on, MiniPlayerHost.showsCard(players, router: router) else { return 0 }
+        guard MediathekLayout.applies(sizeClass) else { return MiniPlayerHost.room }
+        return Self.cornerRoom(screen: place.frame, foot: place.foot, card: card.frame)
+    }
+
+    /// The room a screen keeps for the corner card: none beside it, else from the card's top
+    /// (and a gap) down to the screen's foot. Before the card is measured, none.
+    static func cornerRoom(screen: CGRect, foot: CGFloat, card: CGRect) -> CGFloat {
+        guard !card.isEmpty, screen.maxX > card.minX, screen.minX < card.maxX else { return 0 }
+        return max(0, foot - card.minY + gap)
+    }
+}
+
+/// The corner card's frame in the window, measured by MiniPlayerHost (#385).
+@MainActor
+final class MiniPlayerCard: ObservableObject {
+    static let shared = MiniPlayerCard()
+    @Published var frame: CGRect = .zero
+
+    struct Place: Equatable {
+        var frame: CGRect = .zero
+        var foot: CGFloat = 0
     }
 }
 

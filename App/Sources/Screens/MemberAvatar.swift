@@ -43,7 +43,8 @@ struct MemberAvatar: View {
 /// Finds and keeps profile pictures. The address comes from the room member (sync keeps the
 /// m.room.member state current, so a new picture shows as soon as it is synced), else from the
 /// profile (looked up again after five minutes). Thumbnails are kept by address, so a changed
-/// picture is a new address and loads anew.
+/// picture is a new address and loads anew, and by size: a 20 pt thumbnail drawn at 40 pt looked
+/// soft (#386), so a larger size loads its own and a smaller one reuses a larger.
 @MainActor
 final class AvatarStore {
     static let shared = AvatarStore()
@@ -55,13 +56,30 @@ final class AvatarStore {
 
     func image(for userID: String, in roomID: String?, size: CGFloat) async -> UIImage? {
         guard let client, let url = await avatarURL(for: userID, in: roomID, client: client) else { return nil }
-        if let cached = images[url] { return cached }
         let pixels = UInt64(size * 3)
+        if let cached = cached(url, pixels: pixels) { return cached }
         guard let source = try? MediaSource.fromUrl(url: url),
               let data = try? await client.getMediaThumbnail(mediaSource: source, width: pixels, height: pixels),
               let image = UIImage(data: data) else { return nil }
-        images[url] = image
+        remember(image, for: url)
         return image
+    }
+
+    /// A kept thumbnail of this address at least `pixels` wide: the server may hand out a larger
+    /// one than asked for, which then serves the next sizes up to its own.
+    func cached(_ url: String, pixels: UInt64) -> UIImage? {
+        guard let image = images[url], Self.pixelWidth(image) >= CGFloat(pixels) else { return nil }
+        return image
+    }
+
+    /// Keeps the larger of the old and the new thumbnail.
+    func remember(_ image: UIImage, for url: String) {
+        if let kept = images[url], Self.pixelWidth(kept) > Self.pixelWidth(image) { return }
+        images[url] = image
+    }
+
+    private static func pixelWidth(_ image: UIImage) -> CGFloat {
+        min(image.size.width, image.size.height) * image.scale
     }
 
     private func avatarURL(for userID: String, in roomID: String?, client: Client) async -> String? {

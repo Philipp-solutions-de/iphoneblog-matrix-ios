@@ -247,3 +247,44 @@ private extension UIFont {
         UIFont.systemFont(ofSize: pointSize, weight: weight)
     }
 }
+
+/// The way from a thread on an iPad card to its room (#381). The card has no header (CardChat;
+/// Thorsten, 2026-12-10), so a small "#Raum" capsule in its top trailing corner opens the room
+/// at the thread's start, as a tap on ThreadHeader does on iPhone. The name is in the list
+/// beside it.
+struct ThreadRoomLink: View {
+    let thread: Router.ThreadRoute
+    @ObservedObject var session: ChatSession
+    @ObservedObject var router: Router
+
+    private var roomName: String {
+        let name = session.oneRooms.first { $0.id == thread.roomID }?.name
+            ?? session.rooms.rooms.first { $0.id == thread.roomID }?.name
+            ?? ""
+        return name.hasPrefix("#") ? String(name.dropFirst()) : name
+    }
+
+    var body: some View {
+        Button {
+            router.openMessage(roomID: thread.roomID, eventID: thread.rootEventID)
+        } label: {
+            HStack(spacing: 4) {
+                Text("#\(roomName)").lineLimit(1)
+                Image(systemName: "arrow.up.forward").font(.caption.weight(.semibold))
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 34)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().stroke(Color(.separator), lineWidth: 0.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 36)
+        .padding(.trailing, 16)
+        .opacity(roomName.isEmpty ? 0 : 1)
+        .accessibilityLabel("Im Raum zeigen, #\(roomName)")
+        .accessibilityIdentifier("thread.room")
+    }
+}

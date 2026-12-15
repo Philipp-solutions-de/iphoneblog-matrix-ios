@@ -2,7 +2,8 @@ import XCTest
 
 /// The iPad's Mediathek (design B, Thorsten 2026-12-06): #one's start screen in a regular-width
 /// window, in landscape and portrait, light and dark; the iPhone hub in a compact window; the mini
-/// player as a card in the bottom trailing corner. Runs on an iPad simulator only
+/// player as a card in the bottom trailing corner; and the wide layout's Threads and Für dich
+/// beside it (#381, #385). Runs on an iPad simulator only
 /// (`DEVICE=<iPad udid> scripts/build.sh ui UI_ONLY=MediathekUITests`); on an iPhone it skips.
 /// Episodes from the bundled fixture with a Kalenderwoche in front.
 final class MediathekUITests: XCTestCase {
@@ -19,7 +20,7 @@ final class MediathekUITests: XCTestCase {
         super.tearDown()
     }
 
-    func testLandscapeShowsHeroShelvesAndRooms() throws {
+    func testLandscapeShowsHeroAndShelves() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
         for name in ["light", "dark"] {
             let app = try launch(["IPHONEBLOG_APPEARANCE": name])
@@ -28,7 +29,7 @@ final class MediathekUITests: XCTestCase {
         }
     }
 
-    func testPortraitShowsHeroShelvesAndRooms() throws {
+    func testPortraitShowsHeroAndShelves() throws {
         XCUIDevice.shared.orientation = .portrait
         for name in ["light", "dark"] {
             let app = try launch(["IPHONEBLOG_APPEARANCE": name])
@@ -41,7 +42,8 @@ final class MediathekUITests: XCTestCase {
     /// with the cover flow, not squeezed shelves.
     func testCompactWindowKeepsTheIPhoneHub() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
-        let app = try launch(["IPHONEBLOG_FORCE_COMPACT_WIDTH": "1"])
+        // #one's hub: a compact window has "one", not the Mediathek tab.
+        let app = try launch(["IPHONEBLOG_FORCE_COMPACT_WIDTH": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"])
         XCTAssertTrue(app.descendants(matching: .any)["one.coverflow"].waitForExistence(timeout: 120), "no cover flow in a compact window")
         XCTAssertFalse(app.descendants(matching: .any)["one.mediathek"].exists, "the Mediathek in a compact window")
         save(app, "mediathek-compact")
@@ -67,6 +69,82 @@ final class MediathekUITests: XCTestCase {
         save(app, "mediathek-miniplayer")
     }
 
+    /// Threads: the switch between cards and two-line rows stands beside the list's title, since
+    /// the wide layout's list has no navigation bar to hold it (#381).
+    func testThreadsDensitySwitchIsReachable() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = try launch([:])
+        try openTab("Threads", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["threads.filter"].waitForExistence(timeout: 60), "no Threads list")
+        let density = app.buttons["threads.density"]
+        XCTAssertTrue(density.waitForExistence(timeout: 10) && density.isHittable, "no density switch on the iPad's Threads")
+        let before = density.label
+        density.tap()
+        let changed = NSPredicate(format: "label != %@", before)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: changed, evaluatedWith: density)], timeout: 10), .completed,
+                       "the switch did not switch: \(density.label)")
+        save(app, "threads-density")
+        density.tap() // as it was, for the next run
+    }
+
+    /// A thread opened from the Threads list has a way to its room on its card (the card keeps no
+    /// header, Thorsten 2026-12-10): a tap opens the room at the thread's start (#381).
+    func testAThreadFromTheThreadsListLeadsToItsRoom() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let stamp = try makeThread()
+        let app = try launch([:])
+        try openTab("Threads", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Karte Wurzel \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
+        row.tap()
+        try checkRoomLinkOpensTheRoom(app, shot: "threads-thread-room")
+    }
+
+    /// The same from Für dich (#381).
+    func testAThreadFromFuerDichLeadsToItsRoom() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let stamp = try makeThread()
+        let app = try launch([:])
+        try openTab("Für dich", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", "Karte Antwort \(stamp)")).firstMatch
+        let fold = app.buttons["foryou.readToggle"]
+        if !row.waitForExistence(timeout: 30), fold.exists { fold.tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in Für dich")
+        row.tap()
+        try checkRoomLinkOpensTheRoom(app, shot: "foryou-thread-room")
+    }
+
+    /// The mini player's corner card takes room only from what stands under it (#385): the
+    /// Foyer's composer ends just above the card, and the room list beside it keeps its height.
+    func testMiniPlayerTakesRoomOnlyWhereItStands() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = try launch(["IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
+        try openTab("Foyer", in: app)
+        let send = app.buttons["room-send_button"]
+        XCTAssertTrue(send.waitForExistence(timeout: 120), "no room in the Foyer")
+        let rooms = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'foyer.room.'"))
+        XCTAssertTrue(rooms.firstMatch.waitForExistence(timeout: 30), "no rooms in the Foyer")
+        let composerBefore = send.frame
+        save(app, "foyer-without-miniplayer")
+
+        try openTab("Mediathek", in: app)
+        let play = app.buttons["mediathek.hero.play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 120), "no hero")
+        play.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["episode.title"].waitForExistence(timeout: 20), "the episode did not open")
+        app.swipeDownTheVideo()
+        let mini = app.descendants(matching: .any)["miniplayer"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 20), "no mini player after leaving the episode")
+        try openTab("Foyer", in: app)
+        XCTAssertTrue(send.waitForExistence(timeout: 30), "no room in the Foyer")
+        sleep(1) // the card slides in
+        save(app, "foyer-with-miniplayer")
+        let card = mini.frame, composer = send.frame
+        XCTAssertLessThanOrEqual(composer.maxY, card.minY, "the card covers the composer: card \(card), send button \(composer)")
+        XCTAssertGreaterThan(composer.maxY, card.minY - 30, "the composer is lifted further than the card needs: card \(card), send button \(composer)")
+        XCTAssertLessThan(composer.maxY, composerBefore.maxY, "the composer did not move for the card")
+    }
+
     private func checkMediathek(_ app: XCUIApplication) throws {
         let any = app.descendants(matching: .any)
         XCTAssertTrue(any["one.mediathek"].waitForExistence(timeout: 120), "no Mediathek on a full-screen iPad")
@@ -79,20 +157,50 @@ final class MediathekUITests: XCTestCase {
                       app.buttons.matching(identifier: "mediathek.continue.episode").firstMatch.label)
         XCTAssertTrue(any["mediathek.videos"].exists, "no Videos shelf")
         XCTAssertTrue(any["mediathek.weeks"].exists, "no Kalenderwochen shelf")
-        let room = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch
-        // Below the shelves: in landscape two or three swipes down the page, on the hero's left
-        // edge so no shelf takes the swipe.
-        for _ in 0..<5 where !room.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.2)))
-        }
-        XCTAssertTrue(room.waitForExistence(timeout: 30) && room.isHittable, "no room tiles")
+    }
+
+    /// The wide layout's tab, in the bar at the top.
+    private func openTab(_ name: String, in app: XCUIApplication) throws {
+        let tab = app.tabBars.buttons[name].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 120), "no tab \(name)")
+        tab.tap()
+    }
+
+    /// A thread of another member's with a reply of hers and one of the tester's, so it is in
+    /// Threads and, with her last reply, new in Für dich. Returns the stamp in its texts.
+    private func makeThread() throws -> Int {
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let anna = try TestServer.signIn(2), me = try TestServer.signIn(1)
+        defer { anna.signOut(); me.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try anna.send("Karte Wurzel \(stamp)", in: room)
+        try me.send("Karte dabei \(stamp)", in: room, thread: root)
+        try anna.send("Karte Antwort \(stamp)", in: room, thread: root)
+        return stamp
+    }
+
+    /// The open thread's card has the room's link, and a tap on it opens the room in the Foyer.
+    private func checkRoomLinkOpensTheRoom(_ app: XCUIApplication, shot: String) throws {
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "the thread did not open")
+        let link = app.buttons["thread.room"]
+        XCTAssertTrue(link.waitForExistence(timeout: 20), "no way to the room on the thread's card")
+        let named = NSPredicate(format: "label CONTAINS[c] '#Allgemein'")
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: named, evaluatedWith: link)], timeout: 20), .completed,
+                       "the link reads \"\(link.label)\"")
+        XCTAssertTrue(link.isHittable, "the link is covered: \(link.frame)")
+        sleep(1)
+        save(app, shot)
+        link.tap()
+        XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 30), "the tap did not open the room")
+        XCTAssertTrue(app.tabBars.buttons["Foyer"].firstMatch.isSelected, "the room did not open in the Foyer")
     }
 
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
         let app = XCUIApplication()
         app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
+            // No start tab: a member's wide window opens on the Mediathek by itself (Router.wide).
+            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
             "IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(started)=372/1532",
             "IPHONEBLOG_HOMESERVER": server,
