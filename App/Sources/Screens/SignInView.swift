@@ -27,7 +27,7 @@ struct SignInView: View {
                 .frame(width: Theme.Size.signInLogo, height: Theme.Size.signInLogo)
                 .accessibilityHidden(true)
             VStack(spacing: 8) {
-                Text("Der iphoneblog-Chat")
+                Text("iPhoneBlog")
                     .font(Theme.Font.signInTitle)
                     .foregroundStyle(Theme.ink)
                 Text("Für alle, die mitlesen und mitreden.")
