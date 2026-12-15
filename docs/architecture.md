@@ -325,14 +325,15 @@ phone number asks first (`ChatContactWarning`); the server stores email addresse
 masked.
 
 **Message links on our own domain.** "Link kopieren" copies and "Link teilen" shares (system
-share sheet) `https://chat.iphoneblog.de/r/<room>/$<event>`, where `<room>` is the room alias's
+share sheet) `https://ipho.fi/r/<room>/$<event>` in the live app (ios#429; beta writes
+`https://chat.beta.iphoneblog.de/r/…`, both from `CHAT_LINK_URL` in brand.env), where `<room>` is the room alias's
 localpart (`one-chat`), else the percent-encoded room ID (`ChatLink`; every segment encoded but
 `A-Za-z0-9 - . _ ~ $`). Both are in a message's menu and in a thread row's long-press menu in
 the Threads list. The web chat at that address copies and routes the same form (web
 `messagePath`, #287 and web #111), so a link works without the app; with the app installed, iOS
 hands it over as a universal link (`applinks:chat.iphoneblog.de`; the chat server's
 apple-app-site-association names the app for `/r/*`, and for `/` with a fragment, the older form
-`/#/<room>/$<event>` that the app still opens). The live app also opens the same path on the
+`/#/<room>/$<event>` that the app still opens). The live app also opens, and writes, the same path on the
 permanent link domain, `https://ipho.fi/r/<room>/$<event>` (hub#107, `applinks:ipho.fi`,
 `CHAT_LINK_URL` in brand.env): ipho.fi redirects `/r/*` to the web chat, today
 chat.iphoneblog.de, later www.iphoneblog.de, so such a link never changes. The link names
