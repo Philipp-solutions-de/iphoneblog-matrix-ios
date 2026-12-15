@@ -64,6 +64,8 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitReads.failed = nil
         ChatKitBots.ids = []
         ChatImported.reset()
+        // The last account's thread receipts, on disk and in memory (ios#378).
+        ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
         ChatThreadMarks.shared.set = nil

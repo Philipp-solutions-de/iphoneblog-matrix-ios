@@ -70,6 +70,36 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertTrue(ChatThreadSeen.isUnread(entry, receipt: nil))
     }
 
+    /// ios#378: sign-out forgets the account's thread receipts, so the next account starts clean.
+    func testSignOutForgetsTheReceipts() {
+        let entry = others(at: Date(timeIntervalSince1970: 1_000))
+        ChatThreadActivity.shared.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID,
+                                              upTo: entry.lastActivity)
+        XCTAssertNotNil(ChatThreadSeen.cached(key: entry.id))
+        ChatThreadSeen.forgetAll()
+        XCTAssertNil(ChatThreadSeen.cached(key: entry.id))
+        XCTAssertTrue(ChatThreadSeen.isUnread(entry, receipt: nil))
+    }
+
+    /// ios#378: the cache is one per account.
+    func testTheCacheIsPerAccount() {
+        let entry = others(at: Date(timeIntervalSince1970: 1_000))
+        ChatThreadActivity.shared.ownUserID = "@a:test"
+        defer { ChatThreadActivity.shared.ownUserID = "" }
+        ChatThreadActivity.shared.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID,
+                                              upTo: entry.lastActivity)
+        XCTAssertNotNil(ChatThreadSeen.cached(key: entry.id))
+        ChatThreadActivity.shared.ownUserID = "@b:test"
+        XCTAssertNil(ChatThreadSeen.cached(key: entry.id), "another account sees nothing of it")
+    }
+
+    /// ios#378: the cache keeps only the newest receipts.
+    func testTheCacheKeepsTheNewest() {
+        let all = ["old": 1.0, "mid": 2.0, "new": 3.0]
+        XCTAssertEqual(ChatThreadSeen.pruned(all, limit: 2), ["mid": 2.0, "new": 3.0])
+        XCTAssertEqual(ChatThreadSeen.pruned(all, limit: 5), all)
+    }
+
     /// hub#54: opening a thread reads nothing by itself. Only a receipt does, and the web sees the
     /// same receipt. Before, "opened here" made a thread read on the phone that the web kept unread.
     func testOpeningAloneReadsNothing() {
