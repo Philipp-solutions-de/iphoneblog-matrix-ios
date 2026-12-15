@@ -182,6 +182,18 @@ slot, so a build for the owner's iPhone never waits for one. `perf.sh` and `stor
 take a session slot the same way. A session boots a simulator only through these scripts, never
 with `xcrun simctl boot` by hand.
 
+**One simulator per session slot** (#431). Both session slots once used the same "iPhone 17 Pro":
+a run in the other slot reset its keychain, booted it again and shut it down when it ended, and a
+UI run on it died one second after another session's `build.sh test` took the second slot
+(2026-12-15). So `build.sh` takes the slot first and then names its simulator after it: a run in
+slot 2 uses "iPhone 17 Pro (slot 2)", one in slot 3 "iPhone 17 Pro (slot 3)", created on the
+newest runtime the first time (`simulator-slot.sh held` gives the number, `simulator-slot.sh
+device <udid>` records the simulator in the slot, so giving the slot back shuts down only that
+one). `DEVICE=<udid>` or `DEVICE_NAME` still win, and without a slot (CI, a Mac without the
+shared directory) the name stays the device type. `UNIT_ONLY=Class[/test]` runs a part of the
+unit tests, as `UI_ONLY` does for the UI tests. `perf.sh` and `store-screenshots.sh` still pick
+their simulator by its model.
+
 Each slot is a directory (`mkdir` is atomic) holding the holder's pid and its start time: the
 job's `Runner.Worker`, or the `build.sh` that took it. A holder that is gone (a crashed runner, a
 killed job, a session's `kill -9`) counts as gone: the next taker shuts down the simulator it
