@@ -259,6 +259,46 @@ final class BlogLoadUITests: XCTestCase {
         assertClear(title, app, "the article's title")
     }
 
+    /// The way back from an article to the Blog page (ios#371): on the iPad's wide layout, which
+    /// has no logo, a back chevron in the bar and the Blog tab tapped again; on the iPhone the
+    /// logo, and no chevron.
+    func testArticleHasAVisibleWayBackToTheBlogPage() throws {
+        let app = try launch(tab: "blog", blog: "/blog/?app=1")
+        let web = app.webViews.firstMatch
+        // The iPad opens on Mediathek; its tab bar at the top has "Blog" as a button.
+        if !web.staticTexts["Artikel 1"].waitForExistence(timeout: 30) { app.buttons["Blog"].firstMatch.tap() }
+        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded")
+        let back = app.navigationBars.buttons["blog.back"]
+        let logo = app.navigationBars.buttons["iPhoneBlog.de, zum Anfang"]
+        XCTAssertFalse(back.exists, "a back chevron on the Blog page itself")
+        let more = web.links["Weiterlesen 2"]
+        for _ in 0..<6 where !(more.exists && more.isHittable) { web.swipeUp(velocity: .slow) }
+        more.tap()
+        let title = web.staticTexts["Artikel unter /2026/11/14/artikel-2/"]
+        XCTAssertTrue(title.waitForExistence(timeout: 30), "article page not loaded")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertTrue(back.waitForExistence(timeout: 10), "no back chevron on an iPad article")
+            XCTAssertTrue(back.isHittable, "the back chevron is not tappable")
+            XCTAssertFalse(logo.exists, "the logo on the iPad's wide layout")
+            sleep(1)
+            attach(app, "ipad-article-back")
+            back.tap()
+            XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "the chevron did not return to the Blog page")
+            XCTAssertTrue(waitFor(10) { !back.exists }, "the back chevron stays on the Blog page")
+            // The second way: the selected Blog tab tapped again leads to the Blog page.
+            for _ in 0..<6 where !(more.exists && more.isHittable) { web.swipeUp(velocity: .slow) }
+            more.tap()
+            XCTAssertTrue(title.waitForExistence(timeout: 30), "article page not loaded a second time")
+            app.buttons["Blog"].firstMatch.tap()
+            XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "the Blog tab tapped again did not return to the Blog page")
+        } else {
+            XCTAssertTrue(logo.exists, "no logo on the iPhone")
+            XCTAssertFalse(back.exists, "a back chevron on the iPhone")
+            logo.tap()
+            XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "the logo did not return to the Blog page")
+        }
+    }
+
     /// Below every navigation bar near the top and inside the window's sides.
     private func assertClear(_ element: XCUIElement, _ app: XCUIApplication, _ what: String) {
         let frame = element.frame

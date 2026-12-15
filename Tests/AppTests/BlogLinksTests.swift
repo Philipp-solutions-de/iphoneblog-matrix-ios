@@ -87,4 +87,18 @@ final class LegalPageTests: XCTestCase {
         let url = try XCTUnwrap(LegalPage.privacy.url)
         XCTAssertNotEqual(url.host(), URL(string: Brand.oauthPolicyURI)?.host())
     }
+
+    /// The iPad's back chevron (ios#371): only where the history leads somewhere, never on the
+    /// start page (the web login loads it a second time).
+    @MainActor
+    func testBackChevronOnlyOffTheStartPage() throws {
+        let start = try XCTUnwrap(URL(string: "https://beta.iphoneblog.de/?app=1"))
+        let article = try XCTUnwrap(URL(string: "https://beta.iphoneblog.de/2026/11/14/kw46/?app=1"))
+        XCTAssertTrue(BlogWebModel.showsBack(canGoBack: true, page: article, start: start))
+        XCTAssertFalse(BlogWebModel.showsBack(canGoBack: false, page: article, start: start), "an article opened first")
+        XCTAssertFalse(BlogWebModel.showsBack(canGoBack: true, page: start, start: start), "the start page after the web login")
+        XCTAssertFalse(BlogWebModel.showsBack(canGoBack: true, page: URL(string: "https://beta.iphoneblog.de/"), start: start),
+                       "the start page without app=1")
+        XCTAssertFalse(BlogWebModel.showsBack(canGoBack: true, page: nil, start: start))
+    }
 }

@@ -116,6 +116,17 @@ private struct BlogHome: View {
                 }
             }
             .toolbar {
+                // The iPad's wide layout has no logo to lead home, so an article gets a back
+                // chevron for the page's history (ios#371). The iPhone keeps the logo alone.
+                ToolbarItem(placement: .topBarLeading) {
+                    if MediathekLayout.applies(sizeClass) && web.showsBack {
+                        Button { web.goBack() } label: {
+                            Image(systemName: "chevron.backward")
+                        }
+                        .accessibilityLabel("Zurück")
+                        .accessibilityIdentifier("blog.back")
+                    }
+                }
                 // No logo on the iPad's wide layout: the tab bar above names the blog already
                 // (Thorsten, 2026-12-10). The bar stays, for its room and the back button.
                 ToolbarItem(placement: .principal) {
@@ -153,6 +164,9 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     /// `loading` and `failed` cover the page only until the first page showed; after that a
     /// failed load keeps what the reader sees.
     @Published private(set) var phase: Phase = .loading
+    /// The page can go back and is not the start page: the iPad's back chevron (ios#371).
+    @Published private(set) var showsBack = false
+    private var historyObservations: [NSKeyValueObservation] = []
     let start: URL
     let webView: WKWebView
     /// A tap on "Diskussion": the article's permalink.
@@ -214,6 +228,14 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.scrollView.backgroundColor = background
         webView.underPageBackgroundColor = background
         webView.allowsBackForwardNavigationGestures = webBackSwipe
+        historyObservations = [
+            webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updateShowsBack() }
+            },
+            webView.observe(\.url, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updateShowsBack() }
+            },
+        ]
         webView.navigationDelegate = self
         webView.uiDelegate = self
         #if DEBUG
@@ -325,6 +347,23 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         } else {
             webView.load(URLRequest(url: start))
         }
+    }
+
+    /// The iPad's back chevron: the page before in the web view's history.
+    func goBack() {
+        webView.goBack()
+    }
+
+    private func updateShowsBack() {
+        let new = Self.showsBack(canGoBack: webView.canGoBack, page: webView.url, start: start)
+        if showsBack != new { showsBack = new }
+    }
+
+    /// A back chevron only where it leads somewhere: never on the start page, whose history may
+    /// hold the same page from before the web login.
+    nonisolated static func showsBack(canGoBack: Bool, page: URL?, start: URL) -> Bool {
+        guard canGoBack, let page else { return false }
+        return BlogLinks.withAppView(page) != BlogLinks.withAppView(start)
     }
 
     /// An article, from "Artikel lesen".
