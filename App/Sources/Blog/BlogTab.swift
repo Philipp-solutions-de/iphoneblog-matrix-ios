@@ -1,3 +1,4 @@
+import Combine
 import OSLog
 import SwiftUI
 import WebKit
@@ -36,6 +37,11 @@ struct BlogTab: View {
             BlogMedia.openEpisode = { [weak router] episode in router?.openEpisode(episode) }
             openRequestedPage()
         }
+        // Unread articles: a dot on their cards (ios#414); the tab looks for new ones.
+        .onReceive(session?.articleReads.$unreadKeys.eraseToAnyPublisher() ?? Just([]).eraseToAnyPublisher()) { keys in
+            web.showUnread(keys)
+        }
+        .onAppear { session?.articleReads.reload() }
         // A post from the search: shown here, on the blog the tab shows (www's address on beta
         // becomes beta's).
         .onChange(of: router.blogPageRequest) { _, _ in openRequestedPage() }
@@ -200,6 +206,8 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         super.init()
         // The page's audio and video go through the app's players (BlogMedia.swift).
         BlogMedia.install(in: webView.configuration) { [weak self] in self?.webView }
+        // Cards scrolled past read their articles; unread ones get a dot (ArticleSeen, ios#414).
+        ArticleSeen.install(in: webView.configuration)
         let background = UIColor(Theme.background)
         webView.isOpaque = false
         webView.backgroundColor = background
@@ -263,6 +271,8 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         // Another page may have started loading meanwhile.
         guard webView.url == page,
               let found = ArticleFooter.article(onPage: page, discussionLinks: links, blogHost: start.host()) else { return }
+        // An article's own page, however it was reached, reads it (ios#414).
+        ArticleReads.current?.read(article: found.url, opened: true)
         _ = try? await webView.callAsyncJavaScript(ArticleFooter.hideLink, arguments: ["index": found.index], in: nil,
                                                    contentWorld: .defaultClient)
         guard webView.url == page, let view = make(found.url, { [weak self] height in self?.footerResized(height) }) else { return }
@@ -335,7 +345,18 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if !failed {
             Task { await webLoginIfNeeded() }
             Task { await attachFooterIfArticle() }
+            ArticleSeen.showUnread(unreadKeys, in: webView)
+            ArticleReads.current?.reload()
         }
+    }
+
+    /// The unread articles' path keys: dots on their cards, now and on every page loaded later.
+    private var unreadKeys: Set<String> = []
+
+    func showUnread(_ keys: Set<String>) {
+        guard keys != unreadKeys else { return }
+        unreadKeys = keys
+        ArticleSeen.showUnread(keys, in: webView)
     }
 
     // MARK: WordPress session for members

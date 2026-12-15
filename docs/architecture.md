@@ -150,6 +150,16 @@ their body text ("in der App zu sehen"); reply quotes and link previews are not 
 against `scripts/blog-fixture-server.py`, and `RichMessagesUITests` checks formatting, links,
 replies, pictures, video, files and the composer against the test homeserver.
 
+**An article is read once its card was scrolled past or it was opened** (ios#414, the same rule
+as the web chat). A page script (`ArticleSeen.swift`) reports a card (`<article>` with
+`a[data-app-discussion]`) that was on screen and left it upwards; an article's own page and its
+discussion read it too. Opening the Blog tab reads nothing. The state is room account data of the
+Blog room, `de.iphoneblog.read_articles`: `{ "since": <ms>, "event_ids": [...] }`, the IDs read
+out of order. The main receipt goes on the newest article below which all are read, and IDs at or
+below it leave the list, so the server's count for the Blog room reaches 0 (#374). Articles older
+than `since` (the account's first count) start read. Unread ones get a dot on their card and count
+on the Blog tab (`ArticleReads.swift`).
+
 **#one opens on draft B** (Thorsten, 2026-11-20, replacing the hub of 2026-11-18): "Videos"
 with "Alle" and the newest episodes as a cover flow (the centred one full size, its neighbours
 smaller and turned, each mirrored below; flat with Reduce Motion). Since 2026-12-02 it holds
