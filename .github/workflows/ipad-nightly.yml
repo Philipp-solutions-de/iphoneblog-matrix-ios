@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # As in build.yml: the Xcode the Macs must have, and the Mac Studio's low priority.
+  XCODE_MAJOR: "27"
+  IPHONEBLOG_PRIORITY: ${{ vars.MAC_RUNNER_PRIORITY == 'normal' && 'normal' || 'low' }}
+
 concurrency:
   group: ipad-nightly
   cancel-in-progress: false
@@ -82,9 +87,9 @@ jobs:
           persist-credentials: false
 
       # Its own simulator beside the instance's iPhone (its .env's DEVICE_NAME), and its own
-      # golden one ("<name> iPad (golden)"): build.sh finds a simulator by name alone.
+      # golden one ("iPad (<name>) (golden)"): build.sh finds a simulator by name alone.
       - name: The iPad simulator's name
-        run: echo "DEVICE_NAME=${DEVICE_NAME:-ci} iPad" >> "$GITHUB_ENV"
+        run: echo "DEVICE_NAME=iPad (${DEVICE_NAME:-ci})" >> "$GITHUB_ENV"
 
       - name: Low priority (self-hosted Mac)
         run: nohup scripts/mac-runner/lower-priority.sh >/dev/null 2>&1 &
