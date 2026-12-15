@@ -35,7 +35,12 @@ final class NotificationService: UNNotificationServiceExtension {
         content.categoryIdentifier = PushActions.messageCategory
 
         task = Task {
-            let viaSDK = await Self.within(seconds: 12) { await Self.fillViaSDK(roomID: roomID, eventID: eventID) }
+            let viaSDK: Outcome<PushFill>
+            do {
+                viaSDK = try await Deadline.run(seconds: 12) { await Self.fillViaSDK(roomID: roomID, eventID: eventID) }
+            } catch {
+                viaSDK = Outcome(problem: String(describing: error))
+            }
             var fill = viaSDK.value
             if fill == nil {
                 fill = await Self.fillDirect(roomID: roomID, eventID: eventID)
@@ -60,14 +65,10 @@ final class NotificationService: UNNotificationServiceExtension {
 
     /// The SDK's way: the event from the shared store and the server, with room and sender names.
     private static func fillViaSDK(roomID: String, eventID: String) async -> Outcome<PushFill> {
-        let store = SessionStore()
-        guard let stored = store.load() else { return Outcome(problem: "no session in the keychain") }
         do {
-            let client = try await MatrixClientFactory.makeClient(homeserverURL: stored.homeserverURL,
-                                                                  storeID: stored.storeID,
-                                                                  sessionDelegate: KeychainSessionDelegate(store: store, storeID: stored.storeID),
-                                                                  process: "notification-extension")
-            try await client.restoreSessionWith(session: stored.sdkSession, roomLoadSettings: .one(roomId: roomID))
+            guard let client = try await MatrixClientFactory.standaloneClient(roomID: roomID, process: "notification-extension")?.client else {
+                return Outcome(problem: "no session in the keychain")
+            }
             let notifications = try await client.notificationClient(processSetup: .multipleProcesses)
             let status = try await notifications.getNotification(roomId: roomID, eventId: eventID)
             guard case .event(let item) = status else { return Outcome(problem: "no event: \(status)") }
@@ -140,22 +141,6 @@ final class NotificationService: UNNotificationServiceExtension {
         return fill
     }
 
-    /// `work`'s result, or nil with "timed out" once `seconds` passed: the SDK can hang on the
-    /// store, and the extension has about 30 seconds in all.
-    private static func within<T: Sendable>(seconds: Double, _ work: @escaping @Sendable () async -> Outcome<T>) async -> Outcome<T> {
-        await withCheckedContinuation { continuation in
-            let once = Once()
-            Task {
-                let result = await work()
-                if once.claim() { continuation.resume(returning: result) }
-            }
-            Task {
-                try? await Task.sleep(for: .seconds(seconds))
-                if once.claim() { continuation.resume(returning: Outcome(problem: "timed out after \(Int(seconds)) s")) }
-            }
-        }
-    }
-
     static func text(of type: MessageType) -> String {
         switch type {
         // Plain text on the lock screen: no markdown, links or HTML (PushText).
@@ -206,18 +191,4 @@ struct PushFill: Sendable {
 struct Outcome<T: Sendable>: Sendable {
     var value: T?
     var problem: String?
-}
-
-/// True for the first caller only.
-private final class Once: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
-
-    func claim() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if done { return false }
-        done = true
-        return true
-    }
 }
