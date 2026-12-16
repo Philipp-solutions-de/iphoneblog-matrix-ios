@@ -47,13 +47,7 @@ struct BlogTab: View {
         .onChange(of: router.blogPageRequest) { _, _ in openRequestedPage() }
         // Signed in: the web view gets the member's WordPress session (#one articles open);
         // signed out: WordPress's cookies go too.
-        .task(id: session?.userID) {
-            web.setMember(session.map { session in
-                BlogWebModel.Member(userID: session.userID,
-                                    token: { try? session.client.session().accessToken },
-                                    refresh: { _ = try? await session.client.displayName() })
-            })
-        }
+        .blogMember(session, web: web)
     }
 
     private func openRequestedPage() {
@@ -73,48 +67,14 @@ struct BlogTab: View {
     }
 }
 
-/// The logo bar on top (preview "Blog tab"), the blog below, and what shows while it loads
-/// or when it cannot.
+/// The logo bar on top (preview "Blog tab") over the blog (BlogWebHost: the page, and what
+/// shows while it loads or when it cannot).
 private struct BlogHome: View {
     @ObservedObject var web: BlogWebModel
-    /// The mini player over the page's end: the web view's own inset does not take the tab's
-    /// extra safe area (MiniPlayerRoom), so its room is added here (#203, Kyrios 2026-12-07).
-    @ObservedObject private var players = EpisodePlayers.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    private var miniPlayer: CGFloat { players.nowPlaying == nil ? 0 : MiniPlayerHost.room }
-
     var body: some View {
-        // The page runs on under the tab bar, so it shows through the glass; the reader that
-        // measures the bar (it keeps the safe area) gives the page that much room at its end, or
-        // "Ältere Artikel" stayed under the bar (#203).
-        GeometryReader { proxy in
-            BlogWebView(model: web)
-                .ignoresSafeArea(edges: .bottom)
-                .onAppear { web.setBottomBar(proxy.safeAreaInsets.bottom, miniPlayer: miniPlayer) }
-                .onChange(of: proxy.safeAreaInsets.bottom) { _, bar in web.setBottomBar(bar, miniPlayer: miniPlayer) }
-                .onChange(of: miniPlayer) { _, room in web.setBottomBar(proxy.safeAreaInsets.bottom, miniPlayer: room) }
-        }
-            .background(Theme.background)
-            .overlay {
-                switch web.phase {
-                case .loading:
-                    ProgressView()
-                case .failed:
-                    ContentUnavailableView {
-                        Label("Blog nicht erreichbar", systemImage: "wifi.slash")
-                    } description: {
-                        Text("Die Seite lässt sich gerade nicht laden.")
-                    } actions: {
-                        Button("Nochmal versuchen") { web.retry() }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Theme.teal)
-                    }
-                    .background(Theme.background)
-                case .ready:
-                    EmptyView()
-                }
-            }
+        BlogWebHost(web: web, unreachable: "Blog nicht erreichbar")
             .toolbar {
                 // The iPad's wide layout has no logo to lead home, so an article gets a back
                 // chevron for the page's history (ios#371). The iPhone keeps the logo alone.
@@ -142,8 +102,6 @@ private struct BlogHome: View {
                     }
                 }
             }
-            .toolbarBackground(Theme.background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
     }
 }
 
@@ -155,8 +113,9 @@ extension Theme {
     }
 }
 
-/// The Blog tab's web view and its state: the page keeps the app view, hands discussions to
-/// the app and sends everything else to Safari.
+/// A blog web view and its state, the Blog tab's and a search post's alike (BlogWebHost shows
+/// it, ios#397): the page keeps the app view, hands discussions to the app and sends everything
+/// else to Safari.
 @MainActor
 final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     enum Phase: Equatable { case loading, ready, failed }
