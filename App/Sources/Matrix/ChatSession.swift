@@ -129,6 +129,8 @@ final class ChatSession: ObservableObject, ChatHost {
             await resolveRooms()
             StartTrace.mark("rooms resolved")
         }
+        // The one receipt lookup for mentions and threads (ios#412), before anything asks it.
+        attachReadState()
         // Both sets of views: "one" shows Element's, "two" ours (ChatScreens).
         for screens in ChatScreens.all { try await screens.start(host: self) }
         StartTrace.mark("chat screens ready")
@@ -677,7 +679,6 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
-        Task { await mentions.didSee(roomID: roomID, threadRoot: threadRootEventID, eventID: eventID) }
         if threadRootEventID == nil {
             Task { await catchUpUnthreadedReceipt(roomID: roomID, eventID: eventID, isPrivate: isPrivate) }
         }

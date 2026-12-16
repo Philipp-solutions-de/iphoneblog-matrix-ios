@@ -75,20 +75,6 @@ enum OwnThreads {
             .eraseToAnyPublisher()
     }
 
-    /// `markThreadsSeen(_:)`: these threads count as seen now, on this device.
-    static func markSeen(_ threads: [InvolvedThread]) {
-        for thread in threads { markSeen(roomID: thread.roomID, rootEventID: thread.rootEventID) }
-    }
-
-    /// For #two's thread screen: call when a thread opens and when it closes, as tab "one" does.
-    static func markSeen(roomID: String, rootEventID: String) {
-        if let store {
-            store.markSeen(roomID: roomID, rootEventID: rootEventID)
-        } else {
-            OwnThreadSeen().markSeen(roomID: roomID, rootEventID: rootEventID)
-        }
-    }
-
     /// `setThreadNames(_:)`: names by `roomID|rootEventID`, the thread's title in the list.
     static func setNames(_ new: [String: String]) {
         names = new

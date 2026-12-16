@@ -94,8 +94,9 @@ final class OwnChatScreens: ChatScreenProviding {
     /// The threads you wrote in, newest activity first ("Für dich").
     func involvedThreads() -> AnyPublisher<[InvolvedThread], Never> { OwnThreads.involved() }
 
-    /// These threads count as seen now, on this device (the key tab "one" reads too).
-    func markThreadsSeen(_ threads: [InvolvedThread]) { OwnThreads.markSeen(threads) }
+    /// Nothing: "Gelesen" in Für dich sends receipts, and only receipts read a thread (ReadState,
+    /// ios#412), as in tab "one".
+    func markThreadsSeen(_ threads: [InvolvedThread]) {}
 
     /// Thread names by `roomID|rootEventID`: titles in the Threads list; a named thread joins it.
     func setThreadNames(_ names: [String: String]) { OwnThreads.setNames(names) }

@@ -233,7 +233,7 @@ button and a thread button (`row-thread`), in that order; the thread button open
 with the keyboard up (`ChatReplyRequests`), a tap on the message opens it to read. Für dich › Threads lists the threads you started or wrote in, newest first, with an unread dot
 for news. Counts come from the server's thread relations (`ChatThreadActivity`): the SDK's
 timeline summary and thread list counted 3 and 9 for a thread with 6 replies. Unread is what
-this account's read receipts leave unread, on any device and on the web (`ChatThreadSeen`,
+this account's read receipts leave unread, on any device and on the web (`ReadState`,
 hub#54): opening a thread reads nothing by itself, the receipts its timeline sends for the
 replies on screen do. Never "opened on this device", which the web cannot see. The receipts
 are cached on the device per account and forgotten at sign-out (ios#378). A thread in the
@@ -279,11 +279,22 @@ the limit.
 it read, without "Alle als gelesen": the timeline sends a read receipt for the newest message
 on screen (Element X), and every mention up to it counts as read, in rooms and in threads
 (Thorsten's decision A, 2026-11-17, as Element and the web chat do). Read or not comes from the
-account's own receipts (`MentionsModel.withReadState`): a receipt of the mention's thread, or of
-the room's timeline for a room message, or an unthreaded one, at an event no older than it.
+account's own receipts (`ReadState`): a receipt of the mention's thread, or of the room's
+timeline for a room message, or an unthreaded one, at an event no older than it.
 Synapse's own `read` flag in /notifications is not used: it takes one receipt row per room,
 whichever the database returns last, of any thread. "Alle als gelesen" sends one receipt per
-thread and per room timeline on the newest listed mention, says when one fails, and reloads.
+thread and per room timeline on the newest listed mention, and says when one fails.
+
+**One receipt lookup: `ReadState`** (`Vendor/ElementX/Shim/ReadState.swift`, ios#412). It answers
+"read up to here" per room timeline and per thread, `(room, thread) → time of the newest message
+read`, for @Mentions, Für dich, the Threads list, its badge and the thread rows; nothing else
+compares receipts. Three things feed it: the receipts the sync has brought (the SDK's store, read
+by `refresh`, which never moves a mark back), every receipt this device sends, applied before the
+server answers (`sending`: the timelines, "Gelesen", "Alle gelesen", the unthreaded catch-up), and
+a receipt that failed, which puts the mark back (`failed`; with a notice when the reader asked for
+it). Lists follow its `revision`, so a badge drops the moment a receipt goes out, without the
+timed reloads the mentions had (1 s and 3 s after every receipt). The marks are cached on disk per
+account and forgotten at sign-out.
 
 **A room read to its end also gets an unthreaded receipt.** The timelines send threaded
 receipts only ("main" and one per thread), but the Rust SDK counts a room's unread messages from

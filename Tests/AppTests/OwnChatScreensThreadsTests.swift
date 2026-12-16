@@ -5,7 +5,7 @@ import MatrixRustSDK
 import XCTest
 @testable import iphoneblog
 
-/// #two's provider (OwnChatScreens) for threads: Für dich, seen state, names, bots and the
+/// #two's provider (OwnChatScreens) for threads: Für dich, read state, names, bots and the
 /// openThread hook go through OwnThreads' store, with the same rules as tab "one".
 @MainActor
 final class OwnChatScreensThreadsTests: XCTestCase {
@@ -14,6 +14,7 @@ final class OwnChatScreensThreadsTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite: String!
     private var store: OwnThreadsStore!
+    private var readState: ReadState!
     private let screens = OwnChatScreens()
 
     override func setUp() {
@@ -22,7 +23,8 @@ final class OwnChatScreensThreadsTests: XCTestCase {
         OwnThreads.reset()
         OwnThreads.setNames([:])
         OwnThreads.setBots([])
-        store = OwnThreadsStore(client: nil, ownUserID: me, defaults: defaults)
+        readState = ReadState(defaults: defaults)
+        store = OwnThreadsStore(client: nil, ownUserID: me, readState: readState)
         OwnThreads.use(store)
     }
 
@@ -75,14 +77,15 @@ final class OwnChatScreensThreadsTests: XCTestCase {
         XCTAssertEqual(store.unreadCount, 1, "a named thread I never wrote in is never unread")
     }
 
-    func testMarkThreadsSeenClearsTheNewsInTabOnesKey() {
+    /// Only a receipt reads a thread (ReadState, ios#412), as in tab "one".
+    func testAReceiptClearsTheNews() {
         fill()
         let thread = latest(screens.involvedThreads())[0]
         screens.markThreadsSeen([thread])
+        XCTAssertEqual(store.unreadCount, 1, "marking seen on this device alone reads nothing")
+        readState.sending(roomID: thread.roomID, root: thread.rootEventID, upTo: thread.lastActivity)
         XCTAssertEqual(store.unreadCount, 0)
         XCTAssertEqual(latest(screens.involvedThreads()).map(\.isUnread), [false])
-        let stored = defaults.dictionary(forKey: "chatkit.threadSeen") as? [String: Double]
-        XCTAssertNotNil(stored?["!a:x|$mine"])
     }
 
     func testBotsReachRowsAndThreads() {
@@ -95,7 +98,7 @@ final class OwnChatScreensThreadsTests: XCTestCase {
     func testNamesSetBeforeTheStoreCarryOver() {
         OwnThreads.reset()
         screens.setThreadNames(["!a:x|$t": "Vorher"])
-        let later = OwnThreadsStore(client: nil, ownUserID: me, defaults: defaults)
+        let later = OwnThreadsStore(client: nil, ownUserID: me, readState: readState)
         OwnThreads.use(later)
         XCTAssertEqual(later.name(roomID: "!a:x", rootEventID: "$t"), "Vorher")
     }

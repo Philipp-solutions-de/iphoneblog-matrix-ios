@@ -1,6 +1,39 @@
 import Foundation
+import IBChatKit
 import MatrixRustSDK
 import OSLog
+
+/// **One receipt lookup** (ios#412): `ReadState` answers "read up to here" for @Mentions, Für dich
+/// and the thread lists. It reads this account's receipts from the SDK's store, which the sync
+/// fills, and asks the server an event's time once.
+extension ChatSession {
+    func attachReadState() {
+        ReadState.shared.signIn(userID: userID, receipts: { [weak self] roomID, thread in
+            guard let self, let room = try? client.getRoom(roomId: roomID) else { return [] }
+            let receiptThread: ReceiptThread = switch thread {
+            case .main: .main
+            case .unthreaded: .unthreaded
+            case .thread(let root): .thread(threadRootEventId: root)
+            }
+            var events: [String] = []
+            for type in [ReceiptType.read, .readPrivate] {
+                if let receipt = try? await room.loadUserReceipt(receiptType: type, thread: receiptThread, userId: userID) {
+                    events.append(receipt.eventId)
+                }
+            }
+            return events
+        }, eventTime: { [weak self] roomID, eventID in
+            let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
+            guard let self,
+                  let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed),
+                  let event = eventID.addingPercentEncoding(withAllowedCharacters: allowed),
+                  let data = try? await api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(event)"),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let ts = json["origin_server_ts"] as? Double else { return nil }
+            return Date(timeIntervalSince1970: ts / 1000)
+        })
+    }
+}
 
 /// **The unthreaded receipt.** The timelines send only threaded receipts ("main" and one per
 /// thread). The Rust SDK counts a room's unread messages from the newest of the account's main
@@ -42,18 +75,27 @@ extension ChatSession {
             return
         }
         let type: ReceiptType = isPrivate ? .readPrivate : .read
+        // Into the read state at once: the unthreaded receipt covers the room's threads too.
+        func time(_ id: String) -> Date? {
+            (chunk.first { $0["event_id"] as? String == id }?["origin_server_ts"] as? Double)
+                .map { Date(timeIntervalSince1970: $0 / 1000) }
+        }
+        let pending = time(target).map { ReadState.shared.sending(roomID: roomID, thread: .unthreaded, upTo: $0) }
         do {
             try await room.sendSingleReceipt(receiptType: type, thread: .unthreaded, eventId: target)
         } catch {
+            pending?(nil)
             log.error("unthreaded receipt failed: \(error.localizedDescription, privacy: .public)")
         }
         // Synapse counts each thread from its own receipt, "main" from the main one: the
         // unthreaded receipt alone left Philip's count at the redaction. The main receipt
         // follows to the newest hidden event the server files under "main".
         if let main = UnthreadedReceipt.mainTarget(read: eventID, newestFirst: events), main != eventID {
+            let pending = time(main).map { ReadState.shared.sending(roomID: roomID, thread: .main, upTo: $0) }
             do {
                 try await room.sendSingleReceipt(receiptType: type, thread: .main, eventId: main)
             } catch {
+                pending?(nil)
                 log.error("main receipt failed: \(error.localizedDescription, privacy: .public)")
             }
         }

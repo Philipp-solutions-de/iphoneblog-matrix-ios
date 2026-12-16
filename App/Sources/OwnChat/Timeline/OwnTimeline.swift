@@ -207,11 +207,15 @@ final class OwnTimeline: ObservableObject {
         if let last = lastReceipt, let lastIndex = index(of: last), let newIndex = index(of: eventID), newIndex <= lastIndex { return }
         lastReceipt = eventID
         seenThisVisit = eventID
+        // Read here at once, put back if the server does not take it (ReadState, ios#412).
+        let undo = items.last { $0.message?.eventID == eventID }?.message
+            .map { ReadState.shared.sending(roomID: roomID, root: threadRootEventID, upTo: $0.date) }
         Task { [roomID, threadRootEventID, weak host] in
             do {
                 try await timeline.sendReadReceipt(receiptType: .read, eventId: eventID)
                 host?.didSee(roomID: roomID, threadRootEventID: threadRootEventID, eventID: eventID, isPrivate: false)
             } catch {
+                undo?(nil)
                 Logger(subsystem: Brand.bundleID, category: "ownchat").error("receipt failed: \(error.localizedDescription, privacy: .public)")
             }
         }
