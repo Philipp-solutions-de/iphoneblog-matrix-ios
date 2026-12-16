@@ -61,13 +61,7 @@ enum PushText {
         return decodeEntities(text)
     }
 
-    private static func decodeEntities(_ text: String) -> String {
-        var result = text
-        for (entity, character) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&nbsp;", " ")] {
-            result = result.replacingOccurrences(of: entity, with: character)
-        }
-        return result.replacingOccurrences(of: "&amp;", with: "&")
-    }
+    private static func decodeEntities(_ text: String) -> String { HTMLEntities.decode(text, nbsp: " ") }
 
     // MARK: Markdown
 

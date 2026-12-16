@@ -27,4 +27,38 @@ final class HTMLEntitiesTests: XCTestCase {
         XCTAssertEqual(PushText.fromHTML("&lt;b&gt; &amp; &quot;q&quot; it&#39;s it&apos;s a&nbsp;b &amp;lt;"),
                        "<b> & \"q\" it's it's a b &lt;")
     }
+
+    // MARK: What they know now
+
+    /// WordPress's typographic characters, which stood raw before.
+    func testMoreEntities() {
+        XCTAssertEqual(SearchMarkup.plain("Mehr&#8230; &#8220;x&#8221; &hellip; &ndash; &uuml;"), "Mehr… “x” … – ü")
+        let vtt = WebVTT("""
+        WEBVTT
+
+        00:00:01.000 --> 00:00:03.000
+        Na&#8230; &quot;so&quot;
+        """)
+        XCTAssertEqual(vtt.cues.first?.text, "Na… \"so\"")
+        XCTAssertEqual(PushText.fromHTML("Na&#8230; &ndash; gut"), "Na… – gut")
+    }
+
+    /// The captions decoded `&amp;` first and then the rest, so `&amp;lt;` (a written "&lt;")
+    /// became "<". One pass now, as everywhere else.
+    func testCaptionDecodesOnce() {
+        let vtt = WebVTT("""
+        WEBVTT
+
+        00:00:01.000 --> 00:00:03.000
+        x &amp;lt; y
+        """)
+        XCTAssertEqual(vtt.cues.first?.text, "x &lt; y")
+    }
+
+    /// A non-breaking space: kept as one in rich text, a plain space in plain text.
+    func testNonBreakingSpace() {
+        XCTAssertEqual(HTMLEntities.decode("a&nbsp;b"), "a\u{00A0}b")
+        XCTAssertEqual(HTMLEntities.decode("a&nbsp;b", nbsp: " "), "a b")
+        XCTAssertEqual(HTMLEntities.decode("a&#160;b", nbsp: " "), "a\u{00A0}b", "only the named one, as before")
+    }
 }

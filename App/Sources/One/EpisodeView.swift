@@ -96,27 +96,10 @@ private struct AudioPageLayer: View {
         }
         // Opening an episode plays it, podcast or video alike (docs/players.md), once the
         // server has confirmed access.
-        .task(id: episode.videoID) {
-            while !EpisodePlayGate.shared.confirmed {
-                try? await Task.sleep(for: .milliseconds(200))
-                if Task.isCancelled { return }
-            }
-            if !player.started { player.play() }
-        }
+        .playsOnceConfirmed(player, id: episode.videoID)
         .background(Theme.background.ignoresSafeArea())
         .offset(x: edge, y: pull)
-        .overlay(alignment: .leading) {
-            Color.clear
-                .frame(width: 20)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-                    .onChanged { edge = max(0, $0.translation.width) }
-                    .onEnded { drag in
-                        if drag.translation.width > 90 || drag.predictedEndTranslation.width > 220 { close() }
-                        else { withAnimation(.spring(duration: 0.3)) { edge = 0 } }
-                    })
-                .accessibilityHidden(true)
-        }
+        .edgeSwipeToClose($edge, close: close)
         .accessibilityAction(.escape, close)
     }
 }
@@ -184,21 +167,7 @@ private struct EpisodePage: View {
         // The page follows a swipe from the left edge too, and leaves as the swipe down does
         // (Thorsten, 2026-12-09).
         .offset(x: edgePull)
-        .overlay(alignment: .leading) {
-                Color.clear
-                    .frame(width: 20)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
-                        .onChanged { drag in edgePull = max(0, drag.translation.width) }
-                        .onEnded { drag in
-                            if drag.translation.width > 90 || drag.predictedEndTranslation.width > 220 {
-                                minimize()
-                            } else {
-                                withAnimation(.spring(duration: 0.3)) { edgePull = 0 }
-                            }
-                        })
-                    .accessibilityHidden(true)
-        }
+        .edgeSwipeToClose($edgePull) { minimize() }
         // VoiceOver's two-finger scrub leaves the page.
         .accessibilityAction(.escape) { collapse() }
     }
@@ -267,13 +236,7 @@ private struct EpisodePage: View {
         .onChange(of: player.ended) { _, ended in if !ended { countdownCancelled = false } }
         // A video page plays as it opens, from where the reader left off, as YouTube's (Thorsten,
         // 2026-12-09): once the server has confirmed access (EpisodePlayGate).
-        .task(id: episode.videoID) {
-            while !EpisodePlayGate.shared.confirmed {
-                try? await Task.sleep(for: .milliseconds(200))
-                if Task.isCancelled { return }
-            }
-            if !player.started { player.play() }
-        }
+        .playsOnceConfirmed(player, id: episode.videoID)
     }
 
     /// The swipe down on the video (poster or playing): mostly vertical, downwards.
@@ -366,21 +329,13 @@ private struct EpisodePage: View {
     }
 
     /// "Folge 524 · Mi., 23. Sept. · 6:06"
+    /// The length: the player's once known, else the last playback's or the route's.
     private var metaLine: String {
-        ([episode.isAudio ? episode.kindLabel : episode.numberLabel, episode.dateLabel, length] as [String?])
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    /// The length: the player's once known, else the route's or the last playback's.
-    private var length: String? {
-        let seconds = player.duration > 0 ? player.duration
-            : progress.entry(episode.videoID)?.duration ?? episode.durationS.map(Double.init) ?? 0
-        return seconds > 0 ? Episode.duration(seconds) : nil
+        episode.metaLine(length: episode.length(player: player.duration, entry: progress.entry(episode.videoID)))
     }
 
     private var resumeLabel: String {
-        if let entry = progress.entry(episode.videoID), entry.started { return "Weiter ab \(Episode.duration(entry.position))" }
-        return "Ansehen"
+        progress.entry(episode.videoID)?.resumeLabel ?? "Ansehen"
     }
 }
 

@@ -248,15 +248,7 @@ enum SearchMarkup {
         String(attributed(html).characters)
     }
 
-    static func decode(_ text: String) -> String {
-        guard text.contains("&") else { return text }
-        var out = text
-        for (entity, value) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"),
-                                ("&#039;", "'"), ("&nbsp;", " "), ("&amp;", "&")] {
-            out = out.replacingOccurrences(of: entity, with: value)
-        }
-        return out
-    }
+    static func decode(_ text: String) -> String { HTMLEntities.decode(text, nbsp: " ") }
 }
 
 // MARK: - Preparing an answer
