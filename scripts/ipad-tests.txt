@@ -14,6 +14,7 @@ MediathekUITests/testThreadsDensitySwitchIsReachable
 MediathekUITests/testAThreadFromTheThreadsListLeadsToItsRoom
 MediathekUITests/testAThreadFromFuerDichLeadsToItsRoom
 MediathekUITests/testMiniPlayerTakesRoomOnlyWhereItStands
+MediathekUITests/testAThreadInTheFoyerKeepsItsBarInTheCard
 
 # The Blog page and an article clear the iPad's bars
 BlogLoadUITests/testPageTopsAndSidesClearTheBars

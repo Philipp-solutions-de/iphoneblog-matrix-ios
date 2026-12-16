@@ -113,6 +113,36 @@ final class MediathekUITests: XCTestCase {
         try checkRoomLinkOpensTheRoom(app, shot: "foryou-thread-room")
     }
 
+    /// A thread opened from the Foyer's room keeps its bar inside the card, in portrait (pushed,
+    /// with a back button) and in landscape (a column with a close button): neither is cut off
+    /// at the card's top edge (#423).
+    func testAThreadInTheFoyerKeepsItsBarInTheCard() throws {
+        _ = try makeThread()
+        for (name, orientation) in [("portrait", UIDeviceOrientation.portrait), ("landscape", .landscapeLeft)] {
+            XCUIDevice.shared.orientation = orientation
+            let app = try launch([:])
+            try openTab("Foyer", in: app)
+            // Any element: with a mention's "@" in the row, its button does not carry the identifier.
+            let room = app.descendants(matching: .any).matching(identifier: "foyer.room.Allgemein").firstMatch
+            XCTAssertTrue(room.waitForExistence(timeout: 120), "no room in the Foyer")
+            room.tap()
+            let summaries = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "2 Antworten"))
+            XCTAssertTrue(summaries.firstMatch.waitForExistence(timeout: 60), "no thread summary")
+            try XCTUnwrap(summaries.allElementsBoundByIndex.last { $0.isHittable }, "no thread summary on screen").tap()
+            let back = app.buttons["BackButton"], close = app.buttons["Thread schließen"]
+            XCTAssertTrue(back.waitForExistence(timeout: 30) || close.exists, "the thread did not open")
+            sleep(1)
+            save(app, "foyer-thread-\(name)")
+            let button = close.exists ? close : back
+            // The list's title stands 22 points below its card's top, which the detail's shares.
+            // Read now, with the button: iPadOS moves the cards while the app settles.
+            let cardTop = app.staticTexts["Foyer"].firstMatch.frame.minY - 22
+            XCTAssertGreaterThanOrEqual(button.frame.minY, cardTop + 4,
+                                        "\(name): the bar's button is cut off: \(button.frame), card top \(cardTop)")
+            app.terminate()
+        }
+    }
+
     /// The mini player's corner card takes room only from what stands under it (#385): the
     /// Foyer's composer ends just above the card, and the room list beside it keeps its height.
     func testMiniPlayerTakesRoomOnlyWhereItStands() throws {
@@ -244,7 +274,8 @@ final class MediathekUITests: XCTestCase {
     }
 
     private func save(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
+        // The screen, not the app: a landscape app.screenshot() comes out cropped.
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
