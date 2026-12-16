@@ -222,6 +222,8 @@ targets:
         CFBundleDisplayName: ${APP_DISPLAY_NAME}
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # As the app's: scripts/configure.sh sets or removes it per app.
+        ITSAppUsesNonExemptEncryption: false
         AppIdentifierPrefix: $(AppIdentifierPrefix)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
@@ -263,6 +265,8 @@ targets:
         CFBundleDisplayName: ${APP_DISPLAY_NAME}
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # As the app's: scripts/configure.sh sets or removes it per app.
+        ITSAppUsesNonExemptEncryption: false
         AppIdentifierPrefix: $(AppIdentifierPrefix)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services

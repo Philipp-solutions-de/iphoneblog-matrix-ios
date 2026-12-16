@@ -92,6 +92,8 @@ Thorsten's answer (2026-12-09, ios#292): "Declare."
   declaration.
 - **App Store Connect**: "Standard encryption algorithms instead of, or in addition to, using
   or accessing the encryption within Apple's operating system"; available in France: no.
+- **Extensions**: `scripts/configure.sh` gives the notification and share extensions the same
+  keys as the app.
 - **The live app** has no `ITSAppUsesNonExemptEncryption` key (`brand/live.env` leaves
   `USES_NON_EXEMPT_ENCRYPTION` unset; `scripts/configure.sh` then deletes the key). Each live
   build shows "Missing Compliance" in App Store Connect, and the answer there is: yes, standard
