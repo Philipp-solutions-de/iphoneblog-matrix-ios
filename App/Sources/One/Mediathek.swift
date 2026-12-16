@@ -70,15 +70,13 @@ struct MediathekShelves: Equatable {
     }
 
     /// "Folge 527 · Fr., 14. Nov. · 25:32", or the week for a podcast.
+    /// The route's length only, a length of 0 included.
     static func meta(_ episode: Episode) -> String {
-        let label = episode.isAudio ? episode.weekLabel : episode.numberLabel
-        let length = episode.durationS.map { Episode.duration(Double($0)) }
-        return [label, episode.dateLabel.isEmpty ? nil : episode.dateLabel, length].compactMap { $0 }.joined(separator: " · ")
+        episode.metaLine(length: episode.durationS.map(Double.init))
     }
 
     /// The hero's button: "Weiter ab 6:12" once started, else "Abspielen".
     static func playLabel(_ episode: Episode, entry: PlaybackProgress.Entry?) -> String {
-        guard let entry, entry.started else { return "Abspielen" }
-        return "Weiter ab \(Episode.duration(entry.position))"
+        entry?.resumeLabel ?? "Abspielen"
     }
 }

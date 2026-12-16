@@ -35,11 +35,47 @@ final class EpisodeLabelsTests: XCTestCase {
                        "the hero showed a length of 0 as 0:00")
     }
 
+    /// The shared line: the kind, the date and a length, each left out when empty.
+    func testMetaLine() throws {
+        let video = try episode()
+        let date = video.dateLabel
+        XCTAssertEqual(video.metaLine(length: 1532), "Folge 527 · \(date) · 25:32")
+        XCTAssertEqual(video.metaLine(length: nil), "Folge 527 · \(date)")
+        XCTAssertEqual(try episode(published: nil).metaLine(length: 372), "Folge 527 · 6:12")
+        XCTAssertEqual(try episode(number: nil, published: nil).metaLine(length: nil), "")
+        let week = try episode("kw", number: nil, podcast: true, week: 49)
+        XCTAssertEqual(week.metaLine(length: nil), "\(week.weekLabel!) · \(week.dateLabel)")
+    }
 
+    /// The video page's length: the player's once known, else the last playback's, else the
+    /// route's; nothing when none is above zero.
+    func testPageLength() throws {
+        let video = try episode()
+        XCTAssertEqual(video.length(player: 600, entry: entry(10, of: 900)), 600)
+        XCTAssertEqual(video.length(player: 0, entry: entry(10, of: 900)), 900)
+        XCTAssertEqual(video.length(player: 0, entry: nil), 1532)
+        XCTAssertNil(try episode(duration: nil).length(player: 0, entry: nil))
+        XCTAssertNil(video.length(player: 0, entry: entry(0, of: 0)),
+                     "an entry that never measured the length still wins over the route's, as before")
+        XCTAssertNil(try episode(duration: 0).length(player: 0, entry: nil))
+    }
 
+    /// The card's length: the last playback's, else the route's (no player there).
+    func testCardLength() throws {
+        let video = try episode()
+        XCTAssertEqual(video.length(entry: entry(10, of: 900)), 900)
+        XCTAssertEqual(video.length(entry: nil), 1532)
+        XCTAssertNil(video.length(entry: entry(0, of: 0)))
+        XCTAssertNil(try episode(duration: nil).length(entry: nil))
+    }
 
     // MARK: "Weiter ab"
 
+    func testResumeLabel() {
+        XCTAssertNil(entry(3).resumeLabel, "before the first five seconds")
+        XCTAssertEqual(entry(372, of: 1532).resumeLabel, "Weiter ab 6:12")
+        XCTAssertNil(entry(1500, of: 1532, finished: true).resumeLabel, "watched: no resume")
+    }
 
     func testMediathekPlayLabel() throws {
         let video = try episode()

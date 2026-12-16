@@ -53,8 +53,7 @@ struct AudioEpisodePage: View {
 
     private var cover: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(([episode.kindLabel, episode.dateLabel] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }
-                .joined(separator: " · ").uppercased())
+            Text(episode.metaLine(length: nil).uppercased())
                 .font(.system(size: 12, weight: .semibold))
                 .kerning(0.4)
                 .foregroundStyle(Theme.ink3)
