@@ -71,7 +71,7 @@ struct BlogTab: View {
 /// shows while it loads or when it cannot).
 private struct BlogHome: View {
     @ObservedObject var web: BlogWebModel
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.layoutMode) private var layout
 
     var body: some View {
         BlogWebHost(web: web, unreachable: "Blog nicht erreichbar")
@@ -79,7 +79,7 @@ private struct BlogHome: View {
                 // The iPad's wide layout has no logo to lead home, so an article gets a back
                 // chevron for the page's history (ios#371). The iPhone keeps the logo alone.
                 ToolbarItem(placement: .topBarLeading) {
-                    if MediathekLayout.applies(sizeClass) && web.showsBack {
+                    if layout.isWide && web.showsBack {
                         Button { web.goBack() } label: {
                             Image(systemName: "chevron.backward")
                         }
@@ -90,7 +90,7 @@ private struct BlogHome: View {
                 // No logo on the iPad's wide layout: the tab bar above names the blog already
                 // (Thorsten, 2026-12-10). The bar stays, for its room and the back button.
                 ToolbarItem(placement: .principal) {
-                    if !MediathekLayout.applies(sizeClass) {
+                    if !layout.isWide {
                     Button { web.goHome() } label: {
                         Image("Logo")
                             .resizable()

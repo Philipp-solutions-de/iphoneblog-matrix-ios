@@ -5,13 +5,6 @@ import UIKit
 /// `LayoutMode`). A compact window, Split View's third included, keeps the iPhone hub with the
 /// cover flow, and every iPhone keeps it, an iPhone in landscape too.
 enum MediathekLayout {
-    /// The wide layout (`LayoutMode`), for the one caller that still asks this way: BlogTab, left
-    /// alone while ios#397 rebuilds the blog's web view host. New code reads `\.layoutMode`.
-    @MainActor
-    static func applies(_ sizeClass: UserInterfaceSizeClass?) -> Bool {
-        LayoutMode.of(sizeClass).isWide
-    }
-
     /// The hero's height for a window this wide and tall: 16:9 of a third of the width plus room
     /// for the title, never more than half the window, never less than 300 pt.
     static func heroHeight(width: CGFloat, height: CGFloat) -> CGFloat {
