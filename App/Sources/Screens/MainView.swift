@@ -180,7 +180,9 @@ struct MainView: View {
     /// the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
     /// in the system's tab bar at the top, not a sidebar (Thorsten, 2026-12-10).
     private var tabs: some View {
-        TabView(selection: $router.tab) {
+        // Through select(_:): the system sets the selection again when the selected tab is
+        // tapped, which the Blog tab answers on the iPad (ios#371).
+        TabView(selection: Binding(get: { router.tab }, set: { router.select($0) })) {
             // Wide: the Mediathek first, and where the app opens (Thorsten, 2026-12-10).
             if let session, router.wide {
                 Tab("Mediathek", systemImage: "tv", value: Router.Tab.mediathek) {
@@ -243,6 +245,7 @@ struct MainView: View {
         .onChange(of: MediathekLayout.applies(sizeClass) && router.isMember && session != nil, initial: true) { _, wide in
             router.wide = wide
         }
+        .onAppear { router.blogHome = { [weak web = model.blogWeb] in web?.goHome() } }
         // Wide: "Ich" is the profile button at the top right, level with the tab bar.
         .overlay(alignment: .topTrailing) {
             // Not over the search field the tab bar turns into (Thorsten, 2026-12-10).

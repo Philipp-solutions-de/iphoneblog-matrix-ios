@@ -208,6 +208,18 @@ final class Router: ObservableObject {
     @Published var forYouPath: [ForYouRoute] = []
     /// Blog: the open discussion on top of the blog.
     @Published var blogPath: [DiscussionRoute] = []
+    /// The Blog page to its start (BlogWebModel.goHome); MainView sets it.
+    var blogHome: (() -> Void)?
+
+    /// A tap on a tab. On the iPad's wide layout, which has no Blog logo, the selected Blog tab
+    /// tapped again leads back: first out of an open discussion, then to the Blog list (ios#371).
+    /// The iPhone keeps the logo for that and its tab does nothing new.
+    func select(_ new: Tab) {
+        if new == tab, new == .blog, wide {
+            if blogPath.isEmpty { blogHome?() } else { blogPath = [] }
+        }
+        tab = new
+    }
     /// Ich: the overview at the root, one of its pages on top (variant B, Thorsten 2026-12-06).
     @Published var mePath: [MePage] = []
     /// The Blog room's ID once known, so a push or a link into it opens the Blog tab.

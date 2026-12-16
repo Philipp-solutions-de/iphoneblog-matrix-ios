@@ -17,3 +17,6 @@ MediathekUITests/testMiniPlayerTakesRoomOnlyWhereItStands
 
 # The Blog page and an article clear the iPad's bars
 BlogLoadUITests/testPageTopsAndSidesClearTheBars
+
+# An article's way back to the Blog page: the bar's chevron and the Blog tab tapped again (ios#371)
+BlogLoadUITests/testArticleHasAVisibleWayBackToTheBlogPage
