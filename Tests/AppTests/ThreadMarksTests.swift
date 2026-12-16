@@ -41,24 +41,5 @@ final class ThreadMarksTests: XCTestCase {
         XCTAssertEqual(ThreadMarks.path(userID: "@me:x.de", roomID: "!a/b?c")?.contains("!a%2Fb%3Fc"), true)
     }
 
-    // MARK: Für dich's badge
-
-    private func mention(_ id: String, room: String, thread: String?, unread: Bool) -> MentionsModel.Mention {
-        MentionsModel.Mention(id: id, roomID: room, place: .room(roomID: room, name: nil), senderID: "@a:x", senderName: "A",
-                              body: "", date: Date(), threadRoot: thread, unread: unread)
-    }
-
-    private func thread(_ room: String, _ root: String, unread: Bool) -> InvolvedThread {
-        InvolvedThread(roomID: room, roomName: "r", rootEventID: root, rootText: "", rootSenderID: "@a:x", rootSenderName: nil,
-                       replies: 1, latestSenderID: nil, latestSenderName: nil, latestText: nil, lastActivity: Date(), isUnread: unread)
-    }
-
-    func testAMarkedThreadCountsOnceAndOnlyWhereFuerDichShowsIt() {
-        let threads = [thread("!a", "$1", unread: false), thread("!a", "$2", unread: true)]
-        let mentions = [mention("$m", room: "!b", thread: "$3", unread: false), mention("$n", room: "!b", thread: "$4", unread: true)]
-        XCTAssertEqual(ForYouModel.badge(mentions: mentions, threads: threads, marked: []), 2)
-        // $1 (read, yours) and $3 (read mention) count; $2 and $4 count already; $9 is nowhere.
-        let marked: Set = ["!a|$1", "!a|$2", "!b|$3", "!b|$4", "!c|$9"]
-        XCTAssertEqual(ForYouModel.badge(mentions: mentions, threads: threads, marked: marked), 4)
-    }
+    // Für dich's count no longer takes marks (a mark is Neu, ios#413): ForYouCountTests.
 }

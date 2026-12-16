@@ -14,8 +14,8 @@ final class CrossClientReadUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// A reply in my thread, read on the web: Für dich, its badge, the Threads tile and the #one
-    /// badge show it read in the app, without the app ever opening the thread.
+    /// A reply in my thread, read on the web: Für dich, its badge and the app icon show it read in
+    /// the app, without the app ever opening the thread.
     func testAThreadReadOnTheWebShowsReadInTheApp() throws {
         let (me, other) = try (TestServer.signIn(1), TestServer.signIn(2))
         defer { me.signOut(); other.signOut() }
@@ -24,7 +24,8 @@ final class CrossClientReadUITests: XCTestCase {
         // The room read up to my question, as the room screen leaves it.
         try me.readReceipt(root, in: room, thread: "main")
 
-        let reply = try other.send("Querlesen Antwort \(stamp)", in: room, thread: root)
+        // With a mention: Für dich lists notifications only (ios#413), and a thread I am in is not one by itself.
+        let reply = try other.send("Querlesen Antwort \(stamp)", in: room, mention: me.userID, thread: root)
 
         let app = launch()
         // The thread's own row: once the thread is read, #Allgemein's room row may show the
@@ -41,9 +42,8 @@ final class CrossClientReadUITests: XCTestCase {
         app.tabBars.buttons["Für dich"].tap()
         XCTAssertTrue(waitUntilRead(row), "a thread read on the web is still unread in Für dich")
         XCTAssertNotNil(waitForBadges(app) { $0.forYou < unread.forYou }, "Für dich's badge still counts it")
-        // The #one badge counts the room's messages; a thread reply read anywhere is not one of
-        // them (the web's room badge counts the main timeline only).
-        XCTAssertNotNil(waitForBadges(app) { $0.chat <= unread.chat }, "the #one badge still counts a reply read on the web")
+        // The icon follows (ios#413: the icon is Für dich's number).
+        XCTAssertNotNil(waitForBadges(app) { $0.icon == $0.forYou }, "the icon differs from Für dich's badge")
         SharedApp.drop()
     }
 
@@ -54,7 +54,7 @@ final class CrossClientReadUITests: XCTestCase {
         let stamp = Int(Date().timeIntervalSince1970)
         let root = try me.send("Querlesen App \(stamp)", in: room)
         try me.readReceipt(root, in: room, thread: "main")
-        let reply = try other.send("Querlesen App Antwort \(stamp)", in: room, thread: root)
+        let reply = try other.send("Querlesen App Antwort \(stamp)", in: room, mention: me.userID, thread: root)
 
         let app = launch()
         let row = self.row(app, "Querlesen App \(stamp)")
@@ -74,7 +74,7 @@ final class CrossClientReadUITests: XCTestCase {
 
     // MARK: - Helpers
 
-    private struct Badges { let forYou: Int; let chat: Int }
+    private struct Badges { let forYou: Int; let icon: Int }
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
@@ -95,13 +95,13 @@ final class CrossClientReadUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
-    /// The tab badges (MainView's debug.badges, "foryou=N chat=N") once `ok` holds, 30 s at most.
+    /// Für dich's badge and the icon (MainView's debug.badges, "foryou=N icon=N") once `ok` holds, 30 s at most.
     private func waitForBadges(_ app: XCUIApplication, _ ok: (Badges) -> Bool) -> Badges? {
         for _ in 0..<30 {
             let label = app.descendants(matching: .any)["debug.badges"].label
             let numbers = label.split(separator: " ").compactMap { $0.split(separator: "=").last.flatMap { Int($0) } }
             if numbers.count == 2 {
-                let badges = Badges(forYou: numbers[0], chat: numbers[1])
+                let badges = Badges(forYou: numbers[0], icon: numbers[1])
                 if ok(badges) { return badges }
             }
             sleep(1)
