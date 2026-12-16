@@ -391,7 +391,7 @@ enum OrientationGate {
         }
     }
     @MainActor static var mask: UIInterfaceOrientationMask {
-        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
+        if LayoutMode.onPad { return .all }
         return allowLandscape ? .allButUpsideDown : .portrait
     }
 }

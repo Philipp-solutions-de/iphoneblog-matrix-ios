@@ -219,7 +219,8 @@ final class ThreadsUITests: XCTestCase {
         let stamp = Int(Date().timeIntervalSince1970)
         let root = try other.send("Viel los \(stamp)", in: room)
         for (n, writer) in [third, me, other, third, me, other].enumerated() {
-            try writer.send("Antwort \(n + 1)", in: room, thread: root)
+            // The last one names the tester: Für dich lists notifications only (ios#413).
+            try writer.send("Antwort \(n + 1)", in: room, mention: n == 5 ? me.userID : nil, thread: root)
         }
         return (root, stamp)
     }

@@ -3,7 +3,9 @@
 # gets it when the holder gives it back or dies, only the holder can give it back, and a Mac
 # with two slots lets two jobs hold one each; with the shared directory (the Mac Studio) CI takes
 # only its own slot and sessions only theirs, the third session waits, and a killed session's
-# slot is free again; each session slot has its own simulator (#431).
+# slot is free again; each session slot has its own simulator (#431). The shared blocks (#406):
+# scripts/simulator.sh picks and names the run's simulator, xcodebuild-common.sh's pass_to_tests,
+# and scripts/homeserver.sh's profiles, all without a real simulator or Synapse.
 #   scripts/mac-runner/test-simulator-slot.sh
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -107,5 +109,87 @@ wait "$cwaiter"
 check "shared: the waiting CI job gets slot 1" '[[ "$(cat "$sh/1/pid")" == "$c2" && ! -e "$sh/3" ]]'
 session "$s3" give >/dev/null; slot "$c2" give >/dev/null
 check "shared: all free again" '[[ -z "$(ls "$sh" | grep -v slots)" ]]'
+
+# ---- The shared blocks (#406) ----
+repo="$here/../.."
+# simulator_pick against a fake xcrun: two iOS 27.2 runtimes (the general one and the Duo's
+# device-specific one), an older 26.0 that already has "perf-iphone-17-pro", and `simctl create`
+# recorded instead of run.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/xcrun" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "$2" == list ]]; then cat <<'JSON'
+{"runtimes": [
+  {"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4", "version": "27.2", "platform": "iOS", "isAvailable": true, "name": "iOS 27.2"},
+  {"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "version": "27.2", "platform": "iOS", "isAvailable": true, "name": "iOS 27.2"},
+  {"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-0", "version": "26.0", "platform": "iOS", "isAvailable": true, "name": "iOS 26.0"},
+  {"identifier": "com.apple.CoreSimulator.SimRuntime.watchOS-12-0", "version": "12.0", "platform": "watchOS", "isAvailable": true, "name": "watchOS 12.0"}],
+ "devicetypes": [{"name": "iPhone 17 Pro", "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"}],
+ "devices": {
+  "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+    {"name": "iPhone 17 Pro (slot 2)", "udid": "UDID-272-SLOT2", "isAvailable": true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-26-0": [
+    {"name": "iPhone 17 Pro (slot 3)", "udid": "UDID-260-SLOT3", "isAvailable": true},
+    {"name": "perf-iphone-17-pro", "udid": "UDID-260-PERF", "isAvailable": true}]}}
+JSON
+elif [[ "$2" == create ]]; then echo "$3|$4|$5" >> "$FAKE_LOG"; echo "UDID-NEW"
+fi
+FAKE
+chmod +x "$tmp/bin/xcrun"
+pick() { PATH="$tmp/bin:$PATH" FAKE_LOG="$tmp/creates" bash -c '. "$1/scripts/simulator.sh"; simulator_pick "${@:2}"' pick "$repo" "$@" 2>/dev/null; }
+rm -f "$tmp/creates"
+check "pick: the slot's simulator on the newest general runtime" '[[ "$(pick "iPhone 17 Pro (slot 2)" "iPhone 17 Pro")" == "com.apple.CoreSimulator.SimRuntime.iOS-27-2 UDID-272-SLOT2" ]]'
+check "pick: one on an older runtime does not count; made on the newest" '[[ "$(pick "iPhone 17 Pro (slot 3)" "iPhone 17 Pro")" == *" UDID-NEW" && "$(cat "$tmp/creates")" == "iPhone 17 Pro (slot 3)|com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro|com.apple.CoreSimulator.SimRuntime.iOS-27-2" ]]'
+rm -f "$tmp/creates"
+check "pick anywhere: perf's own simulator on any runtime, nothing made" '[[ "$(pick perf-iphone-17-pro "iPhone 17 Pro" anywhere)" == *" UDID-260-PERF" && ! -e "$tmp/creates" ]]'
+check "pick: an unknown type fails and makes nothing" '! pick "iPhone 99 (slot 2)" "iPhone 99" >/dev/null && [[ ! -e "$tmp/creates" ]]'
+
+# simulator_take: the slot first, then the name (simulator_pick stubbed: it echoes the name).
+take_run() { # what, type, udid, name, fallback, [anywhere] → "slot|name|device|recorded device"
+    bash -c '
+    cd "$1" && . scripts/session-slot.sh && . scripts/simulator.sh
+    simulator_pick() { echo "RT UDID[$1|${3:-}]"; }
+    simulator_take "${@:3}" 2>/dev/null
+    echo "$SESSION_SLOT_NUMBER|$sim_name|$sim_device|$(cat "$2/$SESSION_SLOT_NUMBER/device" 2>/dev/null)"
+    sleep "${TAKE_HOLD:-0}"' take "$repo" "$sh" "$@"
+}
+out="$(take_run "test" "iPhone 17 Pro" "" "" "iPhone 17 Pro")"
+check "take: a slot's run gets '<type> (slot N)' and records it" '[[ "$out" == "2|iPhone 17 Pro (slot 2)|UDID[iPhone 17 Pro (slot 2)|]|UDID[iPhone 17 Pro (slot 2)|]" ]]'
+check "take: the slot is given back when the run ends" '[[ ! -e "$sh/2" ]]'
+out="$(take_run "test" "iPhone 17 Pro" "" "Runner Sim" "iPhone 17 Pro")"
+check "take: a given name (DEVICE_NAME) wins over the slot's" '[[ "$out" == "2|Runner Sim|UDID[Runner Sim|]|UDID[Runner Sim|]" ]]'
+out="$(take_run "test" "iPhone 17 Pro" "GIVEN-UDID" "" "iPhone 17 Pro")"
+check "take: a given udid (DEVICE) is used as it is, nothing picked" '[[ "$out" == "2||GIVEN-UDID|GIVEN-UDID" ]]'
+out="$(CI=true take_run "perf" "iPhone 17 Pro" "" "" "perf-iphone-17-pro" anywhere)"
+check "take without a slot (CI): the fallback name, anywhere" '[[ "$out" == "|perf-iphone-17-pro|UDID[perf-iphone-17-pro|anywhere]|" ]]'
+out="$(take_run "store" "iPhone 17 Pro Max" "" "" "iPhone 17 Pro Max" anywhere)"
+check "take in a slot: never anywhere, the slot's own on the newest runtime" '[[ "$out" == "2|iPhone 17 Pro Max (slot 2)|UDID[iPhone 17 Pro Max (slot 2)|]|"* ]]'
+# Two runs at once (build.sh and perf.sh, say): two slots, two simulators.
+names="$(TAKE_HOLD=3 take_run "ui" "iPhone 17 Pro" "" "" "iPhone 17 Pro" & TAKE_HOLD=3 take_run "perf" "iPhone 17 Pro" "" "" "perf-iphone-17-pro" anywhere & wait)"
+check "take: two runs at once, two slots and two simulators" '[[ "$(cut -d"|" -f1,2 <<<"$names" | sort | paste -sd , -)" == "2|iPhone 17 Pro (slot 2),3|iPhone 17 Pro (slot 3)" ]]'
+check "take: both slots given back" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
+
+# pass_to_tests: only what is set, under TEST_RUNNER_.
+out="$(IPHONEBLOG_TEST_USER=tester IPHONEBLOG_TEST_ROOM2= bash -c '. "$1/scripts/xcodebuild-common.sh"
+    pass_to_tests TEST_USER TEST_ROOM2 ONE_ALIAS; env | grep "^TEST_RUNNER_" | sort | paste -sd , -' x "$repo")"
+check "pass_to_tests: a set variable passes, an empty or unset one does not" '[[ "$out" == "TEST_RUNNER_IPHONEBLOG_TEST_USER=tester" ]]'
+out="$(SPM_DIR=/tmp/spm bash -c '. "$1/scripts/xcodebuild-common.sh"; echo "${xcodebuild_common[*]} ${simulator_signing[*]}"' x "$repo")"
+check "xcodebuild-common: SPM_DIR and the simulator signing" '[[ "$out" == *"-clonedSourcePackagesDirPath /tmp/spm"* && "$out" == *"CODE_SIGN_IDENTITY=-"* && "$out" == *"ARCHS=arm64"* ]]'
+
+# homeserver.sh: the profiles, without starting Synapse; a copy, so no server of this checkout
+# is stopped. `stop` kills the pid in the profile's own folder and no other.
+mkdir -p "$tmp/hs/scripts" "$tmp/hs/build/synapse" "$tmp/hs/build/perf-synapse"
+cp "$repo/scripts/homeserver.sh" "$tmp/hs/scripts/"
+"$tmp/hs/scripts/homeserver.sh" nope start 2>/dev/null; status=$?
+check "homeserver.sh: an unknown profile is refused" '[[ "$status" == 2 ]]'
+worker; t=$!; worker; q=$!
+echo "$t" > "$tmp/hs/build/synapse/homeserver.pid"; echo "$q" > "$tmp/hs/build/perf-synapse/homeserver.pid"
+"$tmp/hs/scripts/homeserver.sh" perf stop; status=$?; sleep 1
+check "homeserver.sh perf stop: perf's server only" '[[ "$status" == 0 ]] && ! kill -0 "$q" 2>/dev/null && kill -0 "$t" 2>/dev/null'
+"$tmp/hs/scripts/homeserver.sh" test stop; status=$?; sleep 1
+check "homeserver.sh test stop: the test server" '[[ "$status" == 0 ]] && ! kill -0 "$t" 2>/dev/null'
+"$tmp/hs/scripts/homeserver.sh" store stop; status=$?
+check "homeserver.sh store stop with nothing running" '[[ "$status" == 0 ]]'
+check "homeserver.sh: the old names call it with their profile" 'grep -q "homeserver.sh\" test" "$repo/scripts/test-homeserver.sh" && grep -q "homeserver.sh\" store" "$repo/scripts/store-homeserver.sh"'
 
 (( fails == 0 )) && echo "all simulator-slot tests passed" || { echo "$fails failed"; exit 1; }

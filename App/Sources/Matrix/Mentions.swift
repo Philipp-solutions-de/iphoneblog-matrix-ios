@@ -5,9 +5,12 @@ import MatrixRustSDK
 import OSLog
 import UIKit
 
-/// @Mentions (preview 4): every event that mentions me, newest first, from the server's
-/// notification list (`GET /notifications?only=highlight`). The server keeps it across devices
-/// and marks an entry read once my read receipt passes it.
+/// Für dich's notifications (ios#413, rules v2 of 2026-12-15): every message the account's push
+/// rules made a notification, newest first, from the server's list (`GET /notifications`, not
+/// only highlights): mentions and replies, every message of a room on "Alle", the replies in a
+/// followed thread, new articles; nothing of a room on "Aus". The server keeps it across devices.
+/// Unread = not covered by this account's receipts (ReadState, #412). The type keeps its old name:
+/// a highlight is still a mention (`highlight`).
 @MainActor
 final class MentionsModel: ObservableObject {
     struct Mention: Identifiable, Equatable {
@@ -33,17 +36,28 @@ final class MentionsModel: ObservableObject {
         /// The thread it was said in, if any.
         let threadRoot: String?
         /// No receipt of this account at or after it ("read up to here", Thorsten's decision A,
-        /// 2026-11-17); see `withReadState`.
+        /// 2026-11-17), as `ReadState` knows it (ios#412).
         var unread: Bool
+        /// A mention of me or a reply to me (the push rule's highlight tweak); else a message of a
+        /// room on "Alle", a reply in a followed thread, a new article.
+        var highlight = true
+        /// A new article on the Blog room's timeline; `place` is its discussion.
+        var isArticle = false
+
+        /// What a row of Für dich groups by: the thread, an article (each its own row), or nil for
+        /// a room's own timeline.
+        var conversationRoot: String? { threadRoot ?? (isArticle ? id : nil) }
     }
 
     @Published private(set) var items: [Mention] = []
     @Published private(set) var hasLoaded = false
+    /// Für dich's number: its unread notifications, in messages (= its tab badge = the app icon).
     var unreadCount: Int { items.filter(\.unread).count }
 
     private weak var session: ChatSession?
     private var names: [String: String] = [:]
     private var watch: AnyCancellable?
+    private var readWatch: AnyCancellable?
     private var loading: Task<Void, Never>?
     private let log = Logger(subsystem: Brand.bundleID, category: "mentions")
 
@@ -57,11 +71,15 @@ final class MentionsModel: ObservableObject {
             .removeDuplicates()
             .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.reload() }
+        // A receipt from anywhere, this device's at once: read or not follows without a reload
+        // (ios#412; before, every receipt reloaded the list 1 s and 3 s later).
+        readWatch = ReadState.shared.$revision.dropFirst().removeDuplicates()
+            .sink { [weak self] _ in self?.applyReadState() }
         reload()
     }
 
-    /// "Alle als gelesen" (Thorsten, 2026-11-17: in build 133 it did nothing for thread replies).
-    /// Receipts for exactly what the list shows, under "read up to here": per thread a threaded
+    /// "Alle gelesen": every notification Für dich shows (Thorsten, 2026-11-17: in build 133 it
+    /// did nothing for thread replies). Receipts for exactly what the list shows, under "read up to here": per thread a threaded
     /// receipt on its newest unread mention, per room's own timeline a "main" one on its newest
     /// unread mention, as the web chat sends them. Failures are said, and the list reloads.
     func markAllRead() async {
@@ -74,29 +92,34 @@ final class MentionsModel: ObservableObject {
         let unread = mentions.filter(\.unread)
         guard !unread.isEmpty else { return }
         let receipts = Self.receipts(for: unread)
-        let ids = Set(unread.map(\.id))
-        items = items.map { var mention = $0; if ids.contains(mention.id) { mention.unread = false }; return mention }
+        // Read here at once (ReadState); a receipt the server did not take is put back.
+        let state = ReadState.shared
+        let sent = receipts.map { state.sending(roomID: $0.roomID, root: $0.root, upTo: $0.upTo) }
         let background = UIApplication.shared.beginBackgroundTask(withName: "mentions-read")
-        var failed = 0
-        for receipt in receipts {
+        var failed: [ChatReadUndo] = []
+        for (receipt, pending) in zip(receipts, sent) {
             do {
                 _ = try await session.api("POST", receipt.path, body: receipt.body)
             } catch {
-                failed += 1
+                failed.append(pending)
             }
         }
         UIApplication.shared.endBackgroundTask(background)
-        if failed > 0 {
+        if !failed.isEmpty {
+            for undo in failed { undo(nil) }
             session.router.notice = "Nicht alles ließ sich als gelesen markieren. Versuch es gleich noch einmal."
-            log.error("mark all read: \(failed, privacy: .public) of \(receipts.count, privacy: .public) receipts failed")
+            log.error("mark all read: \(failed.count, privacy: .public) of \(receipts.count, privacy: .public) receipts failed")
         }
-        try? await Task.sleep(for: .seconds(1))
-        reload()
     }
 
     struct Receipt: Equatable {
         let path: String
         let body: Data
+        let roomID: String
+        /// The thread, nil for the room's timeline ("main").
+        let root: String?
+        /// The time of the mention it is on: read up to there.
+        let upTo: Date
     }
 
     /// The receipts that mark these mentions read: newest per thread, newest per room timeline.
@@ -119,81 +142,43 @@ final class MentionsModel: ObservableObject {
         var result: [Receipt] = []
         for (_, mention) in newest.sorted(by: { $0.key < $1.key }) {
             guard let path = path(mention.roomID, mention.id) else { continue }
-            if let root = mention.threadRoot {
-                result.append(Receipt(path: path, body: body(root)))
-            } else {
-                result.append(Receipt(path: path, body: body("main")))
-            }
+            result.append(Receipt(path: path, body: body(mention.threadRoot ?? "main"), roomID: mention.roomID,
+                                  root: mention.threadRoot, upTo: mention.date))
         }
         return result
-    }
-
-    /// A timeline sent a read receipt (ChatKitReads.seen). The server marks the mentions up to
-    /// it read, in a room and in a thread; the list reloads, once soon and once when the receipt
-    /// has surely landed, so the badge follows without waiting for a room count to move.
-    func didSee(roomID: String, threadRoot: String?, eventID: String) async {
-        for delay in [1.0, 3.0] {
-            try? await Task.sleep(for: .seconds(delay))
-            reload()
-        }
     }
 
     // MARK: Read state
 
-    /// Read or not, from the account's own receipts, as the web chat does. Synapse's own read flag
-    /// in /notifications is not usable: it takes one receipt row per room, whichever the database
-    /// returns last, of any thread (receipts.py, _get_receipts_for_user_with_orderings; measured by
-    /// the web session, 2026-11-17). A mention is read once a receipt of this account (public or
-    /// private, any device) is at or after it: the thread's or the unthreaded one for a thread
-    /// reply, the main timeline's or the unthreaded one for a room message. "At or after" compares
-    /// the server times of the two events.
-    private var eventTimes: [String: Date] = [:]
-
-    private func withReadState(_ mentions: [Mention], session: ChatSession) async -> [Mention] {
-        var newest: [String: Date] = [:] // "room|thread" → time of the newest receipted event
-        func receiptTime(room: Room, roomID: String, thread: ReceiptThread, key: String) async -> Date? {
-            if let known = newest[key] { return known == .distantPast ? nil : known }
-            var best: Date?
-            for type in [ReceiptType.read, .readPrivate] {
-                guard let receipt = try? await room.loadUserReceipt(receiptType: type, thread: thread, userId: session.userID),
-                      let time = await eventTime(receipt.eventId, roomID: roomID, session: session) else { continue }
-                best = max(best ?? time, time)
-            }
-            newest[key] = best ?? .distantPast
-            return best
+    /// Read or not, from the account's own receipts, as the web chat does (ReadState, ios#412).
+    /// Synapse's own read flag in /notifications is not usable: it takes one receipt row per room,
+    /// whichever the database returns last, of any thread (receipts.py,
+    /// _get_receipts_for_user_with_orderings; measured by the web session, 2026-11-17). A mention
+    /// is read once a receipt of this account (public or private, any device) is at or after it:
+    /// the thread's or the unthreaded one for a thread reply, the main timeline's or the
+    /// unthreaded one for a room message.
+    private func withReadState(_ mentions: [Mention]) async -> [Mention] {
+        let state = ReadState.shared
+        var asked = Set<String>()
+        for mention in mentions {
+            state.noteEventTime(mention.id, mention.date)
+            guard asked.insert(mention.roomID + "|" + (mention.threadRoot ?? "main")).inserted else { continue }
+            await state.refresh(roomID: mention.roomID, root: mention.threadRoot)
         }
-        var result: [Mention] = []
-        for var mention in mentions {
-            guard let room = try? session.client.getRoom(roomId: mention.roomID) else {
-                result.append(mention)
-                continue
-            }
-            let own: (ReceiptThread, String) = mention.threadRoot.map { (.thread(threadRootEventId: $0), $0) } ?? (.main, "main")
-            var read = false
-            for (thread, name) in [own, (.unthreaded, "unthreaded")] where !read {
-                if let time = await receiptTime(room: room, roomID: mention.roomID, thread: thread, key: mention.roomID + "|" + name) {
-                    read = time >= mention.date
-                }
-            }
-            mention.unread = !read
-            result.append(mention)
-        }
-        return result
+        return Self.withReadState(mentions, state: state)
     }
 
-    /// An event's server time, from @Mentions itself or the server, kept for the app's run.
-    func eventTime(_ eventID: String, roomID: String, session: ChatSession) async -> Date? {
-        if let known = eventTimes[eventID] { return known }
-        if let listed = items.first(where: { $0.id == eventID }) { return listed.date }
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
-        guard let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let event = eventID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(event)"),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let ts = json["origin_server_ts"] as? Double else { return nil }
-        let date = Date(timeIntervalSince1970: ts / 1000)
-        eventTimes[eventID] = date
-        return date
+    static func withReadState(_ mentions: [Mention], state: ReadState) -> [Mention] {
+        mentions.map { mention in
+            var mention = mention
+            mention.unread = state.isUnread(roomID: mention.roomID, root: mention.threadRoot, date: mention.date)
+            return mention
+        }
+    }
+
+    private func applyReadState() {
+        let result = Self.withReadState(items, state: .shared)
+        if result != items { items = result }
     }
 
     func reload() {
@@ -201,18 +186,31 @@ final class MentionsModel: ObservableObject {
         loading = Task { await load() }
     }
 
+    /// Pages on while every notification of a page is unread, so all unread ones are in (the
+    /// web's loadUnreadNotifications), at most `maxPages` pages of 50.
+    static let maxPages = 4
+
     private func load() async {
         guard let session else { return }
         do {
-            let data = try await session.api("GET", "/_matrix/client/v3/notifications?only=highlight&limit=50")
-            let page = try JSONDecoder().decode(NotificationPage.self, from: data)
             var result: [Mention] = []
-            for entry in page.notifications {
-                guard let mention = await mention(from: entry, session: session) else { continue }
-                result.append(mention)
+            var from: String?
+            for _ in 0..<Self.maxPages {
+                var path = "/_matrix/client/v3/notifications?limit=50"
+                if let token = from?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) { path += "&from=\(token)" }
+                let data = try await session.api("GET", path)
+                let page = try JSONDecoder().decode(NotificationPage.self, from: data)
+                var fresh: [Mention] = []
+                for entry in page.notifications {
+                    guard let mention = await mention(from: entry, session: session) else { continue }
+                    fresh.append(mention)
+                }
+                fresh = await withReadState(fresh)
+                result += fresh
+                guard !Task.isCancelled else { return }
+                from = page.nextToken
+                if from == nil || fresh.contains(where: { !$0.unread }) { break }
             }
-            result = await withReadState(result, session: session)
-            guard !Task.isCancelled else { return }
             if result != items { items = result }
             hasLoaded = true
         } catch {
@@ -221,19 +219,43 @@ final class MentionsModel: ObservableObject {
         }
     }
 
+    /// A notification Für dich lists: a message by someone else, not an edit (reactions, edits
+    /// and notices stay quiet under the rules anyway; a rule written elsewhere may not).
+    nonisolated static func isNotification(type: String?, relType: String?, sender: String, me: String) -> Bool {
+        type == "m.room.message" && relType != "m.replace" && sender != me
+    }
+
+    /// The push rule set the highlight tweak: a mention of me or a reply to me.
+    nonisolated static func isHighlight(_ actions: [Any]) -> Bool {
+        actions.contains { action in
+            guard let tweak = action as? [String: Any], tweak["set_tweak"] as? String == "highlight" else { return false }
+            return (tweak["value"] as? Bool) ?? true
+        }
+    }
+
     private func mention(from entry: NotificationPage.Entry, session: ChatSession) async -> Mention? {
         let event = entry.event
-        guard event.sender != session.userID, let raw = event.content?.body else { return nil }
+        guard Self.isNotification(type: event.type, relType: event.content?.relatesTo?.relType,
+                                  sender: event.sender, me: session.userID),
+              let raw = event.content?.body ?? event.content?.article?.title else { return nil }
         // Any client's message as plain text, mentions as "@Name" (PushText, the one preview helper).
         let body = PushText.plain(body: raw, formattedBody: event.content?.formattedBody)
         // No direct messages in this app (Thorsten, 2026-11-16): a mention in one stays out.
         if session.rooms.rooms.first(where: { $0.id == entry.roomId })?.isDirect == true { return nil }
         let thread = event.content?.relatesTo?.relType == "m.thread" ? event.content?.relatesTo?.eventId : nil
         let place: Mention.Place
+        var isArticle = false
         if entry.roomId == session.blogRoomID {
-            guard let root = thread else { return nil }
-            let title = await threadTitle(root)
-            place = .discussion(rootEventID: root, title: title)
+            if let root = thread {
+                let title = await threadTitle(root)
+                place = .discussion(rootEventID: root, title: title)
+            } else if let article = event.content?.article {
+                // A new article ("Neue Artikel" on): its row opens its discussion.
+                isArticle = true
+                place = .discussion(rootEventID: event.eventId, title: article.title)
+            } else {
+                return nil
+            }
         } else if session.rooms.channelIDs.contains(entry.roomId) {
             let name = session.oneRooms.first { $0.id == entry.roomId }?.name
                 ?? session.rooms.rooms.first { $0.id == entry.roomId }?.name
@@ -246,7 +268,8 @@ final class MentionsModel: ObservableObject {
                        body: body,
                        mentioned: PushText.mentions(body: raw, formattedBody: event.content?.formattedBody),
                        date: Date(milliseconds: event.originServerTs ?? entry.ts),
-                       threadRoot: thread, unread: !entry.read)
+                       threadRoot: thread, unread: !entry.read,
+                       highlight: Self.isHighlight(entry.actions), isArticle: isArticle)
     }
 
     /// An article's title by its thread root, fetched once per app run.
@@ -281,18 +304,58 @@ final class MentionsModel: ObservableObject {
             let read: Bool
             let roomId: String
             let ts: Int64
+            /// The push rule's actions, as JSON values ("notify", {"set_tweak": …}).
+            let actions: [Any]
 
-            enum CodingKeys: String, CodingKey { case event, read, roomId = "room_id", ts }
+            enum CodingKeys: String, CodingKey { case event, read, roomId = "room_id", ts, actions }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                event = try container.decode(Event.self, forKey: .event)
+                read = try container.decode(Bool.self, forKey: .read)
+                roomId = try container.decode(String.self, forKey: .roomId)
+                ts = try container.decode(Int64.self, forKey: .ts)
+                actions = (try? container.decode([Action].self, forKey: .actions))?.map(\.value) ?? []
+            }
+        }
+
+        /// One push action: a string, or a tweak object of strings and booleans.
+        struct Action: Decodable {
+            let value: Any
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if let text = try? container.decode(String.self) {
+                    value = text
+                } else if let tweak = try? container.decode([String: Tweak].self) {
+                    value = tweak.mapValues(\.value)
+                } else {
+                    value = NSNull()
+                }
+            }
+        }
+
+        struct Tweak: Decodable {
+            let value: Any
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if let flag = try? container.decode(Bool.self) { value = flag }
+                else if let text = try? container.decode(String.self) { value = text }
+                else if let number = try? container.decode(Double.self) { value = number }
+                else { value = NSNull() }
+            }
         }
 
         struct Event: Decodable {
             let eventId: String
             let sender: String
+            let type: String?
             let originServerTs: Int64?
             let content: Content?
 
             enum CodingKeys: String, CodingKey {
-                case eventId = "event_id", sender, originServerTs = "origin_server_ts", content
+                case eventId = "event_id", sender, type, originServerTs = "origin_server_ts", content
             }
         }
 
@@ -300,8 +363,16 @@ final class MentionsModel: ObservableObject {
             let body: String?
             let formattedBody: String?
             let relatesTo: Relation?
+            let article: Article?
 
-            enum CodingKeys: String, CodingKey { case body, formattedBody = "formatted_body", relatesTo = "m.relates_to" }
+            enum CodingKeys: String, CodingKey {
+                case body, formattedBody = "formatted_body", relatesTo = "m.relates_to", article = "de.iphoneblog.article"
+            }
+        }
+
+        /// The bot's field on an article (BlogAPI).
+        struct Article: Decodable {
+            let title: String?
         }
 
         struct Relation: Decodable {
@@ -312,6 +383,9 @@ final class MentionsModel: ObservableObject {
         }
 
         let notifications: [Entry]
+        let nextToken: String?
+
+        enum CodingKeys: String, CodingKey { case notifications, nextToken = "next_token" }
     }
 }
 

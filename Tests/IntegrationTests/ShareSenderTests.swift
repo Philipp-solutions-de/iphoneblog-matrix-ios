@@ -74,7 +74,16 @@ final class ShareSenderTests: XCTestCase {
         // The room goes; signed out, the sheet offers no rooms.
         _ = try? await session.api("POST", "/_matrix/client/v3/rooms/\(encoded)/leave", body: Data("{}".utf8))
         _ = try? await session.api("POST", "/_matrix/client/v3/rooms/\(encoded)/forget", body: Data("{}".utf8))
+        // Sign-out clears everything on the device (ios#403 pins it): keychain, Matrix store,
+        // warm start, the share sheet's rooms, the state.
+        let stored = try XCTUnwrap(store.load())
+        let paths = try StorePaths(storeID: stored.storeID)
         await model.signOut()
         XCTAssertNil(ShareTargets.load(for: session.userID))
+        XCTAssertNil(store.load(), "the keychain still holds the session")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.data.path), "the Matrix store is still there")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.cache.path), "the Matrix cache is still there")
+        XCTAssertNil(WarmStart.load(for: session.userID))
+        guard case .signedOut = model.state else { return XCTFail("not signed out: \(model.state)") }
     }
 }

@@ -139,7 +139,7 @@ final class Router: ObservableObject {
     static let wideTabs: Set<Tab> = [.foyer, .threads, .mediathek]
 
     /// An iPad's regular-width window with a member signed in: Foyer, Threads and "Mediathek"
-    /// instead of "one" (MainView sets it; MediathekLayout decides wide). Rooms and threads
+    /// instead of "one" (MainView sets it from `LayoutMode.wideTabs`). Rooms and threads
     /// opened from anywhere then land in the Foyer, the room list in its sidebar.
     @Published var wide = false {
         didSet {
@@ -272,10 +272,12 @@ final class Router: ObservableObject {
     @Published var notice: String?
     /// The sign-in sheet, offered where reading ends and writing would start.
     @Published var showSignIn = false
-    /// The tab badges: #one-Chat's unread messages and unread @Mentions. ChatSession keeps them
-    /// current; MainView observes only the router, so they live here.
-    @Published var chatBadge = 0
+    /// Für dich's badge: its unread notifications, in messages (ios#413). The #one tab carries
+    /// none; its tiles show what is new. ChatSession keeps it current; MainView observes only the
+    /// router, so it lives here.
     @Published var forYouBadge = 0
+    /// What the app last wrote on its icon: the same number (ios#413), for the UI tests.
+    @Published var iconBadge = 0
     /// A #one member: only members see #one-Chat and @Mentions (Thorsten, 2026-11-16). Set by
     /// ChatSession whenever membership changes, so the tabs follow without a restart.
     @Published var isMember = false {
@@ -702,8 +704,8 @@ final class Router: ObservableObject {
         threadsSelection = nil
         mediathekPath = []
         showMe = false
-        chatBadge = 0
         forYouBadge = 0
+        iconBadge = 0
         isMember = false
         moderation = nil
         profile = nil

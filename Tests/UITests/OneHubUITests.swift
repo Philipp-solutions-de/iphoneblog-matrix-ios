@@ -62,8 +62,8 @@ final class OneHubUITests: XCTestCase {
         let root = try other.send("Faden ohne Bild", in: allgemein)
         try other.send("Antwort ohne Bild", in: allgemein, thread: root)
         // The app's own switch: XCUIDevice.appearance left the simulator light (2026-11-20).
-        // An unread message in #Allgemein each round, so "one" carries its badge: with "one"
-        // selected the badge was teal beside the rooms' red ones (2026-12-02).
+        // An unread message in #Allgemein each round, so its tile carries a count (the one tab no
+        // badge since ios#413).
         let member = try TestServer.signIn(2)
         addTeardownBlock { member.signOut() }
         for name in ["light", "dark"] {
@@ -72,11 +72,9 @@ final class OneHubUITests: XCTestCase {
                                   "IPHONEBLOG_APPEARANCE": name, "IPHONEBLOG_EXPOSE_BADGES": "1"])
             let flow = app.descendants(matching: .any)["one.coverflow"]
             XCTAssertTrue(flow.waitForExistence(timeout: 120), "no cover flow")
-            let badges = app.descendants(matching: .any)["debug.badges"]
-            let deadline = Date().addingTimeInterval(60)
-            func chatBadge() -> Int { Int(badges.exists ? badges.label.components(separatedBy: "chat=").last ?? "" : "") ?? 0 }
-            while chatBadge() == 0, Date() < deadline { sleep(1) }
-            XCTAssertGreaterThan(chatBadge(), 0, "the one tab has no unread badge (\(name)): \(badges.exists ? badges.label : "no debug.badges")")
+            // The one tab has no badge (ios#413): the room's tile carries its new messages.
+            let tile = app.buttons.matching(NSPredicate(format: "identifier == 'one.room.Allgemein' AND label CONTAINS 'ungelesen'")).firstMatch
+            XCTAssertTrue(tile.waitForExistence(timeout: 60), "the Allgemein tile shows no new messages (\(name))")
             sleep(2)
             check(app, "one-\(name)")
             // The one tab's icon red, its badge red too (#306, 2026-12-09: no teal on the #one tab).

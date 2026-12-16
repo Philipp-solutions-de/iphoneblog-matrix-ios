@@ -40,7 +40,8 @@ final class TwoThreadsUITests: XCTestCase {
         let stamp = Int.random(in: 10000...99999)
         let text = "\(label) \(stamp)", reply = "Antwort von Anna \(stamp)"
         let root = try me.send(text, in: room)
-        try anna.send(reply, in: room, thread: root)
+        // A mention: Für dich lists notifications only (ios#413).
+        try anna.send(reply, in: room, mention: me.userID, thread: root)
         return (root, text, reply)
     }
 

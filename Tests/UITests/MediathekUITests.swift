@@ -204,7 +204,8 @@ final class MediathekUITests: XCTestCase {
         let stamp = Int(Date().timeIntervalSince1970)
         let root = try anna.send("Karte Wurzel \(stamp)", in: room)
         try me.send("Karte dabei \(stamp)", in: room, thread: root)
-        try anna.send("Karte Antwort \(stamp)", in: room, thread: root)
+        // The reply names the tester: Für dich lists notifications only (ios#413).
+        try anna.send("Karte Antwort \(stamp)", in: room, mention: me.userID, thread: root)
         return stamp
     }
 

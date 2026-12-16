@@ -107,7 +107,12 @@ final class DiscussionUITests: XCTestCase {
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "blog page not loaded")
         let link = web.links["Diskussion 2"]
-        for _ in 0..<6 where !link.isHittable { web.swipeUp(velocity: .slow) }
+        // Hittable is not enough: since "Weiterlesen 2" (#327) the link sits at the screen's
+        // lower edge, behind the floating tab bar, and the tap landed on the bar (ios#453).
+        // Up to the middle, as testReaderOpensDiscussionAndSwipesBack does.
+        let clear = { link.isHittable && link.frame.maxY < app.frame.height * 0.6 }
+        for _ in 0..<6 where !clear() { web.swipeUp(velocity: .slow) }
+        XCTAssertTrue(clear(), "Diskussion 2 not reached")
         link.tap()
         let play = app.buttons["card.video.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 20), "the card shows no video")

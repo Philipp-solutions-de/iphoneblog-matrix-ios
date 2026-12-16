@@ -89,6 +89,8 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     private var refreshWatch: NSObjectProtocol?
+    /// Removes delivered pushes this account has read (ios#417).
+    private let readPushes = ReadPushSweeper()
 
     var roomListService: RoomListService {
         // Only read after start(); the views exist only once sync runs.
@@ -129,6 +131,8 @@ final class ChatSession: ObservableObject, ChatHost {
             await resolveRooms()
             StartTrace.mark("rooms resolved")
         }
+        // The one receipt lookup for mentions and threads (ios#412), before anything asks it.
+        attachReadState()
         // Both sets of views: "one" shows Element's, "two" ours (ChatScreens).
         for screens in ChatScreens.all { try await screens.start(host: self) }
         StartTrace.mark("chat screens ready")
@@ -137,6 +141,8 @@ final class ChatSession: ObservableObject, ChatHost {
         threadMarks.attach(to: self)
         forYou.attach(to: self)
         notificationPrefs.attach(to: self)
+        // Pushes read elsewhere leave the lock screen (ios#417).
+        readPushes.attach(roomsChanged: rooms.$rooms.map { _ in () }.eraseToAnyPublisher())
         // The #one rooms, the bots, the name and the picture load beside the screens, not before
         // them: each is a round trip, and the app showed a spinner for all of them in a row,
         // about a second on a phone before #one could open a room (2026-11-20, docs/performance.md).
@@ -268,23 +274,17 @@ final class ChatSession: ObservableObject, ChatHost {
         oneRoomNames = rooms.$rooms
             .receive(on: RunLoop.main)
             .sink { [weak self] summaries in self?.nameOneRooms(from: summaries) }
-        // The tab badges and each room's mention count follow the room list and @Mentions.
-        badgeWatch = rooms.$rooms.combineLatest(mentions.$items, $isOneMember, forYou.$threads)
-            .combineLatest(threadMarks.$marked)
+        // Für dich's badge and the app icon: one number, its unread notifications, in messages
+        // (ios#413). The #one tab has no badge; each room's mention count follows the mentions.
+        badgeWatch = mentions.$items
             .receive(on: RunLoop.main)
-            .sink { [weak self] values, marked in
-                let (rooms, items, member, threads) = values
+            .sink { [weak self] items in
                 guard let self else { return }
-                let byRoom = items.filter(\.unread).reduce(into: [String: Int]()) { $0[$1.roomID, default: 0] += 1 }
+                let byRoom = items.filter { $0.unread && $0.highlight }.reduce(into: [String: Int]()) { $0[$1.roomID, default: 0] += 1 }
                 self.rooms.serverMentions = byRoom
-                // Every #one room counts towards the #one-Chat badge.
-                let channels = self.rooms.channelIDs
-                let chat = member ? rooms.filter { channels.contains($0.id) }.reduce(0) { $0 + $1.unreadMessages } : 0
-                // Für dich: unread mentions, threads with new replies, threads marked "ungelesen".
-                let unread = ForYouModel.badge(mentions: items, threads: threads, marked: marked)
-                if router.chatBadge != chat { router.chatBadge = chat }
+                let unread = ForYouModel.count(items)
                 if router.forYouBadge != unread { router.forYouBadge = unread }
-                self.setIconBadge(chat + unread)
+                self.setIconBadge(unread)
             }
         membershipTimer = Task { [weak self] in
             while !Task.isCancelled {
@@ -572,6 +572,7 @@ final class ChatSession: ObservableObject, ChatHost {
 
     func stop() async {
         stopped = true
+        readPushes.detach()
         articleReads.stop()
         authGuard.cancel()
         restartTask?.cancel()
@@ -677,7 +678,6 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
-        Task { await mentions.didSee(roomID: roomID, threadRoot: threadRootEventID, eventID: eventID) }
         if threadRootEventID == nil {
             Task { await catchUpUnthreadedReceipt(roomID: roomID, eventID: eventID, isPrivate: isPrivate) }
         }
@@ -685,7 +685,8 @@ final class ChatSession: ObservableObject, ChatHost {
 
     // MARK: The app icon's badge
 
-    /// The app icon's number follows the tab badges while the app runs. A push sets it to the
+    /// The app icon's number is Für dich's (ios#413; Thorsten 2026-12-15: "Für dich only"), not
+    /// the sum of the tab badges, while the app runs. A push sets it to the
     /// server's unread count, and the app never set it back: with everything read, the icon
     /// kept its "1" (Thorsten, #bugs 2026-12-02, "In the App all is read."). Zero clears it.
     private func setIconBadge(_ count: Int) {
@@ -700,6 +701,7 @@ final class ChatSession: ObservableObject, ChatHost {
 
     private func writeIconBadge(_ count: Int?) {
         guard let count else { return }
+        router.iconBadge = count
         Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
     }
 

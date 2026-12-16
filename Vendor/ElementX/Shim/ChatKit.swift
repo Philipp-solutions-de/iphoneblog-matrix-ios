@@ -271,17 +271,15 @@ public enum ChatKitLinks {
 }
 
 /// What the reader has seen: called after a timeline sent its read receipt, with the room, the
-/// thread root (nil for the room's own timeline) and the newest visible event. The app keeps
-/// @Mentions in step: the server marks mentions up to the receipt read, but a thread's receipt
-/// changes no room count the list would otherwise follow.
+/// thread root (nil for the room's own timeline) and the newest visible event. The receipt itself
+/// is already in `ReadState`, so @Mentions and the thread counts follow at once (ios#412); the app
+/// sends the unthreaded receipt after it.
 public enum ChatKitReads {
     /// Room, thread root (nil for the room's timeline), event, and whether the receipt was private.
     public static var seen: ((String, String?, String, Bool) -> Void)?
     /// Whether this timeline (room, thread root or nil) is the screen the reader sees now: a
     /// timeline kept alive behind another tab or screen sends no read receipt.
     public static var isOnScreen: ((String, String?) -> Bool)?
-    /// A read receipt from "Gelesen" did not reach the server: the text to show the reader.
-    public static var failed: ((String) -> Void)?
 }
 
 /// "Kontaktdaten an <Name> senden" from a long press on a sender's name or avatar. The app sets it and

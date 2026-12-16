@@ -10,7 +10,7 @@ struct MiniPlayerHost: ViewModifier {
     @ObservedObject var router: Router
     @ObservedObject private var keyboard = KeyboardPresence.shared
 
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.layoutMode) private var layout
 
     /// Above the floating tab bar (iOS 26: about 62 pt over the bottom safe area).
     private static let overTabBar: CGFloat = 66
@@ -41,7 +41,7 @@ struct MiniPlayerHost: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let corner = MediathekLayout.applies(sizeClass)
+        let corner = layout.isWide
         return content.overlay(alignment: corner ? .bottomTrailing : .bottom) {
             if let player = players.nowPlaying, Self.showsCard(players, router: router) {
                 MiniPlayer(player: player, router: router, players: players)
@@ -82,7 +82,7 @@ struct MiniPlayerRoom: ViewModifier {
     /// With the keyboard up the card is gone, and so is its room: the field sits on the keyboard.
     @ObservedObject private var keyboard = KeyboardPresence.shared
     @ObservedObject private var card = MiniPlayerCard.shared
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.layoutMode) private var layout
     /// This screen's frame in the window, and its foot without the safe area below it.
     @State private var place = MiniPlayerCard.Place()
     /// False: the screen's columns keep the room themselves (the wide layout's list tabs).
@@ -102,7 +102,7 @@ struct MiniPlayerRoom: ViewModifier {
 
     private var room: CGFloat {
         guard on, MiniPlayerHost.showsCard(players, router: router) else { return 0 }
-        guard MediathekLayout.applies(sizeClass) else { return MiniPlayerHost.room }
+        guard layout.isWide else { return MiniPlayerHost.room }
         return Self.cornerRoom(screen: place.frame, foot: place.foot, card: card.frame)
     }
 

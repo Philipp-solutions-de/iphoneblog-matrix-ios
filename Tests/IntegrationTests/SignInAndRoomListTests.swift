@@ -67,13 +67,15 @@ final class SignInAndRoomListTests: XCTestCase {
             let mention = try XCTUnwrap(session.mentions.items.first, "no mention in Für dich")
             XCTAssertTrue(mention.unread)
             XCTAssertGreaterThanOrEqual(session.mentions.unreadCount, 1)
-            // The tab badges, with ten messages and more after the mention (a busy channel).
+            // Für dich's badge, with ten messages and more after the mention (a busy channel). It is
+            // the list's number and the icon's (ios#413); the #one tab carries none.
             let badgeUntil = Date().addingTimeInterval(10)
-            while Date() < badgeUntil, session.router.forYouBadge == 0 || session.router.chatBadge == 0 {
+            while Date() < badgeUntil, session.router.forYouBadge == 0 {
                 try await Task.sleep(for: .milliseconds(250))
             }
             XCTAssertGreaterThanOrEqual(session.router.forYouBadge, 1, "Für dich tab has no badge")
-            XCTAssertGreaterThanOrEqual(session.router.chatBadge, 1, "#one tab has no badge")
+            XCTAssertEqual(session.router.forYouBadge, session.mentions.unreadCount, "badge and list differ")
+            XCTAssertEqual(session.router.iconBadge, session.router.forYouBadge, "icon and badge differ")
         }
 
         // The Blog room is joined, and the new-articles push rule exists on the server.

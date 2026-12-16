@@ -30,12 +30,12 @@ enum PushActionHandler {
         do {
             if let session {
                 let port = SessionPort(session: session)
-                try await within(seconds: 25) { try await perform(action, on: target, port: port) }
+                try await Deadline.run(seconds: 25) { try await perform(action, on: target, port: port) }
                 if action != .react {
                     session.didSee(roomID: target.roomID, threadRootEventID: target.threadRoot, eventID: target.eventID, isPrivate: false)
                 }
             } else {
-                try await within(seconds: 25) {
+                try await Deadline.run(seconds: 25) {
                     let port = try await StandalonePort.open(roomID: target.roomID)
                     try await perform(action, on: target, port: port)
                 }
@@ -84,20 +84,6 @@ enum PushActionHandler {
         content.userInfo = info
         let request = UNNotificationRequest(identifier: "not-sent-\(UUID().uuidString)", content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
-    }
-
-    private struct TimedOut: Error {}
-
-    private static func within(seconds: Double, _ work: @escaping @Sendable () async throws -> Void) async throws {
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { try await work() }
-            group.addTask {
-                try await Task.sleep(for: .seconds(seconds))
-                throw TimedOut()
-            }
-            try await group.next()
-            group.cancelAll()
-        }
     }
 }
 
@@ -153,13 +139,10 @@ struct StandalonePort: PushActionPort, @unchecked Sendable {
     let userID: String?
 
     static func open(roomID: String, store: SessionStore = SessionStore()) async throws -> StandalonePort {
-        guard let stored = store.load() else { throw SessionStoreError.noSession }
-        let client = try await MatrixClientFactory.makeClient(homeserverURL: stored.homeserverURL,
-                                                              storeID: stored.storeID,
-                                                              sessionDelegate: KeychainSessionDelegate(store: store, storeID: stored.storeID),
-                                                              process: "push-action")
-        try await client.restoreSessionWith(session: stored.sdkSession, roomLoadSettings: .one(roomId: roomID))
-        return StandalonePort(client: client, userID: stored.userID)
+        guard let opened = try await MatrixClientFactory.standaloneClient(roomID: roomID, store: store, process: "push-action") else {
+            throw SessionStoreError.noSession
+        }
+        return StandalonePort(client: opened.client, userID: opened.session.userID)
     }
 
     func room(_ roomID: String) async throws -> PushActionRoom {

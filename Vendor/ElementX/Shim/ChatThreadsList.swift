@@ -28,8 +28,6 @@ final class ChatThreadActivity: ObservableObject {
         var serverReplies: Int?
         /// The newest replies (at most 100), from the same relations call; the "N neu" count.
         var replyLog: [ChatThreadCount.Reply]?
-        /// The newest message this account's read receipts (any device) cover in this thread.
-        var receiptRead: Date?
     }
 
     /// The result of one relations fetch.
@@ -37,7 +35,6 @@ final class ChatThreadActivity: ObservableObject {
         var senders: [TimelineItemSender]
         var count: Int
         var log: [ChatThreadCount.Reply]
-        var readUpTo: Date?
     }
 
     static let shared = ChatThreadActivity()
@@ -50,25 +47,42 @@ final class ChatThreadActivity: ObservableObject {
     /// Nil when the server did not answer: then nothing changes (a failed fetch once stored 0,
     /// and the row read "Noch keine Antworten" under three repliers, Thorsten 2026-11-17).
     var fetchRepliers: ((String, String) async -> Fetched?)?
-    /// Where this account's read receipts stand in one thread (room, root); nil without one.
-    var fetchReadMark: ((String, String) async -> Date?)?
     private var fetched: [String: Int] = [:]
     private var markChecked: [String: Date] = [:]
     /// The newest reply each thread's receipt was looked up for, for the badge (#275).
     private var markAskedFor: [String: Date] = [:]
+    private var readWatch: AnyCancellable?
+
+    init() {
+        // A receipt from anywhere, this device's at once: the counts follow (ios#412).
+        watchReads()
+    }
+
+    /// Follows the app's read state; again when the app sets one (`ChatKitReadState`).
+    func watchReads() {
+        readWatch = ChatReads.state?.changes
+            .sink { [weak self] _ in
+                guard let self else { return }
+                recountInvolved()
+                objectWillChange.send()
+            }
+    }
 
     static func key(_ roomID: String, _ rootEventID: String) -> String { "\(roomID)|\(rootEventID)" }
+
+    /// The room and root of a `roomID|rootEventID` key.
+    static func split(_ key: String) -> (roomID: String, rootEventID: String)? {
+        guard let bar = key.firstIndex(of: "|") else { return nil }
+        return (String(key[..<bar]), String(key[key.index(after: bar)...]))
+    }
 
     func thread(roomID: String, rootEventID: String) -> Thread? { threads[Self.key(roomID, rootEventID)] }
 
     func isUnread(roomID: String, rootEventID: String) -> Bool {
         guard let thread = thread(roomID: roomID, rootEventID: rootEventID), let last = thread.lastReply,
               !thread.latestIsOwn else { return false }
-        return ChatThreadSeen.isUnread(key: Self.key(roomID, rootEventID), lastActivity: last, receipt: thread.receiptRead)
+        return ChatReads.isUnread(roomID: roomID, root: rootEventID, date: last)
     }
-
-    /// Where this account's read receipts stand in the thread `roomID|rootEventID`, once known.
-    func receipt(key: String) -> Date? { threads[key]?.receiptRead }
 
     /// Signed out: nothing of the last account's threads stays in memory (ios#378).
     func reset() {
@@ -81,7 +95,6 @@ final class ChatThreadActivity: ObservableObject {
         involved = [:]
         lastRecheck = .distantPast
         fetchRepliers = nil
-        fetchReadMark = nil
     }
 
     /// The threads you take part in that could be unread (key → last activity), so opening one
@@ -95,7 +108,6 @@ final class ChatThreadActivity: ObservableObject {
             merged[key]?.repliers = threads[key]?.repliers ?? thread.repliers
             merged[key]?.serverReplies = threads[key]?.serverReplies
             merged[key]?.replyLog = threads[key]?.replyLog
-            merged[key]?.receiptRead = threads[key]?.receiptRead
         }
         if merged != threads { threads = merged }
         if unreadInvolved != self.unreadInvolved { self.unreadInvolved = unreadInvolved }
@@ -116,41 +128,36 @@ final class ChatThreadActivity: ObservableObject {
                 fetched[key] = nil // try again when the row next appears
                 return
             }
-            var thread = threads[key] ?? Thread(replies: result.count, lastReply: nil, latestIsOwn: false)
-            if !result.senders.isEmpty { thread.repliers = result.senders }
-            thread.serverReplies = result.count
-            thread.replyLog = result.log
-            thread.receiptRead = ChatThreadSeen.merge(key: key, thread.receiptRead, result.readUpTo)
-            threads[key] = thread
+            store(result, key: key)
+            await ChatReads.refresh(roomID: roomID, root: rootEventID)
         }
     }
 
-    /// The web or another device may have read the thread since: its receipts again, at most
-    /// every 20 seconds per thread (they come from the local store; an event's time may be fetched).
+    private func store(_ result: Fetched, key: String) {
+        var thread = threads[key] ?? Thread(replies: result.count, lastReply: nil, latestIsOwn: false)
+        if !result.senders.isEmpty { thread.repliers = result.senders }
+        thread.serverReplies = result.count
+        thread.replyLog = result.log
+        threads[key] = thread
+    }
+
+    /// The web or another device may have read the thread since: the receipts the sync brought,
+    /// at most every 20 seconds per thread (they come from the local store; an event's time may
+    /// be fetched).
     private func refreshReadMark(roomID: String, rootEventID: String) {
         let key = Self.key(roomID, rootEventID)
-        guard let fetchReadMark, threads[key]?.replyLog != nil,
+        guard threads[key]?.replyLog != nil,
               markChecked[key].map({ Date.now.timeIntervalSince($0) > 20 }) ?? true else { return }
         markChecked[key] = .now
-        Task {
-            let mark = await fetchReadMark(roomID, rootEventID)
-            if var thread = threads[key] {
-                let merged = ChatThreadSeen.merge(key: key, thread.receiptRead, mark)
-                guard merged != thread.receiptRead else { return }
-                thread.receiptRead = merged
-                threads[key] = thread
-                recountInvolved()
-            }
-        }
+        Task { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
     }
 
     /// How many replies are new since you last read the thread: nil until its replies are fetched.
     /// `followed`: you started it or took part (a thread you never opened then counts all of
     /// others' replies).
     func newReplies(roomID: String, rootEventID: String, followed: Bool) -> Int? {
-        let key = Self.key(roomID, rootEventID)
-        guard let thread = threads[key], let log = thread.replyLog else { return nil }
-        let readUpTo = ChatThreadSeen.readUpTo(key: key, receipt: thread.receiptRead)
+        guard let log = threads[Self.key(roomID, rootEventID)]?.replyLog else { return nil }
+        let readUpTo = ChatReads.readUpTo(roomID: roomID, root: rootEventID)
         return ChatThreadCount.newReplies(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: followed)
     }
 
@@ -160,7 +167,6 @@ final class ChatThreadActivity: ObservableObject {
     func firstNewReply(roomID: String, rootEventID: String) async -> String? {
         let key = Self.key(roomID, rootEventID)
         var log = threads[key]?.replyLog
-        var receiptRead = threads[key]?.receiptRead
         if let fetchRepliers {
             let fetch = Task { await fetchRepliers(roomID, rootEventID) }
             let deadline = Task { try? await Task.sleep(for: .seconds(2)); fetch.cancel() }
@@ -168,53 +174,21 @@ final class ChatThreadActivity: ObservableObject {
             deadline.cancel()
             if let result {
                 log = result.log
-                receiptRead = ChatThreadSeen.merge(key: key, receiptRead, result.readUpTo)
-                var thread = threads[key] ?? Thread(replies: result.count, lastReply: nil, latestIsOwn: false)
-                if !result.senders.isEmpty { thread.repliers = result.senders }
-                thread.serverReplies = result.count
-                thread.replyLog = result.log
-                thread.receiptRead = receiptRead
-                threads[key] = thread
+                store(result, key: key)
+                await ChatReads.refresh(roomID: roomID, root: rootEventID)
             }
         }
         guard let log else { return nil }
-        let readUpTo = ChatThreadSeen.readUpTo(key: key, receipt: receiptRead)
+        let readUpTo = ChatReads.readUpTo(roomID: roomID, root: rootEventID)
         // Opened from "Für dich": a thread you take part in, so one never read counts in full.
         return ChatThreadCount.firstNew(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: true)
     }
 
     /// A thread was opened or marked read: an "ungelesen" flag goes (ChatThreadMarks), as on the
     /// web. Opening alone reads nothing: what the reader saw is read by the receipts the thread's
-    /// timeline sends (noteReceipt), so the phone and the web agree (hub#54).
+    /// timeline sends (ChatReads.sending), so the phone and the web agree (hub#54).
     func opened(roomID: String, rootEventID: String) {
         ChatThreadMarks.shared.clear(roomID: roomID, rootEventID: rootEventID)
-        recountInvolved()
-        objectWillChange.send()
-    }
-
-    /// This device sent a read receipt in the thread, up to a message of `upTo`: the thread reads
-    /// as read up to there at once, before the receipt comes back through the sync.
-    func noteReceipt(roomID: String, rootEventID: String, upTo: Date) {
-        let key = Self.key(roomID, rootEventID)
-        let merged = ChatThreadSeen.merge(key: key, threads[key]?.receiptRead, upTo)
-        if var thread = threads[key], thread.receiptRead != merged {
-            thread.receiptRead = merged
-            threads[key] = thread
-        }
-        recountInvolved()
-        objectWillChange.send()
-    }
-
-    /// The receipt this device sent did not reach the server ("Gelesen" with an expired token,
-    /// ios#379): the thread reads as before again, so the phone does not show it read while
-    /// the web and the other devices show it unread.
-    func undoReceipt(roomID: String, rootEventID: String, to previous: Date?) {
-        let key = Self.key(roomID, rootEventID)
-        ChatThreadSeen.replace(key: key, previous)
-        if var thread = threads[key] {
-            thread.receiptRead = previous
-            threads[key] = thread
-        }
         recountInvolved()
         objectWillChange.send()
     }
@@ -222,9 +196,10 @@ final class ChatThreadActivity: ObservableObject {
     private func recountInvolved() {
         // A thread marked "ungelesen" (ChatThreadMarks) stays counted whatever its receipt says.
         let marked = ChatThreadMarks.shared.marked
-        let count = involved.filter {
-            marked.contains($0.key)
-                || ChatThreadSeen.isUnread(key: $0.key, lastActivity: $0.value, receipt: threads[$0.key]?.receiptRead)
+        let count = involved.filter { key, lastActivity in
+            guard !marked.contains(key) else { return true }
+            guard let (roomID, root) = Self.split(key) else { return false }
+            return ChatReads.isUnread(roomID: roomID, root: root, date: lastActivity)
         }.count
         if count != unreadInvolved { unreadInvolved = count }
     }
@@ -234,14 +209,9 @@ final class ChatThreadActivity: ObservableObject {
     /// counted as new while its row looked read (#275). Looks up the receipt of each thread that
     /// looks unread, once per newest reply; the counts drop as the answers come in.
     func checkReadMarks(_ unread: [ChatThreadEntry]) {
-        guard let fetchReadMark else { return }
         for entry in unread where markAskedFor[entry.id] != entry.lastActivity {
-            let key = entry.id
-            markAskedFor[key] = entry.lastActivity
-            Task {
-                guard let mark = await fetchReadMark(entry.roomID, entry.rootEventID) else { return }
-                setReceipt(mark, key: key, entry: entry)
-            }
+            markAskedFor[entry.id] = entry.lastActivity
+            Task { await ChatReads.refresh(roomID: entry.roomID, root: entry.rootEventID) }
         }
     }
 
@@ -252,40 +222,22 @@ final class ChatThreadActivity: ObservableObject {
     /// receipts sync has brought, and a receipt sent on the web a moment ago may still be on its
     /// way: a thread that still looks unread is asked again, three times in all, 3 s apart.
     func recheckReadMarks() {
-        guard let fetchReadMark, Date.now.timeIntervalSince(lastRecheck) > 5 else { return }
+        guard Date.now.timeIntervalSince(lastRecheck) > 5 else { return }
         lastRecheck = .now
         for (key, lastActivity) in involved {
-            guard let bar = key.firstIndex(of: "|"),
-                  ChatThreadSeen.isUnread(key: key, lastActivity: lastActivity, receipt: threads[key]?.receiptRead) else { continue }
-            let roomID = String(key[..<bar]), root = String(key[key.index(after: bar)...])
+            guard let (roomID, root) = Self.split(key),
+                  ChatReads.isUnread(roomID: roomID, root: root, date: lastActivity) else { continue }
             Task {
                 for attempt in 0..<3 {
                     if attempt > 0 { try? await Task.sleep(for: .seconds(3)) }
-                    guard let mark = await fetchReadMark(roomID, root) else { continue }
-                    let merged = ChatThreadSeen.merge(key: key, threads[key]?.receiptRead, mark)
-                    if var thread = threads[key], thread.receiptRead != merged {
-                        thread.receiptRead = merged
-                        threads[key] = thread
-                    }
-                    recountInvolved()
-                    objectWillChange.send()
-                    if !ChatThreadSeen.isUnread(key: key, lastActivity: lastActivity, receipt: merged) { return }
+                    await ChatReads.refresh(roomID: roomID, root: root)
+                    if !ChatReads.isUnread(roomID: roomID, root: root, date: lastActivity) { return }
                 }
             }
         }
     }
 
     private var lastRecheck = Date.distantPast
-
-    /// Stores a thread's read receipt and recounts; a thread not in the activity yet gets an entry.
-    func setReceipt(_ mark: Date, key: String, entry: ChatThreadEntry) {
-        var thread = threads[key] ?? Thread(replies: entry.replies, lastReply: entry.lastActivity, latestIsOwn: entry.latestIsOwn)
-        let merged = ChatThreadSeen.merge(key: key, thread.receiptRead, mark)
-        guard thread.receiptRead != merged else { return }
-        thread.receiptRead = merged
-        threads[key] = thread
-        recountInvolved()
-    }
 }
 
 /// Thread names (de.iphoneblog.thread.name), set by the app: the thread's title in the list.
@@ -385,12 +337,11 @@ final class ChatThreadsListModel: ObservableObject {
 
     /// Loads the threads of every joined room and keeps them live. Safe to call again.
     /// "Gelesen" from a swipe or Für dich: a threaded read receipt on the newest reply, so the web
-    /// and the other devices see it read too, and read here at once (noteReceipt).
+    /// and the other devices see it read too, and read here at once (ChatReads.sending).
     func markRead(_ entry: ChatThreadEntry) async {
         let activity = ChatThreadActivity.shared
-        let before = ChatThreadSeen.readUpTo(key: entry.id, receipt: activity.receipt(key: entry.id))
         activity.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
-        activity.noteReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, upTo: entry.lastActivity)
+        let undo = ChatReads.sending(roomID: entry.roomID, root: entry.rootEventID, upTo: entry.lastActivity)
         objectWillChange.send()
         // Through the SDK, which renews an expired token; the hand-built request before sent the
         // token as it was and ignored the answer, so "Gelesen" could fail without a word (ios#379).
@@ -400,9 +351,8 @@ final class ChatThreadsListModel: ObservableObject {
             try await room.sendSingleReceipt(receiptType: .read, thread: .thread(threadRootEventId: entry.rootEventID),
                                              eventId: eventID)
         } catch {
-            activity.undoReceipt(roomID: entry.roomID, rootEventID: entry.rootEventID, to: before)
+            undo("Das ließ sich gerade nicht als gelesen markieren.")
             objectWillChange.send()
-            ChatKitReads.failed?("Das ließ sich gerade nicht als gelesen markieren.")
         }
     }
 
@@ -414,9 +364,6 @@ final class ChatThreadsListModel: ObservableObject {
         ChatThreadActivity.shared.ownUserID = ownUserID
         ChatThreadActivity.shared.fetchRepliers = { [weak self] room, root in
             await self?.repliers(roomID: room, rootEventID: root)
-        }
-        ChatThreadActivity.shared.fetchReadMark = { [weak self] room, root in
-            await self?.readMark(roomID: room, rootEventID: root)
         }
         let rooms = client.rooms().filter { $0.membership() == .joined }
         for room in rooms {
@@ -552,16 +499,15 @@ final class ChatThreadsListModel: ObservableObject {
             if let (data, _) = try? await URLSession.shared.data(for: rootRequest),
                let event = try? JSONDecoder().decode(RootEvent.self, from: data) {
                 if let bundled = event.unsigned?.relations?.thread?.count { count = bundled }
-                if let time = event.origin_server_ts { eventTimes[rootEventID] = Self.date(time) }
+                if let time = event.origin_server_ts { ChatReads.noteEventTime(rootEventID, Self.date(time)) }
             }
         }
         var log: [ChatThreadCount.Reply] = []
         for event in body.chunk {
             guard let time = event.origin_server_ts else { continue }
-            if let id = event.event_id { eventTimes[id] = Self.date(time) }
+            if let id = event.event_id { ChatReads.noteEventTime(id, Self.date(time)) }
             log.append(.init(senderID: event.sender, date: Self.date(time), eventID: event.event_id))
         }
-        let readUpTo = await readMark(roomID: roomID, rootEventID: rootEventID)
         var seen: [String] = []
         for event in body.chunk where !seen.contains(event.sender) {
             seen.append(event.sender)
@@ -572,42 +518,7 @@ final class ChatThreadsListModel: ObservableObject {
             let profile = try? await client.getProfile(userId: userID)
             senders.append(TimelineItemSender(id: userID, displayName: profile?.displayName, avatarURL: profile?.avatarUrl.flatMap(URL.init(string:))))
         }
-        return .init(senders: senders, count: count, log: log, readUpTo: readUpTo)
-    }
-
-    /// Server times of events, by ID: the thread replies fetched, the roots, receipted events.
-    private var eventTimes: [String: Date] = [:]
-
-    /// The newest message this account has read in a thread, from its read receipts (public or
-    /// private, any device, as Mentions does): the thread's own receipt or the unthreaded one,
-    /// which covers everything up to its event's time. Stock Matrix (MSC3771, Matrix 1.4).
-    func readMark(roomID: String, rootEventID: String) async -> Date? {
-        guard let room = try? client.getRoom(roomId: roomID) else { return nil }
-        var best: Date?
-        for thread in [ReceiptThread.thread(threadRootEventId: rootEventID), .unthreaded] {
-            for type in [ReceiptType.read, .readPrivate] {
-                guard let receipt = try? await room.loadUserReceipt(receiptType: type, thread: thread, userId: ownUserID),
-                      let time = await eventTime(roomID: roomID, eventID: receipt.eventId) else { continue }
-                best = max(best ?? time, time)
-            }
-        }
-        return best
-    }
-
-    private func eventTime(roomID: String, eventID: String) async -> Date? {
-        if let known = eventTimes[eventID] { return known }
-        guard let session = try? client.session(),
-              let room = roomID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "!:"))),
-              let event = eventID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "$:"))),
-              let url = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v3/rooms/\(room)/event/\(event)") else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let time = (try? JSONDecoder().decode(RootEvent.self, from: data))?.origin_server_ts else { return nil }
-        let date = Self.date(time)
-        eventTimes[eventID] = date
-        return date
+        return .init(senders: senders, count: count, log: log)
     }
 
     private struct RootEvent: Decodable {
@@ -729,63 +640,16 @@ private final class ThreadItemsListener: ThreadListEntriesListener, @unchecked S
     func onUpdate(diff: [ThreadListUpdate]) { onChange() }
 }
 
-// MARK: - Where the receipts stand
+// MARK: - Unread, as a thread row shows it
 
-/// Where this account's read receipts stand in each thread, any device (hub#54: "If the user has
-/// seen it, it's seen"): the receipts the SDK knows, and the ones this device just sent, which the
-/// sync brings back a moment later. Kept on disk only as a cache of those receipts, so a thread
-/// read anywhere shows read right after a launch; never "opened here", which the web cannot see.
-/// Before, the app stored when a thread was opened ("chatkit.threadSeen"), so a thread opened but
-/// not read to its end showed read on the phone and unread on the web.
+/// The rules a thread row, the tile badge, "Für dich" and the Threads row's count share (#275,
+/// hub#54): read up to this account's read receipt, any device, as `ReadState` knows it (ios#412).
+/// This enum holds no receipts of its own.
 public enum ChatThreadSeen {
-    private static let prefix = "chatkit.threadReceipt"
-    /// The most threads kept on disk per account; the oldest receipts go first.
-    static let limit = 2000
-
-    /// One cache per account (ios#378): a second account on the same device saw the first one's
-    /// threads as read, since the cache was one for the device and outlived sign-out.
-    static var key: String { "\(prefix).\(ChatThreadActivity.shared.ownUserID)" }
-
-    /// Sign-out: every account's cache goes, the old one for the whole device too, and the
-    /// receipts held in memory.
+    /// Sign-out: nothing of the last account's threads stays in memory (ios#378); the app's
+    /// ReadState forgets the receipts.
     public static func forgetAll() {
-        for stored in UserDefaults.standard.dictionaryRepresentation().keys where stored.hasPrefix(prefix) {
-            UserDefaults.standard.removeObject(forKey: stored)
-        }
         ChatThreadActivity.shared.reset()
-    }
-
-    /// The newest `limit` receipts of `all`, so the cache cannot grow without end.
-    static func pruned(_ all: [String: Double], limit: Int = limit) -> [String: Double] {
-        guard all.count > limit else { return all }
-        return Dictionary(uniqueKeysWithValues: all.sorted { $0.value > $1.value }.prefix(limit).map { ($0.key, $0.value) })
-    }
-
-    /// The newer of the two, cached for the thread `roomID|rootEventID`. A receipt never moves
-    /// back on the server, so an older answer (a lookup that started before this device's own
-    /// receipt) must not move it back here.
-    static func merge(key entryKey: String, _ known: Date?, _ new: Date?) -> Date? {
-        let best = [known, new, cached(key: entryKey)].compactMap { $0 }.max()
-        if let best, best != cached(key: entryKey) {
-            var all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
-            all[entryKey] = best.timeIntervalSince1970
-            UserDefaults.standard.set(pruned(all), forKey: key)
-        }
-        return best
-    }
-
-    /// Puts the cached receipt of `roomID|rootEventID` back to `date` (nil: none), even when that is
-    /// older: only for a receipt this device sent that the server never got.
-    static func replace(key entryKey: String, _ date: Date?) {
-        var all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
-        all[entryKey] = date?.timeIntervalSince1970
-        UserDefaults.standard.set(all, forKey: key)
-    }
-
-    /// The cached receipt of the thread `roomID|rootEventID`.
-    static func cached(key entryKey: String) -> Date? {
-        let all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
-        return all[entryKey].map { Date(timeIntervalSince1970: $0) }
     }
 
     /// The left swipe offers "Gelesen" only where the row shows the thread unread (the row's
@@ -808,24 +672,10 @@ public enum ChatThreadSeen {
     }
 
     /// One rule for the tile badge, "Für dich", the Threads row's count and the row itself
-    /// (#275, hub#54): read up to this account's read receipt, any device.
+    /// (#275, hub#54): a newest reply of someone else after what this account has read.
     static func isUnread(_ entry: ChatThreadEntry) -> Bool {
-        isUnread(entry, receipt: ChatThreadActivity.shared.receipt(key: entry.id))
-    }
-
-    static func isUnread(_ entry: ChatThreadEntry, receipt: Date?) -> Bool {
         guard !entry.latestIsOwn, entry.replies > 0 else { return false }
-        return isUnread(key: entry.id, lastActivity: entry.lastActivity, receipt: receipt)
-    }
-
-    /// Read up to here: the receipt, or the cached one when the lookup has not answered yet.
-    static func readUpTo(key entryKey: String, receipt: Date?) -> Date? {
-        [cached(key: entryKey), receipt].compactMap { $0 }.max()
-    }
-
-    static func isUnread(key entryKey: String, lastActivity: Date, receipt: Date? = nil) -> Bool {
-        guard let read = readUpTo(key: entryKey, receipt: receipt) else { return true }
-        return lastActivity.timeIntervalSince1970 > read.timeIntervalSince1970
+        return ChatReads.isUnread(roomID: entry.roomID, root: entry.rootEventID, date: entry.lastActivity)
     }
 }
 
@@ -894,7 +744,7 @@ struct ChatThreadsListView: View {
     @ObservedObject private var marks = ChatThreadMarks.shared
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
     @ObservedObject private var follows = ChatThreadFollows.shared
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.chatKitWide) private var wide
     /// Threads the reader may name (asked as their rows appear), the one being named, its draft.
     @State private var renamable: Set<String> = []
     @State private var renaming: ChatThreadEntry?
@@ -1161,7 +1011,7 @@ struct ChatThreadsListView: View {
                 }
             }
             // iPad: naming lives here, as its thread card has no header (ThreadHeader on iPhone).
-            if sizeClass == .regular, renamable.contains(entry.id) {
+            if wide, renamable.contains(entry.id) {
                 let current = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
                 Section {
                     Button {
@@ -1190,7 +1040,7 @@ struct ChatThreadsListView: View {
             }
         }
         .task(id: entry.id) {
-            guard sizeClass == .regular, let mayRename = threadNames.mayRename else { return }
+            guard wide, let mayRename = threadNames.mayRename else { return }
             if await mayRename(entry.roomID, entry.rootEventID) { renamable.insert(entry.id) }
         }
         .accessibilityAction(named: Text(pinTitle(entry))) {

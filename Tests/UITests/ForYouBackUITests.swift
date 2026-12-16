@@ -131,8 +131,9 @@ final class ForYouBackUITests: XCTestCase {
         assertBackTwice(app, text, opened: app.buttons["room-send_button"], "the room mention")
     }
 
-    /// A room with news and no mention: the room opens on top of "Für dich". A new #one room,
-    /// since a room that ever mentioned me opens at that mention instead (ForYouModel).
+    /// A room on "Alle" with news and no mention: the room opens on top of "Für dich". A new #one
+    /// room, so no older notification of it is in the list. Without "Alle" its messages are Neu,
+    /// not notifications, and stay out of Für dich (ios#413).
     func testBackFromARoomWithNewsReturnsToFuerDich() throws {
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
@@ -140,6 +141,8 @@ final class ForYouBackUITests: XCTestCase {
         let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
         let room = try me.createRoom("Neuigkeiten \(stamp)")
         try me.addChild(room, toSpace: space, order: "z\(stamp)")
+        try me.setRoomRule(room, notify: true)
+        addTeardownBlock { try? me.setRoomRule(room, notify: nil) }
         try me.send("Hallo", in: room)
         try anna.join(room)
         try anna.send("Neu im Raum \(stamp)", in: room)

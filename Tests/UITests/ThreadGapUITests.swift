@@ -55,7 +55,8 @@ final class ThreadGapUITests: XCTestCase {
         sleep(20)
         for n in 1...25 { try anna.send("Raum \(label) \(n)", in: room) }
         let marker = "Neueste Antwort \(Int.random(in: 10000...99999))"
-        let newest = try anna.send(marker, in: room, thread: root)
+        // It names the tester: Für dich lists notifications only (ios#413).
+        let newest = try anna.send(marker, in: room, mention: me.userID, thread: root)
         for n in 26...35 { try anna.send("Raum \(label) \(n)", in: room) }
         sleep(2)
         app.activate()

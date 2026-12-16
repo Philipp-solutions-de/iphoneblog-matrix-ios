@@ -92,6 +92,8 @@ Thorsten's answer (2026-12-09, ios#292): "Declare."
   declaration.
 - **App Store Connect**: "Standard encryption algorithms instead of, or in addition to, using
   or accessing the encryption within Apple's operating system"; available in France: no.
+- **Extensions**: `scripts/configure.sh` gives the notification and share extensions the same
+  keys as the app.
 - **The live app** has no `ITSAppUsesNonExemptEncryption` key (`brand/live.env` leaves
   `USES_NON_EXEMPT_ENCRYPTION` unset; `scripts/configure.sh` then deletes the key). Each live
   build shows "Missing Compliance" in App Store Connect, and the answer there is: yes, standard
@@ -236,8 +238,8 @@ the reader-app case rests on it being a publication.
 sets. `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 × 2868, Apple's
 6.9" size, which App Store Connect scales down for smaller iPhones) and, run again with an iPad
 Pro 13-inch (2064 × 2752 portrait, Apple's 13" size), the same seven as `ipad-*.png`. German,
-light, with Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Articles come from live www's app
-view; the signed-in shots from the store server (`scripts/store-homeserver.sh start`, port 8018,
+light, with Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Its first argument is the simulator type ("iPhone 17 Pro Max", "iPad Pro 13-inch (M5)"); the run uses its simulator slot's own simulator of that type. Articles come from live www's app
+view; the signed-in shots from the store server (`scripts/homeserver.sh store start`, port 8018,
 server name iphoneblog.de), which `scripts/store-seed.py` fills with an invented cast: the demo
 member Lena Hoffmann and four others, all fictional, so nobody's consent is needed. They talk in
 German about the news: a real public article's discussion, episode #532 in Allgemein, a thread

@@ -2,8 +2,8 @@ import SwiftUI
 import XCTest
 @testable import iphoneblog
 
-/// The iPad's Mediathek (design B, Thorsten 2026-12-06): when it applies, and what its hero and
-/// shelves hold.
+/// The iPad's Mediathek (design B, Thorsten 2026-12-06): what its hero and shelves hold. When it
+/// shows: LayoutModeTests.
 @MainActor
 final class MediathekTests: XCTestCase {
     private func episode(_ id: String, number: Int? = nil, podcast: Bool = false, week: Int? = nil, duration: Int? = 1532) throws -> Episode {
@@ -14,15 +14,6 @@ final class MediathekTests: XCTestCase {
 
     private func entry(_ position: Double, of duration: Double = 1000, finished: Bool = false, at: Double? = nil) -> PlaybackProgress.Entry {
         PlaybackProgress.Entry(position: position, duration: duration, finished: finished, at: at)
-    }
-
-    /// Only an iPad in a regular-width window; a compact iPad window and every iPhone keep the hub.
-    func testAppliesOnlyToARegularIPadWindow() {
-        XCTAssertTrue(MediathekLayout.applies(idiom: .pad, sizeClass: .regular))
-        XCTAssertFalse(MediathekLayout.applies(idiom: .pad, sizeClass: .compact), "Split View's third, a narrow Stage Manager window")
-        XCTAssertFalse(MediathekLayout.applies(idiom: .pad, sizeClass: nil))
-        XCTAssertFalse(MediathekLayout.applies(idiom: .phone, sizeClass: .regular), "an iPhone Pro Max in landscape")
-        XCTAssertFalse(MediathekLayout.applies(idiom: .phone, sizeClass: .compact))
     }
 
     /// The hero grows with the window but never takes more than half of it, nor less than 300 pt.

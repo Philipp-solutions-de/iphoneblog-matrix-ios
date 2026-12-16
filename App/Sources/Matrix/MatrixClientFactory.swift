@@ -34,6 +34,22 @@ enum MatrixClientFactory {
         return try await builder.build()
     }
 
+    /// A client for one short job beside the app: the notification extension filling a push, the
+    /// share extension posting, a push's button run in the background (ios#403). The keychain's
+    /// session on the shared store, only `roomID` loaded, `process` as the holder of the store's
+    /// cross-process lock, so it never refreshes the token at the same moment as another client.
+    /// Nil when no one is signed in.
+    static func standaloneClient(roomID: String, store: SessionStore = SessionStore(),
+                                 process: String) async throws -> (client: Client, session: StoredSession)? {
+        guard let stored = store.load() else { return nil }
+        let client = try await makeClient(homeserverURL: stored.homeserverURL,
+                                          storeID: stored.storeID,
+                                          sessionDelegate: KeychainSessionDelegate(store: store, storeID: stored.storeID),
+                                          process: process)
+        try await client.restoreSessionWith(session: stored.sdkSession, roomLoadSettings: .one(roomId: roomID))
+        return (client, stored)
+    }
+
     /// The User-Agent on every request, in visible ASCII only. MAS refuses any other byte in it
     /// with a plain-text 400 ("invalid HTTP header (user-agent)") the SDK cannot parse: from
     /// build 475 the beta app's name "iPhoneBlog β" stopped every sign-in and every token

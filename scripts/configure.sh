@@ -96,15 +96,18 @@ xcodegen --quiet --spec project.yml
 # Unset in the brand: no key at all, and App Store Connect asks the encryption question per build
 # ("Missing Compliance"). The live app does that: `true` without an approved document's code
 # fails the upload with altool 90592 (docs/app-store.md).
-if [[ -n "${USES_NON_EXEMPT_ENCRYPTION:-}" ]]; then
-    /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption $USES_NON_EXEMPT_ENCRYPTION" App/Info.plist
-else
-    /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" App/Info.plist 2>/dev/null || true
-fi
-/usr/libexec/PlistBuddy -c "Delete :ITSEncryptionExportComplianceCode" App/Info.plist 2>/dev/null || true
-if [[ -n "${EXPORT_COMPLIANCE_CODE:-}" ]]; then
-    /usr/libexec/PlistBuddy -c "Add :ITSEncryptionExportComplianceCode string $EXPORT_COMPLIANCE_CODE" App/Info.plist
-fi
+# The app and both extensions carry the same answer.
+for plist in App/Info.plist NotificationExtension/Info.plist ShareExtension/Info.plist; do
+    if [[ -n "${USES_NON_EXEMPT_ENCRYPTION:-}" ]]; then
+        /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption $USES_NON_EXEMPT_ENCRYPTION" "$plist"
+    else
+        /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$plist" 2>/dev/null || true
+    fi
+    /usr/libexec/PlistBuddy -c "Delete :ITSEncryptionExportComplianceCode" "$plist" 2>/dev/null || true
+    if [[ -n "${EXPORT_COMPLIANCE_CODE:-}" ]]; then
+        /usr/libexec/PlistBuddy -c "Add :ITSEncryptionExportComplianceCode string $EXPORT_COMPLIANCE_CODE" "$plist"
+    fi
+done
 
 # Debug/Perf Info.plist: identical to Release's App/Info.plist plus NSAllowsLocalNetworking
 # for local test homeservers and LAN perf fixtures. Release keeps strict ATS.

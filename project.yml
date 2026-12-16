@@ -209,6 +209,7 @@ targets:
       - path: NotificationExtension
       - path: App/Generated
       - path: App/Sources/Matrix/MatrixClientFactory.swift
+      - path: App/Sources/Matrix/Deadline.swift
       - path: App/Sources/Matrix/SessionStore.swift
       - path: App/Sources/Matrix/PushText.swift
       - path: App/Sources/Matrix/PushActions.swift
@@ -222,6 +223,8 @@ targets:
         CFBundleDisplayName: ${APP_DISPLAY_NAME}
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # As the app's: scripts/configure.sh sets or removes it per app.
+        ITSAppUsesNonExemptEncryption: false
         AppIdentifierPrefix: $(AppIdentifierPrefix)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
@@ -263,6 +266,8 @@ targets:
         CFBundleDisplayName: ${APP_DISPLAY_NAME}
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # As the app's: scripts/configure.sh sets or removes it per app.
+        ITSAppUsesNonExemptEncryption: false
         AppIdentifierPrefix: $(AppIdentifierPrefix)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services

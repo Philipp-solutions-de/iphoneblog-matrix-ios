@@ -34,11 +34,7 @@ struct OwnThreadScreen: View {
         }
         .background(Theme.background)
         .accessibilityIdentifier("two.thread")
-        .onAppear { OwnThreads.markSeen(roomID: timeline.roomID, rootEventID: rootEventID) }
-        .onDisappear {
-            OwnThreads.markSeen(roomID: timeline.roomID, rootEventID: rootEventID)
-            timeline.left()
-        }
+        .onDisappear { timeline.left() }
         .task(id: rootEventID) { await loadToStart() }
     }
 

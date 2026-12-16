@@ -30,6 +30,11 @@ iPad and Apple-silicon Macs.
 `NavigationStack` per tab (`MainView.swift`); in a regular-width iPad window the tab bar stands at the top
 and the Mediathek and Foyer tabs are added. There is no split view. The same
 build runs on Apple-silicon Macs as an iPad app ("Designed for iPad"); no Mac-specific work.
+Which window gets the wide layout is one rule, `LayoutMode` (`Navigation/LayoutMode.swift`,
+ios#389): views read `@Environment(\.layoutMode)`, never the size class or the idiom, and ChatKit
+gets the same rule through `ChatKitLayout`. `LayoutMode.onPad` is only for what belongs to the
+device in any window (the floating tab bar, rotation). When the window's width must decide too,
+it enters there.
 iOS 18 covers every iPhone from the XS on, the same set as iOS 17; ChatKit (below) needs 18.5.
 
 **The Matrix engine as a pinned Swift package.** `matrix-rust-components-swift`, the same
@@ -82,6 +87,14 @@ pushed message (in its thread for a thread reply) that mentions its sender, foll
 receipt; "Gelesen" is the receipt alone, and both clear the group's other pushes. An answer
 that fails comes back as a local notification "Antwort nicht gesendet" with its text. No
 server change: Sygnal's `event_id_only` push already holds room and event.
+
+**A push read elsewhere leaves the lock screen** (`ReadPushes`, ios#417). The extension puts
+the event's server time in the push (`event_ts`). The app removes every delivered push whose
+event this account's receipts cover, by `ReadState`'s rule: when it comes to the front, when the
+sync changes the room list, after it applies a receipt, and every 20 s while in front (a thread's
+receipt changes no room in the list). The server's badge-only push after a receipt arrives from
+Sygnal as a bare `aps.badge`, which wakes neither the extension nor the app, so while the app is
+not running a read push stays until the app comes to the front.
 
 **Skip buttons on the lock screen** (`NowPlayingSkip`): 15 s back and 30 s forward in Control
 Center, on the lock screen and in the Apple Watch's "Jetzt läuft", for whichever player last
@@ -233,7 +246,7 @@ button and a thread button (`row-thread`), in that order; the thread button open
 with the keyboard up (`ChatReplyRequests`), a tap on the message opens it to read. Für dich › Threads lists the threads you started or wrote in, newest first, with an unread dot
 for news. Counts come from the server's thread relations (`ChatThreadActivity`): the SDK's
 timeline summary and thread list counted 3 and 9 for a thread with 6 replies. Unread is what
-this account's read receipts leave unread, on any device and on the web (`ChatThreadSeen`,
+this account's read receipts leave unread, on any device and on the web (`ReadState`,
 hub#54): opening a thread reads nothing by itself, the receipts its timeline sends for the
 replies on screen do. Never "opened on this device", which the web cannot see. The receipts
 are cached on the device per account and forgotten at sign-out (ios#378). A thread in the
@@ -279,11 +292,22 @@ the limit.
 it read, without "Alle als gelesen": the timeline sends a read receipt for the newest message
 on screen (Element X), and every mention up to it counts as read, in rooms and in threads
 (Thorsten's decision A, 2026-11-17, as Element and the web chat do). Read or not comes from the
-account's own receipts (`MentionsModel.withReadState`): a receipt of the mention's thread, or of
-the room's timeline for a room message, or an unthreaded one, at an event no older than it.
+account's own receipts (`ReadState`): a receipt of the mention's thread, or of the room's
+timeline for a room message, or an unthreaded one, at an event no older than it.
 Synapse's own `read` flag in /notifications is not used: it takes one receipt row per room,
 whichever the database returns last, of any thread. "Alle als gelesen" sends one receipt per
-thread and per room timeline on the newest listed mention, says when one fails, and reloads.
+thread and per room timeline on the newest listed mention, and says when one fails.
+
+**One receipt lookup: `ReadState`** (`Vendor/ElementX/Shim/ReadState.swift`, ios#412). It answers
+"read up to here" per room timeline and per thread, `(room, thread) → time of the newest message
+read`, for @Mentions, Für dich, the Threads list, its badge and the thread rows; nothing else
+compares receipts. Three things feed it: the receipts the sync has brought (the SDK's store, read
+by `refresh`, which never moves a mark back), every receipt this device sends, applied before the
+server answers (`sending`: the timelines, "Gelesen", "Alle gelesen", the unthreaded catch-up), and
+a receipt that failed, which puts the mark back (`failed`; with a notice when the reader asked for
+it). Lists follow its `revision`, so a badge drops the moment a receipt goes out, without the
+timed reloads the mentions had (1 s and 3 s after every receipt). The marks are cached on disk per
+account and forgotten at sign-out.
 
 **A room read to its end also gets an unthreaded receipt.** The timelines send threaded
 receipts only ("main" and one per thread), but the Rust SDK counts a room's unread messages from

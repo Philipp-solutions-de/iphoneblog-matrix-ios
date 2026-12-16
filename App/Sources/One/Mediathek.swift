@@ -1,35 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// When #one's start screen is the Mediathek (Thorsten, 2026-12-06: iPad design B): on an iPad
-/// whose window is regular width (full screen in either orientation, the larger Split View half,
-/// a wide Stage Manager window). A compact window, Split View's third included, keeps the iPhone
-/// hub with the cover flow, and every iPhone keeps it, an iPhone in landscape too.
+/// The Mediathek is #one's start screen in the wide layout (Thorsten, 2026-12-06: iPad design B;
+/// `LayoutMode`). A compact window, Split View's third included, keeps the iPhone hub with the
+/// cover flow, and every iPhone keeps it, an iPhone in landscape too.
 enum MediathekLayout {
-    static func applies(idiom: UIUserInterfaceIdiom, sizeClass: UserInterfaceSizeClass?) -> Bool {
-        idiom == .pad && sizeClass == .regular && !forcedCompact
-    }
-
-    /// The same, for the device and the window the view stands in.
-    @MainActor
-    static func applies(_ sizeClass: UserInterfaceSizeClass?) -> Bool {
-        applies(idiom: UIDevice.current.userInterfaceIdiom, sizeClass: sizeClass)
-    }
-
     /// The hero's height for a window this wide and tall: 16:9 of a third of the width plus room
     /// for the title, never more than half the window, never less than 300 pt.
     static func heroHeight(width: CGFloat, height: CGFloat) -> CGFloat {
         let wanted = width * 0.42
         return max(300, min(wanted, height * 0.5))
     }
-
-    #if DEBUG
-    /// UI tests: IPHONEBLOG_FORCE_COMPACT_WIDTH=1 makes the window compact, as a Split View third or a
-    /// narrow Stage Manager window would.
-    static var forcedCompact: Bool { ProcessInfo.processInfo.environment["IPHONEBLOG_FORCE_COMPACT_WIDTH"] == "1" }
-    #else
-    static let forcedCompact = false
-    #endif
 }
 
 /// What the Mediathek shows, from the route's episodes (newest first) and the progress kept on

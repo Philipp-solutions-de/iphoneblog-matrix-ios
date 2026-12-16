@@ -59,14 +59,14 @@ struct TabViewSearch: ViewModifier {
 /// (SiteSearchScopePills), not the field's scope bar, which went away once hits showed (#313).
 struct SiteSearchField: ViewModifier {
     @ObservedObject var model: SiteSearchModel
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.layoutMode) private var layout
     /// The field active, with the keyboard up.
     @FocusState private var focused: Bool
 
     private var prompt: String { model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen" }
 
     func body(content: Content) -> some View {
-        if MediathekLayout.applies(sizeClass) {
+        if layout.isWide {
             // iPad: our own field below the tab bar, focused the moment the magnifier is chosen.
             // The system's search field hid the tab bar while active (Thorsten, 2026-12-10: the
             // top navigation stays visible, also while searching).
