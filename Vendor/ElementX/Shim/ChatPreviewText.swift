@@ -41,7 +41,7 @@ public struct ChatPreviewText: Equatable {
             if shown == nil, let label = label?.trimmingCharacters(in: .whitespaces), !label.isEmpty, !isUserID(label) {
                 shown = label.hasPrefix("@") ? String(label.dropFirst()) : label
             }
-            let text = "@" + (shown ?? localPart(userID))
+            let text = UserIDText.mention(shown, userID: userID)
             let found = Mention(name: text, userID: userID, isMe: userID == ownUserID)
             if !mentions.contains(found) { mentions.append(found) }
             return text
@@ -65,7 +65,7 @@ public struct ChatPreviewText: Equatable {
             }
         }
         // A bare Matrix ID in the text ("@dominic:iphoneblog.de Die Buttons …").
-        text = replace(#"(?<![\w@])@[A-Za-z0-9._=/+\-]+:[A-Za-z0-9.\-]+\.[A-Za-z]{2,}(?::\d+)?"#, in: text) {
+        text = replace(#"(?<![\w@])@[A-Za-z0-9._=/+\-]+:(?:[A-Za-z0-9.\-]+\.[A-Za-z]{2,}|localhost)(?::\d+)?"#, in: text) {
             mention($0[0], label: nil)
         }
         text = text
@@ -111,11 +111,6 @@ public struct ChatPreviewText: Equatable {
 
     static func isUserID(_ text: String) -> Bool {
         text.range(of: #"^@?[A-Za-z0-9._=/+\-]+:[A-Za-z0-9.\-]+(:\d+)?$"#, options: .regularExpression) != nil
-    }
-
-    static func localPart(_ userID: String) -> String {
-        let id = userID.hasPrefix("@") ? String(userID.dropFirst()) : userID
-        return String(id.split(separator: ":").first ?? Substring(id))
     }
 
     private static func stripTags(_ html: String) -> String {

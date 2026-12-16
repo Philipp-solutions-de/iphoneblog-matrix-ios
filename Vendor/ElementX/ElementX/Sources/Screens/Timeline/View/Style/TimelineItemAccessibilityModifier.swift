@@ -44,7 +44,7 @@ private struct TimelineItemAccessibilityModifier: ViewModifier {
             interactions(for: content
                 .accessibilityElement(children: isSelecting ? .combine : .contain)
                 .accessibilityLabel { _ in
-                    Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
+                    Text(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                     if let caption = timelineItem.content.caption, !caption.isBlank {
                         Text(caption)
                     }
@@ -54,7 +54,7 @@ private struct TimelineItemAccessibilityModifier: ViewModifier {
             interactions(for: content
                 .accessibilityRepresentation {
                     VStack(spacing: 8) {
-                        Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
+                        Text(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                         content
                     }
                 }

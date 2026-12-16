@@ -211,6 +211,7 @@ targets:
       - path: App/Sources/Matrix/MatrixClientFactory.swift
       - path: App/Sources/Matrix/SessionStore.swift
       - path: App/Sources/Matrix/PushText.swift
+      - path: App/Sources/Matrix/UserIDText.swift
       - path: App/Sources/Matrix/PushActions.swift
       - path: App/Sources/Matrix/PushBadge.swift
       - path: App/Sources/Matrix/SharedStorage.swift
@@ -296,6 +297,8 @@ targets:
     sources:
       - path: Vendor/ElementX/ElementX/Sources
       - path: Vendor/ElementX/Shim
+      # One rule for how user IDs show, shared with the app and the notification extension.
+      - path: App/Sources/Matrix/UserIDText.swift
       - path: Vendor/ElementX/ElementX/Resources
     dependencies:
       - package: MatrixRustSDK

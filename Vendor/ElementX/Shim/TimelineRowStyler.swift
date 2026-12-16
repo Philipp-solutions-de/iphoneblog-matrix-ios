@@ -155,7 +155,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
+            Text(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                 // iPad: the name as large as the post below it, the body's own font (Thorsten,
                 // 2026-12-10); the iPhone keeps its 16 pt.
                 .font(rowSizeClass == .regular ? .compound.bodyLGSemibold : style.fonts.senderName)
@@ -389,7 +389,7 @@ struct ChatAvatar: View {
     }
 
     private var initials: String {
-        let name = sender.displayName ?? String(sender.id.dropFirst().prefix(while: { $0 != ":" }))
+        let name = sender.displayName ?? UserIDText.localpart(sender.id)
         let words = name.split(separator: " ").prefix(2)
         let letters = words.count > 1 ? words.compactMap(\.first) : Array(name.prefix(1))
         return String(letters).uppercased()

@@ -65,6 +65,7 @@ controller, media provider) do the rest.
 
 | Patch | Why |
 |---|---|
+| `UserIDText` callers (pills, replies, thread summaries, reactions, read receipts, polls, state lines, menus, `disambiguatedDisplayName`) | people show as "@name", never with the server part of their ID (#356, #443) |
 | `compound-ios/Package.swift` | Compound's snapshot tests are not copied; their target and dependency go |
 | `Other/Extensions/Bundle.swift` | `Bundle.app` means ChatKit's bundle, where the strings and assets are; Element X's meaning stays as `hostApp` |
 | `Other/Pills/PillAttachmentViewProvider.swift` | a preview-only mock in a non-preview code path |
