@@ -32,7 +32,7 @@ struct MeView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $router.mePath) {
+        NavigationStack(path: $router.places.mePath) {
             overview
                 .tabTitle("Ich", id: "me")
                 .navigationDestination(for: Router.MePage.self) { page in

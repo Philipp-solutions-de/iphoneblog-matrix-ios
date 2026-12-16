@@ -22,11 +22,11 @@ struct SearchPostPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("search.post")
             .onAppear {
-                web.openDiscussion = { [weak router] article in router?.searchPath.append(.discussion(article)) }
+                web.openDiscussion = { [weak router] article in router?.places.searchPath.append(.discussion(article)) }
                 web.commentsFooter = { [weak router] article, resized in
                     guard let router else { return nil }
                     return AnyView(ArticleComments(article: article, router: router, resized: resized) { [weak router] article in
-                        router?.searchPath.append(.discussion(article))
+                        router?.places.searchPath.append(.discussion(article))
                     })
                 }
             }

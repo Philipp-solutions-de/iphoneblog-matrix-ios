@@ -203,18 +203,18 @@ final class SiteSearchTests: XCTestCase {
         let router = Router()
         router.tab = .search
         let page = try XCTUnwrap(URL(string: "https://www.iphoneblog.de/x/"))
-        router.open(.video(postID: 7, seconds: 90, page: page))
+        router.open(hit: .video(postID: 7, seconds: 90, page: page))
         // A video opens above the search, which stays the tab (2026-12-09: a real back).
         XCTAssertEqual(router.tab, .search)
         XCTAssertEqual(router.videoRequest, Router.VideoRequest(postID: 7, seconds: 90, page: page))
-        XCTAssertEqual(router.chatPath, [])
-        router.open(.blogPage(page))
+        XCTAssertEqual(router.places.chatPath, [])
+        router.open(hit: .blogPage(page))
         // A post opens over the search too, so back returns to the hits (#323).
         XCTAssertEqual(router.tab, .search)
-        XCTAssertEqual(router.searchPath, [.post(page)])
+        XCTAssertEqual(router.places.searchPath, [.post(page)])
         XCTAssertNil(router.blogPageRequest, "the Blog tab's page stays as it was")
-        router.open(.discussion(rootEventID: "$root"))
-        XCTAssertEqual(router.blogPath, [.thread(rootEventID: "$root")])
+        router.open(hit: .discussion(rootEventID: "$root"))
+        XCTAssertEqual(router.places.blogPath, [.thread(rootEventID: "$root")])
     }
 
     func testBlogAddressesFollowTheBlogTheTabShows() throws {
@@ -384,13 +384,13 @@ final class SiteSearchTests: XCTestCase {
     func testTheRoomOnScreenIsTheOpenRoomOrTheThreadsRoom() {
         let router = Router()
         router.currentRoomID = "!open"
-        router.chatPath = []
+        router.places.chatPath = []
         XCTAssertNil(router.roomOnScreen, "the hub shows no room")
-        router.chatPath = [.chat]
+        router.places.chatPath = [.chat]
         XCTAssertEqual(router.roomOnScreen, "!open")
-        router.chatPath = [.chat, .thread(.init(roomID: "!t", rootEventID: "$r"))]
+        router.places.chatPath = [.chat, .thread(.init(roomID: "!t", rootEventID: "$r"))]
         XCTAssertEqual(router.roomOnScreen, "!t")
-        router.chatPath = [.videos]
+        router.places.chatPath = [.videos]
         XCTAssertNil(router.roomOnScreen)
     }
 }

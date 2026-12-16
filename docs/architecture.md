@@ -103,7 +103,7 @@ team so the extension may drop pushes it cannot show.
 
 **Ich is an overview with five pages** (Thorsten, 2026-12-06, variant B of three drafts): the
 profile, then Mitteilungen, #one, Privatsphäre, Konto and Über die App, each a row with a short
-summary that opens its page (`MePages.swift`, `Router.mePath`), then Abmelden and the version.
+summary that opens its page (`MePages.swift`, `Router.places.mePath`), then Abmelden and the version.
 Replies and @mentions share one switch, "Erwähnungen und Antworten", because a reply arrives
 as a mention: one push rule.
 
@@ -234,8 +234,12 @@ haptic, while the badge shows something. Threads come from ChatKit's thread list
 (`ChatKitSession.involvedThreads`); their "new" follows this account's read receipts, as the
 Threads list's does. A row is a preview: it reads nothing until it is opened (hub#54).
 What a row opens (a thread, an article's discussion, a room at a mention, a room with news)
-goes on top of the list (`Router.forYouPath`), so back and the edge swipe return to the list at
+goes on top of the list (`Router.places.forYouPath`), so back and the edge swipe return to the list at
 the same place (issue 214); a push or a link still opens the place in its own tab.
+Every way into the chat (a link, a mention, a search hit, a push, a row) names a `Router.Place`
+(room, message, thread, discussion) and calls `Router.open(_:from:)`, whose table says where each
+lands by origin and layout; `RouterPlacesTests` holds it. All stacks and selections are one value,
+`Router.places`, which a sign-out resets in one assignment.
 
 **Threads work as in Slack.** Under a message with replies, a row shows up to three repliers,
 "n Antworten" in teal and when the last reply came; unread replies make it bold with a dot. A

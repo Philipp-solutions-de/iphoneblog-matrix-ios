@@ -80,7 +80,7 @@ struct ThreadHeader: View {
 
     private var header: some View {
         Button {
-            router.openMessage(roomID: thread.roomID, eventID: thread.rootEventID)
+            router.open(.message(roomID: thread.roomID, eventID: thread.rootEventID))
         } label: {
             HStack(spacing: 8) {
                 avatar
@@ -266,7 +266,7 @@ struct ThreadRoomLink: View {
 
     var body: some View {
         Button {
-            router.openMessage(roomID: thread.roomID, eventID: thread.rootEventID)
+            router.open(.message(roomID: thread.roomID, eventID: thread.rootEventID))
         } label: {
             HStack(spacing: 4) {
                 Text("#\(roomName)").lineLimit(1)

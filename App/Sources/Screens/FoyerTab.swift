@@ -23,10 +23,10 @@ struct FoyerTab: View {
 
     /// A new choice in the sidebar starts its detail from the top.
     private var selection: Binding<Router.FoyerItem?> {
-        Binding(get: { router.foyerSelection }, set: { item in
-            router.foyerPath = []
-            router.foyerThread = nil
-            router.foyerSelection = item
+        Binding(get: { router.places.foyerSelection }, set: { item in
+            router.places.foyerPath = []
+            router.places.foyerThread = nil
+            router.places.foyerSelection = item
         })
     }
 
@@ -39,7 +39,7 @@ struct FoyerTab: View {
             List {
                 ForEach(rooms) { room in
                     let item = Router.FoyerItem.room(room.id)
-                    let chosen = router.foyerSelection == item
+                    let chosen = router.places.foyerSelection == item
                     Button { selection.wrappedValue = item } label: {
                         FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
                                      iconOnly: railOnly, chosen: chosen)
@@ -76,7 +76,7 @@ struct FoyerTab: View {
         } detail: {
             GeometryReader { box in
             HStack(spacing: 0) {
-                NavigationStack(path: $router.foyerPath) {
+                NavigationStack(path: $router.places.foyerPath) {
                     detailRoot
                         .miniPlayerRoom(router)
                         .navigationDestination(for: Router.ChatRoute.self) { route in
@@ -84,7 +84,7 @@ struct FoyerTab: View {
                         }
                 }
                 .modifier(WideCard(liftsBar: true))
-                if let thread = router.foyerThread {
+                if let thread = router.places.foyerThread {
                     // Room 55, thread 45 (Thorsten, 2026-12-10), each a card.
                     threadColumn(thread)
                         .modifier(WideCard(liftsBar: true))
@@ -93,15 +93,15 @@ struct FoyerTab: View {
                         .transition(.move(edge: .trailing))
                 }
             }
-            .animation(.snappy, value: router.foyerThread)
+            .animation(.snappy, value: router.places.foyerThread)
             }
         }
         // Landscape: a thread opens in a column beside the room (Slack); narrower, on top of it.
         .onGeometryChange(for: Bool.self) { $0.size.width >= 1150 } action: { roomy in
             router.foyerThreadColumn = roomy
-            if !roomy, let thread = router.foyerThread {
-                router.foyerThread = nil
-                router.foyerPath.append(.thread(thread))
+            if !roomy, let thread = router.places.foyerThread {
+                router.places.foyerThread = nil
+                router.places.foyerPath.append(.thread(thread))
             }
         }
         .tint(Theme.teal)
@@ -117,7 +117,7 @@ struct FoyerTab: View {
                 .miniPlayerRoom(router)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { router.foyerThread = nil } label: { Image(systemName: "xmark") }
+                        Button { router.places.foyerThread = nil } label: { Image(systemName: "xmark") }
                             .accessibilityLabel("Thread schließen")
                     }
                 }
@@ -126,20 +126,20 @@ struct FoyerTab: View {
 
     /// Nothing chosen yet: the room last read in #one, else the first.
     private func chooseFirstRoom() {
-        guard router.foyerSelection == nil else { return }
+        guard router.places.foyerSelection == nil else { return }
         let last = router.currentRoomID.flatMap { id in rooms.first { $0.id == id } }
-        if let room = last ?? rooms.first { router.foyerSelection = .room(room.id) }
+        if let room = last ?? rooms.first { router.places.foyerSelection = .room(room.id) }
     }
 
     /// Whether the room under this one is the chosen one: then no hairline between them.
     private func nextIsChosen(_ room: some Identifiable) -> Bool {
         guard let i = rooms.firstIndex(where: { $0.id as AnyHashable == room.id as AnyHashable }),
               rooms.indices.contains(i + 1) else { return false }
-        return router.foyerSelection == .room(rooms[i + 1].id)
+        return router.places.foyerSelection == .room(rooms[i + 1].id)
     }
 
     @ViewBuilder private var detailRoot: some View {
-        switch router.foyerSelection {
+        switch router.places.foyerSelection {
         case .room(let id)?:
             let room = rooms.first { $0.id == id }
             // No name and topic over the room: the sidebar names it (Thorsten, 2026-12-10). The
@@ -156,18 +156,8 @@ struct FoyerTab: View {
         }
     }
 
-    @ViewBuilder private func destination(_ route: Router.ChatRoute) -> some View {
-        switch route {
-        case .thread(let thread):
-            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
-        case .room(let id):
-            ChatScreens.element.roomScreen(roomID: id, host: session).id(id)
-        case .search(let roomIDs, let current):
-            ChatSearchView(model: ChatSearchModel(session: session, roomIDs: roomIDs, current: current), router: router,
-                           roomName: session.oneRooms.first { $0.id == current }?.name)
-        default:
-            EmptyView()
-        }
+    private func destination(_ route: Router.ChatRoute) -> some View {
+        chatRouteScreen(route, screens: ChatScreens.element, session: session, router: router)
     }
 }
 
@@ -234,7 +224,7 @@ private struct FoyerRoomRow: View {
 
 /// Threads: every thread you take part in, newest activity first, beside the open one, as the
 /// web chat has it (Thorsten, 2026-12-10). A tap in the list opens the thread on the right
-/// (Router.openThread → `threadsSelection`).
+/// (Router.open → `places.threadsSelection`).
 struct ThreadsTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
@@ -244,10 +234,10 @@ struct ThreadsTab: View {
     var body: some View {
         WideListDetail(title: "Threads", listWidth: 380, accessory: AnyView(densitySwitch)) {
             ChatScreens.element.threadsScreen(host: session)
-                .environment(\.chatSelectedThread, router.threadsSelection?.rootEventID)
+                .environment(\.chatSelectedThread, router.places.threadsSelection?.rootEventID)
         } detail: {
             NavigationStack {
-                if let thread = router.threadsSelection {
+                if let thread = router.places.threadsSelection {
                     ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
                         .modifier(CardChat())
                         .overlay(alignment: .topTrailing) { ThreadRoomLink(thread: thread, session: session, router: router) }
@@ -261,7 +251,7 @@ struct ThreadsTab: View {
                         .background(Theme.background)
                 }
             }
-            .animation(nil, value: router.threadsSelection)
+            .animation(nil, value: router.places.threadsSelection)
             // The list's menu names threads on the iPad (no header there): the app's rule and write.
             .task {
                 let names = session.threadNames
@@ -297,7 +287,7 @@ struct MediathekTab: View {
     @ObservedObject var session: ChatSession
 
     var body: some View {
-        NavigationStack(path: $router.mediathekPath) {
+        NavigationStack(path: $router.places.mediathekPath) {
             OneMediathekView(session: session, router: router, episodes: session.episodes)
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     if case .videos = route {

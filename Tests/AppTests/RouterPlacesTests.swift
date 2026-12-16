@@ -1,9 +1,10 @@
 import XCTest
 @testable import iphoneblog
 
-/// Where each place in the chat lands, by where it was opened from and by layout (ios#391).
-/// Written before `Router.open(_:from:)` replaced the seven `open…` functions, against the old
-/// ones, so the refactor moves no screen. RouterTests holds the older cases.
+/// Where each place in the chat lands, by where it was opened from and by layout: the table at
+/// `Router.open(_:from:)` (ios#391). These passed against the seven `open…` functions it
+/// replaced, through a shim, before the refactor, so it moves no screen. RouterTests holds the
+/// older cases.
 @MainActor
 final class RouterPlacesTests: XCTestCase {
     private let thread = Router.ThreadRoute(roomID: "!a", rootEventID: "$r")
@@ -106,17 +107,17 @@ final class RouterPlacesTests: XCTestCase {
     /// A search hit's chat targets land as the same places do.
     func testSearchTargetsLandAsTheirPlaces() {
         let r = router(tab: .search)
-        r.open(Router.SearchTarget.thread(roomID: "!a", rootEventID: "$r"))
+        r.open(hit: .thread(roomID: "!a", rootEventID: "$r"))
         XCTAssertEqual(r.tab, .chat)
         XCTAssertEqual(r.places.chatPath, [.chat, .thread(thread)])
 
         r.tab = .search
-        r.open(Router.SearchTarget.discussion(rootEventID: "$d"))
+        r.open(hit: .discussion(rootEventID: "$d"))
         XCTAssertEqual(r.tab, .blog)
         XCTAssertEqual(r.places.blogPath, [.thread(rootEventID: "$d")])
 
         r.tab = .search
-        r.open(Router.SearchTarget.message(roomID: "!b", eventID: "$m"))
+        r.open(hit: .message(roomID: "!b", eventID: "$m"))
         XCTAssertEqual(r.tab, .chat)
         XCTAssertEqual(r.places.chatPath, [.chat])
         XCTAssertEqual(r.currentRoomID, "!b")
@@ -266,4 +267,23 @@ final class RouterPlacesTests: XCTestCase {
         XCTAssertEqual(r.places, Router.Places())
         XCTAssertNil(r.currentRoomID)
     }
+
+    #if DEBUG
+    /// A UI test's start link clears the wide layout's stacks too, as a launch would: before
+    /// ios#391 it missed the Foyer, Threads and Mediathek, so an iPad test could start on the last
+    /// test's room or thread. The room last read stays, as across a launch.
+    func testStartLinkClearsEveryPlace() {
+        let r = router(tab: .foyer, wide: true)
+        r.places.foyerSelection = .room("!a")
+        r.places.foyerPath = [.thread(thread)]
+        r.places.foyerThread = thread
+        r.places.threadsSelection = thread
+        r.places.mediathekPath = [.videos]
+        r.currentRoomID = "!a"
+        r.applyStart(["IPHONEBLOG_START_TAB": "mediathek"])
+        XCTAssertEqual(r.places, Router.Places())
+        XCTAssertEqual(r.tab, .mediathek)
+        XCTAssertEqual(r.currentRoomID, "!a")
+    }
+    #endif
 }
