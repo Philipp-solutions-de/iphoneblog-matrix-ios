@@ -26,7 +26,8 @@ struct ForYouView: View {
     var body: some View {
         if router.wide {
             // Wide: the list beside what it opened, as the web chat (Thorsten, 2026-12-10).
-            WideListDetail(title: "Für dich", listWidth: 380) {
+            // "Alle gelesen" beside the title: this layout has no navigation bar for it (#381).
+            WideListDetail(title: "Für dich", listWidth: 380, accessory: AnyView(markAllRead)) {
                 list
             } detail: {
                 NavigationStack {
@@ -133,17 +134,11 @@ struct ForYouView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.background)
-        // "Alle gelesen" as the tab's glass button on the right of its title (#200).
+        // "Alle gelesen" as the tab's glass button on the right of its title (#200); the wide
+        // layout has no bar and draws it beside its title instead (#381).
         .toolbar {
-            if model.unreadCount(filter) > 0 {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await model.markAllRead(filter) } } label: {
-                        Image(systemName: "checkmark")
-                    }
-                    .tint(Theme.teal)
-                    .accessibilityLabel("Alle gelesen")
-                    .accessibilityIdentifier("foryou.markAllRead")
-                }
+            if !router.wide, model.unreadCount(filter) > 0 {
+                ToolbarItem(placement: .topBarTrailing) { markAllReadButton }
             }
         }
         .onAppear { shown() }
@@ -152,6 +147,26 @@ struct ForYouView: View {
         // (ReadStateUITests). So the tab's selection reloads too.
         .onChange(of: router.tab) { _, tab in if tab == .forYou { shown() } }
         .onChange(of: router.forYouPath.isEmpty) { _, empty in if !empty { backFromThread = true } }
+    }
+
+    /// "Alle gelesen": exactly what the filter shows, while something is unread.
+    private var markAllReadButton: some View {
+        Button { Task { await model.markAllRead(filter) } } label: {
+            Image(systemName: "checkmark")
+        }
+        .tint(Theme.teal)
+        .accessibilityLabel("Alle gelesen")
+        .accessibilityIdentifier("foryou.markAllRead")
+    }
+
+    /// The same beside the wide layout's title, at the size of the Threads list's density switch.
+    @ViewBuilder private var markAllRead: some View {
+        if model.unreadCount(filter) > 0 {
+            markAllReadButton
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
     }
 
     /// The list is shown: reload, and what is new now stays under "Neu" until it shows again.

@@ -67,7 +67,7 @@ struct MainView: View {
         .background {
             if let session, router.isMember {
                 // Blog, one, (two,) Für dich: the third slot, the fourth with tab two.
-                TabLongPress(index: Self.forYouSlot) {
+                TabLongPress(title: "Für dich", index: Self.forYouSlot) {
                     guard router.forYouBadge > 0 else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     confirmReadAll = true

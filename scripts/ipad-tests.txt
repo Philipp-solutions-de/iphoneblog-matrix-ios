@@ -13,6 +13,8 @@ MediathekUITests/testHeroPlaysAndMiniPlayerSitsInTheCorner
 MediathekUITests/testThreadsDensitySwitchIsReachable
 MediathekUITests/testAThreadFromTheThreadsListLeadsToItsRoom
 MediathekUITests/testAThreadFromFuerDichLeadsToItsRoom
+MediathekUITests/testFuerDichAlleGelesenIsReachable
+MediathekUITests/testLongPressOnFuerDichTabReadsEverything
 MediathekUITests/testMiniPlayerTakesRoomOnlyWhereItStands
 
 # The Blog page and an article clear the iPad's bars
