@@ -65,7 +65,7 @@ enum Theme {
     /// conversation are cards on the grouped black there (WideListDetail, WideCard).
     static let background = Color(uiColor: UIColor { traits in
         guard traits.userInterfaceStyle == .dark else { return UIColor(hex: 0xFFFFFF) }
-        return traits.userInterfaceIdiom == .pad ? UIColor(hex: 0x1C1C1E) : UIColor(hex: 0x111111)
+        return LayoutMode.onPad ? UIColor(hex: 0x1C1C1E) : UIColor(hex: 0x111111)
     })
     static let surface = dynamic(light: 0xF6F6F6, dark: 0x1C1C1C)
     static let panel = dynamic(light: 0xF7F7F7, dark: 0x1B1B1B)

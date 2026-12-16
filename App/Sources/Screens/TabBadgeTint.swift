@@ -58,7 +58,7 @@ struct TabBadgeTint: UIViewRepresentable {
                 // Teal always there: the iPad has no #one tab, and the Mediathek shows no count
                 // (Thorsten, 2026-12-10: never iOS's own red). Again over the next seconds, as the
                 // bar draws a badge late and animates it in.
-                if window.traitCollection.userInterfaceIdiom == .pad {
+                if LayoutMode.onPad {
                     for delay in [0.0, 0.3, 0.8, 1.6, 3.0] {
                         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak window] in
                             if let window { Self.paintBadges(in: window, colour: colour) }

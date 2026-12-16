@@ -10,11 +10,11 @@ struct AudioEpisodePage: View {
     @ObservedObject var player: EpisodePlayer
     @State private var page = 0
     @State private var follow = true
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.layoutMode) private var layout
     /// iPad: the pages sit in a card of one width in the middle, the controls under it in the
     /// same width; full width left the transcript a narrow column at the left edge (Thorsten,
     /// 2026-12-10).
-    private var wide: Bool { MediathekLayout.applies(sizeClass) }
+    private var wide: Bool { layout.isWide }
     private static let cardWidth: CGFloat = 640
 
     var body: some View {

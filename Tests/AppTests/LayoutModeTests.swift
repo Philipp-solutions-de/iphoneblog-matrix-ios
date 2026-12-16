@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 import XCTest
 @testable import iphoneblog
@@ -9,21 +10,29 @@ final class LayoutModeTests: XCTestCase {
     /// Only an iPad in a regular-width window is wide; a compact iPad window and every iPhone are
     /// compact.
     func testOnlyARegularIPadWindowIsWide() {
-        XCTAssertTrue(MediathekLayout.applies(idiom: .pad, sizeClass: .regular))
-        XCTAssertFalse(MediathekLayout.applies(idiom: .pad, sizeClass: .compact), "Split View's third, a narrow Stage Manager window")
-        XCTAssertFalse(MediathekLayout.applies(idiom: .pad, sizeClass: nil), "before the window has a size class")
-        XCTAssertFalse(MediathekLayout.applies(idiom: .phone, sizeClass: .regular), "an iPhone Pro Max in landscape (the episode video)")
-        XCTAssertFalse(MediathekLayout.applies(idiom: .phone, sizeClass: .compact))
-        XCTAssertFalse(MediathekLayout.applies(idiom: .mac, sizeClass: .regular))
+        XCTAssertTrue(LayoutMode.of(idiom: .pad, sizeClass: .regular).isWide)
+        XCTAssertFalse(LayoutMode.of(idiom: .pad, sizeClass: .compact).isWide, "Split View's third, a narrow Stage Manager window")
+        XCTAssertFalse(LayoutMode.of(idiom: .pad, sizeClass: nil).isWide, "before the window has a size class")
+        XCTAssertFalse(LayoutMode.of(idiom: .phone, sizeClass: .regular).isWide, "an iPhone Pro Max in landscape (the episode video)")
+        XCTAssertFalse(LayoutMode.of(idiom: .phone, sizeClass: .compact).isWide)
+        XCTAssertFalse(LayoutMode.of(idiom: .mac, sizeClass: .regular).isWide)
+    }
+
+    /// ChatKit's iPad looks (the sender's name, the thread card's width, naming a thread from the
+    /// list) follow the same rule, not the size class alone.
+    func testChatKitAsksTheAppsRule() {
+        _ = ChatScreens.element // sets the rule, as at app start
+        for sizeClass in [UserInterfaceSizeClass.regular, .compact, nil] {
+            XCTAssertEqual(ChatKitLayout.isWide(sizeClass), LayoutMode.of(sizeClass).isWide, "\(String(describing: sizeClass))")
+        }
     }
 
     /// The wide tabs need the wide layout, a member and a session.
     func testWideTabsNeedAMemberSignedIn() {
-        func wideTabs(_ wide: Bool, member: Bool, signedIn: Bool) -> Bool { wide && member && signedIn }
-        XCTAssertTrue(wideTabs(true, member: true, signedIn: true))
-        XCTAssertFalse(wideTabs(true, member: false, signedIn: true), "a reader without #one keeps the iPhone's tabs")
-        XCTAssertFalse(wideTabs(true, member: true, signedIn: false))
-        XCTAssertFalse(wideTabs(false, member: true, signedIn: true))
+        XCTAssertTrue(LayoutMode.wideTabs(.wide, member: true, signedIn: true))
+        XCTAssertFalse(LayoutMode.wideTabs(.wide, member: false, signedIn: true), "a reader without #one keeps the iPhone's tabs")
+        XCTAssertFalse(LayoutMode.wideTabs(.wide, member: true, signedIn: false))
+        XCTAssertFalse(LayoutMode.wideTabs(.compact, member: true, signedIn: true))
     }
 
     /// Wide: Chat becomes the Foyer, Ich becomes the sheet; compact again: the wide tabs fall back

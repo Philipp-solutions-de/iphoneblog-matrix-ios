@@ -22,8 +22,8 @@ struct MainView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
-    /// Regular on an iPad's full screen and wide windows: the wide tabs (Router.wide).
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Wide on an iPad's full screen and wide windows: the wide tabs (Router.wide).
+    @Environment(\.layoutMode) private var layout
     @State private var confirmReadAll = false
     /// A search hit's place, opened as the search overlay closes.
     @State private var searchTarget: Router.SearchTarget?
@@ -242,7 +242,7 @@ struct MainView: View {
         // On iPhone the search field belongs to the tab view, so the bar sets the search button
         // apart and turns into the field when it is chosen (iOS 26/27 search tab, #237).
         .modifier(TabViewSearch(model: model.siteSearch, enabled: Self.searchAsRole))
-        .onChange(of: MediathekLayout.applies(sizeClass) && router.isMember && session != nil, initial: true) { _, wide in
+        .onChange(of: LayoutMode.wideTabs(layout, member: router.isMember, signedIn: session != nil), initial: true) { _, wide in
             router.wide = wide
         }
         .onAppear { router.blogHome = { [weak web = model.blogWeb] in web?.goHome() } }

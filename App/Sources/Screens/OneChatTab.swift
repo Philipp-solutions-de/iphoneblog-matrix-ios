@@ -163,8 +163,8 @@ struct OneChatTab: View {
     @ObservedObject private var episodes: EpisodesModel
     @ObservedObject private var players = EpisodePlayers.shared
     @ObservedObject private var connection = ConnectionStatus.shared
-    /// Regular on an iPad's full screen and wide windows: the Mediathek (MediathekLayout).
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Wide on an iPad's full screen and wide windows: the Mediathek (LayoutMode).
+    @Environment(\.layoutMode) private var layout
     @Environment(\.scenePhase) private var scenePhase
 
     init(router: Router, session: ChatSession) {
@@ -221,7 +221,7 @@ struct OneChatTab: View {
     /// pushed on it.
     @ViewBuilder
     private var root: some View {
-        if MediathekLayout.applies(sizeClass) {
+        if layout.isWide {
             OneMediathekView(session: session, router: router, episodes: episodes)
         } else {
             OneHubView(session: session, router: router, episodes: episodes)

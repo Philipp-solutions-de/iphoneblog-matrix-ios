@@ -32,7 +32,7 @@ struct TabTitleLabel: View {
             // iPad: in from the edge, as the cards' titles; at the edge "Ich" stood outside its
             // sheet (Thorsten, 2026-12-10).
             // The iPad, not the size class: the Ich sheet reports a compact width.
-            .padding(.leading, UIDevice.current.userInterfaceIdiom == .pad ? 12 : 0)
+            .padding(.leading, LayoutMode.onPad ? 12 : 0)
             .foregroundStyle(color)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("tab.title.\(id)")

@@ -30,6 +30,11 @@ iPad and Apple-silicon Macs.
 `NavigationStack` per tab (`MainView.swift`); in a regular-width iPad window the tab bar stands at the top
 and the Mediathek and Foyer tabs are added. There is no split view. The same
 build runs on Apple-silicon Macs as an iPad app ("Designed for iPad"); no Mac-specific work.
+Which window gets the wide layout is one rule, `LayoutMode` (`Navigation/LayoutMode.swift`,
+ios#389): views read `@Environment(\.layoutMode)`, never the size class or the idiom, and ChatKit
+gets the same rule through `ChatKitLayout`. `LayoutMode.onPad` is only for what belongs to the
+device in any window (the floating tab bar, rotation). When the window's width must decide too,
+it enters there.
 iOS 18 covers every iPhone from the XS on, the same set as iOS 17; ChatKit (below) needs 18.5.
 
 **The Matrix engine as a pinned Swift package.** `matrix-rust-components-swift`, the same
