@@ -159,6 +159,61 @@ final class MediathekUITests: XCTestCase {
         }
     }
 
+    /// Für dich's "Alle gelesen" stands beside the list's title in both orientations, since the
+    /// wide layout's list has no navigation bar to hold it (#381); a tap reads everything.
+    func testFuerDichAlleGelesenIsReachable() throws {
+        let stamp = try makeThread()
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            let app = try launch([:])
+            try openTab("Für dich", in: app)
+            let row = app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", "Karte Antwort \(stamp)")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 60), "the new thread is not in Für dich")
+            let button = app.buttons["foryou.markAllRead"]
+            XCTAssertTrue(button.waitForExistence(timeout: 20), "no Alle gelesen on the iPad's Für dich (\(orientation.rawValue))")
+            XCTAssertTrue(button.isHittable, "Alle gelesen is covered: \(button.frame)")
+            // Beside the list's title, not over the detail on the right.
+            XCTAssertLessThan(button.frame.maxX, app.windows.firstMatch.frame.midX, "Alle gelesen is not beside the list: \(button.frame)")
+            sleep(1)
+            save(app, "foryou-alle-gelesen-\(orientation == .portrait ? "portrait" : "landscape")")
+        }
+        let app = XCUIApplication(), button = app.buttons["foryou.markAllRead"]
+        // After the turn to portrait the list settles first.
+        XCTAssertTrue(button.waitUntilHittable(timeout: 10), "Alle gelesen cannot take a tap: \(button.frame)")
+        button.tap()
+        // The list reads "Alles gelesen". Not the button's going: it also counts the #one room
+        // whose newest line is the thread's root, which the list does not show and whose receipt
+        // now and then lags (a read-state matter, not the iPad's).
+        XCTAssertTrue(app.staticTexts["Alles gelesen"].firstMatch.waitForExistence(timeout: 30), "Alle gelesen left something unread in the list")
+        save(app, "foryou-alle-gelesen-done")
+    }
+
+    /// A long press on the Für dich tab asks, then reads everything, as on iPhone. The iPad's bar
+    /// has other tabs, so the press on the Foyer must not ask (#381).
+    func testLongPressOnFuerDichTabReadsEverything() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        _ = try makeThread()
+        let app = try launch(["IPHONEBLOG_EXPOSE_BADGES": "1"])
+        XCTAssertTrue(app.buttons.matching(Self.tabNamed("Für dich")).firstMatch.waitForExistence(timeout: 120), "no tab Für dich")
+        XCTAssertTrue(waitUntil(timeout: 60) { (self.forYouBadge(app) ?? 0) > 0 }, "nothing unread in Für dich to start with")
+        let confirm = app.buttons["Alle als gelesen markieren"].firstMatch
+        try XCTUnwrap(tab("Foyer", in: app), "no tab Foyer").press(forDuration: 1.0)
+        XCTAssertFalse(confirm.waitForExistence(timeout: 3), "a long press on the Foyer asks to read Für dich")
+        try XCTUnwrap(tab("Für dich", in: app), "no tab Für dich").press(forDuration: 1.0)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the long press on Für dich does not ask")
+        sleep(1)
+        save(app, "foryou-tab-long-press")
+        confirm.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { self.forYouBadge(app) == 0 }, "the confirmed long press left \(forYouBadge(app) ?? -1) unread")
+    }
+
+    /// Für dich's badge as the debug overlay reads it (`IPHONEBLOG_EXPOSE_BADGES`).
+    private func forYouBadge(_ app: XCUIApplication) -> Int? {
+        let label = app.descendants(matching: .any)["debug.badges"].label
+        guard let part = label.split(separator: " ").first(where: { $0.hasPrefix("foryou=") }) else { return nil }
+        return Int(part.dropFirst("foryou=".count))
+    }
+
     /// The mini player's corner card takes room only from what stands under it (#385): the
     /// Foyer's composer ends just above the card, and the room list beside it keeps its height.
     func testMiniPlayerTakesRoomOnlyWhereItStands() throws {
