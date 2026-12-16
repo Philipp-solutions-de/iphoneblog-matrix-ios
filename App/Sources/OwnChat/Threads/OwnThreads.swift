@@ -90,7 +90,7 @@ enum OwnThreads {
 
     static func isBot(_ userID: String) -> Bool { bots.contains(userID) }
 
-    /// The app's way to fetch a thread's name (`setThreadNameLoader`); the name comes back
+    /// The app's way to fetch a thread's name (the host's `loadThreadName`, set at start); the name comes back
     /// through `setNames`.
     static var nameLoader: ((_ roomID: String, _ rootEventID: String) -> Void)?
 

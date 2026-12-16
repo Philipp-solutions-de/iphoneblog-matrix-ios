@@ -520,6 +520,17 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
 - Our shell never reaches into Element X's code; it talks to ChatKit only through
   `App/Sources/Bridge/` and `Vendor/ElementX/Adapter/`. Swapping the views for exyte/Chat (MIT)
   later means replacing `Vendor/ElementX/`, not the shell.
+- One channel each way (ios#401). ChatKit asks the app through one protocol, `ChatKitHost`
+  (`Shim/ChatKit.swift`): a screen's navigation, and the signed-in account's answers (read
+  receipts, the composer's GIF and text-only rules, ＠ in discussions, thread names, marks and
+  notifications). The adapter starts the account's host in `start(host:)`
+  (`ChatKitAccount.start`) and `reset()` ends it, so nothing of a signed-out account answers.
+  ChatKit's lookups such as `ChatTextOnly.isTextOnly` or `ChatKitReads.seen` read that host;
+  the app sets no closure on them. The app tells ChatKit what changed only through
+  `ChatScreenProviding` (bots, thread names, marks, followed threads, pinnable rooms). App-wide
+  settings stay set once at launch: the layout rule (`ChatKitLayout.isWide`, ios#389), the link
+  "Link kopieren" copies (`ChatKitLinks`) and the start trace; the receipt lookup is
+  `ChatKitReadState` (ios#412).
 - The SDK pin and the vendored Element X tag move separately. The bump workflow moves the SDK;
   a red build after an SDK bump may need a re-sync of the matching Element X release, which
   pins the same SDK line.

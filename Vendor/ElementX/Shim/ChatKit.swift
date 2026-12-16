@@ -10,8 +10,11 @@ import Compound
 import MatrixRustSDK
 import SwiftUI
 
-/// What ChatKit asks of the app: navigation and links. The app owns the navigation, so a thread
-/// opens wherever the app puts threads (a pushed screen on iPhone, a column on iPad).
+/// What ChatKit asks of the app, the one channel between them (ios#401): navigation and links,
+/// and the signed-in account's answers. The app owns the navigation, so a thread opens wherever
+/// the app puts threads (a pushed screen on iPhone, a column on iPad). Each screen gets a host;
+/// ChatKit's lookups outside a screen ask the account's (`ChatKitAccount`), which the sign-out
+/// drops with every answer of that account.
 @MainActor
 public protocol ChatKitHost: AnyObject {
     /// The reader tapped "n replies" under a message, or chose "Reply in thread".
@@ -29,6 +32,61 @@ public protocol ChatKitHost: AnyObject {
     /// "GIFs aus dem Chat" in the + menu: the app shows its library and calls `send` with the
     /// GIF picked, which ChatKit sends into the room or thread the composer belongs to.
     func pickGIF(roomID: String, send: @escaping @MainActor (ChatGIF) -> Void)
+
+    // The account's answers (`ChatKitAccount.host`).
+
+    /// A long press on a sender's name or avatar: "Kontaktdaten an <Name> senden" with this person
+    /// (the app shows nothing for the reader's own name).
+    func shareContact(userID: String)
+    /// A timeline sent its read receipt: the room, the thread root (nil for the room's own
+    /// timeline), the newest visible event, and whether the receipt was private. The receipt is
+    /// already in `ChatKitReadState` (ios#412); the app sends the unthreaded receipt after it.
+    func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
+    /// Whether this timeline (room, thread root or nil) is the screen the reader sees now: a
+    /// timeline kept alive behind another tab or screen sends no read receipt.
+    func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool
+    /// Whether a room's composer offers "GIFs aus dem Chat" (#one rooms and their threads, never
+    /// the Blog room).
+    func offersGIFs(roomID: String) -> Bool
+    /// Whether a GIF (by the SHA-256 of its file) needs tags for the library.
+    func gifNeedsTags(sha256: String) async -> Bool
+    /// Adds tags to a GIF after it was sent.
+    func tagGIF(sha256: String, tags: [String]) async
+    /// "jubeln, facepalm" as tags, or why not (the server's rules).
+    func parseGIFTags(_ text: String) -> (tags: [String], problem: String?)
+    /// Whether a room (and its threads) takes text only (`ChatTextOnly`).
+    func isTextOnly(roomID: String) -> Bool
+    /// Whether a room's threads are article discussions (the Blog room, `ChatMentionScope`).
+    func isDiscussionRoom(roomID: String) -> Bool
+    /// Everyone who replied in a discussion (not the bot's start post, not a deleted reply).
+    func discussionParticipants(roomID: String, rootEventID: String) async -> Set<String>
+    /// Fetch a thread's name (at most once a minute per thread); it arrives in
+    /// `ChatKitThreadNames.names`. A thread card in the channel asks on appear.
+    func loadThreadName(roomID: String, rootEventID: String)
+    /// Whether the reader may name this thread (the app's rule, ThreadNames).
+    func mayRenameThread(roomID: String, rootEventID: String) async -> Bool
+    /// Names a thread; an empty name removes it.
+    func renameThread(roomID: String, rootEventID: String, to name: String) async throws
+    /// Flags (`true`) or clears a thread's "ungelesen" mark; the answer comes back in
+    /// `ChatThreadMarks.marked`.
+    func markThread(roomID: String, rootEventID: String, marked: Bool)
+    /// Reads the marks again (the Threads list opened; the web may have set one).
+    func refreshThreadMarks()
+    /// Turns a thread's notifications on (`true`) or off; the answer comes back in
+    /// `ChatThreadFollows.followed`.
+    func followThread(roomID: String, rootEventID: String, on: Bool)
+}
+
+/// The signed-in account's host: what ChatKit asks outside a screen (a read receipt, the
+/// composer's GIF and text-only rules, thread names, marks and notifications). The app starts it
+/// with the account and ends it at the sign-out; nothing of the last account answers after that.
+@MainActor
+public enum ChatKitAccount {
+    /// Held for as long as the account is signed in; the app's adapter holds the app weakly.
+    static var host: ChatKitHost?
+
+    public static func start(host: ChatKitHost) { self.host = host }
+    public static func end() { host = nil }
 }
 
 /// The app's look for ChatKit: our own views read `ChatKitStyle.current`, Element X's views read
@@ -270,22 +328,32 @@ public enum ChatKitLinks {
     public static var message: ((String, String?, String) -> URL?)?
 }
 
-/// What the reader has seen: called after a timeline sent its read receipt, with the room, the
-/// thread root (nil for the room's own timeline) and the newest visible event. The receipt itself
-/// is already in `ReadState`, so @Mentions and the thread counts follow at once (ios#412); the app
-/// sends the unthreaded receipt after it.
+/// What the reader has seen, for the timelines: the account's `didSee` and `isOnScreen`, nil
+/// while no account is signed in (a timeline then reads as on screen and tells no one).
 public enum ChatKitReads {
     /// Room, thread root (nil for the room's timeline), event, and whether the receipt was private.
-    public static var seen: ((String, String?, String, Bool) -> Void)?
-    /// Whether this timeline (room, thread root or nil) is the screen the reader sees now: a
-    /// timeline kept alive behind another tab or screen sends no read receipt.
-    public static var isOnScreen: ((String, String?) -> Bool)?
+    public static var seen: ((String, String?, String, Bool) -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, threadRoot, eventID, isPrivate in
+            host?.didSee(roomID: roomID, threadRootEventID: threadRoot, eventID: eventID, isPrivate: isPrivate)
+        }
+    }
+    /// Whether this timeline (room, thread root or nil) is the screen the reader sees now.
+    public static var isOnScreen: ((String, String?) -> Bool)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, threadRoot in
+            host?.isOnScreen(roomID: roomID, threadRootEventID: threadRoot) ?? false
+        }
+    }
 }
 
-/// "Kontaktdaten an <Name> senden" from a long press on a sender's name or avatar. The app sets it and
-/// shows its own sheet (and nothing for the reader's own name).
+/// "Kontaktdaten an <Name> senden" from a long press on a sender's name or avatar: the account's
+/// `shareContact`, nil while no account is signed in.
 public enum ChatKitContacts {
-    public static var share: ((String) -> Void)?
+    public static var share: ((String) -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] userID in host?.shareContact(userID: userID) }
+    }
 }
 
 /// How many replies a thread row shows: the server's count, else the timeline's; never fewer

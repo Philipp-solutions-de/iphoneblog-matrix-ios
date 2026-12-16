@@ -247,13 +247,27 @@ public final class ChatKitThreadNames: ObservableObject {
     /// By `roomID|rootEventID`.
     @Published public var names: [String: String] = [:]
     public func name(roomID: String, rootEventID: String) -> String? { names["\(roomID)|\(rootEventID)"] }
-    /// Asks the app to fetch a thread's name (ThreadNames.load, at most once a minute per
+    /// Asks the account to fetch a thread's name (ThreadNames.load, at most once a minute per
     /// thread); the answer arrives in `names`. A thread card in the channel calls it on appear.
-    public var load: ((_ roomID: String, _ rootEventID: String) -> Void)?
-    /// The app's rule and write for a thread's name (ThreadNames), for the list's menu on the
+    /// Nil while no account is signed in, as are the two below.
+    public var load: ((_ roomID: String, _ rootEventID: String) -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, rootEventID in host?.loadThreadName(roomID: roomID, rootEventID: rootEventID) }
+    }
+    /// The account's rule and write for a thread's name (ThreadNames), for the list's menu on the
     /// iPad, whose thread cards show no header to rename in (Thorsten, 2026-12-10).
-    public var mayRename: ((_ roomID: String, _ rootEventID: String) async -> Bool)?
-    public var rename: ((_ roomID: String, _ rootEventID: String, _ name: String) async throws -> Void)?
+    public var mayRename: ((_ roomID: String, _ rootEventID: String) async -> Bool)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, rootEventID in
+            await host?.mayRenameThread(roomID: roomID, rootEventID: rootEventID) ?? false
+        }
+    }
+    public var rename: ((_ roomID: String, _ rootEventID: String, _ name: String) async throws -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, rootEventID, name in
+            try await host?.renameThread(roomID: roomID, rootEventID: rootEventID, to: name)
+        }
+    }
 }
 
 struct ChatThreadEntry: Identifiable, Equatable {

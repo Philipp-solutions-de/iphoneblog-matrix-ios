@@ -406,7 +406,7 @@ final class NotificationPrefs: ObservableObject {
     @Published private(set) var roomModes: [String: ChannelMode] = [:]
     /// `roomID|rootEventID` of every thread whose replies are all notifications (ios#418).
     @Published private(set) var followedThreads: Set<String> = [] {
-        didSet { ChatThreadFollows.shared.followed = followedThreads }
+        didSet { for screens in ChatScreens.all { screens.setFollowedThreads(followedThreads) } }
     }
     @Published private(set) var hasLoaded = false
 
@@ -429,9 +429,8 @@ final class NotificationPrefs: ObservableObject {
 
     func attach(to session: ChatSession) {
         self.session = session
-        ChatThreadFollows.shared.set = { [weak self] roomID, root, on in
-            self?.setFollowing(on, roomID: roomID, rootEventID: root)
-        }
+        // The views turn a thread's notifications on and off through the session
+        // (ChatHost.followThread, ios#401).
         Task { await load() }
     }
 

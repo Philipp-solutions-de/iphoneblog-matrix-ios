@@ -77,6 +77,21 @@ protocol ChatHost: AnyObject {
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
     /// Whether this room's timeline (or this thread) is the screen on top right now.
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool
+    /// Fetches a thread's name (ThreadNames, at most once a minute per thread); it comes back
+    /// through `setThreadNames`. A thread card asks when it appears, a thread when it opens.
+    func loadThreadName(roomID: String, rootEventID: String)
+    /// Whether the reader may name this thread (ThreadNames' rule).
+    func mayRenameThread(roomID: String, rootEventID: String) async -> Bool
+    /// Names a thread; an empty name removes it.
+    func renameThread(roomID: String, rootEventID: String, to name: String) async throws
+    /// Flags or clears a thread's "ungelesen" mark (ThreadMarks); it comes back through
+    /// `setThreadMarks`.
+    func markThread(roomID: String, rootEventID: String, marked: Bool)
+    /// Reads the marks again (the Threads list opened; the web may have set one).
+    func refreshThreadMarks()
+    /// Turns a thread's notifications on or off (NotificationPrefs); it comes back through
+    /// `setFollowedThreads`.
+    func followThread(roomID: String, rootEventID: String, on: Bool)
 }
 
 /// What the conversation views give the app. Implemented once in Vendor/ (today Element X's
@@ -114,17 +129,12 @@ protocol ChatScreenProviding: AnyObject {
     /// Thread names by `roomID|rootEventID` (ThreadNames): the title of the thread in the
     /// Threads list. A thread without a name has no key.
     func setThreadNames(_ names: [String: String])
-    /// How the conversation views ask for a thread's name: a thread card in the channel calls
-    /// it when it appears; the answer comes back through `setThreadNames`.
-    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void)
     /// #one's rooms: only their threads can be pinned in the Threads list (pinned threads).
     func setPinnableRooms(_ roomIDs: Set<String>)
     /// Threads marked "ungelesen" (ThreadMarks), by `roomID|rootEventID`: they show unread.
     func setThreadMarks(_ marked: Set<String>)
-    /// How the conversation views flag or clear a thread ("Als ungelesen markieren", opening it)
-    /// and ask for the flags again; the answer comes back through `setThreadMarks`.
-    func setThreadMarker(set: @escaping (_ roomID: String, _ rootEventID: String, _ marked: Bool) -> Void,
-                         refresh: @escaping () -> Void)
+    /// Threads with notifications on (NotificationPrefs), by `roomID|rootEventID`.
+    func setFollowedThreads(_ followed: Set<String>)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
     /// The same with the header floating over the room's top (the room bar's Glass style): the
@@ -146,11 +156,9 @@ protocol ChatScreenProviding: AnyObject {
 extension ChatScreenProviding {
     func firstNewReply(roomID: String, rootEventID: String) async -> String? { nil }
     func refreshThreadReads() {}
-    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
     func setThreadMarks(_ marked: Set<String>) {}
-    func setThreadMarker(set: @escaping (_ roomID: String, _ rootEventID: String, _ marked: Bool) -> Void,
-                         refresh: @escaping () -> Void) {}
+    func setFollowedThreads(_ followed: Set<String>) {}
 
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {

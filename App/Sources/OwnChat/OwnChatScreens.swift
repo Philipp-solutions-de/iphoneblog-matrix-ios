@@ -23,6 +23,10 @@ final class OwnChatScreens: ChatScreenProviding {
         reset()
         self.host = host
         userID = host.userID
+        // A thread that opens or a card that appears asks the account for its name (ios#401).
+        OwnThreads.nameLoader = { [weak host] roomID, rootEventID in
+            host?.loadThreadName(roomID: roomID, rootEventID: rootEventID)
+        }
         OwnThreads.start(host: host)
     }
 
@@ -101,10 +105,6 @@ final class OwnChatScreens: ChatScreenProviding {
     /// Thread names by `roomID|rootEventID`: titles in the Threads list; a named thread joins it.
     func setThreadNames(_ names: [String: String]) { OwnThreads.setNames(names) }
 
-    /// How we ask the app for a thread's name (a thread that opens, a thread card that appears).
-    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {
-        OwnThreads.nameLoader = load
-    }
 
     /// The hook our room rows call to open a thread (a tap on a message or on its thread
     /// summary): asks for the thread's name, then opens it through the host, which pushes the
