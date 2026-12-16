@@ -234,7 +234,7 @@ final class ArticleReads: ObservableObject {
             let data = try await session.api("GET", path)
             return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         } catch {
-            return session.lastAPIStatus == 404 ? [:] : nil
+            return MatrixREST.status(of: error) == 404 ? [:] : nil
         }
     }
 
@@ -408,8 +408,6 @@ final class ArticleReads: ObservableObject {
         return "/_matrix/client/v3/user/\(user)/rooms/\(room)/account_data/\(eventType)"
     }
 
-    nonisolated private static func encode(_ part: String) -> String? {
-        part.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#")))
-    }
+    nonisolated private static func encode(_ part: String) -> String? { MatrixREST.segment(part) }
 }
 

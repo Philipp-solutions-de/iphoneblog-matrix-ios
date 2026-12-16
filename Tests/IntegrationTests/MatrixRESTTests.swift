@@ -84,6 +84,27 @@ final class MatrixRESTTests: XCTestCase {
         XCTAssertEqual(ok, 200)
         XCTAssertEqual(try Self.json(data)["user_id"] as? String, session.userID)
 
+        // Since ios#399: account data at ThreadMarks' path (user and room encoded) goes in and
+        // comes back, and a read receipt at the mentions' path is taken.
+        let marks = try XCTUnwrap(ThreadMarks.path(userID: session.userID, roomID: roomID))
+        _ = try await session.api("PUT", marks, body: Self.body(["roots": ["$x"]]))
+        let stored = try Self.json(try await session.api("GET", marks))
+        XCTAssertEqual(stored["roots"] as? [String], ["$x"])
+        let lastEvent = try Self.json(try await session.api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/messages?dir=b&limit=1"))
+        let newest = try XCTUnwrap((lastEvent["chunk"] as? [[String: Any]])?.first?["event_id"] as? String)
+        let (_, receipt) = try await session.call("POST", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/receipt/m.read/\(MatrixREST.segment(newest))",
+                                                  body: Self.body(["thread_id": "main"]))
+        XCTAssertEqual(receipt, 200)
+
+        // ChatKit's way: the helper on its own with the session's token, as ChatThreadsList does.
+        let token = try session.client.session().accessToken
+        let threads = try XCTUnwrap(MatrixREST.request(homeserver: server,
+                                                       path: "/_matrix/client/v1/rooms/\(MatrixREST.segment(roomID))/threads?include=participated&limit=100",
+                                                       token: token))
+        let answer = try await MatrixREST.send(threads)
+        XCTAssertEqual(answer.status, 200)
+        XCTAssertNotNil(try Self.json(answer.data)["chunk"])
+
         _ = try? await session.api("POST", "/_matrix/client/v3/rooms/\(room)/leave", body: Self.body([:]))
         await model.signOut()
     }
@@ -113,10 +134,12 @@ final class MatrixRESTTests: XCTestCase {
         Style(name: "URL.appending(path:) (notification extension)") {
             URL(string: "http://h")?.appending(path: $0).path(percentEncoded: true).dropFirst().description
         },
+        // Since ios#399, everywhere.
+        Style(name: "MatrixREST.segment") { MatrixREST.segment($0) },
     ]
 
     private static func status(of error: URLError, session: ChatSession) -> Int? {
-        session.lastAPIStatus
+        MatrixREST.status(of: error)
     }
 
     private static func json(_ data: Data) throws -> [String: Any] {

@@ -23,11 +23,8 @@ extension ChatSession {
             }
             return events
         }, eventTime: { [weak self] roomID, eventID in
-            let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
             guard let self,
-                  let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed),
-                  let event = eventID.addingPercentEncoding(withAllowedCharacters: allowed),
-                  let data = try? await api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(event)"),
+                  let data = try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(eventID))"),
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let ts = json["origin_server_ts"] as? Double else { return nil }
             return Date(timeIntervalSince1970: ts / 1000)
@@ -63,10 +60,8 @@ extension ChatSession {
             log.info("no unthreaded receipt: \(waiting, privacy: .public) unread thread mentions")
             return
         }
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
         guard let room = try? client.getRoom(roomId: roomID),
-              let path = roomID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let data = try? await api("GET", "/_matrix/client/v3/rooms/\(path)/messages?dir=b&limit=30"),
+              let data = try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/messages?dir=b&limit=30"),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let chunk = json["chunk"] as? [[String: Any]] else { return }
         let events = chunk.map(UnthreadedReceipt.Event.init)

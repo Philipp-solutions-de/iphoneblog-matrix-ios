@@ -157,25 +157,20 @@ final class GIFLibraryAPI {
         do {
             return try await session.api(method, "/_iphoneblog/v1/gifs" + suffix, body: data)
         } catch let error as URLError where error.code == .badServerResponse {
-            throw session.lastAPIStatus == 403 ? GIFLibraryError.notMember
-                : session.lastAPIStatus == 429 ? GIFLibraryError.tooMany
-                : session.lastAPIStatus == 400 ? GIFLibraryError.badTag("Das Schlagwort nimmt der Server nicht an.")
+            let status = MatrixREST.status(of: error)
+            throw status == 403 ? GIFLibraryError.notMember
+                : status == 429 ? GIFLibraryError.tooMany
+                : status == 400 ? GIFLibraryError.badTag("Das Schlagwort nimmt der Server nicht an.")
                 : GIFLibraryError.failed
         }
     }
 
     #if DEBUG
     private func direct(_ method: String, _ url: URL, body: Data?) async throws -> Data {
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("Bearer \(try session.client.session().accessToken)", forHTTPHeaderField: "Authorization")
-        if let body {
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
-        case 200..<300: return data
+        let request = MatrixREST.request(method, url: url, token: try session.client.session().accessToken, body: body)
+        let answer = try await MatrixREST.send(request)
+        switch answer.status {
+        case 200..<300: return answer.data
         case 403: throw GIFLibraryError.notMember
         case 429: throw GIFLibraryError.tooMany
         case 400: throw GIFLibraryError.badTag("Das Schlagwort nimmt der Server nicht an.")
