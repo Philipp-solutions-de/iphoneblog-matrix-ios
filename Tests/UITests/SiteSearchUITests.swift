@@ -195,7 +195,7 @@ final class SiteSearchUITests: XCTestCase {
         search(app, "akku")
         let post = hits(app, containing: "Beitrag 6 ").firstMatch
         XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit (\(who))")
-        post.tap()
+        tapHit(app, post)
         XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open (\(who))")
         let title = app.webViews.firstMatch.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Artikel unter'")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 30), "no article title (\(who))")
@@ -219,7 +219,7 @@ final class SiteSearchUITests: XCTestCase {
         search(app, "akku")
         let post = hits(app, containing: "Beitrag 6 ").firstMatch
         XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit")
-        post.tap()
+        tapHit(app, post)
         XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open over the search")
         sleep(3)
         let join = app.buttons["article.comments.join"]
@@ -383,6 +383,27 @@ final class SiteSearchUITests: XCTestCase {
 
     private func searches() throws -> [[String: Any]] { try calls()["search"] as? [[String: Any]] ?? [] }
     private func articleLoads() throws -> [String] { try calls()["article_loads"] as? [String] ?? [] }
+
+    /// Taps a hit that may lie below the screen's visible part. The sixth hit starts at the
+    /// window's lower edge, under the keyboard the search keeps up, so a plain tap landed on the
+    /// keyboard and opened nothing (ios#447). The keyboard goes first, as a reader closes it to
+    /// read the hits, then the list scrolls until the hit's middle is above the bottom bar.
+    private func tapHit(_ app: XCUIApplication, _ hit: XCUIElement) {
+        let field = app.searchFields.firstMatch
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
+        XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
+        let list = app.collectionViews["site-search.list"]
+        func visible() -> Bool {
+            let barTop = app.tabBars.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
+                .map(\.frame.minY).min() ?? app.frame.maxY
+            return hit.isHittable && hit.frame.midY < barTop
+        }
+        for _ in 0..<4 where !visible() {
+            list.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(visible(), "the hit \(hit.frame) is not on screen")
+        hit.tap()
+    }
 
     private func waitFor(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(seconds)
