@@ -191,8 +191,10 @@ newest runtime the first time (`simulator-slot.sh held` gives the number, `simul
 device <udid>` records the simulator in the slot, so giving the slot back shuts down only that
 one). `DEVICE=<udid>` or `DEVICE_NAME` still win, and without a slot (CI, a Mac without the
 shared directory) the name stays the device type. `UNIT_ONLY=Class[/test]` runs a part of the
-unit tests, as `UI_ONLY` does for the UI tests. `perf.sh` and `store-screenshots.sh` still pick
-their simulator by its model.
+unit tests, as `UI_ONLY` does for the UI tests. `perf.sh` and `store-screenshots.sh` take their
+simulator the same way (#406): perf "iPhone 17 Pro (slot 2)", the store shots "iPhone 17 Pro Max
+(slot 2)" or "iPad Pro 13-inch (M5) (slot 2)". One block does it for all three,
+`scripts/simulator.sh` (`simulator_take`), tested in `scripts/mac-runner/test-simulator-slot.sh`.
 
 Each slot is a directory (`mkdir` is atomic) holding the holder's pid and its start time: the
 job's `Runner.Worker`, or the `build.sh` that took it. A holder that is gone (a crashed runner, a

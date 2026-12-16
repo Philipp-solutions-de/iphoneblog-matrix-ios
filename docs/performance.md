@@ -48,13 +48,14 @@ warm-up:
 | `testScrollBlog` | the Blog tab's web view on the blog fixture | hitch ratio, late frames |
 | `testScrollSearch` | the search's list, 60 mixed hits with highlights from the fixture's search API | hitch ratio, late frames |
 
-**The data.** `scripts/perf.sh` starts its own Synapse (a copy of `scripts/test-homeserver.sh`
-on port 8048, `build/perf-synapse`), seeds it with `scripts/seed-perf-data.py`, and starts the
+**The data.** `scripts/perf.sh` starts its own Synapse (`scripts/homeserver.sh perf`: the test
+server's seed on port 8048, `build/perf-synapse`), seeds it with `scripts/seed-perf-data.py`, and starts the
 blog fixture on 8796, and `scripts/latency-proxy.py` on 8049 in front of the Synapse: 50 ms each
 way, a phone on LTE. Against the local server every request answers at once, so start-up steps
 that wait one after another show only through the proxy. Its own ports and its own simulator, always the same model (`PERF_MODEL`,
-"iPhone 17 Pro", as `perf-iphone-17-pro`, whose keychain it resets each run): a missing model
-fails the run rather than measure on another one. So it runs beside other test servers on a
+"iPhone 17 Pro", whose keychain it resets each run): locally the session slot's own, "iPhone 17
+Pro (slot 2)" (docs/mac-runner.md, "Simulator slots"), in CI `perf-iphone-17-pro`. A missing
+model fails the run rather than measure on another one. So it runs beside other test servers on a
 shared Mac.
 
 **The configuration.** `Perf`: Release's optimisation with the DEBUG condition on the app
