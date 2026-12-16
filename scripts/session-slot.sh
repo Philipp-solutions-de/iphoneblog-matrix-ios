@@ -6,6 +6,11 @@
 #   session_slot_take <udid> <what>   wait for a free session slot and take it; from then on the
 #                                     script's exit (also a failure or Ctrl-C) shuts <udid> down
 #                                     and gives the slot back
+#                                     <udid> may be empty: the run picks its simulator after it
+#                                     has the slot (build.sh, one simulator per slot) and names
+#                                     it with session_slot_device; SESSION_SLOT_NUMBER is then the
+#                                     slot's number (empty without a slot)
+#   session_slot_device <udid>        the run's simulator, shut down when the slot is given back
 #   session_slot_exit_hook <command>  more to do on exit (build.sh: stop the fixture server)
 #
 # CI takes its slot in the runner's hook (scripts/mac-runner/simulator-slot.sh), so a CI run
@@ -13,6 +18,7 @@
 
 SESSION_SLOT_HELD=no
 SESSION_SLOT_EXIT=":"
+SESSION_SLOT_NUMBER=""
 
 session_slot_take() { # udid, what
     [[ "${CI:-}" != true && "$SESSION_SLOT_HELD" == no ]] || return 0
@@ -23,6 +29,7 @@ session_slot_take() { # udid, what
     SESSION_SLOT_SCRIPT="$script"
     SESSION_SLOT_DEVICE="$1"
     SESSION_SLOT_HELD=yes
+    SESSION_SLOT_NUMBER="$(SIMULATOR_SLOT_CLASS=session SLOT_WORKER_PID=$$ "$script" held)"
     # An exit trap the script set before (perf.sh: stop its servers) still runs.
     local before
     before="$(trap -p EXIT)"
@@ -33,6 +40,12 @@ session_slot_take() { # udid, what
     trap session_slot_on_exit EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
+}
+
+session_slot_device() { # udid
+    [[ "$SESSION_SLOT_HELD" == yes ]] || return 0
+    SESSION_SLOT_DEVICE="$1"
+    SIMULATOR_SLOT_CLASS=session SLOT_WORKER_PID=$$ "$SESSION_SLOT_SCRIPT" device "$1"
 }
 
 session_slot_exit_hook() {

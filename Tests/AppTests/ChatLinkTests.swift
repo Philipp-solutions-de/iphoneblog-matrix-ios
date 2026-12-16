@@ -8,23 +8,25 @@ final class ChatLinkTests: XCTestCase {
     private let host = ChatLink.base.host ?? ""
     private var chat: String { "https://" + host }
     private let server = ChatLink.serverName
+    /// Where the brand writes its links (ios#429): live https://ipho.fi, beta the test chat.
+    private var link: String { "https://" + (ChatLink.linkBase.host ?? "") }
 
     func testMessageUsesTheAlias() {
         let url = ChatLink.url(roomID: "!abc", alias: "#allgemein:\(server)", eventID: "$Ev3nt_x-Y")
-        XCTAssertEqual(url?.absoluteString, "\(chat)/r/allgemein/$Ev3nt_x-Y")
+        XCTAssertEqual(url?.absoluteString, "\(link)/r/allgemein/$Ev3nt_x-Y")
     }
 
     func testRoomWithoutAliasUsesItsEncodedID() {
         XCTAssertEqual(ChatLink.url(roomID: "!abc:iphoneblog.de", alias: nil, eventID: "$e")?.absoluteString,
-                       "\(chat)/r/%21abc%3Aiphoneblog.de/$e")
+                       "\(link)/r/%21abc%3Aiphoneblog.de/$e")
         // Room v12: no server part.
         XCTAssertEqual(ChatLink.url(roomID: "!abcDEF_12", alias: nil, eventID: nil)?.absoluteString,
-                       "\(chat)/r/%21abcDEF_12")
+                       "\(link)/r/%21abcDEF_12")
     }
 
     func testOtherServersAliasIsNotShortened() {
         XCTAssertEqual(ChatLink.url(roomID: "!abc", alias: "#x:matrix.org", eventID: nil)?.absoluteString,
-                       "\(chat)/r/%21abc")
+                       "\(link)/r/%21abc")
     }
 
     func testParsesWhatItBuilds() {
@@ -120,6 +122,20 @@ final class ChatLinkTests: XCTestCase {
                        ChatLink(room: "#one-chat:\(server)"))
     }
 
+    /// The live app writes the permanent link domain (hub#107, ios#429), and reads back what it wrote.
+    func testWritesTheLinkDomain() {
+        let ipho = URL(string: "https://ipho.fi")!
+        let url = ChatLink.url(roomID: "!abc", alias: "#one-chat:\(server)", eventID: "$Ev3nt_x-Y", linkBase: ipho)
+        XCTAssertEqual(url?.absoluteString, "https://ipho.fi/r/one-chat/$Ev3nt_x-Y")
+        XCTAssertEqual(ChatLink.url(roomID: "!abc:iphoneblog.de", alias: nil, eventID: nil, linkBase: ipho)?.absoluteString,
+                       "https://ipho.fi/r/%21abc%3Aiphoneblog.de")
+        XCTAssertEqual(url.flatMap { ChatLink.parse($0, linkBase: ipho) },
+                       ChatLink(room: "#one-chat:\(server)", eventID: "$Ev3nt_x-Y"))
+        // The brand's own: live writes ipho.fi, beta keeps its test chat.
+        let own = ChatLink.url(roomID: "!abc", alias: nil, eventID: "$e")
+        XCTAssertEqual(own?.host, Brand.app == "live" ? "ipho.fi" : ChatLink.base.host)
+    }
+
     /// The path form the apps write and the older fragment form of the same message are the
     /// same link: links shared before iOS #287 keep opening.
     func testPathAndFragmentFormAgree() {
@@ -139,11 +155,11 @@ final class ChatLinkTests: XCTestCase {
     /// A-Za-z0-9 - . _ ~ $, the "$" kept; no query, no fragment.
     func testWritesThePathFormAsTheWebDoes() {
         XCTAssertEqual(ChatLink.url(roomID: "!abc", alias: "#one-chat:\(server)", eventID: nil)?.absoluteString,
-                       "\(chat)/r/one-chat")
+                       "\(link)/r/one-chat")
         XCTAssertEqual(ChatLink.url(roomID: "!abc:x.de", alias: nil, eventID: "$a+b/c=d")?.absoluteString,
-                       "\(chat)/r/%21abc%3Ax.de/$a%2Bb%2Fc%3Dd")
+                       "\(link)/r/%21abc%3Ax.de/$a%2Bb%2Fc%3Dd")
         XCTAssertEqual(ChatLink.url(roomID: "!r", alias: "#a(b)*'c!:\(server)", eventID: "$e~._-")?.absoluteString,
-                       "\(chat)/r/a%28b%29%2A%27c%21/$e~._-")
+                       "\(link)/r/a%28b%29%2A%27c%21/$e~._-")
         let link = ChatLink.url(roomID: "!r", alias: nil, eventID: "$e")
         XCTAssertNil(link?.fragment)
         XCTAssertNil(link?.query)

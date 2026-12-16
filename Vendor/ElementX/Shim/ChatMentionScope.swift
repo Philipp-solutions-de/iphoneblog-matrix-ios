@@ -32,6 +32,12 @@ public enum ChatMentionScope {
         Set(powerLevels.filter { $0.value >= teamPowerLevel && !bots.contains($0.key) }.keys)
     }
 
+    /// A user ID as the ＠ list shows it: the localpart with its at sign, without the server
+    /// (#356). The mention it sends keeps the full ID.
+    nonisolated public static func shownID(_ userID: String) -> String {
+        "@" + (userID.hasPrefix("@") ? userID.dropFirst() : Substring(userID)).prefix { $0 != ":" }
+    }
+
     /// The most the ＠ list shows in a discussion.
     nonisolated public static let discussionLimit = 6
 

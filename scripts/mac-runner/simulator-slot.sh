@@ -39,6 +39,11 @@
 #   SLOT_WORKER_PID       the holder's pid (default: the Runner.Worker this hook runs under;
 #                         build.sh passes its own)
 #   SLOT_DEVICE           the holder's simulator (udid), shut down when the slot is given back
+#
+# **One simulator per session slot** (#431): `held` prints the number of the slot the holder
+# holds, and build.sh names its simulator after it ("iPhone 17 Pro (slot 2)"), so two sessions
+# never share one and a run never resets or shuts down another slot's simulator. A holder that
+# picks its simulator after taking the slot records it with `device <udid>`.
 #   DEVICE_NAME           CI: this instance's simulator (its .env), shut down after the job
 set -uo pipefail
 class="${SIMULATOR_SLOT_CLASS:-ci}"
@@ -183,6 +188,23 @@ give() {
     done
 }
 
+held() { # the number of the slot this holder holds, or nothing
+    local me n
+    me="$(worker_pid)"
+    for n in $numbers; do
+        [[ "$(holder "$(slot_dir "$n")")" == "$me" ]] && { echo "$n"; return 0; }
+    done
+}
+
+device() { # udid: the holder's simulator, chosen after it took the slot
+    local me n d
+    me="$(worker_pid)"
+    for n in $numbers; do
+        d="$(slot_dir "$n")"
+        [[ "$(holder "$d")" == "$me" ]] && echo "$1" > "$d/device"
+    done
+}
+
 # The shared directory: sticky and writable by everyone, so CI's user and the owner's sessions
 # both make slots in it and only the maker removes one.
 init() { # "ci 1" "session 2 3" …
@@ -209,6 +231,8 @@ take|job-started.sh) take ;;
 give|job-completed.sh) give ;;
 init) shift; init "$@" ;;
 status) status ;;
-*) echo "usage: $0 take|give|status|init (or install as job-started.sh / job-completed.sh)" >&2; exit 2 ;;
+held) held ;;
+device) device "${2:-}" ;;
+*) echo "usage: $0 take|give|held|device <udid>|status|init (or install as job-started.sh / job-completed.sh)" >&2; exit 2 ;;
 esac
 exit 0

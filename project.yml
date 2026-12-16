@@ -209,6 +209,7 @@ targets:
       - path: NotificationExtension
       - path: App/Generated
       - path: App/Sources/Matrix/MatrixClientFactory.swift
+      - path: App/Sources/Matrix/Deadline.swift
       - path: App/Sources/Matrix/SessionStore.swift
       - path: App/Sources/Matrix/PushText.swift
       - path: App/Sources/Matrix/PushActions.swift

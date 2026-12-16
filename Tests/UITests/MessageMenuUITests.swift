@@ -25,7 +25,7 @@ final class MessageMenuUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         SharedApp.launch(app)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
-        sleep(3)
+        XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.waitUntilHittable(timeout: 30), "the composer takes no tap")
 
         // A text message of its own, so the menu belongs to text, then a long press on it.
         let body = "Menütest \(Int(Date().timeIntervalSince1970))"
@@ -113,7 +113,7 @@ final class MessageMenuUITests: XCTestCase {
         let copy = app.buttons["Link kopieren"]
         XCTAssertTrue(copy.waitForExistence(timeout: 20), "no \"Link kopieren\" in the menu")
         copy.tap()
-        sleep(1)
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "the menu did not close")
         composer.press(forDuration: 1.2)
         let paste = app.menuItems.matching(NSPredicate(format: "label IN %@", ["Einsetzen", "Paste"])).firstMatch
         XCTAssertTrue(paste.waitForExistence(timeout: 10), "no paste in the composer's menu")
@@ -121,7 +121,7 @@ final class MessageMenuUITests: XCTestCase {
         let link = composer.value as? String ?? ""
         // The brand's chat host: the beta app's is the test chat's (chat.beta.iphoneblog.de, #246).
         // The path form both apps write (#287, web #111).
-        XCTAssertTrue(link.hasPrefix(Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/r/"), "copied link is \(link)")
+        XCTAssertTrue(link.hasPrefix(Brand.chatLinkURL.trimmingCharacters(in: ["/"]) + "/r/"), "copied link is \(link)")
         XCTAssertTrue(link.contains("/$"), "copied link names no message: \(link)")
         XCTAssertFalse(link.contains("matrix.to"), "copied link is still matrix.to: \(link)")
         return link
@@ -145,7 +145,7 @@ final class MessageMenuUITests: XCTestCase {
         SharedApp.launch(app)
         guard startInRoom else { return app }
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
-        sleep(3)
+        XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.waitUntilHittable(timeout: 30), "the composer takes no tap")
         return app
     }
 

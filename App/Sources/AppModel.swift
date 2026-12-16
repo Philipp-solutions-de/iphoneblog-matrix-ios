@@ -247,13 +247,7 @@ final class AppModel: ObservableObject {
         try? await session.client.logout()
         step("logged out")
         if let stored = store.load() { MatrixClientFactory.deleteStore(storeID: stored.storeID) }
-        store.delete()
-        WarmStart.forget(for: session.userID)
-        pendingClient = nil
-        for screens in ChatScreens.all { screens.reset() }
-        router.reset()
-        AvatarStore.shared.reset()
-        state = .signedOut
+        forgetAccount(userID: session.userID)
     }
 
     /// The server no longer knows this session (revoked in the sign-in service, or the server
@@ -267,13 +261,7 @@ final class AppModel: ObservableObject {
         // The screen changes first: stopping sync and removing the pusher talk to a server that
         // no longer accepts the token and may take their time doing so.
         let stored = store.load()
-        store.delete()
-        WarmStart.forget(for: session.userID)
-        pendingClient = nil
-        for screens in ChatScreens.all { screens.reset() }
-        router.reset()
-        AvatarStore.shared.reset()
-        state = .signedOut
+        forgetAccount(userID: session.userID)
         router.notice = String(localized: "Du wurdest abgemeldet. Bitte melde dich wieder an.")
         await PushCenter.shared.detach()
         await session.stop()
@@ -281,6 +269,20 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - Helpers
+
+    /// What both sign-outs clear on this device, in this order (ios#403): the keychain's session,
+    /// the warm start and the share sheet's rooms, a half-finished sign-in, every chat screen,
+    /// navigation, avatars, and then the state. The Matrix store and the server's side are the
+    /// caller's: `signOut` does them first, `sessionLost` after.
+    func forgetAccount(userID: String) {
+        store.delete()
+        WarmStart.forget(for: userID)
+        pendingClient = nil
+        for screens in ChatScreens.all { screens.reset() }
+        router.reset()
+        AvatarStore.shared.reset()
+        state = .signedOut
+    }
 
     static var oauthConfiguration: OAuthConfiguration {
         OAuthConfiguration(clientName: Brand.appName,

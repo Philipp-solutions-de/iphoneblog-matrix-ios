@@ -48,8 +48,10 @@ final class TabsUITests: XCTestCase {
     func testSignedInNonMemberSeesMembersOnly() throws {
         let app = try signIn(env["IPHONEBLOG_TEST_USER2"], env["IPHONEBLOG_TEST_PASSWORD2"]) // Anna: no #one
         XCTAssertTrue(app.buttons["one.signOut"].waitForExistence(timeout: 120), "not signed in")
-        sleep(10) // membership is checked after sync; it must stay "no"
-        XCTAssertTrue(app.staticTexts["Kein Zugang zu #one"].exists)
+        // Membership is checked after sync; it must stay "no" through it.
+        let noAccess = app.staticTexts["Kein Zugang zu #one"]
+        XCTAssertTrue(noAccess.waitForExistence(timeout: 30), "no \"Kein Zugang zu #one\"")
+        assertStays(for: 10, "\"Kein Zugang zu #one\" went away after sync") { noAccess.exists }
         XCTAssertTrue(app.staticTexts["one.gate.text"].label.hasSuffix("hat keinen Zugang zu #one."), app.staticTexts["one.gate.text"].label)
         XCTAssertEqual(app.buttons["one.signOut"].label, "Mit anderem Konto anmelden")
         XCTAssertTrue(app.buttons["one.deleteAccount"].exists, "no Konto löschen")

@@ -332,10 +332,16 @@ private struct LazyTab<Content: View>: View {
         self.content = content
     }
 
+    /// The wide layout's tabs whose open room or thread keeps the mini player's room itself.
+    private static var roomPerColumn: Set<Router.Tab> { [.foyer, .threads, .forYou] }
+
     var body: some View {
         if router.visitedTabs.contains(tab) {
+            // The wide layout's list tabs keep the corner card's room in the column under it, not
+            // across the list beside it (#385).
             content()
-                .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
+                .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router,
+                                         on: !(router.wide && Self.roomPerColumn.contains(tab))))
         } else {
             Theme.background
         }

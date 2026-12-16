@@ -57,6 +57,8 @@ final class ModerationUITests: XCTestCase {
         app.buttons["me.deleteAccount"].tap()
         XCTAssertTrue(app.buttons["me.deleteAccount.continue"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'keine Erstattung'")).firstMatch.exists)
+        // The messages stay unless the page's box is ticked, as the page and the server do (#357).
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Deine Nachrichten bleiben stehen'")).firstMatch.exists)
         attach(app, "delete-explained")
         app.buttons["Abbrechen"].tap()
     }
@@ -140,10 +142,21 @@ final class ModerationUITests: XCTestCase {
         // over the stored value), so an earlier run's "Später" does not hide it.
         // The card sits on the hub, #one's root; a run that starts in #one lands in Chat unless
         // IPHONEBLOG_START_HUB keeps it on the hub.
-        let app = try launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"], arguments: ["-pushPrimerShown", "NO"])
+        // The fixture's episodes, so the videos stand under the card.
+        let app = try launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_EPISODES_FIXTURE": "1"],
+                             arguments: ["-pushPrimerShown", "NO"])
         let later = app.buttons["Später"]
         XCTAssertTrue(later.waitForExistence(timeout: 120), "no primer on #one")
         attach(app, "push-primer")
+        // The card is part of the page's scroll view and scrolls with it; pinned above it, the
+        // videos slid under the card (#360). On a page that fits the screen a swipe bounces back,
+        // so the test asks where the card is, not how far it moved.
+        XCTAssertTrue(app.scrollViews.containing(.button, identifier: "Später").firstMatch.exists,
+                      "the card is not in #one's scrolling page")
+        app.swipeUp(velocity: .slow)
+        attach(app, "push-primer-scrolled")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(later.waitForExistence(timeout: 5), "primer gone after scrolling back")
         later.tap()
         XCTAssertFalse(later.waitForExistence(timeout: 3), "primer still there")
     }

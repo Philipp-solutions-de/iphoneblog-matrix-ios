@@ -64,6 +64,9 @@ struct ForYouView: View {
                 // The thread is #one's: the #one red, as in the chat tab.
                 .environment(\.oneTint, true)
                 .modifier(CardChatOnWide(wide: router.wide))
+                .overlay(alignment: .topTrailing) {
+                    if router.wide { ThreadRoomLink(thread: thread, session: session, router: router) }
+                }
         case .message(let roomID, let eventID):
             ForYouRoomScreen(roomID: roomID, eventID: eventID, screens: screens, session: session)
                 .environment(\.oneTint, true)

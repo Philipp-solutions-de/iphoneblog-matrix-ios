@@ -34,7 +34,7 @@ struct ProfileSheet: View {
                 Text(displayName)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Theme.ink)
-                Text(person.userID)
+                Text(MentionsModel.shownID(person.userID))
                     .font(.footnote)
                     .foregroundStyle(Theme.ink3)
                 if canShare {

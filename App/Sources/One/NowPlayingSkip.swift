@@ -25,8 +25,8 @@ enum NowPlayingSkip {
         center.skipForwardCommand.preferredIntervals = [NSNumber(value: forward)]
         center.skipBackwardCommand.isEnabled = true
         center.skipForwardCommand.isEnabled = true
-        center.skipBackwardCommand.addTarget { event in handle(event, sign: -1, fallback: back) }
-        center.skipForwardCommand.addTarget { event in handle(event, sign: 1, fallback: forward) }
+        RemoteCommandTargets.add(center.skipBackwardCommand) { event in handle(event, sign: -1, fallback: back) }
+        RemoteCommandTargets.add(center.skipForwardCommand) { event in handle(event, sign: 1, fallback: forward) }
     }
 
     /// Seconds to move for a command: the event's interval, or the default.
@@ -44,4 +44,19 @@ enum NowPlayingSkip {
             return .success
         }
     }
+}
+
+/// Adds a handler to a lock-screen command and counts it: every press runs every handler, so a
+/// command with two moves the player twice (ios#383). MediaPlayer cannot list a command's handlers.
+@MainActor
+enum RemoteCommandTargets {
+    private static var counts: [ObjectIdentifier: Int] = [:]
+
+    static func add(_ command: MPRemoteCommand,
+                    _ handler: @escaping (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus) {
+        command.addTarget(handler: handler)
+        counts[ObjectIdentifier(command), default: 0] += 1
+    }
+
+    static func count(_ command: MPRemoteCommand) -> Int { counts[ObjectIdentifier(command)] ?? 0 }
 }

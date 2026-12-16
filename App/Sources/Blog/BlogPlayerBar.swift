@@ -230,20 +230,35 @@ enum BlogPlayerBar {
     /// Writes the app player's state into the page's bars, twice a second while it plays and
     /// once when it stops: the bar of the file it plays shows it, the others their own element.
     static func startMirroring(_ webView: @escaping () -> WKWebView?) {
-        mirror?.invalidate()
+        // One timer for every live page: the Blog tab's page and an article opened from search
+        // both get the state, and neither is lost when the other goes away (ios#382).
+        mirrored.append(Mirrored(webView: webView))
+        guard mirror == nil else { return }
         mirror = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                guard let view = webView(), view.window != nil else { return }
-                let state = currentState()
-                guard state != last else { return }
-                last = state
-                view.evaluateJavaScript("window.__ipbMirror && window.__ipbMirror(\(state));", completionHandler: nil)
-            }
+            MainActor.assumeIsolated { mirrorEveryPage() }
         }
     }
 
+    /// A page the timer writes to, and the state it last wrote there.
+    private final class Mirrored {
+        let webView: () -> WKWebView?
+        var last = ""
+        init(webView: @escaping () -> WKWebView?) { self.webView = webView }
+    }
+
     private static var mirror: Timer?
-    private static var last = ""
+    private static var mirrored: [Mirrored] = []
+
+    private static func mirrorEveryPage() {
+        mirrored.removeAll { $0.webView() == nil }
+        guard !mirrored.isEmpty else { return }
+        let state = currentState()
+        for page in mirrored {
+            guard let view = page.webView(), view.window != nil, state != page.last else { continue }
+            page.last = state
+            view.evaluateJavaScript("window.__ipbMirror && window.__ipbMirror(\(state));", completionHandler: nil)
+        }
+    }
 
     /// `{files, playing, time, duration}` of the app's player, or `null`.
     private static func currentState() -> String {

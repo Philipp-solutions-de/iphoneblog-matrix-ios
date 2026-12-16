@@ -241,6 +241,12 @@ final class MentionsModel: ObservableObject {
         String(userID.dropFirst().prefix { $0 != ":" })
     }
 
+    /// A user ID as the app shows it: the localpart with its at sign, without the server
+    /// (#356). Mentions and copies keep the full ID.
+    nonisolated static func shownID(_ userID: String) -> String {
+        "@" + localpart(userID)
+    }
+
     private struct NotificationPage: Decodable {
         struct Entry: Decodable {
             let event: Event

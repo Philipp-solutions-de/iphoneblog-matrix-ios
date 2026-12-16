@@ -54,8 +54,7 @@ final class ContactsUITests: XCTestCase {
         XCTAssertTrue(share.waitForExistence(timeout: 120), "no \"Kontaktdaten an … senden\" on another member's profile")
         // The button names the person and says "senden": sharing sounded public (Kyrios, 2026-12-04).
         // The name comes after the profile loads: wait for it, then the whole wording.
-        let deadline = Date().addingTimeInterval(10)
-        while !share.label.contains(" senden"), Date() < deadline { sleep(1) }
+        waitUntil(timeout: 10) { share.label.contains(" senden") }
         XCTAssertTrue(share.label.hasPrefix("Kontaktdaten an ") && share.label.contains(" senden"),
                       "the button reads \"\(share.label)\"")
         XCTAssertFalse(share.label.contains("teilen"), share.label)
