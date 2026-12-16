@@ -151,14 +151,14 @@ struct TimelineItemRowStylerView<Content: View>: View {
     /// Listed by the chat server as a bot (ChatKitBots), never guessed from the name.
     private var isBot: Bool { ChatKitBots.isBot(timelineItem.sender.id) }
 
-    @Environment(\.horizontalSizeClass) private var rowSizeClass
+    @Environment(\.chatKitWide) private var wide
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
                 // iPad: the name as large as the post below it, the body's own font (Thorsten,
                 // 2026-12-10); the iPhone keeps its 16 pt.
-                .font(rowSizeClass == .regular ? .compound.bodyLGSemibold : style.fonts.senderName)
+                .font(wide ? .compound.bodyLGSemibold : style.fonts.senderName)
                 .foregroundStyle(isBot ? style.colors.bot : style.colors.ink)
                 .lineLimit(1)
                 .accessibilityHidden(true) // read by the accessibility modifier below
@@ -442,7 +442,7 @@ struct ChatThreadSummary: View {
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var names = ChatKitThreadNames.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.chatKitWide) private var wide
 
     private var thread: ChatThreadActivity.Thread? { activity.thread(roomID: roomID, rootEventID: rootEventID) }
     /// The server's count once fetched; the timeline's summary and the thread list can be off.
@@ -465,7 +465,7 @@ struct ChatThreadSummary: View {
         // The card shows until the server has answered, so its onAppear asks it; a card the
         // answer takes away comes back with the first reply (a new count or newest reply).
         if hasThread {
-            if sizeClass == .regular {
+            if wide {
                 // iPad: as wide as its content, not the whole timeline (Thorsten, 2026-12-10).
                 card.fixedSize(horizontal: true, vertical: false)
                     .frame(maxWidth: .infinity, alignment: .leading)

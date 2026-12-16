@@ -744,7 +744,7 @@ struct ChatThreadsListView: View {
     @ObservedObject private var marks = ChatThreadMarks.shared
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
     @ObservedObject private var follows = ChatThreadFollows.shared
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.chatKitWide) private var wide
     /// Threads the reader may name (asked as their rows appear), the one being named, its draft.
     @State private var renamable: Set<String> = []
     @State private var renaming: ChatThreadEntry?
@@ -1011,7 +1011,7 @@ struct ChatThreadsListView: View {
                 }
             }
             // iPad: naming lives here, as its thread card has no header (ThreadHeader on iPhone).
-            if sizeClass == .regular, renamable.contains(entry.id) {
+            if wide, renamable.contains(entry.id) {
                 let current = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
                 Section {
                     Button {
@@ -1040,7 +1040,7 @@ struct ChatThreadsListView: View {
             }
         }
         .task(id: entry.id) {
-            guard sizeClass == .regular, let mayRename = threadNames.mayRename else { return }
+            guard wide, let mayRename = threadNames.mayRename else { return }
             if await mayRename(entry.roomID, entry.rootEventID) { renamable.insert(entry.id) }
         }
         .accessibilityAction(named: Text(pinTitle(entry))) {

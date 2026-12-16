@@ -139,7 +139,7 @@ final class Router: ObservableObject {
     static let wideTabs: Set<Tab> = [.foyer, .threads, .mediathek]
 
     /// An iPad's regular-width window with a member signed in: Foyer, Threads and "Mediathek"
-    /// instead of "one" (MainView sets it; MediathekLayout decides wide). Rooms and threads
+    /// instead of "one" (MainView sets it from `LayoutMode.wideTabs`). Rooms and threads
     /// opened from anywhere then land in the Foyer, the room list in its sidebar.
     @Published var wide = false {
         didSet {
