@@ -22,6 +22,9 @@ enum PushActions {
     /// Keys the extension adds to a push's userInfo, beside Sygnal's room_id and event_id.
     static let senderKey = "sender"
     static let threadRootKey = "thread_root"
+    /// The event's server time in milliseconds, so the app can tell when a receipt from
+    /// elsewhere covers it without asking the server (ReadPushes, ios#417).
+    static let eventTimeKey = "event_ts"
 
     static var categories: Set<UNNotificationCategory> {
         // No .foreground: the app does the work in the background and the screen stays as it is.

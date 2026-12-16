@@ -89,6 +89,8 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     private var refreshWatch: NSObjectProtocol?
+    /// Removes delivered pushes this account has read (ios#417).
+    private let readPushes = ReadPushSweeper()
 
     var roomListService: RoomListService {
         // Only read after start(); the views exist only once sync runs.
@@ -139,6 +141,8 @@ final class ChatSession: ObservableObject, ChatHost {
         threadMarks.attach(to: self)
         forYou.attach(to: self)
         notificationPrefs.attach(to: self)
+        // Pushes read elsewhere leave the lock screen (ios#417).
+        readPushes.attach(roomsChanged: rooms.$rooms.map { _ in () }.eraseToAnyPublisher())
         // The #one rooms, the bots, the name and the picture load beside the screens, not before
         // them: each is a round trip, and the app showed a spinner for all of them in a row,
         // about a second on a phone before #one could open a room (2026-11-20, docs/performance.md).
@@ -574,6 +578,7 @@ final class ChatSession: ObservableObject, ChatHost {
 
     func stop() async {
         stopped = true
+        readPushes.detach()
         articleReads.stop()
         authGuard.cancel()
         restartTask?.cancel()

@@ -83,6 +83,14 @@ receipt; "Gelesen" is the receipt alone, and both clear the group's other pushes
 that fails comes back as a local notification "Antwort nicht gesendet" with its text. No
 server change: Sygnal's `event_id_only` push already holds room and event.
 
+**A push read elsewhere leaves the lock screen** (`ReadPushes`, ios#417). The extension puts
+the event's server time in the push (`event_ts`). The app removes every delivered push whose
+event this account's receipts cover, by `ReadState`'s rule: when it comes to the front, when the
+sync changes the room list, after it applies a receipt, and every 20 s while in front (a thread's
+receipt changes no room in the list). The server's badge-only push after a receipt arrives from
+Sygnal as a bare `aps.badge`, which wakes neither the extension nor the app, so while the app is
+not running a read push stays until the app comes to the front.
+
 **Skip buttons on the lock screen** (`NowPlayingSkip`): 15 s back and 30 s forward in Control
 Center, on the lock screen and in the Apple Watch's "Jetzt läuft", for whichever player last
 started. The system shows one interval per direction; in the player a double tap on either half jumps 10 s. Apple's notification-filtering entitlement can be requested for Thorsten's
