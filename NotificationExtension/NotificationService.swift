@@ -94,7 +94,10 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         fill.threadID = item.threadId
         fill.fromBot = fromBot
-        if case .timeline(let event) = item.event { fill.senderID = event.senderId() }
+        if case .timeline(let event) = item.event {
+            fill.senderID = event.senderId()
+            fill.eventTime = UInt64(event.timestamp())
+        }
         if case .timeline(let event) = item.event,
            case .messageLike(let messageLike) = try? event.content(),
            case .roomMessage(let type, _) = messageLike {
@@ -128,6 +131,7 @@ final class NotificationService: UNNotificationServiceExtension {
         var fill = PushFill(threadID: threadID)
         fill.fromBot = fromBot
         fill.senderID = sender
+        fill.eventTime = (event["origin_server_ts"] as? NSNumber)?.uint64Value
         if let roomName, !roomName.isEmpty {
             fill.title = PushText.title(room: roomName, inThread: threadID != nil)
             if !fromBot { fill.subtitle = senderName }
@@ -173,9 +177,13 @@ struct PushFill: Sendable {
     var senderID: String?
     /// The blog's bot: an article push, with "Gelesen" only.
     var fromBot = false
+    /// The event's server time (ms), so the app can remove the push once it is read elsewhere
+    /// (ReadPushes, ios#417).
+    var eventTime: UInt64?
 
     func apply(to content: UNMutableNotificationContent) {
         if let senderID { content.userInfo[PushActions.senderKey] = senderID }
+        if let eventTime { content.userInfo[PushActions.eventTimeKey] = NSNumber(value: eventTime) }
         content.categoryIdentifier = PushActions.category(fromBot: fromBot)
         if let title { content.title = title }
         if let subtitle { content.subtitle = subtitle }
