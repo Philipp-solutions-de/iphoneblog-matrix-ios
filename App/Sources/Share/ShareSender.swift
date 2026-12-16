@@ -26,12 +26,9 @@ struct ShareSender {
     /// the first one's caption. Returns the new events' IDs.
     @discardableResult
     func send(roomID: String, text: String?, pictures: [Picture]) async throws -> [String] {
-        guard let stored = store.load() else { throw ShareError.signedOut }
-        let client = try await MatrixClientFactory.makeClient(homeserverURL: stored.homeserverURL,
-                                                              storeID: stored.storeID,
-                                                              sessionDelegate: KeychainSessionDelegate(store: store, storeID: stored.storeID),
-                                                              process: process)
-        try await client.restoreSessionWith(session: stored.sdkSession, roomLoadSettings: .one(roomId: roomID))
+        guard let client = try await MatrixClientFactory.standaloneClient(roomID: roomID, store: store, process: process)?.client else {
+            throw ShareError.signedOut
+        }
         guard let room = try client.getRoom(roomId: roomID) else { throw ShareError.noRoom }
         var events: [String] = []
         if pictures.isEmpty {
