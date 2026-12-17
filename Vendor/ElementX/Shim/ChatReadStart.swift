@@ -135,19 +135,15 @@ public final class ChatReadStart: @unchecked Sendable {
     /// the oldest of these that is someone else's).
     private static func context(client: Client, roomID: String, eventID: String) async -> Context? {
         let filter = #"{"types":["m.room.message","m.room.encrypted","m.sticker","m.poll.start","org.matrix.msc3381.poll.start"]}"#
-        let pathAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
         guard let session = try? client.session(),
-              let room = roomID.addingPercentEncoding(withAllowedCharacters: pathAllowed),
-              let event = eventID.addingPercentEncoding(withAllowedCharacters: pathAllowed),
               let query = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-              let url = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v3/rooms/\(room)/context/\(event)?limit=100&filter=\(query)") else {
+              let request = MatrixREST.request(homeserver: client.homeserver(),
+                                               path: "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/context/\(MatrixREST.segment(eventID))?limit=100&filter=\(query)",
+                                               token: session.accessToken) else {
             return nil
         }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let body = try? JSONDecoder().decode(ContextResponse.self, from: data),
+        guard let answer = try? await MatrixREST.send(request), answer.status == 200,
+              let body = try? JSONDecoder().decode(ContextResponse.self, from: answer.data),
               let time = body.event?.origin_server_ts else { return nil }
         let after = (body.events_after ?? []).compactMap { raw -> Event? in
             guard let id = raw.event_id, let sender = raw.sender, let type = raw.type else { return nil }

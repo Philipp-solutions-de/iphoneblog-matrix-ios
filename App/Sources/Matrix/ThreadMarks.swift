@@ -96,8 +96,8 @@ final class ThreadMarks: ObservableObject {
 
     private var again = false
 
-    /// One room after the other: `lastAPIStatus` tells a missing event (404, no flags) from a
-    /// failure (the flags stay as they were), and only right after the call.
+    /// One room after the other: the call's status tells a missing event (404, no flags) from a
+    /// failure (the flags stay as they were).
     private func load() async {
         for roomID in rooms.sorted() {
             guard let content = await fetch(roomID) else { continue }
@@ -113,7 +113,7 @@ final class ThreadMarks: ObservableObject {
             let data = try await session.api("GET", path)
             return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         } catch {
-            return session.lastAPIStatus == 404 ? [:] : nil
+            return MatrixREST.status(of: error) == 404 ? [:] : nil
         }
     }
 
@@ -126,10 +126,7 @@ final class ThreadMarks: ObservableObject {
     }
 
     nonisolated static func path(userID: String, roomID: String) -> String? {
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
-        guard let user = userID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return "/_matrix/client/v3/user/\(user)/rooms/\(room)/account_data/\(eventType)"
+        "/_matrix/client/v3/user/\(MatrixREST.segment(userID))/rooms/\(MatrixREST.segment(roomID))/account_data/\(eventType)"
     }
 
     // MARK: Writing

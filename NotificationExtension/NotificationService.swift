@@ -109,15 +109,13 @@ final class NotificationService: UNNotificationServiceExtension {
     /// Without the SDK: the event, the sender's and the room's names over the client API, with the
     /// stored access token. No room name: a direct chat, titled with the sender.
     private static func fillDirect(roomID: String, eventID: String) async -> PushFill? {
-        guard let stored = SessionStore().load(), let base = URL(string: stored.homeserverURL) else { return nil }
+        guard let stored = SessionStore().load(), URL(string: stored.homeserverURL) != nil else { return nil }
         func get(_ path: String...) async -> [String: Any]? {
-            var url = base.appending(path: "_matrix/client/v3")
-            for part in path { url = url.appending(path: part) }
-            var request = URLRequest(url: url, timeoutInterval: 6)
-            request.setValue("Bearer \(stored.accessToken)", forHTTPHeaderField: "Authorization")
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            guard let request = MatrixREST.request(homeserver: stored.homeserverURL,
+                                                   path: "/_matrix/client/v3/" + path.map(MatrixREST.segment).joined(separator: "/"),
+                                                   token: stored.accessToken, timeout: 6),
+                  let answer = try? await MatrixREST.send(request), answer.status == 200 else { return nil }
+            return try? JSONSerialization.jsonObject(with: answer.data) as? [String: Any]
         }
         guard let event = await get("rooms", roomID, "event", eventID),
               let content = event["content"] as? [String: Any],

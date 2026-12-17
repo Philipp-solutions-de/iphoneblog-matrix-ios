@@ -19,9 +19,9 @@ final class MarkAllReadTests: XCTestCase {
             mention("$b1", room: "!b", thread: "$other", at: 5),
         ])
         XCTAssertEqual(bodies(receipts), [
-            #"/_matrix/client/v3/rooms/!a/receipt/m.read/$t2 {"thread_id":"$root"}"#,
-            #"/_matrix/client/v3/rooms/!a/receipt/m.read/$m2 {"thread_id":"main"}"#,
-            #"/_matrix/client/v3/rooms/!b/receipt/m.read/$b1 {"thread_id":"$other"}"#,
+            #"/_matrix/client/v3/rooms/%21a/receipt/m.read/%24t2 {"thread_id":"$root"}"#,
+            #"/_matrix/client/v3/rooms/%21a/receipt/m.read/%24m2 {"thread_id":"main"}"#,
+            #"/_matrix/client/v3/rooms/%21b/receipt/m.read/%24b1 {"thread_id":"$other"}"#,
         ])
     }
 }

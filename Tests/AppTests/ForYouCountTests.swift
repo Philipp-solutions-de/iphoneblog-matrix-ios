@@ -116,7 +116,7 @@ final class ForYouCountTests: XCTestCase {
         let notes = [note("$1", at: 1), note("$2", at: 2), note("$t1", thread: "$t", at: 3), note("$old", at: 0, unread: false),
                      note("$art", room: "!blog", at: 4, article: true)]
         let receipts = MentionsModel.receipts(for: notes.filter(\.unread))
-        XCTAssertEqual(Set(receipts.map(\.path.lastPathComponent)), ["$2", "$t1", "$art"])
+        XCTAssertEqual(Set(receipts.map { $0.path.lastPathComponent.removingPercentEncoding }), ["$2", "$t1", "$art"])
     }
 
     // MARK: What the server's list gives

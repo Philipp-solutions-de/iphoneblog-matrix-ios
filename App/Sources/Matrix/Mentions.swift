@@ -124,11 +124,8 @@ final class MentionsModel: ObservableObject {
 
     /// The receipts that mark these mentions read: newest per thread, newest per room timeline.
     nonisolated static func receipts(for mentions: [Mention]) -> [Receipt] {
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
         func path(_ room: String, _ event: String) -> String? {
-            guard let room = room.addingPercentEncoding(withAllowedCharacters: allowed),
-                  let event = event.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-            return "/_matrix/client/v3/rooms/\(room)/receipt/m.read/\(event)"
+            "/_matrix/client/v3/rooms/\(MatrixREST.segment(room))/receipt/m.read/\(MatrixREST.segment(event))"
         }
         func body(_ thread: String?) -> Data {
             (try? JSONSerialization.data(withJSONObject: thread.map { ["thread_id": $0] } ?? [:])) ?? Data("{}".utf8)
@@ -463,8 +460,8 @@ final class NotificationPrefs: ObservableObject {
         // goes off, so rooms added later need nothing; a room set to "Alle" gets its own rule.
         // Once per account, marked in its account data (de.iphoneblog.push_defaults), so a choice
         // made later, here or in the web app, is never overwritten.
-        if let user = session.userID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "@:"))) {
-            let marker = "/_matrix/client/v3/user/\(user)/account_data/de.iphoneblog.push_defaults"
+        do {
+            let marker = "/_matrix/client/v3/user/\(MatrixREST.segment(session.userID))/account_data/de.iphoneblog.push_defaults"
             if (try? await session.api("GET", marker)) == nil,
                (try? await session.api("PUT", "/_matrix/client/v3/pushrules/global/underride/.m.rule.message/enabled",
                                        body: Data(#"{"enabled":false}"#.utf8))) != nil {
