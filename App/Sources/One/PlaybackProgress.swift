@@ -100,7 +100,7 @@ final class PlaybackProgress: ObservableObject {
     func label(_ videoID: String) -> String? {
         guard let entry = entries[videoID] else { return nil }
         if entry.finished { return "Gesehen" }
-        return entry.started ? "Weiter ab \(Episode.duration(entry.position))" : nil
+        return entry.resumeLabel
     }
 
     // MARK: - Sync

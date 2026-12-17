@@ -212,6 +212,7 @@ targets:
       - path: App/Sources/Matrix/Deadline.swift
       - path: App/Sources/Matrix/SessionStore.swift
       - path: App/Sources/Matrix/PushText.swift
+      - path: App/Sources/Matrix/HTMLEntities.swift
       - path: App/Sources/Matrix/PushActions.swift
       - path: App/Sources/Matrix/PushBadge.swift
       - path: App/Sources/Matrix/SharedStorage.swift
