@@ -83,11 +83,15 @@ struct FoyerTab: View {
                             destination(route).miniPlayerRoom(router)
                         }
                 }
-                .modifier(WideCard(liftsBar: true))
+                // No lift: a pushed thread's bar stands in the card as it is; lifted, its back
+                // button was cut off at the card's top edge (#423). The room, without a bar,
+                // goes above that edge itself (CardChat).
+                .modifier(WideCard(liftsBar: true, barLift: 0))
                 if let thread = router.places.foyerThread {
                     // Room 55, thread 45 (Thorsten, 2026-12-10), each a card.
                     threadColumn(thread)
-                        .modifier(WideCard(liftsBar: true))
+                        // No lift here either: it cut the title off at the top (#423).
+                        .modifier(WideCard(liftsBar: true, barLift: 0))
                         .padding(.leading, WideListDetail<EmptyView, EmptyView>.gap)
                         .frame(width: box.size.width * 0.45)
                         .transition(.move(edge: .trailing))
@@ -150,7 +154,7 @@ struct FoyerTab: View {
                 .environment(\.chatRoomHeaderHidden, true)
                 .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
-                .modifier(CardChat())
+                .modifier(CardChat(cardLift: 0))
         case nil:
             ProgressView()
         }
@@ -420,14 +424,16 @@ struct EdgeFade: ViewModifier {
 /// 2026-12-10): no bar, the messages from the card's top edge, fading in there (the timeline's
 /// own fade, under the floating date). The list beside it names what is open.
 struct CardChat: ViewModifier {
+    /// What the card around it lifts its content by (WideCard.barLift).
+    var cardLift: CGFloat = 24
     func body(content: Content) -> some View {
         content
             .toolbar(.hidden, for: .navigationBar)
             // The card's colour behind it: in dark mode the top otherwise ran to black.
             .background(Theme.background)
-            // Undoes the card's lift (WideCard) to the point: 8 points more left a white strip
+            // 8 points above the card's top edge, whoever lifts: 8 points more left a white strip
             // and a hard line.
-            .padding(.top, 16)
+            .padding(.top, cardLift - 8)
     }
 }
 
@@ -437,10 +443,11 @@ struct WideCard: ViewModifier {
     /// edge, which inside a card leaves the title a bar too low (Thorsten, 2026-12-10). Lifted by
     /// that margin only: more cut the bar's round buttons to a teal arc (the thread's ✕).
     var liftsBar = false
+    var barLift: CGFloat = 24
     func body(content: Content) -> some View {
         if on {
             content
-                .padding(.top, liftsBar ? -24 : 0)
+                .padding(.top, liftsBar ? -barLift : 0)
                 // A chat in a card fades in at its top, rooms and threads alike (Thorsten,
                 // 2026-12-10: "the same at the top of Threads").
                 .environment(\.chatTimelineTopFade, liftsBar ? EdgeFade.fade : 0)
