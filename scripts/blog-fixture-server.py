@@ -150,14 +150,27 @@ VIDEO_ARTICLE = "/2026/12/01/video-im-artikel/"
 
 def video_article():
     # The blog's markup for an uploaded clip (iphoneblog-video.php), its German track marked
-    # `default` as the app view writes it (iphoneblog-app-view.php). The app opens it in its own
-    # video page; the line under it says whether the page played it or showed controls.
+    # `default` as the app view writes it (iphoneblog-app-view.php), and switched on by script
+    # as well, as a page that forces captions on would. The app opens it in its own video page,
+    # where the captions follow the app's setting, not the page. The line under it says whether
+    # the page played it, showed controls, and how the page has its track (tracks=showing).
     state = """<script>
+    function forceCaptions(v) {
+      for (var i = 0; i < v.textTracks.length; i++) v.textTracks[i].mode = 'showing';
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+      var v = document.querySelector('video');
+      forceCaptions(v);
+      v.addEventListener('loadedmetadata', function () { forceCaptions(v); });
+      v.addEventListener('play', function () { forceCaptions(v); });
+    });
     setInterval(function () {
       var v = document.querySelector('video');
+      var t = v.textTracks[0];
       document.getElementById('state').textContent = 'Videozustand controls=' + (v.controls ? 1 : 0)
         + ' strip=' + document.querySelectorAll('.ipb-strip').length
-        + ' playing=' + (v.paused ? 0 : 1) + ' time=' + Math.floor(v.currentTime);
+        + ' playing=' + (v.paused ? 0 : 1) + ' time=' + Math.floor(v.currentTime)
+        + ' tracks=' + (t ? t.mode : 'none');
     }, 250);
     </script>"""
     return ('<!doctype html><html><head><meta charset="utf-8">'
