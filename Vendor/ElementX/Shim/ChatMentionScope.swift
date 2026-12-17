@@ -12,11 +12,14 @@
 import Foundation
 
 public enum ChatMentionScope {
-    /// Set by the app: whether a room's threads are article discussions (the Blog room).
-    public static var isDiscussionRoom: (String) -> Bool = { _ in false }
-    /// Set by the app: everyone who replied in a discussion (not the bot's start post, not a
-    /// deleted reply).
-    public static var participants: (_ roomID: String, _ rootEventID: String) async -> Set<String> = { _, _ in [] }
+    /// The account's answer: whether a room's threads are article discussions (the Blog room).
+    public static func isDiscussionRoom(_ roomID: String) -> Bool {
+        ChatKitAccount.host?.isDiscussionRoom(roomID: roomID) ?? false
+    }
+    /// Everyone who replied in a discussion (not the bot's start post, not a deleted reply).
+    public static func participants(_ roomID: String, _ rootEventID: String) async -> Set<String> {
+        await ChatKitAccount.host?.discussionParticipants(roomID: roomID, rootEventID: rootEventID) ?? []
+    }
 
     /// The team: members of the Blog room with at least this power level (moderators and
     /// admins), bots left out, as the web chat counts them.

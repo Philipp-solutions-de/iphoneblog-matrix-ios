@@ -155,18 +155,19 @@ final class ChatThreadSeenTests: XCTestCase {
         let theirs = entry(latestIsOwn: true, isMine: false)
         XCTAssertFalse(ChatThreadSeen.showsUnread(theirs))
         let marks = ChatThreadMarks.shared
-        var cleared: [(String, String, Bool)] = []
-        marks.set = { cleared.append(($0, $1, $2)) }
-        defer { marks.marked = []; marks.set = nil }
+        // The flag goes through the account's host (ios#401).
+        let app = ChatHostSpy()
+        ChatKitAccount.start(host: HostAdapter(app))
+        defer { marks.marked = []; ChatKitAccount.end() }
+        let cleared = { app.calls.filter { $0.hasPrefix("markThread") } }
         marks.marked = [theirs.id]
         XCTAssertTrue(ChatThreadSeen.showsUnread(theirs))
         XCTAssertTrue(ChatThreadSeen.offersMarkRead(theirs))
         ChatThreadActivity.shared.opened(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
-        XCTAssertEqual(cleared.count, 1)
-        XCTAssertEqual(cleared.first?.2, false)
+        XCTAssertEqual(cleared(), ["markThread \(theirs.roomID) \(theirs.rootEventID) false"])
         // Not marked: opening writes nothing.
         marks.marked = []
         ChatThreadActivity.shared.opened(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
-        XCTAssertEqual(cleared.count, 1)
+        XCTAssertEqual(cleared().count, 1)
     }
 }

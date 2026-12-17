@@ -20,10 +20,20 @@ public final class ChatThreadMarks: ObservableObject {
 
     /// `roomID|rootEventID` of every thread marked "ungelesen".
     @Published public var marked: Set<String> = []
-    /// Set by the app: flags (`true`) or clears a thread's mark. The answer comes back in `marked`.
-    public var set: ((_ roomID: String, _ rootEventID: String, _ marked: Bool) -> Void)?
-    /// Set by the app: reads the flags again (the Threads list opened; the web may have set one).
-    public var refresh: (() -> Void)?
+    /// The account's `markThread`: flags (`true`) or clears a thread's mark. The answer comes
+    /// back in `marked`. Nil while no account is signed in.
+    public var set: ((_ roomID: String, _ rootEventID: String, _ marked: Bool) -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, rootEventID, marked in
+            host?.markThread(roomID: roomID, rootEventID: rootEventID, marked: marked)
+        }
+    }
+    /// The account's `refreshThreadMarks`: reads the flags again (the Threads list opened; the
+    /// web may have set one).
+    public var refresh: (() -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] in host?.refreshThreadMarks() }
+    }
 
     public func isMarked(roomID: String, rootEventID: String) -> Bool {
         marked.contains("\(roomID)|\(rootEventID)")

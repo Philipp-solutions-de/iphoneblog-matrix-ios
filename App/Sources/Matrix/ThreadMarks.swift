@@ -39,13 +39,7 @@ final class ThreadMarks: ObservableObject {
 
     func attach(to session: ChatSession) {
         self.session = session
-        for screens in ChatScreens.all {
-            screens.setThreadMarker(set: { [weak self] roomID, root, marked in
-                Task { @MainActor in await self?.set(roomID: roomID, root: root, marked: marked) }
-            }, refresh: { [weak self] in
-                Task { @MainActor in self?.reload() }
-            })
-        }
+        // The views flag, clear and re-read through the session (ChatHost.markThread, ios#401).
         $marked.removeDuplicates()
             .sink { marked in for screens in ChatScreens.all { screens.setThreadMarks(marked) } }
             .store(in: &watches)

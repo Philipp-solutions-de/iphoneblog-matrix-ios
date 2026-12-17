@@ -112,7 +112,7 @@ final class OwnChatScreensThreadsTests: XCTestCase {
 
     func testOpenThreadHookAsksForTheNameAndOpensThroughTheHost() {
         var asked: [String] = []
-        screens.setThreadNameLoader { room, root in asked.append(room + "|" + root) }
+        OwnThreads.nameLoader = { room, root in asked.append(room + "|" + root) }
         let host = HostSpy()
         OwnChatScreens.openThread(roomID: "!a:x", rootEventID: "$t", host: host)
         XCTAssertEqual(asked, ["!a:x|$t"])
@@ -150,6 +150,12 @@ private final class HostSpy: ChatHost {
     func parseGIFTags(_ text: String) -> (tags: [String], problem: String?) { ([], nil) }
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {}
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool { false }
+    func loadThreadName(roomID: String, rootEventID: String) {}
+    func mayRenameThread(roomID: String, rootEventID: String) async -> Bool { false }
+    func renameThread(roomID: String, rootEventID: String, to name: String) async throws {}
+    func markThread(roomID: String, rootEventID: String, marked: Bool) {}
+    func refreshThreadMarks() {}
+    func followThread(roomID: String, rootEventID: String, on: Bool) {}
 }
 
 #endif

@@ -16,9 +16,14 @@ public final class ChatThreadFollows: ObservableObject {
 
     /// `roomID|rootEventID` of every thread with notifications on.
     @Published public var followed: Set<String> = []
-    /// Set by the app: turns a thread's notifications on (`true`) or off. The answer comes back
-    /// in `followed`.
-    public var set: ((_ roomID: String, _ rootEventID: String, _ on: Bool) -> Void)?
+    /// The account's `followThread`: turns a thread's notifications on (`true`) or off. The
+    /// answer comes back in `followed`. Nil while no account is signed in.
+    public var set: ((_ roomID: String, _ rootEventID: String, _ on: Bool) -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, rootEventID, on in
+            host?.followThread(roomID: roomID, rootEventID: rootEventID, on: on)
+        }
+    }
 
     public func isFollowed(roomID: String, rootEventID: String) -> Bool {
         followed.contains("\(roomID)|\(rootEventID)")
