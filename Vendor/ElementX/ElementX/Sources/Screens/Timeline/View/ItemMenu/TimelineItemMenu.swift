@@ -72,7 +72,7 @@ struct TimelineItemMenu: View {
                 Spacer(minLength: 8.0)
                 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(item.sender.displayName ?? item.sender.id)
+                    Text(UserIDText.name(item.sender.displayName, userID: item.sender.id))
                         .font(.compound.bodySMSemibold)
                         .foregroundColor(.compound.textPrimary)
                         .textSelection(.enabled)

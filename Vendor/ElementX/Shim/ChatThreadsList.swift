@@ -1157,7 +1157,7 @@ struct ChatThreadRow: View {
 
     var body: some View {
         let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
-        let starter = entry.rootSender.displayName ?? entry.rootSender.id
+        let starter = UserIDText.name(entry.rootSender.displayName, userID: entry.rootSender.id)
         let pin = isPinned ? "Angeheftet · " : ""
         ChatThreadCard(density: compact ? .compact : .detailed,
                        context: compact ? pin + room : pin + "\(room) · von \(starter)",

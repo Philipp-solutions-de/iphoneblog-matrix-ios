@@ -1094,7 +1094,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                                                  displayText: PillUtilities.userPillDisplayText(username: profile.displayName, userID: id),
                                                  statusEmoji: profile.status.displayed?.emoji)
             } else {
-                pillContext.viewState = .mention(isOwnMention: isOwnMention, displayText: id, statusEmoji: nil)
+                pillContext.viewState = .mention(isOwnMention: isOwnMention, displayText: UserIDText.shownID(id), statusEmoji: nil)
                 pillContext.cancellable = context.$viewState
                     .compactMap { $0.members[id] }
                     .sink { [weak pillContext] profile in

@@ -421,11 +421,7 @@ extension TimelineViewState {
         let range = NSRange(location: 0, length: attributedString.length)
         attributedString.enumerateAttributes(in: range) { attributes, range, _ in
             if let userID = attributes[.MatrixUserID] as? String {
-                if let displayName = members[userID]?.displayName {
-                    attributedString.replaceCharacters(in: range, with: "@\(displayName)")
-                } else {
-                    attributedString.replaceCharacters(in: range, with: userID)
-                }
+                attributedString.replaceCharacters(in: range, with: UserIDText.mention(members[userID]?.displayName, userID: userID))
             }
             
             if attributes[.MatrixAllUsersMention] as? Bool == true {

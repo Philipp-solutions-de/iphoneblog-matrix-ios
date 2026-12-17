@@ -130,7 +130,7 @@ struct OwnThreadRow: View {
     var body: some View {
         let isUnread = store.isUnread(entry)
         HStack(alignment: .top, spacing: OwnThreadsStyle.avatarGap) {
-            MemberAvatar(userID: entry.rootSenderID, name: entry.rootSenderName ?? OwnThreadPreview.localPart(entry.rootSenderID),
+            MemberAvatar(userID: entry.rootSenderID, name: entry.rootSenderName ?? UserIDText.localpart(entry.rootSenderID),
                          roomID: entry.roomID, size: OwnThreadsStyle.avatar)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -150,7 +150,7 @@ struct OwnThreadRow: View {
                 // Who started it only for an unnamed thread: a named one has its name as title and
                 // just the channel above it, as in tab "one".
                 if name == nil {
-                    Text(entry.rootSenderName ?? entry.rootSenderID)
+                    Text(UserIDText.name(entry.rootSenderName, userID: entry.rootSenderID))
                         .font(OwnThreadsStyle.senderName)
                         .foregroundStyle(Theme.ink)
                         .accessibilityIdentifier("thread.author")
@@ -179,7 +179,7 @@ struct OwnThreadRow: View {
                         .font(OwnThreadsStyle.summary)
                         .foregroundStyle(Theme.teal)
                     if let latestID = entry.latestSenderID, let text = entry.latest {
-                        Text("· \(entry.latestSenderName ?? latestID): \(text.pillText(font: OwnThreadsStyle.preview))")
+                        Text("· \(UserIDText.name(entry.latestSenderName, userID: latestID)): \(text.pillText(font: OwnThreadsStyle.preview))")
                             .textRenderer(OwnThreadsStyle.pills)
                             .font(OwnThreadsStyle.preview)
                             .foregroundStyle(Theme.ink3)

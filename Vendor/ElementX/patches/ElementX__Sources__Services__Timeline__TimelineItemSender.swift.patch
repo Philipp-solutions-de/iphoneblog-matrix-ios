@@ -1,0 +1,14 @@
+--- a/ElementX/Sources/Services/Timeline/TimelineItemSender.swift
++++ b/ElementX/Sources/Services/Timeline/TimelineItemSender.swift
+@@ -47,10 +47,6 @@
+     }
+     
+     var disambiguatedDisplayName: String? {
+-        guard let displayName else {
+-            return nil
+-        }
+-        
+-        return isDisplayNameAmbiguous ? "\(displayName) (\(id))" : displayName
++        UserIDText.disambiguated(displayName, userID: id, ambiguous: isDisplayNameAmbiguous)
+     }
+ }

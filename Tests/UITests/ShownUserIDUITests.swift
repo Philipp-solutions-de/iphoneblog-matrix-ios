@@ -54,6 +54,43 @@ final class ShownUserIDUITests: XCTestCase {
         shot(profile, "Profil")
     }
 
+    /// #443: someone without a display name, in a room's sender line, reply quote, thread
+    /// summary, mention pill, state line and reaction list.
+    func testTheTimelineShowsNoServerPart() throws {
+        let me = try TestServer.signIn(1)
+        let other = try TestServer.signIn(2)
+        defer { me.signOut(); other.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let name = try other.displayName()
+        try other.setDisplayName("")
+        addTeardownBlock { try? TestServer.signIn(2).setDisplayName(name ?? "") }
+        let localpart = String(other.userID.dropFirst().prefix { $0 != ":" })
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try other.send("Ohne Namen \(stamp)", in: room)
+        _ = try other.send("Antwort im Thread \(stamp)", in: room, thread: root)
+        _ = try me.sendContent(["msgtype": "m.text", "body": "Zitat \(stamp)",
+                                "m.relates_to": ["m.in_reply_to": ["event_id": root]]], in: room)
+        let pill = try me.sendContent(["msgtype": "m.text", "body": "\(other.userID) Hallo \(stamp)", "format": "org.matrix.custom.html",
+                                       "formatted_body": "<a href=\"https://matrix.to/#/\(other.userID)\">\(other.userID)</a> Hallo \(stamp)",
+                                       "m.mentions": ["user_ids": [other.userID]]], in: room)
+        _ = try other.react("👍", to: pill, in: room)
+
+        let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
+        let last = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Hallo \(stamp)")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 120), "messages not shown")
+        sleep(5) // names, the pill and the quote load
+        shot(app, "Raum-ohne-Anzeigenamen")
+        XCTAssertFalse(texts(app, containing: other.userID).firstMatch.exists, "a label still shows \(other.userID)")
+
+        let reaction = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "👍")).firstMatch
+        XCTAssertTrue(reaction.waitForExistence(timeout: 20), "no reaction")
+        reaction.press(forDuration: 1.2)
+        XCTAssertTrue(app.staticTexts["@\(localpart)"].firstMatch.waitForExistence(timeout: 20), "no reaction list")
+        sleep(1)
+        shot(app, "Reaktionen")
+        XCTAssertFalse(texts(app, containing: other.userID).firstMatch.exists, "the reaction list shows \(other.userID)")
+    }
+
     func testMentionListShowsTheIDWithoutTheServer() throws {
         let me = try TestServer.signIn(1)
         let other = try TestServer.signIn(2)

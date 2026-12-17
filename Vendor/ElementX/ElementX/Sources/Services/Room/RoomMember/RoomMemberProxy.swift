@@ -25,11 +25,7 @@ final nonisolated class RoomMemberProxy: RoomMemberProxyProtocol {
     }
     
     var disambiguatedDisplayName: String? {
-        guard let displayName else {
-            return nil
-        }
-        
-        return member.isNameAmbiguous ? "\(displayName) (\(userID))" : displayName
+        UserIDText.disambiguated(displayName, userID: userID, ambiguous: member.isNameAmbiguous)
     }
     
     var avatarURL: URL? {

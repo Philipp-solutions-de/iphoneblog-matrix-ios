@@ -107,13 +107,13 @@ private struct ReactionSummarySenderView: View {
     let mediaProvider: MediaProviderProtocol?
     
     var displayName: String {
-        member?.displayName ?? sender.id
+        UserIDText.name(member?.displayName, userID: sender.id)
     }
     
     var body: some View {
         HStack(spacing: 8) {
             LoadableAvatarImage(url: member?.avatarURL,
-                                name: displayName,
+                                name: member?.displayName ?? UserIDText.localpart(sender.id),
                                 contentID: sender.id,
                                 avatarSize: .user(on: .timeline),
                                 mediaProvider: mediaProvider)
@@ -127,9 +127,12 @@ private struct ReactionSummarySenderView: View {
                         .font(.compound.bodyXS)
                         .foregroundColor(.compound.textSecondary)
                 }
-                Text(sender.id)
-                    .font(.compound.bodySM)
-                    .foregroundColor(.compound.textSecondary)
+                // Without a display name the line above already is the handle.
+                if displayName != UserIDText.shownID(sender.id) {
+                    Text(UserIDText.shownID(sender.id))
+                        .font(.compound.bodySM)
+                        .foregroundColor(.compound.textSecondary)
+                }
             }
         }
         

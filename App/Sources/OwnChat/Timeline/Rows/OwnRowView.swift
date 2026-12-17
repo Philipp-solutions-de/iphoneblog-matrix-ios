@@ -45,7 +45,7 @@ struct OwnMessageRow: View {
         HStack(alignment: .top, spacing: 10) {
             if startsGroup {
                 Button { actions.openUser(message.senderID) } label: {
-                    MemberAvatar(userID: message.senderID, name: message.senderName ?? message.senderID)
+                    MemberAvatar(userID: message.senderID, name: UserIDText.name(message.senderName, userID: message.senderID))
                 }
                 .buttonStyle(.plain)
                 .accessibilityHidden(true)
@@ -80,7 +80,7 @@ struct OwnMessageRow: View {
     private var content: some View {
         switch message.content {
         case .text(let body, _, let style):
-            OwnTextRow(text: body, style: style, senderName: message.senderName ?? message.senderID)
+            OwnTextRow(text: body, style: style, senderName: UserIDText.name(message.senderName, userID: message.senderID))
         case .image(let image):
             OwnImageRow(image: image)
         case .deleted:

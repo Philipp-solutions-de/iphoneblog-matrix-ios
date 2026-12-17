@@ -33,11 +33,7 @@ nonisolated enum PillUtilities {
         return "\(eventDecoration)\(roomDecoration)\(roomName)"
     }
     
-    private static let userDecoration = "@"
     static func userPillDisplayText(username: String?, userID: String) -> String {
-        guard let username else {
-            return userID
-        }
-        return "\(userDecoration)\(username)"
+        UserIDText.mention(username, userID: userID)
     }
 }

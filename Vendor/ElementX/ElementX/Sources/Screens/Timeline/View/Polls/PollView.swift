@@ -63,7 +63,7 @@ struct PollView: View {
     // MARK: - Private
     
     private var senderString: String {
-        poll.createdByAccountOwner ? L10n.commonYou : sender.disambiguatedDisplayName ?? sender.id
+        poll.createdByAccountOwner ? L10n.commonYou : sender.disambiguatedDisplayName ?? UserIDText.shownID(sender.id)
     }
     
     private var accessibleQuestionView: some View {

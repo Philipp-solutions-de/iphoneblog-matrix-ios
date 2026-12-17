@@ -504,7 +504,7 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                 if let userID = attributedString.attribute(.MatrixUserID, at: range.location, effectiveRange: nil) as? String {
                     let displayName = attributedString.attribute(.MatrixUserDisplayName, at: range.location, effectiveRange: nil)
                     let allowed = scope?.mayMention(userID: userID) ?? true
-                    attributedString.replaceCharacters(in: range, with: ChatMentionScope.sentText(name: displayName.map { "\($0)" } ?? userID,
+                    attributedString.replaceCharacters(in: range, with: ChatMentionScope.sentText(name: UserIDText.name(displayName.map { "\($0)" }, userID: userID),
                                                                                                   link: "\(value)", allowed: allowed))
                     if allowed { userIDs.insert(userID) }
                     stop.pointee = true
