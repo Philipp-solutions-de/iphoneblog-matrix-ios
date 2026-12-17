@@ -133,6 +133,44 @@ final class MediathekUITests: XCTestCase {
         }
     }
 
+    /// The notifications card on a member's first visit (#439): at the top of the Mediathek, in
+    /// its scrolling page above the carousel, a card's width in portrait and landscape; "Erlauben"
+    /// asks iOS. Before, the wide layout had no hub and never asked for push permission.
+    /// A run's simulator is a fresh clone (scripts/build.sh), so iOS has not been asked yet.
+    func testNotificationsCardAsksForPushPermission() throws {
+        XCUIDevice.shared.orientation = .portrait
+        // "-pushPrimerShown NO" resets the card's flag for this launch; "0" lets iOS's question
+        // through (the other tests keep it off with "1").
+        let app = try launch(["IPHONEBLOG_NO_PUSH_PROMPT": "0"], arguments: ["-pushPrimerShown", "NO"], fresh: true)
+        let any = app.descendants(matching: .any)
+        let allow = app.buttons["pushPrimer.allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 120), "no notifications card on the iPad's Mediathek")
+        XCTAssertTrue(any["one.mediathek"].exists, "the card is not on the Mediathek")
+        XCTAssertTrue(app.scrollViews["one.mediathek"].buttons["pushPrimer.allow"].exists,
+                      "the card is not in the Mediathek's scrolling page")
+        XCTAssertTrue(any["mediathek.carousel"].waitForExistence(timeout: 30), "no carousel under the card")
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            sleep(1) // the rotation settles
+            let card = any["pushPrimer"].frame, carousel = any["mediathek.carousel"].frame
+            let window = app.windows.firstMatch.frame
+            XCTAssertTrue(allow.isHittable, "\"Erlauben\" is covered in \(orientation.rawValue)")
+            XCTAssertLessThanOrEqual(card.maxY, carousel.minY + 1, "the card is not above the carousel: card \(card), carousel \(carousel)")
+            // PushPrimerCard.wideWidth, 600 pt with its margins: a card, not a band across the iPad.
+            XCTAssertLessThanOrEqual(card.width, 600, "the card is a band across the iPad: \(card) in \(window)")
+            XCTAssertLessThan(card.width, window.width - 200, "the card is a band across the iPad: \(card) in \(window)")
+            save(app, orientation == .portrait ? "push-card-portrait" : "push-card-landscape")
+        }
+        allow.tap()
+        // iOS's own question, from SpringBoard.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deny = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Nicht erlauben", "Don’t Allow", "Don't Allow"])).firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 15), "\"Erlauben\" did not ask iOS for push permission")
+        save(springboard, "push-card-ios-question")
+        deny.tap()
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 5), "the card is still there after \"Erlauben\"")
+    }
+
     /// Threads: the switch between cards and two-line rows stands beside the list's title, since
     /// the wide layout's list has no navigation bar to hold it (#381).
     func testThreadsDensitySwitchIsReachable() throws {
@@ -381,7 +419,10 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(tab("Foyer", in: app)).isSelected, "the room did not open in the Foyer")
     }
 
-    private func launch(_ extra: [String: String]) throws -> XCUIApplication {
+    /// Every test but the card's own launches with the card already seen (`-pushPrimerShown YES`),
+    /// so the hero stands at the top as in the screenshots before #439.
+    private func launch(_ extra: [String: String], arguments: [String] = ["-pushPrimerShown", "YES"],
+                        fresh: Bool = false) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
         let app = XCUIApplication()
         app.launchEnvironment = [
@@ -394,8 +435,8 @@ final class MediathekUITests: XCTestCase {
             "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
         ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + arguments
+        SharedApp.launch(app, fresh: fresh)
         return app
     }
 

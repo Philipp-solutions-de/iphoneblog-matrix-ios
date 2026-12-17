@@ -11,6 +11,9 @@ MediathekUITests/testHeroPlaysAndMiniPlayerSitsInTheCorner
 # A started Kalenderwoche's hero buttons fit its square card (ios#448)
 MediathekUITests/testHeroButtonsFitAStartedKalenderwoche
 
+# The notifications card asks for push permission on the iPad too (ios#439)
+MediathekUITests/testNotificationsCardAsksForPushPermission
+
 # The wide layout's Threads and Für dich, and the mini player's room (ios#381, ios#385)
 MediathekUITests/testThreadsDensitySwitchIsReachable
 MediathekUITests/testAThreadFromTheThreadsListLeadsToItsRoom

@@ -17,6 +17,7 @@ struct OneMediathekView: View {
     @State private var shown: [Episode.ID: CGFloat] = [:]
     /// The front video's sound: off until the reader turns it on, and off again on the next card.
     @State private var previewMuted = true
+    @Environment(\.layoutMode) private var layout
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
         self.session = session
@@ -30,6 +31,14 @@ struct OneMediathekView: View {
         GeometryReader { window in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    // The notifications card, once, above the carousel, scrolling with the page as
+                    // on the iPhone's hub (#360): the wide layout has no hub, and without it the
+                    // iPad never asked for push permission (#439). A compact window shows the hub
+                    // and its card instead. A card's width, not the page's.
+                    if layout.isWide {
+                        PushPrimerSlot()
+                            .frame(maxWidth: PushPrimerCard.wideWidth, alignment: .leading)
+                    }
                     let shelves = shelves
                     if shelves.hero != nil {
                         carousel(shelves.carousel, window: window.size)
