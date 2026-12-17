@@ -191,7 +191,7 @@ final class OneHubUITests: XCTestCase {
             .map { CGRect(x: $0.frame.minX, y: $0.frame.minY - 4, width: 170, height: $0.frame.height + 8) }
         // Red by #306 and #302 (2026-12-09): the hub tiles' counts, "Nochmal versuchen", the
         // push card's "Später", and the Videos rows' top lines, whole rows wide.
-        // (The card's own identifier covers its buttons too.)
+        // (The card is one container: its frame covers "Später".)
         pictures += app.descendants(matching: .any).matching(identifier: "pushPrimer").allElementsBoundByIndex.map { $0.frame.insetBy(dx: -4, dy: -4) }
         pictures += app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.videos.all', 'one.threads'}"))
             .allElementsBoundByIndex.map(\.frame)
