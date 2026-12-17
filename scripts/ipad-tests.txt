@@ -21,3 +21,6 @@ BlogLoadUITests/testPageTopsAndSidesClearTheBars
 
 # An article's way back to the Blog page: the bar's chevron and the Blog tab tapped again (ios#371)
 BlogLoadUITests/testArticleHasAVisibleWayBackToTheBlogPage
+
+# The video page's comments sheet rests under the video, portrait and landscape (ios#454)
+MediathekUITests/testCommentsSheetLeavesTheVideoClear

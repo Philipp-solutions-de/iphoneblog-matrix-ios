@@ -306,6 +306,19 @@ final class OneHubUITests: XCTestCase {
         save(app, "episode-tall-poster")
     }
 
+    /// The video page's comments open in a sheet right under the video, which plays on above it
+    /// (2026-12-09). Its top edge covered the video's bottom edge with the controls (ios#454):
+    /// the sheet's height was worked out from the screen, not from where the video is.
+    func testCommentsSheetLeavesTheVideoClear() throws {
+        let app = try launch(["IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
+        let first = app.buttons.matching(identifier: "one.episode").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 120))
+        first.tap()
+        XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 10), "no episode page")
+        app.checkCommentsSheetClearsTheVideo(shot: "episode-comments-sheet")
+        app.swipeDownTheVideo()
+    }
+
     /// Alle Videos und Folgen has a segmented control on top, Video or Audio, one always chosen
     /// and Video at the start (no "Alle", 2026-12-08).
     func testTheListFiltersVideosAndPodcasts() throws {
