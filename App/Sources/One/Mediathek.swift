@@ -60,4 +60,11 @@ struct MediathekShelves: Equatable {
     static func playLabel(_ episode: Episode, entry: PlaybackProgress.Entry?) -> String {
         entry?.resumeLabel ?? "Abspielen"
     }
+
+    /// The hero's button on two lines where one does not fit (ios#448): "Weiter ab" over
+    /// "6:12"; nil for a label of one word ("Abspielen"), which needs no second line.
+    static func playLines(_ label: String) -> (String, String)? {
+        guard let space = label.lastIndex(of: " ") else { return nil }
+        return (String(label[..<space]), String(label[label.index(after: space)...]))
+    }
 }
