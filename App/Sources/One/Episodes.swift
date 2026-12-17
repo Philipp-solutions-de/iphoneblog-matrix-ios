@@ -48,6 +48,9 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     /// How many listeners played it in the last 30 days (WordPress #408); nil before the server
     /// holds any numbers, or from a route without them.
     let plays30d: Int?
+    /// A blog article's own video that is no #one episode (ios#369): it opens the same video page
+    /// and player as an episode, but has no number, no show notes, no "Als Nächstes" and no gate.
+    private(set) var isArticleVideo = false
 
     var id: String { videoID }
 
@@ -115,6 +118,30 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
         week = try c.decodeIfPresent(Int.self, forKey: .week)
         plays30d = try c.decodeIfPresent(Int.self, forKey: .plays30d)
+    }
+
+    /// A video of a blog article, from what its page reports (`BlogMedia`): the file it plays,
+    /// its WebVTT captions, its picture and length. The key starts with "card-": its place is kept
+    /// on this device only, never sent to the #one progress service (PlaybackProgress.syncs).
+    init(articleVideo src: URL, title: String, article: URL?, poster: URL?, captions: [Caption],
+         durationS: Int?, width: Int?, height: Int?) {
+        postID = 0
+        number = nil
+        self.title = title
+        published = ""
+        self.durationS = durationS
+        videoID = "card-article-" + src.absoluteString
+        self.poster = poster
+        link = article
+        notesHTML = nil
+        manifest = nil
+        files = [File(url: src, width: width, height: height, mime: "video/mp4", bytes: nil, list: true)]
+        self.captions = captions
+        chapters = nil
+        kind = nil
+        week = nil
+        plays30d = nil
+        isArticleVideo = true
     }
 
     var publishedDate: Date? { Self.iso.date(from: published) }

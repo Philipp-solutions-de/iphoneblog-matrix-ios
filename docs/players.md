@@ -17,7 +17,7 @@ player and Picture in Picture. Decided with Thorsten on 2026-12-09, after YouTub
 | Where | Tap | Result |
 |---|---|---|
 | Hub, episode list, Mediathek, "Als Nächstes", search hit | cover or row | the episode's page opens and plays |
-| Blog article, video | the picture | the video page opens and plays |
+| Blog article, video (an episode's or any other) | the picture with its round button | the video page opens and plays |
 | Blog article, podcast | the card (`BlogPlayerBar`) | plays in the mini player; the article stays |
 | Blog discussion card, an episode's video | the picture | the video page opens and plays |
 | Blog discussion card, any other video | the picture | plays in the card |
@@ -29,6 +29,15 @@ player and Picture in Picture. Decided with Thorsten on 2026-12-09, after YouTub
 - **A page lies above everything** (`Router.watching`, `VideoPageLayer`): above the tab it was
   opened from, the tab bar and the mini player. It never switches tabs and is never pushed on a
   tab's stack.
+- **A blog article's own video** that is no episode opens the same video page and player
+  (Thorsten, 2026-12-17, ios#369: "Episodes' player", one code path). `BlogMedia` makes an
+  `Episode` of it (`isArticleVideo`) from what the page reports: the file, the WebVTT captions,
+  the picture, the title (the figure's caption, else the article's). Its page has no number,
+  no show notes and no "Als Nächstes"; comments are the article's. It needs no `EpisodePlayGate`,
+  and its place is kept on the device only (key `card-article-…`). Subtitles start off, as for
+  every episode (`CaptionsSetting`). In the article it shows only its picture and a round play
+  button (`BlogPlayerBar`); it never plays there with controls of the page. A video inside an
+  embed's frame (YouTube) plays in the frame.
 - A search hit's episode is looked up while a loading page lies above the search
   (`Router.videoRequest`, `SearchVideoPage`).
 

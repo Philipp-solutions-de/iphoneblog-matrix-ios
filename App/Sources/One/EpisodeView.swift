@@ -161,7 +161,7 @@ private struct EpisodePage: View {
                 .ignoresSafeArea()
             }
         }
-        .navigationTitle(episode.numberLabel ?? "Folge")
+        .navigationTitle(episode.numberLabel ?? (episode.isArticleVideo ? "Video" : "Folge"))
         // No bar and no back button over the video (Thorsten, 2026-12-09: "not needed").
         .toolbar(.hidden, for: .navigationBar)
         // The page follows a swipe from the left edge too, and leaves as the swipe down does
@@ -191,8 +191,11 @@ private struct EpisodePage: View {
                 EpisodeCommentsTeaser(episode: episode, router: router)
                     .padding(.top, 12)
 
-                UpNextList(current: episode, router: router)
-                    .padding(.top, 22)
+                // An article's video is no #one episode: nothing follows it (ios#369).
+                if !episode.isArticleVideo {
+                    UpNextList(current: episode, router: router)
+                        .padding(.top, 22)
+                }
                 Color.clear.frame(height: 30)
             }
         }
@@ -202,7 +205,7 @@ private struct EpisodePage: View {
         ZStack {
             // Only once it plays: a UIKit view under the poster would take its tap.
             if player.started {
-                BrandVideoPlayer(model: player, autoplayControl: true,
+                BrandVideoPlayer(model: player, autoplayControl: !episode.isArticleVideo,
                                  minimize: { minimize() },
                                  next: nextEpisode.map { next in { router.openEpisodeInPlace(next) } })
             } else {
@@ -217,7 +220,7 @@ private struct EpisodePage: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .waitsForPlaybackConfirmation()
+                .waitsForPlaybackConfirmation(!episode.isArticleVideo)
                 .accessibilityLabel(resumeLabel)
                 .accessibilityIdentifier("episode.play")
             }
@@ -263,7 +266,8 @@ private struct EpisodePage: View {
 
     /// What autoplay plays: the first of "Als Nächstes".
     private var nextEpisode: Episode? {
-        UpNext.pick(after: episode, in: EpisodesModel.current?.episodes ?? []) { progress.entry($0.videoID)?.finished == true }.first
+        if episode.isArticleVideo { return nil }
+        return UpNext.pick(after: episode, in: EpisodesModel.current?.episodes ?? []) { progress.entry($0.videoID)?.finished == true }.first
     }
 
     /// The meta line and the first lines of the show notes in one box; "…mehr" opens them whole
