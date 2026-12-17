@@ -230,29 +230,14 @@ private struct MediathekHero: View {
                     Text(MediathekShelves.meta(episode))
                         .font(.system(size: 15))
                         .foregroundStyle(.white.opacity(0.8))
-                    HStack(spacing: 10) {
-                        Button(action: play) {
-                            Label(MediathekShelves.playLabel(episode, entry: entry), systemImage: "play.fill")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 20)
-                                .frame(height: 44)
-                                .background(.white, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .waitsForPlaybackConfirmation()
-                        .accessibilityIdentifier("mediathek.hero.play")
-                        Button(action: open) {
-                            Text("Zur Folge")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 18)
-                                .frame(height: 44)
-                                .overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .waitsForPlaybackConfirmation()
-                        .accessibilityIdentifier("mediathek.hero.open")
+                    // The first that fits the card's width (ios#448): both buttons with their
+                    // words; "Zur Folge" as a round button; and "Weiter ab" over its time, the
+                    // symbol on the first line. A square Kalenderwoche on an iPad mini in
+                    // portrait has about 260 pt for them. No label wraps inside its capsule.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { playButton(twoLines: false); openButton(round: false) }
+                        HStack(spacing: 10) { playButton(twoLines: false); openButton(round: true) }
+                        HStack(spacing: 10) { playButton(twoLines: true); openButton(round: true) }
                     }
                     .padding(.top, 6)
                 }
@@ -280,6 +265,71 @@ private struct MediathekHero: View {
         .onTapGesture { if EpisodePlayGate.shared.confirmed { open() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mediathek.hero")
+    }
+}
+
+extension MediathekHero {
+    /// "Abspielen" or "Weiter ab 6:12" on white. `twoLines`: "Weiter ab" over the time, centred,
+    /// the symbol on the first line's height, in a rounded box of the same padding (ios#448).
+    @ViewBuilder func playButton(twoLines: Bool) -> some View {
+        let label = MediathekShelves.playLabel(episode, entry: entry)
+        let lines = MediathekShelves.playLines(label)
+        Button(action: play) {
+            Group {
+                if twoLines, let lines {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "play.fill")
+                        VStack(spacing: 0) { Text(lines.0); Text(lines.1).monospacedDigit() }
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 44)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } else {
+                    Label(label, systemImage: "play.fill")
+                        .padding(.horizontal, 20)
+                        .frame(height: 44)
+                        .background(.white, in: Capsule())
+                }
+            }
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(.black)
+            .lineLimit(1)
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .waitsForPlaybackConfirmation()
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("mediathek.hero.play")
+    }
+
+    /// "Zur Folge" outlined, or `round`: its symbol in a ring, named "Zur Folge" for VoiceOver.
+    @ViewBuilder func openButton(round: Bool) -> some View {
+        Button(action: open) {
+            Group {
+                if round {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1))
+                } else {
+                    Text("Zur Folge")
+                        .font(.system(size: 16, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 18)
+                        .frame(height: 44)
+                        .overlay(Capsule().stroke(.white.opacity(0.7), lineWidth: 1))
+                }
+            }
+            .foregroundStyle(.white)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .waitsForPlaybackConfirmation()
+        .accessibilityLabel("Zur Folge")
+        .accessibilityIdentifier("mediathek.hero.open")
     }
 }
 

@@ -27,12 +27,16 @@ struct MainView: View {
     @State private var confirmReadAll = false
     /// A search hit's place, opened as the search overlay closes.
     @State private var searchTarget: Router.SearchTarget?
+    /// The window's width, for `LayoutMode` (an iPad mini's portrait is narrow, ios#424).
+    @State private var windowWidth: CGFloat?
     @ObservedObject var router: Router
     /// Nil while signed out.
     let session: ChatSession?
 
     var body: some View {
         tabs
+        .environment(\.windowWidth, windowWidth)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         // A hit opens where it lives (its tab); a link goes to Safari, as links from the blog do.
         .onAppear {
             // The Picture in Picture window's restore button: the episode's page again, above

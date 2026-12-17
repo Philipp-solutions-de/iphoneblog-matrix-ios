@@ -68,4 +68,13 @@ final class MediathekTests: XCTestCase {
         XCTAssertEqual(MediathekShelves.playLabel(video, entry: entry(372, of: 1532)), "Weiter ab 6:12")
         XCTAssertEqual(MediathekShelves.playLabel(video, entry: entry(0, finished: true)), "Abspielen")
     }
+
+    /// Where the hero's button needs two lines (ios#448): "Weiter ab" over the time; "Abspielen"
+    /// stays one.
+    func testPlayLabelSplitsBeforeTheTime() throws {
+        let lines = try XCTUnwrap(MediathekShelves.playLines("Weiter ab 1:02:12"))
+        XCTAssertEqual(lines.0, "Weiter ab")
+        XCTAssertEqual(lines.1, "1:02:12")
+        XCTAssertNil(MediathekShelves.playLines("Abspielen"))
+    }
 }

@@ -8,12 +8,16 @@ MediathekUITests/testLandscapeShowsHeroAndShelves
 MediathekUITests/testPortraitShowsHeroAndShelves
 MediathekUITests/testCompactWindowKeepsTheIPhoneHub
 MediathekUITests/testHeroPlaysAndMiniPlayerSitsInTheCorner
+# A started Kalenderwoche's hero buttons fit its square card (ios#448)
+MediathekUITests/testHeroButtonsFitAStartedKalenderwoche
 
 # The wide layout's Threads and Für dich, and the mini player's room (ios#381, ios#385)
 MediathekUITests/testThreadsDensitySwitchIsReachable
 MediathekUITests/testAThreadFromTheThreadsListLeadsToItsRoom
 MediathekUITests/testAThreadFromFuerDichLeadsToItsRoom
 MediathekUITests/testMiniPlayerTakesRoomOnlyWhereItStands
+# The sidebar's share in portrait: 40 % on an iPad mini, unchanged elsewhere (ios#424)
+MediathekUITests/testSidebarShareInPortrait
 
 # The Blog page and an article clear the iPad's bars
 BlogLoadUITests/testPageTopsAndSidesClearTheBars

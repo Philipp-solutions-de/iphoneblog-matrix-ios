@@ -68,6 +68,55 @@ final class MediathekUITests: XCTestCase {
         save(app, "mediathek-miniplayer")
     }
 
+    /// A started Kalenderwoche in front: its square card's "Weiter ab" and "Zur Folge" stand side
+    /// by side inside the card, in portrait and landscape, the label never broken inside its
+    /// capsule (ios#448: an iPad mini's portrait card is about 310 pt wide).
+    func testHeroButtonsFitAStartedKalenderwoche() throws {
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            let app = try launch(["IPHONEBLOG_PLAYBACK_SEED": "\(started)=372/1532;podcast-91400=1872/2710"])
+            XCTAssertTrue(app.descendants(matching: .any)["mediathek.hero"].firstMatch.waitForExistence(timeout: 120), "no hero")
+            let play = heroPlay(app), open = heroOpen(app)
+            XCTAssertEqual(play.label, "Weiter ab 31:12")
+            XCTAssertTrue(open.exists && open.isHittable, "no Zur Folge beside it")
+            XCTAssertEqual(open.label, "Zur Folge")
+            let card = try XCTUnwrap(app.descendants(matching: .any).matching(identifier: "mediathek.hero").allElementsBoundByIndex
+                .first { $0.frame.contains(CGPoint(x: play.frame.midX, y: play.frame.midY)) }, "the button is on no card").frame
+            XCTAssertGreaterThanOrEqual(play.frame.minX, card.minX, "play: \(play.frame), card \(card)")
+            XCTAssertLessThanOrEqual(open.frame.maxX, card.maxX, "Zur Folge leaves the card: \(open.frame), card \(card)")
+            XCTAssertLessThan(abs(play.frame.midY - open.frame.midY), 2, "not on one row: \(play.frame), \(open.frame)")
+            // One line is 44 pt high and as wide as its words (about 185 pt); the deliberate two
+            // lines about 56 pt high. Broken inside its capsule, the label kept the 44 pt and the
+            // capsule was squeezed to about 140 pt ("Weiter ab" over "31:12", ios#448).
+            XCTAssertLessThanOrEqual(play.frame.height, 64, "play: \(play.frame)")
+            if play.frame.height < 50 {
+                XCTAssertGreaterThanOrEqual(play.frame.width, 170, "the label is broken inside its capsule: \(play.frame)")
+            }
+            save(app, "mediathek-hero-started-\(orientation == .portrait ? "portrait" : "landscape")")
+        }
+    }
+
+    /// The list beside its item takes about 40 % of the row on an iPad mini in portrait, the
+    /// reporter's 40 to 60; on a wider iPad its own width as before (ios#424). Threads and Foyer.
+    func testSidebarShareInPortrait() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = try launch([:])
+        for (tab, own) in [("Threads", 380.0), ("Foyer", 240.0)] {
+            try openTab(tab, in: app)
+            let list = app.descendants(matching: .any).matching(identifier: "wide.list").firstMatch
+            XCTAssertTrue(list.waitForExistence(timeout: 60), "no list in \(tab)")
+            sleep(1)
+            let window = app.windows.firstMatch.frame.width
+            let row = window - 3 * 16
+            if window < 800 {
+                XCTAssertEqual(list.frame.width / row, 0.4, accuracy: 0.02, "\(tab): list \(list.frame.width) of \(row)")
+            } else {
+                XCTAssertEqual(list.frame.width, own, accuracy: 1, "\(tab) moved on a \(window) pt window")
+            }
+            save(app, "sidebar-portrait-\(tab.lowercased())")
+        }
+    }
+
     /// Threads: the switch between cards and two-line rows stands beside the list's title, since
     /// the wide layout's list has no navigation bar to hold it (#381).
     func testThreadsDensitySwitchIsReachable() throws {
@@ -179,6 +228,12 @@ final class MediathekUITests: XCTestCase {
     /// The hero is a carousel with a play button on every page: the one on screen.
     private func heroPlay(_ app: XCUIApplication) -> XCUIElement {
         let all = app.buttons.matching(identifier: "mediathek.hero.play")
+        return all.allElementsBoundByIndex.first { $0.isHittable } ?? all.firstMatch
+    }
+
+    /// "Zur Folge" on the card on screen.
+    private func heroOpen(_ app: XCUIApplication) -> XCUIElement {
+        let all = app.buttons.matching(identifier: "mediathek.hero.open")
         return all.allElementsBoundByIndex.first { $0.isHittable } ?? all.firstMatch
     }
 
