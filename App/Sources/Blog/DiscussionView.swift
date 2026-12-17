@@ -94,7 +94,7 @@ struct DiscussionView: View {
         guard let link = page?.root.link, let url = URL(string: link) else { return }
         model.blogWeb.open(url)
         router.tab = .blog
-        router.blogPath = []
+        router.places.blogPath = []
     }
 
     // MARK: Content

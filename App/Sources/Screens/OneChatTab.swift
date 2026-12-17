@@ -31,31 +31,14 @@ struct OneSignIn: View {
     @ObservedObject var router: Router
 
     var body: some View {
-        VStack(spacing: 0) {
-            OneGateTitle()
-            Spacer()
-            VStack(spacing: 14) {
-                OneMark()
-                Text("#one").font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.ink)
-                Text("Melde dich mit deinem iPhoneBlog-Konto an, um #one zu öffnen.")
-                    .font(Theme.Font.reading)
-                    .foregroundStyle(Theme.ink2)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("one.gate.text")
-                Button { router.showSignIn = true } label: {
-                    Text("Anmelden").frame(maxWidth: .infinity, minHeight: Theme.Size.buttonHeight)
-                }
-                // Neutral in #one (Kyrios, 2026-12-05).
-                .buttonStyle(FilledButton(fill: Theme.neutralButton))
-                .accessibilityIdentifier("one.signIn")
-                .padding(.top, 8)
+        OneGate(heading: "#one", text: "Melde dich mit deinem iPhoneBlog-Konto an, um #one zu öffnen.", router: router) {
+            Button { router.showSignIn = true } label: {
+                Text("Anmelden").frame(maxWidth: .infinity, minHeight: Theme.Size.buttonHeight)
             }
-            .padding(.horizontal, 28)
-            Spacer()
-            LegalLinks(router: router)
+            // Neutral in #one (Kyrios, 2026-12-05).
+            .buttonStyle(FilledButton(fill: Theme.neutralButton))
+            .accessibilityIdentifier("one.signIn")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
     }
 }
 
@@ -70,35 +53,21 @@ struct OneMembersOnly: View {
     @State private var deleting = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            OneGateTitle()
-            Spacer()
-            VStack(spacing: 14) {
-                OneMark()
-                Text("Kein Zugang zu #one").font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.ink)
-                Text("Das Konto \(session.displayName ?? MentionsModel.localpart(session.userID)) hat keinen Zugang zu #one.")
-                    .font(Theme.Font.reading)
-                    .foregroundStyle(Theme.ink2)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("one.gate.text")
-                Button { confirmSwitch = true } label: {
-                    Text("Mit anderem Konto anmelden").frame(maxWidth: .infinity, minHeight: Theme.Size.smallButtonHeight)
-                }
-                .buttonStyle(OutlineButton(stroke: Theme.line, text: Theme.ink))
-                .accessibilityIdentifier("one.signOut")
-                .padding(.top, 8)
+        OneGate(heading: "Kein Zugang zu #one",
+                text: "Das Konto \(session.displayName ?? MentionsModel.localpart(session.userID)) hat keinen Zugang zu #one.",
+                router: router) {
+            Button { confirmSwitch = true } label: {
+                Text("Mit anderem Konto anmelden").frame(maxWidth: .infinity, minHeight: Theme.Size.smallButtonHeight)
             }
-            .padding(.horizontal, 28)
-            Spacer()
+            .buttonStyle(OutlineButton(stroke: Theme.line, text: Theme.ink))
+            .accessibilityIdentifier("one.signOut")
+        } footer: {
             Button("Konto löschen") { deleting = true }
                 .font(Theme.Font.footnote)
                 .foregroundStyle(Theme.ink3)
                 .accessibilityIdentifier("one.deleteAccount")
                 .padding(.bottom, 10)
-            LegalLinks(router: router)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
         .confirmationDialog("Auf diesem Gerät abmelden und mit einem anderen Konto anmelden?", isPresented: $confirmSwitch, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) {
                 Task {
@@ -109,6 +78,49 @@ struct OneMembersOnly: View {
             }
         }
         .sheet(isPresented: $deleting) { AccountDeletionSheet(model: model, router: router) }
+    }
+}
+
+/// The layout both gates share: the title, the "#" mark, a heading, one line, one button, and
+/// the legal links at the foot, with `footer` above them.
+private struct OneGate<Action: View, Footer: View>: View {
+    let heading: String
+    let text: String
+    let router: Router
+    let action: Action
+    let footer: Footer
+
+    init(heading: String, text: String, router: Router, @ViewBuilder action: () -> Action,
+         @ViewBuilder footer: () -> Footer = { EmptyView() }) {
+        self.heading = heading
+        self.text = text
+        self.router = router
+        self.action = action()
+        self.footer = footer()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            OneGateTitle()
+            Spacer()
+            VStack(spacing: 14) {
+                OneMark()
+                Text(heading).font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.ink)
+                Text(text)
+                    .font(Theme.Font.reading)
+                    .foregroundStyle(Theme.ink2)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("one.gate.text")
+                action
+                    .padding(.top, 8)
+            }
+            .padding(.horizontal, 28)
+            Spacer()
+            footer
+            LegalLinks(router: router)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
     }
 }
 
@@ -174,7 +186,7 @@ struct OneChatTab: View {
     }
 
     var body: some View {
-        NavigationStack(path: $router.chatPath) {
+        NavigationStack(path: $router.places.chatPath) {
             root
                 .safeAreaInset(edge: .top) {
                     VStack(spacing: 0) {
@@ -198,7 +210,7 @@ struct OneChatTab: View {
         // A room the bar hides (#releases) is never the room the tab comes back to: once the chat
         // left the stack, or at launch, the bar's first room is the last one read.
         .onChange(of: session.oneRooms, initial: true) { forgetHiddenRoom() }
-        .onChange(of: router.chatPath) { forgetHiddenRoom() }
+        .onChange(of: router.places.chatPath) { forgetHiddenRoom() }
         // Opening #one fetches the places watched on other devices (ADR-0001 §7).
         .task { await ProgressSync.shared.sync(force: false) }
         // Back online, or "Nochmal": the videos and rooms that did not load try again.
@@ -211,7 +223,7 @@ struct OneChatTab: View {
     }
 
     private func forgetHiddenRoom() {
-        guard !router.chatPath.contains(.chat), let id = router.currentRoomID,
+        guard !router.places.chatPath.contains(.chat), let id = router.currentRoomID,
               let room = session.oneRooms.first(where: { $0.id == id }), !OneRoomBar.shows(room) else { return }
         router.currentRoomID = session.oneRooms.first(where: OneRoomBar.shows)?.id
     }
@@ -235,21 +247,35 @@ struct OneChatTab: View {
             OneRoomView(session: session, router: router, screens: ChatScreens.element)
         case .videos:
             VideosView(episodes: episodes, router: router)
-        case .room(let roomID):
-            ChatScreens.element.roomScreen(roomID: roomID, host: session).id(roomID)
-        case .thread(let thread):
-            // Over the room, which has no navigation bar: the thread's header is part of its page,
-            // so the back swipe moves arrow, title and menu with it (#330).
-            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router,
-                                 headerInPage: router.chatPath.firstIndex(of: route).map { $0 > 0 && router.chatPath[$0 - 1] == .chat } ?? false)
-        case .threads:
-            ChatScreens.element.threadsScreen(host: session)
-                .navigationTitle("Threads")
-                .navigationBarTitleDisplayMode(.inline)
-        case .search(let roomIDs, let current):
-            ChatSearchView(model: ChatSearchModel(session: session, roomIDs: roomIDs, current: current), router: router,
-                           roomName: session.oneRooms.first { $0.id == current }?.name)
+        default:
+            // A thread over the room, which has no navigation bar: the thread's header is part of
+            // its page, so the back swipe moves arrow, title and menu with it (#330).
+            chatRouteScreen(route, screens: ChatScreens.element, session: session, router: router,
+                            headerInPage: router.places.chatPath.firstIndex(of: route).map { $0 > 0 && router.places.chatPath[$0 - 1] == .chat } ?? false)
         }
+    }
+}
+
+/// The screen of a step on a chat stack, the same in #one, the Foyer and "two": a room, a thread,
+/// the Threads list, a search in rooms. The hub's own steps (Chat, Videos) are the #one tab's and
+/// show nothing here. A function, not a view, so it draws as part of the tab that calls it.
+@MainActor @ViewBuilder
+func chatRouteScreen(_ route: Router.ChatRoute, screens: ChatScreenProviding, session: ChatSession, router: Router,
+                     headerInPage: Bool = false) -> some View {
+    switch route {
+    case .room(let roomID):
+        screens.roomScreen(roomID: roomID, host: session).id(roomID)
+    case .thread(let thread):
+        ResolvedThreadScreen(thread: thread, screens: screens, session: session, router: router, headerInPage: headerInPage)
+    case .threads:
+        screens.threadsScreen(host: session)
+            .navigationTitle("Threads")
+            .navigationBarTitleDisplayMode(.inline)
+    case .search(let roomIDs, let current):
+        ChatSearchView(model: ChatSearchModel(session: session, roomIDs: roomIDs, current: current), router: router,
+                       roomName: session.oneRooms.first { $0.id == current }?.name)
+    case .chat, .videos:
+        EmptyView()
     }
 }
 
@@ -294,12 +320,12 @@ struct OneRoomView: View {
     @ViewBuilder private var bar: some View {
         if barRooms.contains(where: { $0.id == current }) {
             RoomBar(rooms: barRooms, current: current, summary: summary, style: pillStyle,
-                    menu: openVariants) { router.openRoom($0) }
+                    menu: openVariants) { router.open(.room($0)) }
         } else if let room = session.oneRooms.first(where: { $0.id == current }) {
             // Without it, #releases and #bugs had no name and no way back but the edge swipe
             // (ios#354).
             RoomBar(rooms: [], current: current, summary: summary, style: pillStyle,
-                    menu: openVariants, select: { router.openRoom($0) }, outside: room)
+                    menu: openVariants, select: { router.open(.room($0)) }, outside: room)
         }
     }
 

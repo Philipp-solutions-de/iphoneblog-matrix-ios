@@ -582,7 +582,7 @@ final class ChatSession: ObservableObject, ChatHost {
     // MARK: - ChatHost
 
     func openThread(roomID: String, rootEventID: String) {
-        router.openThread(roomID: roomID, rootEventID: rootEventID)
+        router.open(.thread(.init(roomID: roomID, rootEventID: rootEventID)))
     }
 
     func openUser(userID: String) {
@@ -595,7 +595,7 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     func openRoom(roomID: String) {
-        router.openRoom(roomID)
+        router.open(.room(roomID))
     }
 
     func openURL(_ url: URL) {
@@ -637,18 +637,18 @@ final class ChatSession: ObservableObject, ChatHost {
         case .noAccess:
             router.notice = "Diesen Raum kannst du nicht öffnen. Vielleicht bist du dort nicht Mitglied."
         case .room(let roomID):
-            router.openRoom(roomID)
+            router.open(.room(roomID))
         case .message(let roomID, let eventID):
-            router.openMessage(roomID: roomID, eventID: eventID)
+            router.open(.message(roomID: roomID, eventID: eventID))
         case .thread(let roomID, let root, let eventID):
             // The thread opens on the linked reply, not where the reader stopped.
             if !router.isOnScreen(roomID: roomID, threadRootEventID: root) {
                 ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID)
             }
-            router.openThread(roomID: roomID, rootEventID: root)
+            router.open(.thread(.init(roomID: roomID, rootEventID: root)))
         case .discussion(let root):
-            // Router.openThread shows a Blog-room thread as the article's discussion.
-            router.openThread(roomID: roomID, rootEventID: root)
+            // Router.open shows a Blog-room thread as the article's discussion.
+            router.open(.thread(.init(roomID: roomID, rootEventID: root)))
         }
     }
 

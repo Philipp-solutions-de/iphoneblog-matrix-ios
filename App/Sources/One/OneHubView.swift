@@ -48,7 +48,7 @@ struct OneHubView: View {
                                      progress: progress) { episode in
                         router.openEpisode(episode)
                     } showAll: {
-                        router.chatPath.append(.videos)
+                        router.places.chatPath.append(.videos)
                     }
                     // A turned neighbour's near edge grows in perspective and reached up into
                     // "Videos" and "Alle" (Thorsten, 2026-12-02): room for it above the row.
@@ -1150,7 +1150,7 @@ extension OneRooms {
         var items: [Item] = []
         if videos {
             items.append(.init(id: "videos", name: "Alle Videos und Wochenrückblicke", threads: true, wide: wide,
-                               badge: 0, mention: false, accessibilityID: "one.videos.all") { [router] in router.chatPath.append(.videos) })
+                               badge: 0, mention: false, accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
         }
         // Every named thread is listed.
         let rooms = Set(session.oneRooms.map(\.id))

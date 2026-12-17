@@ -313,7 +313,7 @@ struct MainView: View {
         if case .outside(let url) = target {
             if !model.open(url) { UIApplication.shared.open(url) }
         } else {
-            router.open(target)
+            router.open(hit: target)
         }
     }
 
@@ -357,12 +357,12 @@ private struct MinimizesPageOnNavigation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: router.chatPath) { router.minimizePage() }
-            .onChange(of: router.blogPath) { router.minimizePage() }
-            .onChange(of: router.forYouPath) { router.minimizePage() }
-            .onChange(of: router.mePath) { router.minimizePage() }
+            .onChange(of: router.places.chatPath) { router.minimizePage() }
+            .onChange(of: router.places.blogPath) { router.minimizePage() }
+            .onChange(of: router.places.forYouPath) { router.minimizePage() }
+            .onChange(of: router.places.mePath) { router.minimizePage() }
             .onChange(of: router.blogPageRequest) { router.minimizePage() }
-            .onChange(of: router.searchPath) { router.minimizePage() }
+            .onChange(of: router.places.searchPath) { router.minimizePage() }
     }
 }
 

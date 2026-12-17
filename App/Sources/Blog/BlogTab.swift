@@ -16,7 +16,7 @@ struct BlogTab: View {
     @ObservedObject var web: BlogWebModel
 
     var body: some View {
-        NavigationStack(path: $router.blogPath) {
+        NavigationStack(path: $router.places.blogPath) {
             BlogHome(web: web)
                 // The logo sits in the navigation bar: a bar on both the blog and the discussion
                 // keeps the system back button where it belongs during a back swipe (Philip,
@@ -29,7 +29,7 @@ struct BlogTab: View {
                 }
         }
         .onAppear {
-            web.openDiscussion = { [weak router] article in router?.blogPath.append(.article(article)) }
+            web.openDiscussion = { [weak router] article in router?.places.blogPath.append(.article(article)) }
             web.commentsFooter = { [weak router] article, resized in
                 guard let router else { return nil }
                 return AnyView(ArticleComments(article: article, router: router, resized: resized))
