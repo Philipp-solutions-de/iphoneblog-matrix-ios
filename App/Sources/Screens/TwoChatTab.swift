@@ -35,7 +35,7 @@ struct TwoChatTab: View {
                            roomName: session.oneRooms.first { $0.id == current }?.name)
         case .room(let roomID):
             ChatScreens.own.roomScreen(roomID: roomID, host: session).id(roomID)
-        case .chat, .videos, .episode, .video:
+        case .chat, .videos:
             // The hub's routes live in "one" only.
             EmptyView()
         }
