@@ -68,6 +68,22 @@ final class MediathekUITests: XCTestCase {
         save(app, "mediathek-miniplayer")
     }
 
+    /// The video page's comments sheet stops under the video, in portrait and landscape
+    /// (ios#454; the iPhone's in OneHubUITests).
+    func testCommentsSheetLeavesTheVideoClear() throws {
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            let app = try launch(["IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
+            // A video from the Videos shelf: the hero may be the podcast, whose page has no video.
+            let video = app.buttons.matching(identifier: "mediathek.videos.episode").firstMatch
+            XCTAssertTrue(video.waitForExistence(timeout: 120), "no Videos shelf")
+            video.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["episode.title"].waitForExistence(timeout: 20), "the episode did not open")
+            app.checkCommentsSheetClearsTheVideo(shot: "episode-comments-sheet-\(orientation == .portrait ? "portrait" : "landscape")")
+            app.swipeDownTheVideo()
+        }
+    }
+
     /// Threads: the switch between cards and two-line rows stands beside the list's title, since
     /// the wide layout's list has no navigation bar to hold it (#381).
     func testThreadsDensitySwitchIsReachable() throws {

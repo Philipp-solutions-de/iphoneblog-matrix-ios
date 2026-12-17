@@ -156,6 +156,10 @@ private struct EpisodePage: View {
                     // white page (Thorsten, 2026-12-10: "Broken").
                     .frame(maxWidth: .infinity, maxHeight: LayoutMode.onPad
                            && window.size.width > window.size.height * 1.1 ? window.size.height * 0.62 : nil)
+                    // Where the video ends, for the sheets that open right under it (ios#454).
+                    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
+                        if pull == 0 { VideoPageSheet.videoBottom = bottom }
+                    }
                     .background(Color.black.ignoresSafeArea(edges: .top).opacity(1 - fade))
                     .scaleEffect(1 - progress * 0.5, anchor: .topTrailing)
                     .offset(y: pull)
@@ -359,9 +363,7 @@ private struct EpisodePage: View {
                     }
                 }
             }
-            .presentationDetents([VideoPageSheet.underTheVideo, .large])
-            .presentationBackgroundInteraction(.enabled(upThrough: VideoPageSheet.underTheVideo))
-            .presentationBackground(Theme.background)
+            .underTheVideo()
         }
     }
 
