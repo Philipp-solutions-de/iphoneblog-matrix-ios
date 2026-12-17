@@ -3,8 +3,9 @@ import XCTest
 /// A blog article's own video, one that is no #one episode, opens the app's video page and
 /// player, the same as an episode's (ios#369, Thorsten 2026-12-17: "Episodes' player"). In the
 /// article it shows only its picture and a round play button: it never plays there with the
-/// page's own controls. On the video page the captions start off although the page marks its
-/// German track `default`, the progress bar lies whole inside the picture, and the play button
+/// page's own controls. On the video page the captions start off, as the app's setting says
+/// (Thorsten 2026-12-17: off by default), although the page marks its German track `default`
+/// and switches it on by script; the progress bar lies whole inside the picture, and the play button
 /// goes away with the other controls while the video plays.
 ///
 /// scripts/blog-fixture-server.py serves the article (/2026/12/01/video-im-artikel/) with a
@@ -21,6 +22,9 @@ final class BlogVideoUITests: XCTestCase {
         // In the article: the picture under a round play button, no controls of the page.
         XCTAssertTrue(wait(state, "label CONTAINS 'controls=0' AND label CONTAINS 'strip=0'", 10),
                       "the page's video has controls of its own: \(state.label)")
+        // The page forces its captions on; the app's player must not take that over.
+        XCTAssertTrue(wait(state, "label CONTAINS 'tracks=showing'", 10),
+                      "the page did not force its captions on: \(state.label)")
         let play = app.webViews.buttons.matching(NSPredicate(format: "label IN {'Video abspielen', 'Abspielen'}")).firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 10), "no round play button on the article's video")
         attach(app, "1-article-picture-with-round-button")
@@ -35,8 +39,8 @@ final class BlogVideoUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["episode.upnext.list"].exists,
                        "an article's video shows \"Als Nächstes\"")
 
-        // It plays as it opens; the captions stay off, though the page marks its track `default`
-        // (every cue of the clip's track covers the whole 40 s, so any on would show).
+        // It plays as it opens; the captions stay off, as the app's setting says, though the page
+        // marks its track `default` and switches it on (every cue of the clip's track covers the whole 40 s, so any on would show).
         let caption = app.staticTexts["player.caption"]
         XCTAssertFalse(caption.waitForExistence(timeout: 5), "captions show at the start")
         let playPause = app.buttons["player.playPause"]
