@@ -248,9 +248,8 @@ final class BlogLoadUITests: XCTestCase {
         sleep(2)
         attach(app, "top-blog")
         assertClear(web.staticTexts["Artikel 1"], app, "the Blog page's first article")
-        let more = web.links["Weiterlesen 2"]
-        for _ in 0..<6 where !(more.exists && more.isHittable) { web.swipeUp(velocity: .slow) }
-        more.tap()
+        // The link must be above the floating tab bar: isHittable alone is true under it (#453).
+        openArticle(web.links["Weiterlesen 2"], in: web, app)
         let title = web.staticTexts["Artikel unter /2026/11/14/artikel-2/"]
         XCTAssertTrue(title.waitForExistence(timeout: 30), "article page not loaded")
         XCTAssertTrue(app.otherElements["article.comments"].waitForExistence(timeout: 30), "no comments under the article")
