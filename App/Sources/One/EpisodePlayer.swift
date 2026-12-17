@@ -203,8 +203,8 @@ final class EpisodePlayer: ObservableObject {
     }
 
     /// A #one episode starts only after the server has confirmed access in this session
-    /// (EpisodesModel.playbackConfirmed). An article's card video is no episode and always may.
-    var mayStart: Bool { episode == nil || EpisodePlayGate.shared.confirmed }
+    /// (EpisodesModel.playbackConfirmed). An article's video is no #one episode and always may.
+    var mayStart: Bool { episode == nil || episode?.isArticleVideo == true || EpisodePlayGate.shared.confirmed }
 
     /// Starts playing; false, and nothing happens, while the episode may not start (`mayStart`).
     /// Every start goes through here or `play(from:)`, so no caller is missed.
