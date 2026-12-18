@@ -206,6 +206,7 @@ private struct FoyerRoomRow: View {
             shape.fill(chosen ? Theme.teal : .clear)
             if !chosen, isNew, marks == .border { shape.strokeBorder(Theme.teal, lineWidth: 2) }
             if !chosen, isNew, marks == .borderSoft { shape.strokeBorder(Theme.oneAccent.opacity(0.5), lineWidth: 2) }
+            if !chosen, isNew, marks == .borderGrey { shape.strokeBorder(Theme.ink3, lineWidth: 2) }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
@@ -213,7 +214,7 @@ private struct FoyerRoomRow: View {
 
     /// A mention's red bubble with the count only (ios#460); white with red on the open room.
     private func mentionBubble(_ size: CGFloat) -> some View {
-        let red = marks == .borderSoft ? Theme.oneAccent.opacity(0.5) : Theme.coralButton
+        let red = marks == .borderSoft ? Theme.oneAccent.opacity(0.5) : marks == .borderGrey ? Theme.oneAccent : Theme.coralButton
         return Text(OneRooms.count(mentions))
             .font(.system(size: size, weight: .bold).monospacedDigit())
             .foregroundStyle(chosen ? Theme.coralButton : .white)
