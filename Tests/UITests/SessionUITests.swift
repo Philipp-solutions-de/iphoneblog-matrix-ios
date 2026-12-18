@@ -3,8 +3,6 @@ import XCTest
 /// A session the server no longer knows (revoked, or the server reset) ends in the app too: it
 /// signs out on this device and says so, instead of staying "signed in" with nothing working.
 final class SessionUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -15,19 +13,11 @@ final class SessionUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD2"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
+        let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": "chat",
-            "IPHONEBLOG_HOMESERVER": server,
             "IPHONEBLOG_DEV_USER": user,
             "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         // Anna has no #one: #one-Chat shows "Nur für #one-Mitglieder" with Abmelden.
         XCTAssertTrue(app.buttons["one.signOut"].waitForExistence(timeout: 120), "not signed in")
 

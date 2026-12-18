@@ -6,8 +6,6 @@ import XCTest
 /// chat views"). Opens a room there, sends a message and sees it at the end at once (the local
 /// echo), then sent.
 final class TwoTabUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -17,18 +15,7 @@ final class TwoTabUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
-            "IPHONEBLOG_HOMESERVER": url,
-            "IPHONEBLOG_DEV_USER": user,
-            "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        let app = TestApp.launch(extra)
         return app
     }
 
@@ -62,13 +49,6 @@ final class TwoTabUITests: XCTestCase {
         let sending = timeline.descendants(matching: .any)["two.message.sending"]
         XCTAssertTrue(sending.waitForNonExistence(timeout: 30), "the message stayed sending")
         attach(app, "two-room-sent")
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 }
 

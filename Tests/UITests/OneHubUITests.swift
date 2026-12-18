@@ -5,7 +5,6 @@ import XCTest
 /// relaunch; screenshots in light and dark. Episodes come from the bundled fixture; with
 /// IPHONEBLOG_EPISODES_LOCAL_VIDEO=1 they play the bundled sample.
 final class OneHubUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private let newest = "iphoneblog_one_527_kalenderwochen"
 
     override func setUp() {
@@ -601,20 +600,13 @@ final class OneHubUITests: XCTestCase {
 
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
             "IPHONEBLOG_EPISODES_FIXTURE": "1",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
             // The click's sound in the simulator, for a local run that tests its engine
             // (TEST_RUNNER_IPHONEBLOG_CLICK_SOUND=1); off in CI.
             "IPHONEBLOG_CLICK_SOUND": env["IPHONEBLOG_CLICK_SOUND"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ].merging(extra) { _, new in new })
         return app
     }
 

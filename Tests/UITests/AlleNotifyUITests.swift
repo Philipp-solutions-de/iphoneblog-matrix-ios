@@ -3,8 +3,6 @@ import XCTest
 /// "Alle" for a #one room is an underride for its messages (alle-notify-rule.md): a message
 /// counts and pushes, a reaction or an edit does not. The old room rule counted every event.
 final class AlleNotifyUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -82,16 +80,9 @@ final class AlleNotifyUITests: XCTestCase {
     // MARK: - Helpers
 
     private func launch() -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "me",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "me",
+        ])
         // The room rows sit on Ich › Mitteilungen (MePages.swift).
         let page = app.buttons["me.page.notifications"]
         if page.waitForExistence(timeout: 120) { page.tap() }

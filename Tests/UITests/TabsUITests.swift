@@ -5,23 +5,18 @@ import XCTest
 /// "Kein Zugang zu #one" with another account's sign-in and Konto löschen (signed in without
 /// #one). Neither gate shows a price or a way to buy (spec-ios.md, App Store reader rule).
 final class TabsUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
 
     private func launch(_ extra: [String: String]) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
+        let app = TestApp.launch([
             "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
             "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
             "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ].merging(extra) { _, new in new }, member: false)
         return app
     }
 
@@ -138,12 +133,5 @@ final class TabsUITests: XCTestCase {
                 XCTFail("buy wording on the gate: \(element.label)", file: file, line: line)
             }
         }
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 }

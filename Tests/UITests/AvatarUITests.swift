@@ -4,8 +4,6 @@ import XCTest
 /// move), uploaded with its progress showing, then removed; the server's profile follows each
 /// step (testers: "Profilbilder lassen sich nicht setzen"; Thorsten, 2026-11-19: crop, progress).
 final class AvatarUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -15,20 +13,10 @@ final class AvatarUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
+        let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": "me",
             "IPHONEBLOG_AVATAR_UPLOAD_DELAY": "2",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": user,
-            "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         let choose = app.buttons["Bild wählen"]
         // A picture left by an earlier attempt goes first.
         if app.buttons["me.avatarRemove"].waitForExistence(timeout: 30) { app.buttons["me.avatarRemove"].tap() }
@@ -86,16 +74,9 @@ final class AvatarUITests: XCTestCase {
         let root = try me.send("Bildtest Wurzel \(stamp)", in: room)
         try other.send("Bildtest \(stamp)", in: room, mention: me.userID, thread: root)
 
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "mentions", "IPHONEBLOG_EXPOSE_AVATARS": "1",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "mentions", "IPHONEBLOG_EXPOSE_AVATARS": "1",
+        ])
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Bildtest \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 120), "the mention is not in @Mentions")
         XCTAssertTrue(row.descendants(matching: .any)["avatar-image"].waitForExistence(timeout: 30)
@@ -112,12 +93,5 @@ final class AvatarUITests: XCTestCase {
         wait(for: [done], timeout: 20)
         let json = (try? JSONSerialization.jsonObject(with: result ?? Data()) as? [String: Any]) ?? [:]
         return json["avatar_url"] as? String ?? ""
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 }

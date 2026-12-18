@@ -4,23 +4,16 @@ import XCTest
 /// is the thread's title. An admin may always rename, the owner unless an admin named it; nobody
 /// else, not even while the thread has no title (#256, Thorsten 2026-12-09).
 final class ThreadNameUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() { continueAfterFailure = false }
 
     /// `as user`: "" for the tester, "3" for a plain member.
     private func launch(thread root: String, in room: String, as user: String = "") -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
+        let app = TestApp.app([
+            "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER\(user)"] ?? "",
             "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD\(user)"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        ])
         SharedApp.quiet(app)
         app.launch()
         return app
