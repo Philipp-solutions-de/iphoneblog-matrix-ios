@@ -13,13 +13,13 @@ enum OneRoomList {
         case bar
     }
 
-    /// The rooms `place` lists, in #one's order: the tiles every room the server lists, locked
-    /// ones too; the Foyer only the rooms that are not locked; the room bar all but the rooms it
-    /// never offers (`OneRoomBar`), locked ones too.
+    /// The rooms `place` lists, in #one's order. The tiles and the Foyer list every room the
+    /// server lists, locked ones too, as the iPhone always did (Thorsten, 2026-12-15: "show locked
+    /// rooms on both sizes"); the Foyer used to leave them out. The room bar leaves out only the
+    /// rooms it never offers (`OneRoomBar`).
     static func rooms(_ all: [ChatSession.OneRoom], in place: Place) -> [ChatSession.OneRoom] {
         switch place {
-        case .tiles: return all
-        case .foyer: return all.filter { !$0.locked }
+        case .tiles, .foyer: return all
         case .bar: return all.filter(OneRoomBar.shows)
         }
     }

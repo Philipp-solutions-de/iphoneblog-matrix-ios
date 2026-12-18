@@ -128,11 +128,12 @@ struct FoyerTab: View {
         }
     }
 
-    /// Nothing chosen yet: the room last read in #one, else the first.
+    /// Nothing chosen yet: the room last read in #one, else the first one not locked, as before
+    /// the Foyer listed locked rooms (#390).
     private func chooseFirstRoom() {
         guard router.places.foyerSelection == nil else { return }
         let last = router.currentRoomID.flatMap { id in rooms.first { $0.id == id } }
-        if let room = last ?? rooms.first { router.places.foyerSelection = .room(room.id) }
+        if let room = last ?? rooms.first(where: { !$0.locked }) ?? rooms.first { router.places.foyerSelection = .room(room.id) }
     }
 
     /// Whether the room under this one is the chosen one: then no hairline between them.

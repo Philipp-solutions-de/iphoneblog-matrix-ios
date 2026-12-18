@@ -25,8 +25,11 @@ final class OneRoomListTests: XCTestCase {
         XCTAssertEqual(OneRoomList.rooms([room("#bugs"), room("RELEASES")], in: .bar), [])
     }
 
-    func testTheFoyerLeavesOutLockedRooms() {
-        XCTAssertEqual(names(.foyer), ["Allgemein", "bugs", "Releases", "market"])
+    /// The only change #390 makes: the iPad's Foyer lists locked rooms too, as the iPhone's hub
+    /// and room bar do (Thorsten, 2026-12-15: "show locked rooms on both sizes").
+    func testTheFoyerShowsLockedRoomsAsTheIPhoneDoes() {
+        XCTAssertEqual(names(.foyer), names(.tiles))
+        XCTAssertTrue(OneRoomList.rooms([room("software", locked: true)], in: .foyer).first?.locked == true)
     }
 
     // MARK: The badge
