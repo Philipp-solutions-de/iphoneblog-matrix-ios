@@ -184,6 +184,12 @@ struct TestServer {
         return result["errcode"] == nil ? result : nil
     }
 
+    /// Writes one of this user's account data entries, as the web chat does.
+    func setAccountData(_ type: String, _ content: [String: Any]) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/account_data/\(type)", method: "PUT",
+                          token: token, body: content)
+    }
+
     /// One of this user's room account data entries, or nil.
     func roomAccountData(_ type: String, in room: String) throws -> [String: Any]? {
         let result = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/rooms/\(Self.encode(room))/account_data/\(type)",

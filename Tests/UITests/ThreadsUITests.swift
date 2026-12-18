@@ -427,6 +427,64 @@ final class ThreadsUITests: XCTestCase {
         swipeAction(row, right: true, in: app)
     }
 
+    /// Pins live on the account (ios#461): a pin the web wrote shows here, also for a thread of
+    /// others older than a room's first page of threads (Synapse answers 5 a page), and a pin the
+    /// web writes while the list is open shows without leaving it. Unpinning here keeps the web's
+    /// pins and the content's other keys.
+    func testPinsFromTheWebShowHere() throws {
+        let me = try TestServer.signIn(1)
+        let anna = try TestServer.signIn(2)
+        addTeardownBlock { me.signOut(); anna.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970)
+        // Unnamed threads of someone else: only a pin brings them into my Threads list.
+        let old = try anna.send("Web-Pin alt \(stamp)", in: room)
+        try anna.send("Antwort", in: room, thread: old)
+        let live = try anna.send("Web-Pin live \(stamp)", in: room)
+        try anna.send("Antwort", in: room, thread: live)
+        // Six newer threads push both off the room's first page.
+        for i in 0..<6 {
+            let newer = try anna.send("Darüber \(stamp) \(i)", in: room)
+            try anna.send("Antwort", in: room, thread: newer)
+        }
+        // A thread of my own, so the hub has its Threads tile (it shows once you have threads).
+        let mine = try me.send("Mein Thread \(stamp)", in: room)
+        try anna.send("Antwort", in: room, thread: mine)
+        let type = "de.iphoneblog.pinned_threads"
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        func pin(_ root: String, _ ts: Int64) -> [String: Any] { ["room_id": room, "event_id": root, "pinned_ts": ts] }
+        try me.setAccountData(type, ["pins": [pin(old, now)], "web_only": "bleibt"])
+
+        let app = try openChannel(inRoom: false, hub: true)
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
+        threads.tap()
+        let pinned = NSPredicate(format: "value == %@", "angepinnt")
+        let oldRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Web-Pin alt \(stamp)")).firstMatch
+        XCTAssertTrue(oldRow.waitForExistence(timeout: 60), "the web's pin of an older thread does not show")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: oldRow)], timeout: 15), .completed,
+                       "the web's pin does not show as angepinnt")
+
+        // The web pins another while the list is open.
+        try me.setAccountData(type, ["pins": [pin(old, now), pin(live, now + 1000)], "web_only": "bleibt"])
+        let liveRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Web-Pin live \(stamp)")).firstMatch
+        XCTAssertTrue(liveRow.waitForExistence(timeout: 45), "a pin from the web does not show while the list is open")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: liveRow)], timeout: 15), .completed,
+                       "the live pin does not show as angepinnt")
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Web-Pin")).firstMatch
+        XCTAssertTrue(first.label.contains("Web-Pin live \(stamp)"), "the newest pin is not on top: \(first.label)")
+        attach(app, "threads-web-pins")
+
+        // Unpinned here: the web's other pin and keys stay.
+        swipeAction(liveRow, right: true, in: app)
+        waitUntil(timeout: 15) { ((try? me.accountData(type))?["pins"] as? [[String: Any]])?.count == 1 }
+        let data = try XCTUnwrap(me.accountData(type), "no pins in the account data")
+        let pins = data["pins"] as? [[String: Any]] ?? []
+        XCTAssertEqual(pins.compactMap { $0["event_id"] as? String }, [old], "\(data)")
+        XCTAssertEqual(data["web_only"] as? String, "bleibt", "the unpin dropped the content's other keys: \(data)")
+        try me.setAccountData(type, ["pins": []])
+    }
+
     /// #one-Chat lists the #one rooms in order; a tap opens one.
     func testRoomListOpensARoom() throws {
         let app = try openChannel(inRoom: false)
