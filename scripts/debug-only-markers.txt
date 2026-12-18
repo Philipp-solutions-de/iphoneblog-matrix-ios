@@ -14,3 +14,5 @@ beta test gate cookie set
 iphoneblog-ui-test-start
 # Mediathek.swift: the UI tests' compact window on an iPad
 IPHONEBLOG_FORCE_COMPACT_WIDTH
+# ContactShare.swift: the UI tests' contact-share endpoint on the fixture server
+IPHONEBLOG_CONTACT_SHARE_URL

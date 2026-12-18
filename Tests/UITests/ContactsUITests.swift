@@ -104,6 +104,59 @@ final class ContactsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["profile.shareContact"].exists, "sharing offered with oneself")
     }
 
+    /// Ich › Privatsphäre "Kontaktdaten von anderen empfangen" (#217, infra#136): the switch reads
+    /// `receive` from the share GET and sends PUT {"receive": false}; turned on again, PUT true.
+    /// A failed PUT puts the switch back and says so. Against the fixture server's contact-share API.
+    func testTurnsOffReceivingContactDetails() throws {
+        try fixturePost("/contact-share-fixture", ["receive": true, "fail_put": false])
+        let app = try launch(["IPHONEBLOG_START_TAB": "me", "IPHONEBLOG_CONTACT_SHARE_URL": "\(fixture)/_iphoneblog/v1/contact-share"])
+        let row = app.buttons["me.page.privacy"]
+        XCTAssertTrue(row.waitForExistence(timeout: 120), "no Privatsphäre row on Ich")
+        row.tap()
+
+        let toggle = app.switches["me.receiveContacts"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 20), "no \"Kontaktdaten von anderen empfangen\" under Privatsphäre")
+        waitUntil(timeout: 10) { toggle.isEnabled && toggle.value as? String == "1" }
+        XCTAssertEqual(toggle.value as? String, "1", "the switch does not show the server's receive=true")
+        save(app, "receive-contacts-on")
+
+        tapSwitch(toggle)
+        waitUntil(timeout: 10) { (try? self.contactShareState()["receive"] as? Bool) == false }
+        let afterOff = try contactShareState()
+        XCTAssertEqual(afterOff["puts"] as? [NSDictionary], [["receive": false]], "the switch did not send PUT {\"receive\": false}")
+        XCTAssertEqual(afterOff["receive"] as? Bool, false)
+        waitUntil(timeout: 10) { toggle.isEnabled }
+        XCTAssertEqual(toggle.value as? String, "0", "the switch did not stay off")
+        save(app, "receive-contacts-off")
+
+        // The server refuses: the switch goes back to off and the page says why.
+        try fixturePost("/contact-share-fixture", ["receive": false, "fail_put": true])
+        tapSwitch(toggle)
+        XCTAssertTrue(app.staticTexts["me.receiveContacts.error"].waitForExistence(timeout: 10), "no message after a failed save")
+        waitUntil(timeout: 10) { toggle.isEnabled && toggle.value as? String == "0" }
+        XCTAssertEqual(toggle.value as? String, "0", "the switch stayed on after a failed save")
+        XCTAssertEqual(try contactShareState()["puts"] as? [NSDictionary], [["receive": true]], "the failed save sent no PUT {\"receive\": true}")
+        save(app, "receive-contacts-failed")
+        try fixturePost("/contact-share-fixture", ["receive": true, "fail_put": false])
+        SharedApp.drop() // the page keeps the error in memory
+    }
+
+    private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
+
+    private func contactShareState() throws -> [String: Any] {
+        let data = try Data(contentsOf: XCTUnwrap(URL(string: "\(fixture)/contact-share-state")))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func fixturePost(_ path: String, _ body: [String: Any]) throws {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: fixture + path)))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let done = XCTestExpectation(description: path)
+        URLSession.shared.dataTask(with: request) { _, _, _ in done.fulfill() }.resume()
+        wait(for: [done], timeout: 10)
+    }
+
     private func hasFocus(_ element: XCUIElement) -> Bool {
         (element.value(forKey: "hasKeyboardFocus") as? Bool) ?? false
     }

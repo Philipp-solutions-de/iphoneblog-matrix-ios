@@ -27,6 +27,11 @@
                 and an article for "folge" (the post opens its episode page);
                 each request is counted in /calls ("search"), with its `room=` values;
                 with `room=`, only chat hits, in that room (hub#53)
+/_iphoneblog/v1/contact-share
+                GET and PUT of the contact-share API (infra docs/matrix.md, "Sharing contact
+                details", #217): a member's offer with `receive`, PUT {"receive": …} stores it;
+                each PUT body goes to /contact-share-state ("puts"). POST /contact-share-fixture
+                {"receive": true, "fail_put": false} sets it up; fail_put answers every PUT 500
 /20…/           an article page, as a search hit or article 2's "Weiterlesen 2" opens it, with its
                 "Kommentare lesen" link; counted in /calls ("article_loads")
 """
@@ -43,6 +48,7 @@ made = {}
 gif_library = {"gifs": [], "last_tags": [], "last_query": ""}
 calls = {"gif_lists": 0, "gif_reports": 0, "gif_tag_changes": 0, "gif_lookups": 0, "created": 0, "found": 0, "blog_loads": 0, "gate_starts": 0, "episodes_ok": 0, "episodes_gated": 0}
 gate = {"token": secrets.token_hex(16)}
+contact_share = {"receive": True, "fail_put": False, "puts": []}
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures")
 EPISODES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures", "episodes-fixture.json")
 
@@ -202,6 +208,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, fixture.read())
             calls["episodes_gated"] += 1
             return self.send(302, "", "text/plain", [("Location", "/gate/start?rd=" + urllib.parse.quote(self.path, safe=""))])
+        if path == "/_iphoneblog/v1/contact-share":
+            if not self.headers.get("Authorization", "").startswith("Bearer "):
+                return self.send(401, {"errcode": "M_MISSING_TOKEN", "error": "a Matrix access token is needed"})
+            return self.send(200, {"member": True, "fields": ["email", "phone"], "email": "tester@example.org",
+                                   "receive": contact_share["receive"]})
+        if path == "/contact-share-state":
+            return self.send(200, contact_share)
         if path == "/_iphoneblog/v1/search":
             status, answer = search(parsed.query, self.headers)
             return self.send(status, answer)
@@ -278,8 +291,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.gif_tags(replace=True)
         return self.send(404, {})
 
+    def do_PUT(self):
+        if urllib.parse.urlparse(self.path).path != "/_iphoneblog/v1/contact-share":
+            return self.send(404, {})
+        if not self.headers.get("Authorization", "").startswith("Bearer "):
+            return self.send(401, {"errcode": "M_MISSING_TOKEN", "error": "a Matrix access token is needed"})
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        contact_share["puts"].append(body)
+        if contact_share["fail_put"]:
+            return self.send(500, {"errcode": "M_UNKNOWN", "error": "fixture: fail_put"})
+        if not isinstance(body.get("receive"), bool):
+            return self.send(400, {"errcode": "M_BAD_JSON", "error": "receive must be true or false"})
+        contact_share["receive"] = body["receive"]
+        return self.send(200, {"receive": contact_share["receive"]})
+
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == "/contact-share-fixture":
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            contact_share.update(receive=body.get("receive", True), fail_put=body.get("fail_put", False), puts=[])
+            return self.send(200, {})
         if path == "/gifs-fixture":
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             gif_library["gifs"] = body.get("gifs", [])
