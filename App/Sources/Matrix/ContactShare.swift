@@ -137,7 +137,7 @@ struct ContactShare {
     /// (IPHONEBLOG_CONTACT_SHARE_URL, debug builds).
     private func call(_ method: String, body: Data? = nil) async throws -> (Data, Int) {
         #if DEBUG
-        if let base = ProcessInfo.processInfo.environment["IPHONEBLOG_CONTACT_SHARE_URL"], let url = URL(string: base) {
+        if let base = TestSwitches.value("IPHONEBLOG_CONTACT_SHARE_URL"), let url = URL(string: base) {
             var request = URLRequest(url: url)
             request.httpMethod = method
             request.setValue("Bearer \(try session.client.session().accessToken)", forHTTPHeaderField: "Authorization")

@@ -592,7 +592,7 @@ final class EpisodesModel: ObservableObject {
     static var foregroundInterval: TimeInterval {
         #if DEBUG
         // A UI test that ends access while the app was away asks again at once (#264).
-        if ProcessInfo.processInfo.environment["IPHONEBLOG_EPISODES_REFUSE_AFTER_BACKGROUND"] == "1" { return 0 }
+        if TestSwitches.isOn("IPHONEBLOG_EPISODES_REFUSE_AFTER_BACKGROUND") { return 0 }
         #endif
         return 60
     }
