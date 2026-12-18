@@ -7,7 +7,7 @@ enum RulesNotice {
 
     /// Test and screenshot runs (IPHONEBLOG_NO_PUSH_PROMPT=1) keep first-visit cards off the
     /// screen, unless a test asks for this one (IPHONEBLOG_RULES_NOTICE=1).
-    static func shouldShow(alreadyShown: Bool, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+    static func shouldShow(alreadyShown: Bool, environment: [String: String] = TestSwitches.environment) -> Bool {
         guard !alreadyShown else { return false }
         if environment["IPHONEBLOG_RULES_NOTICE"] == "1" { return true }
         return environment["IPHONEBLOG_NO_PUSH_PROMPT"] != "1"

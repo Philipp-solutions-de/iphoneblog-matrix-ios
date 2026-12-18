@@ -101,6 +101,6 @@ struct ContactShare {
     #if DEBUG
     /// UI tests against the local test server, which has no such endpoint
     /// (IPHONEBLOG_CONTACT_SHARE_STUB=1).
-    private static var stubbed: Bool { ProcessInfo.processInfo.environment["IPHONEBLOG_CONTACT_SHARE_STUB"] == "1" }
+    private static var stubbed: Bool { TestSwitches.isOn("IPHONEBLOG_CONTACT_SHARE_STUB") }
     #endif
 }
