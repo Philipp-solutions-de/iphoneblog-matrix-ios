@@ -449,6 +449,7 @@ private struct ChatRoomScreen: View {
     @State private var composerHeight: CGFloat = 0
     @State private var composerTop: CGFloat?
     @Environment(\.chatTimelineTopFade) private var topFade
+    @Environment(\.chatTimelineTopInset) private var floatingBarHeight
 
     var body: some View {
         TimelineView(timelineContext: timelineContext)
@@ -466,7 +467,9 @@ private struct ChatRoomScreen: View {
                     timelineContext.send(viewAction: .scrollToFirstItemForCurrentDate)
                 }
                 .accessibilityIdentifier("room.floatingDate")
-                .padding(.top, 13)
+                // Below a bar floating over the timeline (the #one room bar), not behind it
+                // (ios#457): the timeline runs on under that bar, its top is the screen's.
+                .padding(.top, floatingBarHeight > 0 ? floatingBarHeight + 8 : 13)
             }
             .overlay(alignment: .bottom) {
                 // Tweetbot's way (Thorsten, 2026-11-19): the room opens where the reader stopped;
