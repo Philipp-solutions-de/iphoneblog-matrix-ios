@@ -209,10 +209,10 @@ private struct FoyerRoomRow: View {
 
     /// A mention's red bubble with the count only (ios#460); white with red on the open room.
     private func mentionBubble(_ size: CGFloat) -> some View {
-        let red = marks == .borderSoft ? Theme.oneAccent.opacity(0.5) : marks == .borderGrey || marks == .borderLight ? Theme.oneAccent : Theme.coralButton
+        let red = marks == .c3 ? Theme.oneRed : marks == .borderSoft ? Theme.oneAccent.opacity(0.5) : marks == .borderGrey || marks == .borderLight ? Theme.oneAccent : Theme.coralButton
         return Text(OneRooms.count(mentions))
             .font(.system(size: size, weight: .bold).monospacedDigit())
-            .foregroundStyle(chosen ? Theme.coralButton : .white)
+            .foregroundStyle(chosen ? (marks == .c3 ? Theme.oneRed : Theme.coralButton) : .white)
             .padding(.horizontal, 6)
             .frame(minWidth: size + 8, minHeight: size + 8)
             .background(chosen ? Color.white : red, in: Capsule())
@@ -223,6 +223,7 @@ private struct FoyerRoomRow: View {
         switch marks {
         case .dim: return unread ? Theme.ink : Theme.ink3
         case .dot, .dotRed: return unread ? Theme.ink : Theme.ink2
+        case .c3: return Theme.ink
         default: return .primary
         }
     }
@@ -238,14 +239,16 @@ private struct FoyerRoomRow: View {
         if iconOnly {
             icon
                 .font(.title3)
-                .foregroundStyle(chosen ? .white : marks == .dim && !unread ? Theme.ink3 : Theme.teal)
+                .foregroundStyle(chosen ? .white : marks == .c3 ? Theme.ink2 : marks == .dim && !unread ? Theme.ink3 : Theme.teal)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .overlay(alignment: .topTrailing) {
                     if marks != .today, mentions > 0 {
                         mentionBubble(10).offset(x: 4, y: -4)
                     } else if unread, marks == .today || marks.isDot {
-                        Circle().fill(chosen && marks != .today ? Color.white : marks.dotColor).frame(width: 8, height: 8)
+                        // C3: 10 pt, on the centre a one-digit bubble has (ios#460, 2026-12-18).
+                        Circle().fill(chosen && marks != .today ? Color.white : marks.dotColor)
+                            .frame(width: marks == .c3 ? 10 : 8, height: marks == .c3 ? 10 : 8)
                     }
                 }
                 .accessibilityLabel(label)
@@ -259,10 +262,21 @@ private struct FoyerRoomRow: View {
         Label {
             HStack {
                 Text(Self.hashName(name))
-                    .fontWeight(marks.isDot && unread && !chosen ? .semibold : nil)
+                    .fontWeight(marks == .c3 ? .bold : marks.isDot && unread && !chosen ? .semibold : nil)
                     .foregroundStyle(nameColor)
                 Spacer()
-                if marks != .today {
+                if marks == .c3 {
+                    // C3: dot and bubble centred in one 28 pt slot, so they line up from row to
+                    // row (Thorsten, 2026-12-18: "Center above").
+                    Group {
+                        if mentions > 0 {
+                            mentionBubble(12)
+                        } else if unread {
+                            Circle().fill(chosen ? Color.white : marks.dotColor).frame(width: 10, height: 10)
+                        }
+                    }
+                    .frame(width: 28)
+                } else if marks != .today {
                     if mentions > 0 {
                         mentionBubble(12)
                     } else if marks.isDot, unread {
@@ -282,7 +296,7 @@ private struct FoyerRoomRow: View {
             }
         } icon: {
             icon.font(.system(size: 16))
-                .foregroundStyle(chosen ? .white : marks == .dim && !unread ? Theme.ink3 : .primary)
+                .foregroundStyle(chosen ? .white : marks == .c3 ? Theme.ink2 : marks == .dim && !unread ? Theme.ink3 : .primary)
         }
         .foregroundStyle(chosen ? .white : .primary)
         .tint(chosen ? .white : Theme.teal)

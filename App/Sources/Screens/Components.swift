@@ -26,9 +26,10 @@ struct TabTitleLabel: View {
     /// `tab.title.<id>` for the UI tests.
     let id: String
     var color: Color = Theme.ink
+    var font: Font = Theme.Font.tabTitle
     var body: some View {
         Text(text)
-            .font(Theme.Font.tabTitle)
+            .font(font)
             // iPad: in from the edge, as the cards' titles; at the edge "Ich" stood outside its
             // sheet (Thorsten, 2026-12-10).
             // The iPad, not the size class: the Ich sheet reports a compact width.

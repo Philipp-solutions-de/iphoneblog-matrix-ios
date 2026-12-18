@@ -116,6 +116,9 @@ struct OneHubTitleBar: ViewModifier {
     #if DEBUG
     @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.standard.rawValue
     @AppStorage(OneRooms.Marks.key) private var marks = OneRooms.Marks.today.rawValue
+    private var tileMarks: OneRooms.Marks { OneRooms.Marks(rawValue: marks) ?? .today }
+    #else
+    private var tileMarks: OneRooms.Marks { .today }
     #endif
 
     func body(content: Content) -> some View {
@@ -132,7 +135,8 @@ struct OneHubTitleBar: ViewModifier {
     private var title: some View {
         // The one red word in the tab (Thorsten, 2026-12-04): everything else is teal.
         // The tab title every tab has (#200); "#one" keeps its red.
-        TabTitleLabel(text: "#one", id: "one", color: Theme.coral)
+        TabTitleLabel(text: "#one", id: "one", color: tileMarks.titleColor,
+                      font: tileMarks == .c3 ? Theme.Font.oneTitle : Theme.Font.tabTitle)
             #if DEBUG
             // Design variants for audio against video in the cover flow (Thorsten, 2026-12-06),
             // to compare on the phone: a long press on "#one" picks one.
@@ -1199,7 +1203,7 @@ struct OneRooms: View {
     /// Thorsten to choose from). `today` is the look before: the red tint and count for both, an
     /// "@" for a mention. In the others a mention is a red bubble with the count of mentions only.
     enum Marks: String, CaseIterable, Identifiable {
-        case today, dim, border, borderSoft, borderGrey, borderLight, dot, dotRed
+        case today, dim, border, borderSoft, borderGrey, borderLight, dot, dotRed, c3
         var id: String { rawValue }
         static let key = "oneTileMarks"
 
@@ -1213,14 +1217,20 @@ struct OneRooms: View {
             case .borderLight: "B4: hellerer Rahmen, volles Rot"
             case .dot: "C: Punkt bei Neuem"
             case .dotRed: "C2: roter Punkt bei Neuem"
+            case .c3: "C3: graue Icons, roter Punkt"
             }
         }
 
         /// C and C2 differ only in the dot's colour.
-        var isDot: Bool { self == .dot || self == .dotRed }
+        var isDot: Bool { self == .dot || self == .dotRed || self == .c3 }
 
         /// C2 (phlp, 2026-12-18: "wo der Dot nicht Teal ist sondern iphoneblog-one rot").
-        var dotColor: Color { self == .dotRed ? Theme.oneAccent : Theme.teal }
+        /// C3 (Thorsten, 2026-12-18): the C3 red, design system "iPhoneblog", token one-red.
+        var dotColor: Color { self == .c3 ? Theme.oneRed : self == .dotRed ? Theme.oneAccent : Theme.teal }
+
+        /// C3: icons grey, every name bold and ink, read or not; red only for the dot, the
+        /// mention bubble and the title.
+        var titleColor: Color { self == .c3 ? Theme.oneRed : Theme.coral }
     }
 
     let items: [Item]
@@ -1255,7 +1265,8 @@ struct OneRooms: View {
                 .foregroundStyle(iconColor(item))
                 .frame(width: 28)
                 .accessibilityHidden(true)
-            Text(item.name)
+            // C3 (2026-12-18): "Videos und Wochenrückblicke", without "Alle".
+            Text(marks == .c3 && item.name.hasPrefix("Alle ") ? String(item.name.dropFirst(5)) : item.name)
                 .font(.system(size: 17, weight: nameWeight(item)))
                 .foregroundStyle(nameColor(item))
                 .lineLimit(1)
@@ -1320,7 +1331,7 @@ struct OneRooms: View {
                     .frame(minWidth: 22, minHeight: 22)
                     .background(Theme.oneAccent, in: Capsule())
             }
-        case .dim, .border, .borderSoft, .borderGrey, .borderLight, .dot, .dotRed:
+        case .dim, .border, .borderSoft, .borderGrey, .borderLight, .dot, .dotRed, .c3:
             if item.mention {
                 // The darker #one red: white on it 5:1 (the lighter one gives 3:1).
                 Text(Self.count(item.mentions))
@@ -1359,6 +1370,7 @@ struct OneRooms: View {
         switch marks {
         case .borderSoft: Theme.oneAccent.opacity(0.5)
         case .borderGrey, .borderLight: Theme.oneAccent
+        case .c3: Theme.oneRed
         default: Theme.coralButton
         }
     }
@@ -1368,7 +1380,8 @@ struct OneRooms: View {
     static let lightFrame = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x6E6E6E) : UIColor(hex: 0x929292) })
 
     private func iconColor(_ item: Item) -> Color {
-        marks == .dim && !isNew(item) ? Theme.ink3 : Theme.coral
+        if marks == .c3 { return Theme.ink2 }
+        return marks == .dim && !isNew(item) ? Theme.ink3 : Theme.coral
     }
 
     private func nameColor(_ item: Item) -> Color {
@@ -1380,7 +1393,7 @@ struct OneRooms: View {
     }
 
     private func nameWeight(_ item: Item) -> Font.Weight {
-        marks.isDot && !isNew(item) ? .medium : .bold
+        marks.isDot && marks != .c3 && !isNew(item) ? .medium : .bold
     }
 
     private func accessibilityText(_ item: Item, name: String) -> String {

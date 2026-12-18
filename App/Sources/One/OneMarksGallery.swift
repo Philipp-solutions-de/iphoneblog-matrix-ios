@@ -24,8 +24,8 @@ struct OneMarksGallery: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("#one")
-                .font(Theme.Font.tabTitle)
-                .foregroundStyle(Theme.coral)
+                .font(marks == .c3 ? Theme.Font.oneTitle : Theme.Font.tabTitle)
+                .foregroundStyle(marks.titleColor)
                 .padding(.horizontal, Theme.Space.page)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
