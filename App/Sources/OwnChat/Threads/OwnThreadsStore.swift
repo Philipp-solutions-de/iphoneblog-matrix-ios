@@ -367,16 +367,11 @@ final class OwnThreadsStore: ObservableObject {
     // MARK: Server calls
 
     private func request(_ path: String) -> URLRequest? {
-        guard let client, let session = try? client.session(),
-              let url = URL(string: client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path) else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-        return request
+        guard let client, let session = try? client.session() else { return nil }
+        return MatrixREST.request(homeserver: client.homeserver(), path: path, token: session.accessToken)
     }
 
-    private static func encode(_ id: String) -> String? {
-        id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~")))
-    }
+    private static func encode(_ id: String) -> String? { MatrixREST.segment(id) }
 
     /// The server's list of threads you took part in for one room (MSC3856, Matrix 1.4).
     private func loadParticipated(roomID: String) async {

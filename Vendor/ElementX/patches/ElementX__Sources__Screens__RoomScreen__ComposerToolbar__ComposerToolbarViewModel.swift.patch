@@ -143,7 +143,7 @@
 -                    attributedString.replaceCharacters(in: range, with: "[\(displayName ?? userID)](\(value))")
 -                    userIDs.insert(userID)
 +                    let allowed = scope?.mayMention(userID: userID) ?? true
-+                    attributedString.replaceCharacters(in: range, with: ChatMentionScope.sentText(name: displayName.map { "\($0)" } ?? userID,
++                    attributedString.replaceCharacters(in: range, with: ChatMentionScope.sentText(name: UserIDText.name(displayName.map { "\($0)" }, userID: userID),
 +                                                                                                  link: "\(value)", allowed: allowed))
 +                    if allowed { userIDs.insert(userID) }
                      stop.pointee = true

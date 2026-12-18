@@ -1,0 +1,15 @@
+--- a/ElementX/Sources/Services/Room/RoomMember/RoomMemberProxy.swift
++++ b/ElementX/Sources/Services/Room/RoomMember/RoomMemberProxy.swift
+@@ -25,11 +25,7 @@
+     }
+     
+     var disambiguatedDisplayName: String? {
+-        guard let displayName else {
+-            return nil
+-        }
+-        
+-        return member.isNameAmbiguous ? "\(displayName) (\(userID))" : displayName
++        UserIDText.disambiguated(displayName, userID: userID, ambiguous: member.isNameAmbiguous)
+     }
+     
+     var avatarURL: URL? {

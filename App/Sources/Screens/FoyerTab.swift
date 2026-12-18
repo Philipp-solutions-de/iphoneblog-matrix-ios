@@ -23,10 +23,10 @@ struct FoyerTab: View {
 
     /// A new choice in the sidebar starts its detail from the top.
     private var selection: Binding<Router.FoyerItem?> {
-        Binding(get: { router.foyerSelection }, set: { item in
-            router.foyerPath = []
-            router.foyerThread = nil
-            router.foyerSelection = item
+        Binding(get: { router.places.foyerSelection }, set: { item in
+            router.places.foyerPath = []
+            router.places.foyerThread = nil
+            router.places.foyerSelection = item
         })
     }
 
@@ -39,7 +39,7 @@ struct FoyerTab: View {
             List {
                 ForEach(rooms) { room in
                     let item = Router.FoyerItem.room(room.id)
-                    let chosen = router.foyerSelection == item
+                    let chosen = router.places.foyerSelection == item
                     Button { selection.wrappedValue = item } label: {
                         FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
                                      iconOnly: railOnly, chosen: chosen)
@@ -76,32 +76,36 @@ struct FoyerTab: View {
         } detail: {
             GeometryReader { box in
             HStack(spacing: 0) {
-                NavigationStack(path: $router.foyerPath) {
+                NavigationStack(path: $router.places.foyerPath) {
                     detailRoot
                         .miniPlayerRoom(router)
                         .navigationDestination(for: Router.ChatRoute.self) { route in
                             destination(route).miniPlayerRoom(router)
                         }
                 }
-                .modifier(WideCard(liftsBar: true))
-                if let thread = router.foyerThread {
+                // No lift: a pushed thread's bar stands in the card as it is; lifted, its back
+                // button was cut off at the card's top edge (#423). The room, without a bar,
+                // goes above that edge itself (CardChat).
+                .modifier(WideCard(liftsBar: true, barLift: 0))
+                if let thread = router.places.foyerThread {
                     // Room 55, thread 45 (Thorsten, 2026-12-10), each a card.
                     threadColumn(thread)
-                        .modifier(WideCard(liftsBar: true))
+                        // No lift here either: it cut the title off at the top (#423).
+                        .modifier(WideCard(liftsBar: true, barLift: 0))
                         .padding(.leading, WideListDetail<EmptyView, EmptyView>.gap)
                         .frame(width: box.size.width * 0.45)
                         .transition(.move(edge: .trailing))
                 }
             }
-            .animation(.snappy, value: router.foyerThread)
+            .animation(.snappy, value: router.places.foyerThread)
             }
         }
         // Landscape: a thread opens in a column beside the room (Slack); narrower, on top of it.
         .onGeometryChange(for: Bool.self) { $0.size.width >= 1150 } action: { roomy in
             router.foyerThreadColumn = roomy
-            if !roomy, let thread = router.foyerThread {
-                router.foyerThread = nil
-                router.foyerPath.append(.thread(thread))
+            if !roomy, let thread = router.places.foyerThread {
+                router.places.foyerThread = nil
+                router.places.foyerPath.append(.thread(thread))
             }
         }
         .tint(Theme.teal)
@@ -117,7 +121,7 @@ struct FoyerTab: View {
                 .miniPlayerRoom(router)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { router.foyerThread = nil } label: { Image(systemName: "xmark") }
+                        Button { router.places.foyerThread = nil } label: { Image(systemName: "xmark") }
                             .accessibilityLabel("Thread schließen")
                     }
                 }
@@ -126,20 +130,20 @@ struct FoyerTab: View {
 
     /// Nothing chosen yet: the room last read in #one, else the first.
     private func chooseFirstRoom() {
-        guard router.foyerSelection == nil else { return }
+        guard router.places.foyerSelection == nil else { return }
         let last = router.currentRoomID.flatMap { id in rooms.first { $0.id == id } }
-        if let room = last ?? rooms.first { router.foyerSelection = .room(room.id) }
+        if let room = last ?? rooms.first { router.places.foyerSelection = .room(room.id) }
     }
 
     /// Whether the room under this one is the chosen one: then no hairline between them.
     private func nextIsChosen(_ room: some Identifiable) -> Bool {
         guard let i = rooms.firstIndex(where: { $0.id as AnyHashable == room.id as AnyHashable }),
               rooms.indices.contains(i + 1) else { return false }
-        return router.foyerSelection == .room(rooms[i + 1].id)
+        return router.places.foyerSelection == .room(rooms[i + 1].id)
     }
 
     @ViewBuilder private var detailRoot: some View {
-        switch router.foyerSelection {
+        switch router.places.foyerSelection {
         case .room(let id)?:
             let room = rooms.first { $0.id == id }
             // No name and topic over the room: the sidebar names it (Thorsten, 2026-12-10). The
@@ -150,24 +154,14 @@ struct FoyerTab: View {
                 .environment(\.chatRoomHeaderHidden, true)
                 .navigationTitle(room.map { FoyerRoomRow.hashName($0.name) } ?? "")
                 .navigationBarTitleDisplayMode(.inline)
-                .modifier(CardChat())
+                .modifier(CardChat(cardLift: 0))
         case nil:
             ProgressView()
         }
     }
 
-    @ViewBuilder private func destination(_ route: Router.ChatRoute) -> some View {
-        switch route {
-        case .thread(let thread):
-            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
-        case .room(let id):
-            ChatScreens.element.roomScreen(roomID: id, host: session).id(id)
-        case .search(let roomIDs, let current):
-            ChatSearchView(model: ChatSearchModel(session: session, roomIDs: roomIDs, current: current), router: router,
-                           roomName: session.oneRooms.first { $0.id == current }?.name)
-        default:
-            EmptyView()
-        }
+    private func destination(_ route: Router.ChatRoute) -> some View {
+        chatRouteScreen(route, screens: ChatScreens.element, session: session, router: router)
     }
 }
 
@@ -234,7 +228,7 @@ private struct FoyerRoomRow: View {
 
 /// Threads: every thread you take part in, newest activity first, beside the open one, as the
 /// web chat has it (Thorsten, 2026-12-10). A tap in the list opens the thread on the right
-/// (Router.openThread → `threadsSelection`).
+/// (Router.open → `places.threadsSelection`).
 struct ThreadsTab: View {
     @ObservedObject var router: Router
     @ObservedObject var session: ChatSession
@@ -244,10 +238,10 @@ struct ThreadsTab: View {
     var body: some View {
         WideListDetail(title: "Threads", listWidth: 380, accessory: AnyView(densitySwitch)) {
             ChatScreens.element.threadsScreen(host: session)
-                .environment(\.chatSelectedThread, router.threadsSelection?.rootEventID)
+                .environment(\.chatSelectedThread, router.places.threadsSelection?.rootEventID)
         } detail: {
             NavigationStack {
-                if let thread = router.threadsSelection {
+                if let thread = router.places.threadsSelection {
                     ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
                         .modifier(CardChat())
                         .overlay(alignment: .topTrailing) { ThreadRoomLink(thread: thread, session: session, router: router) }
@@ -261,17 +255,7 @@ struct ThreadsTab: View {
                         .background(Theme.background)
                 }
             }
-            .animation(nil, value: router.threadsSelection)
-            // The list's menu names threads on the iPad (no header there): the app's rule and write.
-            .task {
-                let names = session.threadNames
-                ChatKitThreadNames.shared.mayRename = { roomID, root in
-                    await names.mayRename(roomID: roomID, rootEventID: root)
-                }
-                ChatKitThreadNames.shared.rename = { roomID, root, name in
-                    try await names.rename(roomID: roomID, rootEventID: root, to: name)
-                }
-            }
+            .animation(nil, value: router.places.threadsSelection)
         }
         .tint(Theme.teal)
     }
@@ -297,7 +281,7 @@ struct MediathekTab: View {
     @ObservedObject var session: ChatSession
 
     var body: some View {
-        NavigationStack(path: $router.mediathekPath) {
+        NavigationStack(path: $router.places.mediathekPath) {
             OneMediathekView(session: session, router: router, episodes: session.episodes)
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     if case .videos = route {
@@ -440,14 +424,16 @@ struct EdgeFade: ViewModifier {
 /// 2026-12-10): no bar, the messages from the card's top edge, fading in there (the timeline's
 /// own fade, under the floating date). The list beside it names what is open.
 struct CardChat: ViewModifier {
+    /// What the card around it lifts its content by (WideCard.barLift).
+    var cardLift: CGFloat = 24
     func body(content: Content) -> some View {
         content
             .toolbar(.hidden, for: .navigationBar)
             // The card's colour behind it: in dark mode the top otherwise ran to black.
             .background(Theme.background)
-            // Undoes the card's lift (WideCard) to the point: 8 points more left a white strip
+            // 8 points above the card's top edge, whoever lifts: 8 points more left a white strip
             // and a hard line.
-            .padding(.top, 16)
+            .padding(.top, cardLift - 8)
     }
 }
 
@@ -457,10 +443,11 @@ struct WideCard: ViewModifier {
     /// edge, which inside a card leaves the title a bar too low (Thorsten, 2026-12-10). Lifted by
     /// that margin only: more cut the bar's round buttons to a teal arc (the thread's ✕).
     var liftsBar = false
+    var barLift: CGFloat = 24
     func body(content: Content) -> some View {
         if on {
             content
-                .padding(.top, liftsBar ? -24 : 0)
+                .padding(.top, liftsBar ? -barLift : 0)
                 // A chat in a card fades in at its top, rooms and threads alike (Thorsten,
                 // 2026-12-10: "the same at the top of Threads").
                 .environment(\.chatTimelineTopFade, liftsBar ? EdgeFade.fade : 0)

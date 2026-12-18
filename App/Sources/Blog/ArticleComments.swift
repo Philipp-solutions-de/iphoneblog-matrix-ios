@@ -84,7 +84,7 @@ struct ArticleComments: View {
     }
 
     private func openDiscussion() {
-        if let discussion { discussion(article) } else { router.blogPath.append(.article(article)) }
+        if let discussion { discussion(article) } else { router.places.blogPath.append(.article(article)) }
     }
 
     /// The existing thread only: a reader who scrolls to the end makes no thread; a tap on

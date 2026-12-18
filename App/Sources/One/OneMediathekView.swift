@@ -132,21 +132,11 @@ struct OneMediathekView: View {
     @ViewBuilder
     private var notice: some View {
         if let text = episodes.notice {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(text)
-                    .font(Theme.Font.body)
-                    .foregroundStyle(Theme.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-                if episodes.error != .notMember {
-                    Button("Nochmal versuchen") { Task { await episodes.load() } }
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.coralText)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.Space.page)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("one.videos.notice")
+            EpisodesNotice(text: text, episodes: episodes, accent: Theme.coralText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.page)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("one.videos.notice")
         } else {
             RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
                 .frame(height: 300)

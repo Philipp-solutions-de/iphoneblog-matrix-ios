@@ -43,6 +43,7 @@ struct EpisodeCommentsSheet: View {
                                                      host: thread.session, startPostInHeader: true)
             }
             .background(Theme.background)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("episode.comments.sheet")
         } else {
             readerList
@@ -74,6 +75,7 @@ struct EpisodeCommentsSheet: View {
             composer
         }
         .background(Theme.background)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("episode.comments.sheet")
         .task(id: episode.link) { await load() }
         .sheet(item: $fullPicture) { FullPictureView(url: $0.url) }

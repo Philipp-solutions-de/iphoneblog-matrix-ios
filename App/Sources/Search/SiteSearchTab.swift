@@ -14,7 +14,7 @@ struct SiteSearchTabScreen: View {
 
     var body: some View {
         // A post a hit opens is pushed here, over the hits (#323).
-        NavigationStack(path: $router.searchPath) {
+        NavigationStack(path: $router.places.searchPath) {
             SiteSearchResultsList(model: model, open: open, back: { router.tab = router.tabBeforeSearch })
                 .tabTitle("Suche", id: "search")
                 // The field on this tab only, on iPhone and iPad: on the tab view it showed on

@@ -150,7 +150,7 @@ extension OwnTimelineItem {
             default: return .state("\(who): Mitgliedschaft geändert")
             }
         case .profileChange:
-            return .state("\(name ?? event.sender) hat das Profil geändert")
+            return .state("\(UserIDText.name(name, userID: event.sender)) hat das Profil geändert")
         default:
             return .state("Raumeinstellung geändert")
         }

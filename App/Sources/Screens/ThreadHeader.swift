@@ -80,7 +80,7 @@ struct ThreadHeader: View {
 
     private var header: some View {
         Button {
-            router.openMessage(roomID: thread.roomID, eventID: thread.rootEventID)
+            router.open(.message(roomID: thread.roomID, eventID: thread.rootEventID))
         } label: {
             HStack(spacing: 8) {
                 avatar
@@ -171,10 +171,8 @@ struct ThreadHeader: View {
     }
 
     private func loadStarter() async -> (id: String, name: String)? {
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
-        guard let room = thread.roomID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let event = thread.rootEventID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(event)"),
+        let room = MatrixREST.segment(thread.roomID), event = MatrixREST.segment(thread.rootEventID)
+        guard let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(event)"),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sender = json["sender"] as? String else { return nil }
         return (sender, await session.mentions.name(of: sender, session: session))
@@ -266,7 +264,7 @@ struct ThreadRoomLink: View {
 
     var body: some View {
         Button {
-            router.openMessage(roomID: thread.roomID, eventID: thread.rootEventID)
+            router.open(.message(roomID: thread.roomID, eventID: thread.rootEventID))
         } label: {
             HStack(spacing: 4) {
                 Text("#\(roomName)").lineLimit(1)

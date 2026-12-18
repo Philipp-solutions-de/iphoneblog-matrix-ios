@@ -35,7 +35,7 @@ struct ActiveCallTimelineItemView: View {
     
     private var extraGroupLabel: String {
         if activeMembers.count == 1, activeMembers.first == sender.id {
-            return L10n.commonUserStartedACall(sender.displayName ?? sender.id)
+            return L10n.commonUserStartedACall(UserIDText.name(sender.displayName, userID: sender.id))
         } else {
             return L10n.screenTimelineActiveCallJoinedCount(activeMembers.count)
         }
@@ -61,7 +61,7 @@ struct ActiveCallTimelineItemView: View {
                     
                     let text = if activeMembers.count == 1,
                                   activeMembers.first == sender.id {
-                        L10n.commonUserStartedACall(sender.displayName ?? sender.id)
+                        L10n.commonUserStartedACall(UserIDText.name(sender.displayName, userID: sender.id))
                     } else {
                         L10n.commonCallInProgress
                     }

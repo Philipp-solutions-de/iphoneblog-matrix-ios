@@ -234,9 +234,9 @@ struct ChatSearchView: View {
 
     private func open(_ hit: ChatSearchModel.Hit) {
         if let root = hit.threadRoot {
-            router.openThread(roomID: hit.roomID, rootEventID: root)
+            router.open(.thread(.init(roomID: hit.roomID, rootEventID: root)))
         } else {
-            router.openMessage(roomID: hit.roomID, eventID: hit.id)
+            router.open(.message(roomID: hit.roomID, eventID: hit.id))
         }
     }
 }

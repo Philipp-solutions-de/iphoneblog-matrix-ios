@@ -151,10 +151,10 @@ struct TimelineThreadSummaryView: View {
                                     mediaProvider: context.mediaProvider)
                     .accessibilityHidden(true)
                 
-                Text(sender?.disambiguatedDisplayName ?? senderID)
+                Text(sender?.disambiguatedDisplayName ?? UserIDText.shownID(senderID))
                     .font(.compound.bodyXSSemibold)
                     .foregroundColor(.compound.textPrimary)
-                    .accessibilityLabel(L10n.commonInReplyTo(sender?.disambiguatedDisplayName ?? senderID))
+                    .accessibilityLabel(L10n.commonInReplyTo(sender?.disambiguatedDisplayName ?? UserIDText.shownID(senderID)))
                 
                 Text(context.viewState.buildMessagePreview(formattedBody: formattedBody, plainBody: plainBody))
                     .font(.compound.bodyXS)

@@ -25,7 +25,7 @@ struct SearchVideoPage: View {
                     Text("Im Artikel lässt es sich ansehen.")
                 } actions: {
                     if let page {
-                        Button("Im Blog öffnen") { router.videoRequest = nil; router.open(.blogPage(page)) }
+                        Button("Im Blog öffnen") { router.videoRequest = nil; router.open(hit: .blogPage(page)) }
                             .buttonStyle(.borderedProminent)
                             .tint(Theme.teal)
                     }

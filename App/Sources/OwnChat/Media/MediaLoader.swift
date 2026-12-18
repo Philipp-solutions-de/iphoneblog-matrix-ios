@@ -180,11 +180,8 @@ final class MediaLoader: @unchecked Sendable {
         guard let client, !source.toJson().contains("\"key\""),
               let mxc = URL(string: source.url()), mxc.scheme == "mxc", let server = mxc.host else { return nil }
         let token = try client.session().accessToken
-        var base = client.homeserver()
-        while base.hasSuffix("/") { base.removeLast() }
-        guard let url = URL(string: "\(base)/_matrix/client/v1/media/download/\(server)\(mxc.path)") else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let request = MatrixREST.request(homeserver: client.homeserver(), path: "/_matrix/client/v1/media/download/\(server)\(mxc.path)",
+                                               token: token) else { return nil }
         let watcher = DownloadProgress(report: progress)
         let (file, response) = try await URLSession.shared.download(for: request, delegate: watcher)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }

@@ -103,7 +103,7 @@ team so the extension may drop pushes it cannot show.
 
 **Ich is an overview with five pages** (Thorsten, 2026-12-06, variant B of three drafts): the
 profile, then Mitteilungen, #one, Privatsphäre, Konto and Über die App, each a row with a short
-summary that opens its page (`MePages.swift`, `Router.mePath`), then Abmelden and the version.
+summary that opens its page (`MePages.swift`, `Router.places.mePath`), then Abmelden and the version.
 Replies and @mentions share one switch, "Erwähnungen und Antworten", because a reply arrives
 as a mention: one push rule.
 
@@ -234,8 +234,12 @@ haptic, while the badge shows something. Threads come from ChatKit's thread list
 (`ChatKitSession.involvedThreads`); their "new" follows this account's read receipts, as the
 Threads list's does. A row is a preview: it reads nothing until it is opened (hub#54).
 What a row opens (a thread, an article's discussion, a room at a mention, a room with news)
-goes on top of the list (`Router.forYouPath`), so back and the edge swipe return to the list at
+goes on top of the list (`Router.places.forYouPath`), so back and the edge swipe return to the list at
 the same place (issue 214); a push or a link still opens the place in its own tab.
+Every way into the chat (a link, a mention, a search hit, a push, a row) names a `Router.Place`
+(room, message, thread, discussion) and calls `Router.open(_:from:)`, whose table says where each
+lands by origin and layout; `RouterPlacesTests` holds it. All stacks and selections are one value,
+`Router.places`, which a sign-out resets in one assignment.
 
 **Threads work as in Slack.** Under a message with replies, a row shows up to three repliers,
 "n Antworten" in teal and when the last reply came; unread replies make it bold with a dot. A
@@ -262,7 +266,10 @@ MAS (502, 503, reset, timeout) it reports the same "unknown token" as a revoked 
 `AuthGuard` checks every such report: one SDK request (refreshing on the way), then whoami. The
 session ends only when MAS refuses the refresh token (invalid_grant) or the server refuses the
 token three times in a row while MAS answers; anything else keeps the session and checks again
-after 2, 4, 8 … 60 s. Our own calls retry once after a successful check. Concurrent errors
+after 2, 4, 8 … 60 s. Our own calls retry once after a successful check. Every hand-built Matrix
+call (the app's `ChatSession.api` and `.call`, ChatKit's thread list and read start, the
+notification extension) goes through one helper, `MatrixREST` (ios#399): it writes IDs into the
+path, adds the token and returns that call's own status; ChatKit's calls do not retry yet. Concurrent errors
 share one check, so at most one refresh; a 401 for a request sent before the latest refresh,
 and refusals counted before it, never count. The app restores its session once per process: a
 second restore after iOS rebuilt the scene ran two clients that refreshed the same token 45 ms
@@ -520,6 +527,17 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
 - Our shell never reaches into Element X's code; it talks to ChatKit only through
   `App/Sources/Bridge/` and `Vendor/ElementX/Adapter/`. Swapping the views for exyte/Chat (MIT)
   later means replacing `Vendor/ElementX/`, not the shell.
+- One channel each way (ios#401). ChatKit asks the app through one protocol, `ChatKitHost`
+  (`Shim/ChatKit.swift`): a screen's navigation, and the signed-in account's answers (read
+  receipts, the composer's GIF and text-only rules, ＠ in discussions, thread names, marks and
+  notifications). The adapter starts the account's host in `start(host:)`
+  (`ChatKitAccount.start`) and `reset()` ends it, so nothing of a signed-out account answers.
+  ChatKit's lookups such as `ChatTextOnly.isTextOnly` or `ChatKitReads.seen` read that host;
+  the app sets no closure on them. The app tells ChatKit what changed only through
+  `ChatScreenProviding` (bots, thread names, marks, followed threads, pinnable rooms). App-wide
+  settings stay set once at launch: the layout rule (`ChatKitLayout.isWide`, ios#389), the link
+  "Link kopieren" copies (`ChatKitLinks`) and the start trace; the receipt lookup is
+  `ChatKitReadState` (ios#412).
 - The SDK pin and the vendored Element X tag move separately. The bump workflow moves the SDK;
   a red build after an SDK bump may need a re-sync of the matching Element X release, which
   pins the same SDK line.

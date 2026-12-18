@@ -37,8 +37,8 @@ final class ThreadMarksTests: XCTestCase {
 
     func testPathIsTheRoomsAccountData() {
         XCTAssertEqual(ThreadMarks.path(userID: "@me:x.de", roomID: "!r:x.de"),
-                       "/_matrix/client/v3/user/@me:x.de/rooms/!r:x.de/account_data/de.iphoneblog.marked_unread_threads")
-        XCTAssertEqual(ThreadMarks.path(userID: "@me:x.de", roomID: "!a/b?c")?.contains("!a%2Fb%3Fc"), true)
+                       "/_matrix/client/v3/user/%40me%3Ax.de/rooms/%21r%3Ax.de/account_data/de.iphoneblog.marked_unread_threads")
+        XCTAssertEqual(ThreadMarks.path(userID: "@me:x.de", roomID: "!a/b?c")?.contains("%21a%2Fb%3Fc"), true)
     }
 
     // Für dich's count no longer takes marks (a mark is Neu, ios#413): ForYouCountTests.

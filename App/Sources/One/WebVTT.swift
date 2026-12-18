@@ -48,7 +48,6 @@ struct WebVTT: Equatable {
 
     private static func plain(_ text: String) -> String {
         let stripped = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        return stripped.replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">").replacingOccurrences(of: "&nbsp;", with: " ")
+        return HTMLEntities.decode(stripped, nbsp: " ")
     }
 }

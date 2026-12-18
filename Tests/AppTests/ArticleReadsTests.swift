@@ -108,6 +108,6 @@ final class ArticleReadsTests: XCTestCase {
 
     func testPathIsTheBlogRoomsAccountData() {
         XCTAssertEqual(Rules.path(userID: "@leser:localhost", roomID: "!blog:localhost"),
-                       "/_matrix/client/v3/user/@leser:localhost/rooms/!blog:localhost/account_data/de.iphoneblog.read_articles")
+                       "/_matrix/client/v3/user/%40leser%3Alocalhost/rooms/%21blog%3Alocalhost/account_data/de.iphoneblog.read_articles")
     }
 }

@@ -582,7 +582,7 @@ final class ChatSession: ObservableObject, ChatHost {
     // MARK: - ChatHost
 
     func openThread(roomID: String, rootEventID: String) {
-        router.openThread(roomID: roomID, rootEventID: rootEventID)
+        router.open(.thread(.init(roomID: roomID, rootEventID: rootEventID)))
     }
 
     func openUser(userID: String) {
@@ -595,7 +595,7 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     func openRoom(roomID: String) {
-        router.openRoom(roomID)
+        router.open(.room(roomID))
     }
 
     func openURL(_ url: URL) {
@@ -637,18 +637,18 @@ final class ChatSession: ObservableObject, ChatHost {
         case .noAccess:
             router.notice = "Diesen Raum kannst du nicht öffnen. Vielleicht bist du dort nicht Mitglied."
         case .room(let roomID):
-            router.openRoom(roomID)
+            router.open(.room(roomID))
         case .message(let roomID, let eventID):
-            router.openMessage(roomID: roomID, eventID: eventID)
+            router.open(.message(roomID: roomID, eventID: eventID))
         case .thread(let roomID, let root, let eventID):
             // The thread opens on the linked reply, not where the reader stopped.
             if !router.isOnScreen(roomID: roomID, threadRootEventID: root) {
                 ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID)
             }
-            router.openThread(roomID: roomID, rootEventID: root)
+            router.open(.thread(.init(roomID: roomID, rootEventID: root)))
         case .discussion(let root):
-            // Router.openThread shows a Blog-room thread as the article's discussion.
-            router.openThread(roomID: roomID, rootEventID: root)
+            // Router.open shows a Blog-room thread as the article's discussion.
+            router.open(.thread(.init(roomID: roomID, rootEventID: root)))
         }
     }
 
@@ -663,10 +663,7 @@ final class ChatSession: ObservableObject, ChatHost {
     /// nil: the server could not be asked. .some(nil): the event is in no thread. .some(root):
     /// a reply in the thread of `root`.
     func threadRelation(of eventID: String, in roomID: String) async -> String?? {
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
-        guard let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let event = eventID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let data = try? await api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(event)"),
+        guard let data = try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(eventID))"),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         guard let relates = (json["content"] as? [String: Any])?["m.relates_to"] as? [String: Any],
               relates["rel_type"] as? String == "m.thread" else { return .some(nil) }
@@ -730,14 +727,12 @@ final class ChatSession: ObservableObject, ChatHost {
     /// loaded timeline); the bot's start post and deleted replies do not count, as on the web
     /// (chat-web#79). A few pages at most.
     func discussionParticipants(roomID: String, rootEventID: String) async -> Set<String> {
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#&=+"))
-        guard let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let root = rootEventID.addingPercentEncoding(withAllowedCharacters: allowed) else { return [] }
+        let room = MatrixREST.segment(roomID), root = MatrixREST.segment(rootEventID)
         var senders = Set<String>()
         var from: String?
         for _ in 0..<10 {
             var path = "/_matrix/client/v1/rooms/\(room)/relations/\(root)/m.thread?limit=100"
-            if let from, let token = from.addingPercentEncoding(withAllowedCharacters: allowed) { path += "&from=\(token)" }
+            if let from { path += "&from=\(MatrixREST.segment(from))" }
             guard let data = try? await api("GET", path) else { break }
             let page = Self.threadSenders(data)
             senders.formUnion(page.senders)
@@ -855,27 +850,25 @@ final class ChatSession: ObservableObject, ChatHost {
         if stopped { throw URLError(.cancelled) }
         if Date() < apiPausedUntil { throw URLError(.cannotConnectToHost) }
         do {
-            let data: Data
             let sent = Date()
-            do {
-                data = try await apiCall(method, path, body: body)
-            } catch TokenRefused.unknownToken {
+            var answer = try await send(method, path, body: body)
+            if answer.unknownToken {
                 // Our calls take the token as it is; the SDK refreshes it. Check, then once more.
                 guard await authGuard.confirmValid(path: path, requestSent: sent) else { throw URLError(.userAuthenticationRequired) }
-                data = try await apiCall(method, path, body: body)
+                answer = try await send(method, path, body: body)
+                if answer.unknownToken { throw TokenRefused.unknownToken }
             }
+            // A refusal carries its own status (MatrixREST.status(of:)), so a caller can tell 403
+            // from 429 (GIFLibraryAPI) or 404 from a failure (ThreadMarks) for this one call.
+            guard answer.ok else { throw answer.failure }
             apiFailures = 0
-            return data
-        } catch let error as URLError where Self.countsAsOutage(error.code, status: lastStatus) {
+            return answer.data
+        } catch let error as URLError where Self.countsAsOutage(error.code, status: MatrixREST.status(of: error) ?? 0) {
             apiFailures += 1
             apiPausedUntil = Date().addingTimeInterval(min(60, pow(2, Double(apiFailures - 1))) * Double.random(in: 0.8...1.2))
             throw error
         }
     }
-
-    private var lastStatus = 0
-    /// The HTTP status of the last `api` call, so a caller can tell 403 from 429 (GIFLibraryAPI).
-    var lastAPIStatus: Int { lastStatus }
 
     /// What pauses our calls (the backoff): the server or the network failing, not a request
     /// the app itself cancelled (search cancels one per keystroke: "Comics" typed letter by
@@ -929,14 +922,11 @@ final class ChatSession: ObservableObject, ChatHost {
                 }
             },
             whoami: { [client] in
-                let base = client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                guard let url = URL(string: base + "/_matrix/client/v3/account/whoami"),
-                      let token = try? client.session().accessToken else { return nil }
-                var request = URLRequest(url: url, timeoutInterval: 15)
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                guard let (data, response) = try? await URLSession.shared.data(for: request),
-                      let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
-                return (status, data)
+                guard let token = try? client.session().accessToken,
+                      let request = MatrixREST.request(homeserver: client.homeserver(), path: "/_matrix/client/v3/account/whoami",
+                                                       token: token, timeout: 15),
+                      let answer = try? await MatrixREST.send(request), answer.status != 0 else { return nil }
+                return (answer.status, answer.data)
             },
             issuerUp: {
                 let issuer = Brand.oauthIssuerURL.hasSuffix("/") ? Brand.oauthIssuerURL : Brand.oauthIssuerURL + "/"
@@ -952,47 +942,18 @@ final class ChatSession: ObservableObject, ChatHost {
     func call(_ method: String, _ path: String, body: Data? = nil) async throws -> (Data, Int) {
         if stopped { throw URLError(.cancelled) }
         let sent = Date()
-        let answer = try await callOnce(method, path, body: body)
+        let answer = try await send(method, path, body: body)
         // A stale token: AuthGuard checks (the SDK refreshes), then one more try (as api()).
-        guard answer.1 == 401, String(data: answer.0.prefix(300), encoding: .utf8)?.contains("M_UNKNOWN_TOKEN") == true,
-              await authGuard.confirmValid(path: path, requestSent: sent) else { return answer }
-        return try await callOnce(method, path, body: body)
+        guard answer.unknownToken, await authGuard.confirmValid(path: path, requestSent: sent) else { return (answer.data, answer.status) }
+        let again = try await send(method, path, body: body)
+        return (again.data, again.status)
     }
 
-    private func callOnce(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
-        let base = client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: base + path) else { throw URLError(.badURL) }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("Bearer \(try client.session().accessToken)", forHTTPHeaderField: "Authorization")
-        if let body {
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
-    }
-
-    private func apiCall(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
-        let base = client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: base + path) else { throw URLError(.badURL) }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("Bearer \(try client.session().accessToken)", forHTTPHeaderField: "Authorization")
-        if let body {
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        lastStatus = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            if (response as? HTTPURLResponse)?.statusCode == 401,
-               String(data: data.prefix(300), encoding: .utf8)?.contains("M_UNKNOWN_TOKEN") == true {
-                throw TokenRefused.unknownToken
-            }
-            throw URLError(.badServerResponse)
-        }
-        return data
+    /// One request with the token as it is now, whatever the answer (MatrixREST, ios#399).
+    private func send(_ method: String, _ path: String, body: Data?) async throws -> MatrixREST.Answer {
+        guard let request = MatrixREST.request(method, homeserver: client.homeserver(), path: path,
+                                               token: try client.session().accessToken, body: body) else { throw URLError(.badURL) }
+        return try await MatrixREST.send(request)
     }
 
     // MARK: Profile picture
@@ -1018,19 +979,14 @@ final class ChatSession: ObservableObject, ChatHost {
             try await Task.sleep(for: .seconds(delay))
         }
         #endif
-        let base = client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: base + "/_matrix/media/v3/upload?filename=avatar.jpg") else { throw URLError(.badURL) }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(try client.session().accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        guard let request = MatrixREST.request("POST", homeserver: client.homeserver(), path: "/_matrix/media/v3/upload?filename=avatar.jpg",
+                                               token: try client.session().accessToken, contentType: "image/jpeg") else { throw URLError(.badURL) }
         let (data, response) = try await URLSession.shared.upload(for: request, from: jpeg, delegate: UploadProgress(progress))
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let uri = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["content_uri"] as? String else {
             throw URLError(.badServerResponse)
         }
-        let user = userID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) ?? userID
-        _ = try await api("PUT", "/_matrix/client/v3/profile/\(user)/avatar_url",
+        _ = try await api("PUT", "/_matrix/client/v3/profile/\(MatrixREST.segment(userID))/avatar_url",
                           body: JSONSerialization.data(withJSONObject: ["avatar_url": uri]))
         progress(1)
         avatar = image

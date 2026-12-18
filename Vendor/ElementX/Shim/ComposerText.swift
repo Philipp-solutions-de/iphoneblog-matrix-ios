@@ -102,7 +102,7 @@ nonisolated enum ComposerPills {
                 string.removeAttribute(.link, range: range)
                 if let userID = string.attribute(.MatrixUserID, at: range.location, effectiveRange: nil) as? String {
                     let name = string.attribute(.MatrixUserDisplayName, at: range.location, effectiveRange: nil) as? String
-                    string.replaceCharacters(in: range, with: "[\(name ?? userID)](\(value))")
+                    string.replaceCharacters(in: range, with: "[\(UserIDText.name(name, userID: userID))](\(value))")
                     again = true
                     stop.pointee = true
                 }

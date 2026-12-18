@@ -124,11 +124,8 @@ final class MentionsModel: ObservableObject {
 
     /// The receipts that mark these mentions read: newest per thread, newest per room timeline.
     nonisolated static func receipts(for mentions: [Mention]) -> [Receipt] {
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
         func path(_ room: String, _ event: String) -> String? {
-            guard let room = room.addingPercentEncoding(withAllowedCharacters: allowed),
-                  let event = event.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-            return "/_matrix/client/v3/rooms/\(room)/receipt/m.read/\(event)"
+            "/_matrix/client/v3/rooms/\(MatrixREST.segment(room))/receipt/m.read/\(MatrixREST.segment(event))"
         }
         func body(_ thread: String?) -> Data {
             (try? JSONSerialization.data(withJSONObject: thread.map { ["thread_id": $0] } ?? [:])) ?? Data("{}".utf8)
@@ -295,7 +292,7 @@ final class MentionsModel: ObservableObject {
     /// A user ID as the app shows it: the localpart with its at sign, without the server
     /// (#356). Mentions and copies keep the full ID.
     nonisolated static func shownID(_ userID: String) -> String {
-        "@" + localpart(userID)
+        UserIDText.shownID(userID)
     }
 
     private struct NotificationPage: Decodable {
@@ -406,7 +403,7 @@ final class NotificationPrefs: ObservableObject {
     @Published private(set) var roomModes: [String: ChannelMode] = [:]
     /// `roomID|rootEventID` of every thread whose replies are all notifications (ios#418).
     @Published private(set) var followedThreads: Set<String> = [] {
-        didSet { ChatThreadFollows.shared.followed = followedThreads }
+        didSet { for screens in ChatScreens.all { screens.setFollowedThreads(followedThreads) } }
     }
     @Published private(set) var hasLoaded = false
 
@@ -429,9 +426,8 @@ final class NotificationPrefs: ObservableObject {
 
     func attach(to session: ChatSession) {
         self.session = session
-        ChatThreadFollows.shared.set = { [weak self] roomID, root, on in
-            self?.setFollowing(on, roomID: roomID, rootEventID: root)
-        }
+        // The views turn a thread's notifications on and off through the session
+        // (ChatHost.followThread, ios#401).
         Task { await load() }
     }
 
@@ -463,8 +459,8 @@ final class NotificationPrefs: ObservableObject {
         // goes off, so rooms added later need nothing; a room set to "Alle" gets its own rule.
         // Once per account, marked in its account data (de.iphoneblog.push_defaults), so a choice
         // made later, here or in the web app, is never overwritten.
-        if let user = session.userID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "@:"))) {
-            let marker = "/_matrix/client/v3/user/\(user)/account_data/de.iphoneblog.push_defaults"
+        do {
+            let marker = "/_matrix/client/v3/user/\(MatrixREST.segment(session.userID))/account_data/de.iphoneblog.push_defaults"
             if (try? await session.api("GET", marker)) == nil,
                (try? await session.api("PUT", "/_matrix/client/v3/pushrules/global/underride/.m.rule.message/enabled",
                                        body: Data(#"{"enabled":false}"#.utf8))) != nil {

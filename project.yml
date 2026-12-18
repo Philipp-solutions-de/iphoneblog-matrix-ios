@@ -93,6 +93,8 @@ targets:
       - path: Vendor/ElementX/Adapter
       # Who counts as an author imported from Slack (hub#51), shared with ChatKit.
       - path: Vendor/ElementX/Shim/ImportedAuthor.swift
+      # The app's hand-built Matrix calls (ios#399), shared with ChatKit and the extension.
+      - path: Vendor/ElementX/Shim/MatrixREST.swift
     dependencies:
       # Dynamic: the app, ChatKit and the extension all load it from the app's Frameworks
       # folder. Xcode does not embed it by itself once more than one target links it.
@@ -212,9 +214,12 @@ targets:
       - path: App/Sources/Matrix/Deadline.swift
       - path: App/Sources/Matrix/SessionStore.swift
       - path: App/Sources/Matrix/PushText.swift
+      - path: App/Sources/Matrix/HTMLEntities.swift
+      - path: App/Sources/Matrix/UserIDText.swift
       - path: App/Sources/Matrix/PushActions.swift
       - path: App/Sources/Matrix/PushBadge.swift
       - path: App/Sources/Matrix/SharedStorage.swift
+      - path: Vendor/ElementX/Shim/MatrixREST.swift
     dependencies:
       - package: MatrixRustSDK
     info:
@@ -301,6 +306,8 @@ targets:
     sources:
       - path: Vendor/ElementX/ElementX/Sources
       - path: Vendor/ElementX/Shim
+      # One rule for how user IDs show, shared with the app and the notification extension.
+      - path: App/Sources/Matrix/UserIDText.swift
       - path: Vendor/ElementX/ElementX/Resources
     dependencies:
       - package: MatrixRustSDK

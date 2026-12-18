@@ -1,0 +1,15 @@
+--- a/ElementX/Sources/Other/Pills/PillUtilities.swift
++++ b/ElementX/Sources/Other/Pills/PillUtilities.swift
+@@ -33,11 +33,7 @@
+         return "\(eventDecoration)\(roomDecoration)\(roomName)"
+     }
+     
+-    private static let userDecoration = "@"
+     static func userPillDisplayText(username: String?, userID: String) -> String {
+-        guard let username else {
+-            return userID
+-        }
+-        return "\(userDecoration)\(username)"
++        UserIDText.mention(username, userID: userID)
+     }
+ }
