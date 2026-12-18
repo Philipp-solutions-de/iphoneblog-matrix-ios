@@ -4,8 +4,6 @@ import XCTest
 /// body as "@Name", not "[Name](https://matrix.to/…)"; a sender by name, not by ID; an article
 /// root by the article's title, not its URL.
 final class ThreadsListPreviewUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -37,16 +35,9 @@ final class ThreadsListPreviewUITests: XCTestCase {
         try me.join(blog)
         try me.send("Mitgeredet", in: blog, thread: article)
 
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
+        ])
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
         // Every thread is in #one › Threads (design A2, 2026-12-06); Für dich keeps only what
         // waits for you, and these two threads end with my own reply.

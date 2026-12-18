@@ -3,8 +3,6 @@ import XCTest
 /// "Mitteilungen für diesen Thread" (ios#418): a thread is not a notification by default; the
 /// switch in its menu writes an account push rule that makes every reply one, and takes it away.
 final class ThreadNotifyUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() { continueAfterFailure = false }
 
     func testTheSwitchMakesEveryReplyANotification() throws {
@@ -17,17 +15,12 @@ final class ThreadNotifyUITests: XCTestCase {
         let ruleID = "de.iphoneblog.thread.\(room).\(root)"
         member.deleteRule("underride", ruleID)
 
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
+        let app = TestApp.app([
+            "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER3"] ?? "",
             "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD3"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        ])
         SharedApp.quiet(app)
         app.launch()
 

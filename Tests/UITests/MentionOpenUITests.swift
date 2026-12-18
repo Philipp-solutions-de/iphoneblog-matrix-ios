@@ -4,8 +4,6 @@ import XCTest
 /// nothing): a reply in a thread opens that thread with the reply on screen, a message in a
 /// room's timeline opens the room at that message. Here in the second #one room ("Raum 2").
 final class MentionOpenUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -21,16 +19,9 @@ final class MentionOpenUITests: XCTestCase {
         try other.send("Zweiter Raum Thread \(stamp)", in: room2, mention: me.userID, thread: root)
         try other.send("Zweiter Raum Zeitleiste \(stamp)", in: room2, mention: me.userID)
 
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "mentions",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "mentions",
+        ])
 
         // The thread reply: its thread opens, the reply on screen.
         let threadRow = row(app, "Zweiter Raum Thread \(stamp)")

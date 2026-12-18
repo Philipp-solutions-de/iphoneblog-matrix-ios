@@ -5,7 +5,6 @@ import XCTest
 /// counts every search request and every article page the Blog tab loads, so the test reads
 /// what the app asked for, not WebKit's content (which CI's simulator hides from XCUITest).
 final class SiteSearchUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     override func setUp() {
@@ -13,17 +12,14 @@ final class SiteSearchUITests: XCTestCase {
     }
 
     private func launch(appearance: String = "") -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
+        let app = TestApp.launch([
             "IPHONEBLOG_APPEARANCE": appearance,
             "IPHONEBLOG_SIGNED_OUT": "1",
             "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
             "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ], member: false)
         return app
     }
 
@@ -395,23 +391,13 @@ final class SiteSearchUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
+        let app = TestApp.launch([
             "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
             "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
             "IPHONEBLOG_START_TAB": "blog",
             "IPHONEBLOG_EPISODES_FIXTURE": "1",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": user,
-            "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         return app
     }
 
@@ -466,12 +452,5 @@ final class SiteSearchUITests: XCTestCase {
         let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
         let end = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 1500, thenHoldForDuration: 0)
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 }

@@ -7,7 +7,6 @@ import XCTest
 /// (`DEVICE=<iPad udid> scripts/build.sh ui UI_ONLY=MediathekUITests`); on an iPhone it skips.
 /// Episodes from the bundled fixture with a Kalenderwoche in front.
 final class MediathekUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private let started = "gw-213-kurzbefehle"
 
     override func setUpWithError() throws {
@@ -424,19 +423,11 @@ final class MediathekUITests: XCTestCase {
     private func launch(_ extra: [String: String], arguments: [String] = ["-pushPrimerShown", "YES"],
                         fresh: Bool = false) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
+        let app = TestApp.launch([
             // No start tab: a member's wide window opens on the Mediathek by itself (Router.wide).
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
             "IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(started)=372/1532",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + arguments
-        SharedApp.launch(app, fresh: fresh)
+        ].merging(extra) { _, new in new }, arguments: TestApp.german + arguments, fresh: fresh)
         return app
     }
 

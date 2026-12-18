@@ -6,7 +6,6 @@ import XCTest
 /// the blog at once and the episodes request followed the gate to /oauth2/start).
 /// scripts/blog-fixture-server.py stands in for the blog and the gate and counts both.
 final class BlogLoadUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     override func setUp() {
@@ -341,13 +340,6 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertLessThanOrEqual(frame.minX, app.frame.width * 0.5, "\(what) at \(frame) is pushed right")
     }
 
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-
     /// The #one tab; its label is "one" since Thorsten's request of 2026-11-20 (#58).
     private func oneTab(_ app: XCUIApplication) -> XCUIElement {
         app.tabBars.buttons.matching(NSPredicate(format: "label IN {'#one', 'one'}")).firstMatch
@@ -358,22 +350,12 @@ final class BlogLoadUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
+        let app = TestApp.launch([
             "IPHONEBLOG_BLOG_WEB": fixture + path,
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_START_TAB": tab,
             "IPHONEBLOG_START_HUB": hub ? "1" : "",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": user,
-            "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ].merging(extra) { _, new in new })
         return app
     }
 

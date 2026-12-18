@@ -7,7 +7,6 @@ import XCTest
 /// data `de.iphoneblog.read_articles` alone, so the older cards keep theirs.
 /// Needs the test homeserver and the blog fixture (scripts/build.sh ui).
 final class ArticleReadUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
     private let type = "de.iphoneblog.read_articles"
 
@@ -98,18 +97,10 @@ final class ArticleReadUITests: XCTestCase {
     // MARK: Helpers
 
     private func launch() -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
+        let app = TestApp.launch([
             "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         return app
     }
 
@@ -141,12 +132,5 @@ final class ArticleReadUITests: XCTestCase {
             sleep(1)
         }
         return false
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 }

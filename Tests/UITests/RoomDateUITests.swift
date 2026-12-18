@@ -5,7 +5,6 @@ import XCTest
 /// the bar with the room's name). The Glass room bar floats over the timeline; the date kept
 /// the timeline's own top. A room of its own in #one, so the shared channel stays as it is.
 final class RoomDateUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
 
     override func setUp() {
         continueAfterFailure = false

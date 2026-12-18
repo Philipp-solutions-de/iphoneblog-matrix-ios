@@ -6,7 +6,6 @@ import XCTest
 /// notification: the tick in the bar on iPhone, the button in the list's header on iPad. Runs on
 /// both: `DEVICE=<iPad udid> scripts/build.sh ui UI_ONLY=FuerDichCountUITests` for the iPad.
 final class FuerDichCountUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var room: String { env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "" }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
@@ -78,16 +77,9 @@ final class FuerDichCountUITests: XCTestCase {
     private struct Numbers { let list: Int; let badge: Int; let icon: Int }
 
     private func launch() -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "mentions", "IPHONEBLOG_EXPOSE_BADGES": "1",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "mentions", "IPHONEBLOG_EXPOSE_BADGES": "1",
+        ])
         return app
     }
 

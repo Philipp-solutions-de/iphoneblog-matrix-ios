@@ -7,7 +7,6 @@ import XCTest
 /// so a quote sent from the app shows the same on the web. The other way, the app shows the web's
 /// own quotes: a Markdown "> " quote as the web composer writes it, and a reply in the form above.
 final class QuoteReplyUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
 
     override func setUp() { continueAfterFailure = false }
 

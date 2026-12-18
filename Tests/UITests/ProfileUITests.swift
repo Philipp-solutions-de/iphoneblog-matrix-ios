@@ -3,8 +3,6 @@ import XCTest
 /// A tap on a sender in the timeline opens the app's profile sheet (Thorsten, 2026-11-17:
 /// "„View Profile" funktioniert nicht"): name, "Kontaktdaten an <Name> senden…", Blockieren, Melden.
 final class ProfileUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -24,17 +22,10 @@ final class ProfileUITests: XCTestCase {
 
         for (place, start) in [("room", ["IPHONEBLOG_START_ROOM": room]),
                                ("thread", ["IPHONEBLOG_START_THREAD": "\(room)|\(thread)"])] {
-            let app = XCUIApplication()
-            app.launchEnvironment = [
-                "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat",
-                "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-                "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-                "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-                "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
+            let app = TestApp.launch([
+                "IPHONEBLOG_START_TAB": "chat",
                 "IPHONEBLOG_OPEN_URL": link,
-            ].merging(start) { _, new in new }
-            app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-            SharedApp.launch(app)
+            ].merging(start) { _, new in new })
             XCTAssertTrue(app.buttons["profile.block"].waitForExistence(timeout: 120),
                           "the person's link opened no profile from the \(place)")
             XCTAssertFalse(app.webViews.firstMatch.exists, "the link opened a web page from the \(place)")
@@ -53,16 +44,10 @@ final class ProfileUITests: XCTestCase {
         try me.send("Vorher \(stamp)", in: room)
         try other.send("Profiltest \(stamp)", in: room)
 
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
+        let app = TestApp.app([
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
+        ], arguments: TestApp.english)
         // English on purpose: the label Thorsten saw was English.
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         SharedApp.launch(app)
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 120), "channel did not open")

@@ -11,7 +11,6 @@ import XCTest
 /// scripts/blog-fixture-server.py serves the article (/2026/12/01/video-im-artikel/) with a
 /// 40 s clip and its WebVTT captions; a line under the video tells whether the page played it.
 final class BlogVideoUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     func testArticleVideoOpensTheEpisodeVideoPage() throws {
@@ -90,13 +89,6 @@ final class BlogVideoUITests: XCTestCase {
         let predicate = NSPredicate(format: format)
         if predicate.evaluate(with: element) { return true }
         return XCTWaiter.wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 
     private func launch(path: String) throws -> XCUIApplication {

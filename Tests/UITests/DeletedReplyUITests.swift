@@ -4,8 +4,6 @@ import XCTest
 /// 2026-12-04: "Achte mal auf den Post den ich lösche und was passiert wenn ich den Thread nach dem
 /// löschen erneut öffne"). The app's book of sent replies kept it, and showed its text again.
 final class DeletedReplyUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() { continueAfterFailure = false }
 
     func testADeletedReplyDoesNotComeBack() throws {
@@ -16,17 +14,10 @@ final class DeletedReplyUITests: XCTestCase {
         let root = try me.send("Löschthread \(stamp)", in: room)
         try me.send("Erste Antwort \(stamp)", in: room, thread: root)
 
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
 
         let composer = app.textViews["Antworten…"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 120), "the thread did not open")
