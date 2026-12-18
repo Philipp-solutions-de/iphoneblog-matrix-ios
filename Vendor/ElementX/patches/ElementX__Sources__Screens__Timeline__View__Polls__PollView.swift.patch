@@ -1,0 +1,11 @@
+--- a/ElementX/Sources/Screens/Timeline/View/Polls/PollView.swift
++++ b/ElementX/Sources/Screens/Timeline/View/Polls/PollView.swift
+@@ -63,7 +63,7 @@
+     // MARK: - Private
+     
+     private var senderString: String {
+-        poll.createdByAccountOwner ? L10n.commonYou : sender.disambiguatedDisplayName ?? sender.id
++        poll.createdByAccountOwner ? L10n.commonYou : sender.disambiguatedDisplayName ?? UserIDText.shownID(sender.id)
+     }
+     
+     private var accessibleQuestionView: some View {

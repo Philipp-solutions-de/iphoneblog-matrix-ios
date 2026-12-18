@@ -8,10 +8,14 @@ import Foundation
 /// composer has no + menu (Fotos, Dateien, Kamera, GIFs aus dem Chat, Formatierung), and a
 /// pasted or dropped picture or file is not taken. The app says which rooms (`isTextOnly`).
 public enum ChatTextOnly {
-    /// Set by the app: whether a room (and its threads) takes text only.
-    public static var isTextOnly: (String) -> Bool = { _ in false }
+    /// The account's answer: whether a room (and its threads) takes text only.
+    public static func isTextOnly(_ roomID: String) -> Bool {
+        ChatKitAccount.host?.isTextOnly(roomID: roomID) ?? false
+    }
     /// The hint when a picture or file is pasted or dropped there.
     public static let hint = "In Blog-Diskussionen geht nur Text."
-    /// Set by the app: shows `hint` the app's way.
-    public static var showHint: () -> Void = {}
+    /// Shows `hint` the app's way (its notice).
+    public static func showHint() {
+        ChatKitAccount.host?.showMessage(hint)
+    }
 }

@@ -21,7 +21,7 @@ nonisolated struct RoomEventStringBuilder {
     }
     
     func buildAttributedString(for content: TimelineItemContent, sender: TimelineItemSender, isOutgoing: Bool) -> AttributedString? {
-        let displayName = sender.disambiguatedDisplayName ?? sender.id
+        let displayName = sender.disambiguatedDisplayName ?? UserIDText.shownID(sender.id)
         
         switch content {
         case .msgLike(let messageLikeContent):
@@ -76,8 +76,8 @@ nonisolated struct RoomEventStringBuilder {
                                           previousDisplayName: prevDisplayName,
                                           avatarURLString: avatarUrl,
                                           previousAvatarURLString: prevAvatarUrl,
-                                          memberID: sender.id,
-                                          memberDisplayName: sender.disambiguatedDisplayName ?? sender.id,
+                                          memberID: UserIDText.shownID(sender.id),
+                                          memberDisplayName: sender.disambiguatedDisplayName ?? UserIDText.shownID(sender.id),
                                           memberIsYou: isOutgoing)
                 .map(AttributedString.init)
         case .callInvite:

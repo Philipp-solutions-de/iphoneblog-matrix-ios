@@ -84,17 +84,32 @@ final class EpisodePlayer: ObservableObject {
     /// The lock screen's cover.
     var artworkURL: URL? { episode?.poster ?? cardPoster }
 
-    init(episode: Episode, progress: PlaybackProgress) {
+    convenience init(episode: Episode, progress: PlaybackProgress) {
+        self.init(episode: episode, videoID: episode.videoID, durationS: episode.durationS.map(Double.init),
+                  captions: episode.caption?.url, progress: progress,
+                  resolveFile: { episode.file(cellular: NetworkKind.shared.cellular)?.url })
+    }
+
+    /// An article's video in its Blog card: the same player, controls and captions.
+    convenience init(videoID: String, durationS: Double?, captions: URL?, progress: PlaybackProgress,
+                     resolveFile: @escaping @MainActor () async -> URL?) {
+        self.init(episode: nil, videoID: videoID, durationS: durationS, captions: captions, progress: progress,
+                  resolveFile: resolveFile)
+    }
+
+    /// Both kinds: the player starts where the last playback left off, once past five seconds.
+    private init(episode: Episode?, videoID: String, durationS: Double?, captions: URL?, progress: PlaybackProgress,
+                 resolveFile: @escaping @MainActor () async -> URL?) {
         self.episode = episode
-        videoID = episode.videoID
+        self.videoID = videoID
         self.progress = progress
-        captionURL = episode.caption?.url
-        resolveFile = { episode.file(cellular: NetworkKind.shared.cellular)?.url }
+        captionURL = captions
+        self.resolveFile = resolveFile
         Self.all.add(player)
         player.isMuted = Self.muted
-        duration = Double(episode.durationS ?? 0)
-        if let entry = progress.entry(episode.videoID), entry.started { position = entry.position }
-        hasCaptions = captionURL != nil
+        duration = durationS ?? 0
+        if let entry = progress.entry(videoID), entry.started { position = entry.position }
+        hasCaptions = captions != nil
         followCaptionsSetting()
     }
 
@@ -107,22 +122,6 @@ final class EpisodePlayer: ObservableObject {
                     self.captionsOn = CaptionsSetting.isOn
                 }
             }
-    }
-
-    /// An article's video in its Blog card: the same player, controls and captions.
-    init(videoID: String, durationS: Double?, captions: URL?, progress: PlaybackProgress,
-         resolveFile: @escaping @MainActor () async -> URL?) {
-        episode = nil
-        self.videoID = videoID
-        self.progress = progress
-        captionURL = captions
-        self.resolveFile = resolveFile
-        Self.all.add(player)
-        player.isMuted = Self.muted
-        duration = durationS ?? 0
-        if let entry = progress.entry(videoID), entry.started { position = entry.position }
-        hasCaptions = captions != nil
-        followCaptionsSetting()
     }
 
     /// Loads the chosen file, seeks to "Weiter ab", fetches the captions. Once.
@@ -210,32 +209,26 @@ final class EpisodePlayer: ObservableObject {
     /// Starts playing; false, and nothing happens, while the episode may not start (`mayStart`).
     /// Every start goes through here or `play(from:)`, so no caller is missed.
     @discardableResult
-    func play() -> Bool {
-        guard mayStart else { return false }
-        started = true
-        NowPlayingSkip.activate(self)
-        Task {
-            await prepare()
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
-            try? AVAudioSession.sharedInstance().setActive(true)
-            player.playImmediately(atRate: speed)
-        }
-        return true
-    }
+    func play() -> Bool { start(at: nil) }
 
     /// Plays from a given second: a video passage the search found. False, as `play()`.
     @discardableResult
-    func play(from seconds: Double) -> Bool {
+    func play(from seconds: Double) -> Bool { start(at: seconds) }
+
+    /// Both starts: from where it stands, or from `seconds`, which is recorded and sent at once.
+    private func start(at seconds: Double?) -> Bool {
         guard mayStart else { return false }
         started = true
         NowPlayingSkip.activate(self)
-        position = max(0, seconds)
+        if let seconds { position = max(0, seconds) }
         Task {
             await prepare()
-            await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            record()
-            progress.flush()
-            updateCaption()
+            if seconds != nil {
+                await player.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                record()
+                progress.flush()
+                updateCaption()
+            }
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: sessionMode)
             try? AVAudioSession.sharedInstance().setActive(true)
             player.playImmediately(atRate: speed)

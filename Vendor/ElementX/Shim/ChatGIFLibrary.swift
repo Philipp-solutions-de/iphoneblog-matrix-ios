@@ -6,16 +6,24 @@ import MatrixRustSDK
 /// sends the picked GIF by its mxc, without uploading it again.
 @MainActor
 public enum ChatGIFLibrary {
-    /// Set by the app: whether a room's composer offers the library (#one rooms and their
-    /// threads, never the Blog room).
-    public static var isOffered: (String) -> Bool = { _ in false }
+    /// The account's answer: whether a room's composer offers the library (#one rooms and their
+    /// threads, never the Blog room). No account: no.
+    public static func isOffered(_ roomID: String) -> Bool {
+        ChatKitAccount.host?.offersGIFs(roomID: roomID) ?? false
+    }
 
-    /// Set by the app: whether a GIF (by the SHA-256 of its file) needs tags for the library.
-    public static var needsTags: (String) async -> Bool = { _ in false }
-    /// Set by the app: adds tags to a GIF after it was sent.
-    public static var addTags: (String, [String]) async -> Void = { _, _ in }
-    /// Set by the app: "jubeln, facepalm" as tags, or why not (the server's rules).
-    public static var parseTags: (String) -> (tags: [String], problem: String?) = { _ in ([], nil) }
+    /// Whether a GIF (by the SHA-256 of its file) needs tags for the library.
+    public static func needsTags(_ sha256: String) async -> Bool {
+        await ChatKitAccount.host?.gifNeedsTags(sha256: sha256) ?? false
+    }
+    /// Adds tags to a GIF after it was sent.
+    public static func addTags(_ sha256: String, _ tags: [String]) async {
+        await ChatKitAccount.host?.tagGIF(sha256: sha256, tags: tags)
+    }
+    /// "jubeln, facepalm" as tags, or why not (the server's rules).
+    public static func parseTags(_ text: String) -> (tags: [String], problem: String?) {
+        ChatKitAccount.host?.parseGIFTags(text) ?? ([], nil)
+    }
 
     static let menuTitle = "GIFs aus dem Chat"
 

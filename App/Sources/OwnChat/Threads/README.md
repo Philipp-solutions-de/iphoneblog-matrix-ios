@@ -11,7 +11,7 @@ SwiftUI and `MatrixRustSDK`). Same threads, order, unread state, names and Germa
 | `OwnThreads.involved()` | `involvedThreads()`: `[InvolvedThread]`, yours only, newest activity first |
 | `OwnThreads.markSeen(_:)` / `markSeen(roomID:rootEventID:)` | `markThreadsSeen`; the thread screen on open and close |
 | `OwnThreads.setNames(_:)` / `setBots(_:)` / `isBot(_:)` | names (a named thread joins the list); bots |
-| `OwnThreads.nameLoader` / `loadName(roomID:rootEventID:)` | `setThreadNameLoader`; ask the app for a name |
+| `OwnThreads.nameLoader` / `loadName(roomID:rootEventID:)` | `ChatHost.loadThreadName`, set in `start(host:)`; ask the app for a name |
 | `OwnThreads.summary(roomID:rootEventID:)` | replies and server count for a thread summary |
 | `OwnThreadScreen(timeline:host:rootEventID:)` | `threadScreen`: start post on top, replies, composer |
 | `OwnChatScreens.openThread(roomID:rootEventID:host:)` | the hook our room rows call to open a thread |

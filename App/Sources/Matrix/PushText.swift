@@ -20,7 +20,7 @@ enum PushText {
     /// `formatted_body` (HTML) when there is one, otherwise `body` (markdown), as plain text.
     static func plain(body: String, formattedBody: String? = nil) -> String {
         let text = formattedBody.map(fromHTML) ?? fromMarkdown(withoutReplyFallback(body))
-        return text
+        return UserIDText.shortening(text)
             .replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,7 +37,7 @@ enum PushText {
         var names: [String] = []
         for match in regex.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
             guard let range = Range(match.range(at: 1), in: source) else { continue }
-            let name = "@" + decodeEntities(String(source[range])).trimmingCharacters(in: .whitespaces)
+            let name = UserIDText.shortening("@" + decodeEntities(String(source[range])).trimmingCharacters(in: .whitespaces))
             if name.count > 1, !names.contains(name) { names.append(name) }
         }
         return names
@@ -61,13 +61,7 @@ enum PushText {
         return decodeEntities(text)
     }
 
-    private static func decodeEntities(_ text: String) -> String {
-        var result = text
-        for (entity, character) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&nbsp;", " ")] {
-            result = result.replacingOccurrences(of: entity, with: character)
-        }
-        return result.replacingOccurrences(of: "&amp;", with: "&")
-    }
+    private static func decodeEntities(_ text: String) -> String { HTMLEntities.decode(text, nbsp: " ") }
 
     // MARK: Markdown
 
@@ -113,8 +107,7 @@ enum PushText {
 
     /// "anna" for "@anna:iphoneblog.de": a sender whose display name is not to be had.
     static func localPart(_ userID: String) -> String {
-        let id = userID.hasPrefix("@") ? String(userID.dropFirst()) : userID
-        return String(id.split(separator: ":").first ?? Substring(id))
+        UserIDText.localpart(userID)
     }
 
     /// The thread a raw event's content answers in, if any.

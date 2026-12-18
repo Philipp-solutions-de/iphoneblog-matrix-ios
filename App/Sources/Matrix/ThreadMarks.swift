@@ -39,13 +39,7 @@ final class ThreadMarks: ObservableObject {
 
     func attach(to session: ChatSession) {
         self.session = session
-        for screens in ChatScreens.all {
-            screens.setThreadMarker(set: { [weak self] roomID, root, marked in
-                Task { @MainActor in await self?.set(roomID: roomID, root: root, marked: marked) }
-            }, refresh: { [weak self] in
-                Task { @MainActor in self?.reload() }
-            })
-        }
+        // The views flag, clear and re-read through the session (ChatHost.markThread, ios#401).
         $marked.removeDuplicates()
             .sink { marked in for screens in ChatScreens.all { screens.setThreadMarks(marked) } }
             .store(in: &watches)
@@ -96,8 +90,8 @@ final class ThreadMarks: ObservableObject {
 
     private var again = false
 
-    /// One room after the other: `lastAPIStatus` tells a missing event (404, no flags) from a
-    /// failure (the flags stay as they were), and only right after the call.
+    /// One room after the other: the call's status tells a missing event (404, no flags) from a
+    /// failure (the flags stay as they were).
     private func load() async {
         for roomID in rooms.sorted() {
             guard let content = await fetch(roomID) else { continue }
@@ -113,7 +107,7 @@ final class ThreadMarks: ObservableObject {
             let data = try await session.api("GET", path)
             return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         } catch {
-            return session.lastAPIStatus == 404 ? [:] : nil
+            return MatrixREST.status(of: error) == 404 ? [:] : nil
         }
     }
 
@@ -126,10 +120,7 @@ final class ThreadMarks: ObservableObject {
     }
 
     nonisolated static func path(userID: String, roomID: String) -> String? {
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
-        guard let user = userID.addingPercentEncoding(withAllowedCharacters: allowed),
-              let room = roomID.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return "/_matrix/client/v3/user/\(user)/rooms/\(room)/account_data/\(eventType)"
+        "/_matrix/client/v3/user/\(MatrixREST.segment(userID))/rooms/\(MatrixREST.segment(roomID))/account_data/\(eventType)"
     }
 
     // MARK: Writing

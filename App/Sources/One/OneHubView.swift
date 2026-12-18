@@ -58,7 +58,7 @@ struct OneHubView: View {
                                      progress: progress) { episode in
                         router.openEpisode(episode)
                     } showAll: {
-                        router.chatPath.append(.videos)
+                        router.places.chatPath.append(.videos)
                     }
                     // A turned neighbour's near edge grows in perspective and reached up into
                     // "Videos" and "Alle" (Thorsten, 2026-12-02): room for it above the row.
@@ -66,22 +66,12 @@ struct OneHubView: View {
                 }
                 if let notice = episodes.notice {
                     // Never an empty space where the videos belong: say why, and offer a retry.
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(notice)
-                            .font(Theme.Font.body)
-                            .foregroundStyle(Theme.ink3)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if episodes.error != .notMember {
-                            Button("Nochmal versuchen") { Task { await episodes.load() } }
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Theme.oneAccent)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.Space.page)
-                    .padding(.vertical, 12)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("one.videos.notice")
+                    EpisodesNotice(text: notice, episodes: episodes)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Theme.Space.page)
+                        .padding(.vertical, 12)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("one.videos.notice")
                 } else if episodes.episodes.isEmpty, !episodes.hasLoaded {
                     RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
                         .frame(width: EpisodeCoverFlow.cardWidth, height: EpisodeCard.posterHeight)
@@ -1143,10 +1133,10 @@ struct EpisodeCard: View {
 
     private static func status(_ episode: Episode, _ entry: PlaybackProgress.Entry?) -> String {
         var parts: [String] = []
-        if let entry, entry.started { parts.append("Weiter ab \(Episode.duration(entry.position))") }
+        if let resume = entry?.resumeLabel { parts.append(resume) }
         else if entry?.finished == true { parts.append("Gesehen") }
         else if !episode.dateLabel.isEmpty { parts.append(episode.dateLabel) }
-        if let seconds = entry?.duration ?? episode.durationS.map(Double.init), seconds > 0 { parts.append(Episode.duration(seconds)) }
+        if let seconds = episode.length(entry: entry) { parts.append(Episode.duration(seconds)) }
         return parts.joined(separator: " · ")
     }
 }
@@ -1166,7 +1156,7 @@ extension OneRooms {
         var items: [Item] = []
         if videos {
             items.append(.init(id: "videos", name: "Alle Videos und Wochenrückblicke", threads: true, wide: wide,
-                               badge: 0, mentions: 0, accessibilityID: "one.videos.all") { [router] in router.chatPath.append(.videos) })
+                               badge: 0, mentions: 0, accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
         }
         // Every named thread is listed.
         let rooms = Set(session.oneRooms.map(\.id))

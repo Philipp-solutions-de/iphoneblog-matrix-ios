@@ -59,12 +59,8 @@ final class ForYouModel: ObservableObject {
                 Task { await session?.threadNames.discover(roomIDs: ids) }
             }
             .store(in: &watches)
-        // The thread cards in a channel ask for their names here (design C+).
-        for screens in ChatScreens.all {
-            screens.setThreadNameLoader { [weak session] roomID, rootEventID in
-                Task { @MainActor in await session?.threadNames.load(roomID: roomID, rootEventID: rootEventID) }
-            }
-        }
+        // The thread cards in a channel ask for their names through the session
+        // (ChatHost.loadThreadName, design C+); the names go back to every view here.
         session.threadNames.$names
             .sink { [weak self] in
                 self?.threadNames = $0

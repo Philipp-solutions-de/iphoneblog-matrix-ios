@@ -36,11 +36,8 @@ enum Moderation {
 
     /// The report-user path. A Matrix ID holds `@` and `:`, which must be escaped in a path.
     static func reportUserPath(_ userID: String) -> String? {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
-        guard userID.hasPrefix("@"), userID.contains(":"),
-              let escaped = userID.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return "/_matrix/client/v3/users/\(escaped)/report"
+        guard userID.hasPrefix("@"), userID.contains(":") else { return nil }
+        return "/_matrix/client/v3/users/\(MatrixREST.segment(userID))/report"
     }
 
     static func reportUserBody(_ reason: String) -> Data {

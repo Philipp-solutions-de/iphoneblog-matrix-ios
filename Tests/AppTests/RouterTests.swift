@@ -22,14 +22,14 @@ final class RouterTests: XCTestCase {
         var homes = 0
         router.blogHome = { homes += 1 }
         router.tab = .blog
-        router.blogPath = [.article(URL(string: "https://beta.iphoneblog.de/a/")!)]
+        router.places.blogPath = [.article(URL(string: "https://beta.iphoneblog.de/a/")!)]
         router.select(.blog)
-        XCTAssertEqual(router.blogPath.count, 1, "the iPhone's Blog tab popped the discussion")
+        XCTAssertEqual(router.places.blogPath.count, 1, "the iPhone's Blog tab popped the discussion")
         XCTAssertEqual(homes, 0, "the iPhone's Blog tab went home")
         router.wide = true
         router.tab = .blog
         router.select(.blog)
-        XCTAssertEqual(router.blogPath, [], "the discussion stays open")
+        XCTAssertEqual(router.places.blogPath, [], "the discussion stays open")
         XCTAssertEqual(homes, 0, "home before the discussion closed")
         router.select(.blog)
         XCTAssertEqual(homes, 1, "the Blog page did not go to its start")
@@ -44,9 +44,9 @@ final class RouterTests: XCTestCase {
     func testOpenThreadPutsItOverItsRoom() {
         let router = Router()
         router.tab = .me
-        router.openThread(roomID: "!a", rootEventID: "$root")
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$root")))
         XCTAssertEqual(router.tab, .chat)
-        XCTAssertEqual(router.chatPath, [.chat, .thread(Router.ThreadRoute(roomID: "!a", rootEventID: "$root"))])
+        XCTAssertEqual(router.places.chatPath, [.chat, .thread(Router.ThreadRoute(roomID: "!a", rootEventID: "$root"))])
         XCTAssertEqual(router.selectedRoomID, "!a")
     }
 
@@ -57,21 +57,21 @@ final class RouterTests: XCTestCase {
         let router = Router()
         router.tab = .forYou
         let roomBefore = router.currentRoomID
-        router.openThread(roomID: "!a", rootEventID: "$root")
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$root")))
         XCTAssertEqual(router.tab, .forYou)
-        XCTAssertEqual(router.forYouPath, [.thread(.init(roomID: "!a", rootEventID: "$root"))])
-        XCTAssertEqual(router.chatPath, [])
+        XCTAssertEqual(router.places.forYouPath, [.thread(.init(roomID: "!a", rootEventID: "$root"))])
+        XCTAssertEqual(router.places.chatPath, [])
         XCTAssertEqual(router.currentRoomID, roomBefore, "#one's room changed")
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"))
         XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
 
         router.correctThread(roomID: "!a", from: "$root", to: "$real")
-        XCTAssertEqual(router.forYouPath, [.thread(.init(roomID: "!a", rootEventID: "$real"))])
+        XCTAssertEqual(router.places.forYouPath, [.thread(.init(roomID: "!a", rootEventID: "$real"))])
 
-        router.forYouPath = []
-        router.openThread(roomID: "!a", rootEventID: "$root", outside: true)
+        router.places.forYouPath = []
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$root")), from: .outside)
         XCTAssertEqual(router.tab, .chat)
-        XCTAssertEqual(router.forYouPath, [])
+        XCTAssertEqual(router.places.forYouPath, [])
     }
 
     /// Everything a "Für dich" row opens goes on top of the list, so back returns to it (issue
@@ -82,32 +82,32 @@ final class RouterTests: XCTestCase {
         router.blogRoomID = "!blog"
         router.tab = .forYou
 
-        router.openThread(roomID: "!blog", rootEventID: "$article")
-        XCTAssertEqual(router.forYouPath, [.discussion(rootEventID: "$article")])
+        router.open(.thread(.init(roomID: "!blog", rootEventID: "$article")))
+        XCTAssertEqual(router.places.forYouPath, [.discussion(rootEventID: "$article")])
         XCTAssertTrue(router.isOnScreen(roomID: "!blog", threadRootEventID: "$article"))
 
-        router.forYouPath = []
-        router.open(mention("$d", place: .discussion(rootEventID: "$article", title: nil)))
-        XCTAssertEqual(router.forYouPath, [.discussion(rootEventID: "$article")])
+        router.places.forYouPath = []
+        router.open(mention("$d", place: .discussion(rootEventID: "$article", title: nil)).chatPlace, from: .forYou)
+        XCTAssertEqual(router.places.forYouPath, [.discussion(rootEventID: "$article")])
 
-        router.forYouPath = []
-        router.open(mention("$m", place: .channel(roomID: "!a", threadRoot: nil, name: nil)))
-        XCTAssertEqual(router.forYouPath, [.message(roomID: "!a", eventID: "$m")])
+        router.places.forYouPath = []
+        router.open(mention("$m", place: .channel(roomID: "!a", threadRoot: nil, name: nil)).chatPlace, from: .forYou)
+        XCTAssertEqual(router.places.forYouPath, [.message(roomID: "!a", eventID: "$m")])
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
         XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$m"))
 
-        router.forYouPath = []
-        router.open(mention("$r", place: .room(roomID: "!b", name: nil)))
-        XCTAssertEqual(router.forYouPath, [.message(roomID: "!b", eventID: "$r")])
+        router.places.forYouPath = []
+        router.open(mention("$r", place: .room(roomID: "!b", name: nil)).chatPlace, from: .forYou)
+        XCTAssertEqual(router.places.forYouPath, [.message(roomID: "!b", eventID: "$r")])
 
-        router.forYouPath = []
-        router.openRoomFromForYou("!a")
-        XCTAssertEqual(router.forYouPath, [.room("!a")])
+        router.places.forYouPath = []
+        router.open(.room("!a"), from: .forYou)
+        XCTAssertEqual(router.places.forYouPath, [.room("!a")])
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
 
         XCTAssertEqual(router.tab, .forYou)
-        XCTAssertEqual(router.chatPath, [])
-        XCTAssertEqual(router.blogPath, [])
+        XCTAssertEqual(router.places.chatPath, [])
+        XCTAssertEqual(router.places.blogPath, [])
     }
 
     /// Outside "Für dich" the same places open in their own tabs, as before.
@@ -115,14 +115,14 @@ final class RouterTests: XCTestCase {
         let router = Router()
         router.blogRoomID = "!blog"
         router.tab = .search
-        router.open(mention("$d", place: .discussion(rootEventID: "$article", title: nil)))
+        router.open(mention("$d", place: .discussion(rootEventID: "$article", title: nil)).chatPlace, from: .forYou)
         XCTAssertEqual(router.tab, .blog)
-        XCTAssertEqual(router.blogPath, [.thread(rootEventID: "$article")])
+        XCTAssertEqual(router.places.blogPath, [.thread(rootEventID: "$article")])
 
         router.tab = .forYou
-        router.openThread(roomID: "!blog", rootEventID: "$article", outside: true)
+        router.open(.thread(.init(roomID: "!blog", rootEventID: "$article")), from: .outside)
         XCTAssertEqual(router.tab, .blog)
-        XCTAssertEqual(router.forYouPath, [])
+        XCTAssertEqual(router.places.forYouPath, [])
     }
 
     private func mention(_ id: String, place: MentionsModel.Mention.Place) -> MentionsModel.Mention {
@@ -138,8 +138,8 @@ final class RouterTests: XCTestCase {
     func testOpenRoomBecomesTheCurrentRoom() {
         let router = Router()
         router.openThreadsList()
-        router.openRoom("!b")
-        XCTAssertEqual(router.chatPath, [.chat])
+        router.open(.room("!b"))
+        XCTAssertEqual(router.places.chatPath, [.chat])
         XCTAssertEqual(router.currentRoomID, "!b")
         XCTAssertEqual(Router().currentRoomID, "!b", "the last room read is not remembered")
     }
@@ -148,17 +148,17 @@ final class RouterTests: XCTestCase {
     func testThreadFromTheThreadsListGoesOnTop() {
         let router = Router()
         router.openThreadsList()
-        router.openThread(roomID: "!b", rootEventID: "$r")
-        XCTAssertEqual(router.chatPath, [.threads, .thread(.init(roomID: "!b", rootEventID: "$r"))])
+        router.open(.thread(.init(roomID: "!b", rootEventID: "$r")))
+        XCTAssertEqual(router.places.chatPath, [.threads, .thread(.init(roomID: "!b", rootEventID: "$r"))])
     }
 
     /// A thread opened on a reply moves to its real root, in place, and the receipts' screen
     /// check then matches the root (ResolvedThreadScreen).
     func testCorrectThreadMovesTheRouteToItsRoot() {
         let router = Router()
-        router.openThread(roomID: "!a", rootEventID: "$reply")
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$reply")))
         router.correctThread(roomID: "!a", from: "$reply", to: "$root")
-        XCTAssertEqual(router.chatPath, [.chat, .thread(.init(roomID: "!a", rootEventID: "$root"))])
+        XCTAssertEqual(router.places.chatPath, [.chat, .thread(.init(roomID: "!a", rootEventID: "$root"))])
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"))
         XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$reply"))
     }
@@ -168,10 +168,10 @@ final class RouterTests: XCTestCase {
     func testAThreadInTheFoyerColumnIsOnScreen() {
         let router = Router()
         router.foyerThreadColumn = true
-        router.foyerSelection = .room("!a")
+        router.places.foyerSelection = .room("!a")
         router.tab = .foyer
-        router.openThread(roomID: "!a", rootEventID: "$r")
-        XCTAssertEqual(router.foyerThread, Router.ThreadRoute(roomID: "!a", rootEventID: "$r"))
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$r")))
+        XCTAssertEqual(router.places.foyerThread, Router.ThreadRoute(roomID: "!a", rootEventID: "$r"))
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$r"))
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil), "the room beside it too")
         XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$other"))
@@ -187,13 +187,13 @@ final class RouterTests: XCTestCase {
         let router = Router()
         router.tab = .chat
         router.currentRoomID = "!a"
-        router.chatPath = []
+        router.places.chatPath = []
         XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: nil), "the hub counts as the room")
         router.openChat()
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
         router.openChat(roomID: "!b")
         XCTAssertEqual(router.currentRoomID, "!b")
-        XCTAssertEqual(router.chatPath, [.chat])
+        XCTAssertEqual(router.places.chatPath, [.chat])
     }
 
     /// A push or link into an article thread opens it in the Blog tab, not in #one-Chat (from
@@ -203,10 +203,10 @@ final class RouterTests: XCTestCase {
         router.blogRoomID = "!blog"
         router.tab = .chat
         let roomBefore = router.currentRoomID
-        router.openThread(roomID: "!blog", rootEventID: "$article")
+        router.open(.thread(.init(roomID: "!blog", rootEventID: "$article")))
         XCTAssertEqual(router.tab, .blog)
-        XCTAssertEqual(router.blogPath, [.thread(rootEventID: "$article")])
-        XCTAssertEqual(router.chatPath, [])
+        XCTAssertEqual(router.places.blogPath, [.thread(rootEventID: "$article")])
+        XCTAssertEqual(router.places.chatPath, [])
         XCTAssertEqual(router.currentRoomID, roomBefore, "#one changed for a Blog thread")
     }
 
@@ -214,10 +214,10 @@ final class RouterTests: XCTestCase {
     func testResetAfterSignOut() {
         let router = Router()
         router.blogRoomID = "!blog"
-        router.openRoom("!a")
+        router.open(.room("!a"))
         router.reset()
         XCTAssertEqual(router.tab, .blog)
-        XCTAssertTrue(router.chatPath.isEmpty)
+        XCTAssertTrue(router.places.chatPath.isEmpty)
         XCTAssertNil(router.blogRoomID)
     }
 
@@ -226,30 +226,30 @@ final class RouterTests: XCTestCase {
     func testResetAfterSignOutClearsTheWideLayout() {
         let router = Router()
         let thread = Router.ThreadRoute(roomID: "!a", rootEventID: "$r")
-        router.foyerSelection = .room("!a")
-        router.foyerPath = [.thread(thread)]
-        router.foyerThread = thread
-        router.threadsSelection = thread
-        router.threadsPath = [.thread(thread)]
-        router.mediathekPath = [.videos]
+        router.places.foyerSelection = .room("!a")
+        router.places.foyerPath = [.thread(thread)]
+        router.places.foyerThread = thread
+        router.places.threadsSelection = thread
+        router.places.threadsPath = [.thread(thread)]
+        router.places.mediathekPath = [.videos]
         router.showMe = true
         router.reset()
-        XCTAssertNil(router.foyerSelection, "the last account's room is still chosen in the Foyer")
-        XCTAssertTrue(router.foyerPath.isEmpty)
-        XCTAssertNil(router.foyerThread)
-        XCTAssertNil(router.threadsSelection, "the last account's thread is still open in Threads")
-        XCTAssertTrue(router.threadsPath.isEmpty)
-        XCTAssertTrue(router.mediathekPath.isEmpty)
+        XCTAssertNil(router.places.foyerSelection, "the last account's room is still chosen in the Foyer")
+        XCTAssertTrue(router.places.foyerPath.isEmpty)
+        XCTAssertNil(router.places.foyerThread)
+        XCTAssertNil(router.places.threadsSelection, "the last account's thread is still open in Threads")
+        XCTAssertTrue(router.places.threadsPath.isEmpty)
+        XCTAssertTrue(router.places.mediathekPath.isEmpty)
         XCTAssertFalse(router.showMe, "the Ich sheet is still up")
     }
 
     /// Only the timeline on top of the visible tab reads (sends receipts).
     func testOnlyTheTimelineOnTopIsOnScreen() {
         let router = Router()
-        router.openRoom("!a")
+        router.open(.room("!a"))
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
         XCTAssertFalse(router.isOnScreen(roomID: "!b", threadRootEventID: nil))
-        router.openThread(roomID: "!a", rootEventID: "$r")
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$r")))
         XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: nil), "the room under the thread is not on screen")
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$r"))
         router.tab = .me
@@ -270,15 +270,15 @@ final class RouterTests: XCTestCase {
         let router = Router()
         router.tab = .search
         router.profile = .init(userID: "@a:x", shareNow: false)
-        router.blogPath = [.thread(rootEventID: "$a")]
+        router.places.blogPath = [.thread(rootEventID: "$a")]
         router.applyStart(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "!r:x|$root"])
         XCTAssertEqual(router.tab, .chat)
         XCTAssertNil(router.profile)
-        XCTAssertEqual(router.blogPath, [])
+        XCTAssertEqual(router.places.blogPath, [])
         XCTAssertEqual(router.currentRoomID, "!r:x")
-        XCTAssertEqual(router.chatPath, [.chat, .thread(.init(roomID: "!r:x", rootEventID: "$root"))])
+        XCTAssertEqual(router.places.chatPath, [.chat, .thread(.init(roomID: "!r:x", rootEventID: "$root"))])
         router.applyStart(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"])
-        XCTAssertEqual(router.chatPath, [])
+        XCTAssertEqual(router.places.chatPath, [])
     }
 
     // MARK: Ich › Chat-Ansicht (#two)
@@ -296,9 +296,9 @@ final class RouterTests: XCTestCase {
         let router = Router()
         router.isMember = true
         router.tab = .forYou
-        router.openThread(roomID: "!a", rootEventID: "$root", outside: true)
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$root")), from: .outside)
         XCTAssertEqual(router.tab, .chat)
-        XCTAssertEqual(router.chatPath, [.chat, .thread(.init(roomID: "!a", rootEventID: "$root"))])
+        XCTAssertEqual(router.places.chatPath, [.chat, .thread(.init(roomID: "!a", rootEventID: "$root"))])
         XCTAssertEqual(Router.tab(named: "two"), .blog, "no tab two to start in")
     }
     #endif
@@ -316,17 +316,17 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(ChatViewChoice.stored, .own)
         XCTAssertTrue(ChatScreens.current === ChatScreens.own)
         router.tab = .forYou
-        router.openThread(roomID: "!a", rootEventID: "$root", outside: true)
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$root")), from: .outside)
         XCTAssertEqual(router.tab, .two)
-        XCTAssertEqual(router.twoPath, [.thread(.init(roomID: "!a", rootEventID: "$root"))])
+        XCTAssertEqual(router.places.twoPath, [.thread(.init(roomID: "!a", rootEventID: "$root"))])
         XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"))
 
         router.chatViews = .element
         XCTAssertTrue(ChatScreens.current === ChatScreens.element)
         router.tab = .forYou
-        router.openRoom("!b")
+        router.open(.room("!b"))
         XCTAssertEqual(router.tab, .chat)
-        XCTAssertEqual(router.chatPath, [.chat])
+        XCTAssertEqual(router.places.chatPath, [.chat])
     }
 
     /// Inside "one" or "two" a tap stays in that tab, whatever the switch says; a push follows
@@ -338,19 +338,19 @@ final class RouterTests: XCTestCase {
         router.isMember = true
         router.chatViews = .element
         router.tab = .two
-        router.openThread(roomID: "!a", rootEventID: "$r")
+        router.open(.thread(.init(roomID: "!a", rootEventID: "$r")))
         XCTAssertEqual(router.tab, .two)
-        XCTAssertEqual(router.chatPath, [])
+        XCTAssertEqual(router.places.chatPath, [])
         XCTAssertTrue(ChatScreens.provider(for: .two) === ChatScreens.own)
         XCTAssertTrue(ChatScreens.provider(for: .chat) === ChatScreens.element)
 
         router.chatViews = .own
         router.tab = .chat
-        router.openRoom("!b")
+        router.open(.room("!b"))
         XCTAssertEqual(router.tab, .chat)
-        router.openRoom("!c", outside: true)
+        router.open(.room("!c"), from: .outside)
         XCTAssertEqual(router.tab, .two)
-        XCTAssertEqual(router.twoPath, [])
+        XCTAssertEqual(router.places.twoPath, [])
         XCTAssertTrue(router.isOnScreen(roomID: "!c", threadRootEventID: nil))
     }
 
@@ -360,7 +360,7 @@ final class RouterTests: XCTestCase {
         defer { ChatViewChoice.stored = before }
         let router = Router()
         router.chatViews = .own
-        router.openRoom("!a")
+        router.open(.room("!a"))
         XCTAssertEqual(router.tab, .chat)
     }
     #endif
@@ -393,7 +393,7 @@ final class RouterTests: XCTestCase {
         router.blogRoomID = "!blog"
         router.tab = .blog
         let article = URL(string: "https://www.iphoneblog.de/artikel/")!
-        router.blogPath = [.article(article)]
+        router.places.blogPath = [.article(article)]
         XCTAssertFalse(router.isOnScreen(roomID: "!blog", threadRootEventID: "$root"), "not before its thread is known")
         router.articleRoots[article] = "$root"
         XCTAssertTrue(router.isOnScreen(roomID: "!blog", threadRootEventID: "$root"))

@@ -100,7 +100,9 @@ final class ContactsUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         me.signOut()
         let app = try launch(["IPHONEBLOG_CONTACT_SHARE_STUB": "1", "IPHONEBLOG_START_PROFILE": me.userID])
-        XCTAssertTrue(app.staticTexts[me.userID].waitForExistence(timeout: 120), "the own profile did not open")
+        // The profile shows the ID without its server part, "@name" (#356, MentionsModel.shownID).
+        let shown = "@" + me.userID.dropFirst().prefix { $0 != ":" }
+        XCTAssertTrue(app.staticTexts[shown].waitForExistence(timeout: 120), "the own profile did not open")
         XCTAssertFalse(app.buttons["profile.shareContact"].exists, "sharing offered with oneself")
     }
 

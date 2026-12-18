@@ -248,7 +248,5 @@ final class ThreadNames: ObservableObject {
         return power
     }
 
-    private static func encode(_ id: String) -> String? {
-        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#")))
-    }
+    private static func encode(_ id: String) -> String? { MatrixREST.segment(id) }
 }

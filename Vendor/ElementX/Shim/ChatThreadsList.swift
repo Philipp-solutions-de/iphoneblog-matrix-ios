@@ -247,13 +247,27 @@ public final class ChatKitThreadNames: ObservableObject {
     /// By `roomID|rootEventID`.
     @Published public var names: [String: String] = [:]
     public func name(roomID: String, rootEventID: String) -> String? { names["\(roomID)|\(rootEventID)"] }
-    /// Asks the app to fetch a thread's name (ThreadNames.load, at most once a minute per
+    /// Asks the account to fetch a thread's name (ThreadNames.load, at most once a minute per
     /// thread); the answer arrives in `names`. A thread card in the channel calls it on appear.
-    public var load: ((_ roomID: String, _ rootEventID: String) -> Void)?
-    /// The app's rule and write for a thread's name (ThreadNames), for the list's menu on the
+    /// Nil while no account is signed in, as are the two below.
+    public var load: ((_ roomID: String, _ rootEventID: String) -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, rootEventID in host?.loadThreadName(roomID: roomID, rootEventID: rootEventID) }
+    }
+    /// The account's rule and write for a thread's name (ThreadNames), for the list's menu on the
     /// iPad, whose thread cards show no header to rename in (Thorsten, 2026-12-10).
-    public var mayRename: ((_ roomID: String, _ rootEventID: String) async -> Bool)?
-    public var rename: ((_ roomID: String, _ rootEventID: String, _ name: String) async throws -> Void)?
+    public var mayRename: ((_ roomID: String, _ rootEventID: String) async -> Bool)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, rootEventID in
+            await host?.mayRenameThread(roomID: roomID, rootEventID: rootEventID) ?? false
+        }
+    }
+    public var rename: ((_ roomID: String, _ rootEventID: String, _ name: String) async throws -> Void)? {
+        guard let host = ChatKitAccount.host else { return nil }
+        return { [weak host] roomID, rootEventID, name in
+            try await host?.renameThread(roomID: roomID, rootEventID: rootEventID, to: name)
+        }
+    }
 }
 
 struct ChatThreadEntry: Identifiable, Equatable {
@@ -386,20 +400,20 @@ final class ChatThreadsListModel: ObservableObject {
     /// The server's list of threads you took part in for one room (MSC3856, Matrix 1.4).
     private func loadParticipated(roomID: String) async {
         guard let session = try? client.session(),
-              let encoded = roomID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "!:"))),
-              let url = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v1/rooms/\(encoded)/threads?include=participated&limit=100") else {
+              let request = MatrixREST.request(homeserver: client.homeserver(),
+                                               path: "/_matrix/client/v1/rooms/\(MatrixREST.segment(roomID))/threads?include=participated&limit=100",
+                                               token: session.accessToken),
+              let url = request.url else {
             return
         }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
         let body: ThreadsResponse
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                MXLog.error("Threads list: \(url.path) answered \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+            let answer = try await MatrixREST.send(request)
+            guard answer.status == 200 else {
+                MXLog.error("Threads list: \(url.path) answered \(answer.status)")
                 return
             }
-            body = try JSONDecoder().decode(ThreadsResponse.self, from: data)
+            body = try JSONDecoder().decode(ThreadsResponse.self, from: answer.data)
         } catch {
             MXLog.error("Threads list: \(url.absoluteString) failed: \(error)")
             return
@@ -479,25 +493,21 @@ final class ChatThreadsListModel: ObservableObject {
 
     /// The newest distinct repliers of a thread, at most three, from the server's thread relations.
     func repliers(roomID: String, rootEventID: String) async -> ChatThreadActivity.Fetched? {
+        let room = MatrixREST.segment(roomID), root = MatrixREST.segment(rootEventID)
         guard let session = try? client.session(),
-              let room = roomID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "!:"))),
-              let root = rootEventID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "$:"))),
-              let url = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v1/rooms/\(room)/relations/\(root)/m.thread?limit=100&dir=b") else {
+              let request = MatrixREST.request(homeserver: client.homeserver(), path: "/_matrix/client/v1/rooms/\(room)/relations/\(root)/m.thread?limit=100&dir=b",
+                                               token: session.accessToken) else {
             return nil
         }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let body = try? JSONDecoder().decode(RelationsResponse.self, from: data) else { return nil }
+        guard let answer = try? await MatrixREST.send(request), answer.status == 200,
+              let body = try? JSONDecoder().decode(RelationsResponse.self, from: answer.data) else { return nil }
         // The count is the server's own (the root's bundled thread relation); the page above holds
         // at most 100 replies and only serves the repliers.
         var count = body.chunk.count
-        if let rootURL = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v3/rooms/\(room)/event/\(root)") {
-            var rootRequest = URLRequest(url: rootURL)
-            rootRequest.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-            if let (data, _) = try? await URLSession.shared.data(for: rootRequest),
-               let event = try? JSONDecoder().decode(RootEvent.self, from: data) {
+        if let rootRequest = MatrixREST.request(homeserver: client.homeserver(), path: "/_matrix/client/v3/rooms/\(room)/event/\(root)",
+                                                token: session.accessToken) {
+            if let answer = try? await MatrixREST.send(rootRequest),
+               let event = try? JSONDecoder().decode(RootEvent.self, from: answer.data) {
                 if let bundled = event.unsigned?.relations?.thread?.count { count = bundled }
                 if let time = event.origin_server_ts { ChatReads.noteEventTime(rootEventID, Self.date(time)) }
             }
@@ -577,15 +587,12 @@ final class ChatThreadsListModel: ObservableObject {
 
     private func lookUpArticle(roomID: String, rootEventID: String) {
         guard looking.insert("article:" + rootEventID).inserted, let session = try? client.session(),
-              let room = roomID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))),
-              let root = rootEventID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))),
-              let url = URL(string: "\(client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/")))/_matrix/client/v3/rooms/\(room)/event/\(root)") else { return }
+              let request = MatrixREST.request(homeserver: client.homeserver(),
+                                               path: "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(rootEventID))",
+                                               token: session.accessToken) else { return }
         Task { [weak self] in
-            var request = URLRequest(url: url)
-            request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            guard let answer = try? await MatrixREST.send(request), answer.status == 200,
+                  let json = try? JSONSerialization.jsonObject(with: answer.data) as? [String: Any] else {
                 self?.looking.remove("article:" + rootEventID) // try again on the next rebuild
                 return
             }
@@ -1150,7 +1157,7 @@ struct ChatThreadRow: View {
 
     var body: some View {
         let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
-        let starter = entry.rootSender.displayName ?? entry.rootSender.id
+        let starter = UserIDText.name(entry.rootSender.displayName, userID: entry.rootSender.id)
         let pin = isPinned ? "Angeheftet · " : ""
         ChatThreadCard(density: compact ? .compact : .detailed,
                        context: compact ? pin + room : pin + "\(room) · von \(starter)",

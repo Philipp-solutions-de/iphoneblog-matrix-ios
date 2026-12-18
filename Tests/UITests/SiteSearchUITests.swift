@@ -125,14 +125,18 @@ final class SiteSearchUITests: XCTestCase {
         swipeBack(app)
         XCTAssertTrue(waitFor(5) { !self.postPage(app).exists }, "the back swipe did not close the post")
         XCTAssertTrue(post.waitForExistence(timeout: 5), "the back swipe did not return to the hits")
-        XCTAssertFalse(app.tabBars.buttons["Blog"].isSelected, "the back swipe went to the Blog tab")
+        // Back on the hits the search has its keyboard again, as before the post opened, and with
+        // the keyboard up the iPhone shows no tab bar: no tab bar is not the Blog tab either.
+        let blogTab = app.tabBars.buttons["Blog"]
+        XCTAssertFalse(blogTab.exists && blogTab.isSelected, "the back swipe went to the Blog tab")
         attach(app, "site-search-back-to-hits")
         app.buttons.matching(NSPredicate(format: "label == 'Foyer'")).firstMatch.tap()
         XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["chat", "discussion"] }, "the chip did not ask for chat")
         XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "posts under Foyer")
         let reply = hits(app, containing: "Diskussion").firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 10), "no discussion hit")
-        reply.tap()
+        // The discussion hit lies under the keyboard (#447's tapHit).
+        tapHit(app, reply)
         XCTAssertTrue(app.navigationBars.buttons["Blog"].waitForExistence(timeout: 15), "the discussion did not open")
         attach(app, "site-search-discussion")
     }

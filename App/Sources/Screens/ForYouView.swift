@@ -21,7 +21,7 @@ struct ForYouView: View {
 
     private var conversations: [ForYouModel.Conversation] { model.conversations(me: session.userID) }
 
-    /// What a row opens goes on top of the list (`Router.forYouPath`): back returns here, at the
+    /// What a row opens goes on top of the list (`Router.places.forYouPath`): back returns here, at the
     /// same place, not into the thread's room or the Blog tab (issue 214).
     var body: some View {
         if router.wide {
@@ -30,7 +30,7 @@ struct ForYouView: View {
                 list
             } detail: {
                 NavigationStack {
-                    if let route = router.forYouPath.last {
+                    if let route = router.places.forYouPath.last {
                         destination(route)
                             .id(route)
                             .miniPlayerRoom(router)
@@ -43,7 +43,7 @@ struct ForYouView: View {
                 }
             }
         } else {
-            NavigationStack(path: $router.forYouPath) {
+            NavigationStack(path: $router.places.forYouPath) {
                 list
                     .tabTitle("Für dich", id: "foryou")
                     .navigationDestination(for: Router.ForYouRoute.self) { route in
@@ -167,7 +167,7 @@ struct ForYouView: View {
         // chosen again (since the search tab, 2026-12-06): what was read elsewhere stayed "ungelesen"
         // (ReadStateUITests). So the tab's selection reloads too.
         .onChange(of: router.tab) { _, tab in if tab == .forYou { shown() } }
-        .onChange(of: router.forYouPath.isEmpty) { _, empty in if !empty { backFromThread = true } }
+        .onChange(of: router.places.forYouPath.isEmpty) { _, empty in if !empty { backFromThread = true } }
     }
 
     /// The list is shown: reload, and what is new now stays under "Neu" until it shows again.
@@ -241,7 +241,7 @@ struct ForYouView: View {
 
     /// Whether the detail beside the list shows this conversation.
     private func isOpen(_ conversation: ForYouModel.Conversation) -> Bool {
-        guard let shown = router.forYouPath.last else { return false }
+        guard let shown = router.places.forYouPath.last else { return false }
         switch (conversation.open, shown) {
         case (.thread(let roomID, let root), .thread(let t)): return t.roomID == roomID && t.rootEventID == root
         case (.thread(_, let root), .discussion(let r)): return r == root
@@ -258,10 +258,11 @@ struct ForYouView: View {
     }
 
     private func open(_ conversation: ForYouModel.Conversation) {
-        switch conversation.open {
-        case .thread(let roomID, let root): router.openThread(roomID: roomID, rootEventID: root)
-        case .mention(let mention): router.open(mention)
+        let place: Router.Place = switch conversation.open {
+        case .thread(let roomID, let root): .thread(.init(roomID: roomID, rootEventID: root))
+        case .mention(let mention): mention.chatPlace
         }
+        router.open(place, from: .forYou)
     }
 }
 

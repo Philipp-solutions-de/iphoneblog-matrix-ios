@@ -1,0 +1,20 @@
+--- a/ElementX/Sources/Screens/Timeline/View/Style/TimelineItemAccessibilityModifier.swift
++++ b/ElementX/Sources/Screens/Timeline/View/Style/TimelineItemAccessibilityModifier.swift
+@@ -44,7 +44,7 @@
+             interactions(for: content
+                 .accessibilityElement(children: isSelecting ? .combine : .contain)
+                 .accessibilityLabel { _ in
+-                    Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
++                    Text(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
+                     if let caption = timelineItem.content.caption, !caption.isBlank {
+                         Text(caption)
+                     }
+@@ -54,7 +54,7 @@
+             interactions(for: content
+                 .accessibilityRepresentation {
+                     VStack(spacing: 8) {
+-                        Text(timelineItem.sender.displayName ?? timelineItem.sender.id)
++                        Text(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
+                         content
+                     }
+                 }

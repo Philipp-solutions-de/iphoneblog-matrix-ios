@@ -112,6 +112,17 @@ struct TestServer {
         return try XCTUnwrap(json?["content_uri"] as? String, "upload failed")
     }
 
+    func displayName() throws -> String? {
+        try Self.call(base, "/_matrix/client/v3/profile/\(Self.encode(userID))/displayname", method: "GET",
+                      token: token, body: nil)["displayname"] as? String
+    }
+
+    /// "" removes it.
+    func setDisplayName(_ name: String) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/profile/\(Self.encode(userID))/displayname", method: "PUT",
+                          token: token, body: ["displayname": name])
+    }
+
     /// Uploads a small square picture and makes it this user's avatar; "" removes it.
     func setAvatar(colored color: UIColor?) throws {
         var url = ""

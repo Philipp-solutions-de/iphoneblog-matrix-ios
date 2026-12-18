@@ -47,10 +47,6 @@ nonisolated struct TimelineItemSender: Identifiable, Hashable {
     }
     
     var disambiguatedDisplayName: String? {
-        guard let displayName else {
-            return nil
-        }
-        
-        return isDisplayNameAmbiguous ? "\(displayName) (\(id))" : displayName
+        UserIDText.disambiguated(displayName, userID: id, ambiguous: isDisplayNameAmbiguous)
     }
 }

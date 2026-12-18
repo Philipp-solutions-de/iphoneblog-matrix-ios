@@ -35,37 +35,23 @@ final class ElementXChatScreens: ChatScreenProviding {
         // above before sessionUserID was set, and two sessions broke sending (#88's CI).
         Task { await newSession.startPendingReplies() }
         hosts = [:]
-        ChatKitContacts.share = { [weak host] userID in host?.shareContact(userID: userID) }
-        ChatKitReads.isOnScreen = { [weak host] roomID, threadRoot in
-            host?.isOnScreen(roomID: roomID, threadRootEventID: threadRoot) ?? false
-        }
-        ChatKitReads.seen = { [weak host] roomID, threadRoot, eventID, isPrivate in
-            host?.didSee(roomID: roomID, threadRootEventID: threadRoot, eventID: eventID, isPrivate: isPrivate)
-        }
+        // The one channel (ios#401): every question ChatKit asks outside a screen goes to this
+        // account's host, and reset() drops it with all of them.
+        ChatKitAccount.start(host: adapter(for: host))
         // The one receipt lookup (ios#412); a receipt from "Gelesen" that did not reach the server
         // says so (ios#379).
         ChatKitReadState.current = ReadState.shared
         ReadState.shared.failureNotice = { [weak host] text in host?.showMessage(text) }
-        ChatGIFLibrary.isOffered = { [weak host] roomID in host?.offersGIFs(roomID: roomID) ?? false }
-        ChatTextOnly.isTextOnly = { [weak host] roomID in host?.isTextOnly(roomID: roomID) ?? false }
-        ChatTextOnly.showHint = { [weak host] in host?.showMessage(ChatTextOnly.hint) }
-        ChatMentionScope.isDiscussionRoom = { [weak host] roomID in host?.isDiscussionRoom(roomID: roomID) ?? false }
-        ChatMentionScope.participants = { [weak host] roomID, rootEventID in
-            await host?.discussionParticipants(roomID: roomID, rootEventID: rootEventID) ?? []
-        }
-        ChatGIFLibrary.needsTags = { [weak host] sha256 in await host?.gifNeedsTags(sha256: sha256) ?? false }
-        ChatGIFLibrary.addTags = { [weak host] sha256, tags in await host?.tagGIF(sha256: sha256, tags: tags) }
-        ChatGIFLibrary.parseTags = { [weak host] text in host?.parseGIFTags(text) ?? ([], nil) }
     }
 
     func reset() {
         session = nil
         sessionUserID = nil
         hosts = [:]
+        // The last account's answers, all at once: contacts, reads, GIFs, text only, mentions,
+        // thread names, marks and notifications.
+        ChatKitAccount.end()
         ChatPostingNotice.shared.reset()
-        ChatKitContacts.share = nil
-        ChatKitReads.isOnScreen = nil
-        ChatKitReads.seen = nil
         ChatKitBots.ids = []
         ChatImported.reset()
         // The last account's read state, on disk and in memory (ios#378, ios#412).
@@ -73,10 +59,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
-        ChatThreadMarks.shared.set = nil
-        ChatThreadMarks.shared.refresh = nil
         ChatThreadFollows.shared.followed = []
-        ChatThreadFollows.shared.set = nil
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
@@ -154,17 +137,10 @@ final class ElementXChatScreens: ChatScreenProviding {
     func setPinnableRooms(_ roomIDs: Set<String>) {
         if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }
     }
-    func setThreadNameLoader(_ load: @escaping (_ roomID: String, _ rootEventID: String) -> Void) {
-        ChatKitThreadNames.shared.load = load
-    }
     func setThreadMarks(_ marked: Set<String>) {
         if ChatThreadMarks.shared.marked != marked { ChatThreadMarks.shared.marked = marked }
     }
-    func setThreadMarker(set: @escaping (_ roomID: String, _ rootEventID: String, _ marked: Bool) -> Void,
-                         refresh: @escaping () -> Void) {
-        ChatThreadMarks.shared.set = set
-        ChatThreadMarks.shared.refresh = refresh
-    }
+    func setFollowedThreads(_ followed: Set<String>) { ChatThreadFollows.shared.followed = followed }
 
     func refreshThreadReads() {
         session?.refreshThreadReads()
@@ -189,9 +165,10 @@ final class ElementXChatScreens: ChatScreenProviding {
     }
 }
 
-/// Hands ChatKit's navigation requests to the app's ChatHost.
+/// Hands everything ChatKit asks to the app's ChatHost: a screen's navigation and the account's
+/// answers. Without a host (the account is gone) each answer is ChatKit's own default.
 @MainActor
-private final class HostAdapter: ChatKitHost {
+final class HostAdapter: ChatKitHost {
     private weak var host: ChatHost?
 
     init(_ host: ChatHost) { self.host = host }
@@ -206,6 +183,37 @@ private final class HostAdapter: ChatKitHost {
         host?.pickGIF(roomID: roomID) { mxc, width, height, size in
             send(ChatGIF(mxc: mxc, width: width, height: height, size: size))
         }
+    }
+
+    func shareContact(userID: String) { host?.shareContact(userID: userID) }
+    func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
+        host?.didSee(roomID: roomID, threadRootEventID: threadRootEventID, eventID: eventID, isPrivate: isPrivate)
+    }
+    func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
+        host?.isOnScreen(roomID: roomID, threadRootEventID: threadRootEventID) ?? false
+    }
+    func offersGIFs(roomID: String) -> Bool { host?.offersGIFs(roomID: roomID) ?? false }
+    func gifNeedsTags(sha256: String) async -> Bool { await host?.gifNeedsTags(sha256: sha256) ?? false }
+    func tagGIF(sha256: String, tags: [String]) async { await host?.tagGIF(sha256: sha256, tags: tags) }
+    func parseGIFTags(_ text: String) -> (tags: [String], problem: String?) { host?.parseGIFTags(text) ?? ([], nil) }
+    func isTextOnly(roomID: String) -> Bool { host?.isTextOnly(roomID: roomID) ?? false }
+    func isDiscussionRoom(roomID: String) -> Bool { host?.isDiscussionRoom(roomID: roomID) ?? false }
+    func discussionParticipants(roomID: String, rootEventID: String) async -> Set<String> {
+        await host?.discussionParticipants(roomID: roomID, rootEventID: rootEventID) ?? []
+    }
+    func loadThreadName(roomID: String, rootEventID: String) { host?.loadThreadName(roomID: roomID, rootEventID: rootEventID) }
+    func mayRenameThread(roomID: String, rootEventID: String) async -> Bool {
+        await host?.mayRenameThread(roomID: roomID, rootEventID: rootEventID) ?? false
+    }
+    func renameThread(roomID: String, rootEventID: String, to name: String) async throws {
+        try await host?.renameThread(roomID: roomID, rootEventID: rootEventID, to: name)
+    }
+    func markThread(roomID: String, rootEventID: String, marked: Bool) {
+        host?.markThread(roomID: roomID, rootEventID: rootEventID, marked: marked)
+    }
+    func refreshThreadMarks() { host?.refreshThreadMarks() }
+    func followThread(roomID: String, rootEventID: String, on: Bool) {
+        host?.followThread(roomID: roomID, rootEventID: rootEventID, on: on)
     }
 }
 
