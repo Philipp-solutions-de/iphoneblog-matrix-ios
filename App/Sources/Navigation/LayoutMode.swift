@@ -64,7 +64,7 @@ enum LayoutMode: Equatable {
     #if DEBUG
     /// UI tests: IPHONEBLOG_FORCE_COMPACT_WIDTH=1 makes the window compact, as a Split View third or a
     /// narrow Stage Manager window would.
-    static let forcedCompact = ProcessInfo.processInfo.environment["IPHONEBLOG_FORCE_COMPACT_WIDTH"] == "1"
+    static let forcedCompact = TestSwitches.isOn("IPHONEBLOG_FORCE_COMPACT_WIDTH")
     #else
     static let forcedCompact = false
     #endif

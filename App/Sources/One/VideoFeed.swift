@@ -79,7 +79,7 @@ final class VideoFeedModel: ObservableObject {
     static func source(token: @escaping @Sendable () async -> String?,
                        refresh: @escaping TokenRetry.Refresh = { _ in nil }) -> VideoFeedSource {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["IPHONEBLOG_VIDEO_FEED_FIXTURE"] == "1" { return FixtureVideoFeedSource() }
+        if TestSwitches.isOn("IPHONEBLOG_VIDEO_FEED_FIXTURE") { return FixtureVideoFeedSource() }
         #endif
         return LiveVideoFeedSource(token: token, refresh: refresh)
     }

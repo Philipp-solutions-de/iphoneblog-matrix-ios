@@ -319,7 +319,7 @@ struct LiveEpisodesSource: EpisodesSource {
         // test fixture.
         var blog = Brand.blogWebURL
         #if DEBUG
-        if let override = ProcessInfo.processInfo.environment["IPHONEBLOG_BLOG_WEB"] { blog = override }
+        if let override = TestSwitches.value("IPHONEBLOG_BLOG_WEB") { blog = override }
         #endif
         guard let base = URL(string: blog), let components = URLComponents(url: base, resolvingAgainstBaseURL: false),
               let host = components.host else { return nil }
@@ -528,7 +528,7 @@ final class EpisodesModel: ObservableObject {
     static func source(token: @escaping @Sendable () async -> String?,
                        refresh: @escaping TokenRetry.Refresh = { _ in nil }) -> EpisodesSource {
         #if DEBUG
-        let env = ProcessInfo.processInfo.environment
+        let env = TestSwitches.environment
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
             return FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1",
                                          tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1",

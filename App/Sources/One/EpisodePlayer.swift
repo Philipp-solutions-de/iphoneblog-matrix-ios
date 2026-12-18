@@ -25,7 +25,7 @@ final class EpisodePlayer: ObservableObject {
     /// player still plays, so the tests still see it play. A device plays with sound always.
     static let muted: Bool = {
         #if targetEnvironment(simulator)
-        ProcessInfo.processInfo.environment["IPHONEBLOG_MUTED"] == "1"
+        TestSwitches.isOn("IPHONEBLOG_MUTED")
         #else
         false
         #endif

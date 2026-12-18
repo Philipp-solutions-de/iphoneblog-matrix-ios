@@ -60,3 +60,9 @@ A marker is 16 bytes or more, and both scripts refuse a shorter one: Swift keeps
 15 bytes or less inside the machine code, where grep can't find it. `test_gate` and
 `test-gate-beta` were such markers, so the Release check could not see them (December 2026).
 New debug-only code gets a marker line in the same commit.
+
+The app reads every launch environment switch and launch argument through `TestSwitches`
+(`App/Sources/TestSwitches.swift`, ios#408); `TestSwitchesTests` fails when another file in
+`App/Sources` reads `ProcessInfo` itself. The switch's name and its `#if DEBUG` stay where the
+switch is used, so the type carries no names into a Release build. `MatrixClientFactory` keeps
+its own read of `IPHONEBLOG_HOMESERVER`: the extensions compile it without `TestSwitches`.
