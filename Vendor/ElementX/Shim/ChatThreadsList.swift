@@ -754,8 +754,8 @@ struct ChatThreadsListView: View {
     @Environment(\.chatKitWide) private var wide
     /// Threads the reader may name (asked as their rows appear), the one being named, its draft.
     @State private var renamable: Set<String> = []
-    @State private var renaming: ChatThreadEntry?
-    @State private var draft = ""
+    /// The rename alert's request (ThreadRename, the one way to rename a thread, #392).
+    @State private var rename: ThreadRename?
     let mediaProvider: MediaProviderProtocol?
     let open: (ChatThreadEntry) -> Void
     /// Cards or two-line rows, switched in place and kept (Thorsten, 2026-12-06, design A2).
@@ -859,19 +859,12 @@ struct ChatThreadsListView: View {
                                        description: Text(ChatKitStrings.noThreadsText))
             }
         }
-        .alert(renaming.flatMap { threadNames.name(roomID: $0.roomID, rootEventID: $0.rootEventID) } == nil
-               ? "Thread benennen" : "Namen ändern",
-               isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $draft)
-            Button("Abbrechen", role: .cancel) { renaming = nil }
-            Button("Sichern") {
-                let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let entry = renaming, !name.isEmpty {
-                    Task { try? await threadNames.rename?(entry.roomID, entry.rootEventID, name) }
-                }
-                renaming = nil
-            }
-        }
+        .threadRenameAlert($rename,
+                           current: { threadNames.name(roomID: $0, rootEventID: $1) },
+                           save: { roomID, rootEventID, name in
+                               guard let send = threadNames.rename else { throw CancellationError() }
+                               try await send(roomID, rootEventID, name)
+                           })
         .task { await model.start() }
         // The web or another device may have pinned or hidden something since.
         .onAppear {
@@ -1017,18 +1010,18 @@ struct ChatThreadsListView: View {
                     }
                 }
             }
-            // iPad: naming lives here, as its thread card has no header (ThreadHeader on iPhone).
+            // iPad: naming lives here, as its thread card has no header and no thread menu
+            // (ThreadNameMenu on iPhone); the same alert (ThreadRename, #392).
             if wide, renamable.contains(entry.id) {
                 let current = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
                 Section {
                     Button {
-                        draft = current ?? ""
-                        renaming = entry
+                        rename = .edit(roomID: entry.roomID, rootEventID: entry.rootEventID, current: current)
                     } label: {
                         Label(current == nil ? "Thread benennen" : "Namen ändern", systemImage: "pencil")
                     }
                     if current != nil {
-                        Button(role: .destructive) { Task { try? await threadNames.rename?(entry.roomID, entry.rootEventID, "") } } label: {
+                        Button(role: .destructive) { rename = .remove(roomID: entry.roomID, rootEventID: entry.rootEventID) } label: {
                             Label("Namen entfernen", systemImage: "xmark")
                         }
                     }
