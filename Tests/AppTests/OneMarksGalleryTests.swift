@@ -14,16 +14,18 @@ final class OneMarksGalleryTests: XCTestCase {
         for marks in OneRooms.Marks.allCases {
             for scheme in [ColorScheme.light, .dark] {
                 for (suffix, size) in sizes {
-                    let view = OneMarksGallery(marks: marks)
-                        .environment(\.colorScheme, scheme)
-                        .environment(\.dynamicTypeSize, size)
-                    let renderer = ImageRenderer(content: view)
-                    renderer.scale = 3
-                    let image = try XCTUnwrap(renderer.uiImage, "\(marks) \(scheme)")
                     let name = "\(marks.rawValue)-\(scheme == .dark ? "dark" : "light")\(suffix).png"
-                    try XCTUnwrap(image.pngData()).write(to: folder.appendingPathComponent(name))
+                    try render(OneMarksGallery(marks: marks), scheme, size, to: folder.appendingPathComponent(name))
+                    try render(FoyerMarksGallery(marks: marks), scheme, size, to: folder.appendingPathComponent("ipad-" + name))
                 }
             }
         }
+    }
+
+    private func render(_ view: some View, _ scheme: ColorScheme, _ size: DynamicTypeSize, to url: URL) throws {
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, size))
+        renderer.scale = 3
+        let image = try XCTUnwrap(renderer.uiImage, url.lastPathComponent)
+        try XCTUnwrap(image.pngData()).write(to: url)
     }
 }
