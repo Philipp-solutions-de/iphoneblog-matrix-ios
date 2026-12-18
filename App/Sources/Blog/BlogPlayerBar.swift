@@ -23,7 +23,7 @@ enum BlogPlayerBar {
           border-radius: 16px; background: #F2F3F3; color: #111; font: -apple-system-body;
           font-family: -apple-system, system-ui; -webkit-user-select: none; user-select: none; }
         .ipb-play { flex: none; width: 48px; height: 48px; border-radius: 24px; border: 0; padding: 0;
-          background: #0F7D78; color: #fff; display: flex; align-items: center; justify-content: center; }
+          background: #149791; color: #fff; display: flex; align-items: center; justify-content: center; }
         .ipb-play svg { width: 20px; height: 20px; fill: #fff; }
         .ipb-main { flex: 1; min-width: 0; }
         .ipb-title { font-size: 15px; font-weight: 600; line-height: 1.25; white-space: nowrap;
@@ -31,7 +31,7 @@ enum BlogPlayerBar {
         .ipb-track { position: relative; height: 18px; margin-top: 4px; }
         .ipb-line { position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px;
           background: rgba(0,0,0,0.12); overflow: hidden; }
-        .ipb-fill { height: 100%; width: 0; background: #0F7D78; border-radius: 2px; }
+        .ipb-fill { height: 100%; width: 0; background: #149791; border-radius: 2px; }
         .ipb-time { display: flex; justify-content: space-between; font-size: 12px; color: #6b6b6b;
           font-variant-numeric: tabular-nums; }
         .ipb-video { position: relative; cursor: pointer; }
@@ -48,11 +48,11 @@ enum BlogPlayerBar {
         .ipb-full { flex: none; width: 44px; height: 44px; border: 0; padding: 0; background: none;
           display: flex; align-items: center; justify-content: center; }
         .ipb-full svg { width: 22px; height: 22px; fill: #6b6b6b; }
-        .ipb-one .ipb-play, .ipb-one .ipb-fill { background: #C4434A; }
+        .ipb-one .ipb-play, .ipb-one .ipb-fill { background: #DA505A; }
         @media (prefers-color-scheme: dark) {
           .ipb-bar { background: #1E2121; color: #f2f2f2; }
-          .ipb-play { background: #3DB8B1; }
-          .ipb-fill { background: #3DB8B1; }
+          .ipb-play { background: #1B9791; }
+          .ipb-fill { background: #1B9791; }
           .ipb-one .ipb-play, .ipb-one .ipb-fill { background: #EB686E; }
           .ipb-line { background: rgba(255,255,255,0.16); }
           .ipb-time { color: #9a9a9a; }

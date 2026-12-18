@@ -13,17 +13,25 @@ enum Theme {
     // Until 2026-12-04 every teal turned red there (2026-11-20: "Alles was #one ist ist in dem
     // Rot-ton"); the trait stays, so the switch is one line.
 
-    /// Buttons, links, the selected tab: teal dark enough for white text (dark: brighter).
-    static let teal = dynamic(light: 0x0F7D78, dark: 0x3DB8B1, oneLight: 0xC4434A, oneDark: 0xEB686E)
-    /// The blog's teal for titles and small accents.
-    static let tealBright = dynamic(light: 0x149791, dark: 0x1B9791, oneLight: 0xEB686E, oneDark: 0xEB686E)
+    // **The four brand colours** (ios#464, Thorsten 2026-12-18: "Colors are defined in the
+    // iphoneblog design system"): teal #149791 light / #1B9791 dark for everything, red #DA505A
+    // light / #EB686E dark for #one only, as on the website and in the web chat. Any other teal
+    // or red is a bug (BrandColoursTests). Text on a filled teal or red is white, as the design
+    // system says; the darker shades for white text (#0F7D78, #C4434A) are gone.
+    static let brandTeal: (light: UInt32, dark: UInt32) = (0x149791, 0x1B9791)
+    static let brandRed: (light: UInt32, dark: UInt32) = (0xDA505A, 0xEB686E)
+
+    /// Buttons, links, the selected tab.
+    static let teal = brand(brandTeal)
+    /// The blog's teal for titles and small accents: the same teal.
+    static let tealBright = brand(brandTeal)
     /// Filled buttons (white text on it).
-    static let button = dynamic(light: 0x0F7D78, dark: 0x1B9791, oneLight: 0xC4434A, oneDark: 0xC4434A)
-    /// Unread badges on the tabs and a mention of you: white on this teal, 5:1 in both modes.
-    static let badge = dynamic(light: 0x0F7D78, dark: 0x0F7D78, oneLight: 0xC4434A, oneDark: 0xC4434A)
+    static let button = brand(brandTeal)
+    /// Unread badges on the tabs and a mention of you: white on the teal.
+    static let badge = brand(brandTeal)
     /// The bot marks ("Bot" pill, a bot's name): teal everywhere, inside #one too (Thorsten,
-    /// 2026-11-20), so the one teal that has no #one variant.
-    static let bot = dynamic(light: 0x0F7D78, dark: 0x3DB8B1)
+    /// 2026-11-20).
+    static let bot = dynamic(light: brandTeal.light, dark: brandTeal.dark)
     /// Soft teal behind a mention and the Diskussion chip.
     static let tealSoft = dynamic(light: 0xE3F2F1, dark: 0x16302F, oneLight: 0xFDECED, oneDark: 0x2E1819)
     /// The colour rule (Thorsten, 2026-11-16): teal (the blog's $linkcolor #149791) is the colour
@@ -31,13 +39,14 @@ enum Theme {
     /// default avatars. Coral (the blog's $goldcolor #eb686e) marks only what belongs to #one,
     /// sign-in included: the Anmelden buttons, the #one-Chat lock, #one hints and upgrade
     /// links. `coral` for marks, `coralText` for coral words, `coralButton` for filled buttons.
-    static let coral = dynamic(light: 0xEB686E, dark: 0xEB686E)
-    static let coralText = dynamic(light: 0xC4434A, dark: 0xEF8A8F)
-    static let coralButton = dynamic(light: 0xC4434A, dark: 0xC4434A)
+    /// All three are the brand red since ios#464.
+    static let coral = dynamic(light: brandRed.light, dark: brandRed.dark)
+    static let coralText = coral
+    static let coralButton = coral
     static let coralSoft = dynamic(light: 0xFDECED, dark: 0x2E1819)
     /// The #one tab's own red (#306, test chat 2026-12-09: "no teal on the #one tab"): the
     /// highlight behind rooms with new posts, their counts, the tab's badge in the tab bar, the
-    /// Videos list's top lines (#302). The blog's $goldcolor, #EB686E, in both modes.
+    /// Videos list's top lines (#302). The brand red (#DA505A light, #EB686E dark).
     static let oneAccent = coral
     /// Behind a room tile with new posts on the #one hub: a breath of the #one red.
     static let oneHighlight = coralSoft
@@ -50,7 +59,7 @@ enum Theme {
     /// than the line, clearly visible on the page): iOS's systemGray5.
     static let roomPill = dynamic(light: 0xE5E5EA, dark: 0x2C2C2E)
     /// The open room's pill: the app's teal, not the #one red (Thorsten, 2026-12-06, a deliberate
-    /// exception for the pills), the shade with 5:1 for its white text in both modes.
+    /// exception for the pills), white text on it.
     static let roomPillOpen = badge
     /// An unread mention's row: a breath of teal.
     static let unread = dynamic(light: 0xF0F8F7, dark: 0x142221, oneLight: 0xFDF3F3, oneDark: 0x241617)
@@ -78,11 +87,10 @@ enum Theme {
     /// Badge for "new, but not for you".
     static let quietBadge = dynamic(light: 0xECEFF0, dark: 0x2A2A2A)
 
-    /// Initials avatars: one colour per name, always the same. Teal and neutral only (the colour
-    /// rule above); every one carries white initials at 4.5:1 or better.
-    /// Inside #one the teal ones turn red of the same weight.
-    static let avatarColors: [Color] = [(0x0F7D78, 0xC4434A), (0x3A6F6C, 0x8E4A4D), (0x5C6B6A, 0x6E5E5F), (0x0B6662, 0xA3363C),
-                                        (0x4F5A5C, 0x5E5455), (0x2F7F7A, 0xB04A50), (0x646464, 0x646464)]
+    /// Initials avatars: one colour per name, always the same. The brand teal and greys only
+    /// (the colour rule above, ios#464: no other teal); white initials on each.
+    static let avatarColors: [Color] = [brand(brandTeal)]
+        + [(0x5C6B6A, 0x6E5E5F), (0x4F5A5C, 0x5E5455), (0x646464, 0x646464)]
         .map { dynamic(light: $0.0, dark: $0.0, oneLight: $0.1, oneDark: $0.1) }
 
     // MARK: Type (system font throughout)
@@ -137,6 +145,11 @@ enum Theme {
     }
 
     // MARK: Helpers
+
+    /// A brand teal with the brand red as its #one variant (the #one tint is off, see `dynamic`).
+    private static func brand(_ colour: (light: UInt32, dark: UInt32)) -> Color {
+        dynamic(light: colour.light, dark: colour.dark, oneLight: brandRed.light, oneDark: brandRed.dark)
+    }
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
