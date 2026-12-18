@@ -1209,7 +1209,7 @@ struct OneRooms: View {
     /// Thorsten to choose from). `today` is the look before: the red tint and count for both, an
     /// "@" for a mention. In the others a mention is a red bubble with the count of mentions only.
     enum Marks: String, CaseIterable, Identifiable {
-        case today, dim, border, dot
+        case today, dim, border, borderSoft, dot
         var id: String { rawValue }
         static let key = "oneTileMarks"
 
@@ -1218,6 +1218,7 @@ struct OneRooms: View {
             case .today: "Heute"
             case .dim: "A: Gelesenes gedimmt"
             case .border: "B: Rahmen bei Neuem"
+            case .borderSoft: "B2: Rahmen, Rot 50 %"
             case .dot: "C: Punkt bei Neuem"
             }
         }
@@ -1320,7 +1321,7 @@ struct OneRooms: View {
                     .frame(minWidth: 22, minHeight: 22)
                     .background(Theme.oneAccent, in: Capsule())
             }
-        case .dim, .border, .dot:
+        case .dim, .border, .borderSoft, .dot:
             if item.mention {
                 // The darker #one red: white on it 5:1 (the lighter one gives 3:1).
                 Text(Self.count(item.mentions))
@@ -1328,7 +1329,7 @@ struct OneRooms: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7)
                     .frame(minWidth: 22, minHeight: 22)
-                    .background(Theme.coralButton, in: Capsule())
+                    .background(mentionColor, in: Capsule())
             } else if marks == .dot, isNew(item) {
                 Circle().fill(Theme.teal)
                     .frame(width: 11, height: 11)
@@ -1344,8 +1345,13 @@ struct OneRooms: View {
     @ViewBuilder private func frame(_ item: Item) -> some View {
         if marks == .border, isNew(item) {
             CardShape.shape.strokeBorder(Theme.teal, lineWidth: 2)
+        } else if marks == .borderSoft, isNew(item) {
+            CardShape.shape.strokeBorder(Theme.oneAccent.opacity(0.5), lineWidth: 2)
         }
     }
+
+    /// B2 (phlp, 2026-12-18: "im iphoneblog-one rot aber mit 50% alpha"): bubble and frame softer.
+    private var mentionColor: Color { marks == .borderSoft ? Theme.oneAccent.opacity(0.5) : Theme.coralButton }
 
     private func iconColor(_ item: Item) -> Color {
         marks == .dim && !isNew(item) ? Theme.ink3 : Theme.coral
