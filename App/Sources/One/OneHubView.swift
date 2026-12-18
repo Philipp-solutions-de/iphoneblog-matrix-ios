@@ -1209,7 +1209,7 @@ struct OneRooms: View {
     /// Thorsten to choose from). `today` is the look before: the red tint and count for both, an
     /// "@" for a mention. In the others a mention is a red bubble with the count of mentions only.
     enum Marks: String, CaseIterable, Identifiable {
-        case today, dim, border, borderSoft, borderGrey, dot
+        case today, dim, border, borderSoft, borderGrey, borderLight, dot
         var id: String { rawValue }
         static let key = "oneTileMarks"
 
@@ -1220,6 +1220,7 @@ struct OneRooms: View {
             case .border: "B: Rahmen bei Neuem"
             case .borderSoft: "B2: Rahmen, Rot 50 %"
             case .borderGrey: "B3: grauer Rahmen, volles Rot"
+            case .borderLight: "B4: hellerer Rahmen, volles Rot"
             case .dot: "C: Punkt bei Neuem"
             }
         }
@@ -1322,7 +1323,7 @@ struct OneRooms: View {
                     .frame(minWidth: 22, minHeight: 22)
                     .background(Theme.oneAccent, in: Capsule())
             }
-        case .dim, .border, .borderSoft, .borderGrey, .dot:
+        case .dim, .border, .borderSoft, .borderGrey, .borderLight, .dot:
             if item.mention {
                 // The darker #one red: white on it 5:1 (the lighter one gives 3:1).
                 Text(Self.count(item.mentions))
@@ -1350,6 +1351,8 @@ struct OneRooms: View {
             CardShape.shape.strokeBorder(Theme.oneAccent.opacity(0.5), lineWidth: 2)
         } else if marks == .borderGrey, isNew(item) {
             CardShape.shape.strokeBorder(Theme.ink3, lineWidth: 2)
+        } else if marks == .borderLight, isNew(item) {
+            CardShape.shape.strokeBorder(Self.lightFrame, lineWidth: 2)
         }
     }
 
@@ -1358,10 +1361,14 @@ struct OneRooms: View {
     private var mentionColor: Color {
         switch marks {
         case .borderSoft: Theme.oneAccent.opacity(0.5)
-        case .borderGrey: Theme.oneAccent
+        case .borderGrey, .borderLight: Theme.oneAccent
         default: Theme.coralButton
         }
     }
+
+    /// B4 (phlp, 2026-12-18: "Die border ist zu stark … 25% heller"): B3's grey moved a quarter of
+    /// the way to the tile's ground, #6E6E6E → #929292 light, #8A8A8A → #6E6E6E dark.
+    static let lightFrame = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x6E6E6E) : UIColor(hex: 0x929292) })
 
     private func iconColor(_ item: Item) -> Color {
         marks == .dim && !isNew(item) ? Theme.ink3 : Theme.coral
