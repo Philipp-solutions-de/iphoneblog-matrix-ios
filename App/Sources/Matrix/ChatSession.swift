@@ -4,7 +4,6 @@ import MatrixRustSDK
 import os
 import OSLog
 import UIKit
-import UserNotifications
 
 /// A signed-in account: the client, its sync loop, the room list and push.
 /// It is the `ChatHost` the conversation views in Vendor/ talk to.
@@ -55,7 +54,7 @@ final class ChatSession: ObservableObject, ChatHost {
     private var oneRoomID: String?
     private var membershipWatch: AnyCancellable?
     private var membershipTimer: Task<Void, Never>?
-    private var badgeWatch: AnyCancellable?
+    var badgeWatch: AnyCancellable?
     private var oneRoomNames: AnyCancellable?
     /// Called once AuthGuard is sure the session is over (AppModel signs out).
     var onAuthLost: (() -> Void)?
@@ -280,18 +279,8 @@ final class ChatSession: ObservableObject, ChatHost {
         oneRoomNames = rooms.$rooms
             .receive(on: RunLoop.main)
             .sink { [weak self] summaries in self?.nameOneRooms(from: summaries) }
-        // Für dich's badge and the app icon: one number, its unread notifications, in messages
-        // (ios#413). The #one tab has no badge; each room's mention count follows the mentions.
-        badgeWatch = mentions.$items
-            .receive(on: RunLoop.main)
-            .sink { [weak self] items in
-                guard let self else { return }
-                let byRoom = items.filter { $0.unread && $0.highlight }.reduce(into: [String: Int]()) { $0[$1.roomID, default: 0] += 1 }
-                self.rooms.serverMentions = byRoom
-                let unread = ForYouModel.count(items)
-                if router.forYouBadge != unread { router.forYouBadge = unread }
-                self.setIconBadge(unread)
-            }
+        // Für dich's badge, the rooms' mention counts and the app icon (ChatSession+Badge).
+        watchBadge()
         membershipTimer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
@@ -686,30 +675,10 @@ final class ChatSession: ObservableObject, ChatHost {
         }
     }
 
-    // MARK: The app icon's badge
-
-    /// The app icon's number is Für dich's (ios#413; Thorsten 2026-12-15: "Für dich only"), not
-    /// the sum of the tab badges, while the app runs. A push sets it to the
-    /// server's unread count, and the app never set it back: with everything read, the icon
-    /// kept its "1" (Thorsten, #bugs 2026-12-02, "In the App all is read."). Zero clears it.
-    private func setIconBadge(_ count: Int) {
-        writeIconBadge(iconBadge.update(count))
-    }
-
-    /// Back in front: a push may have set the icon while the app was away, so the app's count
-    /// goes on it again, even when that count has not changed (ios#366).
-    private func iconMayHaveChanged() {
-        writeIconBadge(iconBadge.iconMayHaveChanged())
-    }
-
-    private func writeIconBadge(_ count: Int?) {
-        guard let count else { return }
-        router.iconBadge = count
-        Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
-    }
+    // MARK: The app icon's badge (ChatSession+Badge)
 
     /// What the app last wrote on the icon, and its own count (IconBadge).
-    private var iconBadge = IconBadge()
+    var iconBadge = IconBadge()
     private var foregroundWatch: NSObjectProtocol?
 
     // MARK: GIFs aus dem Chat
