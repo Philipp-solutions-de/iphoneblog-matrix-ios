@@ -42,4 +42,5 @@ struct OneMarksGallery: View {
 #Preview("A") { OneMarksGallery(marks: .dim) }
 #Preview("B") { OneMarksGallery(marks: .border) }
 #Preview("C") { OneMarksGallery(marks: .dot) }
+#Preview("C2") { OneMarksGallery(marks: .dotRed) }
 #endif

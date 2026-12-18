@@ -228,7 +228,7 @@ private struct FoyerRoomRow: View {
         if chosen { return .white }
         switch marks {
         case .dim: return unread ? Theme.ink : Theme.ink3
-        case .dot: return unread ? Theme.ink : Theme.ink2
+        case .dot, .dotRed: return unread ? Theme.ink : Theme.ink2
         default: return .primary
         }
     }
@@ -250,8 +250,8 @@ private struct FoyerRoomRow: View {
                 .overlay(alignment: .topTrailing) {
                     if marks != .today, mentions > 0 {
                         mentionBubble(10).offset(x: 4, y: -4)
-                    } else if unread, marks == .today || marks == .dot {
-                        Circle().fill(chosen && marks != .today ? Color.white : Theme.teal).frame(width: 8, height: 8)
+                    } else if unread, marks == .today || marks.isDot {
+                        Circle().fill(chosen && marks != .today ? Color.white : marks.dotColor).frame(width: 8, height: 8)
                     }
                 }
                 .accessibilityLabel(label)
@@ -265,14 +265,14 @@ private struct FoyerRoomRow: View {
         Label {
             HStack {
                 Text(Self.hashName(name))
-                    .fontWeight(marks == .dot && unread && !chosen ? .semibold : nil)
+                    .fontWeight(marks.isDot && unread && !chosen ? .semibold : nil)
                     .foregroundStyle(nameColor)
                 Spacer()
                 if marks != .today {
                     if mentions > 0 {
                         mentionBubble(12)
-                    } else if marks == .dot, unread {
-                        Circle().fill(chosen ? Color.white : Theme.teal).frame(width: 10, height: 10)
+                    } else if marks.isDot, unread {
+                        Circle().fill(chosen ? Color.white : marks.dotColor).frame(width: 10, height: 10)
                     }
                 } else if let summary, summary.unreadMentions > 0 {
                     Text("@").font(.subheadline.weight(.bold)).foregroundStyle(chosen ? .white : Theme.teal)

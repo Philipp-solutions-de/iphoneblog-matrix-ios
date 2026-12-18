@@ -1209,7 +1209,7 @@ struct OneRooms: View {
     /// Thorsten to choose from). `today` is the look before: the red tint and count for both, an
     /// "@" for a mention. In the others a mention is a red bubble with the count of mentions only.
     enum Marks: String, CaseIterable, Identifiable {
-        case today, dim, border, borderSoft, borderGrey, borderLight, dot
+        case today, dim, border, borderSoft, borderGrey, borderLight, dot, dotRed
         var id: String { rawValue }
         static let key = "oneTileMarks"
 
@@ -1222,8 +1222,15 @@ struct OneRooms: View {
             case .borderGrey: "B3: grauer Rahmen, volles Rot"
             case .borderLight: "B4: hellerer Rahmen, volles Rot"
             case .dot: "C: Punkt bei Neuem"
+            case .dotRed: "C2: roter Punkt bei Neuem"
             }
         }
+
+        /// C and C2 differ only in the dot's colour.
+        var isDot: Bool { self == .dot || self == .dotRed }
+
+        /// C2 (phlp, 2026-12-18: "wo der Dot nicht Teal ist sondern iphoneblog-one rot").
+        var dotColor: Color { self == .dotRed ? Theme.oneAccent : Theme.teal }
     }
 
     let items: [Item]
@@ -1311,7 +1318,7 @@ struct OneRooms: View {
 
     private func isNew(_ item: Item) -> Bool { item.badge > 0 || item.mention }
 
-    /// The top right of a tile: the count today; a mention's red bubble; in C the teal dot.
+    /// The top right of a tile: the count today; a mention's red bubble; in C the teal dot, in C2 a red one.
     @ViewBuilder private func mark(_ item: Item, todayMention: Bool) -> some View {
         switch marks {
         case .today:
@@ -1323,7 +1330,7 @@ struct OneRooms: View {
                     .frame(minWidth: 22, minHeight: 22)
                     .background(Theme.oneAccent, in: Capsule())
             }
-        case .dim, .border, .borderSoft, .borderGrey, .borderLight, .dot:
+        case .dim, .border, .borderSoft, .borderGrey, .borderLight, .dot, .dotRed:
             if item.mention {
                 // The darker #one red: white on it 5:1 (the lighter one gives 3:1).
                 Text(Self.count(item.mentions))
@@ -1332,8 +1339,8 @@ struct OneRooms: View {
                     .padding(.horizontal, 7)
                     .frame(minWidth: 22, minHeight: 22)
                     .background(mentionColor, in: Capsule())
-            } else if marks == .dot, isNew(item) {
-                Circle().fill(Theme.teal)
+            } else if marks.isDot, isNew(item) {
+                Circle().fill(marks.dotColor)
                     .frame(width: 11, height: 11)
                     .frame(minWidth: 22, minHeight: 22)
             }
@@ -1377,13 +1384,13 @@ struct OneRooms: View {
     private func nameColor(_ item: Item) -> Color {
         switch marks {
         case .dim: isNew(item) ? Theme.ink : Theme.ink3
-        case .dot: isNew(item) ? Theme.ink : Theme.ink2
+        case .dot, .dotRed: isNew(item) ? Theme.ink : Theme.ink2
         default: Theme.ink
         }
     }
 
     private func nameWeight(_ item: Item) -> Font.Weight {
-        marks == .dot && !isNew(item) ? .medium : .bold
+        marks.isDot && !isNew(item) ? .medium : .bold
     }
 
     private func accessibilityText(_ item: Item, name: String) -> String {
