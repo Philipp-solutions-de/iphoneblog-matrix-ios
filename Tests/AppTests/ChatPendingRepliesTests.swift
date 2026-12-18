@@ -22,6 +22,19 @@ final class ChatPendingRepliesTests: XCTestCase {
         XCTAssertEqual(book.replies[0].state, .sending)
     }
 
+    /// A quote-reply in a thread keeps the message it quotes while it sends (issue 430), so its
+    /// row shows the quote before the event is back.
+    func testAQuoteReplyKeepsItsQuoteWhileItSends() {
+        var book = PendingReplyBook()
+        book.add(PendingReply(id: "a", roomID: "!r", threadRootID: "$root", body: "Genau", html: nil, createdAt: .now,
+                              quotedEventID: "$quoted"))
+        book.add(reply("b"))
+        book.noteLocal(roomID: "!r", transactionID: "t1")
+        let open = book.open(roomID: "!r", threadRootID: "$root", timelineEventIDs: [])
+        XCTAssertEqual(open.map(\.quotedEventID), ["$quoted", nil])
+        XCTAssertEqual(open.first?.transactionID, "t1")
+    }
+
     func testTheRealEventReplacesTheRowNeverBoth() {
         var book = PendingReplyBook()
         book.add(reply("a"))

@@ -29,6 +29,8 @@ nonisolated struct PendingReply: Equatable, Identifiable {
     let createdAt: Date
     var transactionID: String?
     var state: State = .sending
+    /// The message a quote-reply quotes (issue 430); its row shows the quote while it sends.
+    var quotedEventID: String?
 
     var eventID: String? {
         if case .sent(let eventID) = state { return eventID }
@@ -155,9 +157,10 @@ final class ChatPendingReplies {
         })
     }
 
-    func add(roomID: String, threadRootID: String, body: String, html: String?) -> String {
+    func add(roomID: String, threadRootID: String, body: String, html: String?, quotedEventID: String? = nil) -> String {
         let id = UUID().uuidString
-        book.add(PendingReply(id: id, roomID: roomID, threadRootID: threadRootID, body: body, html: html, createdAt: .now))
+        book.add(PendingReply(id: id, roomID: roomID, threadRootID: threadRootID, body: body, html: html, createdAt: .now,
+                              quotedEventID: quotedEventID))
         changes.send(roomID)
         return id
     }

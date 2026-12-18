@@ -709,6 +709,8 @@ enum ChatKitStrings {
     /// A channel's name with one "#" and no space (Thorsten, 2026-12-01: "#bugs statt # bugs"): "#Fotos", and "#one-Chat" as it is (it carries its own).
     static func channel(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
     static let replyPlaceholder = "Antworten…"
+    /// A message's menu: reply with the message quoted above, as the web shows it (issue 430).
+    static let quoteReply = "Mit Zitat antworten"
     static let unread = "ungelesen"
     /// The Threads list's swipe actions (asked for on 2026-12-05).
     static let pin = "Anpinnen"
