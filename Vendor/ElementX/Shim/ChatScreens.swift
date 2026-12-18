@@ -465,6 +465,7 @@ private struct ChatRoomScreen: View {
                 FloatingDateBadge(dateText: timelineContext.floatingDate?.formattedDateSeparator()) {
                     timelineContext.send(viewAction: .scrollToFirstItemForCurrentDate)
                 }
+                .accessibilityIdentifier("room.floatingDate")
                 .padding(.top, 13)
             }
             .overlay(alignment: .bottom) {
