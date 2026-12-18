@@ -63,7 +63,8 @@ struct SiteSearchField: ViewModifier {
     /// The field active, with the keyboard up.
     @FocusState private var focused: Bool
 
-    private var prompt: String { model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen" }
+    /// No placeholder: the field stays empty until the reader types (ios#458, agreed 2026-12-17).
+    private let prompt = ""
 
     func body(content: Content) -> some View {
         if layout.isWide {
@@ -146,10 +147,9 @@ struct SiteSearchResultsList: View {
                     ContentUnavailableView("#\(room.name) durchsuchen", systemImage: "magnifyingglass",
                                            description: Text("Nur Nachrichten aus diesem Raum."))
                 } else if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    ContentUnavailableView(model.signedIn ? "Blog und #one durchsuchen" : "Blog durchsuchen",
-                                           systemImage: "magnifyingglass",
-                                           description: Text(model.signedIn ? "Beiträge, Videos, Links und Foyer."
-                                                                            : "Beiträge, Links und Diskussionen."))
+                    // Just the heading, with no line under it (ios#458, agreed 2026-12-17): a line
+                    // naming the kinds was wrong once a filter was set.
+                    ContentUnavailableView("Suche", systemImage: "magnifyingglass")
                 } else {
                     SiteSearchStatus(model: model)
                 }

@@ -188,6 +188,30 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "the mini player did not come back after Ich")
     }
 
+    /// The iPhone #one hub, the tab's root, scrolls its last row of tiles out from under the mini
+    /// player (ios#459, Kyrios 2026-12-18: "Overlay vom miniplayer im weg. Und man kann nicht
+    /// scrollen."). The room the tab keeps on its NavigationStack never reached the hub's scroll
+    /// view; the pushed screens (#242) have their own.
+    func testHubsLastTilesClearTheMiniPlayer() throws {
+        let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
+                             extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
+                                     "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
+        let mini = try playPodcastFromTheHub(app)
+        let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.threads', 'one.videos.all'}"))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 60), "no tiles on the hub")
+        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
+        sleep(2)
+        attach(app, "hub-end-above-mini-player")
+        XCTAssertTrue(mini.exists, "the mini player went away")
+        let window = app.windows.firstMatch.frame
+        let shown = tiles.allElementsBoundByIndex.filter { $0.exists && $0.frame.height > 0 && $0.frame.minY < window.maxY }
+        let last = try XCTUnwrap(shown.max { $0.frame.maxY < $1.frame.maxY }, "no tile on screen at the hub's end")
+        XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY,
+                                 "the last tile (\(last.identifier)) ends at \(last.frame.maxY), under the mini player from \(mini.frame.minY)")
+        XCTAssertTrue(last.isHittable, "the last tile (\(last.identifier)) cannot be tapped")
+        app.buttons["miniplayer.close"].tap()
+    }
+
     /// A playing video's page swiped down: the video goes on in the mini player, as YouTube's
     /// (Thorsten, 2026-12-09), and a tap on it brings the page back.
     func testSwipingDownAPlayingVideoGoesToTheMiniPlayer() throws {
