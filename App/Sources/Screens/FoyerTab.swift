@@ -18,8 +18,8 @@ struct FoyerTab: View {
         roomList = session.rooms
     }
 
-    /// The rooms a member can open, in #one's order.
-    private var rooms: [ChatSession.OneRoom] { session.oneRooms.filter { !$0.locked } }
+    /// The rooms the Foyer lists, in #one's order (`OneRoomList`).
+    private var rooms: [ChatSession.OneRoom] { OneRoomList.rooms(session.oneRooms, in: .foyer) }
 
     /// A new choice in the sidebar starts its detail from the top.
     private var selection: Binding<Router.FoyerItem?> {
@@ -204,16 +204,9 @@ private struct FoyerRoomRow: View {
             HStack {
                 Text(Self.hashName(name))
                 Spacer()
-                if let summary, summary.unreadMentions > 0 {
-                    Text("@").font(.subheadline.weight(.bold)).foregroundStyle(chosen ? .white : Theme.teal)
-                } else if let summary, summary.unreadMessages > 0 {
-                    // A count in a round badge, as Mail and Messages mark unread.
-                    Text(summary.unreadMessages > 99 ? "99+" : "\(summary.unreadMessages)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(chosen ? Theme.teal : .white)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(chosen ? Color.white : Theme.teal, in: Capsule())
+                if let summary, RoomBadge.shows(count: summary.unreadMessages, mention: summary.unreadMentions > 0,
+                                                look: .foyer(chosen: chosen)) {
+                    RoomBadge(count: summary.unreadMessages, mention: summary.unreadMentions > 0, look: .foyer(chosen: chosen))
                 }
             }
         } icon: {

@@ -18,6 +18,9 @@ MediathekUITests/testLongPressOnFuerDichTabReadsEverything
 MediathekUITests/testMiniPlayerTakesRoomOnlyWhereItStands
 MediathekUITests/testAThreadInTheFoyerKeepsItsBarInTheCard
 
+# The Foyer lists the hub's rooms: one rule for both (ios#390)
+MediathekUITests/testTheFoyerListsTheHubsRooms
+
 # The Blog page and an article clear the iPad's bars
 BlogLoadUITests/testPageTopsAndSidesClearTheBars
 

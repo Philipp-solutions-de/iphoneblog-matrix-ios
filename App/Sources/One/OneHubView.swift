@@ -1152,7 +1152,7 @@ extension OneRooms {
                                badge: threads.filter(forYou.isUnread).count, mention: false,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
-        for room in session.oneRooms {
+        for room in OneRoomList.rooms(session.oneRooms, in: .tiles) {
             let found = roomList.rooms.first { $0.id == room.id }
             items.append(.init(id: room.id, name: room.name, threads: false,
                                badge: found?.unreadMessages ?? 0, mention: (found?.unreadMentions ?? 0) > 0,
@@ -1213,12 +1213,8 @@ struct OneRooms: View {
                 .lineLimit(1)
             Spacer(minLength: 0)
             if unread {
-                Text(item.badge > 99 ? "99+" : "\(item.badge)")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .frame(minWidth: 22, minHeight: 22)
-                    .background(Theme.oneAccent, in: Capsule())
+                // No "@" on a wide tile: Videos and Threads have no mentions of their own.
+                RoomBadge(count: item.badge, mention: false, look: .tile)
             }
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
@@ -1245,14 +1241,7 @@ struct OneRooms: View {
                     .frame(height: 26)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
-                if unread {
-                    Text((item.mention ? "@" : "") + (item.badge > 99 ? "99+" : "\(item.badge)"))
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .frame(minWidth: 22, minHeight: 22)
-                        .background(Theme.oneAccent, in: Capsule())
-                }
+                if unread { RoomBadge(count: item.badge, mention: item.mention, look: .tile) }
             }
             Spacer(minLength: 8)
             (item.threads ? Text(item.name) : Text("#" + item.name))
