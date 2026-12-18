@@ -236,6 +236,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             if let replyDetails = timelineItem.properties.replyDetails {
                 TimelineReplyView(placement: .timeline, timelineItemReplyDetails: replyDetails)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("row-quote")
                     .onTapGesture { context.send(viewAction: .focusOnEventID(replyDetails.eventID)) }
             }
             if isMedia {

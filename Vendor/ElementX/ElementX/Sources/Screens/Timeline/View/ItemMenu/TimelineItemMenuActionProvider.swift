@@ -53,8 +53,10 @@ struct TimelineItemMenuActionProvider {
                 actions.append(.replyInThread)
             }
             
-            // iphoneblog: no plain quote reply; threads are how people answer here. Replies from
-            // other clients still show with their quote.
+            // iphoneblog: a reply with the message quoted above it, as the web chat shows one
+            // (issue 430, Thorsten 2026-12-16: "Yes, quote-reply should go in the app"). In a
+            // thread too: the reply stays in the thread and quotes the message.
+            actions.append(.reply(isThread: false))
         }
         
         // iphoneblog: no forwarding and no pinned messages.
