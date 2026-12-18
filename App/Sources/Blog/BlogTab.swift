@@ -59,7 +59,7 @@ struct BlogTab: View {
     /// beta.iphoneblog.de while the app view is tested, www once it is live (brand.env).
     static var startURL: URL {
         #if DEBUG
-        if let override = ProcessInfo.processInfo.environment["IPHONEBLOG_BLOG_WEB"], let url = URL(string: override) {
+        if let override = TestSwitches.value("IPHONEBLOG_BLOG_WEB"), let url = URL(string: override) {
             return url
         }
         #endif

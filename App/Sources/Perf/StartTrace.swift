@@ -40,7 +40,7 @@ enum StartTrace {
         last[key] = seconds
         UserDefaults.standard.set(last, forKey: lastKey)
         UserDefaults.standard.set(steps, forKey: stepsKey)
-        guard let path = ProcessInfo.processInfo.environment["IPHONEBLOG_PERF_START"] else { return }
+        guard let path = TestSwitches.value("IPHONEBLOG_PERF_START") else { return }
         let url = URL(fileURLWithPath: path)
         var object = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Double]) ?? [:]
         object[key] = seconds

@@ -150,7 +150,7 @@ final class GIFLibraryAPI {
         components.queryItems = query.isEmpty ? nil : query
         let suffix = path + (components.percentEncodedQuery.map { "?" + $0 } ?? "")
         #if DEBUG
-        if let base = ProcessInfo.processInfo.environment["IPHONEBLOG_GIFS_URL"], let url = URL(string: base + suffix) {
+        if let base = TestSwitches.value("IPHONEBLOG_GIFS_URL"), let url = URL(string: base + suffix) {
             return try await direct(method, url, body: data)
         }
         #endif

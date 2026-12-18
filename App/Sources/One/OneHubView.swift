@@ -593,7 +593,7 @@ final class PickerClick: @unchecked Sendable {
     /// room and comes back (PR #192, testRoomsAndThreadsRows). A device has the sound always.
     static let soundOn: Bool = {
         #if targetEnvironment(simulator)
-        ProcessInfo.processInfo.environment["IPHONEBLOG_CLICK_SOUND"] == "1"
+        TestSwitches.isOn("IPHONEBLOG_CLICK_SOUND")
         #else
         true
         #endif

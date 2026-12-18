@@ -37,7 +37,7 @@ final class PushCenter: NSObject, ObservableObject {
     func requestPermission() async {
         // Screenshot runs (IPHONEBLOG_NO_PUSH_PROMPT=1) keep the system prompt off the screen.
         #if DEBUG
-        if ProcessInfo.processInfo.environment["IPHONEBLOG_NO_PUSH_PROMPT"] == "1" { return }
+        if TestSwitches.isOn("IPHONEBLOG_NO_PUSH_PROMPT") { return }
         #endif
         let granted = (try? await UNUserNotificationCenter.current()
             .requestAuthorization(options: [.alert, .badge, .sound])) ?? false

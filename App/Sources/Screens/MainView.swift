@@ -163,7 +163,7 @@ struct MainView: View {
         // UI tests read Für dich's badge and the number written on the icon here: iOS 26's tab bar does not expose them
         // (IPHONEBLOG_EXPOSE_BADGES=1; debug builds only).
         .overlay(alignment: .topLeading) {
-            if ProcessInfo.processInfo.environment["IPHONEBLOG_EXPOSE_BADGES"] == "1" {
+            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
                 Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
                     .font(.system(size: 1)).opacity(0.02)
                     .accessibilityIdentifier("debug.badges")

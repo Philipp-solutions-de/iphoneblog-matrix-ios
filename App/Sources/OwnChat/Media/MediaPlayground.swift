@@ -29,7 +29,7 @@ extension View {
 #if DEBUG
 private struct MediaPlaygroundHook: ViewModifier {
     let client: Client
-    @State private var shows = ProcessInfo.processInfo.arguments.contains(MediaPlayground.launchArgument)
+    @State private var shows = TestSwitches.hasArgument(MediaPlayground.launchArgument)
 
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $shows) {
@@ -57,7 +57,7 @@ struct MediaPlayground: View {
     @StateObject private var sender = MediaSender()
     @State private var roomName = "–"
     @State private var sentCount = 0
-    private let threadRoot = ProcessInfo.processInfo.environment["IPHONEBLOG_MEDIA_THREAD_ROOT"]
+    private let threadRoot = TestSwitches.value("IPHONEBLOG_MEDIA_THREAD_ROOT")
 
     var body: some View {
         NavigationStack {
@@ -143,7 +143,7 @@ struct MediaPlayground: View {
     }
 
     private func room() -> Room? {
-        if let id = ProcessInfo.processInfo.environment["IPHONEBLOG_TEST_CHANNEL_ROOM"], let room = try? client.getRoom(roomId: id) {
+        if let id = TestSwitches.value("IPHONEBLOG_TEST_CHANNEL_ROOM"), let room = try? client.getRoom(roomId: id) {
             return room
         }
         return client.rooms().first { $0.membership() == .joined }
@@ -173,7 +173,7 @@ struct MediaPlayground: View {
         // Once per launch: SwiftUI may run the screen's task again.
         guard !Self.didAutoSend else { return }
         Self.didAutoSend = true
-        guard let path = ProcessInfo.processInfo.environment["IPHONEBLOG_MEDIA_AUTOSEND"],
+        guard let path = TestSwitches.value("IPHONEBLOG_MEDIA_AUTOSEND"),
               let data = FileManager.default.contents(atPath: path) else { return }
         let type = UTType(filenameExtension: (path as NSString).pathExtension) ?? .jpeg
         do {

@@ -17,7 +17,7 @@ import WebKit
 enum TestGate {
     /// The cookie, host-only for beta.iphoneblog.de; nil without the token file.
     static func cookie() -> HTTPCookie? {
-        guard let home = ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"],
+        guard let home = TestSwitches.value("SIMULATOR_HOST_HOME"),
               let raw = try? String(contentsOfFile: home + "/.config/iphoneblog/test-gate-beta", encoding: .utf8) else {
             return nil
         }

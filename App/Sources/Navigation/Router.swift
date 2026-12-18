@@ -293,7 +293,7 @@ final class Router: ObservableObject {
     /// (IPHONEBLOG_START_ROOM=<room>) or a thread (IPHONEBLOG_START_THREAD=<room>|<root event>).
     init() {
         #if DEBUG
-        applyStart(ProcessInfo.processInfo.environment, atLaunch: true)
+        applyStart(TestSwitches.environment, atLaunch: true)
         #endif
     }
 
@@ -372,7 +372,7 @@ final class Router: ObservableObject {
     /// Blog, except in debug screenshot runs (IPHONEBLOG_START_TAB=blog|chat|foryou|me).
     private static var startTab: Tab {
         #if DEBUG
-        return tab(named: ProcessInfo.processInfo.environment["IPHONEBLOG_START_TAB"])
+        return tab(named: TestSwitches.value("IPHONEBLOG_START_TAB"))
         #else
         return .blog
         #endif

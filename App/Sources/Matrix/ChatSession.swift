@@ -556,7 +556,7 @@ final class ChatSession: ObservableObject, ChatHost {
     /// Room aliases from brand.env; debug runs against a test server may name others.
     private static func alias(_ key: String, _ fallback: String) -> String {
         #if DEBUG
-        if let value = ProcessInfo.processInfo.environment[key], !value.isEmpty { return value }
+        if let value = TestSwitches.value(key), !value.isEmpty { return value }
         #endif
         return fallback
     }
@@ -793,7 +793,7 @@ final class ChatSession: ObservableObject, ChatHost {
     /// timeline. Debug runs against a test server may name them (IPHONEBLOG_BOTS).
     func loadBots() async {
         #if DEBUG
-        if let list = ProcessInfo.processInfo.environment["IPHONEBLOG_BOTS"], !list.isEmpty {
+        if let list = TestSwitches.value("IPHONEBLOG_BOTS"), !list.isEmpty {
             let bots = Set(list.split(separator: ",").map(String.init))
             for screens in ChatScreens.all { screens.setBots(bots) }
             SharedStorage.bots = bots
@@ -1013,7 +1013,7 @@ final class ChatSession: ObservableObject, ChatHost {
     func setAvatar(jpeg: Data, image: UIImage, progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
         #if DEBUG
         // UI tests see the progress on a local server that takes 50 KB at once.
-        if let delay = ProcessInfo.processInfo.environment["IPHONEBLOG_AVATAR_UPLOAD_DELAY"].flatMap(Double.init) {
+        if let delay = TestSwitches.value("IPHONEBLOG_AVATAR_UPLOAD_DELAY").flatMap(Double.init) {
             progress(0)
             try await Task.sleep(for: .seconds(delay))
         }
