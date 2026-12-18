@@ -503,9 +503,13 @@ final class EpisodesModel: ObservableObject {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
-            return FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1",
-                                         tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1",
-                                         podcast: env["IPHONEBLOG_EPISODES_PODCAST"] == "1")
+            let fixture = FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1",
+                                                tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1",
+                                                podcast: env["IPHONEBLOG_EPISODES_PODCAST"] == "1")
+            // Access ends while the app runs (#264): the list until the app first goes to the
+            // background, a refusal after that.
+            if env["IPHONEBLOG_EPISODES_REFUSE_AFTER_BACKGROUND"] == "1" { return RefusesAfterBackgroundSource(fixture: fixture) }
+            return fixture
         }
         // A route that refuses, as beta's did for every member (IPHONEBLOG_EPISODES_FAIL=403).
         if let status = env["IPHONEBLOG_EPISODES_FAIL"] {
@@ -558,7 +562,13 @@ final class EpisodesModel: ObservableObject {
 
     /// At most one load a minute when the app comes back to the front, so a refusal is noticed
     /// while the app was away. None while one is under way.
-    static let foregroundInterval: TimeInterval = 60
+    static var foregroundInterval: TimeInterval {
+        #if DEBUG
+        // A UI test that ends access while the app was away asks again at once (#264).
+        if ProcessInfo.processInfo.environment["IPHONEBLOG_EPISODES_REFUSE_AFTER_BACKGROUND"] == "1" { return 0 }
+        #endif
+        return 60
+    }
 
     /// The app came back to the front.
     func loadOnForeground(now: Date = .now) async {
@@ -570,13 +580,25 @@ final class EpisodesModel: ObservableObject {
     /// Signed out or no longer a member: the kept episodes go, so the hub says why, and an
     /// episode that plays stops.
     private func forgetIfRefused() {
-        guard error == .signedOut || error == .notMember else { return }
+        guard refused else { return }
         episodes = []
         total = 0
         next = nil
+        // The list by plays too (#264): Videos sorted by plays shows nothing either.
+        popular = []
+        popularNext = nil
         source.clearCache()
         EpisodePlayers.shared.stopAll()
+        Self.onRefusal?()
     }
+
+    /// The server said this account may not see the episodes (signed out, or no #one): the
+    /// app shows no episode, only why (#264). No network or a broken route is no refusal.
+    var refused: Bool { error == .signedOut || error == .notMember }
+
+    /// Called on every refusal: the app closes an episode page that is open (MainView), so
+    /// nothing of an episode stays on screen once the server ends access (#264).
+    static var onRefusal: (@MainActor () -> Void)?
 
     /// What the hub says where the cover flow would be, once the list came back empty: never an
     /// empty space (Thorsten, 2026-11-28: "#one shows only Räume"). Nil while loading or with
@@ -626,6 +648,13 @@ final class EpisodesModel: ObservableObject {
             let page = try await source.popularPage(offset: 0)
             popular = page.episodes
             popularNext = page.nextOffset
+        } catch let refusal as EpisodesRefusal where refusal.kind == .notMember || refusal.kind == .signedOut {
+            // Refused here too: as a refused date list, never the kept episodes by plays (#264).
+            error = refusal.kind
+            serverMessage = refusal.message
+            playbackConfirmed = false
+            hasLoaded = true
+            forgetIfRefused()
         } catch {
             popular = EpisodesPage.byPlays(episodes)
             popularNext = nil
@@ -669,6 +698,28 @@ final class NetworkKind: @unchecked Sendable {
 }
 
 #if DEBUG
+/// The fixture until the app first goes to the background, then a 403, as when the server ends
+/// an account's #one access while the app was away (#264, IPHONEBLOG_EPISODES_REFUSE_AFTER_BACKGROUND).
+final class RefusesAfterBackgroundSource: EpisodesSource, @unchecked Sendable {
+    private let fixture: FixtureEpisodesSource
+    private let lock = NSLock()
+    private var refusing = false
+    private var observer: NSObjectProtocol?
+
+    init(fixture: FixtureEpisodesSource) {
+        self.fixture = fixture
+        observer = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                          object: nil, queue: nil) { [weak self] _ in
+            self?.lock.withLock { self?.refusing = true }
+        }
+    }
+
+    func page(before: String?) async throws -> EpisodesPage {
+        if lock.withLock({ refusing }) { throw EpisodesRefusal(kind: .notMember, message: nil) }
+        return try await fixture.page(before: before)
+    }
+}
+
 /// A route that answers with an error, for the hub's notice in UI tests.
 struct FailingEpisodesSource: EpisodesSource {
     let error: EpisodesError

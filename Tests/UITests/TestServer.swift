@@ -390,6 +390,45 @@ struct TestServer {
         _ = try? Self.call(base, "/_matrix/client/v3/logout", method: "POST", token: token, body: [:])
     }
 
+    /// Signs in as any account on the test server by name and password.
+    static func signIn(user: String, password: String) throws -> TestServer {
+        guard let base = env["IPHONEBLOG_TEST_HOMESERVER"] else { throw XCTSkip("no test homeserver configured") }
+        let login = try call(base, "/_matrix/client/v3/login", method: "POST", token: nil, body: [
+            "type": "m.login.password", "identifier": ["type": "m.id.user", "user": user], "password": password,
+        ])
+        return TestServer(base: base, token: try XCTUnwrap(login["access_token"] as? String, "login of \(user) failed"),
+                          userID: try XCTUnwrap(login["user_id"] as? String))
+    }
+
+    /// As the server admin: a new account with this name and password (Synapse's admin API).
+    func createUser(_ localpart: String, password: String, displayName: String) throws {
+        let host = userID.split(separator: ":").dropFirst().joined(separator: ":")
+        _ = try Self.call(base, "/_synapse/admin/v2/users/\(Self.encode("@\(localpart):\(host)"))", method: "PUT", token: token,
+                          body: ["password": password, "displayname": displayName, "admin": false])
+    }
+
+    /// Invites someone to a room this account may invite to.
+    func invite(_ user: String, to room: String) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/invite", method: "POST", token: token,
+                          body: ["user_id": user])
+    }
+
+    /// Removes someone from a room, as the server's access sweep does.
+    func kick(_ user: String, from room: String) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/kick", method: "POST", token: token,
+                          body: ["user_id": user, "reason": ""])
+    }
+
+    /// Ends every session of this account, the app's too.
+    func signOutEverywhere() {
+        _ = try? Self.call(base, "/_matrix/client/v3/logout/all", method: "POST", token: token, body: [:])
+    }
+
+    /// The rooms this account has joined.
+    func joinedRooms() throws -> [String] {
+        try Self.call(base, "/_matrix/client/v3/joined_rooms", method: "GET", token: token, body: nil)["joined_rooms"] as? [String] ?? []
+    }
+
     static func encode(_ segment: String) -> String {
         segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) ?? segment
     }
