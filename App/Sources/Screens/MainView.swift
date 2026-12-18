@@ -42,6 +42,12 @@ struct MainView: View {
             // The Picture in Picture window's restore button: the episode's page again, above
             // the screen the reader is on (#243).
             EpisodePlayers.shared.restore = { [router] episode, _ in router.openEpisode(episode) }
+            // The server refused the episodes (no #one, or signed out): an episode's page that
+            // is open closes, so none stays on screen (#264).
+            EpisodesModel.onRefusal = { [router] in
+                router.watching = nil
+                router.videoRequest = nil
+            }
             router.openSearchHit = { [router] hit in
                 searchTarget = Router.target(for: hit, chat: session != nil && router.isMember)
                 openSearchTarget()
