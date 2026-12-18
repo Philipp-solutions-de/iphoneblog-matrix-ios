@@ -88,6 +88,8 @@ struct ComposerToolbarViewState: BindableState {
     var suggestions: [SuggestionItem] = []
     /// iphoneblog: the ＠ list is open in a room with authors imported from Slack (hub#52).
     var importedAuthorsInList = false
+    /// iphoneblog: the ＠ list is open in an article discussion, which offers only its people (ios#450).
+    var discussionInList = false
     /// iphoneblog: the text names an imported author anyway, typed or pasted (hub#52).
     var importedAuthorMentioned = false
     

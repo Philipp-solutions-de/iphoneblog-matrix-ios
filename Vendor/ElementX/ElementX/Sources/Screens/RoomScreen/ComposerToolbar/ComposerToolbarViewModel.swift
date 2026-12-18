@@ -179,6 +179,10 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
         (completionSuggestionService as? CompletionSuggestionService)?.importedAuthorsHintPublisher
             .weakAssign(to: \.state.importedAuthorsInList, on: self)
             .store(in: &cancellables)
+        // iphoneblog: the hint that an article discussion's ＠ list offers only its people (ios#450).
+        (completionSuggestionService as? CompletionSuggestionService)?.discussionHintPublisher
+            .weakAssign(to: \.state.discussionInList, on: self)
+            .store(in: &cancellables)
         
         setupMentionsHandling(mentionDisplayHelper: mentionDisplayHelper)
         focusComposerIfHardwareKeyboardConnected()
