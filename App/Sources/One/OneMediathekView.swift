@@ -24,7 +24,7 @@ struct OneMediathekView: View {
         self.episodes = episodes
     }
 
-    private var shelves: MediathekShelves { MediathekShelves(episodes: episodes.episodes, progress: progress.entries) }
+    private var shelves: MediathekShelves { MediathekShelves(episodes: episodes.episodes, progress: progress.entries, trending: episodes.trending) }
 
     var body: some View {
         GeometryReader { window in
@@ -64,7 +64,13 @@ struct OneMediathekView: View {
         // right under the tabs (Thorsten, 2026-12-10).
         .toolbar(.hidden, for: .navigationBar)
         .task { await episodes.load() }
-        .refreshable { await episodes.load() }
+        // The Videos shelf's order on its own: the list never waits for it (#341).
+        .task { await episodes.loadTrending() }
+        .refreshable {
+            async let list: Void = episodes.load()
+            async let trending: Void = episodes.loadTrending()
+            _ = await (list, trending)
+        }
     }
 
     /// The five newest episodes side by side, swiped by hand, never on a timer; the next one shows

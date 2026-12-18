@@ -38,6 +38,26 @@ final class MediathekUITests: XCTestCase {
         }
     }
 
+    /// The Videos shelf shows what the server says is played now, in its order (#341), and it
+    /// never stands empty while that answer is still out.
+    func testVideosShelfFollowsTheTrendingOrder() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        var app = try launch(["IPHONEBLOG_EPISODES_TRENDING": "reverse"])
+        let any = app.descendants(matching: .any)
+        XCTAssertTrue(any["mediathek.videos"].waitForExistence(timeout: 120), "no Videos shelf")
+        let first = app.buttons.matching(identifier: "mediathek.videos.episode").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "no card on the Videos shelf")
+        let deadline = Date().addingTimeInterval(15)
+        while !first.label.contains("Live vom Apple-Event"), Date() < deadline { usleep(300_000) }
+        XCTAssertTrue(first.label.contains("Live vom Apple-Event"), "the shelf does not start with the server's first: \(first.label)")
+        save(app, "mediathek-videos-trending")
+
+        app = try launch(["IPHONEBLOG_EPISODES_TRENDING": "hang"])
+        let cards = app.buttons.matching(identifier: "mediathek.videos.episode")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 120), "the shelf stands empty while the trending answer is out")
+        XCTAssertTrue(cards.firstMatch.label.contains("Fokus-Modi"), "not the newest video first: \(cards.firstMatch.label)")
+    }
+
     /// A compact window (Split View's third, a narrow Stage Manager window) gets the iPhone hub
     /// with the cover flow, not squeezed shelves.
     func testCompactWindowKeepsTheIPhoneHub() throws {

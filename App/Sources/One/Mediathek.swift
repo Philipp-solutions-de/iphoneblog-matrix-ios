@@ -23,10 +23,12 @@ struct MediathekShelves: Equatable {
     /// Started and not finished, the last watched first; an entry without a time (kept before
     /// sync existed) after the timed ones, in the route's order.
     let continueWatching: [Episode]
+    /// What is played now, in the server's order (`sort=trending&kind=video`, #341): the app
+    /// filters, sorts and scores nothing. Until it answers, or when it failed, the newest videos.
     let videos: [Episode]
     let weeks: [Episode]
 
-    init(episodes: [Episode], progress: [String: PlaybackProgress.Entry]) {
+    init(episodes: [Episode], progress: [String: PlaybackProgress.Entry], trending: [Episode]? = nil) {
         hero = episodes.first
         carousel = Array(episodes.prefix(5))
         let started = episodes.enumerated().filter { progress[$0.element.videoID]?.started == true }
@@ -39,7 +41,7 @@ struct MediathekShelves: Equatable {
             default: return a.offset < b.offset
             }
         }.map(\.element)
-        videos = episodes.filter { !$0.isAudio }
+        videos = trending ?? episodes.filter { !$0.isAudio }
         weeks = episodes.filter(\.isAudio)
     }
 
