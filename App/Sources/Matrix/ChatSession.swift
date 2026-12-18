@@ -34,8 +34,8 @@ final class ChatSession: ObservableObject, ChatHost {
 
     @Published private(set) var syncState: SyncServiceState = .idle
     @Published private(set) var displayName: String?
-    /// The profile picture, small, for Ich; nil without one.
-    @Published private(set) var avatar: UIImage?
+    /// The profile picture, small, for Ich; nil without one. Set only by ChatSession+Avatar.
+    @Published var avatar: UIImage?
 
     /// #one-Chat's first room ("Allgemein"); the push-rule mode is read from it.
     @Published private(set) var oneChannelID: String?
@@ -814,47 +814,6 @@ final class ChatSession: ObservableObject, ChatHost {
         try? await client.deletePusher(identifiers: identifiers)
     }
 
-    // MARK: Profile picture
-
-    /// The picture behind the account's avatar URL, as a thumbnail.
-    func loadAvatar() async {
-        guard let url = try? await client.avatarUrl(), let source = try? MediaSource.fromUrl(url: url),
-              let data = try? await client.getMediaThumbnail(mediaSource: source, width: 240, height: 240) else {
-            avatar = nil
-            return
-        }
-        avatar = UIImage(data: data)
-    }
-
-    /// Sets the profile picture from the placed square (AvatarCrop): the JPEG goes to the media
-    /// store with its progress reported, then the profile points at it. The display name stays
-    /// the blog's; only the picture is the person's own choice.
-    func setAvatar(jpeg: Data, image: UIImage, progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
-        #if DEBUG
-        // UI tests see the progress on a local server that takes 50 KB at once.
-        if let delay = ProcessInfo.processInfo.environment["IPHONEBLOG_AVATAR_UPLOAD_DELAY"].flatMap(Double.init) {
-            progress(0)
-            try await Task.sleep(for: .seconds(delay))
-        }
-        #endif
-        guard let request = MatrixREST.request("POST", homeserver: client.homeserver(), path: "/_matrix/media/v3/upload?filename=avatar.jpg",
-                                               token: try client.session().accessToken, contentType: "image/jpeg") else { throw URLError(.badURL) }
-        let (data, response) = try await URLSession.shared.upload(for: request, from: jpeg, delegate: UploadProgress(progress))
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let uri = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["content_uri"] as? String else {
-            throw URLError(.badServerResponse)
-        }
-        _ = try await api("PUT", "/_matrix/client/v3/profile/\(MatrixREST.segment(userID))/avatar_url",
-                          body: JSONSerialization.data(withJSONObject: ["avatar_url": uri]))
-        progress(1)
-        avatar = image
-    }
-
-    func removeAvatar() async throws {
-        try await client.removeAvatar()
-        avatar = nil
-    }
-
     /// The account page on the sign-in service (name, password, devices).
     func accountURL() async -> URL? {
         guard let string = try? await client.accountUrl(action: nil) else { return nil }
@@ -866,19 +825,6 @@ private final class SyncStateObserver: SyncServiceStateObserver, @unchecked Send
     let onChange: (SyncServiceState) -> Void
     init(_ onChange: @escaping (SyncServiceState) -> Void) { self.onChange = onChange }
     func onUpdate(state: SyncServiceState) { onChange(state) }
-}
-
-/// Reports how much of an upload has gone out, on the main actor.
-private final class UploadProgress: NSObject, URLSessionTaskDelegate, Sendable {
-    private let report: @MainActor @Sendable (Double) -> Void
-    init(_ report: @escaping @MainActor @Sendable (Double) -> Void) { self.report = report }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
-                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        guard totalBytesExpectedToSend > 0 else { return }
-        let share = Double(totalBytesSent) / Double(totalBytesExpectedToSend)
-        Task { @MainActor in report(min(0.99, share)) }
-    }
 }
 
 /// What a warm launch shows before the server answers: the last run's room IDs, #one
