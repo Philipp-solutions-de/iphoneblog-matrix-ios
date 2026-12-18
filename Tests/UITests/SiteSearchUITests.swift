@@ -281,6 +281,8 @@ final class SiteSearchUITests: XCTestCase {
     /// heading "Suche" and no line under it; the field stays empty, with no placeholder. Signed
     /// out and as a member.
     func testTheEmptySearchPageSaysOnlySuche() throws {
+        // The iPhone's search tab and system field; the iPad's own field shares the empty page.
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone search tab only")
         try assertEmptyPage(launch(), "signed-out")
         if env["IPHONEBLOG_TEST_HOMESERVER"] != nil { try assertEmptyPage(launchMember(), "member") }
     }

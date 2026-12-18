@@ -12,6 +12,8 @@ final class RoomDateUITests: XCTestCase {
     }
 
     func testTheFloatingDateStandsBelowTheRoomBar() throws {
+        // The iPad opens a #one room in the Foyer's card, with no bar floating over it.
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "no floating room bar on the iPad")
         let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); other.signOut() }
         let stamp = Int(Date().timeIntervalSince1970)
