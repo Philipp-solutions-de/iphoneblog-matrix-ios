@@ -294,6 +294,38 @@ final class DiscussionUITests: XCTestCase {
         }
     }
 
+    /// The first comment under an article: its sender's name never shows as a user ID first, full
+    /// (`@tester:localhost`) or short (`@tester`), before the name settles (#456, hub#113).
+    func testTheFirstCommentNeverShowsItsSenderAsAnID() throws {
+        let other = try TestServer.signIn(2)
+        defer { other.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
+        try other.join(room)
+        let root = try other.send("Erster Kommentar \(Int(Date().timeIntervalSince1970))", in: room)
+        let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root])
+        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 60), "the discussion did not open")
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer")
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 30), "the composer takes no tap")
+        composer.tap()
+        let marker = "erster\(Int.random(in: 1000...9999))"
+        composer.typeText("Mein \(marker)")
+        app.buttons["room-send_button"].tap()
+        let user = try XCTUnwrap(env["IPHONEBLOG_TEST_USER"])
+        let asID = NSPredicate(format: "label BEGINSWITH %@ OR label CONTAINS %@", "@\(user)", "@\(user):")
+        var seen: [String] = []
+        let end = Date().addingTimeInterval(8)
+        while Date() < end {
+            for element in app.descendants(matching: .any).matching(asID).allElementsBoundByIndex.prefix(3) where element.exists {
+                seen.append(element.label)
+            }
+            if !seen.isEmpty { break }
+        }
+        attach(app, "first-comment")
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch.exists, "the comment does not show")
+        XCTAssertEqual(seen, [], "the sender showed as an ID before its name")
+    }
+
     /// A thread with replies shows them on the first open, not only on the second (Brain's item
     /// d, 2026-11-21: "Blog-Thread zeigt beim ersten Öffnen nichts").
     func testMemberSeesTheRepliesOnTheFirstOpen() throws {
