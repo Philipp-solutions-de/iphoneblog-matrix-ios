@@ -1,0 +1,123 @@
+//
+// Copyright 2026 Philipp Solutions. SPDX-License-Identifier: AGPL-3.0-only
+//
+// The account's own REST calls (ios#402, moved out of ChatSession.swift unchanged): the
+// client-server and iphoneblog endpoints the SDK has no method for, their backoff, and the
+// fresh tokens and AuthGuard probes they lean on. The requests themselves are MatrixREST's (ios#399).
+
+import Foundation
+import MatrixRustSDK
+
+extension ChatSession {
+    /// A client-server API call the SDK has no method for, with this session's token.
+    /// After a 5xx answer or a network error the app's own calls hold back, 1 s doubling to 60 s
+    /// with jitter, so a restarting server is not hit by every model at once (68 calls in one
+    /// minute during a Synapse restart). The backoff's state is `apiPausedUntil` and `apiFailures`.
+    func api(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
+        if stopped { throw URLError(.cancelled) }
+        if Date() < apiPausedUntil { throw URLError(.cannotConnectToHost) }
+        do {
+            let sent = Date()
+            var answer = try await send(method, path, body: body)
+            if answer.unknownToken {
+                // Our calls take the token as it is; the SDK refreshes it. Check, then once more.
+                guard await authGuard.confirmValid(path: path, requestSent: sent) else { throw URLError(.userAuthenticationRequired) }
+                answer = try await send(method, path, body: body)
+                if answer.unknownToken { throw TokenRefused.unknownToken }
+            }
+            // A refusal carries its own status (MatrixREST.status(of:)), so a caller can tell 403
+            // from 429 (GIFLibraryAPI) or 404 from a failure (ThreadMarks) for this one call.
+            guard answer.ok else { throw answer.failure }
+            apiFailures = 0
+            return answer.data
+        } catch let error as URLError where Self.countsAsOutage(error.code, status: MatrixREST.status(of: error) ?? 0) {
+            apiFailures += 1
+            apiPausedUntil = Date().addingTimeInterval(min(60, pow(2, Double(apiFailures - 1))) * Double.random(in: 0.8...1.2))
+            throw error
+        }
+    }
+
+    /// What pauses our calls (the backoff): the server or the network failing, not a request
+    /// the app itself cancelled (search cancels one per keystroke: "Comics" typed letter by
+    /// letter paused every call for up to a minute, "Die Suche ist gerade nicht erreichbar"),
+    /// not a token check, and not a 4xx answer.
+    nonisolated static func countsAsOutage(_ code: URLError.Code, status: Int) -> Bool {
+        switch code {
+        case .cancelled, .userAuthenticationRequired: return false
+        case .badServerResponse: return status >= 500
+        default: return true
+        }
+    }
+
+    private enum TokenRefused: Error { case unknownToken }
+
+    // MARK: Fresh tokens for our own routes (#328)
+
+    /// A fresh access token after one of our own routes refused `refused`: the SDK refreshes it
+    /// on one of its own requests (the user directory, as AuthGuard's probe). Callers at the same
+    /// time share that request (`refreshing`). Nil when no new token came.
+    func refreshedToken(after refused: String) async -> String? {
+        if let now = try? client.session().accessToken, now != refused { return now }
+        if refreshing == nil {
+            refreshing = Task { [client, userID] in
+                _ = try? await client.searchUsers(searchTerm: MentionsModel.localpart(userID), limit: 1)
+            }
+        }
+        await refreshing?.value
+        refreshing = nil
+        guard let now = try? client.session().accessToken, now != refused else { return nil }
+        return now
+    }
+
+    /// `refreshedToken(after:)` for the sources that run off the main actor.
+    nonisolated var tokenRefresh: TokenRetry.Refresh {
+        { [weak self] refused in await self?.refreshedToken(after: refused) }
+    }
+
+    /// What AuthGuard asks: one SDK request that refreshes the token when due (the user
+    /// directory needs a token), whoami with the token as it is now, and whether MAS answers.
+    var authProbes: AuthGuard.Probes {
+        AuthGuard.Probes(
+            sdkRequest: { [client, userID] in
+                do {
+                    _ = try await client.searchUsers(searchTerm: MentionsModel.localpart(userID), limit: 1)
+                    return nil
+                } catch {
+                    return String(describing: error)
+                }
+            },
+            whoami: { [client] in
+                guard let token = try? client.session().accessToken,
+                      let request = MatrixREST.request(homeserver: client.homeserver(), path: "/_matrix/client/v3/account/whoami",
+                                                       token: token, timeout: 15),
+                      let answer = try? await MatrixREST.send(request), answer.status != 0 else { return nil }
+                return (answer.status, answer.data)
+            },
+            issuerUp: {
+                let issuer = Brand.oauthIssuerURL.hasSuffix("/") ? Brand.oauthIssuerURL : Brand.oauthIssuerURL + "/"
+                guard let url = URL(string: issuer + ".well-known/openid-configuration") else { return false }
+                let request = URLRequest(url: url, timeoutInterval: 15)
+                guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+                return (response as? HTTPURLResponse)?.statusCode == 200
+            })
+    }
+
+    /// One call to our own endpoints, with the HTTP status for the caller to read (no backoff):
+    /// "Kontaktdaten an <Name> senden" tells each refusal apart.
+    func call(_ method: String, _ path: String, body: Data? = nil) async throws -> (Data, Int) {
+        if stopped { throw URLError(.cancelled) }
+        let sent = Date()
+        let answer = try await send(method, path, body: body)
+        // A stale token: AuthGuard checks (the SDK refreshes), then one more try (as api()).
+        guard answer.unknownToken, await authGuard.confirmValid(path: path, requestSent: sent) else { return (answer.data, answer.status) }
+        let again = try await send(method, path, body: body)
+        return (again.data, again.status)
+    }
+
+    /// One request with the token as it is now, whatever the answer (MatrixREST, ios#399).
+    private func send(_ method: String, _ path: String, body: Data?) async throws -> MatrixREST.Answer {
+        guard let request = MatrixREST.request(method, homeserver: client.homeserver(), path: path,
+                                               token: try client.session().accessToken, body: body) else { throw URLError(.badURL) }
+        return try await MatrixREST.send(request)
+    }
+}
