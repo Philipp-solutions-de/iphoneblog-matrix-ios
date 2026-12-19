@@ -127,6 +127,41 @@ final class OneHubUITests: XCTestCase {
         }
     }
 
+    /// A room tile's menu marks the room "ungelesen" (#415): a dot on the tile, "als ungelesen
+    /// markiert" for VoiceOver. Opening the room takes the mark away again.
+    func testRoomTileMarksUnreadAndOpeningClearsIt() throws {
+        let app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
+        let tile = app.buttons["one.room.Allgemein"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 120), "no Allgemein tile")
+        // Read first: a tile with unread messages offers no mark.
+        if tile.label.contains("ungelesen") {
+            tile.tap()
+            XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
+            sleep(2)
+            app.tabBars.buttons["one"].tap()
+            XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        }
+        let marked = NSPredicate(format: "label CONTAINS 'als ungelesen markiert'")
+        expectation(for: NSPredicate(format: "NOT label CONTAINS 'ungelesen'"), evaluatedWith: tile)
+        waitForExpectations(timeout: 30)
+
+        tile.press(forDuration: 1.2)
+        let mark = app.buttons["Als ungelesen markieren"]
+        XCTAssertTrue(mark.waitForExistence(timeout: 10), "the tile's menu has no Als ungelesen markieren")
+        mark.tap()
+        expectation(for: marked, evaluatedWith: tile)
+        waitForExpectations(timeout: 30)
+        save(app, "one-room-marked")
+
+        tile.tap()
+        XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
+        sleep(2)
+        app.tabBars.buttons["one"].tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "NOT label CONTAINS 'ungelesen'"), evaluatedWith: tile)
+        waitForExpectations(timeout: 30)
+    }
+
     private enum Hue { case red, teal, neither }
 
     /// The colour of a tab item's coloured pixels: the selected item carries the tint.

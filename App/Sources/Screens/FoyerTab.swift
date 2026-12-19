@@ -181,6 +181,8 @@ private struct FoyerRoomRow: View {
     private var icon: Image { OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name)) }
 
     private var unread: Bool { (summary?.unreadMessages ?? 0) > 0 || (summary?.unreadMentions ?? 0) > 0 }
+    /// Marked "ungelesen" in the web or on a #one tile (#415): Neu, a dot.
+    private var marked: Bool { !unread && summary?.isMarkedUnread == true }
 
     var body: some View {
         if iconOnly {
@@ -190,7 +192,7 @@ private struct FoyerRoomRow: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .overlay(alignment: .topTrailing) {
-                    if unread { Circle().fill(Theme.teal).frame(width: 8, height: 8) }
+                    if unread || marked { Circle().fill(Theme.teal).frame(width: 8, height: 8) }
                 }
                 .accessibilityLabel(Self.hashName(name))
                 .accessibilityIdentifier("foyer.room.\(name)")
@@ -214,6 +216,9 @@ private struct FoyerRoomRow: View {
                         .padding(.horizontal, 6)
                         .frame(minWidth: 20, minHeight: 20)
                         .background(chosen ? Color.white : Theme.teal, in: Capsule())
+                } else if marked {
+                    Circle().fill(chosen ? Color.white : Theme.teal).frame(width: 10, height: 10)
+                        .accessibilityLabel("als ungelesen markiert")
                 }
             }
         } icon: {
