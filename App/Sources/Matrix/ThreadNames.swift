@@ -23,9 +23,6 @@ final class ThreadNames: ObservableObject {
 
     /// Names by `roomID|rootEventID`; a thread without a name has no key.
     @Published private(set) var names: [String: String] = [:]
-    /// A tap on the thread's title asks the thread menu for its rename sheet (Thorsten,
-    /// 2026-12-04: "Thread umbenennen soll auch bei Klick auf den Titel funktionieren").
-    @Published var renameRequest: Router.ThreadRoute?
 
     private weak var session: ChatSession?
     private var creators: [String: String] = [:]
@@ -82,11 +79,8 @@ final class ThreadNames: ObservableObject {
         return state
     }
 
-    /// One line, no surrounding space, at most 80 characters.
-    static func clean(_ name: String) -> String {
-        let line = name.components(separatedBy: .newlines).joined(separator: " ")
-        return String(line.trimmingCharacters(in: .whitespaces).prefix(80))
-    }
+    /// One line, no surrounding space, at most 80 characters (the rename alert cleans the same way).
+    static func clean(_ name: String) -> String { ThreadRename.clean(name) }
 
     /// The event content for a new name.
     static func content(name: String, rootEventID: String) -> [String: Any] {

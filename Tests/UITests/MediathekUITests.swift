@@ -221,6 +221,36 @@ final class MediathekUITests: XCTestCase {
         try checkRoomLinkOpensTheRoom(app, shot: "threads-thread-room")
     }
 
+    /// On the iPad the Threads list's menu names a thread (its card has no header, Thorsten
+    /// 2026-12-10), with the same alert as the thread menu on the iPhone (#392).
+    func testTheThreadsListMenuNamesAThreadInTheAlert() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let me = try TestServer.signIn(1)
+        defer { me.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try me.send("Liste benennen \(stamp)", in: room)
+        try me.send("Antwort \(stamp)", in: room, thread: root)
+        let app = try launch([:])
+        try openTab("Threads", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Liste benennen \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
+        sleep(2) // the right to rename is known by now
+        row.press(forDuration: 1.0)
+        let rename = app.buttons["Thread benennen"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5), "no Thread benennen in the long press menu")
+        rename.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "Thread benennen opened no alert")
+        XCTAssertTrue(app.alerts["Thread benennen"].exists, "the alert is not titled Thread benennen")
+        field.typeText("Listenname \(stamp)")
+        save(app, "threads-list-rename-alert")
+        app.alerts.buttons["Sichern"].firstMatch.tap()
+        let named = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Listenname \(stamp)")).firstMatch
+        XCTAssertTrue(named.waitForExistence(timeout: 20), "the list does not show the new name")
+        XCTAssertEqual(try me.threadNameEvents(root, in: room).first?.content["name"] as? String, "Listenname \(stamp)")
+    }
+
     /// The same from Für dich (#381).
     func testAThreadFromFuerDichLeadsToItsRoom() throws {
         XCUIDevice.shared.orientation = .landscapeLeft

@@ -25,8 +25,7 @@ final class ThreadHeaderUITests: XCTestCase {
         sleep(2) // the starter's picture loads
         save(app, "thread-header")
 
-        // On the picture: for one who may rename the thread (the tester runs the test rooms), a
-        // tap on the title line opens the rename sheet instead (ThreadNameUITests).
+        // On the picture; a tap on the title line opens the room too (ThreadNameUITests, #392).
         header.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 14, dy: 0)).tap()
         XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 30), "the tap did not open the room")
         XCTAssertFalse(app.descendants(matching: .any)["thread.header"].exists, "still in the thread")
