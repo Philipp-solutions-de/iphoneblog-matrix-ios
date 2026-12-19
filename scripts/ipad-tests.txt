@@ -25,6 +25,9 @@ MediathekUITests/testAThreadInTheFoyerKeepsItsBarInTheCard
 # The sidebar's share in portrait: 40 % on an iPad mini, unchanged elsewhere (ios#424)
 MediathekUITests/testSidebarShareInPortrait
 
+# The Foyer lists the hub's rooms: one rule for both (ios#390)
+MediathekUITests/testTheFoyerListsTheHubsRooms
+
 # The Blog page and an article clear the iPad's bars
 BlogLoadUITests/testPageTopsAndSidesClearTheBars
 

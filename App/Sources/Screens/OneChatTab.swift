@@ -305,7 +305,7 @@ struct OneRoomView: View {
 
     /// The rooms the bar offers (`OneRoomBar`); a room outside it, #releases opened from the hub,
     /// gets the bar's back button and its name, without pills (ios#354).
-    private var barRooms: [ChatSession.OneRoom] { session.oneRooms.filter(OneRoomBar.shows) }
+    private var barRooms: [ChatSession.OneRoom] { OneRoomList.rooms(session.oneRooms, in: .bar) }
 
     private func summary(_ id: String) -> RoomSummary? { roomList.rooms.first { $0.id == id } }
 
@@ -544,7 +544,7 @@ private struct RoomBar: View {
     private func badgeWidth(_ id: String) -> CGFloat {
         let count = unread(id)
         guard count > 0 else { return 0 }
-        let text = (mentions(id) > 0 ? "@" : "") + (count > 99 ? "99+" : "\(count)")
+        let text = RoomBadge.text(count: count, mention: mentions(id) > 0, look: .pill)
         return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
     }
 
@@ -834,7 +834,9 @@ private struct RoomBar: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     // The count stays whole; the name gives way.
-                    if count > 0 { badge(count: count, mentions: mentions(room.id)).fixedSize().layoutPriority(1) }
+                    if RoomBadge.shows(count: count, mention: mentions(room.id) > 0, look: .pill) {
+                        RoomBadge(count: count, mention: mentions(room.id) > 0, look: .pill).fixedSize().layoutPriority(1)
+                    }
                 }
                 .accessibilityHidden(true)
             }
@@ -852,19 +854,6 @@ private struct RoomBar: View {
         // The open pill is the screen's heading now that the title above it is gone.
         .accessibilityAddTraits(selected ? [.isSelected, .isButton, .isHeader] : .isButton)
         .accessibilityIdentifier("one-room")
-    }
-
-    /// The open room's unread count, "@" first for a mention, 99+ as the cap.
-    private func badge(count: Int, mentions: Int) -> some View {
-        HStack(spacing: 2) {
-            if mentions > 0 { Text("@") }
-            Text(count > 99 ? "99+" : "\(count)")
-        }
-        .font(.system(size: 12, weight: .bold))
-        .foregroundStyle(Theme.roomPillOpen)
-        .padding(.horizontal, 6)
-        .frame(minWidth: 20, minHeight: 20)
-        .background(Color.white, in: Capsule())
     }
 }
 

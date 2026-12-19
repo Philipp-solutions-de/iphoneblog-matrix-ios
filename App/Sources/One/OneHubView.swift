@@ -1153,7 +1153,7 @@ extension OneRooms {
                                badge: threads.filter(forYou.isUnread).count, mentions: 0,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
-        for room in session.oneRooms {
+        for room in OneRoomList.rooms(session.oneRooms, in: .tiles) {
             let found = roomList.rooms.first { $0.id == room.id }
             items.append(.init(id: room.id, name: room.name, threads: false,
                                badge: found?.unreadMessages ?? 0, mentions: found?.unreadMentions ?? 0,

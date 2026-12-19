@@ -68,6 +68,33 @@ final class MediathekUITests: XCTestCase {
         save(app, "mediathek-compact")
     }
 
+    /// The Foyer lists the same #one rooms, in the same order, as the hub's tiles in a compact
+    /// window: one rule for both (#390).
+    func testTheFoyerListsTheHubsRooms() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let compact = try launch(["IPHONEBLOG_FORCE_COMPACT_WIDTH": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"])
+        let tiles = compact.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.'"))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 120), "no room tiles on the hub")
+        sleep(2) // the room list settles (names, order from the space)
+        let hub = tiles.allElementsBoundByIndex.map { String($0.identifier.dropFirst("one.room.".count)) }
+        save(compact, "hub-rooms")
+
+        let app = try launch([:])
+        try openTab("Foyer", in: app)
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'foyer.room.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 120), "no rooms in the Foyer")
+        sleep(2)
+        // A row's button and its label can both carry the identifier: one name per room.
+        var foyer: [String] = []
+        for row in rows.allElementsBoundByIndex {
+            let name = String(row.identifier.dropFirst("foyer.room.".count))
+            if foyer.last != name { foyer.append(name) }
+        }
+        save(app, "foyer-rooms")
+        XCTAssertFalse(hub.isEmpty)
+        XCTAssertEqual(foyer, hub, "the Foyer lists other rooms than the hub")
+    }
+
     /// "Abspielen" opens the episode and plays it; back on the Mediathek the mini player is a card
     /// in the bottom trailing corner, not a bar across the width.
     func testHeroPlaysAndMiniPlayerSitsInTheCorner() throws {
