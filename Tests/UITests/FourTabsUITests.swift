@@ -3,7 +3,6 @@ import XCTest
 /// The four-tab layout (Thorsten, 2026-11-17): #one with its room bar (variant A), Für dich,
 /// the Neu divider and the bot badge. Each test writes its own messages as another member.
 final class FourTabsUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var room: String { env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "" }
 
     override func setUp() {
@@ -351,17 +350,10 @@ final class FourTabsUITests: XCTestCase {
     private func closeRunningApp() { XCUIApplication().terminate() }
 
     private func launch(tab: String, room: String? = nil, extra: [String: String] = [:]) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_EXPOSE_BADGES": "1",
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_EXPOSE_BADGES": "1",
             "IPHONEBLOG_START_ROOM": room ?? "",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ].merging(extra) { _, new in new })
         return app
     }
 

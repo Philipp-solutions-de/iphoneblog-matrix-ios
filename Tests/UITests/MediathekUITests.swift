@@ -7,7 +7,6 @@ import XCTest
 /// (`DEVICE=<iPad udid> scripts/build.sh ui UI_ONLY=MediathekUITests`); on an iPhone it skips.
 /// Episodes from the bundled fixture with a Kalenderwoche in front.
 final class MediathekUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private let started = "gw-213-kurzbefehle"
 
     override func setUpWithError() throws {
@@ -38,6 +37,26 @@ final class MediathekUITests: XCTestCase {
         }
     }
 
+    /// The Videos shelf shows what the server says is played now, in its order (#341), and it
+    /// never stands empty while that answer is still out.
+    func testVideosShelfFollowsTheTrendingOrder() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        var app = try launch(["IPHONEBLOG_EPISODES_TRENDING": "reverse"])
+        let any = app.descendants(matching: .any)
+        XCTAssertTrue(any["mediathek.videos"].waitForExistence(timeout: 120), "no Videos shelf")
+        let first = app.buttons.matching(identifier: "mediathek.videos.episode").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "no card on the Videos shelf")
+        let deadline = Date().addingTimeInterval(15)
+        while !first.label.contains("Live vom Apple-Event"), Date() < deadline { usleep(300_000) }
+        XCTAssertTrue(first.label.contains("Live vom Apple-Event"), "the shelf does not start with the server's first: \(first.label)")
+        save(app, "mediathek-videos-trending")
+
+        app = try launch(["IPHONEBLOG_EPISODES_TRENDING": "hang"])
+        let cards = app.buttons.matching(identifier: "mediathek.videos.episode")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 120), "the shelf stands empty while the trending answer is out")
+        XCTAssertTrue(cards.firstMatch.label.contains("Fokus-Modi"), "not the newest video first: \(cards.firstMatch.label)")
+    }
+
     /// A compact window (Split View's third, a narrow Stage Manager window) gets the iPhone hub
     /// with the cover flow, not squeezed shelves.
     func testCompactWindowKeepsTheIPhoneHub() throws {
@@ -47,6 +66,33 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["one.coverflow"].waitForExistence(timeout: 120), "no cover flow in a compact window")
         XCTAssertFalse(app.descendants(matching: .any)["one.mediathek"].exists, "the Mediathek in a compact window")
         save(app, "mediathek-compact")
+    }
+
+    /// The Foyer lists the same #one rooms, in the same order, as the hub's tiles in a compact
+    /// window: one rule for both (#390).
+    func testTheFoyerListsTheHubsRooms() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let compact = try launch(["IPHONEBLOG_FORCE_COMPACT_WIDTH": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"])
+        let tiles = compact.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.'"))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 120), "no room tiles on the hub")
+        sleep(2) // the room list settles (names, order from the space)
+        let hub = tiles.allElementsBoundByIndex.map { String($0.identifier.dropFirst("one.room.".count)) }
+        save(compact, "hub-rooms")
+
+        let app = try launch([:])
+        try openTab("Foyer", in: app)
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'foyer.room.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 120), "no rooms in the Foyer")
+        sleep(2)
+        // A row's button and its label can both carry the identifier: one name per room.
+        var foyer: [String] = []
+        for row in rows.allElementsBoundByIndex {
+            let name = String(row.identifier.dropFirst("foyer.room.".count))
+            if foyer.last != name { foyer.append(name) }
+        }
+        save(app, "foyer-rooms")
+        XCTAssertFalse(hub.isEmpty)
+        XCTAssertEqual(foyer, hub, "the Foyer lists other rooms than the hub")
     }
 
     /// "Abspielen" opens the episode and plays it; back on the Mediathek the mini player is a card
@@ -200,6 +246,36 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
         row.tap()
         try checkRoomLinkOpensTheRoom(app, shot: "threads-thread-room")
+    }
+
+    /// On the iPad the Threads list's menu names a thread (its card has no header, Thorsten
+    /// 2026-12-10), with the same alert as the thread menu on the iPhone (#392).
+    func testTheThreadsListMenuNamesAThreadInTheAlert() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let me = try TestServer.signIn(1)
+        defer { me.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try me.send("Liste benennen \(stamp)", in: room)
+        try me.send("Antwort \(stamp)", in: room, thread: root)
+        let app = try launch([:])
+        try openTab("Threads", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Liste benennen \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
+        sleep(2) // the right to rename is known by now
+        row.press(forDuration: 1.0)
+        let rename = app.buttons["Thread benennen"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5), "no Thread benennen in the long press menu")
+        rename.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "Thread benennen opened no alert")
+        XCTAssertTrue(app.alerts["Thread benennen"].exists, "the alert is not titled Thread benennen")
+        field.typeText("Listenname \(stamp)")
+        save(app, "threads-list-rename-alert")
+        app.alerts.buttons["Sichern"].firstMatch.tap()
+        let named = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Listenname \(stamp)")).firstMatch
+        XCTAssertTrue(named.waitForExistence(timeout: 20), "the list does not show the new name")
+        XCTAssertEqual(try me.threadNameEvents(root, in: room).first?.content["name"] as? String, "Listenname \(stamp)")
     }
 
     /// The same from Für dich (#381).
@@ -424,19 +500,11 @@ final class MediathekUITests: XCTestCase {
     private func launch(_ extra: [String: String], arguments: [String] = ["-pushPrimerShown", "YES"],
                         fresh: Bool = false) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
+        let app = TestApp.launch([
             // No start tab: a member's wide window opens on the Mediathek by itself (Router.wide).
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
             "IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
             "IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(started)=372/1532",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + arguments
-        SharedApp.launch(app, fresh: fresh)
+        ].merging(extra) { _, new in new }, arguments: TestApp.german + arguments, fresh: fresh)
         return app
     }
 

@@ -18,8 +18,8 @@ struct FoyerTab: View {
         roomList = session.rooms
     }
 
-    /// The rooms a member can open, in #one's order.
-    private var rooms: [ChatSession.OneRoom] { session.oneRooms.filter { !$0.locked } }
+    /// The rooms the Foyer lists, in #one's order (`OneRoomList`).
+    private var rooms: [ChatSession.OneRoom] { OneRoomList.rooms(session.oneRooms, in: .foyer) }
 
     /// A new choice in the sidebar starts its detail from the top.
     private var selection: Binding<Router.FoyerItem?> {
@@ -125,11 +125,12 @@ struct FoyerTab: View {
         }
     }
 
-    /// Nothing chosen yet: the room last read in #one, else the first.
+    /// Nothing chosen yet: the room last read in #one, else the first one not locked, as before
+    /// the Foyer listed locked rooms (#390).
     private func chooseFirstRoom() {
         guard router.places.foyerSelection == nil else { return }
         let last = router.currentRoomID.flatMap { id in rooms.first { $0.id == id } }
-        if let room = last ?? rooms.first { router.places.foyerSelection = .room(room.id) }
+        if let room = last ?? rooms.first(where: { !$0.locked }) ?? rooms.first { router.places.foyerSelection = .room(room.id) }
     }
 
     /// Whether the room under this one is the chosen one: then no hairline between them.

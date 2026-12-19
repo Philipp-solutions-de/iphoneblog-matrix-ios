@@ -5,7 +5,6 @@ import XCTest
 /// server's stand-in (scripts/blog-fixture-server.py, /gifs), the GIF itself a real upload on
 /// the test homeserver, so the sent message and its thumbnail are real.
 final class GIFPickerUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     override func setUp() {
@@ -146,17 +145,10 @@ final class GIFPickerUITests: XCTestCase {
     }
 
     private func launch(_ start: [String: String]) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_GIFS_URL": "\(fixture)/gifs",
-        ].merging(start) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ].merging(start) { _, new in new })
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         return app
     }
@@ -195,12 +187,5 @@ final class GIFPickerUITests: XCTestCase {
 
     private func fixtureState() throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: XCTUnwrap(URL(string: "\(fixture)/gifs-state")))) as? [String: Any])
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 }

@@ -11,7 +11,6 @@ import XCTest
 /// scripts/blog-fixture-server.py serves the article (/2026/12/01/video-im-artikel/) with a
 /// 40 s clip and its WebVTT captions; a line under the video tells whether the page played it.
 final class BlogVideoUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     func testArticleVideoOpensTheEpisodeVideoPage() throws {
@@ -82,6 +81,27 @@ final class BlogVideoUITests: XCTestCase {
                       "the page played its video itself: \(state.label)")
     }
 
+    /// An article's video has no number, date or notes: the episodes' grey box under the video
+    /// held only its length, a block that must not be there (ios#466).
+    func testArticleVideoPageShowsNoLengthBlock() throws {
+        let app = try launch(path: "/2026/12/01/video-im-artikel/")
+        let play = app.webViews.buttons.matching(NSPredicate(format: "label IN {'Video abspielen', 'Abspielen'}")).firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 60), "no round play button on the article's video")
+        play.tap()
+        let title = app.staticTexts["episode.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "the tap did not open the app's video page")
+        // Long enough for the player to learn the clip's 40 s, which the box would then show.
+        let length = app.staticTexts.matching(NSPredicate(format: "label == '0:40'")).firstMatch
+        _ = length.waitForExistence(timeout: 5)
+        attach(app, "article-video-page")
+        XCTAssertFalse(app.descendants(matching: .any)["episode.description"].exists,
+                       "the box under an article's video is there")
+        XCTAssertFalse(length.exists, "a block under an article's video shows its length")
+        app.swipeDownTheVideo()
+        let close = app.buttons["miniplayer.close"]
+        if close.waitForExistence(timeout: 5) { close.tap() }
+    }
+
     // MARK: Helpers
 
     /// True once `format` holds for `element`; checked at once first, as XCTWaiter looks only
@@ -90,13 +110,6 @@ final class BlogVideoUITests: XCTestCase {
         let predicate = NSPredicate(format: format)
         if predicate.evaluate(with: element) { return true }
         return XCTWaiter.wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 
     private func launch(path: String) throws -> XCUIApplication {

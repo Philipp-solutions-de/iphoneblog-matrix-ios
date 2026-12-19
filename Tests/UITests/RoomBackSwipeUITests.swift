@@ -4,8 +4,6 @@ import XCTest
 /// finger from the left edge, springs back when let go early, and closes on a full swipe. The
 /// room has no navigation bar; the back button sits in its pills.
 final class RoomBackSwipeUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -15,20 +13,10 @@ final class RoomBackSwipeUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
+        let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_START_ROOM": env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": user,
-            "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         XCTAssertTrue(app.buttons["one.roomBar.back"].waitForExistence(timeout: 10), "no back button in the pills")
         return app
@@ -40,13 +28,6 @@ final class RoomBackSwipeUITests: XCTestCase {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: hold)
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 
     /// Let go a quarter of the way: the room springs back and stays open, with the back button

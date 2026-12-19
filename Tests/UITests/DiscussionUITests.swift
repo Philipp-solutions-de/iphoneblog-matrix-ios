@@ -4,7 +4,6 @@ import XCTest
 /// scripts/build.sh ui starts scripts/blog-fixture-server.py and passes its address; the member
 /// test also needs the test homeserver (scripts/test-homeserver.sh).
 final class DiscussionUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     override func setUp() {
@@ -12,31 +11,20 @@ final class DiscussionUITests: XCTestCase {
     }
 
     private func launch(member: Bool, extra: [String: String] = [:]) throws -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
+        let app = TestApp.app([
             "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
             "IPHONEBLOG_NO_PUSH_PROMPT": "1",
-        ].merging(extra) { _, new in new }
+        ].merging(extra) { _, new in new }, member: false)
         if member {
-            guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
-                  let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
+            guard env["IPHONEBLOG_TEST_HOMESERVER"] != nil, env["IPHONEBLOG_TEST_USER"] != nil,
+                  env["IPHONEBLOG_TEST_PASSWORD"] != nil else {
                 throw XCTSkip("no test homeserver configured")
             }
-            app.launchEnvironment.merge([
-                "IPHONEBLOG_HOMESERVER": server,
-                "IPHONEBLOG_DEV_USER": user,
-                "IPHONEBLOG_DEV_PASSWORD": password,
-                "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-                "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-                "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-            ]) { _, new in new }
+            app.launchEnvironment.merge(TestApp.member) { _, new in new }
         } else {
             app.launchEnvironment["IPHONEBLOG_SIGNED_OUT"] = "1"
         }
-        // German, as the app's users read it: CI's simulator runs in English, and Element X's
-        // labels ("Datei", "Bildunterschrift hinzufügen") follow the system language.
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         SharedApp.launch(app)
         return app
     }
@@ -267,6 +255,27 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "member-reply-reopened")
     }
 
+    /// The ＠ list in an article discussion offers only the people there, and says so above the
+    /// list (ios#450, Thorsten 2026-12-18: "Keep it, add a hint"); a channel's list has no such hint.
+    func testDiscussionMentionListSaysItOffersOnlyItsPeople() throws {
+        let other = try TestServer.signIn(2)
+        defer { other.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
+        try other.join(room)
+        let root = try other.send("Hinweis-Diskussion \(Int(Date().timeIntervalSince1970))", in: room)
+        try other.send("Erste Antwort", in: room, thread: root)
+        let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root])
+        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 60), "the discussion did not open")
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 60), "the composer takes no tap")
+        composer.tap()
+        composer.typeText("@")
+        let hint = app.descendants(matching: .any).matching(identifier: "discussion-mention-hint").firstMatch
+        XCTAssertTrue(hint.waitForExistence(timeout: 20), "no hint above the discussion's ＠ list")
+        XCTAssertTrue(app.staticTexts["Nur Leute aus dieser Diskussion"].exists, "the hint says something else")
+        attach(app, "discussion-mention-hint")
+    }
+
     /// A discussion without replies shows one calm note right under the header, and no date
     /// divider and no "Noch keine Antworten" at the bottom above the reply field (#320).
     func testMemberSeesAnEmptyDiscussionNoteUnderTheHeader() throws {
@@ -459,13 +468,6 @@ final class DiscussionUITests: XCTestCase {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.1)
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 
     /// The fixture's counters; /calls also holds lists (`article_loads`), so only the numbers.

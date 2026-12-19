@@ -4,7 +4,6 @@ import MatrixRustSDK
 import os
 import OSLog
 import UIKit
-import UserNotifications
 
 /// A signed-in account: the client, its sync loop, the room list and push.
 /// It is the `ChatHost` the conversation views in Vendor/ talk to.
@@ -35,8 +34,8 @@ final class ChatSession: ObservableObject, ChatHost {
 
     @Published private(set) var syncState: SyncServiceState = .idle
     @Published private(set) var displayName: String?
-    /// The profile picture, small, for Ich; nil without one.
-    @Published private(set) var avatar: UIImage?
+    /// The profile picture, small, for Ich; nil without one. Set only by ChatSession+Avatar.
+    @Published var avatar: UIImage?
 
     /// #one-Chat's first room ("Allgemein"); the push-rule mode is read from it.
     @Published private(set) var oneChannelID: String?
@@ -55,7 +54,7 @@ final class ChatSession: ObservableObject, ChatHost {
     private var oneRoomID: String?
     private var membershipWatch: AnyCancellable?
     private var membershipTimer: Task<Void, Never>?
-    private var badgeWatch: AnyCancellable?
+    var badgeWatch: AnyCancellable?
     private var oneRoomNames: AnyCancellable?
     /// Called once AuthGuard is sure the session is over (AppModel signs out).
     var onAuthLost: (() -> Void)?
@@ -67,6 +66,12 @@ final class ChatSession: ObservableObject, ChatHost {
         self.onAuthLost?()
     }
     private var membershipRetry: Task<Void, Never>?
+
+    // The REST calls' state (ChatSession+REST): their backoff, and the one token refresh that
+    // callers at the same time share.
+    var apiPausedUntil = Date.distantPast
+    var apiFailures = 0
+    var refreshing: Task<Void, Never>?
 
     private var syncService: SyncService?
     private var stateHandle: TaskHandle?
@@ -275,18 +280,8 @@ final class ChatSession: ObservableObject, ChatHost {
         oneRoomNames = rooms.$rooms
             .receive(on: RunLoop.main)
             .sink { [weak self] summaries in self?.nameOneRooms(from: summaries) }
-        // Für dich's badge and the app icon: one number, its unread notifications, in messages
-        // (ios#413). The #one tab has no badge; each room's mention count follows the mentions.
-        badgeWatch = mentions.$items
-            .receive(on: RunLoop.main)
-            .sink { [weak self] items in
-                guard let self else { return }
-                let byRoom = items.filter { $0.unread && $0.highlight }.reduce(into: [String: Int]()) { $0[$1.roomID, default: 0] += 1 }
-                self.rooms.serverMentions = byRoom
-                let unread = ForYouModel.count(items)
-                if router.forYouBadge != unread { router.forYouBadge = unread }
-                self.setIconBadge(unread)
-            }
+        // Für dich's badge, the rooms' mention counts and the app icon (ChatSession+Badge).
+        watchBadge()
         membershipTimer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
@@ -340,8 +335,11 @@ final class ChatSession: ObservableObject, ChatHost {
             }
             return order
         }
-        let order = await Self.value(of: listing, within: .seconds(15)) ?? []
-        if order.isEmpty { log.notice("space #one lists no rooms; member all the same") }
+        let listed = await Self.value(of: listing, within: .seconds(15))
+        if listed?.isEmpty ?? true { log.notice("space #one lists no rooms; member all the same") }
+        // A listing that was too slow says nothing about the rooms: the known ones stay. Emptied,
+        // the next room-list load found no rooms, and the #one tab showed only a spinner (red-main-2).
+        let order = Self.spaceOrder(listed: listed, known: spaceOrder)
         spaceOrder = order
         setMembership(true, channels: Set(order))
     }
@@ -374,6 +372,16 @@ final class ChatSession: ObservableObject, ChatHost {
     /// Whether the #one tab must ask for its rooms again: a list that came back empty (an access
     /// outage on the server, issue 253) is never right, since non-members get the rooms locked.
     static func oneRoomsNeedReload(_ rooms: [OneRoom]) -> Bool { rooms.isEmpty }
+
+    /// The rooms after a load: an empty answer is never right (issue 253), so it keeps the rooms
+    /// the tab already shows. Replaced by nothing, the open room turned into a spinner for good
+    /// (red-main-2, the endpoint's retry 30 s after start-up).
+    static func oneRooms(loaded: [OneRoom], shown: [OneRoom]) -> [OneRoom] {
+        loaded.isEmpty ? shown : loaded
+    }
+
+    /// The space's order after a listing: nil (too slow, issue 253) keeps the known order.
+    nonisolated static func spaceOrder(listed: [String]?, known: [String]) -> [String] { listed ?? known }
 
     /// Loads the #one rooms again when the list is empty: when the tab appears and when the app
     /// returns to the front. Access that comes back on the server changes neither the membership
@@ -432,7 +440,8 @@ final class ChatSession: ObservableObject, ChatHost {
                 return OneRoom(id: room.room_id, name: shown, topic: room.topic.flatMap { $0.isEmpty ? nil : $0 },
                                locked: room.locked ?? !isOneMember)
             }
-            if list != oneRooms { oneRooms = list }
+            let kept = Self.oneRooms(loaded: list, shown: oneRooms)
+            if kept != oneRooms { oneRooms = kept }
             return
         }
         let ids = spaceOrder.isEmpty ? rooms.channelIDs.sorted() : spaceOrder
@@ -441,7 +450,8 @@ final class ChatSession: ObservableObject, ChatHost {
                 rooms.rooms.first { $0.id == id }?.name, (try? client.getRoom(roomId: id))?.displayName(),
             ], stored: stored(id)), topic: nil, locked: !isOneMember)
         }
-        if list != oneRooms { oneRooms = list }
+        let kept = Self.oneRooms(loaded: list, shown: oneRooms)
+        if kept != oneRooms { oneRooms = kept }
         // The endpoint failed (no network, a timeout, a server error): ask it once more a little
         // later, for the topics and the order it gives (issue 363). The sync names rooms meanwhile.
         if !oneRoomsRetried {
@@ -683,30 +693,10 @@ final class ChatSession: ObservableObject, ChatHost {
         }
     }
 
-    // MARK: The app icon's badge
-
-    /// The app icon's number is Für dich's (ios#413; Thorsten 2026-12-15: "Für dich only"), not
-    /// the sum of the tab badges, while the app runs. A push sets it to the
-    /// server's unread count, and the app never set it back: with everything read, the icon
-    /// kept its "1" (Thorsten, #bugs 2026-12-02, "In the App all is read."). Zero clears it.
-    private func setIconBadge(_ count: Int) {
-        writeIconBadge(iconBadge.update(count))
-    }
-
-    /// Back in front: a push may have set the icon while the app was away, so the app's count
-    /// goes on it again, even when that count has not changed (ios#366).
-    private func iconMayHaveChanged() {
-        writeIconBadge(iconBadge.iconMayHaveChanged())
-    }
-
-    private func writeIconBadge(_ count: Int?) {
-        guard let count else { return }
-        router.iconBadge = count
-        Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
-    }
+    // MARK: The app icon's badge (ChatSession+Badge)
 
     /// What the app last wrote on the icon, and its own count (IconBadge).
-    private var iconBadge = IconBadge()
+    var iconBadge = IconBadge()
     private var foregroundWatch: NSObjectProtocol?
 
     // MARK: GIFs aus dem Chat
@@ -858,164 +848,6 @@ final class ChatSession: ObservableObject, ChatHost {
         try? await client.deletePusher(identifiers: identifiers)
     }
 
-    /// A client-server API call the SDK has no method for, with this session's token.
-    /// After a 5xx answer or a network error the app's own calls hold back, 1 s doubling to 60 s
-    /// with jitter, so a restarting server is not hit by every model at once (68 calls in one
-    /// minute during a Synapse restart).
-    private var apiPausedUntil = Date.distantPast
-    private var apiFailures = 0
-
-    func api(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
-        if stopped { throw URLError(.cancelled) }
-        if Date() < apiPausedUntil { throw URLError(.cannotConnectToHost) }
-        do {
-            let sent = Date()
-            var answer = try await send(method, path, body: body)
-            if answer.unknownToken {
-                // Our calls take the token as it is; the SDK refreshes it. Check, then once more.
-                guard await authGuard.confirmValid(path: path, requestSent: sent) else { throw URLError(.userAuthenticationRequired) }
-                answer = try await send(method, path, body: body)
-                if answer.unknownToken { throw TokenRefused.unknownToken }
-            }
-            // A refusal carries its own status (MatrixREST.status(of:)), so a caller can tell 403
-            // from 429 (GIFLibraryAPI) or 404 from a failure (ThreadMarks) for this one call.
-            guard answer.ok else { throw answer.failure }
-            apiFailures = 0
-            return answer.data
-        } catch let error as URLError where Self.countsAsOutage(error.code, status: MatrixREST.status(of: error) ?? 0) {
-            apiFailures += 1
-            apiPausedUntil = Date().addingTimeInterval(min(60, pow(2, Double(apiFailures - 1))) * Double.random(in: 0.8...1.2))
-            throw error
-        }
-    }
-
-    /// What pauses our calls (the backoff): the server or the network failing, not a request
-    /// the app itself cancelled (search cancels one per keystroke: "Comics" typed letter by
-    /// letter paused every call for up to a minute, "Die Suche ist gerade nicht erreichbar"),
-    /// not a token check, and not a 4xx answer.
-    nonisolated static func countsAsOutage(_ code: URLError.Code, status: Int) -> Bool {
-        switch code {
-        case .cancelled, .userAuthenticationRequired: return false
-        case .badServerResponse: return status >= 500
-        default: return true
-        }
-    }
-
-    private enum TokenRefused: Error { case unknownToken }
-
-    // MARK: Fresh tokens for our own routes (#328)
-
-    private var refreshing: Task<Void, Never>?
-
-    /// A fresh access token after one of our own routes refused `refused`: the SDK refreshes it
-    /// on one of its own requests (the user directory, as AuthGuard's probe). Callers at the same
-    /// time share that request. Nil when no new token came.
-    func refreshedToken(after refused: String) async -> String? {
-        if let now = try? client.session().accessToken, now != refused { return now }
-        if refreshing == nil {
-            refreshing = Task { [client, userID] in
-                _ = try? await client.searchUsers(searchTerm: MentionsModel.localpart(userID), limit: 1)
-            }
-        }
-        await refreshing?.value
-        refreshing = nil
-        guard let now = try? client.session().accessToken, now != refused else { return nil }
-        return now
-    }
-
-    /// `refreshedToken(after:)` for the sources that run off the main actor.
-    nonisolated var tokenRefresh: TokenRetry.Refresh {
-        { [weak self] refused in await self?.refreshedToken(after: refused) }
-    }
-
-    /// What AuthGuard asks: one SDK request that refreshes the token when due (the user
-    /// directory needs a token), whoami with the token as it is now, and whether MAS answers.
-    private var authProbes: AuthGuard.Probes {
-        AuthGuard.Probes(
-            sdkRequest: { [client, userID] in
-                do {
-                    _ = try await client.searchUsers(searchTerm: MentionsModel.localpart(userID), limit: 1)
-                    return nil
-                } catch {
-                    return String(describing: error)
-                }
-            },
-            whoami: { [client] in
-                guard let token = try? client.session().accessToken,
-                      let request = MatrixREST.request(homeserver: client.homeserver(), path: "/_matrix/client/v3/account/whoami",
-                                                       token: token, timeout: 15),
-                      let answer = try? await MatrixREST.send(request), answer.status != 0 else { return nil }
-                return (answer.status, answer.data)
-            },
-            issuerUp: {
-                let issuer = Brand.oauthIssuerURL.hasSuffix("/") ? Brand.oauthIssuerURL : Brand.oauthIssuerURL + "/"
-                guard let url = URL(string: issuer + ".well-known/openid-configuration") else { return false }
-                let request = URLRequest(url: url, timeoutInterval: 15)
-                guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-                return (response as? HTTPURLResponse)?.statusCode == 200
-            })
-    }
-
-    /// One call to our own endpoints, with the HTTP status for the caller to read (no backoff):
-    /// "Kontaktdaten an <Name> senden" tells each refusal apart.
-    func call(_ method: String, _ path: String, body: Data? = nil) async throws -> (Data, Int) {
-        if stopped { throw URLError(.cancelled) }
-        let sent = Date()
-        let answer = try await send(method, path, body: body)
-        // A stale token: AuthGuard checks (the SDK refreshes), then one more try (as api()).
-        guard answer.unknownToken, await authGuard.confirmValid(path: path, requestSent: sent) else { return (answer.data, answer.status) }
-        let again = try await send(method, path, body: body)
-        return (again.data, again.status)
-    }
-
-    /// One request with the token as it is now, whatever the answer (MatrixREST, ios#399).
-    private func send(_ method: String, _ path: String, body: Data?) async throws -> MatrixREST.Answer {
-        guard let request = MatrixREST.request(method, homeserver: client.homeserver(), path: path,
-                                               token: try client.session().accessToken, body: body) else { throw URLError(.badURL) }
-        return try await MatrixREST.send(request)
-    }
-
-    // MARK: Profile picture
-
-    /// The picture behind the account's avatar URL, as a thumbnail.
-    func loadAvatar() async {
-        guard let url = try? await client.avatarUrl(), let source = try? MediaSource.fromUrl(url: url),
-              let data = try? await client.getMediaThumbnail(mediaSource: source, width: 240, height: 240) else {
-            avatar = nil
-            return
-        }
-        avatar = UIImage(data: data)
-    }
-
-    /// Sets the profile picture from the placed square (AvatarCrop): the JPEG goes to the media
-    /// store with its progress reported, then the profile points at it. The display name stays
-    /// the blog's; only the picture is the person's own choice.
-    func setAvatar(jpeg: Data, image: UIImage, progress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
-        #if DEBUG
-        // UI tests see the progress on a local server that takes 50 KB at once.
-        if let delay = TestSwitches.value("IPHONEBLOG_AVATAR_UPLOAD_DELAY").flatMap(Double.init) {
-            progress(0)
-            try await Task.sleep(for: .seconds(delay))
-        }
-        #endif
-        guard let request = MatrixREST.request("POST", homeserver: client.homeserver(), path: "/_matrix/media/v3/upload?filename=avatar.jpg",
-                                               token: try client.session().accessToken, contentType: "image/jpeg") else { throw URLError(.badURL) }
-        let (data, response) = try await URLSession.shared.upload(for: request, from: jpeg, delegate: UploadProgress(progress))
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let uri = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["content_uri"] as? String else {
-            throw URLError(.badServerResponse)
-        }
-        _ = try await api("PUT", "/_matrix/client/v3/profile/\(MatrixREST.segment(userID))/avatar_url",
-                          body: JSONSerialization.data(withJSONObject: ["avatar_url": uri]))
-        progress(1)
-        avatar = image
-    }
-
-    func removeAvatar() async throws {
-        try await client.removeAvatar()
-        avatar = nil
-    }
-
     /// The account page on the sign-in service (name, password, devices).
     func accountURL() async -> URL? {
         guard let string = try? await client.accountUrl(action: nil) else { return nil }
@@ -1027,19 +859,6 @@ private final class SyncStateObserver: SyncServiceStateObserver, @unchecked Send
     let onChange: (SyncServiceState) -> Void
     init(_ onChange: @escaping (SyncServiceState) -> Void) { self.onChange = onChange }
     func onUpdate(state: SyncServiceState) { onChange(state) }
-}
-
-/// Reports how much of an upload has gone out, on the main actor.
-private final class UploadProgress: NSObject, URLSessionTaskDelegate, Sendable {
-    private let report: @MainActor @Sendable (Double) -> Void
-    init(_ report: @escaping @MainActor @Sendable (Double) -> Void) { self.report = report }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
-                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        guard totalBytesExpectedToSend > 0 else { return }
-        let share = Double(totalBytesSent) / Double(totalBytesExpectedToSend)
-        Task { @MainActor in report(min(0.99, share)) }
-    }
 }
 
 /// What a warm launch shows before the server answers: the last run's room IDs, #one

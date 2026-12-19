@@ -4,8 +4,6 @@ import XCTest
 /// aktualisiert sich nicht, ich muss sie abschiessen"). Sync stops in the background and starts
 /// again in front (ChatSession.enterForeground).
 final class SyncResumeUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -16,20 +14,10 @@ final class SyncResumeUITests: XCTestCase {
               let otherPassword = env["IPHONEBLOG_TEST_PASSWORD2"], let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
+        let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_START_ROOM": room,
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": user,
-            "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
         sleep(3)
 

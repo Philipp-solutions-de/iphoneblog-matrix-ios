@@ -173,14 +173,9 @@ struct EpisodeProgressBar: View {
 
     var body: some View {
         if let entry, entry.started || entry.finished {
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(.white.opacity(0.45))
-                    Rectangle().fill(Theme.coral).frame(width: proxy.size.width * (entry.finished ? 1 : entry.fraction))
-                }
-            }
-            .frame(height: 5)
-            .accessibilityIdentifier("episode.progress")
+            PlaybackBar(fraction: entry.finished ? 1 : entry.fraction,
+                        style: .init(track: .white.opacity(0.45), fill: Theme.coral, height: 5))
+                .accessibilityIdentifier("episode.progress")
         }
     }
 }
@@ -293,7 +288,7 @@ struct EpisodeCoverFlow: View {
     let total: Int
     @ObservedObject var progress: PlaybackProgress
     let open: (Episode) -> Void
-    /// The last card, "Alle Videos": the list the button opens.
+    /// The last card, `VideosNames.heading`: the list the button opens.
     let showAll: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -399,7 +394,7 @@ struct EpisodeCoverFlow: View {
                 scroll.offset = x
                 // The click straight from the scroll callback, not after a re-render, so it is
                 // on the frame the cover crosses the centre.
-                // The "Alle Videos" card is the last place.
+                // The `VideosNames.heading` card is the last place.
                 let last = episodes.count
                 let crossed = min(max(Int(((x + margin) / stride).rounded()), 0), last)
                 if crossed != scroll.clicked {
@@ -459,7 +454,15 @@ struct CoverFlowPlacement: ViewModifier {
     }
 }
 
-/// The cover flow's last card: "Alle Videos" with the number of episodes, and its reflection.
+/// What the list of every episode is called (#469), in one place so a new wording is one change.
+enum VideosNames {
+    /// The heading: the cover flow's last card.
+    static let heading = String(localized: "Alle Videos und Wochenrückblicke")
+    /// The hub's tile, without "Alle" so it fits on the smallest phone.
+    static let tile = String(localized: "Videos und Wochenrückblicke")
+}
+
+/// The cover flow's last card: `VideosNames.heading` with the number of episodes, and its reflection.
 struct AllVideosCard: View {
     let total: Int
 
@@ -473,7 +476,9 @@ struct AllVideosCard: View {
             face.overlay {
                 VStack(spacing: 6) {
                     Image(systemName: "square.grid.2x2.fill").font(.system(size: 30, weight: .semibold))
-                    Text("Alle Videos").font(.system(size: 18, weight: .bold))
+                    Text(VideosNames.heading).font(.system(size: 18, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
                     Text("\(total) Folgen").font(.system(size: 14)).opacity(0.85)
                 }
                 .foregroundStyle(.white)
@@ -487,7 +492,7 @@ struct AllVideosCard: View {
         .frame(height: EpisodeCard.height, alignment: .top)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Alle Videos, \(total) Folgen")
+        .accessibilityLabel("\(VideosNames.heading), \(total) Folgen")
     }
 }
 
@@ -1140,7 +1145,7 @@ extension OneRooms {
                       videos: Bool, wide: Bool) -> [Item] {
         var items: [Item] = []
         if videos {
-            items.append(.init(id: "videos", name: "Videos und Wochenrückblicke", threads: true, wide: wide,
+            items.append(.init(id: "videos", name: VideosNames.tile, threads: true, wide: wide,
                                badge: 0, mentions: 0, accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
         }
         // Every named thread is listed.
@@ -1153,10 +1158,12 @@ extension OneRooms {
                                badge: threads.filter(forYou.isUnread).count, mentions: 0,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
-        for room in session.oneRooms {
+        for room in OneRoomList.rooms(session.oneRooms, in: .tiles) {
             let found = roomList.rooms.first { $0.id == room.id }
             items.append(.init(id: room.id, name: room.name, threads: false,
                                badge: found?.unreadMessages ?? 0, mentions: found?.unreadMentions ?? 0,
+                               marked: forYou.markedRooms.contains(room.id),
+                               setMark: { [forYou] marked in Task { await forYou.setRoomMark(room.id, marked: marked) } },
                                accessibilityID: "one.room.\(room.name)") { [router] in router.openChat(roomID: room.id) })
         }
         return items
@@ -1174,6 +1181,10 @@ struct OneRooms: View {
         let badge: Int
         /// Unread mentions of you in it.
         let mentions: Int
+        /// Marked "ungelesen" (m.marked_unread): Neu, the dot (#415).
+        var marked = false
+        /// A room's menu: "Als ungelesen markieren" / "Als gelesen markieren". Nil: no menu.
+        var setMark: ((Bool) -> Void)? = nil
         let accessibilityID: String
         let open: () -> Void
 
@@ -1196,6 +1207,7 @@ struct OneRooms: View {
                 ForEach(items.filter { !$0.wide }) { item in
                     Button(action: item.open) { tile(item) }
                         .buttonStyle(.plain)
+                        .contextMenu { markMenu(item) }
                         .accessibilityIdentifier(item.accessibilityID)
                 }
             }
@@ -1231,6 +1243,18 @@ struct OneRooms: View {
         .accessibilityLabel(accessibilityText(item, name: item.name))
     }
 
+    /// "Als ungelesen markieren" on a room with nothing new; "Als gelesen markieren" on a marked
+    /// one (it clears the mark only). A room with unread messages gets no entry: opening it reads them.
+    @ViewBuilder private func markMenu(_ item: Item) -> some View {
+        if let setMark = item.setMark {
+            if item.marked {
+                Button { setMark(false) } label: { Label("Als gelesen markieren", systemImage: "envelope.open") }
+            } else if item.badge == 0 {
+                Button { setMark(true) } label: { Label("Als ungelesen markieren", systemImage: "envelope.badge") }
+            }
+        }
+    }
+
     private func tile(_ item: Item) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
@@ -1260,7 +1284,8 @@ struct OneRooms: View {
 
     // MARK: Marks (ios#460, design C3)
 
-    private func isNew(_ item: Item) -> Bool { item.badge > 0 || item.mention }
+    /// A room marked "ungelesen" is new too (#415): the dot.
+    private func isNew(_ item: Item) -> Bool { item.badge > 0 || item.mention || item.marked }
 
     /// The top right of a tile (design C3, 2026-12-18): a mention's red bubble with the count of
     /// mentions only; else, with something new, the red dot; nothing when read.
@@ -1292,6 +1317,7 @@ struct OneRooms: View {
         if item.badge > 0 {
             return name + (item.threads ? ", \(item.badge) mit neuen Antworten" : ", \(item.badge) ungelesen")
         }
+        if item.marked { return name + ", als ungelesen markiert" }
         return name
     }
 

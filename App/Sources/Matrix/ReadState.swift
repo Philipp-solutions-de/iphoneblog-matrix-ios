@@ -40,7 +40,8 @@ public enum ReadThread: Hashable, Sendable {
 /// - **A failed receipt** (`failed`) puts the state back to what it was and says so.
 ///
 /// A thread reads up to the newer of its own receipt and the unthreaded one; the room's timeline
-/// the same with "main". Nothing else in the app compares receipts: it asks `isUnread`. ChatKit's
+/// the same with "main". Nothing else in the app compares receipts: it asks `isUnread`, and where
+/// a room opens asks `readEvent`, the receipt's own event (ChatReadStart, ios#446). ChatKit's
 /// thread lists and timelines reach it through `ChatKitReadState`, our own views (#two) directly.
 ///
 /// Kept on disk per account as a cache, so a launch shows what was read before the lookups answer;
@@ -65,6 +66,9 @@ public final class ReadState: ObservableObject {
 
     /// "room|thread" → read up to.
     private var marks: [String: Date] = [:]
+    /// "room|thread" → the event of the receipt that set the mark, where known (a sync answer;
+    /// not this device's receipt before the sync, not the disk cache).
+    private var events: [String: String] = [:]
     private var times: [String: Date] = [:]
     private let defaults: UserDefaults
 
@@ -87,6 +91,7 @@ public final class ReadState: ObservableObject {
                        eventTime: @escaping (String, String) async -> Date?) {
         if userID != ownUserID {
             marks = [:]
+            events = [:]
             times = [:]
         }
         ownUserID = userID
@@ -101,6 +106,7 @@ public final class ReadState: ObservableObject {
             defaults.removeObject(forKey: stored)
         }
         marks = [:]
+        events = [:]
         times = [:]
         ownUserID = ""
         receipts = nil
@@ -123,6 +129,16 @@ public final class ReadState: ObservableObject {
         return date.timeIntervalSince1970 > read.timeIntervalSince1970
     }
 
+    /// The event of the receipt a room's timeline (`root` nil) or a thread reads up to: of its own
+    /// receipt and the unthreaded one, the newer's. Nil when that receipt's event is not known
+    /// (no receipt, or only this device's before the sync brings it): `refresh` first.
+    public func readEvent(roomID: String, root: String?) -> String? {
+        let newest = [ReadThread(root: root), .unthreaded]
+            .compactMap { thread in mark(roomID, thread).map { (key: Self.key(roomID, thread), date: $0) } }
+            .max { $0.date < $1.date }
+        return newest.flatMap { events[$0.key] }
+    }
+
     private func mark(_ roomID: String, _ thread: ReadThread) -> Date? {
         let key = Self.key(roomID, thread)
         if let known = marks[key] { return known }
@@ -138,14 +154,14 @@ public final class ReadState: ObservableObject {
         for thread in [ReadThread(root: root), .unthreaded] {
             guard let receipts else { break }
             let account = ownUserID
-            var best: Date?
+            var best: (event: String, date: Date)?
             for eventID in await receipts(roomID, thread) {
                 guard let time = await time(of: eventID, roomID: roomID) else { continue }
-                best = max(best ?? time, time)
+                if best.map({ time > $0.date }) ?? true { best = (eventID, time) }
             }
             // Signed out or another account meanwhile: the answer is not this account's.
             guard account == ownUserID, let best else { continue }
-            moveForward(roomID, thread, to: best)
+            moveForward(roomID, thread, to: best.date, event: best.event)
         }
     }
 
@@ -179,6 +195,7 @@ public final class ReadState: ObservableObject {
     struct Pending: Equatable, Sendable {
         let key: String
         let previous: Date?
+        var previousEvent: String?
         let roomID: String
         let thread: ReadThread
     }
@@ -199,7 +216,7 @@ public final class ReadState: ObservableObject {
 
     func begin(roomID: String, thread: ReadThread, upTo: Date) -> Pending {
         let key = Self.key(roomID, thread)
-        let pending = Pending(key: key, previous: mark(roomID, thread), roomID: roomID, thread: thread)
+        let pending = Pending(key: key, previous: mark(roomID, thread), previousEvent: events[key], roomID: roomID, thread: thread)
         moveForward(roomID, thread, to: upTo)
         return pending
     }
@@ -210,7 +227,7 @@ public final class ReadState: ObservableObject {
     /// ask for, which the next one replaces). Then the sync's own answer is asked again, in case
     /// a receipt from elsewhere moved it meanwhile.
     func failed(_ pending: Pending, notice: String? = nil) {
-        set(pending.key, pending.previous)
+        set(pending.key, pending.previous, event: pending.previousEvent)
         if let notice { failureNotice?(notice) }
         let root: String? = if case .thread(let root) = pending.thread { root } else { nil }
         if pending.thread != .unthreaded {
@@ -220,13 +237,20 @@ public final class ReadState: ObservableObject {
 
     // MARK: Storage
 
-    private func moveForward(_ roomID: String, _ thread: ReadThread, to date: Date) {
-        if let known = mark(roomID, thread), known >= date { return }
-        set(Self.key(roomID, thread), date)
+    /// Moves a mark forward; `event` is the receipt's, when known. The sync's answer for a mark
+    /// this device already set (the same time) only adds its event.
+    private func moveForward(_ roomID: String, _ thread: ReadThread, to date: Date, event: String? = nil) {
+        let key = Self.key(roomID, thread)
+        if let known = mark(roomID, thread), known >= date {
+            if known == date, let event, events[key] == nil { events[key] = event }
+            return
+        }
+        set(key, date, event: event)
     }
 
-    private func set(_ key: String, _ date: Date?) {
+    private func set(_ key: String, _ date: Date?, event: String? = nil) {
         marks[key] = date
+        events[key] = event
         var all = defaults.dictionary(forKey: diskKey) as? [String: Double] ?? [:]
         all[key] = date?.timeIntervalSince1970
         if date == nil { marks.removeValue(forKey: key) }

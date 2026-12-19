@@ -246,14 +246,8 @@ private struct MiniProgress: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.25))
-                    Capsule().fill(.white)
-                        .frame(width: proxy.size.width * (player.duration > 0 ? min(1, player.position / player.duration) : 0))
-                }
-            }
-            .frame(height: 2)
+            PlaybackBar(fraction: player.duration > 0 ? min(1, player.position / player.duration) : 0,
+                        style: .init(track: .white.opacity(0.25), fill: .white, height: 2, rounded: true))
         }
         .accessibilityHidden(true)
     }

@@ -3,8 +3,6 @@ import XCTest
 /// Before someone's first post, once: who will see it, with "Verstanden". Ben (a #one member
 /// who has not read it yet) sends twice; the notice comes only before the first.
 final class PostingNoticeUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -14,15 +12,10 @@ final class PostingNoticeUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD3"], let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
-            "IPHONEBLOG_HOMESERVER": server, "IPHONEBLOG_DEV_USER": user, "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app, fresh: true) // the notice comes before the first post of a session
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
+            "IPHONEBLOG_DEV_USER": user, "IPHONEBLOG_DEV_PASSWORD": password,
+        ], fresh: true) // the notice comes before the first post of a session
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 120), "channel did not open")
 

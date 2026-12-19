@@ -8,8 +8,6 @@ import XCTest
 /// screenshots are the record of how they look. What the composer sends is read back from the
 /// server, so a green test means the event left the phone formatted.
 final class RichMessagesUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -29,21 +27,8 @@ final class RichMessagesUITests: XCTestCase {
     }
 
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {
-        let server = try server()
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
-            "IPHONEBLOG_HOMESERVER": server.url,
-            "IPHONEBLOG_DEV_USER": server.user,
-            "IPHONEBLOG_DEV_PASSWORD": server.password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ].merging(extra) { _, new in new }
-        // German, as the app's users read it: CI's simulator runs in English, and Element X's
-        // labels ("Datei", "Bildunterschrift hinzufügen") follow the system language.
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        _ = try server()
+        let app = TestApp.launch(extra)
         return app
     }
 
@@ -494,13 +479,6 @@ final class RichMessagesUITests: XCTestCase {
         for _ in 0..<8 where !app.staticTexts.matching(predicate).firstMatch.isHittable {
             app.swipeDown(velocity: .slow)
         }
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 
     // MARK: Reading back from the server

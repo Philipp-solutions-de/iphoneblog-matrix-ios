@@ -9,7 +9,7 @@
  }
  
  struct ComposerToolbarViewState: BindableState {
-@@ -74,9 +76,30 @@
+@@ -74,10 +76,33 @@
      /// The message that the voice message being recorded replies to.
      var voiceMessageReply: ComposerReply?
      var composerEmpty = true
@@ -25,6 +25,8 @@
      var suggestions: [SuggestionItem] = []
 +    /// iphoneblog: the ＠ list is open in a room with authors imported from Slack (hub#52).
 +    var importedAuthorsInList = false
++    /// iphoneblog: the ＠ list is open in an article discussion, which offers only its people (ios#450).
++    var discussionInList = false
 +    /// iphoneblog: the text names an imported author anyway, typed or pasted (hub#52).
 +    var importedAuthorMentioned = false
 +    
@@ -32,15 +34,16 @@
 +    var showsImportedListHint: Bool {
 +        importedAuthorsInList
 +    }
-+    
+     
 +    /// iphoneblog: the same hint above the send button, unless the ＠ list already shows it.
 +    var showsImportedTypedHint: Bool {
 +        importedAuthorMentioned && !importedAuthorsInList
 +    }
-     
++    
      var isRoomEncrypted: Bool
      var isLocationSharingEnabled: Bool
-@@ -101,6 +124,9 @@
+     
+@@ -101,6 +126,9 @@
          case .previewVoiceMessage:
              return true
          default:
@@ -50,7 +53,7 @@
              if bindings.composerFormattingEnabled {
                  return !composerEmpty
              } else {
-@@ -126,6 +152,10 @@
+@@ -126,6 +154,10 @@
              return false
          }
          

@@ -106,6 +106,9 @@ struct ComposerToolbar: View {
             // under it: the list shows four and a half rows, the half one telling that it
             // scrolls, and a hint right under that cut-off row looked as if it covered the
             // person in it (ios#353). Above, the half row borders the composer as in every room.
+            if context.viewState.discussionInList {
+                listHint(ChatMentionScope.listHint, identifier: "discussion-mention-hint")
+            }
             if context.viewState.showsImportedListHint {
                 importedAuthorsHint
             }
@@ -119,8 +122,13 @@ struct ComposerToolbar: View {
     
     /// iphoneblog: imported Slack authors can't be mentioned (ImportedAuthor.mentionHint).
     private var importedAuthorsHint: some View {
+        listHint(ImportedAuthor.mentionHint, identifier: "imported-authors-mention-hint")
+    }
+    
+    /// iphoneblog: a hint line above the ＠ list (imported authors, an article discussion's people).
+    private func listHint(_ text: String, identifier: String) -> some View {
         Label {
-            Text(ImportedAuthor.mentionHint)
+            Text(text)
                 .font(.compound.bodySM)
                 .foregroundStyle(.compound.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +140,7 @@ struct ComposerToolbar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color.compound.bgCanvasDefault)
-        .accessibilityIdentifier("imported-authors-mention-hint")
+        .accessibilityIdentifier(identifier)
     }
     
     private var topBar: some View {

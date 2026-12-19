@@ -36,6 +36,34 @@ final class MediathekTests: XCTestCase {
         XCTAssertNil(MediathekShelves(episodes: [], progress: [:]).hero)
     }
 
+    /// The Videos shelf shows the trending answer exactly as the server sent it: no filter (an
+    /// audio entry stays), no sort. Without an answer it is the newest videos (#341).
+    func testVideosShelfTakesTheTrendingOrderAsItComes() throws {
+        let list = [try episode("kw49", podcast: true, week: 49), try episode("v527", number: 527),
+                    try episode("v526", number: 526), try episode("v525", number: 525)]
+        let trending = [try episode("v525", number: 525), try episode("kw49", podcast: true, week: 49), try episode("v527", number: 527)]
+        XCTAssertEqual(MediathekShelves(episodes: list, progress: [:], trending: trending).videos.map(\.id), ["v525", "kw49", "v527"])
+        XCTAssertEqual(MediathekShelves(episodes: list, progress: [:], trending: nil).videos.map(\.id), ["v527", "v526", "v525"])
+        let shelves = MediathekShelves(episodes: list, progress: [:], trending: trending)
+        XCTAssertEqual(shelves.hero?.id, "kw49", "the hero stays the newest")
+        XCTAssertEqual(shelves.weeks.map(\.id), ["kw49"])
+    }
+
+    /// The model keeps the server's trending page, and a failed request leaves the shelf on the
+    /// newest videos.
+    func testTrendingLoadsAndAFailureFallsBack() async throws {
+        let list = [try episode("v527", number: 527), try episode("v526", number: 526)]
+        let model = EpisodesModel(source: TrendingSource(list: list, trending: [list[1], list[0]]))
+        await model.load()
+        await model.loadTrending()
+        XCTAssertEqual(model.trending?.map(\.id), ["v526", "v527"])
+        let failing = EpisodesModel(source: TrendingSource(list: list, trending: nil))
+        await failing.load()
+        await failing.loadTrending()
+        XCTAssertNil(failing.trending)
+        XCTAssertEqual(MediathekShelves(episodes: failing.episodes, progress: [:], trending: failing.trending).videos.map(\.id), ["v527", "v526"])
+    }
+
     /// Weiterschauen: started and not finished, the last watched first (on any device, by the
     /// synced time); entries kept before sync existed follow in the route's order.
     func testContinueWatchingIsStartedUnfinishedNewestFirst() throws {
@@ -76,5 +104,16 @@ final class MediathekTests: XCTestCase {
         XCTAssertEqual(lines.0, "Weiter ab")
         XCTAssertEqual(lines.1, "1:02:12")
         XCTAssertNil(MediathekShelves.playLines("Abspielen"))
+    }
+}
+
+/// A route with a fixed list and trending page; nil trending fails as a WordPress without it.
+private struct TrendingSource: EpisodesSource {
+    let list: [Episode]
+    let trending: [Episode]?
+    func page(before: String?) async throws -> EpisodesPage { EpisodesPage(total: list.count, next: nil, episodes: list) }
+    func trendingVideos() async throws -> EpisodesPage {
+        guard let trending else { throw EpisodesError.unavailable }
+        return EpisodesPage(total: trending.count, next: nil, episodes: trending)
     }
 }

@@ -4,7 +4,6 @@ import XCTest
 /// the videos sees none of them, only why; an account whose chat access the server ends lands in
 /// a clean state: first "Kein Zugang zu #one", then signed out with the sign-in on offer.
 final class AccessUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
 
     override func setUp() {
         continueAfterFailure = false

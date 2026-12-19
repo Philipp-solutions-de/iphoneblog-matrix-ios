@@ -46,7 +46,7 @@
              }
              .store(in: &cancellables)
          
-@@ -157,6 +175,11 @@
+@@ -157,6 +175,15 @@
              .weakAssign(to: \.state.suggestions, on: self)
              .store(in: &cancellables)
          
@@ -54,11 +54,15 @@
 +        (completionSuggestionService as? CompletionSuggestionService)?.importedAuthorsHintPublisher
 +            .weakAssign(to: \.state.importedAuthorsInList, on: self)
 +            .store(in: &cancellables)
++        // iphoneblog: the hint that an article discussion's ＠ list offers only its people (ios#450).
++        (completionSuggestionService as? CompletionSuggestionService)?.discussionHintPublisher
++            .weakAssign(to: \.state.discussionInList, on: self)
++            .store(in: &cancellables)
 +        
          setupMentionsHandling(mentionDisplayHelper: mentionDisplayHelper)
          focusComposerIfHardwareKeyboardConnected()
          
-@@ -201,6 +224,34 @@
+@@ -201,6 +228,34 @@
          case .sendMessage:
              guard !state.sendButtonDisabled else { return }
              
@@ -93,7 +97,7 @@
              switch state.composerMode {
              case .previewVoiceMessage:
                  actionsSubject.send(.voiceMessage(.send(inReplyToEventID: state.voiceMessageReply?.eventID)))
-@@ -214,10 +265,13 @@
+@@ -214,10 +269,13 @@
                  }
                  
                  if context.composerFormattingEnabled {
@@ -110,7 +114,7 @@
                  } else {
                      sendPlainComposerText()
                  }
-@@ -236,6 +290,8 @@
+@@ -236,6 +294,8 @@
              state.bindings.composerFocused = false
              actionsSubject.send(.attach(attachment))
          case .handlePasteOrDrop(let providers):
@@ -119,7 +123,7 @@
              actionsSubject.send(.handlePasteOrDrop(providers: providers))
          case .enableTextFormatting:
              state.bindings.composerFormattingEnabled = true
-@@ -254,6 +310,7 @@
+@@ -254,6 +314,7 @@
              processVoiceMessageAction(voiceMessageAction)
          case .plainComposerTextChanged:
              completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: context.viewState.bindings.selectedRange)
@@ -127,7 +131,7 @@
          case .selectedTextChanged:
              completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: context.viewState.bindings.selectedRange)
          case .didToggleFormattingOptions:
-@@ -432,6 +489,8 @@
+@@ -432,6 +493,8 @@
          var shouldMakeAnotherPass = false
          var userIDs = Set<String>()
          var containsAtRoom = false
@@ -136,7 +140,7 @@
          
          repeat { // Don't enumerate and mutate at the same time, big no no
              shouldMakeAnotherPass = false
-@@ -444,8 +503,10 @@
+@@ -444,8 +507,10 @@
                  
                  if let userID = attributedString.attribute(.MatrixUserID, at: range.location, effectiveRange: nil) as? String {
                      let displayName = attributedString.attribute(.MatrixUserDisplayName, at: range.location, effectiveRange: nil)
@@ -149,7 +153,7 @@
                      stop.pointee = true
                  } else if let roomAlias = attributedString.attribute(.MatrixRoomAlias, at: range.location, effectiveRange: nil) as? String {
                      let displayName = attributedString.attribute(.MatrixRoomDisplayName, at: range.location, effectiveRange: nil)
-@@ -467,16 +528,43 @@
+@@ -467,16 +532,43 @@
                  // Remove the attribute so it doesn't get inherited by the new string
                  attributedString.removeAttribute(.MatrixAllUsersMention, range: range)
                  
@@ -196,7 +200,7 @@
      private func sendPlainComposerText() {
          let plainComposerContent = plainComposerContent
          actionsSubject.send(.sendMessage(plain: plainComposerContent.text, html: nil,
-@@ -542,6 +630,36 @@
+@@ -542,6 +634,36 @@
          }
      }
      
@@ -233,7 +237,7 @@
      private func handleSuggestion(_ suggestion: SuggestionItem) {
          switch suggestion.suggestionType {
          case let .user(user):
-@@ -552,23 +670,27 @@
+@@ -552,23 +674,27 @@
              
              if context.composerFormattingEnabled {
                  wysiwygViewModel.setMention(url: url.absoluteString, name: user.id, mentionType: .user)
@@ -263,7 +267,7 @@
                  state.bindings.selectedRange = newSelectedRange
              }
          case let .room(room):
-@@ -579,12 +701,14 @@
+@@ -579,12 +705,14 @@
              
              if context.composerFormattingEnabled {
                  wysiwygViewModel.setMention(url: url.absoluteString, name: room.name, mentionType: .room)
@@ -279,7 +283,7 @@
                  state.bindings.selectedRange = newSelectedRange
              }
          }
-@@ -656,9 +780,12 @@
+@@ -656,9 +784,12 @@
          } else {
              let attributedString = NSMutableAttributedString(string: text)
              
@@ -293,7 +297,7 @@
              }
              
              let matches = MatrixEntityRegex.allUsersRegex.matches(in: attributedString.string)
-@@ -672,7 +799,7 @@
+@@ -672,7 +803,7 @@
          }
      }
      
@@ -302,7 +306,7 @@
          // Define the regex pattern
          let pattern = "\\[(.*?)\\]\\(https://matrix\\.to/#/(@.*?)\\)"
          
-@@ -697,7 +824,7 @@
+@@ -697,7 +828,7 @@
              let fullURLString = "https://matrix.to/#/\(userID)"
              
              if let url = URL(string: fullURLString) {

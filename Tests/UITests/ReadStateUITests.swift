@@ -5,7 +5,6 @@ import XCTest
 /// up to it read on the server, the one truth the app and the web share. Each test writes its
 /// own messages as another member, so the seeded ones stay as they are.
 final class ReadStateUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var room: String { env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "" }
 
     override func setUp() {
@@ -202,17 +201,10 @@ final class ReadStateUITests: XCTestCase {
     }
 
     private func launch(tab: String, room: String? = nil) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_EXPOSE_BADGES": "1",
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_EXPOSE_BADGES": "1",
             "IPHONEBLOG_START_ROOM": room ?? "",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         return app
     }
 

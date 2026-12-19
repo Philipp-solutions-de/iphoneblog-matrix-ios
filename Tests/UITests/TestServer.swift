@@ -297,11 +297,23 @@ struct TestServer {
     }
 
     /// The server's notification count for this account in the room (the push badge's source).
+    /// A distinct timeout for each /sync: Synapse answers an identical /sync from its cache for
+    /// about two minutes, so a poll that repeated its request read the first answer again and
+    /// again ("no receipt" long after the receipt was there). A counter, not a random number:
+    /// thirty polls drawn from 1...999 repeat one fairly often. An initial /sync (no `since`)
+    /// answers at once, whatever the timeout.
+    private static let syncCounter = NSLock()
+    nonisolated(unsafe) private static var lastSyncTimeout = Int.random(in: 1...999)
+    static func syncTimeout() -> Int {
+        syncCounter.lock()
+        defer { syncCounter.unlock() }
+        lastSyncTimeout = lastSyncTimeout % 999 + 1
+        return lastSyncTimeout
+    }
+
     func notificationCount(in room: String) throws -> Int {
         let filter = #"{"room":{"rooms":["\#(room)"],"timeline":{"limit":1},"state":{"lazy_load_members":true}},"presence":{"not_types":["*"]},"account_data":{"not_types":["*"]}}"#
-        // A distinct timeout per call: Synapse answers an identical /sync from its cache for two
-        // minutes, so polling the same request would read the first count again and again.
-        let sync = try Self.call(base, "/_matrix/client/v3/sync?timeout=\(Int.random(in: 1...999))&filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")",
+        let sync = try Self.call(base, "/_matrix/client/v3/sync?timeout=\(Self.syncTimeout())&filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")",
                                  method: "GET", token: token, body: nil)
         let joined = ((sync["rooms"] as? [String: Any])?["join"] as? [String: Any])?[room] as? [String: Any]
         return (joined?["unread_notifications"] as? [String: Any])?["notification_count"] as? Int ?? 0
@@ -353,7 +365,7 @@ struct TestServer {
     /// timeline) or an unthreaded one, at an event no older than it.
     func receiptsCover(_ eventID: String, in room: String, thread: String?) throws -> Bool {
         let filter = #"{"room":{"rooms":["\#(room)"],"timeline":{"limit":1},"state":{"lazy_load_members":true}},"presence":{"not_types":["*"]},"account_data":{"not_types":["*"]}}"#
-        let sync = try Self.call(base, "/_matrix/client/v3/sync?filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")",
+        let sync = try Self.call(base, "/_matrix/client/v3/sync?timeout=\(Self.syncTimeout())&filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")",
                                  method: "GET", token: token, body: nil)
         let joined = ((sync["rooms"] as? [String: Any])?["join"] as? [String: Any])?[room] as? [String: Any]
         let events = (joined?["ephemeral"] as? [String: Any])?["events"] as? [[String: Any]] ?? []

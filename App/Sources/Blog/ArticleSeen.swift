@@ -72,8 +72,8 @@ enum ArticleSeen {
       }
       var style = document.createElement('style');
       style.textContent = '.iphoneblog-unread{display:inline-block;width:.5em;height:.5em;border-radius:50%;'
-        + 'background:#0F7D78;margin-right:.35em;vertical-align:.12em}'
-        + '@media(prefers-color-scheme:dark){.iphoneblog-unread{background:#3DB8B1}}';
+        + 'background:#149791;margin-right:.35em;vertical-align:.12em}'
+        + '@media(prefers-color-scheme:dark){.iphoneblog-unread{background:#1B9791}}';
       (document.head || document.documentElement).appendChild(style);
       window.addEventListener('scroll', soon, { passive: true });
       window.addEventListener('resize', soon);

@@ -3,8 +3,6 @@ import XCTest
 /// A message's menu is German on an English iPhone, has no "Translate", and "Text auswählen"
 /// shows the text in a sheet where part of it can be selected.
 final class MessageMenuUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -14,16 +12,10 @@ final class MessageMenuUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD"], let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
-            "IPHONEBLOG_HOMESERVER": server, "IPHONEBLOG_DEV_USER": user, "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
         // English on purpose: Alex's iPhone is English, and the menu must still be German.
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        SharedApp.launch(app)
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
+        ], arguments: TestApp.english)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
         XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.waitUntilHittable(timeout: 30), "the composer takes no tap")
 
@@ -132,16 +124,11 @@ final class MessageMenuUITests: XCTestCase {
               let password = env["IPHONEBLOG_TEST_PASSWORD"], let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
-            "IPHONEBLOG_HOMESERVER": server, "IPHONEBLOG_DEV_USER": user, "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
+        let app = TestApp.app([
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
+        ], arguments: TestApp.english)
         if !startInRoom { app.launchEnvironment["IPHONEBLOG_START_ROOM"] = nil; app.launchEnvironment["IPHONEBLOG_START_TAB"] = "blog" }
         if let openURL { app.launchEnvironment["IPHONEBLOG_OPEN_URL"] = openURL }
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         SharedApp.launch(app)
         guard startInRoom else { return app }
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")

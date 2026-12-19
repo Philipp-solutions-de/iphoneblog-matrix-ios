@@ -185,6 +185,11 @@ public final class ChatKitSession {
             ChatOpenTrace.begin("room \(roomID.prefix(8))")
             let roomProxy = try await joinedRoomProxy(roomID)
             ChatOpenTrace.mark("proxy")
+            // Opening a room marked "ungelesen" takes its mark away, as the web does and as opening
+            // a thread takes the thread's (#415).
+            if roomProxy.infoPublisher.value.isMarkedUnread {
+                Task { _ = await roomProxy.flagAsUnread(false) }
+            }
             let firstUnread = await ChatReadStart.room(client: clientProxy.client, roomID: roomID, ownUserID: clientProxy.userID)
             ChatOpenTrace.mark("first unread")
             let coordinator = ChatRoomCoordinator(session: self, roomProxy: roomProxy, firstUnread: firstUnread,

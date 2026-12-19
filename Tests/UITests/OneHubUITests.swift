@@ -5,7 +5,6 @@ import XCTest
 /// relaunch; screenshots in light and dark. Episodes come from the bundled fixture; with
 /// IPHONEBLOG_EPISODES_LOCAL_VIDEO=1 they play the bundled sample.
 final class OneHubUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private let newest = "iphoneblog_one_527_kalenderwochen"
 
     override func setUp() {
@@ -20,6 +19,11 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 120), "no episodes in the cover flow")
         XCTAssertTrue(app.buttons["one.videos.all"].exists && app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.exists, "Alle Videos und Folgen or the rooms missing")
         XCTAssertFalse(app.staticTexts["Videos"].exists, "a Videos heading (Thorsten, 2026-12-04: removed)")
+        // The cover flow's last card names the list (#469; the app's VideosNames.heading).
+        let heading = "Alle Videos und Wochenrückblicke"
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", heading + ", ")).firstMatch
+        XCTAssertTrue(card.exists, "the cover flow's last card does not say \(heading)")
+        XCTAssertFalse(app.staticTexts["Alle Videos"].exists, "the cover flow's last card still says Alle Videos")
         XCTAssertTrue(first.label.contains("Fokus-Modi, die wirklich helfen"), first.label)
         XCTAssertFalse(app.descendants(matching: .any)["episode.new"].exists, "a Neu badge in the cover flow (Thorsten, 2026-12-02: removed)")
         for gone in ["Neu für dich", "Bereiche", "Gerade aktiv"] {
@@ -125,6 +129,41 @@ final class OneHubUITests: XCTestCase {
             XCTAssertTrue(tabColour(app, "Blog") == .teal, "the selected Blog tab is not teal (\(name))")
             app.terminate()
         }
+    }
+
+    /// A room tile's menu marks the room "ungelesen" (#415): a dot on the tile, "als ungelesen
+    /// markiert" for VoiceOver. Opening the room takes the mark away again.
+    func testRoomTileMarksUnreadAndOpeningClearsIt() throws {
+        let app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
+        let tile = app.buttons["one.room.Allgemein"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 120), "no Allgemein tile")
+        // Read first: a tile with unread messages offers no mark.
+        if tile.label.contains("ungelesen") {
+            tile.tap()
+            XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
+            sleep(2)
+            app.tabBars.buttons["one"].tap()
+            XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        }
+        let marked = NSPredicate(format: "label CONTAINS 'als ungelesen markiert'")
+        expectation(for: NSPredicate(format: "NOT label CONTAINS 'ungelesen'"), evaluatedWith: tile)
+        waitForExpectations(timeout: 30)
+
+        tile.press(forDuration: 1.2)
+        let mark = app.buttons["Als ungelesen markieren"]
+        XCTAssertTrue(mark.waitForExistence(timeout: 10), "the tile's menu has no Als ungelesen markieren")
+        mark.tap()
+        expectation(for: marked, evaluatedWith: tile)
+        waitForExpectations(timeout: 30)
+        save(app, "one-room-marked")
+
+        tile.tap()
+        XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
+        sleep(2)
+        app.tabBars.buttons["one"].tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "NOT label CONTAINS 'ungelesen'"), evaluatedWith: tile)
+        waitForExpectations(timeout: 30)
     }
 
     private enum Hue { case red, teal, neither }
@@ -601,20 +640,13 @@ final class OneHubUITests: XCTestCase {
 
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
             "IPHONEBLOG_EPISODES_FIXTURE": "1",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
             // The click's sound in the simulator, for a local run that tests its engine
             // (TEST_RUNNER_IPHONEBLOG_CLICK_SOUND=1); off in CI.
             "IPHONEBLOG_CLICK_SOUND": env["IPHONEBLOG_CLICK_SOUND"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ].merging(extra) { _, new in new })
         return app
     }
 

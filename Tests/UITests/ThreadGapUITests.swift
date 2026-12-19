@@ -5,8 +5,6 @@ import XCTest
 /// never showed, so no receipt reached it. The view must show the thread's newest reply after a
 /// gap in the sync, and reading it must reach the server.
 final class ThreadGapUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -22,19 +20,9 @@ final class ThreadGapUITests: XCTestCase {
         let root = try me.send(label, in: room)
         try anna.send("Erste Antwort", in: room, mention: me.userID, thread: root)
 
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
+        let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": "foryou",
-            "IPHONEBLOG_HOMESERVER": server,
-            "IPHONEBLOG_DEV_USER": user,
-            "IPHONEBLOG_DEV_PASSWORD": password,
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "",
-            "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         let forYou = app.tabBars.buttons["Für dich"]
         XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
         forYou.tap()

@@ -12,6 +12,14 @@ the first sync. In December 2026 a run launched the app 129 times for 108 tests,
 54 test minutes. Most tests launch only to reach a start place (the launch environment's
 `IPHONEBLOG_START_TAB`, `_ROOM`, `_THREAD`, `_DISCUSSION`, `_PROFILE`, `_HUB`).
 
+A test launches with `TestApp.launch([...])` (`Tests/UITests/TestApp.swift`, ios#404) and names
+only its own switches: `TestApp` adds the test member's homeserver, account and room aliases, no
+push prompt (`TestApp.member`, `member: false` for a signed-out start), and German
+(`arguments:`, `TestApp.english` for an English phone). `TestApp.app(...)` builds the same app
+without launching it, for a test that changes it first. Every `XCTestCase` has `env` (the run's
+`TEST_RUNNER_IPHONEBLOG_*`) and `attach(app, name)` for a screenshot; a class declares neither
+itself (the compiler refuses a second `env` or `attach`).
+
 So every test launches through `SharedApp.launch(app)`. When the app already runs with the
 same launch environment and arguments, apart from the start place, the test does not launch it
 again: `SharedApp` opens a start link, `de.iphoneblog.chat://iphoneblog-ui-test-start?tab=chat&room=…`, and

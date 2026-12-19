@@ -94,7 +94,10 @@ enum GuestAPI {
                 formattedBody = nil
                 media = nil
             } else {
-                senderName = try c.decode(String.self, forKey: .senderName)
+                // The writer's name never with the server part (#456): the server writes the full
+                // user ID when it finds no display name (right after a first comment, until the
+                // file is written again). A full ID reads "@name"; a real name stays as it is.
+                senderName = UserIDText.shortening(try c.decode(String.self, forKey: .senderName))
                 body = try c.decode(String.self, forKey: .body)
                 msgtype = try c.decodeIfPresent(String.self, forKey: .msgtype)
                 formattedBody = try c.decodeIfPresent(String.self, forKey: .formattedBody)

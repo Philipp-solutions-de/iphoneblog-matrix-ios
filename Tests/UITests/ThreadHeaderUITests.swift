@@ -3,7 +3,6 @@ import XCTest
 /// The header of a #one thread (Philip, 2026-11-18, option 2): the starter's picture,
 /// "Thread von <Name>", "#<Raum>"; a tap opens the room at the thread's root.
 final class ThreadHeaderUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var room: String { env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "" }
 
     override func setUp() {
@@ -26,8 +25,7 @@ final class ThreadHeaderUITests: XCTestCase {
         sleep(2) // the starter's picture loads
         save(app, "thread-header")
 
-        // On the picture: for one who may rename the thread (the tester runs the test rooms), a
-        // tap on the title line opens the rename sheet instead (ThreadNameUITests).
+        // On the picture; a tap on the title line opens the room too (ThreadNameUITests, #392).
         header.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 14, dy: 0)).tap()
         XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 30), "the tap did not open the room")
         XCTAssertFalse(app.descendants(matching: .any)["thread.header"].exists, "still in the thread")
@@ -227,16 +225,7 @@ final class ThreadHeaderUITests: XCTestCase {
     }
 
     private func launch(_ extra: [String: String], arguments: [String] = []) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1",
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
-        ].merging(extra) { _, new in new }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + arguments
-        SharedApp.launch(app)
+        let app = TestApp.launch(extra, arguments: TestApp.german + arguments)
         return app
     }
 

@@ -6,8 +6,6 @@ import XCTest
 /// harness, as another device or the web chat would send it. Rooms of their own in #one, so the
 /// shared channel's seeded messages stay in reach for other tests.
 final class ReadPositionUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
-
     override func setUp() {
         continueAfterFailure = false
     }
@@ -148,18 +146,11 @@ final class ReadPositionUITests: XCTestCase {
     }
 
     private func launch(room: String, tab: String = "chat") -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchEnvironment = [
-            "IPHONEBLOG_NO_PUSH_PROMPT": "1", "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_START_ROOM": room,
-            "IPHONEBLOG_HOMESERVER": env["IPHONEBLOG_TEST_HOMESERVER"] ?? "",
-            "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER"] ?? "", "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD"] ?? "",
-            "IPHONEBLOG_ONE_ALIAS": env["IPHONEBLOG_ONE_ALIAS"] ?? "", "IPHONEBLOG_BLOG_ALIAS": env["IPHONEBLOG_BLOG_ALIAS"] ?? "",
-            "IPHONEBLOG_CHANNEL_ALIAS": env["IPHONEBLOG_CHANNEL_ALIAS"] ?? "",
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_START_ROOM": room,
             // Other tests open rooms at the end; these test the start at the first unread message.
             "IPHONEBLOG_READ_START": "1",
-        ]
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        SharedApp.launch(app)
+        ])
         return app
     }
 
@@ -205,12 +196,5 @@ final class ReadPositionUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1)
         }
         return condition()
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 }
