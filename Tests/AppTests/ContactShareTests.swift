@@ -29,8 +29,57 @@ final class ContactShareTests: XCTestCase {
         XCTAssertEqual(ContactShare.Failure.from(status: 429, body: limit), .tooMany(retryMinutes: 3))
         XCTAssertEqual(ContactShare.Failure.from(status: 404, body: Data()), .recipientUnavailable)
         XCTAssertEqual(ContactShare.Failure.from(status: 403, body: Data()), .notMember)
+        let off = Data(#"{"errcode":"DE.IPHONEBLOG.SHARES_OFF","error":"recipient does not receive shares"}"#.utf8)
+        XCTAssertEqual(ContactShare.Failure.from(status: 403, body: off), .sharesOff)
+        XCTAssertEqual(ContactShare.Failure.sharesOff.message, "Dieses Mitglied empfängt keine Kontaktdaten.")
         XCTAssertEqual(ContactShare.Failure.from(status: 502, body: Data()), .mailFailed)
         XCTAssertEqual(ContactShare.Failure.from(status: 500, body: Data()), .other)
+    }
+
+    /// `receive` in the GET (infra#136); a server without it counts as on, as in the web chat.
+    func testOfferReadsReceive() throws {
+        let off = try JSONDecoder().decode(ContactShare.Offer.self, from: Data(#"{"member":true,"fields":["email"],"email":"a@b.de","receive":false}"#.utf8))
+        XCTAssertFalse(off.receive)
+        let old = try JSONDecoder().decode(ContactShare.Offer.self, from: Data(#"{"member":true,"fields":["email"],"email":null}"#.utf8))
+        XCTAssertTrue(old.receive)
+    }
+
+    /// "Kontaktdaten von anderen empfangen": a refused PUT puts the switch back and says so;
+    /// a good one keeps what the server stored.
+    func testFailedSaveRestoresTheSwitch() async {
+        var sent: [Bool] = []
+        var fail = true
+        let model = ReceiveContactsModel(
+            load: { ContactShare.Offer(member: true, fields: [.email], email: nil, receive: true) },
+            save: { receive in
+                sent.append(receive)
+                if fail { throw ContactShare.Failure.other }
+                return receive
+            })
+        await model.refresh()
+        XCTAssertEqual(model.receive, true)
+        XCTAssertTrue(model.isMember)
+
+        await model.set(false)
+        XCTAssertEqual(sent, [false])
+        XCTAssertEqual(model.receive, true, "the switch stayed off after a failed PUT")
+        XCTAssertEqual(model.error, ReceiveContactsModel.saveFailed)
+        XCTAssertFalse(model.saving)
+
+        fail = false
+        await model.set(false)
+        XCTAssertEqual(sent, [false, false])
+        XCTAssertEqual(model.receive, false)
+        XCTAssertNil(model.error)
+    }
+
+    /// A non-member's GET answers 403: no switch, no error.
+    func testNoSwitchForNonMembers() async {
+        let model = ReceiveContactsModel(load: { throw ContactShare.Failure.notMember }, save: { $0 })
+        await model.refresh()
+        XCTAssertFalse(model.isMember)
+        XCTAssertNil(model.receive)
+        XCTAssertNil(model.error)
     }
 
     private func json(_ request: ContactShare.Request) throws -> NSDictionary {

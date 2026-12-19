@@ -27,17 +27,27 @@ struct MainView: View {
     @State private var confirmReadAll = false
     /// A search hit's place, opened as the search overlay closes.
     @State private var searchTarget: Router.SearchTarget?
+    /// The window's width, for `LayoutMode` (an iPad mini's portrait is narrow, ios#424).
+    @State private var windowWidth: CGFloat?
     @ObservedObject var router: Router
     /// Nil while signed out.
     let session: ChatSession?
 
     var body: some View {
         tabs
+        .environment(\.windowWidth, windowWidth)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         // A hit opens where it lives (its tab); a link goes to Safari, as links from the blog do.
         .onAppear {
             // The Picture in Picture window's restore button: the episode's page again, above
             // the screen the reader is on (#243).
             EpisodePlayers.shared.restore = { [router] episode, _ in router.openEpisode(episode) }
+            // The server refused the episodes (no #one, or signed out): an episode's page that
+            // is open closes, so none stays on screen (#264).
+            EpisodesModel.onRefusal = { [router] in
+                router.watching = nil
+                router.videoRequest = nil
+            }
             router.openSearchHit = { [router] hit in
                 searchTarget = Router.target(for: hit, chat: session != nil && router.isMember)
                 openSearchTarget()
@@ -163,7 +173,7 @@ struct MainView: View {
         // UI tests read Für dich's badge and the number written on the icon here: iOS 26's tab bar does not expose them
         // (IPHONEBLOG_EXPOSE_BADGES=1; debug builds only).
         .overlay(alignment: .topLeading) {
-            if ProcessInfo.processInfo.environment["IPHONEBLOG_EXPOSE_BADGES"] == "1" {
+            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
                 Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
                     .font(.system(size: 1)).opacity(0.02)
                     .accessibilityIdentifier("debug.badges")

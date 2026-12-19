@@ -102,6 +102,46 @@ final class OnePlaybackConfirmationTests: XCTestCase {
         XCTAssertNil(EpisodePlayers.shared.nowPlaying)
     }
 
+    /// A refusal forgets the list by plays too: Videos sorted by plays shows no #one episode to
+    /// an account without access (#264).
+    func testARefusalForgetsTheListByPlays() async {
+        await model.load()
+        await model.loadPopular()
+        XCTAssertFalse(model.popular.isEmpty, "no list by plays to forget")
+        source.route = FailingEpisodesSource(error: .notMember)
+        await model.load()
+        XCTAssertTrue(model.popular.isEmpty, "the list by plays stayed after a refusal")
+        XCTAssertFalse(model.hasMorePopular)
+    }
+
+    /// The list by plays refused on its own (the date list came before): the same as a refused
+    /// date list, never the kept episodes by their plays (#264).
+    func testARefusedListByPlaysForgetsEverything() async {
+        await model.load()
+        source.route = FailingEpisodesSource(error: .notMember)
+        await model.loadPopular()
+        XCTAssertTrue(model.popular.isEmpty, "the kept episodes show by plays after a refusal")
+        XCTAssertTrue(model.episodes.isEmpty, "the date list stayed after a refusal")
+        XCTAssertEqual(model.error, .notMember)
+        XCTAssertFalse(model.playbackConfirmed)
+        XCTAssertTrue(model.popularLoaded)
+    }
+
+    /// A refusal tells the app, which closes an episode page that is open (#264).
+    func testARefusalIsReported() async {
+        var reported = 0
+        EpisodesModel.onRefusal = { reported += 1 }
+        defer { EpisodesModel.onRefusal = nil }
+        await model.load()
+        XCTAssertEqual(reported, 0)
+        source.route = FailingEpisodesSource(error: .offline)
+        await model.load()
+        XCTAssertEqual(reported, 0, "no network is no refusal")
+        source.route = FailingEpisodesSource(error: .notMember)
+        await model.load()
+        XCTAssertEqual(reported, 1)
+    }
+
     /// Back in front: at most one load a minute.
     func testTheForegroundLoadsAtMostOnceAMinute() async {
         await model.load()

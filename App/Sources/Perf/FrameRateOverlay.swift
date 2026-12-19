@@ -42,7 +42,7 @@ final class FrameRateOverlay {
     private var lastPublish: CFTimeInterval = 0
     private var scrollFrames = 0
     private var scrollSeconds: CFTimeInterval = 0
-    private let statsURL = ProcessInfo.processInfo.environment["IPHONEBLOG_PERF_STATS"].map { URL(fileURLWithPath: $0) }
+    private let statsURL = TestSwitches.value("IPHONEBLOG_PERF_STATS").map { URL(fileURLWithPath: $0) }
     private static let writer = DispatchQueue(label: "perf.stats", qos: .utility)
 
     private init() {}
@@ -58,7 +58,7 @@ final class FrameRateOverlay {
             tap.cancelsTouchesInView = false
             key.addGestureRecognizer(tap)
         }
-        if ProcessInfo.processInfo.environment["IPHONEBLOG_FPS"] == "1" { show() }
+        if TestSwitches.isOn("IPHONEBLOG_FPS") { show() }
     }
 
     @objc private func toggle() {

@@ -48,7 +48,7 @@ final class PlaybackProgress: ObservableObject {
         entries = (defaults.data(forKey: Self.key)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
         pending = Set(defaults.stringArray(forKey: Self.pendingKey) ?? [])
         #if DEBUG
-        if ProcessInfo.processInfo.environment["IPHONEBLOG_PLAYBACK_RESET"] == "1" {
+        if TestSwitches.isOn("IPHONEBLOG_PLAYBACK_RESET") {
             entries = [:]
             pending = []
             save()
@@ -56,7 +56,7 @@ final class PlaybackProgress: ObservableObject {
             defaults.removeObject(forKey: CaptionsSetting.key)
         }
         // UI tests: IPHONEBLOG_PLAYBACK_SEED="video_id=position/duration;…" sets progress before launch.
-        if let seed = ProcessInfo.processInfo.environment["IPHONEBLOG_PLAYBACK_SEED"], !seed.isEmpty {
+        if let seed = TestSwitches.value("IPHONEBLOG_PLAYBACK_SEED"), !seed.isEmpty {
             for item in seed.split(separator: ";") {
                 let parts = item.split(separator: "=")
                 guard parts.count == 2, case let numbers = parts[1].split(separator: "/"), numbers.count == 2,

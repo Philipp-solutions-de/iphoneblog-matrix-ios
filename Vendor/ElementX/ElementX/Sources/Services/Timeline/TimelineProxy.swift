@@ -528,7 +528,11 @@ final class TimelineProxy: TimelineProxyProtocol {
         
         do {
             if let inReplyToEventID {
-                _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
+                let handle = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
+                // iphoneblog: a quote-reply in a thread is in ChatKit's book of replies too.
+                if case .thread(let rootEventID) = kind {
+                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
+                }
                 MXLog.info("Finished sending reply to eventID: \(inReplyToEventID)")
             } else {
                 let handle = try await timeline.send(msg: messageContent)

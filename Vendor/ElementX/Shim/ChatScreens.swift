@@ -449,6 +449,7 @@ private struct ChatRoomScreen: View {
     @State private var composerHeight: CGFloat = 0
     @State private var composerTop: CGFloat?
     @Environment(\.chatTimelineTopFade) private var topFade
+    @Environment(\.chatTimelineTopInset) private var floatingBarHeight
 
     var body: some View {
         TimelineView(timelineContext: timelineContext)
@@ -465,7 +466,10 @@ private struct ChatRoomScreen: View {
                 FloatingDateBadge(dateText: timelineContext.floatingDate?.formattedDateSeparator()) {
                     timelineContext.send(viewAction: .scrollToFirstItemForCurrentDate)
                 }
-                .padding(.top, 13)
+                .accessibilityIdentifier("room.floatingDate")
+                // Below a bar floating over the timeline (the #one room bar), not behind it
+                // (ios#457): the timeline runs on under that bar, its top is the screen's.
+                .padding(.top, floatingBarHeight > 0 ? floatingBarHeight + 8 : 13)
             }
             .overlay(alignment: .bottom) {
                 // Tweetbot's way (Thorsten, 2026-11-19): the room opens where the reader stopped;
@@ -705,6 +709,8 @@ enum ChatKitStrings {
     /// A channel's name with one "#" and no space (Thorsten, 2026-12-01: "#bugs statt # bugs"): "#Fotos", and "#one-Chat" as it is (it carries its own).
     static func channel(_ name: String) -> String { name.hasPrefix("#") ? name : "#\(name)" }
     static let replyPlaceholder = "Antworten…"
+    /// A message's menu: reply with the message quoted above, as the web shows it (issue 430).
+    static let quoteReply = "Mit Zitat antworten"
     static let unread = "ungelesen"
     /// The Threads list's swipe actions (asked for on 2026-12-05).
     static let pin = "Anpinnen"

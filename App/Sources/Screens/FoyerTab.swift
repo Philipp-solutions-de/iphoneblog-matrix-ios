@@ -317,6 +317,11 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
     /// The status bar's height, beside which the floating tab bar stands.
     private static var statusBar: CGFloat { 24 }
 
+    /// Narrow (an iPad mini in portrait): the list takes 40 % of the row (`LayoutMode`, ios#424).
+    @Environment(\.layoutMode) private var layout
+    /// The row the list and the detail share: the width less the margins and the gap between.
+    @State private var row: CGFloat = 0
+
     /// The safe area's top as measured: iPadOS sometimes counts the floating tab bar into it and
     /// sometimes not, which doubled the gap above the cards now and then (Thorsten, 2026-12-10).
     @State private var safeTop: CGFloat = 24
@@ -371,10 +376,12 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
             }
             // The title sits clear of the card's rounded top, as Settings sets its large titles.
             .padding(.top, 22)
-            .frame(width: listWidth)
+            .frame(width: layout.sidebarWidth(listWidth, row: row, folded: railOnly?.wrappedValue ?? false))
             .frame(maxHeight: .infinity, alignment: .top)
             .modifier(WideCard())
             .animation(.snappy, value: listWidth)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("wide.list")
             // The fold handle stands in the gap between the cards.
             .overlay(alignment: .trailing) { foldHandle.offset(x: Self.gap / 2 + 11) }
             .zIndex(1)
@@ -386,6 +393,7 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
         .padding(.top, clearance)
         .padding(.bottom, Self.gap)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - 3 * Self.gap } action: { row = $0 }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
     }
 }

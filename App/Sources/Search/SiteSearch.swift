@@ -372,7 +372,7 @@ struct SiteSearchClient: Sendable {
     /// (IPHONEBLOG_SEARCH_URL).
     static var defaultEndpoint: URL {
         #if DEBUG
-        if let override = ProcessInfo.processInfo.environment["IPHONEBLOG_SEARCH_URL"], let url = URL(string: override) {
+        if let override = TestSwitches.value("IPHONEBLOG_SEARCH_URL"), let url = URL(string: override) {
             return url
         }
         #endif

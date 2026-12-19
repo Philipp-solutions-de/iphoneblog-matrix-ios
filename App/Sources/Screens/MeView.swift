@@ -58,7 +58,7 @@ struct MeView: View {
                 SettingsGroup {
                     MePageRow(page: .notifications, detail: notificationsSummary)
                     MePageRow(page: .one, detail: MeSummary.one(hasFeed: session.isOneMember && videoFeed.feed != nil))
-                    MePageRow(page: .privacy, detail: "Blockiert, Moderation")
+                    MePageRow(page: .privacy, detail: session.isOneMember ? "Blockiert, Kontaktdaten, Moderation" : "Blockiert, Moderation")
                 }
                 .padding(.top, 22)
                 SettingsGroup {

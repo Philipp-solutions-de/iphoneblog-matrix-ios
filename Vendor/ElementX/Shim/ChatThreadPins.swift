@@ -29,6 +29,8 @@ nonisolated struct ThreadPinList: Equatable {
     /// False for a content that is there but not a pin list: it is shown as no pins and never
     /// overwritten (agreed with the web, chat.md).
     private(set) var isReadable = true
+    /// The content's other keys: a write keeps them, as the web's does (ios#461).
+    private var others: NSDictionary = [:]
 
     init(pins: [Pin] = []) { self.pins = pins }
 
@@ -39,6 +41,7 @@ nonisolated struct ThreadPinList: Equatable {
         guard let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = object["pins"] as? [Any] else { isReadable = false; return }
+        others = object.filter { $0.key != "pins" } as NSDictionary
         var seen = Set<String>()
         for case let entry as [String: Any] in list {
             guard let room = entry["room_id"] as? String, let root = entry["event_id"] as? String,
@@ -50,7 +53,9 @@ nonisolated struct ThreadPinList: Equatable {
 
     var json: String {
         let list: [[String: Any]] = pins.map { ["room_id": $0.roomID, "event_id": $0.rootEventID, "pinned_ts": $0.pinnedTS] }
-        let data = (try? JSONSerialization.data(withJSONObject: ["pins": list], options: [.sortedKeys])) ?? Data()
+        var content = others as? [String: Any] ?? [:]
+        content["pins"] = list
+        let data = (try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -78,8 +83,10 @@ nonisolated struct ThreadPinList: Equatable {
     }
 }
 
-/// The session's pins: loaded from the account data when the Threads list shows, written on
-/// each change. Another device's change shows the next time the list appears.
+/// The session's pins: read from the account data when the Threads list shows and every few
+/// seconds while it is on screen, written on each change. The SDK keeps the account data the sync
+/// brings in its store, so a read costs no request and another device's pin shows within
+/// seconds (ios#461).
 @MainActor
 public final class ChatThreadPins: ObservableObject {
     public static let shared = ChatThreadPins()
@@ -88,13 +95,14 @@ public final class ChatThreadPins: ObservableObject {
     /// can be pinned; a pin elsewhere (a Blog discussion) is ignored.
     @Published public var pinnableRooms: Set<String> = []
     private weak var client: Client?
+    private var stored = StoredAccountData<ThreadPinList>()
 
     func attach(_ client: Client) { self.client = client }
 
     func load() async {
         guard let client else { return }
         let json = try? await client.accountData(eventType: ThreadPinList.eventType)
-        let loaded = ThreadPinList(json: json)
+        guard let loaded = stored.read(ThreadPinList(json: json)) else { return }
         if loaded != list { list = loaded }
     }
 
@@ -111,15 +119,18 @@ public final class ChatThreadPins: ObservableObject {
     /// Pins or unpins at once on screen; the server follows. On failure the old pins come back.
     func toggle(roomID: String, rootEventID: String) async {
         guard let client, canPin(roomID: roomID) else { return }
-        // The newest server copy first: the web may have pinned something meanwhile.
-        if let json = try? await client.accountData(eventType: ThreadPinList.eventType) { list = ThreadPinList(json: json) }
+        // The newest copy first: the web may have pinned something meanwhile.
+        if let json = try? await client.accountData(eventType: ThreadPinList.eventType),
+           let loaded = stored.read(ThreadPinList(json: json)) { list = loaded }
         // A content we cannot read is someone else's to fix, never ours to replace.
         guard list.isReadable else { return }
         let before = list
         list = list.toggled(roomID: roomID, rootEventID: rootEventID)
+        stored.wrote(list)
         do {
             try await client.setAccountData(eventType: ThreadPinList.eventType, content: list.json)
         } catch {
+            stored.failed()
             list = before
         }
     }
@@ -151,6 +162,8 @@ nonisolated struct ThreadHiddenList: Equatable {
     private(set) var entries: [Entry] = []
     /// False for a content that is there but not this list: shown as nothing hidden, never overwritten.
     private(set) var isReadable = true
+    /// The content's other keys: a write keeps them, as the web's does (ios#461).
+    private var others: NSDictionary = [:]
 
     init(entries: [Entry] = []) { self.entries = entries }
 
@@ -161,6 +174,7 @@ nonisolated struct ThreadHiddenList: Equatable {
         guard let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = object["hidden"] as? [Any] else { isReadable = false; return }
+        others = object.filter { $0.key != "hidden" } as NSDictionary
         var seen = Set<String>()
         for case let entry as [String: Any] in list {
             guard let room = entry["room_id"] as? String, let root = entry["event_id"] as? String,
@@ -172,7 +186,9 @@ nonisolated struct ThreadHiddenList: Equatable {
 
     var json: String {
         let list: [[String: Any]] = entries.map { ["room_id": $0.roomID, "event_id": $0.rootEventID, "hidden_ts": $0.hiddenTS] }
-        let data = (try? JSONSerialization.data(withJSONObject: ["hidden": list], options: [.sortedKeys])) ?? Data()
+        var content = others as? [String: Any] ?? [:]
+        content["hidden"] = list
+        let data = (try? JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -201,13 +217,14 @@ public final class ChatThreadHidden: ObservableObject {
     public static let shared = ChatThreadHidden()
     @Published private(set) var list = ThreadHiddenList()
     private weak var client: Client?
+    private var stored = StoredAccountData<ThreadHiddenList>()
 
     func attach(_ client: Client) { self.client = client }
 
     func load() async {
         guard let client else { return }
         let json = try? await client.accountData(eventType: ThreadHiddenList.eventType)
-        let loaded = ThreadHiddenList(json: json)
+        guard let loaded = stored.read(ThreadHiddenList(json: json)) else { return }
         if loaded != list { list = loaded }
     }
 
@@ -218,14 +235,44 @@ public final class ChatThreadHidden: ObservableObject {
     /// Hides or shows at once on screen; the server follows. On failure the old list comes back.
     func set(_ hidden: Bool, roomID: String, rootEventID: String) async {
         guard let client else { return }
-        if let json = try? await client.accountData(eventType: ThreadHiddenList.eventType) { list = ThreadHiddenList(json: json) }
+        if let json = try? await client.accountData(eventType: ThreadHiddenList.eventType),
+           let loaded = stored.read(ThreadHiddenList(json: json)) { list = loaded }
         guard list.isReadable, list.isHidden(roomID: roomID, rootEventID: rootEventID) != hidden else { return }
         let before = list
         list = list.setting(hidden, roomID: roomID, rootEventID: rootEventID)
+        stored.wrote(list)
         do {
             try await client.setAccountData(eventType: ThreadHiddenList.eventType, content: list.json)
         } catch {
+            stored.failed()
             list = before
         }
+    }
+}
+
+// MARK: - The store's copy
+
+/// The SDK's store has an account data entry only once the sync brings it back, a moment after
+/// this device wrote it. Until then a read gives the content from before the write and must not
+/// undo the change on screen (ios#461: the Threads list now reads every few seconds). Tested in
+/// AppTests (StoredAccountDataTests).
+nonisolated struct StoredAccountData<Value: Equatable> {
+    /// How long a write may take to come back; after that the store's copy counts again.
+    static var patience: TimeInterval { 20 }
+
+    private var pending: (value: Value, at: Date)?
+
+    mutating func wrote(_ value: Value, now: Date = .now) { pending = (value, now) }
+
+    mutating func failed() { pending = nil }
+
+    /// The store's copy to show, or nil while it still lacks this device's last write.
+    mutating func read(_ value: Value, now: Date = .now) -> Value? {
+        guard let pending else { return value }
+        if value == pending.value || now.timeIntervalSince(pending.at) > Self.patience {
+            self.pending = nil
+            return value
+        }
+        return nil
     }
 }

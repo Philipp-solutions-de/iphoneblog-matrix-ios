@@ -17,7 +17,7 @@ struct MemberAvatar: View {
     /// VoiceOver never reads avatars.
     private static var exposedForTests: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.environment["IPHONEBLOG_EXPOSE_AVATARS"] == "1"
+        TestSwitches.isOn("IPHONEBLOG_EXPOSE_AVATARS")
         #else
         false
         #endif

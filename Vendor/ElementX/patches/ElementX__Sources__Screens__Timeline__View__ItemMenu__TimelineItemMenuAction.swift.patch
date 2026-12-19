@@ -48,12 +48,18 @@
          case .copyCaption:
              Label(L10n.actionCopyCaption, icon: \.copy)
          case .edit:
-@@ -163,6 +162,8 @@
+@@ -163,8 +162,12 @@
              Label(L10n.actionEditPoll, icon: \.edit)
          case .copyPermalink:
              Label(L10n.actionCopyLinkToMessage, icon: \.link)
+-        case .reply(let isThread):
+-            Label(isThread ? L10n.actionReplyInThread : L10n.actionReply, icon: \.reply)
 +        case .sharePermalink:
 +            Label("Link teilen", systemImage: "square.and.arrow.up")
-         case .reply(let isThread):
-             Label(isThread ? L10n.actionReplyInThread : L10n.actionReply, icon: \.reply)
++        case .reply:
++            // iphoneblog: "Mit Zitat antworten", so it reads apart from "Im Thread antworten".
++            Label(ChatKitStrings.quoteReply, icon: \.reply)
++                .accessibilityIdentifier("menu-quote-reply")
          case .replyInThread:
+             Label(L10n.actionReplyInThread, icon: \.threads)
+         case .forward:

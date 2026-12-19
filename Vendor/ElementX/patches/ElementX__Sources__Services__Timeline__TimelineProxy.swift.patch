@@ -38,10 +38,12 @@
              subject.send(timelineEndReached ? .endReached : .idle)
              return .success(())
          } catch {
-@@ -176,6 +189,26 @@
+@@ -174,6 +187,26 @@
+             subject.send(.idle)
+             return .failure(.sdkError(error))
          }
-     }
-     
++    }
++    
 +    /// iphoneblog: a thread starts with its root, so "start reached" without the root is wrong.
 +    /// The SDK says so when a page back loads an older chunk of the thread from its disk cache
 +    /// and that chunk has no chunk before it (matrix-rust-sdk 139b466,
@@ -60,11 +62,9 @@
 +        if hasRoot { return false }
 +        falseThreadStarts += 1
 +        return true
-+    }
-+    
+     }
+     
      func retryDecryption(sessionIDs: [String]?) {
-         let sessionIDs = sessionIDs ?? []
-         
 @@ -204,6 +237,15 @@
          do {
              try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
@@ -193,8 +193,16 @@
          if let inReplyToEventID {
              MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
          } else {
-@@ -475,7 +531,11 @@
-                 _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
+@@ -472,10 +528,18 @@
+         
+         do {
+             if let inReplyToEventID {
+-                _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
++                let handle = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
++                // iphoneblog: a quote-reply in a thread is in ChatKit's book of replies too.
++                if case .thread(let rootEventID) = kind {
++                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
++                }
                  MXLog.info("Finished sending reply to eventID: \(inReplyToEventID)")
              } else {
 -                _ = try await timeline.send(msg: messageContent)
@@ -206,7 +214,7 @@
                  MXLog.info("Finished sending message")
              }
          } catch {
-@@ -636,8 +696,12 @@
+@@ -636,8 +700,12 @@
              }
              content = buildEmoteMessageContentFor(emoteMessage, html: emoteHtml)
          } else {

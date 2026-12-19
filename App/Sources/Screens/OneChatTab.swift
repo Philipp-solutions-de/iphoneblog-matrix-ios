@@ -236,7 +236,11 @@ struct OneChatTab: View {
         if layout.isWide {
             OneMediathekView(session: session, router: router, episodes: episodes)
         } else {
+            // The stack's root keeps the mini player's room itself (ios#459): the room the tab
+            // keeps on its NavigationStack did not reach the hub's scroll view, and its last row
+            // of tiles stayed under the card.
             OneHubView(session: session, router: router, episodes: episodes)
+                .miniPlayerRoom(router)
         }
     }
 
