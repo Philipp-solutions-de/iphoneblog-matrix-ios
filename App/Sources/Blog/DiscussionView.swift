@@ -217,6 +217,17 @@ struct ReplyPicture: View {
     let media: GuestAPI.Media
     let label: String
     let action: () -> Void
+    @Environment(\.displayScale) private var displayScale
+
+    /// The copy that is sharp where it is drawn (#474): the thumbnail (320 px) only when it has at
+    /// least the drawn width in pixels, else the full copy (the bot's 800 px). Before, the thumbnail
+    /// was always shown, drawn up to 280 pt wide: blurry on every 2x and 3x screen.
+    static func source(_ media: GuestAPI.Media, width: CGFloat, scale: CGFloat) -> URL {
+        guard let thumbnail = media.thumbnailUrl, let thumbnailW = media.thumbnailW else { return media.url }
+        let need = width * max(scale, 1)
+        let full = CGFloat(media.w ?? .max)
+        return CGFloat(thumbnailW) >= min(need, full) * 0.9 ? thumbnail : media.url
+    }
 
     private var ratio: CGFloat {
         let w = media.thumbnailW ?? media.w ?? 4, h = media.thumbnailH ?? media.h ?? 3
@@ -230,7 +241,7 @@ struct ReplyPicture: View {
             // the row (EpisodePoster).
             Theme.surface
                 .aspectRatio(ratio, contentMode: .fit)
-                .overlay { BlogImage(url: media.thumbnailUrl ?? media.url) { $0.resizable().scaledToFill() } }
+                .overlay { BlogImage(url: Self.source(media, width: Theme.Chat.mediaWidth, scale: displayScale)) { $0.resizable().scaledToFill() } }
             .frame(maxWidth: Theme.Chat.mediaWidth, alignment: .leading)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Size.corner, style: .continuous))
         }
