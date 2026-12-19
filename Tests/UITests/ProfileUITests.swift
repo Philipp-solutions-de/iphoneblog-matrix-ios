@@ -62,7 +62,8 @@ final class ProfileUITests: XCTestCase {
 
         // A room admin (as Thorsten, and the tester who made the test room) first gets Element X's
         // member sheet with removal and ban; its "Profil ansehen" must lead to the profile.
-        let name = app.staticTexts[other.userID]
+        // The profile shows the short @name, no server part (#443, as ContactsUITests).
+        let name = app.staticTexts["@" + other.userID.dropFirst().prefix { $0 != ":" }]
         let viewProfile = app.buttons["Profil ansehen"]
         XCTAssertTrue(name.waitForExistence(timeout: 15) || viewProfile.exists, "a tap on the sender opened nothing")
         XCTAssertFalse(app.buttons["View profile"].exists || app.buttons["View Profile"].exists, "the sheet is still English")

@@ -334,8 +334,11 @@ final class ChatSession: ObservableObject, ChatHost {
             }
             return order
         }
-        let order = await Self.value(of: listing, within: .seconds(15)) ?? []
-        if order.isEmpty { log.notice("space #one lists no rooms; member all the same") }
+        let listed = await Self.value(of: listing, within: .seconds(15))
+        if listed?.isEmpty ?? true { log.notice("space #one lists no rooms; member all the same") }
+        // A listing that was too slow says nothing about the rooms: the known ones stay. Emptied,
+        // the next room-list load found no rooms, and the #one tab showed only a spinner (red-main-2).
+        let order = Self.spaceOrder(listed: listed, known: spaceOrder)
         spaceOrder = order
         setMembership(true, channels: Set(order))
     }
@@ -368,6 +371,16 @@ final class ChatSession: ObservableObject, ChatHost {
     /// Whether the #one tab must ask for its rooms again: a list that came back empty (an access
     /// outage on the server, issue 253) is never right, since non-members get the rooms locked.
     static func oneRoomsNeedReload(_ rooms: [OneRoom]) -> Bool { rooms.isEmpty }
+
+    /// The rooms after a load: an empty answer is never right (issue 253), so it keeps the rooms
+    /// the tab already shows. Replaced by nothing, the open room turned into a spinner for good
+    /// (red-main-2, the endpoint's retry 30 s after start-up).
+    static func oneRooms(loaded: [OneRoom], shown: [OneRoom]) -> [OneRoom] {
+        loaded.isEmpty ? shown : loaded
+    }
+
+    /// The space's order after a listing: nil (too slow, issue 253) keeps the known order.
+    nonisolated static func spaceOrder(listed: [String]?, known: [String]) -> [String] { listed ?? known }
 
     /// Loads the #one rooms again when the list is empty: when the tab appears and when the app
     /// returns to the front. Access that comes back on the server changes neither the membership
@@ -426,7 +439,8 @@ final class ChatSession: ObservableObject, ChatHost {
                 return OneRoom(id: room.room_id, name: shown, topic: room.topic.flatMap { $0.isEmpty ? nil : $0 },
                                locked: room.locked ?? !isOneMember)
             }
-            if list != oneRooms { oneRooms = list }
+            let kept = Self.oneRooms(loaded: list, shown: oneRooms)
+            if kept != oneRooms { oneRooms = kept }
             return
         }
         let ids = spaceOrder.isEmpty ? rooms.channelIDs.sorted() : spaceOrder
@@ -435,7 +449,8 @@ final class ChatSession: ObservableObject, ChatHost {
                 rooms.rooms.first { $0.id == id }?.name, (try? client.getRoom(roomId: id))?.displayName(),
             ], stored: stored(id)), topic: nil, locked: !isOneMember)
         }
-        if list != oneRooms { oneRooms = list }
+        let kept = Self.oneRooms(loaded: list, shown: oneRooms)
+        if kept != oneRooms { oneRooms = kept }
         // The endpoint failed (no network, a timeout, a server error): ask it once more a little
         // later, for the topics and the order it gives (issue 363). The sync names rooms meanwhile.
         if !oneRoomsRetried {

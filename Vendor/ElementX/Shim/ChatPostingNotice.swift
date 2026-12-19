@@ -44,17 +44,31 @@ public final class ChatPostingNotice {
         }
     }
 
-    /// The account data, looked up for at most 3 s (the SDK may wait for a sync); a slow answer
-    /// counts as not yet acknowledged, and the notice shows.
+    /// The account data, looked up in the SDK for at most 3 s (it may wait for a sync). When the
+    /// SDK has no answer, too slow or no value yet, the server decides: a busy app asked a member
+    /// who had read the notice long ago once more (CI, 2026-12-19: the notice over a photo being
+    /// sent). Only the server's "no such data" (404), or no answer at all, shows the notice.
     private func hasAcknowledged() async -> Bool {
         guard let client else { return false }
-        return await withTaskGroup(of: Bool?.self) { group in
-            group.addTask { (try? await client.accountData(eventType: Self.eventType)).flatMap { $0 } != nil }
+        let local = await withTaskGroup(of: Bool?.self) { group in
+            group.addTask { (try? await client.accountData(eventType: Self.eventType)).flatMap { $0 } != nil ? true : nil }
             group.addTask { try? await Task.sleep(for: .seconds(3)); return nil }
             let first = await group.next() ?? nil
             group.cancelAll()
-            return first ?? false
+            return first
         }
+        if local == true { return true }
+        return await Self.serverHasAcknowledged(client: client)
+    }
+
+    /// GET /user/{me}/account_data/de.iphoneblog.posting_notice: 200 is read, anything else not.
+    private static func serverHasAcknowledged(client: Client) async -> Bool {
+        guard let session = try? client.session(),
+              let request = MatrixREST.request(homeserver: client.homeserver(),
+                                               path: "/_matrix/client/v3/user/\(MatrixREST.segment(session.userId))/account_data/\(MatrixREST.segment(eventType))",
+                                               token: session.accessToken, timeout: 10),
+              let answer = try? await MatrixREST.send(request) else { return false }
+        return answer.ok
     }
 
     private func present() {
