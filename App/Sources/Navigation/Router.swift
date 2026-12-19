@@ -147,7 +147,10 @@ final class Router: ObservableObject {
     @Published var places = Places()
 
     @Published var tab: Tab = Router.startTab {
-        didSet { if !visitedTabs.contains(tab) { visitedTabs.insert(tab) } }
+        didSet {
+            if !visitedTabs.contains(tab) { visitedTabs.insert(tab) }
+            if tab != oldValue { TabSwitchTrace.began("\(tab)") }
+        }
     }
     /// The tabs shown so far: a tab's screens are built when it is first shown, not at launch
     /// (MainView, 2026-11-21, docs/performance.md).
