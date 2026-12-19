@@ -125,7 +125,17 @@
          var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
          
          timelineItems.filter { $0 is RedactedRoomTimelineItem }.forEach { timelineItem in
-@@ -1067,12 +1107,17 @@
+@@ -947,6 +987,9 @@
+         if isSwitchingTimelines {
+             state.timelineState.isSwitchingTimelines = true
+         }
++        
++        // iphoneblog: pictures sent together as one group (Shim/ChatPictureGroupView.swift, ios#480).
++        ChatPictureGroupLayout.apply(to: timelineItemsDictionary, items: timelineItems, enabled: state.timelineKind != .pinned)
+         
+         updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
+         
+@@ -1067,12 +1110,17 @@
          switch pillContext.data.type {
          case let .user(id):
              let isOwnMention = id == state.ownUserID

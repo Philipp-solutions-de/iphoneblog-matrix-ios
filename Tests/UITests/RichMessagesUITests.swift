@@ -189,6 +189,53 @@ final class RichMessagesUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["timeline-image.loaded"].exists, "no loaded picture in sight")
     }
 
+    /// ios#480: pictures sent together show as one small group, their text below. Both ways a
+    /// client sends them: the web's (the text, then each picture) and the app's (the first
+    /// picture carries the text as its caption). The screenshots, light and dark, come before
+    /// the checks, so a run on main gives the "before" pictures.
+    func testPicturesSentTogetherShowAsOneGroup() throws {
+        let anna = try TestServer.signIn(2)
+        defer { anna.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970) % 100_000
+        func picture(_ color: UIColor, caption: String? = nil) throws -> [String: Any] {
+            ["msgtype": "m.image", "body": caption ?? "bild.png", "filename": "bild.png",
+             "url": try anna.uploadPNG(colored: color, width: 240, height: 160),
+             "info": ["mimetype": "image/png", "w": 240, "h": 160]]
+        }
+        // The web: text first, then the pictures.
+        try anna.send("Zwei Bilder vom Web \(stamp)", in: room)
+        try anna.sendContent(try picture(.systemTeal), in: room)
+        try anna.sendContent(try picture(.systemOrange), in: room)
+        // More than the window later, so the two batches stay two groups.
+        sleep(UInt32(11))
+        // The app: the text as the first picture's caption, three pictures.
+        try anna.sendContent(try picture(.systemIndigo, caption: "Drei Bilder aus der App \(stamp)"), in: room)
+        try anna.sendContent(try picture(.systemPink), in: room)
+        try anna.sendContent(try picture(.systemGreen), in: room)
+
+        let app = try openChannel()
+        let caption = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@",
+                                                                           "Drei Bilder aus der App \(stamp)", "Drei Bilder aus der App \(stamp)")).firstMatch
+        _ = caption.waitForExistence(timeout: 60)
+        sleep(3) // the pictures load
+        XCUIDevice.shared.appearance = .light
+        sleep(1)
+        attach(app, "picture-group-light")
+        XCUIDevice.shared.appearance = .dark
+        sleep(2)
+        attach(app, "picture-group-dark")
+        XCUIDevice.shared.appearance = .light
+
+        let groups = app.descendants(matching: .any).matching(identifier: "chat.pictureGroup")
+        XCTAssertGreaterThanOrEqual(groups.count, 2, "the two batches are not drawn as groups")
+        let tiles = app.descendants(matching: .any).matching(identifier: "chat.pictureGroup.picture")
+        XCTAssertGreaterThanOrEqual(tiles.count, 5, "not every picture is in its group")
+        // The text below the pictures: the caption's top under the last group's tiles.
+        let lastGroup = groups.element(boundBy: groups.count - 1)
+        XCTAssertGreaterThanOrEqual(caption.frame.minY, lastGroup.frame.maxY - 1, "the text is not below the pictures")
+    }
+
     /// A picture's caption keeps its first letter: the rounded corners belong to the picture,
     /// not to the caption below it (Philip, 2026-11-20, "Ein Kreis" lost the left of its E).
     func testCaptionIsNotClippedByThePicturesCorner() throws {
