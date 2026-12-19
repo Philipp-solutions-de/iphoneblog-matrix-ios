@@ -175,11 +175,14 @@ extension HubSection where Accessory == EmptyView {
 /// width once watched (Thorsten, 2026-12-06: taller, the iPhoneBlog red, watched = 100 %).
 struct EpisodeProgressBar: View {
     let entry: PlaybackProgress.Entry?
+    /// The poster's accent: red in the Cover Flow and the Mediathek, teal elsewhere, so #one's
+    /// Weiterschauen shows no red (#398).
+    @Environment(\.episodeAccent) private var accent
 
     var body: some View {
         if let entry, entry.started || entry.finished {
             PlaybackBar(fraction: entry.finished ? 1 : entry.fraction,
-                        style: .init(track: .white.opacity(0.45), fill: Theme.coral, height: 5))
+                        style: .init(track: .white.opacity(0.45), fill: accent, height: 5))
                 .accessibilityIdentifier("episode.progress")
         }
     }
