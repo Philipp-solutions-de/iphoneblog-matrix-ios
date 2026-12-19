@@ -142,7 +142,8 @@ struct DiscussionView: View {
                 // Members: the conversation views, with the composer that answers in the thread.
                 ChatScreens.current.discussionScreen(roomID: roomID, rootEventID: rootEventID, host: session, startPostInHeader: true)
             } else {
-                CommentsList(replies: comments?.replies ?? [], signedIn: session != nil, router: router) {
+                CommentsList(replies: comments?.replies ?? [], signedIn: session != nil, router: router,
+                             article: route.articleURL ?? page?.root.link.flatMap(URL.init(string:))) {
                     fullPicture = FullPicture(url: $0)
                 }
             }
@@ -236,6 +237,8 @@ struct CommentsList: View {
     let replies: [GuestAPI.Reply]
     let signedIn: Bool
     @ObservedObject var router: Router
+    /// The comments' article, named in a report by mail (ios#490).
+    var article: URL? = nil
     /// Opens a picture full size.
     var open: (URL) -> Void = { _ in }
 
@@ -243,7 +246,7 @@ struct CommentsList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(replies, id: \.eventId) { reply in
-                    CommentRow(reply: reply, open: open)
+                    CommentRow(reply: reply, open: open, router: router, article: article)
                 }
                 if replies.isEmpty {
                     Text("Noch keine Kommentare.")
@@ -281,6 +284,10 @@ struct CommentRow: View {
     let reply: GuestAPI.Reply
     /// Opens the full picture.
     var open: (URL) -> Void = { _ in }
+    /// "Melden" in the long-press menu (ios#490); nil: no menu.
+    var router: Router? = nil
+    /// The comment's article, named in a report by mail.
+    var article: URL? = nil
 
     var body: some View {
         if reply.deleted {
@@ -311,6 +318,7 @@ struct CommentRow: View {
         .padding(.vertical, Theme.Space.row)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("comment")
+        .modifier(CommentReportMenu(eventID: reply.eventId, article: article, router: router))
     }
 
     /// "10:42", "Gestern, 11:48", "Mo., 09:12" or "12.11., 09:12".

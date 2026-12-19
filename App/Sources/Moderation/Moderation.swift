@@ -67,7 +67,19 @@ struct SessionModeration: ModerationBackend {
         _ = try await session.api("POST", path, body: Moderation.reportUserBody(reason))
     }
 
-    func ignore(userID: String) async throws { try await session.client.ignoreUser(userId: userID) }
-    func unignore(userID: String) async throws { try await session.client.unignoreUser(userId: userID) }
+    func ignore(userID: String) async throws {
+        try await session.client.ignoreUser(userId: userID)
+        await refreshBlockedComments()
+    }
+    func unignore(userID: String) async throws {
+        try await session.client.unignoreUser(userId: userID)
+        await refreshBlockedComments()
+    }
     func ignoredUsers() async throws -> [String] { try await session.client.ignoredUsers() }
+
+    /// The public comment lists follow the ignore list (DiscussionStore.blocked, ios#490).
+    func refreshBlockedComments() async {
+        guard let users = try? await session.client.ignoredUsers() else { return }
+        await MainActor.run { DiscussionStore.shared.setBlocked(Set(users)) }
+    }
 }
