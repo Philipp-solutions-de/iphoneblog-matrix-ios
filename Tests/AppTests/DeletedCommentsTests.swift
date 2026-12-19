@@ -22,7 +22,7 @@ final class DeletedCommentsTests: XCTestCase {
         let store = store(), now = Date()
         let lagging = try page(["$a", "$b", "$c"])
         store.noteDeleted("$b", now: now)
-        XCTAssertEqual(store.replies(lagging, root: "$root", now: now).map(\.eventId), ["$a", "$c"])
+        XCTAssertEqual(store.replies(lagging, now: now).map(\.eventId), ["$a", "$c"])
         XCTAssertEqual(store.hiddenCount(lagging, now: now), 1)
     }
 
@@ -30,7 +30,7 @@ final class DeletedCommentsTests: XCTestCase {
         let store = store(), now = Date()
         store.noteDeleted("$b", now: now)
         let fresh = try page(["$a", "$c"])
-        XCTAssertEqual(store.replies(fresh, root: "$root", now: now.addingTimeInterval(60)).map(\.eventId), ["$a", "$c"])
+        XCTAssertEqual(store.replies(fresh, now: now.addingTimeInterval(60)).map(\.eventId), ["$a", "$c"])
         XCTAssertEqual(store.hiddenCount(fresh, now: now.addingTimeInterval(60)), 0)
     }
 
@@ -39,7 +39,7 @@ final class DeletedCommentsTests: XCTestCase {
         let store = store(), now = Date()
         store.noteDeleted("$b", now: now)
         let later = now.addingTimeInterval(DiscussionStore.deletedFor + 1)
-        XCTAssertEqual(store.replies(try page(["$a", "$b"]), root: "$root", now: later).map(\.eventId), ["$a", "$b"])
+        XCTAssertEqual(store.replies(try page(["$a", "$b"]), now: later).map(\.eventId), ["$a", "$b"])
     }
 
     /// ChatKit's delete reaches the store and tells the comments list to read again.
@@ -48,6 +48,6 @@ final class DeletedCommentsTests: XCTestCase {
         let reload = expectation(forNotification: DiscussionStore.changed, object: store)
         NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": "$b"])
         wait(for: [reload], timeout: 2)
-        XCTAssertEqual(store.replies(try page(["$a", "$b"]), root: "$root").map(\.eventId), ["$a"])
+        XCTAssertEqual(store.replies(try page(["$a", "$b"])).map(\.eventId), ["$a"])
     }
 }

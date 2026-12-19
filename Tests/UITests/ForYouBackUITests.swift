@@ -94,7 +94,7 @@ final class ForYouBackUITests: XCTestCase {
         let app = try launch(["IPHONEBLOG_START_TAB": "foryou"])
         openForYou(app)
         XCTAssertTrue(row(app, text).waitForExistence(timeout: 60), "the discussion reply is not in Für dich")
-        assertBackTwice(app, text, opened: app.staticTexts["DISKUSSION"], "the discussion")
+        assertBackTwice(app, text, opened: app.staticTexts["discussion.header"], "the discussion")
         XCTAssertFalse(app.tabBars.buttons["Blog"].isSelected, "the discussion switched to the Blog tab")
     }
 

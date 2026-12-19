@@ -2,7 +2,7 @@ import SwiftUI
 
 /// "Kommentare" under the video (Thorsten, 2026-12-09, after YouTube): one box with the count and
 /// the newest reply; a tap opens the whole discussion in a sheet over the page, so the video
-/// plays on above it. Writing still happens in the discussion itself ("Mitdiskutieren").
+/// plays on above it. Members write in the sheet's thread; it has no field of its own (ios#396).
 struct EpisodeCommentsTeaser: View {
     let episode: Episode
     let router: Router
@@ -54,12 +54,10 @@ struct EpisodeCommentsTeaser: View {
 
     private func load() async {
         defer { loaded = true }
-        let store = DiscussionStore.shared
-        guard let link = episode.link, let root = try? await store.rootEventID(for: link, token: nil),
-              let page = try? await store.thread(root) else { return }
-        let replies = store.replies(page, root: root)
-        count = max(page.root.replyCount, replies.count)
-        newest = replies.last
+        guard let link = episode.link, let comments = try? await DiscussionStore.shared.comments(for: link, token: nil),
+              comments.page != nil else { return }
+        count = comments.count
+        newest = comments.replies.last { !$0.deleted }
     }
 }
 

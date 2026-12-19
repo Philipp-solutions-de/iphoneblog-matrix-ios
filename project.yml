@@ -97,6 +97,8 @@ targets:
       - path: Vendor/ElementX/Shim/MatrixREST.swift
       # The one rename alert for a thread (ios#392), shared with ChatKit's Threads list.
       - path: Vendor/ElementX/Shim/ThreadRename.swift
+      # Pictures sent together as one group (ios#480), shared with ChatKit's timeline.
+      - path: Vendor/ElementX/Shim/PictureGroupRule.swift
     dependencies:
       # Dynamic: the app, ChatKit and the extension all load it from the app's Frameworks
       # folder. Xcode does not embed it by itself once more than one target links it.

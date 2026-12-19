@@ -47,6 +47,9 @@ final class SiteSearchTests: XCTestCase {
         XCTAssertEqual(page.total, 4)
         XCTAssertEqual(page.hits.map(\.id), ["chat:$K", "video:65744:0012", "link:abc"])
         XCTAssertEqual(page.hits[0].meta, "Dominic · 17. Nov. 2026")
+        // The server labels it "Diskussion"; the app has one word for it (ios#396).
+        XCTAssertEqual(page.hits[0].label, "Kommentare")
+        XCTAssertEqual(page.hits[1].label, "Video")
         XCTAssertEqual(page.hits[1].meta, "ab 12:34 · 15. Okt. 2026")
         XCTAssertEqual(page.hits[1].seconds, 754)
         XCTAssertEqual(page.hits[2].meta, "apple.com")
@@ -95,7 +98,7 @@ final class SiteSearchTests: XCTestCase {
             """.utf8))
         let merged = page.hits[0], plain = page.hits[1]
         XCTAssertEqual(merged.videoLine, "Im Video ab 12:34")
-        XCTAssertEqual(merged.discussionLine, "3 Antworten in der Diskussion")
+        XCTAssertEqual(merged.discussionLine, "3 Kommentare")
         XCTAssertEqual(plain.videoLine, "")
         XCTAssertEqual(plain.discussionLine, "")
         XCTAssertNil(plain.videoHit)
@@ -115,7 +118,7 @@ final class SiteSearchTests: XCTestCase {
 
         var one = merged
         one.discussionCount = 1
-        XCTAssertEqual(one.discussionLine, "1 Antwort in der Diskussion")
+        XCTAssertEqual(one.discussionLine, "1 Kommentar")
         XCTAssertEqual(SiteSearchHit.clock(3725), "1:02:05")
         XCTAssertEqual(SiteSearchHit.clock(5), "0:05")
     }

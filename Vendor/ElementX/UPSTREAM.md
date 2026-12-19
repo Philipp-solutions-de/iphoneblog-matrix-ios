@@ -67,6 +67,7 @@ controller, media provider) do the rest.
 |---|---|
 | `UserIDText` callers (pills, replies, thread summaries, reactions, read receipts, polls, state lines, menus, `disambiguatedDisplayName`) | people show as "@name", never with the server part of their ID (#356, #443) |
 | `compound-ios/Package.swift` | Compound's snapshot tests are not copied; their target and dependency go |
+| `RoomTimelineItemViewState`, `RoomTimelineItemView`, `TimelineViewModel.buildTimelineViews` | pictures sent together draw as one group, the text below; one hook each, the rest in `Shim/ChatPictureGroupView.swift` (ios#480) |
 | `Other/Extensions/Bundle.swift` | `Bundle.app` means ChatKit's bundle, where the strings and assets are; Element X's meaning stays as `hostApp` |
 | `Other/Pills/PillAttachmentViewProvider.swift` | a preview-only mock in a non-preview code path |
 | `Other/Pills/PillView.swift` | others' mentions in soft teal (`MentionPillColors`), not a dark badge |

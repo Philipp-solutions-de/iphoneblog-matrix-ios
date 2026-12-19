@@ -170,7 +170,7 @@ final class CommentsBackUITests: XCTestCase {
         tab(name, in: app)?.isSelected ?? false
     }
 
-    private func discussion(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["DISKUSSION"] }
+    private func discussion(_ app: XCUIApplication) -> XCUIElement { app.staticTexts["discussion.header"] }
 
     private func row(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch

@@ -163,7 +163,7 @@ final class ForYouModel: ObservableObject {
         var title: String?
         switch newest.place {
         case .channel(_, _, let name): place = "#" + (name ?? "")
-        case .discussion(_, let articleTitle): place = newest.isArticle ? "Blog" : "Diskussion"; title = articleTitle
+        case .discussion(_, let articleTitle): place = newest.isArticle ? "Blog" : "Kommentare"; title = articleTitle
         case .room(_, let name): place = name ?? ""
         }
         if let thread { place = "#" + thread.roomName }

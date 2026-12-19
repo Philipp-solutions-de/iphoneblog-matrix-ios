@@ -67,7 +67,7 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertEqual(again.label, "Untertitel aus", "the captions choice was not kept")
 
         app.buttons["discussion.title"].tap()
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 10), "the title does not open the article")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 10), "the title does not open the article")
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 10), "not back in the Blog tab")
     }
 
@@ -130,7 +130,7 @@ final class DiscussionUITests: XCTestCase {
         let before = heading.frame.minY
 
         link.tap()
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45), "discussion did not open")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 45), "discussion did not open")
         XCTAssertTrue(app.staticTexts["Guter Punkt."].waitForExistence(timeout: 45), "replies not shown")
         // Signed out the discussion loads; no sign-in screen in its place (Thorsten, 2026-11-30
         // evening: discussions stay public; the fixture answers without a token, as the server).
@@ -140,7 +140,7 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "reader-thread")
 
         swipeBackFromLeftEdge(app)
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 5), "swipe did not go back")
         XCTAssertTrue(heading.waitForExistence(timeout: 5))
         XCTAssertFalse(web.staticTexts["Artikel 1"].isHittable, "the blog went back to the top")
         XCTAssertEqual(heading.frame.minY, before, accuracy: 2, "the blog lost its scroll position")
@@ -171,9 +171,9 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "article-comments")
 
         join.tap()
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 30), "Mitdiskutieren did not open the discussion")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 30), "Mitdiskutieren did not open the discussion")
         swipeBackFromLeftEdge(app)
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 5), "swipe did not go back")
         XCTAssertTrue(comments.waitForExistence(timeout: 5), "back did not return to the article")
     }
 
@@ -183,7 +183,7 @@ final class DiscussionUITests: XCTestCase {
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.links["Diskussion 3"].waitForExistence(timeout: 20))
         web.links["Diskussion 3"].tap()
-        XCTAssertTrue(app.staticTexts["Noch keine Antworten"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["Noch keine Kommentare"].waitForExistence(timeout: 45))
         XCTAssertTrue(app.buttons["Anmelden"].exists)
         attach(app, "reader-no-thread")
     }
@@ -197,7 +197,7 @@ final class DiscussionUITests: XCTestCase {
         // The sign-in runs in the background; the thread needs the session.
         waitForSession(app)
         web.links["Diskussion 1"].tap()
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 45))
         // The chat views expose senders, not message text: the bot's root by the test writer, and
         // the composer that answers in the thread.
         XCTAssertTrue(app.staticTexts["Stefan L."].firstMatch.waitForExistence(timeout: 30), "thread not opened")
@@ -212,7 +212,7 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "member-thread-top")
 
         swipeBackFromLeftEdge(app)
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 5), "swipe did not go back")
         attach(app, "member-after-swipe-back")
 
         web.links["Diskussion 1"].tap()
@@ -247,7 +247,7 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "member-reply-sent")
 
         swipeBackFromLeftEdge(app)
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 5), "swipe did not go back")
         sleep(12) // the guest file refetch and a sync pass
         web.links["Diskussion 1"].tap()
         XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
@@ -265,14 +265,14 @@ final class DiscussionUITests: XCTestCase {
         let root = try other.send("Hinweis-Diskussion \(Int(Date().timeIntervalSince1970))", in: room)
         try other.send("Erste Antwort", in: room, thread: root)
         let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root])
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 60), "the discussion did not open")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 60), "the discussion did not open")
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitUntilHittable(timeout: 60), "the composer takes no tap")
         composer.tap()
         composer.typeText("@")
         let hint = app.descendants(matching: .any).matching(identifier: "discussion-mention-hint").firstMatch
         XCTAssertTrue(hint.waitForExistence(timeout: 20), "no hint above the discussion's ＠ list")
-        XCTAssertTrue(app.staticTexts["Nur Leute aus dieser Diskussion"].exists, "the hint says something else")
+        XCTAssertTrue(app.staticTexts["Nur Leute aus diesen Kommentaren"].exists, "the hint says something else")
         attach(app, "discussion-mention-hint")
     }
 
@@ -318,7 +318,7 @@ final class DiscussionUITests: XCTestCase {
         let app = try openMemberDiscussion()
         XCTAssertTrue(comment(app, marker).waitForExistence(timeout: 30), "the comment does not show")
         swipeBackFromLeftEdge(app)
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 5), "swipe did not go back")
         _ = try me.redact(event, in: room)
         sleep(5) // a sync pass brings the redaction
         reopenAndCheckGone(app, marker, goBack: false)
@@ -364,7 +364,7 @@ final class DiscussionUITests: XCTestCase {
         if goBack {
             sleep(2)
             swipeBackFromLeftEdge(app)
-            XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+            XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 5), "swipe did not go back")
         }
         app.webViews.firstMatch.links["Diskussion 1"].tap()
         let composer = app.textViews["room-message_composer"].firstMatch
@@ -387,12 +387,12 @@ final class DiscussionUITests: XCTestCase {
         for appearance in ["light", "dark"] {
             let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root,
                                                        "IPHONEBLOG_APPEARANCE": appearance])
-            XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 60), "the discussion did not open")
+            XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 60), "the discussion did not open")
             XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "no reply field")
             let note = app.staticTexts["discussion.empty"]
             XCTAssertTrue(note.waitForExistence(timeout: 30), "no empty note")
-            XCTAssertEqual(note.label, "Noch keine Antworten. Schreib die erste.")
-            let header = app.staticTexts["DISKUSSION"].frame
+            XCTAssertEqual(note.label, "Noch keine Kommentare. Schreib den ersten.")
+            let header = app.staticTexts["discussion.header"].frame
             XCTAssertLessThan(note.frame.minY - header.maxY, 120, "the note is not under the header: \(note.frame) vs \(header)")
             for divider in ["Heute", "Today"] {
                 XCTAssertFalse(app.staticTexts[divider].exists, "a date divider in a discussion without replies")
@@ -418,7 +418,7 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
         waitForSession(app)
         web.links["Diskussion 1"].tap()
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 45))
         let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "the thread's reply does not show on the first open")
         // The header shows the article; the bot's start post with its link preview is not
@@ -483,7 +483,7 @@ final class DiscussionUITests: XCTestCase {
         XCTAssertTrue(web.links["Diskussion 4"].waitForExistence(timeout: 30))
         waitForSession(app)
         web.links["Diskussion 4"].tap()
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 45), "the discussion did not open")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 45), "the discussion did not open")
         let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Alte Antwort \(stamp)")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "the old reply does not show on the first open")
         attach(app, "old-thread-first-open")
@@ -519,7 +519,7 @@ final class DiscussionUITests: XCTestCase {
             .joined(separator: "/")
 
         let app = try launch(member: true, extra: ["IPHONEBLOG_OPEN_URL": link])
-        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 90), "the link did not open the discussion")
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 90), "the link did not open the discussion")
         let shown = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
         if !shown.waitForExistence(timeout: 30) {
             // What the screen holds instead (kept as the CI artifact failed-ui).

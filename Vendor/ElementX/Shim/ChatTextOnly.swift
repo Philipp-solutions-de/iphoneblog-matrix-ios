@@ -13,7 +13,7 @@ public enum ChatTextOnly {
         ChatKitAccount.host?.isTextOnly(roomID: roomID) ?? false
     }
     /// The hint when a picture or file is pasted or dropped there.
-    public static let hint = "In Blog-Diskussionen geht nur Text."
+    public static let hint = "In Blog-Kommentaren geht nur Text."
     /// Shows `hint` the app's way (its notice).
     public static func showHint() {
         ChatKitAccount.host?.showMessage(hint)

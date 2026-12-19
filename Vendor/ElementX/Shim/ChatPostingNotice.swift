@@ -121,7 +121,7 @@ struct PostingNoticeView: View {
             Text("Bevor du schreibst")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(style.colors.ink)
-            Text("Deine Beiträge sind für #one-Mitglieder sichtbar, Beiträge in Artikel-Diskussionen auch öffentlich auf iphoneblog.de.")
+            Text("Deine Beiträge sind für #one-Mitglieder sichtbar, Kommentare unter Artikeln auch öffentlich auf iphoneblog.de.")
                 .font(.system(size: 17))
                 .foregroundStyle(style.colors.ink2)
                 .fixedSize(horizontal: false, vertical: true)

@@ -31,7 +31,26 @@
              timelineInteractionHandler.handlePasteOrDrop(providers)
          case .handlePollAction(let pollAction):
              handlePollAction(pollAction)
-@@ -318,6 +326,12 @@
+@@ -315,9 +323,31 @@
+         await userSession.liveLocationService.stopLiveLocation(roomID: roomProxy.id)
+     }
+     
++    /// The long-press menu's actions for an item, as TimelineView's sheet makes them; nil when
++    /// the menu would be empty (iphoneblog, #475).
++    func menuActions(for item: EventBasedTimelineItemProtocol) -> TimelineItemMenuActions? {
++        TimelineItemMenuActionProvider(timelineItem: item,
++                                       canCurrentUserSendMessage: state.canCurrentUserSendMessage,
++                                       canCurrentUserRedactSelf: state.canCurrentUserRedactSelf,
++                                       canCurrentUserRedactOthers: state.canCurrentUserRedactOthers,
++                                       canCurrentUserPin: state.canCurrentUserPin,
++                                       pinnedEventIDs: state.pinnedEventIDs,
++                                       isViewSourceEnabled: state.isViewSourceEnabled,
++                                       areThreadsEnabled: state.areThreadsEnabled,
++                                       timelineKind: state.timelineKind,
++                                       emojiProvider: state.emojiProvider)
++            .makeActions()
++    }
++    
      // MARK: - Private
      
      private func handleTappedOnSenderDetails(sender: TimelineItemSender) {
@@ -44,7 +63,7 @@
          let memberDetails: ManageRoomMemberDetails = if let memberProxy = roomProxy.membersPublisher.value.first(where: { $0.userID == sender.id }) {
              .memberDetails(roomMember: .init(withProxy: memberProxy))
          } else {
-@@ -391,6 +405,8 @@
+@@ -391,6 +421,8 @@
              actionsSubject.send(.displayLocationPicker)
          case .poll:
              actionsSubject.send(.displayNewPollForm)
@@ -53,7 +72,18 @@
          }
      }
      
-@@ -584,9 +600,9 @@
+@@ -550,7 +582,9 @@
+                     if case .media(.mediaFilesScreen) = timelineController.timelineKind,
+                        let item = actionMenuInfo.item as? EventBasedMessageTimelineItemProtocol {
+                         actionsSubject.send(.displayMediaDetails(item: item))
+-                    } else {
++                    } else if self.menuActions(for: actionMenuInfo.item) != nil {
++                        // iphoneblog: no sheet without a menu: a deleted message has no actions, and the
++                        // sheet opened empty (#475).
+                         self.state.bindings.actionMenuInfo = actionMenuInfo
+                     }
+                 case .showRedactConfirmation(let itemID):
+@@ -584,9 +618,9 @@
      }
      
      private func setupUserSettingsSubscriptions() {
@@ -66,7 +96,7 @@
          
          userSettings.app.viewSourceEnabledPublisher
              .weakAssign(to: \.state.isViewSourceEnabled, on: self)
-@@ -653,7 +669,7 @@
+@@ -653,7 +687,7 @@
                  return
              }
              
@@ -75,7 +105,7 @@
              case .failure:
                  displayErrorToast(L10n.errorFailedLoadingMessages)
              default:
-@@ -719,6 +735,11 @@
+@@ -719,6 +753,11 @@
      
      private func sendReadReceiptIfNeeded(for lastVisibleItemID: TimelineItemIdentifier) async {
          guard appMediator.appState == .active else { return }
@@ -87,7 +117,7 @@
          
          await timelineController.sendReadReceipt(for: lastVisibleItemID)
      }
-@@ -899,6 +920,7 @@
+@@ -899,6 +938,7 @@
      // MARK: - Timeline Item Building
      
      private func buildTimelineViews(timelineItems: [RoomTimelineItemProtocol], isSwitchingTimelines: Bool = false) {
@@ -95,7 +125,17 @@
          var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
          
          timelineItems.filter { $0 is RedactedRoomTimelineItem }.forEach { timelineItem in
-@@ -1067,12 +1089,17 @@
+@@ -947,6 +987,9 @@
+         if isSwitchingTimelines {
+             state.timelineState.isSwitchingTimelines = true
+         }
++        
++        // iphoneblog: pictures sent together as one group (Shim/ChatPictureGroupView.swift, ios#480).
++        ChatPictureGroupLayout.apply(to: timelineItemsDictionary, items: timelineItems, enabled: state.timelineKind != .pinned)
+         
+         updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
+         
+@@ -1067,12 +1110,17 @@
          switch pillContext.data.type {
          case let .user(id):
              let isOwnMention = id == state.ownUserID

@@ -7,6 +7,13 @@ import UIKit
 /// the app's own player (BrandVideoPlayer, AudioEpisodePage) does not, so this does: title, show,
 /// cover, length, place and speed of the episode that plays last, and the lock screen's buttons
 /// (play, pause, drag) act on that episode's player; skip back and on are NowPlayingSkip's.
+///
+/// **One holder** (ios#472): `current` is the one place that says what plays, for the lock
+/// screen's buttons and its skip buttons alike. A player takes it when it starts (`play()`, or the
+/// system's controls raising the rate), an episode or an article's card video; it keeps it while
+/// paused, and lets go when it stops: the mini player's ×, its page closing, the list refused, the
+/// card leaving the screen. Until ios#472 the skip buttons had a holder of their own, set on start
+/// and never cleared, so after the mini player's × they still moved the stopped player.
 @MainActor
 enum NowPlaying {
     /// The player the lock screen shows and steers.
@@ -14,9 +21,11 @@ enum NowPlaying {
     private static var registered = false
     private static var artwork: (url: URL, art: MPMediaItemArtwork)?
 
-    /// Becomes the lock screen's player (it started playing).
+    /// Becomes the lock screen's player (it started, or is starting): its buttons and the skip
+    /// buttons move it from now on.
     static func take(_ player: EpisodePlayer) {
         registerCommands()
+        NowPlayingSkip.install()
         if current !== player {
             current = player
             artwork = nil
@@ -47,7 +56,8 @@ enum NowPlaying {
         // moved the player twice per press (ios#383).
     }
 
-    /// Gone (the mini player was swiped away): the lock screen empties.
+    /// Stopped (the mini player's ×, its page closed, the card left the screen): the lock screen
+    /// empties and no button moves it any more.
     static func release(_ player: EpisodePlayer) {
         guard current === player else { return }
         current = nil

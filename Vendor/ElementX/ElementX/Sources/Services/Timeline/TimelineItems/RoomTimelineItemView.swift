@@ -14,7 +14,14 @@ struct RoomTimelineItemView: View {
     @ObservedObject var viewState: RoomTimelineItemViewState
     
     var body: some View {
-        timelineView
+        // iphoneblog: pictures sent together draw as one group (Shim/ChatPictureGroupView.swift, ios#480).
+        Group {
+            if let role = viewState.pictureGroup {
+                ChatPictureGroupRow(role: role, type: viewState.type)
+            } else {
+                timelineView
+            }
+        }
             .animation(.elementDefault, value: viewState.groupStyle)
             .animation(.elementDefault, value: viewState.type)
             .environment(\.timelineGroupStyle, viewState.groupStyle)

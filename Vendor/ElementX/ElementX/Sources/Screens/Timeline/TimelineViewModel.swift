@@ -323,6 +323,22 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         await userSession.liveLocationService.stopLiveLocation(roomID: roomProxy.id)
     }
     
+    /// The long-press menu's actions for an item, as TimelineView's sheet makes them; nil when
+    /// the menu would be empty (iphoneblog, #475).
+    func menuActions(for item: EventBasedTimelineItemProtocol) -> TimelineItemMenuActions? {
+        TimelineItemMenuActionProvider(timelineItem: item,
+                                       canCurrentUserSendMessage: state.canCurrentUserSendMessage,
+                                       canCurrentUserRedactSelf: state.canCurrentUserRedactSelf,
+                                       canCurrentUserRedactOthers: state.canCurrentUserRedactOthers,
+                                       canCurrentUserPin: state.canCurrentUserPin,
+                                       pinnedEventIDs: state.pinnedEventIDs,
+                                       isViewSourceEnabled: state.isViewSourceEnabled,
+                                       areThreadsEnabled: state.areThreadsEnabled,
+                                       timelineKind: state.timelineKind,
+                                       emojiProvider: state.emojiProvider)
+            .makeActions()
+    }
+    
     // MARK: - Private
     
     private func handleTappedOnSenderDetails(sender: TimelineItemSender) {
@@ -566,7 +582,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                     if case .media(.mediaFilesScreen) = timelineController.timelineKind,
                        let item = actionMenuInfo.item as? EventBasedMessageTimelineItemProtocol {
                         actionsSubject.send(.displayMediaDetails(item: item))
-                    } else {
+                    } else if self.menuActions(for: actionMenuInfo.item) != nil {
+                        // iphoneblog: no sheet without a menu: a deleted message has no actions, and the
+                        // sheet opened empty (#475).
                         self.state.bindings.actionMenuInfo = actionMenuInfo
                     }
                 case .showRedactConfirmation(let itemID):
@@ -969,6 +987,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         if isSwitchingTimelines {
             state.timelineState.isSwitchingTimelines = true
         }
+        
+        // iphoneblog: pictures sent together as one group (Shim/ChatPictureGroupView.swift, ios#480).
+        ChatPictureGroupLayout.apply(to: timelineItemsDictionary, items: timelineItems, enabled: state.timelineKind != .pinned)
         
         updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
         

@@ -46,6 +46,25 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(first.label.contains("Gesehen"), "a watched episode does not say Gesehen: \(first.label)")
     }
 
+    /// Weiterschauen on the hub, as on the iPad's Mediathek (#398): a started episode is in it
+    /// with its place; with nothing started there is no shelf.
+    func testStartedEpisodeShowsInWeiterschauen() throws {
+        var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(newest)=372/1532"])
+        XCTAssertTrue(app.buttons.matching(identifier: "one.episode").firstMatch.waitForExistence(timeout: 120), "no episodes in the cover flow")
+        let card = app.buttons.matching(identifier: "one.continue.episode").firstMatch
+        if !card.waitForExistence(timeout: 10) { app.swipeUp() }
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "no Weiterschauen on the hub with a started episode")
+        XCTAssertTrue(app.staticTexts["Weiterschauen"].exists, "no Weiterschauen heading")
+        XCTAssertTrue(card.label.contains("Weiter ab 6:12"), card.label)
+        save(app, "one-weiterschauen")
+        app.terminate()
+
+        app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
+        XCTAssertTrue(app.buttons.matching(identifier: "one.episode").firstMatch.waitForExistence(timeout: 120), "no episodes in the cover flow")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.descendants(matching: .any)["one.continue"].exists, "Weiterschauen with nothing started")
+    }
+
     /// Every #one screen in light and dark, for the PR: the start screen at rest and swiped, a
     /// room, a thread, the Threads list, Videos and the episode page. #one is teal like the rest
     /// of the app; its red is only the title "#one" and its tab (Thorsten, 2026-12-04: "zu viel
@@ -76,21 +95,26 @@ final class OneHubUITests: XCTestCase {
                                   "IPHONEBLOG_APPEARANCE": name, "IPHONEBLOG_EXPOSE_BADGES": "1"])
             let flow = app.descendants(matching: .any)["one.coverflow"]
             XCTAssertTrue(flow.waitForExistence(timeout: 120), "no cover flow")
+            // Weiterschauen (#398) with the seeded episode, its progress line included.
+            XCTAssertTrue(app.buttons["one.continue.episode"].waitForExistence(timeout: 30), "no Weiterschauen (\(name))")
+            sleep(2)
+            check(app, "one-\(name)-top")
             // The one tab has no badge (ios#413): the room's tile carries its new messages.
             let tile = app.buttons.matching(NSPredicate(format: "identifier == 'one.room.Allgemein' AND label CONTAINS 'ungelesen'")).firstMatch
-            XCTAssertTrue(tile.waitForExistence(timeout: 60), "the Allgemein tile shows no new messages (\(name))")
+            XCTAssertTrue(reveal(tile, in: app, timeout: 60), "the Allgemein tile shows no new messages (\(name))")
             sleep(2)
             check(app, "one-\(name)")
             // The one tab's icon red, its badge red too (#306, 2026-12-09: no teal on the #one tab).
             let pixels = tabPixels(app, "one")
             XCTAssertGreaterThan(pixels.red, 20, "the selected one tab is not red (\(name))")
             XCTAssertLessThan(pixels.teal, 20, "the one tab's badge is teal (\(name))")
+            for _ in 0..<3 where !flow.isHittable { app.swipeDown() }
             flow.swipeLeft(velocity: .slow)
             sleep(1)
             check(app, "one-\(name)-swiped")
 
             let room = app.buttons["one.room.Allgemein"]
-            XCTAssertTrue(room.waitForExistence(timeout: 10))
+            XCTAssertTrue(reveal(room, in: app, timeout: 30))
             room.tap()
             XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
             sleep(2)
@@ -198,6 +222,17 @@ final class OneHubUITests: XCTestCase {
     /// Saves the screen and counts teal above the tab bar: hue 165–195°, clearly coloured.
     /// Pictures in messages are left out: their colours are the sender's, not the app's, and
     /// the room holds what earlier tests sent (a GIF with a cyan frame; 2026-11-25, shard 4).
+    /// The room tiles sit under the cover flow, Weiterschauen (#398) and the push notice: below
+    /// the screen, and out of the tree until scrolled to.
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.waitForExistence(timeout: 5) { return true }
+            app.swipeUp()
+        }
+        return element.exists
+    }
+
     private func check(_ app: XCUIApplication, _ name: String) {
         let shot = app.screenshot()
         save(app, name)
@@ -215,6 +250,10 @@ final class OneHubUITests: XCTestCase {
         pictures += app.descendants(matching: .any).matching(identifier: "one.coverflow").allElementsBoundByIndex
             .map { $0.frame.insetBy(dx: -4, dy: -34) }
         pictures += app.descendants(matching: .any).matching(identifier: "episode.play").allElementsBoundByIndex.map(\.frame)
+        // Weiterschauen's posters (#398), each with its progress bar along the foot: the bar is
+        // the iPhoneBlog red by decision (Thorsten, 2026-12-06), as on every poster.
+        pictures += app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '.continue.episode'")).allElementsBoundByIndex
+            .map { CGRect(x: $0.frame.minX - 4, y: $0.frame.minY - 4, width: $0.frame.width + 8, height: $0.frame.width * 9 / 16 + 8) }
         // The video page plays as it opens (2026-12-09): its 16:9 picture above the title.
         let episodeTitle = app.staticTexts["episode.title"]
         if episodeTitle.exists {
@@ -284,7 +323,7 @@ final class OneHubUITests: XCTestCase {
 
         let app = try launch([:])
         let row = app.buttons["one.room.Allgemein"]
-        XCTAssertTrue(row.waitForExistence(timeout: 120), "no Allgemein tile")
+        XCTAssertTrue(reveal(row, in: app, timeout: 120), "no Allgemein tile")
         let deadline = Date().addingTimeInterval(30)
         while !row.label.contains("ungelesen"), Date() < deadline { sleep(1) }
         XCTAssertTrue(row.label.contains("ungelesen"), "the tile does not count the new message: \(row.label)")
