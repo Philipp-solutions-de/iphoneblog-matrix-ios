@@ -238,11 +238,20 @@ final class TimelineProxy: TimelineProxyProtocol {
             try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
             
             // iphoneblog: a thread reply still in ChatKit's book of sent replies leaves it, or the
-            // reopened thread shows it again (ChatPendingReplies).
+            // reopened thread shows it again (ChatPendingReplies). The app hears of the deleted
+            // event too: a Blog thread's public file still holds it for up to a minute (ios#476).
             await MainActor.run {
+                let deleted: String?
                 switch eventOrTransactionID {
-                case .eventID(let eventID): ChatPendingReplies.shared.forget(eventID: eventID)
-                case .transactionID(let transactionID): ChatPendingReplies.shared.forget(transactionID: transactionID)
+                case .eventID(let eventID):
+                    deleted = eventID
+                    ChatPendingReplies.shared.forget(eventID: eventID)
+                case .transactionID(let transactionID):
+                    deleted = ChatPendingReplies.shared.reply(transactionID: transactionID)?.eventID
+                    ChatPendingReplies.shared.forget(transactionID: transactionID)
+                }
+                if let deleted {
+                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": deleted])
                 }
             }
             
