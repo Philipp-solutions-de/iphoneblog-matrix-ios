@@ -12,6 +12,8 @@ import MatrixRustSDK
 final class RoomTimelineItemViewState: Identifiable, Equatable, ObservableObject {
     @Published var type: RoomTimelineItemType
     @Published var groupStyle: TimelineGroupStyle
+    /// iphoneblog: its part in a group of pictures sent together (Shim/ChatPictureGroupView.swift, ios#480).
+    @Published var pictureGroup: ChatPictureGroupRole?
     
     /// Contains all the identification info of the item, `uniqueID`, `eventID` and `transactionID`
     var identifier: TimelineItemIdentifier {
@@ -30,7 +32,7 @@ final class RoomTimelineItemViewState: Identifiable, Equatable, ObservableObject
     // MARK: - Equatable
     
     static func == (lhs: RoomTimelineItemViewState, rhs: RoomTimelineItemViewState) -> Bool {
-        lhs.type == rhs.type && lhs.groupStyle == rhs.groupStyle
+        lhs.type == rhs.type && lhs.groupStyle == rhs.groupStyle && lhs.pictureGroup == rhs.pictureGroup
     }
     
     // MARK: Identifiable

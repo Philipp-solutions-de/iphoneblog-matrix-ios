@@ -970,6 +970,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             state.timelineState.isSwitchingTimelines = true
         }
         
+        // iphoneblog: pictures sent together as one group (Shim/ChatPictureGroupView.swift, ios#480).
+        ChatPictureGroupLayout.apply(to: timelineItemsDictionary, items: timelineItems, enabled: state.timelineKind != .pinned)
+        
         updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
         
         state.timelineState.itemsDictionary = timelineItemsDictionary
