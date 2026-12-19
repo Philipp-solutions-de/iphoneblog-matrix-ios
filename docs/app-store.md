@@ -237,9 +237,15 @@ the reader-app case rests on it being a publication.
 **Screenshots**: the app is on iPhone and iPad (`DEVICE_FAMILY="1,2"`), so the store needs both
 sets. `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 × 2868, Apple's
 6.9" size, which App Store Connect scales down for smaller iPhones) and, run again with an iPad
-Pro 13-inch (2064 × 2752 portrait, Apple's 13" size), the same seven as `ipad-*.png`. German,
+Pro 13-inch (2064 × 2752 portrait, Apple's 13" size), the same seven as `ipad-*.png`. Apple also
+requires a set for the 6.3" iPhone (1206 × 2622, as of 2026-12): run it again with "iPhone 17
+Pro"; that size scrolls the discussion and #one a little too far, so take only those that sit
+right (2026-12: 1, 2, 5, 6, 7). German,
 light, with Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Its first argument is the simulator type ("iPhone 17 Pro Max", "iPad Pro 13-inch (M5)"); the run uses its simulator slot's own simulator of that type. Articles come from live www's app
-view; the signed-in shots from the store server (`scripts/homeserver.sh store start`, port 8018,
+view, the article list through a local copy of the blog API with every member trace removed
+(`scripts/store-blog-api.py`: no repliers, no reply counts, no real discussion); the one
+discussion it serves is the staged one, so the shot shows its article's title. Shot 1 shows
+whatever article leads the blog that day: take the shots on a day with a good lead article; the signed-in shots from the store server (`scripts/homeserver.sh store start`, port 8018,
 server name iphoneblog.de), which `scripts/store-seed.py` fills with an invented cast: the demo
 member Lena Hoffmann and four others, all fictional, so nobody's consent is needed. They talk in
 German about the news: a real public article's discussion, episode #532 in Allgemein, a thread
