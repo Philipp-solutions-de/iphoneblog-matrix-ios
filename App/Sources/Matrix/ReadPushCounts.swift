@@ -95,20 +95,22 @@ enum ReadPushCounts {
         return read.sorted()
     }
 
-    /// The `/sync` path: these rooms only, the counts and nothing else; `timeout=0` answers at once.
+    /// The `/sync` path: these rooms only (nil: every room of the account, for Für dich's number,
+    /// ForYouBadge), the counts and nothing else; `timeout=0` answers at once.
     /// Each request differs (`nonce` in `not_rooms`, which names no room): Synapse answers an
     /// identical /sync from its cache for about two minutes, and the second push in that time got
     /// the counts from before the read (ReadElsewherePushTests).
-    static func syncPath(rooms: [String], nonce: String = UUID().uuidString) -> String? {
+    static func syncPath(rooms: [String]?, nonce: String = UUID().uuidString) -> String? {
+        var room: [String: Any] = [
+            "not_rooms": ["!\(nonce):nonce.invalid"],
+            "timeline": ["limit": 1, "unread_thread_notifications": true],
+            "state": ["types": [String]()],
+            "ephemeral": ["types": [String]()],
+            "account_data": ["types": [String]()],
+        ]
+        if let rooms { room["rooms"] = rooms.sorted() }
         let filter: [String: Any] = [
-            "room": [
-                "rooms": rooms.sorted(),
-                "not_rooms": ["!\(nonce):nonce.invalid"],
-                "timeline": ["limit": 1, "unread_thread_notifications": true],
-                "state": ["types": [String]()],
-                "ephemeral": ["types": [String]()],
-                "account_data": ["types": [String]()],
-            ],
+            "room": room,
             "presence": ["types": [String]()],
             "account_data": ["types": [String]()],
         ]
