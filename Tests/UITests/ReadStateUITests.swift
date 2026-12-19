@@ -270,13 +270,6 @@ final class ReadStateUITests: XCTestCase {
         return condition()
     }
 
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-
     private func mentionsBadge(_ app: XCUIApplication) -> Int? {
         let label = app.descendants(matching: .any)["debug.badges"].label
         guard let part = label.split(separator: " ").first(where: { $0.hasPrefix("foryou=") }) else { return nil }
