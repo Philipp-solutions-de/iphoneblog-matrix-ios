@@ -3,7 +3,6 @@ import XCTest
 /// A deleted (redacted) comment has no long-press menu (#475). Its menu has no actions, and the
 /// sheet used to open empty anyway.
 final class DeletedCommentMenuUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
 
     override func setUp() { continueAfterFailure = false }
 
