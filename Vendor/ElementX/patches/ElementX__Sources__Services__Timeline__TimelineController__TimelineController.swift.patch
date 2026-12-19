@@ -135,11 +135,11 @@
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
 +        }, activeTimeline.fullyReadEventIDPublisher.removeDuplicates().compactMap { [weak self] _ in
 +            // iphoneblog: the read position can arrive after the items; place the Neu divider then.
-+            guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
-+                return nil
-+            }
-+            
-+            return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
++            // Not before the first items: SDK 26.12's marker comes at once, and a rebuild then
++            // took the new timeline's first update with no items, so a room focused on its first
++            // unread message opened at the end (ReadPositionUITests).
++            guard let self, !self.isSwitchingTimelines else { return nil }
++            return (self.activeTimelineItemProvider.itemProxies, self.activeTimelineItemProvider.paginationState)
          })
          
 +        // iphoneblog: a thread's pending replies changed (sending, sent, failed): only a thread's
