@@ -296,27 +296,3 @@ struct SearchHitRow: View {
         return result
     }
 }
-
-/// A search field like the system's, for screens without a navigation bar.
-struct SearchField: View {
-    @Binding var text: String
-    let prompt: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.ink3)
-            TextField(prompt, text: $text)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .accessibilityIdentifier("mentions-search")
-            if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.ink3) }
-                    .accessibilityLabel("Suche leeren")
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 36)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
-    }
-}

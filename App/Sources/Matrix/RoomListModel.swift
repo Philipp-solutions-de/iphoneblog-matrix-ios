@@ -19,8 +19,6 @@ struct RoomSummary: Identifiable, Equatable {
     var lastActivity: UInt64?
     var lastSender: String?
     var lastLine: String?
-
-    var hasUnread: Bool { unreadMessages > 0 || isMarkedUnread }
 }
 
 /// Mirrors the SDK's room list into something SwiftUI can draw.
