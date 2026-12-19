@@ -25,6 +25,8 @@ final class OwnTimeline: ObservableObject {
     @Published private(set) var focusedEventID: String?
     /// Counts up when the view should go to the newest message: after the reader sent one.
     @Published private(set) var scrollToNewest = 0
+    /// A thread's replies the bot erased (DeletedAccounts): rows of their own at their time.
+    @Published private(set) var tombstones: [DeletedAccounts.Tombstone] = []
 
     private weak var host: ChatHost?
     private var timeline: Timeline?
@@ -59,6 +61,9 @@ final class OwnTimeline: ObservableObject {
             paginationHandle = try? await timeline.subscribeToBackPaginationStatus(listener: PaginationListener { [weak self] status in
                 Task { @MainActor in self?.paginationChanged(status) }
             })
+            if let threadRootEventID {
+                tombstones = await host.erasedReplies(roomID: roomID, rootEventID: threadRootEventID)
+            }
         } catch {
             log.error("timeline for \(self.roomID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             failed = true

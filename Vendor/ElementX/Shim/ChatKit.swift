@@ -75,6 +75,9 @@ public protocol ChatKitHost: AnyObject {
     /// Turns a thread's notifications on (`true`) or off; the answer comes back in
     /// `ChatThreadFollows.followed`.
     func followThread(roomID: String, rootEventID: String, on: Bool)
+    /// The thread replies the bot erased (Konto löschen), from `de.iphoneblog.deleted` with the
+    /// root as state key; `ChatErasedReplies` shows a row for each.
+    func erasedReplies(roomID: String, rootEventID: String) async -> [ChatErasedReply]
 }
 
 /// The signed-in account's host: what ChatKit asks outside a screen (a read receipt, the

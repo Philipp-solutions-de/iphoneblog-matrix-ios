@@ -117,6 +117,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
             if isThreadRoot { threadRootFooter }
         }
+        // An erased thread reply's row (ChatErasedReplies) is display only: no taps, no menu.
+        .allowsHitTesting(!timelineItem.id.uniqueID.value.hasPrefix(ChatErasedReplies.prefix))
     }
 
     // MARK: - Parts

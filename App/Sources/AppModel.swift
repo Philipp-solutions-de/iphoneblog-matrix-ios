@@ -281,6 +281,7 @@ final class AppModel: ObservableObject {
         for screens in ChatScreens.all { screens.reset() }
         router.reset()
         AvatarStore.shared.reset()
+        DeletedAccountsStore.shared.reset()
         state = .signedOut
     }
 

@@ -13,7 +13,8 @@ struct OwnSenderHeader: View {
         let isBot = style.bots.contains(message.senderID)
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Button { openUser(message.senderID) } label: {
-                Text(message.senderName ?? MentionsModel.localpart(message.senderID))
+                Text(message.content == .deletedAccount ? DeletedAccounts.anonName
+                     : DeletedAccounts.shownName(message.senderID, given: message.senderName, deleted: style.deleted))
                     .font(Theme.Font.name)
                     .foregroundStyle(isBot ? Theme.bot : Theme.ink)
                     .lineLimit(1)

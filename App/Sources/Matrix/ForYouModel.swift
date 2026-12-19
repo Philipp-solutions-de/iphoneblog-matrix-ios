@@ -177,7 +177,7 @@ final class ForYouModel: ObservableObject {
         var people: [Conversation.Person] = []
         func add(_ id: String?, _ name: String?) {
             guard let id, id != me, !people.contains(where: { $0.id == id }) else { return }
-            people.append(.init(id: id, name: name ?? MentionsModel.localpart(id)))
+            people.append(.init(id: id, name: DeletedAccounts.shownName(id, given: name)))
         }
         for note in notes { add(note.senderID, note.senderName) }
         add(thread?.latestSenderID, thread?.latestSenderName)

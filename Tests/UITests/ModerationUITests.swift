@@ -44,8 +44,9 @@ final class ModerationUITests: XCTestCase {
         app.buttons["me.deleteAccount"].tap()
         XCTAssertTrue(app.buttons["me.deleteAccount.continue"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'keine Erstattung'")).firstMatch.exists)
-        // The messages stay unless the page's box is ticked, as the page and the server do (#357).
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Deine Nachrichten bleiben stehen'")).firstMatch.exists)
+        // The messages stay, under "Gelöschtes Konto", unless the page's box is ticked, as the page
+        // and the server do (#357, #184).
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Deine Nachrichten bleiben unter „Gelöschtes Konto“ stehen'")).firstMatch.exists)
         attach(app, "delete-explained")
         app.buttons["Abbrechen"].tap()
     }
