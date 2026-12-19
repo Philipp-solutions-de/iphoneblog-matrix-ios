@@ -53,6 +53,9 @@ final class Router: ObservableObject {
         case threads
         /// Search in these rooms; `current` is the open room, for the "this room" chip.
         case search([String], current: String?)
+        /// An article's discussion (a thread in the Blog room) opened from the Threads list or a
+        /// search: on top of them, so back returns there and not to the Blog (#468).
+        case discussion(rootEventID: String)
     }
 
     /// A place in the chat: what a link, a mention, a search hit, a push or a row of "Für dich"
@@ -515,6 +518,16 @@ final class Router: ObservableObject {
         }
         // Anywhere else in the wide layout: in the Foyer, over its room.
         if wide, !isBlog { return showInFoyer(thread.roomID, with: [route]) }
+        // An article's discussion from the Threads list or a search in #one: on top of them, so
+        // back returns to the list, like a history (#468). From anywhere else the Blog tab.
+        if isBlog, !outside, tab == chatTab(outside: false), let top = chatTop, top.isListOrSearch {
+            let discussion = ChatRoute.discussion(rootEventID: thread.rootEventID)
+            #if TWO
+            if tab == .two { places.twoPath.append(discussion); return }
+            #endif
+            places.chatPath.append(discussion)
+            return
+        }
         if isBlog {
             tab = .blog
             places.blogPath = [.thread(rootEventID: thread.rootEventID)]
@@ -558,6 +571,14 @@ final class Router: ObservableObject {
         places.chatPath.append(.threads)
     }
 
+    /// The top of the visible chat tab's stack ("one", or "two" with its flag).
+    private var chatTop: ChatRoute? {
+        #if TWO
+        if tab == .two { return places.twoPath.last }
+        #endif
+        return places.chatPath.last
+    }
+
     /// The timeline the reader sees: the top of the visible tab's stack. Only it sends read
     /// receipts ("read up to here" must not reach messages nobody had on screen).
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
@@ -568,6 +589,7 @@ final class Router: ObservableObject {
             case .chat?: return threadRootEventID == nil && currentRoomID == roomID
             case .room(let id)?: return threadRootEventID == nil && id == roomID
             case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            case .discussion(let root)?: return roomID == blogRoomID && root == threadRootEventID
             default: return false
             }
         case .forYou:
@@ -598,6 +620,7 @@ final class Router: ObservableObject {
             switch places.twoPath.last {
             case nil: return threadRootEventID == nil && currentRoomID == roomID
             case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            case .discussion(let root)?: return roomID == blogRoomID && root == threadRootEventID
             default: return false
             }
         #endif
@@ -722,6 +745,16 @@ extension MentionsModel.Mention {
         case .channel(let roomID, let root?, _): .thread(Router.ThreadRoute(roomID: roomID, rootEventID: root))
         case .channel(let roomID, nil, _), .room(let roomID, _): .message(roomID: roomID, eventID: id)
         case .discussion(let root, _): .discussion(rootEventID: root)
+        }
+    }
+}
+
+extension Router.ChatRoute {
+    /// The Threads list or a search: what an opened thread or discussion goes on top of.
+    var isListOrSearch: Bool {
+        switch self {
+        case .threads, .search: true
+        default: false
         }
     }
 }

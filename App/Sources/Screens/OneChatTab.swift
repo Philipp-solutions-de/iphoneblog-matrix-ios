@@ -278,6 +278,8 @@ func chatRouteScreen(_ route: Router.ChatRoute, screens: ChatScreenProviding, se
     case .search(let roomIDs, let current):
         ChatSearchView(model: ChatSearchModel(session: session, roomIDs: roomIDs, current: current), router: router,
                        roomName: session.oneRooms.first { $0.id == current }?.name)
+    case .discussion(let root):
+        DiscussionView(route: .thread(rootEventID: root), session: session, router: router)
     case .chat, .videos:
         EmptyView()
     }

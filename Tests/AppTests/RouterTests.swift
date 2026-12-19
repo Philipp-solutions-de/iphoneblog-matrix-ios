@@ -152,6 +152,41 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.places.chatPath, [.threads, .thread(.init(roomID: "!b", rootEventID: "$r"))])
     }
 
+    /// An article's discussion from #one's Threads list goes on top of the list, in #one, so back
+    /// returns to the Threads overview, not to the Blog (#468); it is on screen for receipts.
+    func testArticleDiscussionFromTheThreadsListGoesOnTop() {
+        let router = Router()
+        router.blogRoomID = "!blog"
+        router.tab = .chat
+        router.openThreadsList()
+        router.open(.thread(.init(roomID: "!blog", rootEventID: "$article")))
+        XCTAssertEqual(router.tab, .chat)
+        XCTAssertEqual(router.places.chatPath, [.threads, .discussion(rootEventID: "$article")])
+        XCTAssertEqual(router.places.blogPath, [])
+        XCTAssertTrue(router.isOnScreen(roomID: "!blog", threadRootEventID: "$article"))
+        // Back: the list again.
+        router.places.chatPath.removeLast()
+        XCTAssertEqual(router.places.chatPath, [.threads])
+    }
+
+    /// Anywhere else, and from a push, an article's discussion still opens in the Blog tab.
+    func testArticleDiscussionElsewhereOpensTheBlogTab() {
+        let router = Router()
+        router.blogRoomID = "!blog"
+        router.tab = .chat
+        router.places.chatPath = [.chat]
+        router.open(.thread(.init(roomID: "!blog", rootEventID: "$article")))
+        XCTAssertEqual(router.tab, .blog)
+        XCTAssertEqual(router.places.blogPath, [.thread(rootEventID: "$article")])
+
+        router.tab = .chat
+        router.places.chatPath = [.threads]
+        router.places.blogPath = []
+        router.open(.thread(.init(roomID: "!blog", rootEventID: "$article")), from: .outside)
+        XCTAssertEqual(router.tab, .blog)
+        XCTAssertEqual(router.places.chatPath, [.threads])
+    }
+
     /// A thread opened on a reply moves to its real root, in place, and the receipts' screen
     /// check then matches the root (ResolvedThreadScreen).
     func testCorrectThreadMovesTheRouteToItsRoot() {
