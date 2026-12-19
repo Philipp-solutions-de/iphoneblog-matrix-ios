@@ -99,11 +99,9 @@ final class QuoteReplyUITests: XCTestCase {
         // fallback. The SDK leaves the field out; Element reads it so.
         XCTAssertNotEqual(relation["is_falling_back"] as? Bool, true, "the quote is marked as a thread fallback: \(content)")
         XCTAssertEqual(WebChat.shownText(content), "Threadantwort \(stamp)", "the web would show other text: \(content)")
-        // The web chat today hides it: `replyTarget` takes a missing is_falling_back for true
-        // (`!== false`). Its fix is one line in iphoneblog-chat-web (`=== true`); then this passes.
-        XCTExpectFailure("web chat: a thread quote without is_falling_back shows no quote (chat-web replyTarget)") {
-            XCTAssertEqual(WebChat.quoteTarget(content), quoted, "the web would not show the quote: \(content)")
-        }
+        // The web chat shows it too since its replyTarget reads a missing is_falling_back as false
+        // (iphoneblog-chat-web#139, v0.6.90).
+        XCTAssertEqual(WebChat.quoteTarget(content), quoted, "the web would not show the quote: \(content)")
     }
 
     /// The web's quotes in the app: a reply in the form the web reads (another member quoting my
@@ -203,14 +201,15 @@ final class QuoteReplyUITests: XCTestCase {
     }
 }
 
-/// How the web chat (iphoneblog-chat-web, main 48dcf5b) reads a message, line for line, so a test
+/// How the web chat (iphoneblog-chat-web, main 06c7d4b) reads a message, line for line, so a test
 /// can tell what the web would show for an event the app sent.
 enum WebChat {
-    /// `replyTarget` (src/ui.tsx): the quoted message's ID, or nil when the web shows no quote. A
-    /// thread's own fallback (`is_falling_back` not false) is no quote.
+    /// `replyTarget` (src/replies.ts): the quoted message's ID, or nil when the web shows no quote.
+    /// Only a thread's own fallback (`is_falling_back: true`) is no quote; a missing value is false,
+    /// as the Matrix spec reads it (chat-web#139).
     static func quoteTarget(_ content: [String: Any]) -> String? {
         guard let relation = content["m.relates_to"] as? [String: Any] else { return nil }
-        if relation["rel_type"] as? String == "m.thread", relation["is_falling_back"] as? Bool != false { return nil }
+        if relation["rel_type"] as? String == "m.thread", relation["is_falling_back"] as? Bool == true { return nil }
         return (relation["m.in_reply_to"] as? [String: Any])?["event_id"] as? String
     }
 
