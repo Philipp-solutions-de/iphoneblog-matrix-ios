@@ -184,7 +184,7 @@ struct AudioEpisodePage: View {
     }
 }
 
-/// The progress: a bar to drag, the time played left and the time left right.
+/// The progress: a bar to drag (the one `Scrubber`, #395), the time played left and the time left right.
 private struct AudioScrubber: View {
     @ObservedObject var player: EpisodePlayer
     @State private var dragging: Double?
@@ -194,19 +194,9 @@ private struct AudioScrubber: View {
             let duration = max(player.duration, 1)
             let position = dragging ?? player.position
             VStack(spacing: 6) {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.line)
-                        Capsule().fill(Theme.coral).frame(width: proxy.size.width * min(1, position / duration))
-                    }
-                    .frame(height: dragging == nil ? 5 : 8)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { dragging = min(max(0, $0.location.x / proxy.size.width), 1) * duration }
-                        .onEnded { _ in if let dragging { player.seek(to: dragging) }; dragging = nil })
+                Scrubber(position: player.position, duration: duration, dragging: $dragging, style: .audio) {
+                    player.seek(to: $0)
                 }
-                .frame(height: 22)
                 HStack {
                     Text(Episode.duration(position))
                     Spacer()

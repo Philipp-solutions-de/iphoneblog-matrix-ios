@@ -172,14 +172,9 @@ struct EpisodeProgressBar: View {
 
     var body: some View {
         if let entry, entry.started || entry.finished {
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(.white.opacity(0.45))
-                    Rectangle().fill(Theme.coral).frame(width: proxy.size.width * (entry.finished ? 1 : entry.fraction))
-                }
-            }
-            .frame(height: 5)
-            .accessibilityIdentifier("episode.progress")
+            PlaybackBar(fraction: entry.finished ? 1 : entry.fraction,
+                        style: .init(track: .white.opacity(0.45), fill: Theme.coral, height: 5))
+                .accessibilityIdentifier("episode.progress")
         }
     }
 }
