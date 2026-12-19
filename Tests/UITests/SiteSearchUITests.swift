@@ -87,9 +87,12 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(waitFor(10) { (try? self.searches().contains { $0["page"] as? Int == 2 }) ?? false }, "no second page")
 
         // The filters are the search's scope bar.
-        app.buttons.matching(NSPredicate(format: "label == 'Videos'")).firstMatch.tap()
+        // "Medien" (#473): videos and audio; the server's type stays "video".
+        let media = app.buttons.matching(NSPredicate(format: "label == 'Medien'")).firstMatch
+        XCTAssertTrue(media.waitForExistence(timeout: 5), "no Medien chip")
+        media.tap()
         XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["video"] }, "the chip did not ask for videos")
-        XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "a post under Videos")
+        XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "a post under Medien")
         let video = hits(app, containing: "Video").firstMatch
         XCTAssertTrue(video.waitForExistence(timeout: 10))
         attach(app, "site-search-videos")

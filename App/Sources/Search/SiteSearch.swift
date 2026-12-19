@@ -108,7 +108,8 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .all: return "Alle"
         case .posts: return "Beiträge"
-        case .videos: return "Videos"
+        // Video and audio: episodes, Kalenderwochen, series; no pictures (#473).
+        case .videos: return "Medien"
         case .links: return "Links"
         case .chat: return "Foyer"
         }

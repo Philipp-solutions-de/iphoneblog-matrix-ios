@@ -30,7 +30,7 @@ final class SlackSearchTests: XCTestCase {
     }
 
     func testThereIsNoSlackChipFoyerFindsImportedMessages() throws {
-        XCTAssertEqual(SiteSearchFilter.allCases.map(\.title), ["Alle", "Beiträge", "Videos", "Links", "Foyer"],
+        XCTAssertEqual(SiteSearchFilter.allCases.map(\.title), ["Alle", "Beiträge", "Medien", "Links", "Foyer"],
                        "no separate Slack scope (#310)")
         XCTAssertEqual(SiteSearchFilter.visible(signedIn: true), SiteSearchFilter.allCases)
         XCTAssertEqual(SiteSearchFilter.visible(signedIn: false), SiteSearchFilter.allCases)
