@@ -151,8 +151,8 @@ final class EpisodePlayer: ObservableObject {
                 // Started past `play()` (Picture in Picture's own button, the system's controls)
                 // while the episode may not start: paused again at once.
                 if rate > 0, !self.playing, !self.mayStart { self.player.pause(); return }
-                // Started from the system controls too: the lock screen's skip buttons follow it.
-                if rate > 0 { self.started = true; self.ended = false; NowPlayingSkip.activate(self); if Self.speeds.contains(rate) { self.speed = rate } }
+                // Started from the system controls too: the lock screen follows it (NowPlaying.take below).
+                if rate > 0 { self.started = true; self.ended = false; if Self.speeds.contains(rate) { self.speed = rate } }
                 // Paused, or played to the end: the place goes to the other devices now.
                 else if self.started { self.record(); self.progress.flush() }
                 if (rate > 0) != self.playing { self.playing = rate > 0 }
@@ -219,7 +219,9 @@ final class EpisodePlayer: ObservableObject {
     private func start(at seconds: Double?) -> Bool {
         guard mayStart else { return false }
         started = true
-        NowPlayingSkip.activate(self)
+        // The one now-playing holder (ios#472): the lock screen and its skip buttons move this
+        // player from the press on, before its rate rises.
+        NowPlaying.take(self)
         if let seconds { position = max(0, seconds) }
         Task {
             await prepare()
