@@ -222,28 +222,5 @@ Single passes still spike to 190 to 210 ms/s while dragging, and the thread open
 photo row first shows its placeholder and lays out again when the decoded image arrives. Both
 are open in [#171](https://github.com/Philipp-solutions-de/iphoneblog-matrix-ios/issues/171).
 
-**Building a message row** (#171, 2026-12-18). A profile of the app (`sample` attached during
-the perf tests) shows where the scrolling time goes: building the cells of rows that come into
-view. The timeline gives every row its own identity, so a reused cell builds its content anew,
-and the largest single piece of that was the message's `UITextView` with its text interactions
-(a fifth of building a cell), then measuring its text again (7 %). Now a row's text view goes
-back to a pool when the row leaves and the next row takes it, and text sizes are shared between
-rows. Building a cell costs 17 to 19 % less; the thread's hitch ratio in the simulator fell
-from medians of 235 to 247 ms/s to 197 to 209 over three runs each.
-
-| change | where |
-|---|---|
-| A row's text view is reused by the next row; only its text, delegate and context are set again | `Vendor/ElementX/Shim/MessageTextViewPool.swift`, `MessageText` (patch) |
-| The size of a measured text is kept for every row (text, width, Dynamic Type size, bold text) | `MessageText.sizeThatFits` (patch) |
-
-**What the simulator's numbers also measure.** Every `swipe`, `tap` and `exists` of XCUITest
-takes an accessibility snapshot of the app, and UIKit builds a cell for every row of the table
-for it (160 in #one, about 90 in the thread): 100 to 400 ms on the main thread, often while the
-last fling still coasts, so part of the hitch ratio is the test's own. `testSwitchTabs` is
-almost all XCUITest: after each tap it waits about 1.7 s for the app to be idle while the
-system's tab bar animation settles; the app's own work per switch is a few milliseconds. The
-redraws through the observed `Router` and the thread's reply walk in the row do not show in the
-profile.
-
 Hitches in the timeline, threads, @Mentions and the session code are the chat views' owners' to
 fix; the list with causes went to them with these numbers.

@@ -98,35 +98,13 @@ struct MessageText: UIViewRepresentable {
     
     /// The inputs the text view's text was built from. Compared instead of the text itself, which UIKit
     /// normalises and which gets a new trailing spacer attachment on every build, so it never matches.
-    fileprivate struct TextInputs: Hashable {
+    fileprivate struct TextInputs: Equatable {
         let attributedString: AttributedString
         let trailingReservedSize: CGSize
         let layoutDirection: LayoutDirection
     }
     
     @State private var computedSizes = [SizeCacheKey: CGSize]()
-    
-    /// iphoneblog: the sizes of texts already measured, for every row (#171). A row's own
-    /// `computedSizes` starts empty each time the timeline builds the row again, so a message
-    /// scrolled back into view was measured by TextKit again. The same text at the same width,
-    /// Dynamic Type size and weight has the same size; a pill that draws again (a name that
-    /// arrived) empties it, as it empties the row's own.
-    private struct SharedSizeKey: Hashable {
-        // periphery:ignore - used via the synthesized Hashable conformance
-        let inputs: TextInputs
-        // periphery:ignore - used via the synthesized Hashable conformance
-        let width: Double
-        // periphery:ignore - used via the synthesized Hashable conformance
-        let contentSize: UIContentSizeCategory
-        // periphery:ignore - used via the synthesized Hashable conformance
-        let legibilityWeight: UILegibilityWeight
-    }
-    
-    private static var sharedSizes = [SharedSizeKey: CGSize]()
-    
-    /// For tests.
-    static func forgetSharedSizes() { sharedSizes.removeAll() }
-    static var sharedSizeCount: Int { sharedSizes.count }
     
     let attributedString: AttributedString
     
@@ -207,36 +185,14 @@ struct MessageText: UIViewRepresentable {
     }
     
     func makeUIView(context: Context) -> MessageTextView {
-        // iphoneblog: a text view from a row that left the screen, when there is one (#171,
-        // MessageTextViewPool); only the per-message state below is set again.
-        let textView = MessageTextViewPool.take() ?? Self.makeTextView()
+        // Need to use TextKit 1 for mentions
+        let textView = MessageTextView(usingTextLayoutManager: false)
         textView.timelineContext = viewModel
         textView.updateClosure = {
             DispatchQueue.main.async {
                 computedSizes.removeAll()
-                Self.sharedSizes.removeAll()
             }
         }
-        if let attributedText = makeAttributedText() {
-            textView.attributedText = attributedText
-            context.coordinator.textInputs = textInputs
-        } else if textView.attributedText.length > 0 {
-            // A pooled view never shows the message it was made for.
-            textView.attributedText = NSAttributedString()
-        }
-        textView.delegate = context.coordinator
-        return textView
-    }
-
-    /// iphoneblog: the row's text view goes back to the pool instead of being thrown away (#171).
-    static func dismantleUIView(_ uiView: MessageTextView, coordinator: Coordinator) {
-        MessageTextViewPool.giveBack(uiView)
-    }
-
-    /// A new text view with everything that is the same for every message.
-    private static func makeTextView() -> MessageTextView {
-        // Need to use TextKit 1 for mentions
-        let textView = MessageTextView(usingTextLayoutManager: false)
         textView.isEditable = false
         textView.isScrollEnabled = false
         // iphoneblog: no Writing Tools over a message (Philip, 2026-11-18).
@@ -263,6 +219,11 @@ struct MessageText: UIViewRepresentable {
         textView.layoutManager.usesFontLeading = false
         textView.layoutManager.delegate = textView
         textView.backgroundColor = .clear
+        if let attributedText = makeAttributedText() {
+            textView.attributedText = attributedText
+            context.coordinator.textInputs = textInputs
+        }
+        textView.delegate = context.coordinator
         return textView
     }
     
@@ -284,13 +245,7 @@ struct MessageText: UIViewRepresentable {
             return size
         }
         
-        let sharedKey = SharedSizeKey(inputs: textInputs, width: proposalWidth,
-                                      contentSize: uiView.traitCollection.preferredContentSizeCategory,
-                                      legibilityWeight: uiView.traitCollection.legibilityWeight)
-        let size = Self.sharedSizes[sharedKey]
-            ?? uiView.sizeThatFits(CGSize(width: proposalWidth, height: UIView.layoutFittingCompressedSize.height))
-        if Self.sharedSizes.count >= 2000 { Self.sharedSizes.removeAll(keepingCapacity: true) }
-        Self.sharedSizes[sharedKey] = size
+        let size = uiView.sizeThatFits(CGSize(width: proposalWidth, height: UIView.layoutFittingCompressedSize.height))
         DispatchQueue.main.async {
             computedSizes[key] = size
         }

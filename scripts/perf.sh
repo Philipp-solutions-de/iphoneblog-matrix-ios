@@ -8,7 +8,7 @@
 #                                 measured twice more and judged by the median (gate_run)
 #   scripts/perf.sh gate          gate the last result (build/perf.xcresult)
 #   scripts/perf.sh baseline      run, then write the medians into scripts/perf-baseline.json
-#   PERF_ONLY=testScrollOneChat scripts/perf.sh run     one test (or several, comma-separated)
+#   PERF_ONLY=testScrollOneChat scripts/perf.sh run     one test
 #   PERF_DEVICE_UDID=<udid> scripts/perf.sh device      build for and run on a real device,
 #                                                       signed with APPLE_TEAM_ID (brand.env)
 #
@@ -131,9 +131,7 @@ run() {
         unset TEST_RUNNER_IPHONEBLOG_PERF_STATS
     fi
     only=()
-    # One test, or several separated by commas (PERF_ONLY=testScrollOneChat,testSwitchTabs).
-    local t
-    for t in ${PERF_ONLY:+${PERF_ONLY//,/ }}; do only+=(-only-testing "PerfTests/PerformanceTests/$t"); done
+    [[ -n "${PERF_ONLY:-}" ]] && only=(-only-testing "PerfTests/PerformanceTests/$PERF_ONLY")
     measure build/perf.log "$result" ${only[@]+"${only[@]}"}
 }
 
