@@ -72,7 +72,7 @@ struct DiscussionView: View {
                 Button(action: openArticle) {
                     Text(page?.root.title ?? " ")
                         .font(.system(size: 22))
-                        .foregroundStyle(Theme.tealBright)
+                        .foregroundStyle(Theme.articleHeadline(isOne: isOneArticle))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .redacted(reason: page == nil ? .placeholder : [])
@@ -93,6 +93,11 @@ struct DiscussionView: View {
         .padding(.horizontal, Theme.Space.page)
         .padding(.top, 4)
         .padding(.bottom, 14)
+    }
+
+    /// A #one article's headline is red (ios#486), from the episode list the #one tab loaded.
+    private var isOneArticle: Bool {
+        EpisodesModel.isOneArticle(page?.root.link.flatMap(URL.init(string:)), in: EpisodesModel.current?.episodes ?? [])
     }
 
     /// The card's article in the Blog tab's web view, which is under this page.
