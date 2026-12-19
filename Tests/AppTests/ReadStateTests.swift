@@ -94,6 +94,67 @@ final class ReadStateTests: XCTestCase {
         XCTAssertEqual(state.readUpTo(roomID: room, root: root), at(700))
     }
 
+    // MARK: The receipt's event (where a room opens, ChatReadStart, ios#446)
+
+    /// Public and private, main and unthreaded receipts: the newest by server time is the
+    /// position (was ChatReadStart.newest, ReadStartTests.testNewestReceiptWins).
+    func testTheReadEventIsTheNewestReceiptsOwn() async {
+        stored[ReadState.key(room, .main)] = ["$old", "$new"]
+        stored[ReadState.key(room, .unthreaded)] = ["$mid"]
+        times = ["$old": at(100), "$new": at(300), "$mid": at(200)]
+        XCTAssertNil(state.readEvent(roomID: room, root: nil), "nothing synced yet")
+        await state.refresh(roomID: room, root: nil)
+        XCTAssertEqual(state.readEvent(roomID: room, root: nil), "$new")
+        stored[ReadState.key(room, .unthreaded)] = ["$newer"]
+        times["$newer"] = at(400)
+        await state.refresh(roomID: room, root: nil)
+        XCTAssertEqual(state.readEvent(roomID: room, root: nil), "$newer", "the unthreaded receipt when it is newer")
+        XCTAssertNil(state.readEvent(roomID: "!other:test", root: nil))
+    }
+
+    func testAThreadsReadEventIsItsOwn() async {
+        stored[ReadState.key(room, .thread(root))] = ["$t"]
+        stored[ReadState.key(room, .main)] = ["$m"]
+        times = ["$t": at(500), "$m": at(900)]
+        await state.refresh(roomID: room, root: root)
+        await state.refresh(roomID: room, root: nil)
+        XCTAssertEqual(state.readEvent(roomID: room, root: root), "$t")
+        XCTAssertEqual(state.readEvent(roomID: room, root: nil), "$m")
+    }
+
+    /// This device's receipt reads at once but names no event until the sync brings it; the
+    /// sync's answer for the same time then adds the event.
+    func testAnOwnReceiptGetsItsEventFromTheSync() async {
+        state.sending(roomID: room, thread: .main, upTo: at(800))
+        XCTAssertNil(state.readEvent(roomID: room, root: nil))
+        stored[ReadState.key(room, .main)] = ["$mine"]
+        times = ["$mine": at(800)]
+        await state.refresh(roomID: room, root: nil)
+        XCTAssertEqual(state.readUpTo(roomID: room, root: nil), at(800))
+        XCTAssertEqual(state.readEvent(roomID: room, root: nil), "$mine")
+    }
+
+    /// A newer receipt sent here, then failed: the event of the receipt before it comes back.
+    func testAFailedReceiptPutsTheEventBack() async {
+        stored[ReadState.key(room, .main)] = ["$synced"]
+        times = ["$synced": at(100)]
+        await state.refresh(roomID: room, root: nil)
+        let undo = state.sending(roomID: room, thread: .main, upTo: at(1_000))
+        XCTAssertNil(state.readEvent(roomID: room, root: nil), "the newer receipt's event is not known yet")
+        undo(nil)
+        XCTAssertEqual(state.readEvent(roomID: room, root: nil), "$synced")
+    }
+
+    /// Sign-out forgets the events with the marks.
+    func testSignOutForgetsTheEvents() async {
+        stored[ReadState.key(room, .main)] = ["$e"]
+        times = ["$e": at(100)]
+        await state.refresh(roomID: room, root: nil)
+        state.forgetAll()
+        signIn("@me:test")
+        XCTAssertNil(state.readEvent(roomID: room, root: nil))
+    }
+
     // MARK: This device's receipts
 
     func testAnOwnReceiptReadsAtOnceAndTellsTheLists() {
