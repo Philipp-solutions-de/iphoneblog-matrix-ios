@@ -293,7 +293,7 @@ struct EpisodeCoverFlow: View {
     let total: Int
     @ObservedObject var progress: PlaybackProgress
     let open: (Episode) -> Void
-    /// The last card, "Alle Videos": the list the button opens.
+    /// The last card, `VideosNames.heading`: the list the button opens.
     let showAll: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -399,7 +399,7 @@ struct EpisodeCoverFlow: View {
                 scroll.offset = x
                 // The click straight from the scroll callback, not after a re-render, so it is
                 // on the frame the cover crosses the centre.
-                // The "Alle Videos" card is the last place.
+                // The `VideosNames.heading` card is the last place.
                 let last = episodes.count
                 let crossed = min(max(Int(((x + margin) / stride).rounded()), 0), last)
                 if crossed != scroll.clicked {
@@ -459,7 +459,15 @@ struct CoverFlowPlacement: ViewModifier {
     }
 }
 
-/// The cover flow's last card: "Alle Videos" with the number of episodes, and its reflection.
+/// What the list of every episode is called (#469), in one place so a new wording is one change.
+enum VideosNames {
+    /// The heading: the cover flow's last card.
+    static let heading = String(localized: "Alle Videos und Wochenrückblicke")
+    /// The hub's tile, without "Alle" so it fits on the smallest phone.
+    static let tile = String(localized: "Videos und Wochenrückblicke")
+}
+
+/// The cover flow's last card: `VideosNames.heading` with the number of episodes, and its reflection.
 struct AllVideosCard: View {
     let total: Int
 
@@ -473,7 +481,9 @@ struct AllVideosCard: View {
             face.overlay {
                 VStack(spacing: 6) {
                     Image(systemName: "square.grid.2x2.fill").font(.system(size: 30, weight: .semibold))
-                    Text("Alle Videos").font(.system(size: 18, weight: .bold))
+                    Text(VideosNames.heading).font(.system(size: 18, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
                     Text("\(total) Folgen").font(.system(size: 14)).opacity(0.85)
                 }
                 .foregroundStyle(.white)
@@ -487,7 +497,7 @@ struct AllVideosCard: View {
         .frame(height: EpisodeCard.height, alignment: .top)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Alle Videos, \(total) Folgen")
+        .accessibilityLabel("\(VideosNames.heading), \(total) Folgen")
     }
 }
 
@@ -1140,7 +1150,7 @@ extension OneRooms {
                       videos: Bool, wide: Bool) -> [Item] {
         var items: [Item] = []
         if videos {
-            items.append(.init(id: "videos", name: "Videos und Wochenrückblicke", threads: true, wide: wide,
+            items.append(.init(id: "videos", name: VideosNames.tile, threads: true, wide: wide,
                                badge: 0, mentions: 0, accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
         }
         // Every named thread is listed.
