@@ -219,13 +219,6 @@ struct MainView: View {
                 }
             }
             if let session, router.isMember {
-                #if TWO
-                // "two": the same rooms on our own conversation views, to compare with "one"
-                // (docs/two.md). Members only, and only with the compiler flag TWO.
-                Tab("two", systemImage: "number.square", value: Router.Tab.two) {
-                    LazyTab(.two, router: router) { TwoChatTab(router: router, session: session) }
-                }
-                #endif
                 Tab(Self.roomForBadge("Für dich", wide: router.wide), systemImage: "bell", value: Router.Tab.forYou) {
                     LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                 }
@@ -300,22 +293,14 @@ struct MainView: View {
             .modifier(MiniPlayerRoom(players: EpisodePlayers.shared, router: router))
     }
 
-    /// "one" and "two" both show #one's rooms, in the #one red; "Mediathek" is #one's too. The Foyer
+    /// "one" shows #one's rooms, in the #one red; "Mediathek" is #one's too. The Foyer
     /// and Threads stay teal, as the web chat's sidebar.
     private var isOneTab: Bool {
-        #if TWO
-        router.tab == .chat || router.tab == .two || router.tab == .mediathek
-        #else
         router.tab == .chat || router.tab == .mediathek
-        #endif
     }
 
     /// Für dich's place in the tab bar, counted from 0.
-    #if TWO
-    private static let forYouSlot = 3
-    #else
     private static let forYouSlot = 2
-    #endif
 
     private func openSearchTarget() {
         guard let target = searchTarget else { return }

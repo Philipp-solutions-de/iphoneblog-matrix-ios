@@ -138,7 +138,7 @@ final class ChatSession: ObservableObject, ChatHost {
         }
         // The one receipt lookup for mentions and threads (ios#412), before anything asks it.
         attachReadState()
-        // Both sets of views: "one" shows Element's, "two" ours (ChatScreens).
+        // The conversation views (ChatScreens: Element's).
         for screens in ChatScreens.all { try await screens.start(host: self) }
         StartTrace.mark("chat screens ready")
         mentions.attach(to: self)
