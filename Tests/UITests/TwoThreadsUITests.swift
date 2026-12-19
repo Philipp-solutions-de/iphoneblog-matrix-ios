@@ -87,9 +87,6 @@ final class TwoThreadsUITests: XCTestCase {
         let forYou = app.tabBars.buttons["Für dich"]
         XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
         forYou.tap()
-        // Für dich is an inbox (design A2, 2026-12-06): read entries fold under "Gelesen".
-        let fold = app.buttons["foryou.readToggle"]
-        if fold.waitForExistence(timeout: 30) { fold.tap() }
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", thread.text)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not in Für dich")
         row.tap()

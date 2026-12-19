@@ -109,12 +109,9 @@ final class CrossClientReadUITests: XCTestCase {
         return nil
     }
 
-    /// The row, under "Neu" or, folded, under "Gelesen".
+    /// The row, unread on top or read under the gap (ios#467: no fold).
     private func reveal(_ row: XCUIElement, timeout: TimeInterval) -> Bool {
-        if row.waitForExistence(timeout: timeout / 2) { return true }
-        let fold = XCUIApplication().buttons["foryou.readToggle"]
-        if fold.exists { fold.tap() }
-        return row.waitForExistence(timeout: timeout / 2)
+        row.waitForExistence(timeout: timeout)
     }
 
     /// Read: the row shows without "ungelesen", or, read, the thread has left "Alles" (Für dich
