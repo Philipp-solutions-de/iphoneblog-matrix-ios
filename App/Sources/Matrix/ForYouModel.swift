@@ -234,6 +234,19 @@ final class ForYouModel: ObservableObject {
         }
     }
 
+    /// A #one room tile's menu (#415): sets or clears the room's m.marked_unread, nothing else.
+    /// "Als gelesen markieren" sends no receipt from the tile, since a receipt on the room's last
+    /// event could read a thread's mention as well.
+    func setRoomMark(_ roomID: String, marked: Bool) async {
+        guard let session else { return }
+        do {
+            try await session.client.getRoom(roomId: roomID)?.setUnreadFlag(newValue: marked)
+        } catch {
+            session.router.notice = marked ? "Das ließ sich gerade nicht als ungelesen markieren."
+                                           : "Das ließ sich gerade nicht als gelesen markieren."
+        }
+    }
+
     /// The row is marked "ungelesen" (Neu): its menu offers "Als gelesen markieren".
     func isMarked(_ conversation: Conversation) -> Bool {
         if let root = conversation.threadRoot {

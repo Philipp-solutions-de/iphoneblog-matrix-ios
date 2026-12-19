@@ -1157,6 +1157,8 @@ extension OneRooms {
             let found = roomList.rooms.first { $0.id == room.id }
             items.append(.init(id: room.id, name: room.name, threads: false,
                                badge: found?.unreadMessages ?? 0, mentions: found?.unreadMentions ?? 0,
+                               marked: forYou.markedRooms.contains(room.id),
+                               setMark: { [forYou] marked in Task { await forYou.setRoomMark(room.id, marked: marked) } },
                                accessibilityID: "one.room.\(room.name)") { [router] in router.openChat(roomID: room.id) })
         }
         return items
@@ -1174,6 +1176,10 @@ struct OneRooms: View {
         let badge: Int
         /// Unread mentions of you in it.
         let mentions: Int
+        /// Marked "ungelesen" (m.marked_unread): Neu, the dot (#415).
+        var marked = false
+        /// A room's menu: "Als ungelesen markieren" / "Als gelesen markieren". Nil: no menu.
+        var setMark: ((Bool) -> Void)? = nil
         let accessibilityID: String
         let open: () -> Void
 
@@ -1196,6 +1202,7 @@ struct OneRooms: View {
                 ForEach(items.filter { !$0.wide }) { item in
                     Button(action: item.open) { tile(item) }
                         .buttonStyle(.plain)
+                        .contextMenu { markMenu(item) }
                         .accessibilityIdentifier(item.accessibilityID)
                 }
             }
@@ -1231,6 +1238,18 @@ struct OneRooms: View {
         .accessibilityLabel(accessibilityText(item, name: item.name))
     }
 
+    /// "Als ungelesen markieren" on a room with nothing new; "Als gelesen markieren" on a marked
+    /// one (it clears the mark only). A room with unread messages gets no entry: opening it reads them.
+    @ViewBuilder private func markMenu(_ item: Item) -> some View {
+        if let setMark = item.setMark {
+            if item.marked {
+                Button { setMark(false) } label: { Label("Als gelesen markieren", systemImage: "envelope.open") }
+            } else if item.badge == 0 {
+                Button { setMark(true) } label: { Label("Als ungelesen markieren", systemImage: "envelope.badge") }
+            }
+        }
+    }
+
     private func tile(_ item: Item) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
@@ -1260,7 +1279,8 @@ struct OneRooms: View {
 
     // MARK: Marks (ios#460, design C3)
 
-    private func isNew(_ item: Item) -> Bool { item.badge > 0 || item.mention }
+    /// A room marked "ungelesen" is new too (#415): the dot.
+    private func isNew(_ item: Item) -> Bool { item.badge > 0 || item.mention || item.marked }
 
     /// The top right of a tile (design C3, 2026-12-18): a mention's red bubble with the count of
     /// mentions only; else, with something new, the red dot; nothing when read.
@@ -1292,6 +1312,7 @@ struct OneRooms: View {
         if item.badge > 0 {
             return name + (item.threads ? ", \(item.badge) mit neuen Antworten" : ", \(item.badge) ungelesen")
         }
+        if item.marked { return name + ", als ungelesen markiert" }
         return name
     }
 
