@@ -17,6 +17,9 @@ public protocol ChatReadStateProviding: AnyObject {
     func readUpTo(roomID: String, root: String?) -> Date?
     /// A message of `date` there is unread.
     func isUnread(roomID: String, root: String?, date: Date) -> Bool
+    /// The event of the receipt it reads up to there (the newer of its own and the unthreaded
+    /// one), where known: where a room opens (ChatReadStart). Call `refresh` first.
+    func readEvent(roomID: String, root: String?) -> String?
     /// Reads the receipts the sync has brought; never moves the state back.
     func refresh(roomID: String, root: String?) async
     /// An event's server time already known, so a receipt on it needs no request.
@@ -47,6 +50,10 @@ enum ChatReads {
 
     static func isUnread(roomID: String, root: String?, date: Date) -> Bool {
         state?.isUnread(roomID: roomID, root: root, date: date) ?? true
+    }
+
+    static func readEvent(roomID: String, root: String?) -> String? {
+        state?.readEvent(roomID: roomID, root: root)
     }
 
     static func refresh(roomID: String, root: String?) async {

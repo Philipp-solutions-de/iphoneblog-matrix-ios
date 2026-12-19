@@ -47,11 +47,7 @@ final class ReadStartTests: XCTestCase {
         XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$1")
     }
 
-    /// Public and private, main and unthreaded receipts: the newest by server time is the position.
-    func testNewestReceiptWins() {
-        XCTAssertEqual(ChatReadStart.newest([("$old", 100), ("$new", 300), ("$mid", 200)]), "$new")
-        XCTAssertNil(ChatReadStart.newest([]))
-    }
+    // The newest receipt as the position: ReadState.readEvent (ios#446), ReadStateTests.
 
     /// The device-only store's data goes once; other keys stay.
     func testStoredPositionsAreRemoved() throws {

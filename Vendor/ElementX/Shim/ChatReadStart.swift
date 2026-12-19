@@ -10,9 +10,11 @@
 // It replaces the device-only ChatReadPositions (PR 48), which kept the message at the top of
 // the screen per room in UserDefaults; `removeStoredPositions` clears what it left.
 //
-// Rooms ask the server before the screen opens: the receipts (main and unthreaded, public and
-// private) from the SDK, then the messages after the newest of them (/context). A thread takes
-// its first new reply from ChatThreadActivity (issue 240), by the same receipts.
+// Rooms ask before the screen opens: the read state (ChatKitReadState, the app's ReadState) reads
+// the receipts the sync brought (main and unthreaded, public and private) and names the newest's
+// event (ios#446: nothing here compares receipts), then the server gives the messages after it
+// (/context). A thread takes its first new reply from ChatThreadActivity (issue 240), by the same
+// read state.
 
 import Foundation
 import MatrixRustSDK
@@ -84,11 +86,6 @@ public final class ChatReadStart: @unchecked Sendable {
         return first
     }
 
-    /// Of the events this account's receipts name, the newest by server time: the reading position.
-    public static func newest(_ receipted: [(eventID: String, time: UInt64)]) -> String? {
-        receipted.max { $0.time < $1.time }?.eventID
-    }
-
     /// The first unread message of a room, asked of the server, or nil (nothing unread, no
     /// receipt, or no answer within `timeout`: the room then opens at the end).
     @MainActor
@@ -101,39 +98,17 @@ public final class ChatReadStart: @unchecked Sendable {
         return result
     }
 
+    @MainActor
     private static func lookUp(client: Client, roomID: String, ownUserID: String) async -> String? {
-        guard let room = try? client.getRoom(roomId: roomID) else { return nil }
-        var receipted = Set<String>()
-        for thread in [ReceiptThread.main, .unthreaded] {
-            for type in [ReceiptType.read, .readPrivate] {
-                if let receipt = try? await room.loadUserReceipt(receiptType: type, thread: thread, userId: ownUserID) {
-                    receipted.insert(receipt.eventId)
-                }
-            }
-        }
-        guard !receipted.isEmpty, !Task.isCancelled else { return nil }
-        let contexts = await withTaskGroup(of: Context?.self) { group in
-            for eventID in receipted {
-                group.addTask { await context(client: client, roomID: roomID, eventID: eventID) }
-            }
-            var all: [Context] = []
-            for await context in group { if let context { all.append(context) } }
-            return all
-        }
-        guard let newest = newest(contexts.map { ($0.eventID, $0.time) }),
-              let context = contexts.first(where: { $0.eventID == newest }) else { return nil }
-        return firstUnread(after: context.after, ownUserID: ownUserID)
+        await ChatReads.refresh(roomID: roomID, root: nil)
+        guard !Task.isCancelled, let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else { return nil }
+        guard let after = await eventsAfter(client: client, roomID: roomID, eventID: eventID) else { return nil }
+        return firstUnread(after: after, ownUserID: ownUserID)
     }
 
-    private struct Context {
-        let eventID: String
-        let time: UInt64
-        let after: [Event]
-    }
-
-    /// The receipt's event and the messages after it (about 50; a room further behind opens on
-    /// the oldest of these that is someone else's).
-    private static func context(client: Client, roomID: String, eventID: String) async -> Context? {
+    /// The messages after the receipt's event (about 50; a room further behind opens on the
+    /// oldest of these that is someone else's).
+    private static func eventsAfter(client: Client, roomID: String, eventID: String) async -> [Event]? {
         let filter = #"{"types":["m.room.message","m.room.encrypted","m.sticker","m.poll.start","org.matrix.msc3381.poll.start"]}"#
         guard let session = try? client.session(),
               let query = filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
@@ -143,13 +118,11 @@ public final class ChatReadStart: @unchecked Sendable {
             return nil
         }
         guard let answer = try? await MatrixREST.send(request), answer.status == 200,
-              let body = try? JSONDecoder().decode(ContextResponse.self, from: answer.data),
-              let time = body.event?.origin_server_ts else { return nil }
-        let after = (body.events_after ?? []).compactMap { raw -> Event? in
+              let body = try? JSONDecoder().decode(ContextResponse.self, from: answer.data) else { return nil }
+        return (body.events_after ?? []).compactMap { raw -> Event? in
             guard let id = raw.event_id, let sender = raw.sender, let type = raw.type else { return nil }
             return Event(id: id, sender: sender, type: type, relType: raw.content?.relates_to?.rel_type)
         }
-        return Context(eventID: eventID, time: time, after: after)
     }
 
     // swiftlint:disable identifier_name
@@ -163,10 +136,8 @@ public final class ChatReadStart: @unchecked Sendable {
             let event_id: String?
             let sender: String?
             let type: String?
-            let origin_server_ts: UInt64?
             let content: Content?
         }
-        let event: Raw?
         let events_after: [Raw]?
     }
     // swiftlint:enable identifier_name
