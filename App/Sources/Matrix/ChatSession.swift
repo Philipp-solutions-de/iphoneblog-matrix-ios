@@ -697,6 +697,9 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// What the app last wrote on the icon, and its own count (IconBadge).
     var iconBadge = IconBadge()
+    /// The server's unread counts per room and thread, Für dich's number (ForYouBadge, ios#485).
+    var serverCounts: ReadPushCounts.Counts?
+    var serverCountsFetch: Task<Void, Never>?
     private var foregroundWatch: NSObjectProtocol?
 
     // MARK: GIFs aus dem Chat
