@@ -118,7 +118,9 @@ struct MePageView: View {
                 switch page {
                 case .notifications: notifications
                 case .one: one
-                case .privacy: MeModerationRows(session: session).padding(.top, 12)
+                case .privacy:
+                    MeModerationRows(session: session).padding(.top, 12)
+                    ReceiveContactsRows(session: session)
                 case .account: account
                 case .about: about
                 }

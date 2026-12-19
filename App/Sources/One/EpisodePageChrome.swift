@@ -29,7 +29,10 @@ extension View {
     /// server has confirmed access; a player that already started is left alone.
     func playsOnceConfirmed(_ player: EpisodePlayer, id: String) -> some View {
         task(id: id) {
-            guard await EpisodePlayGate.shared.confirmation() else { return }
+            // An article's video needs no confirmation (EpisodePlayer.mayStart).
+            if !player.mayStart {
+                guard await EpisodePlayGate.shared.confirmation() else { return }
+            }
             if !player.started { player.play() }
         }
     }

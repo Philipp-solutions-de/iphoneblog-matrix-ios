@@ -41,15 +41,16 @@ struct VideosView: View {
             .listRowInsets(EdgeInsets(top: 4, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
-            // The route did not confirm the list: why, and a retry, above the kept rows.
-            if let notice = episodes.notice, !episodes.episodes.isEmpty {
+            // The route did not confirm the list: why, and a retry, above the kept rows. A
+            // refusal leaves no rows: only why (#264), never "Noch keine Videos.".
+            if let notice = episodes.notice, !episodes.episodes.isEmpty || episodes.refused {
                 EpisodesNotice(text: notice, episodes: episodes)
                     .listRowBackground(Theme.background)
                     .listRowSeparator(.hidden)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("one.videos.notice")
             }
-            if shown.isEmpty, !hasMore, loaded {
+            if shown.isEmpty, !hasMore, loaded, !episodes.refused {
                 Text(filter == .podcast ? "Noch kein Audio." : "Noch keine Videos.")
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.ink3)

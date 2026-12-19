@@ -37,7 +37,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     /// the stored choice.
     @MainActor static var effective: AppAppearance {
         #if DEBUG
-        switch ProcessInfo.processInfo.environment["IPHONEBLOG_APPEARANCE"] {
+        switch TestSwitches.value("IPHONEBLOG_APPEARANCE") {
         case "dark": return .dark
         case "light": return .light
         default: break

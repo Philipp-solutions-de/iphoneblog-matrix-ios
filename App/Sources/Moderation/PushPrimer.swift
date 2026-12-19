@@ -13,8 +13,12 @@ enum PushPrimer {
     }
 }
 
-/// The primer as a card at the top of #one.
+/// The primer as a card at the top of #one: the hub's page (iPhone, compact window) or the
+/// Mediathek (wide layout, #439).
 struct PushPrimerCard: View {
+    /// Its width at most in the wide layout, margins included: a card, not a band across the iPad.
+    static let wideWidth: CGFloat = 600
+
     /// Ask iOS (UNUserNotificationCenter.requestAuthorization), then register.
     let allow: () -> Void
     let later: () -> Void
@@ -44,8 +48,8 @@ struct PushPrimerCard: View {
     }
 }
 
-/// The card where it belongs: at the top of the #one hub's page, scrolling with it (#360), once,
-/// until iOS has been asked or the member said "Später".
+/// The card where it belongs: at the top of the #one hub's page or of the iPad's Mediathek,
+/// scrolling with it (#360, #439), once, until iOS has been asked or the member said "Später".
 struct PushPrimerSlot: View {
     @ObservedObject private var push = PushCenter.shared
     @AppStorage(PushPrimer.askedKey) private var shown = false
@@ -67,6 +71,8 @@ struct PushPrimerSlot: View {
                 }
             )
             .padding(.vertical, 8)
+            // A container: its buttons keep their own identifiers ("pushPrimer.allow").
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("pushPrimer")
         }
     }

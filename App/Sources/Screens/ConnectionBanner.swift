@@ -25,7 +25,7 @@ final class ConnectionStatus: ObservableObject {
 
     var state: State {
         #if DEBUG
-        switch ProcessInfo.processInfo.environment["IPHONEBLOG_CONNECTION"] {
+        switch TestSwitches.value("IPHONEBLOG_CONNECTION") {
         case "offline": return .offline
         case "weak": return .weak
         default: break

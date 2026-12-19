@@ -89,13 +89,13 @@ final class MetricsReporter: NSObject, MXMetricManagerSubscriber, @unchecked Sen
         // ProMotion iPhone the day a tester installs the build, before MetricKit's first payload.
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let key = "perf.reportedFrameRateForBuild"
-        if UserDefaults.standard.string(forKey: key) != build, !ProcessInfo.processInfo.isRunningPerfTests {
+        if UserDefaults.standard.string(forKey: key) != build, !TestSwitches.isRunningPerfTests {
             UserDefaults.standard.set(build, forKey: key)
             send(["kind": "install", "dev": Self.model])
         }
         // **A self-test for the path, not for the numbers**: one report with `kind=selftest`, so a
         // simulator run can prove the request reaches `edge` (docs/performance.md).
-        if ProcessInfo.processInfo.environment["IPHONEBLOG_METRICS_SELFTEST"] == "1" {
+        if TestSwitches.isOn("IPHONEBLOG_METRICS_SELFTEST") {
             send(["kind": "selftest", "hitch": "0.0"])
         }
     }
@@ -177,7 +177,7 @@ final class MetricsReporter: NSObject, MXMetricManagerSubscriber, @unchecked Sen
     /// One line for an event worth seeing on the server, such as why a session ended
     /// (AuthGuard): the same POST, the same rules (no user, no token, nothing from a simulator).
     func breadcrumb(_ fields: [String: String]) {
-        guard !ProcessInfo.processInfo.isRunningPerfTests else { return }
+        guard !TestSwitches.isRunningPerfTests else { return }
         send(fields)
     }
 
@@ -194,18 +194,5 @@ final class MetricsReporter: NSObject, MXMetricManagerSubscriber, @unchecked Sen
         request.httpMethod = "POST"
         request.httpBody = Data()
         session.dataTask(with: request).resume()
-    }
-}
-
-private extension ProcessInfo {
-    /// A simulator, or a UI or performance test pointing the app at a test server or fixture:
-    /// it reports nothing home.
-    var isRunningPerfTests: Bool {
-        #if targetEnvironment(simulator)
-        return true
-        #else
-        return environment["IPHONEBLOG_PERF_STATS"] != nil || environment["IPHONEBLOG_HOMESERVER"] != nil
-            || environment["IPHONEBLOG_BLOG_WEB"] != nil
-        #endif
     }
 }

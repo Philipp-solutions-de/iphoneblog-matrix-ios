@@ -317,6 +317,12 @@ final class ChatThreadsListModel: ObservableObject {
     private var namesWatch: AnyCancellable?
     private var marksWatch: AnyCancellable?
     private var pinsWatch: AnyCancellable?
+    /// Rooms whose list is paging on towards a pinned thread (pagePinned), the pinned roots
+    /// each room's list was searched for, and the rooms whose list loads afresh (their rows stay
+    /// as they were until its first page is in).
+    private var pagingForPins: Set<String> = []
+    private var pinsSearched: [String: Set<String>] = [:]
+    private var reloadingForPins: Set<String> = []
     private var hiddenWatch: AnyCancellable?
 
     /// A room's canonical alias, for its readable link ("Link teilen").
@@ -336,7 +342,7 @@ final class ChatThreadsListModel: ObservableObject {
         pinsWatch = ChatThreadPins.shared.$list.removeDuplicates().map { _ in () }
             .merge(with: ChatThreadPins.shared.$pinnableRooms.removeDuplicates().map { _ in () })
             .dropFirst(2)
-            .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
+            .sink { [weak self] _ in Task { @MainActor in self?.rebuild(); self?.pagePinned() } }
         // A thread named later joins the list.
         namesWatch = ChatKitThreadNames.shared.$names.dropFirst().removeDuplicates()
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
@@ -423,8 +429,73 @@ final class ChatThreadsListModel: ObservableObject {
     }
 
     private func reload(roomID: String) {
+        if reloadingForPins.contains(roomID) { return }
         itemsByRoom[roomID] = services[roomID]?.service.items() ?? []
         rebuild()
+        pagePinned()
+    }
+
+    /// The most pages a room's list loads in one search for its pinned threads: Synapse answers
+    /// 5 threads a page, so this reaches a room's 300 newest threads.
+    static let pinPageLimit = 60
+
+    /// A pinned thread shows only once the room's thread list holds it, and the list loads one
+    /// page at first: Synapse's 5 newest threads. A pin of an older thread, from the web or
+    /// another device, stayed missing here (ios#461); the web loads each pinned root itself. So
+    /// a room with a pin not loaded yet loads further pages until it is, or the list ends.
+    /// Paging goes only to older threads: when a list paged before gets a new pin, or a search
+    /// ends without the pin, the list loads afresh from the newest thread once (a thread started
+    /// after the list was loaded). Each pinned root is searched for once.
+    func pagePinned() {
+        for (roomID, entry) in services where !pagingForPins.contains(roomID) {
+            let missing = Set(missingPins(roomID: roomID))
+            guard !missing.isEmpty, !missing.isSubset(of: pinsSearched[roomID] ?? []) else { continue }
+            let searchedBefore = pinsSearched[roomID] != nil
+            pinsSearched[roomID, default: []].formUnion(missing)
+            pagingForPins.insert(roomID)
+            let service = entry.service
+            Task { [weak self] in
+                if searchedBefore { await self?.reloadForPins(roomID: roomID, service: service) }
+                var mayReload = !searchedBefore
+                var pages = 0
+                while let self, !self.missingPins(roomID: roomID).isEmpty {
+                    let state = service.paginationState()
+                    if case .loading = state {
+                        // The first page, asked for in start(): a call now would do nothing.
+                        try? await Task.sleep(for: .milliseconds(200))
+                        continue
+                    }
+                    if state == .idle(endReached: true) || pages >= Self.pinPageLimit {
+                        guard mayReload else { break }
+                        mayReload = false
+                        pages = 0
+                        await self.reloadForPins(roomID: roomID, service: service)
+                        continue
+                    }
+                    pages += 1
+                    do { try await service.paginate() } catch { break }
+                    self.reload(roomID: roomID)
+                }
+                self?.pagingForPins.remove(roomID)
+            }
+        }
+    }
+
+    /// The room's thread list from its newest thread again; its rows stay until the first page is in.
+    private func reloadForPins(roomID: String, service: ThreadListService) async {
+        reloadingForPins.insert(roomID)
+        await service.reset()
+        try? await service.paginate()
+        reloadingForPins.remove(roomID)
+        reload(roomID: roomID)
+    }
+
+    /// The room's pinned roots its thread list does not hold yet.
+    private func missingPins(roomID: String) -> [String] {
+        let pins = ChatThreadPins.shared
+        guard pins.canPin(roomID: roomID) else { return [] }
+        let loaded = Set((services[roomID]?.service.items() ?? []).map(\.rootEvent.eventId))
+        return pins.list.pins.filter { $0.roomID == roomID && !loaded.contains($0.rootEventID) }.map(\.rootEventID)
     }
 
     private func rebuild() {
@@ -873,12 +944,16 @@ struct ChatThreadsListView: View {
             }
         }
         .task { await model.start() }
-        // The web or another device may have pinned or hidden something since.
-        .onAppear {
-            Task { await pins.load() }
-            Task { await hidden.load() }
-            marks.refresh?()
+        // The web or another device may have pinned or hidden something since, and may do so
+        // while the list is on screen (ios#461): a read of the SDK's store, no request.
+        .task {
+            while !Task.isCancelled {
+                await pins.load()
+                await hidden.load()
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
+        .onAppear { marks.refresh?() }
     }
 
     /// One section: a header with its count (that folds it, where the section folds), its threads

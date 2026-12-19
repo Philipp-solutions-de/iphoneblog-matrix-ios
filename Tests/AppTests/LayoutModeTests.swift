@@ -18,6 +18,33 @@ final class LayoutModeTests: XCTestCase {
         XCTAssertFalse(LayoutMode.of(idiom: .mac, sizeClass: .regular).isWide)
     }
 
+    /// An iPad mini in portrait (744 pt) is wide but narrow; every other full-screen iPad window
+    /// stays as it was (ios#424, ios#448). A width not yet measured is not narrow.
+    func testOnlyTheIPadMiniPortraitIsNarrow() {
+        XCTAssertEqual(LayoutMode.of(idiom: .pad, sizeClass: .regular, width: 744), .wideNarrow, "iPad mini portrait")
+        XCTAssertTrue(LayoutMode.of(idiom: .pad, sizeClass: .regular, width: 744).isWide, "narrow is still wide: the wide tabs")
+        for width: CGFloat in [1133, 820, 834, 1032, 1194, 1366] {
+            XCTAssertEqual(LayoutMode.of(idiom: .pad, sizeClass: .regular, width: width), .wide, "\(width) pt")
+        }
+        XCTAssertEqual(LayoutMode.of(idiom: .pad, sizeClass: .regular, width: nil), .wide)
+        XCTAssertEqual(LayoutMode.of(idiom: .pad, sizeClass: .regular, width: 0), .wide)
+        XCTAssertEqual(LayoutMode.of(idiom: .pad, sizeClass: .compact, width: 744), .compact)
+        XCTAssertEqual(LayoutMode.of(idiom: .phone, sizeClass: .regular, width: 440), .compact)
+        XCTAssertTrue(LayoutMode.wideTabs(.wideNarrow, member: true, signedIn: true))
+    }
+
+    /// A list beside its item takes 40 % of the row in a narrow window (the reporter's 40 to 60),
+    /// its own width elsewhere; the Foyer's icon rail keeps its width (ios#424).
+    func testTheSidebarTakesFortyPercentWhenNarrow() {
+        let row: CGFloat = 744 - 3 * 16
+        XCTAssertEqual(LayoutMode.wideNarrow.sidebarWidth(380, row: row), 278, "Threads, Für dich")
+        XCTAssertEqual(LayoutMode.wideNarrow.sidebarWidth(240, row: row), 278, "Foyer")
+        XCTAssertEqual(LayoutMode.wideNarrow.sidebarWidth(76, row: row, folded: true), 76, "the Foyer's rail")
+        XCTAssertEqual(LayoutMode.wideNarrow.sidebarWidth(380, row: 0), 380, "before the row is measured")
+        XCTAssertEqual(LayoutMode.wide.sidebarWidth(380, row: 834 - 48), 380, "iPad 11-inch portrait unchanged")
+        XCTAssertEqual(LayoutMode.wide.sidebarWidth(240, row: 1133 - 48), 240, "iPad mini landscape unchanged")
+    }
+
     /// ChatKit's iPad looks (the sender's name, the thread card's width, naming a thread from the
     /// list) follow the same rule, not the size class alone.
     func testChatKitAsksTheAppsRule() {

@@ -385,7 +385,8 @@ class TimelineController: TimelineControllerProtocol {
         // thread timeline has no local echo.
         var pendingID: String?
         if case .thread(let rootEventID) = timelineKind {
-            pendingID = ChatPendingReplies.shared.add(roomID: roomID, threadRootID: rootEventID, body: message, html: html)
+            pendingID = ChatPendingReplies.shared.add(roomID: roomID, threadRootID: rootEventID, body: message, html: html,
+                                                      quotedEventID: inReplyToEventID)
         }
         
         switch await activeTimeline.sendMessage(message,
@@ -632,12 +633,29 @@ class TimelineController: TimelineControllerProtocol {
             case .sent: properties.deliveryStatus = .sent
             case .failed: properties.deliveryStatus = .sendingFailed(.unknown(reason: nil))
             }
+            // A quote-reply shows its quote while it is on its way too (issue 430).
+            if let quoted = reply.quotedEventID {
+                properties.replyDetails = Self.replyDetails(quoting: quoted, in: items)
+            }
             let id = TimelineItemIdentifier.event(uniqueID: .init(Self.pendingPrefix + reply.id),
                                                   eventOrTransactionID: .transactionID(reply.transactionID ?? reply.id))
             items.append(TextRoomTimelineItem(id: id, timestamp: reply.createdAt, isOutgoing: true, isEditable: false,
                                               canBeRepliedTo: false, sender: sender,
                                               content: .init(body: reply.body), properties: properties))
         }
+    }
+
+    /// The quote of a pending reply: the quoted message as the thread shows it, else loading.
+    private static func replyDetails(quoting eventID: String, in items: [RoomTimelineItemProtocol]) -> TimelineItemReplyDetails {
+        guard let item = items.first(where: { ($0 as? EventBasedTimelineItemProtocol)?.id.eventID == eventID }) as? EventBasedTimelineItemProtocol else {
+            return .loading(eventID: eventID)
+        }
+        let content: TimelineEventContent = if let message = item as? EventBasedMessageTimelineItemProtocol {
+            .message(message.contentType)
+        } else {
+            .message(.text(.init(body: item.body)))
+        }
+        return .loaded(sender: item.sender, eventID: eventID, eventContent: content)
     }
 
     /// The unique IDs of ChatKit's own rows for pending thread replies start so

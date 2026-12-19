@@ -131,7 +131,7 @@ final class DiscussionStore {
     /// The API; debug builds may point elsewhere for screenshots and tests.
     nonisolated static var defaultBase: URL {
         #if DEBUG
-        if let override = ProcessInfo.processInfo.environment["IPHONEBLOG_BLOG_API"], let url = URL(string: override) {
+        if let override = TestSwitches.value("IPHONEBLOG_BLOG_API"), let url = URL(string: override) {
             return url
         }
         #endif

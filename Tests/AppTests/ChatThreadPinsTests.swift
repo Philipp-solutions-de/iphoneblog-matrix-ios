@@ -50,6 +50,18 @@ final class ChatThreadPinsTests: XCTestCase {
         XCTAssertFalse(ThreadPinList(json: "kaputt").isReadable)
         XCTAssertTrue(ThreadPinList(json: nil).isReadable, "no content yet may be written")
     }
+
+    /// The web keeps a content's other keys when it writes (chat-web pins.ts togglePin); so does
+    /// the app (ios#461).
+    func testAWriteKeepsTheContentsOtherKeys() throws {
+        let web = #"{"pins":[{"room_id":"!r","event_id":"$1","pinned_ts":5}],"web_only":{"a":1}}"#
+        let next = ThreadPinList(json: web).toggled(roomID: "!r", rootEventID: "$2", now: Date(timeIntervalSince1970: 9))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(next.json.utf8)) as? [String: Any])
+        XCTAssertEqual(object["web_only"] as? [String: Int], ["a": 1], next.json)
+        XCTAssertEqual((object["pins"] as? [Any])?.count, 2, next.json)
+        XCTAssertNotEqual(ThreadPinList(json: web), ThreadPinList(json: #"{"pins":[{"room_id":"!r","event_id":"$1","pinned_ts":5}]}"#),
+                          "two contents with other keys apart are not the same")
+    }
 }
 
 /// Hidden threads (Thorsten, 2026-12-06): the account data's JSON next to the pins.
@@ -65,6 +77,13 @@ final class ChatThreadHiddenTests: XCTestCase {
         XCTAssertEqual(list.json, #"{"hidden":[{"event_id":"$1","hidden_ts":200000,"room_id":"!a"}]}"#)
         list = list.setting(false, roomID: "!a", rootEventID: "$1")
         XCTAssertFalse(list.isHidden(roomID: "!a", rootEventID: "$1"))
+    }
+
+    func testAWriteKeepsTheContentsOtherKeys() throws {
+        let web = #"{"hidden":[],"web_only":"bleibt"}"#
+        let next = ThreadHiddenList(json: web).setting(true, roomID: "!r", rootEventID: "$1", now: Date(timeIntervalSince1970: 9))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(next.json.utf8)) as? [String: Any])
+        XCTAssertEqual(object["web_only"] as? String, "bleibt", next.json)
     }
 
     func testUnreadableContentIsNeverOurs() {
@@ -173,5 +192,28 @@ final class ThreadRowSwipeTests: XCTestCase {
     /// On a narrow row acting still needs the button plus a margin.
     func testNarrowRowsKeepAMargin() {
         XCTAssertEqual(ThreadSwipeMath.fullThreshold(width: 200, reveal: reveal), 144)
+    }
+}
+
+/// The store's copy lags this device's own write until the sync brings it back (ios#461).
+final class StoredAccountDataTests: XCTestCase {
+    func testAReadBeforeTheWriteCameBackIsIgnored() {
+        var stored = StoredAccountData<Int>()
+        let start = Date(timeIntervalSince1970: 1000)
+        XCTAssertEqual(stored.read(1, now: start), 1, "nothing written: the store counts")
+        stored.wrote(2, now: start)
+        XCTAssertNil(stored.read(1, now: start.addingTimeInterval(3)), "the old copy undid the write")
+        XCTAssertEqual(stored.read(2, now: start.addingTimeInterval(4)), 2)
+        XCTAssertEqual(stored.read(3, now: start.addingTimeInterval(5)), 3, "after the write came back, another device's change counts")
+    }
+
+    func testAWriteThatNeverComesBackStopsCounting() {
+        var stored = StoredAccountData<Int>()
+        let start = Date(timeIntervalSince1970: 1000)
+        stored.wrote(2, now: start)
+        XCTAssertEqual(stored.read(1, now: start.addingTimeInterval(StoredAccountData<Int>.patience + 1)), 1)
+        stored.wrote(4, now: start)
+        stored.failed()
+        XCTAssertEqual(stored.read(1, now: start), 1, "a failed write still held the store's copy back")
     }
 }

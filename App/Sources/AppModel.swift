@@ -136,17 +136,17 @@ final class AppModel: ObservableObject {
         restoreStarted = true
         #if DEBUG
         // UI tests open a chat link as iOS would hand one over (IPHONEBLOG_OPEN_URL).
-        if let link = ProcessInfo.processInfo.environment["IPHONEBLOG_OPEN_URL"], let url = URL(string: link) {
+        if let link = TestSwitches.value("IPHONEBLOG_OPEN_URL"), let url = URL(string: link) {
             open(url)
         }
         // UI tests of the signed-out app start without the session a member test left behind.
-        if ProcessInfo.processInfo.environment["IPHONEBLOG_SIGNED_OUT"] == "1" {
+        if TestSwitches.isOn("IPHONEBLOG_SIGNED_OUT") {
             store.delete()
             state = .signedOut
             return
         }
         // A test that signs in as someone else does not inherit the last test's session.
-        if let user = ProcessInfo.processInfo.environment["IPHONEBLOG_DEV_USER"], let stored = store.load(),
+        if let user = TestSwitches.value("IPHONEBLOG_DEV_USER"), let stored = store.load(),
            !stored.userID.hasPrefix("@\(user):") {
             store.delete()
         }
@@ -154,7 +154,7 @@ final class AppModel: ObservableObject {
         guard let stored = store.load() else {
             #if DEBUG
             // Screenshots and UI tests against a test server sign in by themselves.
-            let env = ProcessInfo.processInfo.environment
+            let env = TestSwitches.environment
             if let user = env["IPHONEBLOG_DEV_USER"], let password = env["IPHONEBLOG_DEV_PASSWORD"] {
                 await signIn(username: user, password: password)
                 return
@@ -345,7 +345,7 @@ final class AppModel: ObservableObject {
         requireFreshLogin = false
         state = .signedIn(session)
         router.showSignIn = false
-        if !ProcessInfo.processInfo.isRunningTests {
+        if !TestSwitches.isRunningTests {
             await PushCenter.shared.attach(session)
         }
     }
@@ -355,11 +355,6 @@ final class AppModel: ObservableObject {
         errorMessage = String(localized: "Anmeldung fehlgeschlagen. Bitte versuch es noch einmal.")
         state = .signedOut
     }
-}
-
-extension ProcessInfo {
-    /// Unit and integration tests run inside the app; they must not ask for push permission.
-    var isRunningTests: Bool { environment["XCTestConfigurationFilePath"] != nil }
 }
 
 enum AuthError: Error {

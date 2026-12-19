@@ -281,6 +281,49 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-many-dark")
     }
 
+    /// The empty search page, before anything is typed (ios#458, wording agreed 2026-12-17): the
+    /// heading "Suche" and no line under it; the field stays empty, with no placeholder. Signed
+    /// out and as a member.
+    func testTheEmptySearchPageSaysOnlySuche() throws {
+        // The iPhone's search tab and system field; the iPad's own field shares the empty page.
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "iPhone search tab only")
+        try assertEmptyPage(launch(), "signed-out")
+        if env["IPHONEBLOG_TEST_HOMESERVER"] != nil { try assertEmptyPage(launchMember(), "member") }
+    }
+
+    private func assertEmptyPage(_ app: XCUIApplication, _ who: String) throws {
+        let tab = searchTab(app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 120), "no search tab")
+        tab.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
+        // Whatever the last test typed goes first.
+        if let old = field.value as? String, !old.isEmpty, old != field.placeholderValue {
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
+        }
+        // The page's heading, in the middle of the screen (the tab bar's "Suche" is a button).
+        let window = app.windows.firstMatch.frame
+        let heading = app.staticTexts.matching(NSPredicate(format: "label == 'Suche'")).allElementsBoundByIndex
+            .first { $0.frame.midY > window.minY + 150 && $0.frame.midY < window.maxY * 0.75 }
+        sleep(1)
+        attach(app, "site-search-empty-\(who)")
+        let shown = app.staticTexts.allElementsBoundByIndex.map(\.label)
+        let found = try XCTUnwrap(heading, "no heading Suche on the empty page: \(shown)")
+        for old in ["Blog durchsuchen", "Blog und #one durchsuchen", "Beiträge, Links und Diskussionen.", "Beiträge, Videos, Links und Foyer."] {
+            XCTAssertFalse(app.staticTexts[old].exists, "the old line \"\(old)\" is still on the page")
+        }
+        // Nothing under the heading.
+        let under = app.staticTexts.allElementsBoundByIndex.filter {
+            $0.frame.minY >= found.frame.maxY - 1 && $0.frame.minY < found.frame.maxY + 60 && $0.frame.height > 0
+        }
+        XCTAssertTrue(under.isEmpty, "a line under the heading: \(under.map(\.label))")
+        let placeholder = field.placeholderValue ?? ""
+        XCTAssertTrue(placeholder.isEmpty, "the field has a placeholder: \"\(placeholder)\"")
+        let value = field.value as? String ?? ""
+        XCTAssertTrue(value.isEmpty, "the field is not empty: \"\(value)\"")
+    }
+
     func testNoHitsSaysSo() throws {
         let app = launch()
         search(app, "nichts")

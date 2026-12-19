@@ -27,6 +27,16 @@
                 and an article for "folge" (the post opens its episode page);
                 each request is counted in /calls ("search"), with its `room=` values;
                 with `room=`, only chat hits, in that room (hub#53)
+/2026/12/01/video-im-artikel/
+                an article with a video that is no episode, as the blog writes it (controls,
+                playsinline, a German captions track, a figure caption); a line under it tells
+                the test whether the page plays it itself (BlogVideoUITests, ios#369)
+/video/article/ its clip.mp4 and captions.de.vtt
+/_iphoneblog/v1/contact-share
+                GET and PUT of the contact-share API (infra docs/matrix.md, "Sharing contact
+                details", #217): a member's offer with `receive`, PUT {"receive": …} stores it;
+                each PUT body goes to /contact-share-state ("puts"). POST /contact-share-fixture
+                {"receive": true, "fail_put": false} sets it up; fail_put answers every PUT 500
 /20…/           an article page, as a search hit or article 2's "Weiterlesen 2" opens it, with its
                 "Kommentare lesen" link; counted in /calls ("article_loads")
 """
@@ -43,6 +53,7 @@ made = {}
 gif_library = {"gifs": [], "last_tags": [], "last_query": ""}
 calls = {"gif_lists": 0, "gif_reports": 0, "gif_tag_changes": 0, "gif_lookups": 0, "created": 0, "found": 0, "blog_loads": 0, "gate_starts": 0, "episodes_ok": 0, "episodes_gated": 0}
 gate = {"token": secrets.token_hex(16)}
+contact_share = {"receive": True, "fail_put": False, "puts": []}
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures")
 EPISODES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures", "episodes-fixture.json")
 
@@ -141,6 +152,42 @@ def search(query, headers):
     return 200, {"q": q, "page": page, "total": len(hits), "counts": counts, "took_ms": 3,
                  "hits": hits[(page - 1) * limit:page * limit]}
 
+VIDEO_ARTICLE = "/2026/12/01/video-im-artikel/"
+
+def video_article():
+    # The blog's markup for an uploaded clip (iphoneblog-video.php), its German track marked
+    # `default` as the app view writes it (iphoneblog-app-view.php), and switched on by script
+    # as well, as a page that forces captions on would. The app opens it in its own video page,
+    # where the captions follow the app's setting, not the page. The line under it says whether
+    # the page played it, showed controls, and how the page has its track (tracks=showing).
+    state = """<script>
+    function forceCaptions(v) {
+      for (var i = 0; i < v.textTracks.length; i++) v.textTracks[i].mode = 'showing';
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+      var v = document.querySelector('video');
+      forceCaptions(v);
+      v.addEventListener('loadedmetadata', function () { forceCaptions(v); });
+      v.addEventListener('play', function () { forceCaptions(v); });
+    });
+    setInterval(function () {
+      var v = document.querySelector('video');
+      var t = v.textTracks[0];
+      document.getElementById('state').textContent = 'Videozustand controls=' + (v.controls ? 1 : 0)
+        + ' strip=' + document.querySelectorAll('.ipb-strip').length
+        + ' playing=' + (v.paused ? 0 : 1) + ' time=' + Math.floor(v.currentTime)
+        + ' tracks=' + (t ? t.mode : 'none');
+    }, 250);
+    </script>"""
+    return ('<!doctype html><html><head><meta charset="utf-8">'
+            '<meta name="viewport" content="minimum-scale=1.0, initial-scale=1, width=device-width, viewport-fit=cover">'
+            '<style>body{font:17px -apple-system;margin:16px}video{width:100%;height:auto}</style></head>'
+            '<body class="app-view"><article><h1>Video im Artikel</h1><p>Text vor dem Video.</p>'
+            '<figure class="wp-block-video"><video width="1280" height="720" preload="metadata" controls playsinline '
+            'src="/video/article/clip.mp4"><track src="/video/article/captions.de.vtt" label="Deutsch" srclang="de" '
+            'kind="captions" default/></video><figcaption>Der Clip zum Artikel</figcaption></figure>'
+            '<p id="state">Videozustand</p><p>Text nach dem Video.</p></article>' + state + '</body></html>')
+
 def article(path):
     # The article's own "Kommentare lesen", as the theme prints it under a single article; the app
     # hides it and shows the comments under the page (#319).
@@ -202,9 +249,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, fixture.read())
             calls["episodes_gated"] += 1
             return self.send(302, "", "text/plain", [("Location", "/gate/start?rd=" + urllib.parse.quote(self.path, safe=""))])
+        if path == "/_iphoneblog/v1/contact-share":
+            if not self.headers.get("Authorization", "").startswith("Bearer "):
+                return self.send(401, {"errcode": "M_MISSING_TOKEN", "error": "a Matrix access token is needed"})
+            return self.send(200, {"member": True, "fields": ["email", "phone"], "email": "tester@example.org",
+                                   "receive": contact_share["receive"]})
+        if path == "/contact-share-state":
+            return self.send(200, contact_share)
         if path == "/_iphoneblog/v1/search":
             status, answer = search(parsed.query, self.headers)
             return self.send(status, answer)
+        if path == VIDEO_ARTICLE:
+            return self.send(200, video_article(), "text/html; charset=utf-8")
+        if path == "/video/article/clip.mp4":
+            return self.send_file(os.path.join(FIXTURES, "sample-video.mp4"), "video/mp4")
+        if path == "/video/article/captions.de.vtt":
+            with open(os.path.join(FIXTURES, "sample-captions.de.vtt"), encoding="utf-8") as vtt:
+                return self.send(200, vtt.read(), "text/vtt; charset=utf-8")
         if path.startswith("/20"):
             calls.setdefault("article_loads", []).append(self.path)
             return self.send(200, article(path), "text/html; charset=utf-8")
@@ -278,8 +339,26 @@ class Handler(BaseHTTPRequestHandler):
             return self.gif_tags(replace=True)
         return self.send(404, {})
 
+    def do_PUT(self):
+        if urllib.parse.urlparse(self.path).path != "/_iphoneblog/v1/contact-share":
+            return self.send(404, {})
+        if not self.headers.get("Authorization", "").startswith("Bearer "):
+            return self.send(401, {"errcode": "M_MISSING_TOKEN", "error": "a Matrix access token is needed"})
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        contact_share["puts"].append(body)
+        if contact_share["fail_put"]:
+            return self.send(500, {"errcode": "M_UNKNOWN", "error": "fixture: fail_put"})
+        if not isinstance(body.get("receive"), bool):
+            return self.send(400, {"errcode": "M_BAD_JSON", "error": "receive must be true or false"})
+        contact_share["receive"] = body["receive"]
+        return self.send(200, {"receive": contact_share["receive"]})
+
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        if path == "/contact-share-fixture":
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            contact_share.update(receive=body.get("receive", True), fail_put=body.get("fail_put", False), puts=[])
+            return self.send(200, {})
         if path == "/gifs-fixture":
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             gif_library["gifs"] = body.get("gifs", [])
