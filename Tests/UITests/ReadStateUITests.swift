@@ -36,8 +36,7 @@ final class ReadStateUITests: XCTestCase {
         app = launch(tab: "mentions")
         let again = self.row(app, "Lesetest Thread \(stamp)")
         XCTAssertTrue(reveal(again, timeout: 120), "the mention left @Mentions")
-        sleep(3)
-        XCTAssertFalse(again.label.contains("ungelesen"), "unread again after a relaunch")
+        assertStays(for: 3, "unread again after a relaunch") { !again.label.contains("ungelesen") }
     }
 
     // 2) @Mentions → a mention in the room's own timeline → back: read, on the server too (so
@@ -69,8 +68,7 @@ final class ReadStateUITests: XCTestCase {
         app = launch(tab: "mentions")
         let again = self.row(app, "Lesetest Raum \(stamp)")
         XCTAssertTrue(reveal(again, timeout: 120), "the mention left @Mentions")
-        sleep(3)
-        XCTAssertFalse(again.label.contains("ungelesen"), "unread again after a relaunch")
+        assertStays(for: 3, "unread again after a relaunch") { !again.label.contains("ungelesen") }
     }
 
     // 5) The other way round: read elsewhere (a second client) → the iPhone clears both kinds.
@@ -111,7 +109,6 @@ final class ReadStateUITests: XCTestCase {
         app.tabBars.buttons["Ich"].tap()
         sleep(1)
         let mention = try other.send("Danach \(stamp)", in: room, mention: me.userID)
-        sleep(5) // sync brings it; the room's timeline is not on screen
         app.tabBars.buttons["Für dich"].tap()
         let row = self.row(app, "Danach \(stamp)")
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the mention is not in @Mentions")

@@ -45,8 +45,7 @@ final class ThreadNotifyUITests: XCTestCase {
         toggle.tap()
         XCTAssertTrue(waitFor { (try? member.pushRules("underride")[ruleID]) == nil }, "the switch left the rule")
         let off = try writer.send("Wieder aus \(stamp)", in: room, thread: root)
-        sleep(3)
-        XCTAssertFalse(try member.notifiedEvents().contains(off), "a reply after switching off is a notification")
+        assertStays(for: 3, "a reply after switching off is a notification") { (try? member.notifiedEvents().contains(off)) == false }
     }
 
     private func waitFor(_ seconds: Int = 20, _ check: () -> Bool) -> Bool {

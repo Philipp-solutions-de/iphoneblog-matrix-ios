@@ -23,9 +23,8 @@ final class ReceiptsUITests: XCTestCase {
 
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "room did not open")
-        sleep(3)
         let receipts = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'gelesen von' OR label CONTAINS[c] 'read by'"))
-        XCTAssertEqual(receipts.count, 0, "read receipts are shown: \(receipts.allElementsBoundByIndex.map(\.label))")
+        assertStays(for: 3, "read receipts are shown: \(receipts.allElementsBoundByIndex.map(\.label))") { receipts.count == 0 }
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "no-receipt-avatars"
         shot.lifetime = .keepAlways
@@ -132,7 +131,9 @@ final class ReceiptsUITests: XCTestCase {
         var db: OpaquePointer?
         guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
             sqlite3_close(db)
-            throw XCTSkip("cannot open \(path)")
+            // The test homeserver's database is always there; missing, the setup is broken.
+            XCTFail("cannot open \(path)")
+            return nil
         }
         defer { sqlite3_close(db) }
         sqlite3_busy_timeout(db, 2000)

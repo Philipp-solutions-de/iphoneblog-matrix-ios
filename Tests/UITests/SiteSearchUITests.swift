@@ -183,7 +183,8 @@ final class SiteSearchUITests: XCTestCase {
 
     private func pageTopsClearTheBars(_ app: XCUIApplication, _ who: String) throws {
         let blog = app.tabBars.buttons["Blog"].firstMatch
-        if blog.waitForExistence(timeout: 10) { blog.tap() }
+        XCTAssertTrue(blog.waitForExistence(timeout: 10), "no Blog tab (\(who))")
+        blog.tap()
         let web = app.webViews.firstMatch
         let first = web.staticTexts["Artikel 1"]
         XCTAssertTrue(first.waitForExistence(timeout: 60), "blog page not loaded (\(who))")
@@ -221,7 +222,6 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit")
         tapHit(app, post)
         XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open over the search")
-        sleep(3)
         let join = app.buttons["article.comments.join"]
         XCTAssertTrue(join.waitForExistence(timeout: 30), "no Mitdiskutieren under the article")
         // To the page's very end: the last swipes change nothing once it is there.

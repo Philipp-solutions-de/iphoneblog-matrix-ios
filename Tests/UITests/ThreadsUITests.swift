@@ -90,7 +90,8 @@ final class ThreadsUITests: XCTestCase {
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
         ])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the thread did not open")
-        sleep(3)
+        // The replies load after the composer: the first of them, not a fixed 3 s.
+        waitUntil(timeout: 20) { app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "\(stamp)")).count > 1 }
         var missing: [String] = []
         for word in ["Eins", "Zwei", "Drei", "Vier", "Fünf"] {
             let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "\(word) \(stamp)")).firstMatch
