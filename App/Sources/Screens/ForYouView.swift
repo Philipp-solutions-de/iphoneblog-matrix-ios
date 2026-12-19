@@ -9,15 +9,10 @@ struct ForYouView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var model: ForYouModel
     @ObservedObject var router: Router
-    /// The inbox alone, no filters (Thorsten, 2026-12-06, design A2): what needs you on top,
-    /// the read ones folded under "Gelesen". Every thread, yours too, is in #one → Threads.
-    @State private var showRead = false
-
-    /// What was new when "Für dich" opened stays under "Neu" until it opens again: a read entry
-    /// does not jump away under the finger (variant B, 2026-12-02).
-    @State private var newWhenOpened: Set<String> = []
-    /// A thread was pushed from here: its `onAppear` on the way back is not a new visit.
-    @State private var backFromThread = false
+    // The inbox alone, no filters (Thorsten, 2026-12-06, design A2): what needs you on top, a gap,
+    // then the read ones, open (ios#467, 2026-12-19: no "Gelesen" fold). An entry goes to the read
+    // part as soon as it is read, back from its thread included; it used to keep its place until
+    // Für dich was left, and looked unread all that time. Every thread, yours too, is in #one › Threads.
 
     private var conversations: [ForYouModel.Conversation] { model.conversations(me: session.userID) }
 
@@ -82,8 +77,8 @@ struct ForYouView: View {
 
     @ViewBuilder private var list: some View {
         let all = conversations
-        let fresh = all.filter { $0.unread > 0 || newWhenOpened.contains($0.id) }
-        let read = all.filter { $0.unread == 0 && !newWhenOpened.contains($0.id) }
+        let fresh = all.filter { $0.unread > 0 }
+        let read = all.filter { $0.unread == 0 }
         let count = model.count
         VStack(spacing: 0) {
             // The count as Mail says it (no "Dinge"): "3 ungelesen", "Alles gelesen". In messages,
@@ -120,24 +115,18 @@ struct ForYouView: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(fresh) { entry($0) }
-                        if !read.isEmpty {
-                            Button { withAnimation(.snappy) { showRead.toggle() } } label: {
-                                HStack {
-                                    Text("Gelesen · \(read.count)")
-                                    Spacer()
-                                    Image(systemName: showRead ? "chevron.down" : "chevron.right")
-                                }
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.ink3)
-                                .padding(.horizontal, 4)
-                                .padding(.top, fresh.isEmpty ? 0 : 8)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("foryou.readToggle")
-                            if showRead { ForEach(read) { entry($0) } }
+                        if !fresh.isEmpty, !read.isEmpty {
+                            // The gap between the two parts; VoiceOver hears "Gelesen" there.
+                            Color.clear
+                                .frame(height: 22)
+                                .accessibilityElement()
+                                .accessibilityLabel("Gelesen")
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("foryou.readGap")
                         }
+                        ForEach(read) { entry($0) }
                     }
+                    .animation(.snappy, value: fresh.map(\.id))
                     .padding(.horizontal, Theme.Space.page - 4)
                     .padding(.bottom, 16)
                 }
@@ -167,20 +156,15 @@ struct ForYouView: View {
         // chosen again (since the search tab, 2026-12-06): what was read elsewhere stayed "ungelesen"
         // (ReadStateUITests). So the tab's selection reloads too.
         .onChange(of: router.tab) { _, tab in if tab == .forYou { shown() } }
-        .onChange(of: router.places.forYouPath.isEmpty) { _, empty in if !empty { backFromThread = true } }
     }
 
-    /// The list is shown: reload, and what is new now stays under "Neu" until it shows again.
-    /// Back from a thread the list stays as it was: the entry just read keeps its place under
-    /// "Neu", so nothing moves under the reader's thumb.
+    /// The list is shown: reload what may have changed elsewhere.
     private func shown() {
         session.mentions.reload()
         // A thread marked "ungelesen" on the web shows here too (ThreadMarks).
         session.threadMarks.reload()
         // A thread read on the web or another device shows read here too (hub#54).
         ChatScreens.element.refreshThreadReads()
-        if backFromThread { backFromThread = false; return }
-        newWhenOpened = Set(conversations.filter { $0.unread > 0 }.map(\.id))
     }
 
     private func section(_ title: String, _ count: String?) -> some View {

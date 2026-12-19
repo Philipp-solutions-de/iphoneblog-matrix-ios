@@ -282,7 +282,7 @@ final class FourTabsUITests: XCTestCase {
 
     /// Für dich is an inbox without filters (design A2, Thorsten 2026-12-06): a mention and a
     /// reply in my thread both wait there, the tab's badge counts them; "Alle gelesen" reads both:
-    /// the mention folds under "Gelesen", the thread leaves (it stays in #one › Threads).
+    /// the mention goes to the read part, the thread leaves (it stays in #one › Threads).
     func testFuerDichInboxBadgeAndAlleGelesen() throws {
         closeRunningApp()
         let me = try TestServer.signIn(1)
@@ -304,13 +304,10 @@ final class FourTabsUITests: XCTestCase {
 
         app.buttons["foryou.markAllRead"].tap()
         XCTAssertTrue(waitForBadge(app, atMost: 0), "Alle gelesen left something unread: \(badge(app) ?? 0)")
-        // Read entries fold under "Gelesen"; opened, neither says "ungelesen".
-        let fold = app.buttons["foryou.readToggle"]
-        XCTAssertTrue(fold.waitForExistence(timeout: 15), "no Gelesen fold after Alle gelesen")
-        if !mentionRow.exists { fold.tap() }
-        XCTAssertTrue(mentionRow.waitForExistence(timeout: 10), "the read mention is not under Gelesen")
+        // Read entries stay in the list, open (ios#467); neither says "ungelesen".
+        XCTAssertTrue(mentionRow.waitForExistence(timeout: 10), "the read mention left the list")
         XCTAssertFalse(mentionRow.label.contains("ungelesen"), "the mention is still new after Alle gelesen")
-        // Read, the thread folds under "Gelesen" or leaves; it is in #one › Threads either way.
+        // Read, the thread goes to the read part or leaves; it is in #one › Threads either way.
         XCTAssertTrue(threadRow.waitForNonExistence(timeout: 10) || !threadRow.label.contains("ungelesen"), "the thread is still new after Alle gelesen")
     }
 
