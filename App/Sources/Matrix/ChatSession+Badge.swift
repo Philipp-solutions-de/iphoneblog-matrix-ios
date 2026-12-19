@@ -24,7 +24,7 @@ extension ChatSession {
     }
 
     private func showBadge(_ items: [MentionsModel.Mention]) {
-        let unread = ForYouBadge.count(server: serverCounts, notifications: items)
+        let unread = ForYouBadge.count(server: serverCounts, notifications: items, hidden: mentions.hiddenUnread)
         if router.forYouBadge != unread { router.forYouBadge = unread }
         setIconBadge(unread)
     }
