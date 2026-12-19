@@ -41,10 +41,10 @@ warm-up:
 |---|---|---|
 | `testLaunch` | cold launch to the first frame that answers a touch, signed out | launch duration |
 | `testOneChatAfterLaunch` | a launch with a stored session to the first #one messages, through a phone's 100 ms round trip | first messages (the app's own time) |
-| `testScrollOneChat` | #one-Chat, 160 messages, 30 photos up to 4032x3024, flung up and down | hitch ratio, late frames |
+| `testScrollOneChat` | #one-Chat, 160 messages, 30 photos up to 4032x3024, flung up and down by coordinates | hitch ratio, late frames |
 | `testOpenThread` | channel to the long thread and back | clock time |
-| `testScrollThread` | the long thread, 90 replies, 12 photos | hitch ratio, late frames |
-| `testSwitchTabs` | Blog, #one-Chat, @Mentions, Ich, Blog | clock time |
+| `testScrollThread` | the long thread, 90 replies, 12 photos, flung by coordinates | hitch ratio, late frames |
+| `testSwitchTabs` | Blog, #one-Chat, Für dich, Ich, Blog | tab switch (the app's own time) |
 | `testScrollBlog` | the Blog tab's web view on the blog fixture | hitch ratio, late frames |
 | `testScrollSearch` | the search's list, 60 mixed hits with highlights from the fixture's search API | hitch ratio, late frames |
 
@@ -69,6 +69,17 @@ frames while a scroll view moves count, as in Apple's metric. It writes the tota
 `IPHONEBLOG_PERF_STATS` names, and `Tests/PerfTests/HitchMetric.swift` reads them before and
 after each iteration. Through a file, not the accessibility tree: reading the tree makes XCUITest
 snapshot the whole app on its main thread, the very thing being measured.
+
+**What the tests measure is the app, not XCUITest** (#171). Every gesture on an element first
+resolves it, and that accessibility snapshot makes UIKit build a cell for every row of a list
+(160 in #one, ~90 in the thread): 100 to 400 ms on the app's main thread, often while the last
+fling still coasts. So the chat scroll tests read the list's frame once and fling by screen
+coordinates (`flings`). And a tap waits for the app to idle, ~1.7 s per tab while the system's
+tab-bar animation settles, so `testSwitchTabs` no longer takes the clock around its taps: the
+app times its own switch (`App/Sources/Perf/TabSwitchTrace.swift`, a signpost interval in the
+category "tabs" as well) from the tab's change to the last frame its main thread held back, and
+writes the totals to the file `IPHONEBLOG_PERF_TABS` names; `TabSwitchMetric` reports the mean
+per switch in ms.
 
 **The gate is a smoke test.** It catches a screen that got twice as slow, nothing finer.
 `scripts/perf-gate.py` drops each metric's first iteration (the warm-up: caches, the first

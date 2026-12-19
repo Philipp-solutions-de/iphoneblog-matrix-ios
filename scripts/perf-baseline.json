@@ -3,7 +3,8 @@
   "gated": [
     "Hitch time ratio",
     "Clock Monotonic Time",
-    "First messages"
+    "First messages",
+    "Tab switch"
   ],
   "budgets": {},
   "tolerance": {
@@ -11,7 +12,8 @@
     "absolute": {
       "Hitch time ratio": 1.0,
       "Clock Monotonic Time": 2.0,
-      "First messages": 1.0
+      "First messages": 1.0,
+      "Tab switch": 50.0
     }
   },
   "baselines": {
@@ -31,7 +33,7 @@
       "Hitch time ratio": 217.03
     },
     "testSwitchTabs": {
-      "Clock Monotonic Time": 12.48
+      "Tab switch": 1000
     }
   }
 }

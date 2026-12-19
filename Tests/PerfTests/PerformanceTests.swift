@@ -107,21 +107,21 @@ final class PerformanceTests: XCTestCase {
     }
 
     /// The channel with 160 messages, 30 of them photos up to 4032x3024: fling up through the
-    /// history and back down.
+    /// history and back down, by screen coordinates (`flings`).
     func testScrollOneChat() throws {
         let app = try app()
         launchSignedIn(app)
-        let list = try openOneChat(app)
+        let fling = flings(app, in: try openOneChat(app))
         // Load the history once outside the measurement, so the test measures scrolling, not the
         // network: up until the top, then back to the newest.
-        for _ in 0..<12 { list.swipeDown(velocity: .fast) }
-        for _ in 0..<12 { list.swipeUp(velocity: .fast) }
+        for _ in 0..<12 { fling(.older) }
+        for _ in 0..<12 { fling(.newer) }
         measure(metrics: [HitchMetric(statsPath: statsPath), XCTOSSignpostMetric.scrollDecelerationMetric, XCTOSSignpostMetric.scrollDraggingMetric],
                 options: options) {
-            list.swipeDown(velocity: .fast)
-            list.swipeDown(velocity: .fast)
-            list.swipeUp(velocity: .fast)
-            list.swipeUp(velocity: .fast)
+            fling(.older)
+            fling(.older)
+            fling(.newer)
+            fling(.newer)
         }
     }
 
@@ -149,32 +149,54 @@ final class PerformanceTests: XCTestCase {
         let list = try openOneChat(app)
         try threadSummary(app, in: list).tap()
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 20), "thread did not open")
-        let thread = timeline(app)
-        for _ in 0..<8 { thread.swipeDown(velocity: .fast) }
-        for _ in 0..<8 { thread.swipeUp(velocity: .fast) }
+        let fling = flings(app, in: timeline(app))
+        for _ in 0..<8 { fling(.older) }
+        for _ in 0..<8 { fling(.newer) }
         measure(metrics: [HitchMetric(statsPath: statsPath), XCTOSSignpostMetric.scrollDecelerationMetric, XCTOSSignpostMetric.scrollDraggingMetric],
                 options: options) {
-            thread.swipeDown(velocity: .fast)
-            thread.swipeDown(velocity: .fast)
-            thread.swipeUp(velocity: .fast)
-            thread.swipeUp(velocity: .fast)
+            fling(.older)
+            fling(.older)
+            fling(.newer)
+            fling(.newer)
         }
     }
 
     // MARK: Tabs
 
-    /// Blog → #one → Für dich → Ich → Blog, each until the tab's content shows.
+    /// Blog → #one → Für dich → Ich → Blog, timed by the app itself (`TabSwitchMetric`): from
+    /// the tab's change to the last frame its main thread held back. Not the clock around the
+    /// taps: that measured XCUITest's wait for the app to idle, ~1.7 s a tap, while the app's own
+    /// work is a few ms (#171, docs/performance.md). The tabs are tapped by their place on
+    /// screen, read once, and each tap waits for the app's record of the switch in its file, so
+    /// no accessibility snapshot of the whole app falls into a switch.
     func testSwitchTabs() throws {
         let app = try app()
+        let tabsFile = (statsPath as NSString).deletingLastPathComponent + "/perf-tabs.json"
+        try? FileManager.default.removeItem(atPath: tabsFile)
+        app.launchEnvironment["IPHONEBLOG_PERF_TABS"] = tabsFile
         launchSignedIn(app)
         _ = try openOneChat(app)
-        measure(metrics: [XCTClockMetric(), XCTOSSignpostMetric.navigationTransitionMetric], options: options) {
-            for name in ["Blog", "one", "Für dich", "Ich", "Blog"] {
-                let tab = tabButton(app, name)
-                tab.tap()
-                XCTAssertTrue(tab.isSelected, "\(name) not selected")
-            }
+        let names = ["one", "Für dich", "Ich", "Blog"]
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        var places: [String: XCUICoordinate] = [:]
+        for name in names {
+            let tab = tabButton(app, name)
+            XCTAssertTrue(tab.waitForExistence(timeout: 10), "no tab \(name)")
+            places[name] = origin.withOffset(CGVector(dx: tab.frame.midX, dy: tab.frame.midY))
         }
+        func show(_ name: String) {
+            let before = TabSwitchMetric.switches(at: tabsFile)
+            places[name]?.tap()
+            let until = Date().addingTimeInterval(5)
+            while TabSwitchMetric.switches(at: tabsFile) == before, Date() < until { usleep(20_000) }
+            XCTAssertGreaterThan(TabSwitchMetric.switches(at: tabsFile), before, "the app recorded no switch to \(name)")
+        }
+        // Start on Blog, so every tap of the round switches.
+        show("Blog")
+        measure(metrics: [TabSwitchMetric(path: tabsFile), XCTOSSignpostMetric.navigationTransitionMetric], options: options) {
+            for name in names { show(name) }
+        }
+        XCTAssertTrue(tabButton(app, "Blog").isSelected, "Blog not selected after the round")
     }
 
     // MARK: Blog
@@ -303,6 +325,28 @@ final class PerformanceTests: XCTestCase {
         let anywhere = app.buttons.matching(identifier: name).firstMatch
         if anywhere.exists { return anywhere }
         return UIDevice.current.userInterfaceIdiom == .pad ? anywhere : inBar
+    }
+
+    enum Fling { case older, newer }
+
+    /// Flings inside `list` by screen coordinates, its frame read once, at XCUITest's fast swipe
+    /// speed: toward the older messages (finger down) or the newer ones (finger up).
+    ///
+    /// Not `list.swipeDown()`: every gesture on an element resolves it first, and that
+    /// accessibility snapshot makes UIKit build a cell for every row of the list (160 in #one,
+    /// ~90 in the thread), 100 to 400 ms on the app's main thread, often while the last fling
+    /// still coasts. That was a large part of the hitch ratio these tests measured (#171,
+    /// docs/performance.md).
+    private func flings(_ app: XCUIApplication, in list: XCUIElement) -> (Fling) -> Void {
+        let frame = list.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func point(_ y: CGFloat) -> XCUICoordinate {
+            origin.withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * y))
+        }
+        return { direction in
+            let (from, to): (CGFloat, CGFloat) = direction == .older ? (0.2, 0.8) : (0.8, 0.2)
+            point(from).press(forDuration: 0.05, thenDragTo: point(to), withVelocity: .fast, thenHoldForDuration: 0)
+        }
     }
 
     /// The timeline's scroll view: Element X's is a collection view in the conversation.
