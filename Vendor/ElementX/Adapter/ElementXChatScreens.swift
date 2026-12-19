@@ -233,7 +233,7 @@ private struct EmptyDiscussionNote: View {
 
     var body: some View {
         if roots.empty.contains(rootEventID) {
-            Text("Noch keine Antworten. Schreib die erste.")
+            Text("Noch keine Kommentare. Schreib den ersten.")
                 .font(Theme.Font.body)
                 .foregroundStyle(Theme.ink3)
                 .frame(maxWidth: .infinity, alignment: .leading)
