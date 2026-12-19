@@ -247,11 +247,11 @@ final class Router: ObservableObject {
     /// The Blog page to its start (BlogWebModel.goHome); MainView sets it.
     var blogHome: (() -> Void)?
 
-    /// A tap on a tab. On the iPad's wide layout, which has no Blog logo, the selected Blog tab
-    /// tapped again leads back: first out of an open discussion, then to the Blog list (ios#371).
-    /// The iPhone keeps the logo for that and its tab does nothing new.
+    /// A tap on a tab. The selected Blog tab tapped again leads back: first out of an open
+    /// discussion, then to the Blog list, and on the list to its top (ios#371 on the iPad, ios#481
+    /// on the iPhone too, as iOS tabs do; the iPhone's logo stays a second way).
     func select(_ new: Tab) {
-        if new == tab, new == .blog, wide {
+        if new == tab, new == .blog {
             if places.blogPath.isEmpty { blogHome?() } else { places.blogPath = [] }
         }
         tab = new

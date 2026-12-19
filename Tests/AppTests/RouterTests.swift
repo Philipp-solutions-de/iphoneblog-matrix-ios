@@ -15,28 +15,26 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(Router().tab, .blog)
     }
 
-    /// The selected Blog tab tapped again on the iPad's wide layout: out of a discussion, then
-    /// to the Blog list (ios#371). On the iPhone it changes nothing.
-    func testBlogTabTappedAgainLeadsBackOnlyWhenWide() {
-        let router = Router()
-        var homes = 0
-        router.blogHome = { homes += 1 }
-        router.tab = .blog
-        router.places.blogPath = [.article(URL(string: "https://beta.iphoneblog.de/a/")!)]
-        router.select(.blog)
-        XCTAssertEqual(router.places.blogPath.count, 1, "the iPhone's Blog tab popped the discussion")
-        XCTAssertEqual(homes, 0, "the iPhone's Blog tab went home")
-        router.wide = true
-        router.tab = .blog
-        router.select(.blog)
-        XCTAssertEqual(router.places.blogPath, [], "the discussion stays open")
-        XCTAssertEqual(homes, 0, "home before the discussion closed")
-        router.select(.blog)
-        XCTAssertEqual(homes, 1, "the Blog page did not go to its start")
-        router.select(.threads)
-        router.select(.blog)
-        XCTAssertEqual(homes, 1, "switching to the Blog tab went home")
-        XCTAssertEqual(router.tab, .blog)
+    /// The selected Blog tab tapped again, on the iPhone (ios#481) as on the iPad's wide layout
+    /// (ios#371): out of a discussion, then to the Blog list; switching to the tab changes nothing.
+    func testBlogTabTappedAgainLeadsBack() {
+        for wide in [false, true] {
+            let router = Router()
+            router.wide = wide
+            var homes = 0
+            router.blogHome = { homes += 1 }
+            router.tab = .blog
+            router.places.blogPath = [.article(URL(string: "https://beta.iphoneblog.de/a/")!)]
+            router.select(.blog)
+            XCTAssertEqual(router.places.blogPath, [], "the discussion stays open (wide: \(wide))")
+            XCTAssertEqual(homes, 0, "home before the discussion closed (wide: \(wide))")
+            router.select(.blog)
+            XCTAssertEqual(homes, 1, "the Blog page did not go to its start (wide: \(wide))")
+            router.select(.threads)
+            router.select(.blog)
+            XCTAssertEqual(homes, 1, "switching to the Blog tab went home (wide: \(wide))")
+            XCTAssertEqual(router.tab, .blog)
+        }
     }
 
     /// A thread opens over Chat in #one, from any tab but "Für dich", so back leads into the
