@@ -147,7 +147,8 @@ struct TimelineReplyView: View {
                               icon: .init(kind: .icon(\.locationPin)))
                 case .redacted:
                     ReplyView(sender: sender,
-                              plainBody: L10n.commonMessageRemoved,
+                              // iphoneblog: an erased account's message (ChatKitDeletedAccounts)
+                              plainBody: ChatKitDeletedAccounts.redactedText(senderID: sender.id, otherwise: L10n.commonMessageRemoved),
                               formattedBody: nil,
                               icon: .init(kind: .icon(\.delete)))
                 }

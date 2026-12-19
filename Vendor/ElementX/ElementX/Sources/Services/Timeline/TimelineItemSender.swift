@@ -31,6 +31,12 @@ nonisolated struct TimelineItemSender: Identifiable, Hashable {
     }
     
     init(senderID: String, senderProfile: ProfileDetails) {
+        // iphoneblog: a deleted account shows "Gelöschtes Konto" without a picture, whatever its
+        // old member event says (ChatKitDeletedAccounts).
+        if ChatKitDeletedAccounts.isDeleted(senderID) {
+            self.init(id: senderID, displayName: ChatKitDeletedAccounts.anonName)
+            return
+        }
         switch senderProfile {
         case let .ready(displayName, isDisplayNameAmbiguous, avatarURL, status, call):
             self.init(id: senderID,

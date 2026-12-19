@@ -106,6 +106,22 @@ final class ChatKitHostTests: XCTestCase {
         XCTAssertEqual(ChatGIFLibrary.parseTags("jubeln").tags, [])
     }
 
+    /// A thread's erased replies (Konto löschen) come through the account's host too, and an
+    /// adapter whose session is gone answers none.
+    func testErasedRepliesAskTheAccountsHost() async {
+        let app = ChatHostSpy()
+        let adapter = HostAdapter(app)
+        let found = await adapter.erasedReplies(roomID: "!one", rootEventID: "$t")
+        XCTAssertEqual(found, [ChatErasedReply(eventID: "$gone", date: Date(timeIntervalSince1970: 1000))])
+        XCTAssertEqual(app.calls, ["erasedReplies !one $t"])
+
+        var gone: ChatHostSpy? = ChatHostSpy()
+        let orphan = HostAdapter(gone!)
+        gone = nil
+        let none = await orphan.erasedReplies(roomID: "!one", rootEventID: "$t")
+        XCTAssertEqual(none, [])
+    }
+
     /// The app tells ChatKit which threads have notifications on through ChatScreenProviding,
     /// not by setting ChatKit's singleton itself.
     func testFollowedThreadsReachChatKitThroughTheProvider() {
@@ -153,4 +169,8 @@ final class ChatHostSpy: ChatHost {
     func markThread(roomID: String, rootEventID: String, marked: Bool) { calls.append("markThread \(roomID) \(rootEventID) \(marked)") }
     func refreshThreadMarks() { calls.append("refreshThreadMarks") }
     func followThread(roomID: String, rootEventID: String, on: Bool) { calls.append("followThread \(roomID) \(rootEventID) \(on)") }
+    func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone] {
+        calls.append("erasedReplies \(roomID) \(rootEventID)")
+        return [.init(eventID: "$gone", date: Date(timeIntervalSince1970: 1000))]
+    }
 }

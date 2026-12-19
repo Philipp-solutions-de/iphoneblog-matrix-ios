@@ -542,6 +542,22 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
   a red build after an SDK bump may need a re-sync of the matching Element X release, which
   pins the same SDK line.
 
+**Deleted accounts** ("Konto löschen", option B; the contract between WordPress, the bot, the
+website and this app: the WordPress repository's docs/chat.md). The bot keeps room state
+`de.iphoneblog.deleted`: state key "" lists every deleted account, which every view shows as
+"Gelöschtes Konto" with the letter avatar, whatever name the old member event carries; a
+thread root as state key lists the replies it erased there with their times. An erased message
+is redacted with the reason "Account wurde gelöscht" (only the bot may give it) and reads so
+in its place. Synapse drops a redacted reply's thread relation, so the thread view (and #two's) puts a
+display-only row at each erased reply's time; the public thread file carries such a reply as
+`"deleted": true`. Previews and reply quotes get no redaction reason from the SDK: there a
+redacted message of a listed account reads "Account wurde gelöscht". A deleted account's ID
+never shows (Thorsten, 2026-12-06): every fallback that would print it goes through
+`DeletedAccounts.shownName`, mention pills read "@Gelöschtes Konto", and a tap on its name or
+avatar opens no profile sheet. The app reads the list
+from its rooms after sync starts and again at most every ten minutes
+(`Matrix/DeletedAccounts.swift`, `Shim/ChatDeletedAccounts.swift`).
+
 **#two: our own chat views** (Thorsten, 2026-12-04; paused 2026-12-06, behind the compiler flag
 `TWO` and in no build by default: docs/two.md). The conversation views from Element X are
 AGPL, and that licence is the open question before the App Store. So we write our own, on the

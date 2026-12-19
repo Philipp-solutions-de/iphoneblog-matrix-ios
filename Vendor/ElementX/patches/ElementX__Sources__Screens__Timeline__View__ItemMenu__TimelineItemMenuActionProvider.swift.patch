@@ -1,6 +1,18 @@
 --- a/ElementX/Sources/Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift
 +++ b/ElementX/Sources/Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift
-@@ -48,30 +48,23 @@
+@@ -32,6 +32,11 @@
+             return nil
+         }
+         
++        // iphoneblog: the row for an erased thread reply is display only (Shim/ChatDeletedAccounts).
++        if item.id.uniqueID.value.hasPrefix(ChatErasedReplies.prefix) {
++            return nil
++        }
++        
+         if timelineItem is EncryptedRoomTimelineItem {
+             return makeEncryptedItemActions()
+         }
+@@ -48,30 +53,23 @@
          }
          
          if item.canBeRepliedTo, canCurrentUserSendMessage {
@@ -40,7 +52,7 @@
              } else if item is PollRoomTimelineItem {
                  actions.append(.editPoll)
              } else if !(item is VoiceMessageRoomTimelineItem) {
-@@ -81,27 +74,20 @@
+@@ -81,27 +79,20 @@
          
          if item.isRemoteMessage {
              actions.append(.copyPermalink)
@@ -73,7 +85,7 @@
          
          if isViewSourceEnabled {
              actions.append(.viewSource)
-@@ -148,7 +134,7 @@
+@@ -148,7 +139,7 @@
      }
      
      private func makeEncryptedItemActions() -> TimelineItemMenuActions? {

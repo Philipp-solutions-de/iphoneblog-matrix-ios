@@ -105,9 +105,14 @@ final class RoomListModel: ObservableObject {
             if case let .remote(timestamp, sender, _, profile, content) = await room.latestEvent() {
                 summary.lastActivity = timestamp
                 if case let .ready(displayName, _, _, _, _) = profile { summary.lastSender = displayName }
-                summary.lastSender = summary.lastSender ?? MentionsModel.localpart(sender)
+                let deleted = DeletedAccountsStore.shared.accounts
+                summary.lastSender = DeletedAccounts.shownName(sender, given: summary.lastSender, deleted: deleted)
                 if case let .msgLike(like) = content, case let .message(message) = like.kind {
                     summary.lastLine = message.body.split(separator: "\n").first.map(String.init)
+                } else if case let .msgLike(like) = content, case .redacted = like.kind, deleted.contains(sender) {
+                    // The latest event carries no redaction reason: a deleted account's redacted
+                    // message is one the bot erased.
+                    summary.lastLine = DeletedAccounts.placeholder
                 }
             }
             summaries.append(summary)
