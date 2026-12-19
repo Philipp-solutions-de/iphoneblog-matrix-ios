@@ -10,6 +10,12 @@ import Compound
 import MatrixRustSDK
 import SwiftUI
 
+/// What ChatKit tells the app without a host: posted on the main queue.
+public enum ChatKitEvents {
+    /// A message was deleted from this phone; `userInfo["eventID"]` names its event.
+    public static let messageDeleted = Notification.Name("ChatKit.messageDeleted")
+}
+
 /// What ChatKit asks of the app, the one channel between them (ios#401): navigation and links,
 /// and the signed-in account's answers. The app owns the navigation, so a thread opens wherever
 /// the app puts threads (a pushed screen on iPhone, a column on iPad). Each screen gets a host;

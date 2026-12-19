@@ -39,6 +39,8 @@ struct DiscussionView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Theme.background, for: .navigationBar)
         .task(id: route) { await load() }
+        // The comments under the article read the thread again (ios#476).
+        .onDisappear { DiscussionStore.shared.discussionClosed() }
         .sheet(item: $fullPicture) { picture in
             FullPictureView(url: picture.url)
         }
