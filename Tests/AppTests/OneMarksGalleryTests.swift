@@ -4,7 +4,7 @@ import XCTest
 
 /// ios#460: renders the #one hub's tiles and the iPad Foyer in design C3, light and
 /// dark and at a large text size, as PNGs for the design page. Writes to ONE_MARKS_OUT when set
-/// (UNIT_ONLY=OneMarksGalleryTests), else to the temporary folder; checks only that each renders.
+/// (UNIT_ONLY=OneMarksGalleryTests); without it checks only that each renders, writing nothing.
 @MainActor
 final class OneMarksGalleryTests: XCTestCase {
     func testRenderAllDesigns() throws {
@@ -26,6 +26,12 @@ final class OneMarksGalleryTests: XCTestCase {
         let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, size))
         renderer.scale = 3
         let image = try XCTUnwrap(renderer.uiImage, url.lastPathComponent)
-        try XCTUnwrap(image.pngData()).write(to: url)
+        XCTAssertGreaterThan(image.size.width * image.size.height, 0, "\(url.lastPathComponent) rendered empty")
+        // The PNGs are only for the design page. On a CI Mac the encoder failed now and then
+        // ("zlib error / No IDATs written", main red-3), so encode only when asked to.
+        guard writes else { return }
+        try XCTUnwrap(image.pngData(), "no PNG for \(url.lastPathComponent)").write(to: url)
     }
+
+    private var writes: Bool { ProcessInfo.processInfo.environment["ONE_MARKS_OUT"] != nil }
 }

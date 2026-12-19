@@ -20,7 +20,7 @@ final class ForYouBackUITests: XCTestCase {
     }
 
     /// A thread I started, with a reply from Anna that mentions me: the mention keeps it in
-    /// "Für dich" once read, folded under "Gelesen" (a read thread without one leaves, design
+    /// "Für dich" once read, in the read part under the gap (ios#467) (a read thread without one leaves, design
     /// A2), and it is in the list.
     private func makeThread(_ label: String) throws -> String {
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
@@ -40,12 +40,9 @@ final class ForYouBackUITests: XCTestCase {
         app.descendants(matching: .any)["thread.header"].firstMatch
     }
 
-    /// The row, on top or, once read, under the "Gelesen" fold (design A2).
+    /// The row, on top or, once read, in the read part under the gap (ios#467: no fold).
     private func reveal(_ app: XCUIApplication, _ text: String) -> Bool {
-        if row(app, text).waitForExistence(timeout: 5) { return true }
-        let fold = app.buttons["foryou.readToggle"]
-        if fold.waitForExistence(timeout: 10) { fold.tap() }
-        return row(app, text).waitForExistence(timeout: 10)
+        row(app, text).waitForExistence(timeout: 15)
     }
 
     /// "Für dich" on screen with the row, no room behind it.

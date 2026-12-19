@@ -20,7 +20,6 @@ final class AppSettings: @unchecked Sendable {
 
     let galleryEnabled = false
     let linkPreviewsEnabled = true
-    let nativeCallEnabled = false
     let optimizeMediaUploads = true
     let reactionCelebrationsEnabled = false
 
@@ -59,7 +58,6 @@ final class AppSettings: @unchecked Sendable {
     // Help pages Element X links to from encryption notices. Our rooms are unencrypted, so these
     // notices never show; the addresses only keep the views compiling.
     let historySharingDetailsURL: URL = URL(string: "https://www.iphoneblog.de")!
-    let identityPinningViolationDetailsURL: URL = URL(string: "https://www.iphoneblog.de")!
 }
 
 /// Per-account settings the chat views read.
@@ -71,7 +69,6 @@ final class AccountSettings: @unchecked Sendable {
     ), ())
 
     let sharePresence = true
-    var sharePresencePublisher: AnyPublisher<Bool, Never> { Just(true).eraseToAnyPublisher() }
 }
 
 /// The settings for a signed-in account, as Element X's views expect them.

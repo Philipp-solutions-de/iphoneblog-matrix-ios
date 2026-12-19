@@ -260,7 +260,7 @@ struct OneChatTab: View {
     }
 }
 
-/// The screen of a step on a chat stack, the same in #one, the Foyer and "two": a room, a thread,
+/// The screen of a step on a chat stack, the same in #one and the Foyer: a room, a thread,
 /// the Threads list, a search in rooms. The hub's own steps (Chat, Videos) are the #one tab's and
 /// show nothing here. A function, not a view, so it draws as part of the tab that calls it.
 @MainActor @ViewBuilder
@@ -285,7 +285,7 @@ func chatRouteScreen(_ route: Router.ChatRoute, screens: ChatScreenProviding, se
     }
 }
 
-/// The room bar and the open room: in "one" on Element's views, in "two" on ours (`screens`).
+/// The room bar and the open room, on Element's views (`screens`).
 struct OneRoomView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
@@ -311,31 +311,18 @@ struct OneRoomView: View {
 
     private func summary(_ id: String) -> RoomSummary? { roomList.rooms.first { $0.id == id } }
 
-    /// The hidden "Pill-Stil" switch: a long press on the room's title (debug builds only).
-    @AppStorage(RoomPillStyle.key) private var storedPillStyle = RoomPillStyle.standard.rawValue
-
-    /// Debug builds follow the hidden switch; every other build shows the standard.
-    private var pillStyle: RoomPillStyle {
-        #if DEBUG
-        RoomPillStyle(rawValue: storedPillStyle) ?? .standard
-        #else
-        .standard
-        #endif
-    }
-
     @ViewBuilder private var bar: some View {
         if barRooms.contains(where: { $0.id == current }) {
-            RoomBar(rooms: barRooms, current: current, summary: summary, style: pillStyle,
-                    menu: openVariants) { router.open(.room($0)) }
+            RoomBar(rooms: barRooms, current: current, summary: summary) { router.open(.room($0)) }
         } else if let room = session.oneRooms.first(where: { $0.id == current }) {
             // Without it, #releases and #bugs had no name and no way back but the edge swipe
             // (ios#354).
-            RoomBar(rooms: [], current: current, summary: summary, style: pillStyle,
-                    menu: openVariants, select: { router.open(.room($0)) }, outside: room)
+            RoomBar(rooms: [], current: current, summary: summary, select: { router.open(.room($0)) },
+                    outside: room)
         }
     }
 
-    /// The Glass style's bar height, for the room's inset under it.
+    /// The floating bar's height, for the room's inset under it.
     @State private var floatingBarHeight: CGFloat = 0
 
     // MARK: Switching rooms
@@ -374,7 +361,7 @@ struct OneRoomView: View {
 
     private func layer(_ id: String) -> some View {
         let inFront = id == front
-        let glassBar = pillStyle == .glass && barRooms.contains(where: { $0.id == id })
+        let glassBar = barRooms.contains(where: { $0.id == id })
         return screens.roomScreenUnderFloatingBar(roomID: id, host: session, barHeight: glassBar ? floatingBarHeight : 0,
                                                   onReady: { ready(id) })
             .opacity(inFront ? 1 : 0)
@@ -396,21 +383,11 @@ struct OneRoomView: View {
     }
 
     var body: some View {
-        Group {
-            switch pillStyle {
-            case .teal:
-                VStack(spacing: 0) {
-                    bar
-                    room
-                }
-            case .glass:
-                // The bar floats over the room: the messages run on behind the glass, and the
-                // inset keeps the oldest one reachable below it (2026-12-06).
-                ZStack(alignment: .top) {
-                    room
-                    bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingBarHeight = $0 }
-                }
-            }
+        // The bar floats over the room: the messages run on behind the glass, and the inset
+        // keeps the oldest one reachable below it (2026-12-06).
+        ZStack(alignment: .top) {
+            room
+            bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingBarHeight = $0 }
         }
         .background(Theme.background)
         .onChange(of: current, initial: true) { _, id in show(id) }
@@ -423,42 +400,7 @@ struct OneRoomView: View {
         // Hiding the bar turned UIKit's back swipe off (its edge swipe gets no touches here
         // then): a swipe to the right from the left edge goes back to the hub.
         .background(InteractiveBackSwipe())
-        #if DEBUG
-        .sheet(isPresented: $showVariants) { variants }
-        #endif
         .onAppear { if router.currentRoomID == nil, let current { router.currentRoomID = current } }
-    }
-
-    // MARK: Design variants (debug builds)
-
-    #if DEBUG
-    @State private var showVariants = false
-
-    /// The pill style, to compare on the phone (2026-12-06). A long press on the open
-    /// pill opens it: the title it sat on is gone, and a context menu on the pills would take the
-    /// lens's long press.
-    private var variants: some View {
-        NavigationStack {
-            Form {
-                Picker("Pill-Stil", selection: $storedPillStyle) {
-                    ForEach(RoomPillStyle.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                .pickerStyle(.inline)
-            }
-            .navigationTitle("Varianten")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showVariants = false } }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-    #endif
-
-    private func openVariants() {
-        #if DEBUG
-        showVariants = true
-        #endif
     }
 }
 
@@ -478,9 +420,6 @@ private struct RoomBar: View {
     let rooms: [ChatSession.OneRoom]
     let current: String?
     let summary: (String) -> RoomSummary?
-    let style: RoomPillStyle
-    /// A long press on the open pill: the design variants (debug builds).
-    let menu: () -> Void
     let select: (String) -> Void
     /// A room the pills leave out (`OneRoomBar`): the back button and its name in their place.
     var outside: ChatSession.OneRoom? = nil
@@ -493,10 +432,6 @@ private struct RoomBar: View {
     @State private var taps = 0
     /// Lens: where the finger is along the row while it holds and drags; nil otherwise.
     @State private var lensX: CGFloat?
-    /// Lens: when it came up, and whether it ever left the open pill; held on the open pill
-    /// alone, it is a long press there (the variants).
-    @State private var lensSince: Date?
-    @State private var lensMoved = false
     /// True while the lens is held. Resets on release and also when the scroll view cancels the
     /// drag, where `onEnded` never comes; the room under the lens is picked on that reset.
     @GestureState private var lensHeld = false
@@ -505,9 +440,7 @@ private struct RoomBar: View {
     /// The back button at the row's left goes back to the hub (the screen this one was pushed on).
     @Environment(\.dismiss) private var dismiss
 
-    /// Teal: the pills' spring.
-    private static let spring = Animation.spring(duration: 0.32, bounce: 0.12)
-    /// Glass: one spring for all of it (2026-12-07): the teal glides, the old pill's label folds
+    /// One spring for all of it (2026-12-07): the teal glides, the old pill's label folds
     /// away while the new one's unfolds, and the lens settles, so width and text arrive together.
     static let glide = Animation.spring(duration: 0.45, bounce: 0.2)
     private static let roomDelay: TimeInterval = 0.28
@@ -522,12 +455,10 @@ private struct RoomBar: View {
     private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
     /// How much the lens magnifies the label under it.
     private static let lensZoom: CGFloat = 1.15
-    /// How long the lens stays on the open pill for the long press, after it came up (0.25 s).
-    private static let menuHold: TimeInterval = 0.45
 
     private var open: String? { shown ?? current }
-    /// The lens and the gliding teal: Glass, without Reduce Motion.
-    private var lensOn: Bool { style.isGlass && !reduceMotion }
+    /// The lens and the gliding teal: not with Reduce Motion.
+    private var lensOn: Bool { !reduceMotion }
     private func unread(_ id: String) -> Int { summary(id)?.unreadMessages ?? 0 }
     private func mentions(_ id: String) -> Int { summary(id)?.unreadMentions ?? 0 }
 
@@ -623,7 +554,7 @@ private struct RoomBar: View {
             if let outside {
                 Text("#\(outside.name)")
                     .font(Font(Self.font))
-                    .foregroundStyle(style.isGlass ? Color.primary : Theme.ink)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: Self.backSize, alignment: .leading)
@@ -635,21 +566,14 @@ private struct RoomBar: View {
         }
         // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
         .padding(.top, 15)
-        // Teal: a solid bar with its hairline. Glass: "double glass" as in Mail's top area
+        // "Double glass" as in Mail's top area
         // (RoomBarGlass: lighter and fading out well below the pills since #257).
         // (2026-12-07): the system's bar material behind the status bar and the pills, so the
         // messages blur and dim as they run under it and the pills' own glass sits on a calm
         // strip, not on readable text. Its lower edge fades out. The material follows light and
         // dark, and turns solid with Reduce Transparency. (UIKit's scroll edge effect draws
         // nothing on the timeline: its table is flipped.)
-        .background {
-            if style == .teal {
-                Theme.background.ignoresSafeArea(edges: .top)
-            } else {
-                RoomBarGlass()
-            }
-        }
-        .overlay(alignment: .bottom) { if style == .teal { Rectangle().fill(Theme.line).frame(height: 1) } }
+        .background { RoomBarGlass() }
     }
 
     /// The system's back button as iOS 26 draws it in a navigation bar: a 44 pt glass circle with
@@ -658,12 +582,12 @@ private struct RoomBar: View {
         Button { dismiss() } label: {
             Image(systemName: "chevron.backward")
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(style.isGlass ? Color.primary : Theme.ink)
+                .foregroundStyle(Color.primary)
                 .frame(width: Self.backSize, height: Self.backSize)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .modifier(BackButtonSurface(glass: style.isGlass))
+        .modifier(BackButtonSurface())
         .accessibilityLabel("Zurück")
         .accessibilityIdentifier("one.roomBar.back")
     }
@@ -671,7 +595,7 @@ private struct RoomBar: View {
     private var pills: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                GlassPills(glass: style.isGlass, spacing: Self.spacing) {
+                GlassPills(spacing: Self.spacing) {
                     HStack(spacing: Self.spacing) {
                         ForEach(rooms) { room in
                             chip(room, proxy: proxy)
@@ -710,14 +634,14 @@ private struct RoomBar: View {
 
     private func tap(_ id: String, proxy: ScrollViewProxy) {
         guard id != open else { return }
-        if style.isGlass { taps += 1 } // the light tick
+        taps += 1 // the light tick
         if reduceMotion {
             shown = id
             proxy.scrollTo(id)
             select(id)
             return
         }
-        withAnimation(lensOn ? Self.glide : Self.spring) {
+        withAnimation(Self.glide) {
             shown = id
             proxy.scrollTo(id)
         }
@@ -763,7 +687,7 @@ private struct RoomBar: View {
                     Text("#\(under.name)").lineLimit(1).fixedSize()
                 }
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(style.isGlass ? Theme.ink : .white)
+                .foregroundStyle(Theme.ink)
                 .scaleEffect(Self.lensZoom)
                 .id(under.id)
                 .transition(.opacity)
@@ -786,9 +710,7 @@ private struct RoomBar: View {
             .onChanged { value in
                 guard case let .second(true, drag?) = value else { return }
                 let x = drag.location.x
-                if lensX == nil { lensSince = Date(); lensMoved = false }
                 withAnimation(lensX == nil ? .spring(duration: 0.25, bounce: 0.3) : .interactiveSpring) { lensX = x }
-                if room(at: x) != open { lensMoved = true }
             }
     }
 
@@ -797,10 +719,7 @@ private struct RoomBar: View {
     private func releaseLens(_ proxy: ScrollViewProxy) {
         guard let x = lensX else { return }
         let id = room(at: x)
-        let held = lensSince.map { Date().timeIntervalSince($0) } ?? 0
-        lensSince = nil
         withAnimation(Self.glide) { lensX = nil }
-        if id == open, !lensMoved, held >= Self.menuHold { menu() }
         if let id { tap(id, proxy: proxy) }
     }
 
@@ -824,7 +743,6 @@ private struct RoomBar: View {
                         if !selected && count > 0 {
                             Circle().fill(Theme.teal)
                                 .frame(width: 7, height: 7)
-                                .overlay { if style == .teal { Circle().stroke(Theme.roomPill, lineWidth: 1.5) } }
                                 .offset(x: 3, y: -2)
                                 .transition(.opacity)
                         }
@@ -843,15 +761,12 @@ private struct RoomBar: View {
                 .accessibilityHidden(true)
             }
             // Glass: no teal on the open pill, its name in ink on clear glass (Thorsten, 2026-12-10).
-            .foregroundStyle(style.isGlass ? (selected ? Theme.ink : Theme.ink2) : selected ? .white : Theme.ink3)
+            .foregroundStyle(selected ? Theme.ink : Theme.ink2)
             .clipShape(Capsule())
-            .modifier(PillSurface(style: style, selected: selected, bare: lensOn, id: room.id, namespace: pill))
+            .modifier(PillSurface(selected: selected, bare: lensOn, id: room.id, namespace: pill))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        // Without the lens (Teal, Reduce Motion), a plain long press on the open pill.
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in if room.id == open { menu() } },
-                             including: lensOn ? .subviews : .all)
         .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions(room.id) > 0 ? ", Erwähnung" : "") : room.name)
         // The open pill is the screen's heading now that the title above it is gone.
         .accessibilityAddTraits(selected ? [.isSelected, .isButton, .isHeader] : .isButton)
@@ -905,26 +820,6 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
 
 
 
-/// The room bar's design variants (2026-12-06). Debug builds pick one with a long press
-/// on the room's title (or `-roomPillStyle <raw value>` at launch); every other build shows
-/// `.standard`.
-enum RoomPillStyle: String, CaseIterable, Identifiable {
-    /// Teal on a solid bar.
-    case teal
-    /// Liquid Glass (iOS 26): the pills float over the messages, which run on behind them.
-    case glass
-    static let key = "roomPillStyle"
-    static let standard = RoomPillStyle.glass
-    var id: String { rawValue }
-    var isGlass: Bool { self != .teal }
-    var title: String {
-        switch self {
-        case .teal: "1 · Teal"
-        case .glass: "2 · Glass (Standard)"
-        }
-    }
-}
-
 /// The glass band behind the status bar and the room pills (#225). Testers, 2026-12-08 (#257):
 /// "Mehr Transparenz beim Glas hinter den Pills. Das Glas soll auch weiter nach unten gehen.
 /// Nicht an den Pills enden." So a thin material, which lets the messages show through, fully
@@ -950,12 +845,11 @@ struct RoomBarGlass: View {
 
 /// Glass pills share one container, so neighbours merge and the open one morphs (iOS 26).
 private struct GlassPills<Content: View>: View {
-    let glass: Bool
     let spacing: CGFloat
     @ViewBuilder let content: Content
 
     var body: some View {
-        if glass, #available(iOS 26, *) {
+        if #available(iOS 26, *) {
             // Spacing 0: the pills never blend. At the HStack's own spacing neighbours merged
             // into one shape, which drew a second, darker edge around the open pill.
             GlassEffectContainer(spacing: 0) { content }
@@ -965,11 +859,8 @@ private struct GlassPills<Content: View>: View {
     }
 }
 
-/// A pill's capsule. Teal: grey, and the open one teal, the teal capsule moving between pills.
-/// Glass: Liquid Glass, the open one tinted teal, morphing between pills; before iOS 26 thin
-/// material with the teal capsule.
+/// A pill's capsule: Liquid Glass, morphing between pills; before iOS 26 thin material.
 private struct PillSurface: ViewModifier {
-    let style: RoomPillStyle
     let selected: Bool
     /// The teal travels on its own under the row (glide, drop, lens): the open pill has no surface.
     var bare = false
@@ -978,7 +869,7 @@ private struct PillSurface: ViewModifier {
 
 
     func body(content: Content) -> some View {
-        if style.isGlass, #available(iOS 26, *) {
+        if #available(iOS 26, *) {
             if bare {
                 // Every pill keeps its glass modifier, the open one with no glass at all (the
                 // teal glides under it): taking the glass away made the container morph it from
@@ -997,35 +888,18 @@ private struct PillSurface: ViewModifier {
         } else if bare, selected {
             content
         } else {
-            content.background {
-                ZStack {
-                    if style.isGlass {
-                        Capsule().fill(.ultraThinMaterial)
-                    } else {
-                        Capsule().fill(Theme.roomPill)
-                    }
-                    if selected, !style.isGlass {
-                        Capsule().fill(Theme.roomPillOpen)
-                            .matchedGeometryEffect(id: "open", in: namespace)
-                    }
-                }
-            }
+            content.background(Capsule().fill(.ultraThinMaterial))
         }
     }
 }
 
-/// The back button's surface: Liquid Glass like the pills (iOS 26), else thin material or the
-/// teal style's grey.
+/// The back button's surface: Liquid Glass like the pills (iOS 26), else thin material.
 struct BackButtonSurface: ViewModifier {
-    let glass: Bool
-
     func body(content: Content) -> some View {
-        if glass, #available(iOS 26, *) {
+        if #available(iOS 26, *) {
             content.glassEffect(.regular.interactive(), in: .circle)
-        } else if glass {
-            content.background(Circle().fill(.ultraThinMaterial))
         } else {
-            content.background(Circle().fill(Theme.roomPill))
+            content.background(Circle().fill(.ultraThinMaterial))
         }
     }
 }

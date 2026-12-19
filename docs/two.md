@@ -1,8 +1,9 @@
 # #two: our own chat views, without Element X
 
-**Status: paused** on 2026-12-06 by Thorsten, until further notice. All #two code sits behind the
-compiler flag `TWO`. The flag is off in every build configuration, so neither CI, TestFlight nor
-the App Store builds contain any #two code. Switch it on only locally (see "Working on #two").
+**Status: paused** on 2026-12-06 by Thorsten, until further notice. Since #411 (2026-12-19) the
+#two code lives on its own branch, `two` (main at 34ad8c31, the last commit that had it), and main
+has no #two code and no `TWO` compiler flag. It had stopped compiling on main (#388), and every
+router change paid for it. To take it up again, start from that branch (see "Working on #two").
 
 ## Goal
 
@@ -50,7 +51,7 @@ How: build #two **side by side** with #one in the same app, compare them, then d
   screen.
 - Also: `App/Sources/Screens/TwoChatTab.swift`, the "two" tab in `MainView`, the switch
   "Chat-Ansicht: Element / Eigen" in `MeView` (Für dich, push, links, blog discussions and search
-  follow it), `scripts/check-ownchat-clean.sh` (OwnChat must not import ChatKit or Compound).
+  follow it), `scripts/check-ownchat-clean.sh` (OwnChat must not import ChatKit or Compound); on the branch `two`, run by its `build.sh test`).
 
 Agreed interfaces (wave 2):
 
@@ -100,20 +101,14 @@ share sheet) is in `docs/two-parity-inventory.md`. The `ParityUITests` target is
 
 ## Working on #two
 
-- Build with the flag: `IPHONEBLOG_TWO=1 scripts/build.sh build|test|ui` (sets
-  `SWIFT_ACTIVE_COMPILATION_CONDITIONS` to include `TWO`). Without it, the app is exactly #one.
+- The code: branch `two` (`App/Sources/OwnChat`, `TwoChatTab`, the `#if TWO` parts of Router,
+  MainView, MeView, ChatScreens, IphoneblogApp, and the tests `OwnTimelineDiffTests`,
+  `OwnMediaTests`, `OwnThreadsStoreTests`, `OwnChatScreensThreadsTests`, `TwoTabUITests`,
+  `TwoThreadsUITests`). There it builds with `IPHONEBLOG_TWO=1 scripts/build.sh build|test|ui`,
+  after the repairs #388 asks for. Bringing it back means rebasing it onto main.
 - Release check: `scripts/check-no-two.sh <ipa|app>` fails when the binary holds a #two type name
-  (`OwnChatScreens`, `OwnTimeline`, `OwnComposer`, `MediaSender`, `OwnThreadsStore`, `TwoChatTab`,
-  `ChatViewChoice` …; Swift keeps type names even in a stripped Release build). fastlane's
-  `testflight` lane runs it after `check-release-clean.sh`, so no TestFlight or App Store build
-  ships #two; no extra CI job.
-- Debug-only markers: the media playground's `IPHONEBLOG_MEDIA_PLAYGROUND` and
-  `IPHONEBLOG_MEDIA_AUTOSEND` left `scripts/debug-only-markers.txt` with the flag (a build without
-  #two has no playground). Put them back if the flag is ever on for a TestFlight build.
-- Tests: every #two test file (`OwnTimelineDiffTests`, `OwnMediaTests`, `OwnThreadsStoreTests`,
-  `OwnChatScreensThreadsTests`, `TwoTabUITests`, `TwoThreadsUITests`, the #two part of
-  `RouterTests`) is inside `#if TWO`; `RouterTests.testWithoutTheFlagEverythingOpensInOne` checks
-  the build without it. The smoke set no longer names a #two test.
+  (Swift keeps type names even in a stripped Release build). fastlane's `testflight` lane still
+  runs it, so a merge from `two` cannot ship #two unnoticed.
 - On this Mac, run builds through the shared lock: `lockf /private/tmp/two-build.lock scripts/build.sh <cmd>`,
   at the default low priority. One simulator of your own, booted only while you hold the lock, shut
   down (not deleted) afterwards; never shut down the shared default "iPhone 17 Pro". Fresh

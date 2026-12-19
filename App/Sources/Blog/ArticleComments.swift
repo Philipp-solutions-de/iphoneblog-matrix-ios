@@ -18,6 +18,9 @@ struct ArticleComments: View {
     enum LoadState: Equatable { case loading, ready, empty, failed }
 
     @State private var page: GuestAPI.ThreadPage?
+    /// The file's replies without those deleted on this phone (DiscussionStore, ios#476).
+    @State private var replies: [GuestAPI.Reply] = []
+    @State private var count = 0
     @State private var state: LoadState = .loading
 
     var body: some View {
@@ -28,8 +31,8 @@ struct ArticleComments: View {
                     .font(Theme.Font.overline)
                     .tracking(0.5)
                     .foregroundStyle(Theme.ink3)
-                if let page, page.root.replyCount > 0 {
-                    Text("\(page.root.replyCount)")
+                if count > 0 {
+                    Text("\(count)")
                         .font(Theme.Font.overline)
                         .foregroundStyle(Theme.ink3)
                 }
@@ -53,6 +56,11 @@ struct ArticleComments: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("article.comments")
         .task(id: article) { await load() }
+        // Back from the discussion, or a comment deleted there: the footer stayed on the page
+        // under it and still showed the deleted comment (ios#476).
+        .onReceive(NotificationCenter.default.publisher(for: DiscussionStore.changed)) { _ in
+            Task { await load() }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -62,7 +70,7 @@ struct ArticleComments: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Theme.Space.row)
         case .ready:
-            ForEach(page?.replies ?? [], id: \.eventId) { reply in
+            ForEach(replies, id: \.eventId) { reply in
                 // A picture opens the discussion, where it opens full size: the footer lives in
                 // the web view, which cannot present the picture sheet.
                 ReplyRow(name: reply.senderName, date: Date(milliseconds: reply.ts), text: reply.body, html: reply.formattedBody,
@@ -98,7 +106,9 @@ struct ArticleComments: View {
             }
             let page = try await store.thread(root)
             self.page = page
-            state = page.replies.isEmpty ? .empty : .ready
+            replies = store.replies(page, root: root)
+            count = max(0, page.root.replyCount - store.hiddenCount(page))
+            state = replies.isEmpty ? .empty : .ready
         } catch {
             state = page == nil ? .failed : .ready
         }

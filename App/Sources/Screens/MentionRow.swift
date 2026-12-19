@@ -46,15 +46,6 @@ struct MentionRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The place as words, for the filter.
-    static func placeName(_ place: MentionsModel.Mention.Place) -> String {
-        switch place {
-        case .channel(_, let root, let name): "#one " + (name ?? "") + (root == nil ? "" : " Thread")
-        case .discussion(_, let title): "Diskussion " + (title ?? "")
-        case .room(_, let name): name ?? ""
-        }
-    }
-
     private var context: (text: String, color: Color) {
         switch mention.place {
         case .channel(_, let root, let name):

@@ -185,58 +185,13 @@ extension ChatScreenProviding {
     }
 }
 
-#if TWO
-/// Which conversation views the app uses outside the two chat tabs (Ich › Chat-Ansicht):
-/// Element X's (`Vendor/ElementX`) or our own (`App/Sources/OwnChat`). Element by default.
-/// Only with the compiler flag `TWO` (docs/two.md).
-enum ChatViewChoice: String, CaseIterable, Identifiable {
-    case element
-    case own
-
-    var id: String { rawValue }
-    /// The words in Ich.
-    var label: String { self == .element ? "Element" : "Eigen" }
-
-    static let key = "chat.views"
-    /// The stored choice; Router keeps it and writes it here.
-    static var stored: ChatViewChoice {
-        get { UserDefaults.standard.string(forKey: key).flatMap(ChatViewChoice.init(rawValue:)) ?? .element }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
-    }
-}
-#endif
-
-/// The conversation views the app uses. Without the compiler flag `TWO` (every build by
-/// default) only Element X's: a stored "Eigen" from an earlier TestFlight build is ignored.
-/// With it, our own views (docs/two.md) sit beside them: tab "one" always shows `element`, tab
-/// "two" always `own`; everything else (Für dich, push, links, the blog's discussions, search)
-/// takes `current`, which follows Ich › Chat-Ansicht.
+/// The conversation views the app uses: Element X's only. A stored "Eigen" from an earlier
+/// TestFlight build is ignored. Our own views (#two) live on the branch `two` (docs/two.md).
 @MainActor
 enum ChatScreens {
     static let element: ChatScreenProviding = ElementXChatScreens()
 
-    #if TWO
-    static let own: ChatScreenProviding = OwnChatScreens()
-    /// Both, for what every set needs: start, reset, bots, thread names.
-    static var all: [ChatScreenProviding] { [element, own] }
-
-    static var current: ChatScreenProviding { provider(for: ChatViewChoice.stored) }
-
-    static func provider(for choice: ChatViewChoice) -> ChatScreenProviding {
-        choice == .own ? own : element
-    }
-
-    /// The views a tab shows: "one" Element's, "two" ours, any other tab the chosen ones.
-    static func provider(for tab: Router.Tab) -> ChatScreenProviding {
-        switch tab {
-        case .chat: element
-        case .two: own
-        default: current
-        }
-    }
-    #else
     static var all: [ChatScreenProviding] { [element] }
     static var current: ChatScreenProviding { element }
     static func provider(for tab: Router.Tab) -> ChatScreenProviding { element }
-    #endif
 }

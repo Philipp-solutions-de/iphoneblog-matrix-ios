@@ -90,7 +90,8 @@ final class ThreadsUITests: XCTestCase {
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
         ])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the thread did not open")
-        sleep(3)
+        // The replies load after the composer: the first of them, not a fixed 3 s.
+        waitUntil(timeout: 20) { app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "\(stamp)")).count > 1 }
         var missing: [String] = []
         for word in ["Eins", "Zwei", "Drei", "Vier", "Fünf"] {
             let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "\(word) \(stamp)")).firstMatch
@@ -259,9 +260,6 @@ final class ThreadsUITests: XCTestCase {
         let app = try openChannel(inRoom: false)
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
         app.tabBars.buttons["Für dich"].tap()
-        // Für dich is an inbox (design A2, 2026-12-06): read entries fold under "Gelesen".
-        let fold = app.buttons["foryou.readToggle"]
-        if fold.waitForExistence(timeout: 30) { fold.tap() }
         // Newest activity first, so the thread just written is on top.
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Viel los \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "your thread is not listed")

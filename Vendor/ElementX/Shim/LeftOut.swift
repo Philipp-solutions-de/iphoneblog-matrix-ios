@@ -93,16 +93,6 @@ enum UITestsScreenIdentifier: String {
     case none
 }
 
-// MARK: - Navigation
-
-/// Where a room timeline should open, as Element X's room flow names it.
-struct FocusEvent: Hashable {
-    /// The event ID that the timeline should be focussed around.
-    let eventID: String
-    /// Whether the focus comes from the pinned timeline (never in our app).
-    let shouldSetPin: Bool
-}
-
 // MARK: - Composer
 
 /// The composer's size limits, defined in Element X's room screen coordinator (not vendored).

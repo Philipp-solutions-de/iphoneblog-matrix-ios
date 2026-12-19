@@ -1,4 +1,5 @@
 import Foundation
+import IBChatKit
 import UIKit
 
 /// The JSON the article bot writes on the Matrix host (2026-11-14_interfaces.md, "Matrix Blog
@@ -14,11 +15,6 @@ enum GuestAPI {
     /// links.json: every article thread ever posted, by the article's URL.
     struct Links: Decodable {
         let links: [String: String]
-    }
-
-    struct ThreadsPage: Decodable {
-        let threads: [Thread]
-        let next: String?
     }
 
     struct ThreadPage: Decodable {
@@ -114,15 +110,6 @@ enum GuestAPI {
         let thumbnailW: Int?
         let thumbnailH: Int?
     }
-
-    /// The bot's field on every article root event: `de.iphoneblog.article`.
-    struct ArticleField: Decodable {
-        let title: String?
-        let link: String?
-        let teaser: String?
-        let imageUrl: String?
-        let publishedTs: Int64?
-    }
 }
 
 extension Date {
@@ -146,13 +133,42 @@ final class DiscussionStore {
 
     func forget(_ eventID: String, in root: String) { sent[root]?.removeAll { $0.eventId == eventID } }
 
-    /// The file's replies, then the sent ones it does not hold yet (same writer, same text).
-    func replies(_ page: GuestAPI.ThreadPage, root: String) -> [GuestAPI.Reply] {
+    /// Comments deleted on this phone, by event ID, with when: the bot writes the thread file
+    /// anew within a minute, and until then the file still holds them. A deleted comment showed
+    /// again under the article (ios#476, testers 2026-12-19). Kept for `deletedFor`, then the
+    /// file has caught up.
+    private var deleted: [String: Date] = [:]
+    static let deletedFor: TimeInterval = 10 * 60
+    /// A comment was deleted here or a discussion closed: a comments list reads its thread again.
+    static let changed = Notification.Name("DiscussionStore.changed")
+
+    func noteDeleted(_ eventID: String, now: Date = .now) {
+        deleted[eventID] = now
+        NotificationCenter.default.post(name: Self.changed, object: self)
+    }
+
+    /// A discussion closed: what was written or deleted in it shows under the article.
+    func discussionClosed() { NotificationCenter.default.post(name: Self.changed, object: self) }
+
+    /// The file's replies without those deleted on this phone in the last `deletedFor`.
+    nonisolated static func shown(_ replies: [GuestAPI.Reply], deleted: [String: Date], now: Date = .now) -> [GuestAPI.Reply] {
+        replies.filter { reply in deleted[reply.eventId].map { now.timeIntervalSince($0) >= deletedFor } ?? true }
+    }
+
+    /// The file's replies, without the ones deleted here, then the sent ones it does not hold
+    /// yet (same writer, same text).
+    func replies(_ page: GuestAPI.ThreadPage, root: String, now: Date = .now) -> [GuestAPI.Reply] {
+        deleted = deleted.filter { now.timeIntervalSince($0.value) < Self.deletedFor }
         let pending = (sent[root] ?? []).filter { mine in
             !page.replies.contains { $0.senderName == mine.senderName && $0.body == mine.body && $0.ts >= mine.ts - 60_000 }
         }
         sent[root] = pending
-        return page.replies + pending
+        return Self.shown(page.replies, deleted: deleted, now: now) + pending
+    }
+
+    /// How many of the file's replies are hidden as deleted here, for the count beside them.
+    func hiddenCount(_ page: GuestAPI.ThreadPage, now: Date = .now) -> Int {
+        page.replies.count - Self.shown(page.replies, deleted: deleted, now: now).count
     }
 
     /// The sent replies alone, for a thread whose file could not be read.
@@ -169,6 +185,10 @@ final class DiscussionStore {
     init(base: URL = DiscussionStore.defaultBase, session: URLSession = .shared) {
         self.base = base
         self.session = session
+        NotificationCenter.default.addObserver(forName: ChatKitEvents.messageDeleted, object: nil, queue: .main) { [weak self] note in
+            guard let eventID = note.userInfo?["eventID"] as? String else { return }
+            MainActor.assumeIsolated { self?.noteDeleted(eventID) }
+        }
     }
 
     /// The API; debug builds may point elsewhere for screenshots and tests.

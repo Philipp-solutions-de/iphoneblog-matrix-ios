@@ -59,7 +59,8 @@ final class RichMessagesUITests: XCTestCase {
 
     /// The same set as replies in an article's Diskussion.
     func testDiscussionShowsRichMessages() throws {
-        guard let root = env["IPHONEBLOG_TEST_ARTICLE_ROOT"], !root.isEmpty else { throw XCTSkip("no article thread") }
+        // scripts/homeserver.sh always seeds it: missing, the setup is broken, not the test.
+        let root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"].flatMap { $0.isEmpty ? nil : $0 }, "no article thread")
         let app = try launch(["IPHONEBLOG_START_DISCUSSION": root])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "discussion did not open")
         // Other tests reply in this Diskussion too, so the seeded set may sit above the screen,
@@ -271,9 +272,8 @@ final class RichMessagesUITests: XCTestCase {
 
     /// The same in a thread: the picture arrives as a thread reply.
     func testPhotoInThreadIsSent() throws {
-        guard let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"], let root = env["IPHONEBLOG_TEST_CHANNEL_THREAD"] else {
-            throw XCTSkip("no channel thread")
-        }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"], "no channel")
+        let root = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_THREAD"], "no channel thread")
         let app = try launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 120), "thread did not open")
         let event = try sendPhoto(app, shotPrefix: "thread-")

@@ -95,25 +95,26 @@ final class OneHubUITests: XCTestCase {
             XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
             sleep(2)
             check(app, "one-\(name)-room")
+            // The thread with a reply this test sent last: its summary is in the room (ios#405: the
+            // thread's check no longer skips itself when it is missing).
             let summary = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Antwort'")).firstMatch
-            if summary.waitForExistence(timeout: 5) {
-                summary.tap()
-                if app.textViews["Antworten…"].waitForExistence(timeout: 20) {
-                    sleep(2)
-                    check(app, "one-\(name)-thread")
-                    app.tapBack()
-                }
-            }
+            XCTAssertTrue(summary.waitForExistence(timeout: 30), "no thread summary in the room (\(name))")
+            summary.tap()
+            XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 20), "the thread did not open (\(name))")
+            sleep(2)
+            check(app, "one-\(name)-thread")
+            app.tapBack()
             // A room has no navigation bar (2026-12-07): back to the hub by the "one" tab.
             app.tabBars.buttons["one"].tap()
 
+            // The tester's thread above puts the Threads tile on the hub.
             let threads = app.buttons["one.threads"]
-            if threads.waitForExistence(timeout: 10) {
-                threads.tap()
-                sleep(2)
-                check(app, "one-\(name)-threads")
-                app.tapBack()
-            }
+            XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads tile on the hub (\(name))")
+            threads.tap()
+            XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "the Threads tile opened no list (\(name))")
+            sleep(2)
+            check(app, "one-\(name)-threads")
+            app.tapBack()
 
             app.buttons["one.videos.all"].tap()
             XCTAssertTrue(app.buttons.matching(identifier: "videos.row").firstMatch.waitForExistence(timeout: 10))
@@ -292,13 +293,13 @@ final class OneHubUITests: XCTestCase {
         app.tabBars.buttons["one"].tap() // a room has no navigation bar (2026-12-07)
         XCTAssertTrue(row.waitForExistence(timeout: 10), "back does not return to #one")
 
+        // The Threads tile, which the shard's thread tests put on the hub. Its check skipped itself
+        // when the tile was missing, and looked for the list's filter, which design A2 removed
+        // (ios#405): now the list's title.
         let threads = app.buttons["one.threads"]
-        if threads.waitForExistence(timeout: 10) {
-            threads.tap()
-            // The list's own filter, not the navigation bar: on CI's Mac the list opened on the
-            // first tap (PR #192's recording) while `navigationBars["Threads"]` stayed unfound.
-            XCTAssertTrue(app.segmentedControls["threads.filter"].waitForExistence(timeout: 10), "the Threads row does not open the list")
-        }
+        XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads tile on the hub")
+        threads.tap()
+        XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "the Threads tile does not open the list")
     }
 
     func testVideosListsEveryEpisodeWithItsState() throws {
@@ -573,13 +574,12 @@ final class OneHubUITests: XCTestCase {
         save(app, "root-hub")
         // The Blog tab's root: its logo bar must look as it did (Brain, 2026-11-20).
         let blogTab = app.buttons["Blog"].firstMatch
-        if blogTab.exists {
-            blogTab.tap()
-            sleep(5)
-            save(app, "root-blog")
-            app.tabBars.buttons["one"].firstMatch.tap()
-            XCTAssertTrue(tile.waitForExistence(timeout: 10), "back on #one, no Allgemein row")
-        }
+        XCTAssertTrue(blogTab.exists, "no Blog tab")
+        blogTab.tap()
+        sleep(5) // the page draws; a screenshot for the eye, nothing to wait on
+        save(app, "root-blog")
+        app.tabBars.buttons["one"].firstMatch.tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "back on #one, no Allgemein row")
         tile.tap()
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "no room in Chat")
         sleep(1)

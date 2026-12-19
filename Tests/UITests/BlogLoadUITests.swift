@@ -283,7 +283,7 @@ final class BlogLoadUITests: XCTestCase {
 
     /// The way back from an article to the Blog page (ios#371): on the iPad's wide layout, which
     /// has no logo, a back chevron in the bar and the Blog tab tapped again; on the iPhone the
-    /// logo, and no chevron.
+    /// logo, no chevron, and the Blog tab tapped again too (ios#481).
     func testArticleHasAVisibleWayBackToTheBlogPage() throws {
         let app = try launch(tab: "blog", blog: "/blog/?app=1")
         let web = app.webViews.firstMatch
@@ -316,6 +316,11 @@ final class BlogLoadUITests: XCTestCase {
             XCTAssertFalse(back.exists, "a back chevron on the iPhone")
             logo.tap()
             XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "the logo did not return to the Blog page")
+            // The selected Blog tab tapped again leads to the Blog page as well (ios#481).
+            openArticle(more, in: web, app)
+            XCTAssertTrue(title.waitForExistence(timeout: 30), "article page not loaded a second time")
+            app.tabBars.buttons["Blog"].firstMatch.tap()
+            XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "the Blog tab tapped again did not return to the Blog page")
         }
     }
 

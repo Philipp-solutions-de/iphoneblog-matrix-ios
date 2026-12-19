@@ -36,3 +36,6 @@ BlogLoadUITests/testArticleHasAVisibleWayBackToTheBlogPage
 
 # The video page's comments sheet rests under the video, portrait and landscape (ios#454)
 MediathekUITests/testCommentsSheetLeavesTheVideoClear
+
+# Für dich: an entry read in its thread moves to the read part at once, under the gap (ios#467)
+ReadStateUITests/testAnEntryReadInItsThreadMovesToTheReadPartAtOnce

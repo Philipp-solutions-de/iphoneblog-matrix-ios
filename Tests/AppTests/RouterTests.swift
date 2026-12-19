@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class RouterTests: XCTestCase {
     /// Never more than 5 tabs, the search included: a sixth would go behind "Mehr" (Thorsten,
-    /// 2026-12-06: "Max 5, drop a tab"). Fails with the compiler flag TWO on: when "two" comes
+    /// 2026-12-06: "Max 5, drop a tab"). If #two (branch `two`, docs/two.md) comes
     /// back, Thorsten decides which tab gives way.
     func testNeverMoreThanFiveTabs() {
         XCTAssertLessThanOrEqual(Router.Tab.allCases.filter { !Router.wideTabs.contains($0) }.count, 5, "a sixth tab goes behind \"Mehr\" (the wide tabs are iPad only)")
@@ -15,28 +15,26 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(Router().tab, .blog)
     }
 
-    /// The selected Blog tab tapped again on the iPad's wide layout: out of a discussion, then
-    /// to the Blog list (ios#371). On the iPhone it changes nothing.
-    func testBlogTabTappedAgainLeadsBackOnlyWhenWide() {
-        let router = Router()
-        var homes = 0
-        router.blogHome = { homes += 1 }
-        router.tab = .blog
-        router.places.blogPath = [.article(URL(string: "https://beta.iphoneblog.de/a/")!)]
-        router.select(.blog)
-        XCTAssertEqual(router.places.blogPath.count, 1, "the iPhone's Blog tab popped the discussion")
-        XCTAssertEqual(homes, 0, "the iPhone's Blog tab went home")
-        router.wide = true
-        router.tab = .blog
-        router.select(.blog)
-        XCTAssertEqual(router.places.blogPath, [], "the discussion stays open")
-        XCTAssertEqual(homes, 0, "home before the discussion closed")
-        router.select(.blog)
-        XCTAssertEqual(homes, 1, "the Blog page did not go to its start")
-        router.select(.threads)
-        router.select(.blog)
-        XCTAssertEqual(homes, 1, "switching to the Blog tab went home")
-        XCTAssertEqual(router.tab, .blog)
+    /// The selected Blog tab tapped again, on the iPhone (ios#481) as on the iPad's wide layout
+    /// (ios#371): out of a discussion, then to the Blog list; switching to the tab changes nothing.
+    func testBlogTabTappedAgainLeadsBack() {
+        for wide in [false, true] {
+            let router = Router()
+            router.wide = wide
+            var homes = 0
+            router.blogHome = { homes += 1 }
+            router.tab = .blog
+            router.places.blogPath = [.article(URL(string: "https://beta.iphoneblog.de/a/")!)]
+            router.select(.blog)
+            XCTAssertEqual(router.places.blogPath, [], "the discussion stays open (wide: \(wide))")
+            XCTAssertEqual(homes, 0, "home before the discussion closed (wide: \(wide))")
+            router.select(.blog)
+            XCTAssertEqual(homes, 1, "the Blog page did not go to its start (wide: \(wide))")
+            router.select(.threads)
+            router.select(.blog)
+            XCTAssertEqual(homes, 1, "switching to the Blog tab went home (wide: \(wide))")
+            XCTAssertEqual(router.tab, .blog)
+        }
     }
 
     /// A thread opens over Chat in #one, from any tab but "Für dich", so back leads into the
@@ -47,7 +45,7 @@ final class RouterTests: XCTestCase {
         router.open(.thread(.init(roomID: "!a", rootEventID: "$root")))
         XCTAssertEqual(router.tab, .chat)
         XCTAssertEqual(router.places.chatPath, [.chat, .thread(Router.ThreadRoute(roomID: "!a", rootEventID: "$root"))])
-        XCTAssertEqual(router.selectedRoomID, "!a")
+        XCTAssertEqual(router.currentRoomID, "!a")
     }
 
     /// From "Für dich" the thread goes on top of it, so back returns to "Für dich", not into the
@@ -316,10 +314,9 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.places.chatPath, [])
     }
 
-    // MARK: Ich › Chat-Ansicht (#two)
+    // MARK: Element everywhere (#two is on its own branch, docs/two.md)
 
-    #if !TWO
-    /// Without the flag `TWO` the app is #one alone: Element everywhere, even with an "Eigen"
+    /// The app is #one alone: Element everywhere, even with an "Eigen"
     /// stored by an earlier TestFlight build, and a push, a link or Für dich opens in "one".
     func testWithoutTheFlagEverythingOpensInOne() {
         let key = "chat.views"
@@ -336,69 +333,6 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.places.chatPath, [.chat, .thread(.init(roomID: "!a", rootEventID: "$root"))])
         XCTAssertEqual(Router.tab(named: "two"), .blog, "no tab two to start in")
     }
-    #endif
-
-    #if TWO
-
-    /// With "Eigen", a push opens the thread in "two" on our own views; a tap in Für dich keeps
-    /// it in Für dich. With "Element" a room opens in "one". The switch is kept.
-    func testTheSwitchDecidesWhereFuerDichOpens() {
-        let before = ChatViewChoice.stored
-        defer { ChatViewChoice.stored = before }
-        let router = Router()
-        router.isMember = true
-        router.chatViews = .own
-        XCTAssertEqual(ChatViewChoice.stored, .own)
-        XCTAssertTrue(ChatScreens.current === ChatScreens.own)
-        router.tab = .forYou
-        router.open(.thread(.init(roomID: "!a", rootEventID: "$root")), from: .outside)
-        XCTAssertEqual(router.tab, .two)
-        XCTAssertEqual(router.places.twoPath, [.thread(.init(roomID: "!a", rootEventID: "$root"))])
-        XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"))
-
-        router.chatViews = .element
-        XCTAssertTrue(ChatScreens.current === ChatScreens.element)
-        router.tab = .forYou
-        router.open(.room("!b"))
-        XCTAssertEqual(router.tab, .chat)
-        XCTAssertEqual(router.places.chatPath, [.chat])
-    }
-
-    /// Inside "one" or "two" a tap stays in that tab, whatever the switch says; a push follows
-    /// the switch.
-    func testTheChatTabsKeepTheirOwnViews() {
-        let before = ChatViewChoice.stored
-        defer { ChatViewChoice.stored = before }
-        let router = Router()
-        router.isMember = true
-        router.chatViews = .element
-        router.tab = .two
-        router.open(.thread(.init(roomID: "!a", rootEventID: "$r")))
-        XCTAssertEqual(router.tab, .two)
-        XCTAssertEqual(router.places.chatPath, [])
-        XCTAssertTrue(ChatScreens.provider(for: .two) === ChatScreens.own)
-        XCTAssertTrue(ChatScreens.provider(for: .chat) === ChatScreens.element)
-
-        router.chatViews = .own
-        router.tab = .chat
-        router.open(.room("!b"))
-        XCTAssertEqual(router.tab, .chat)
-        router.open(.room("!c"), from: .outside)
-        XCTAssertEqual(router.tab, .two)
-        XCTAssertEqual(router.places.twoPath, [])
-        XCTAssertTrue(router.isOnScreen(roomID: "!c", threadRootEventID: nil))
-    }
-
-    /// Without #one there is no "two": the switch falls back to "one".
-    func testNoTwoForNonMembers() {
-        let before = ChatViewChoice.stored
-        defer { ChatViewChoice.stored = before }
-        let router = Router()
-        router.chatViews = .own
-        router.open(.room("!a"))
-        XCTAssertEqual(router.tab, .chat)
-    }
-    #endif
 
     /// Only http/https reach SafariView; mailto/tel go to the system; unsafe schemes are dropped.
     func testOpenExternalFiltersSchemes() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fails when a build carries #two, our own chat views (docs/two.md). #two is compiled only with
-# the flag TWO (scripts/build.sh, IPHONEBLOG_TWO=1); Thorsten, 2026-12-06: "All of two code
-# should be behind a compiler flag. The code musn't be in the release." fastlane's testflight
+# Fails when a build carries #two, our own chat views (docs/two.md). #two lives on the branch
+# `two`, not on main (#411); Thorsten, 2026-12-06: "The code musn't be in the release." This
+# guard stays so a merge from that branch cannot ship it unnoticed. fastlane's testflight
 # lane runs this between archive and upload, beside check-release-clean.sh.
 #   scripts/check-no-two.sh <path to .ipa or .app>
 # Swift keeps a type's name in the binary (its metadata and mangled symbols) even in a stripped

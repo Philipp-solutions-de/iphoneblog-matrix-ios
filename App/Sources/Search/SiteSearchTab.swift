@@ -161,7 +161,7 @@ struct SiteSearchResultsList: View {
     }
 }
 
-/// Alle · Beiträge · Videos · Links · Foyer (imported Slack messages are under Foyer, #310),
+/// Alle · Beiträge · Medien · Links · Foyer (imported Slack messages are under Foyer, #310),
 /// as a row of pills above the hits (no pills when only one would show, in one room), and
 /// before them the back button: iOS hides the navigation bar while the search is active, so
 /// it sits here, top left, as the system draws it (a 44 pt glass circle, #313).
@@ -182,7 +182,7 @@ struct SiteSearchScopePills: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .modifier(BackButtonSurface(glass: true))
+                    .modifier(BackButtonSurface())
                     .accessibilityLabel("Zurück")
                     .accessibilityIdentifier("site-search.back")
                     .padding(.leading, 16)

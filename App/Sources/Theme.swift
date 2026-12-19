@@ -87,8 +87,6 @@ enum Theme {
     static let cell = dynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
     /// The tab bar.
     static let tabBar = dynamic(light: 0xFAFAFA, dark: 0x1A1A1A)
-    /// Badge for "new, but not for you".
-    static let quietBadge = dynamic(light: 0xECEFF0, dark: 0x2A2A2A)
 
     /// Initials avatars: one colour per name, always the same. The brand teal and greys only
     /// (the colour rule above, ios#464: no other teal); white initials on each.
@@ -108,7 +106,6 @@ enum Theme {
         static let signInTitle = SwiftUI.Font.system(size: 30, weight: .semibold)
         /// "DISKUSSION", "MITTEILUNGEN": small capitals over a group.
         static let overline = SwiftUI.Font.system(size: 13, weight: .semibold)
-        static let sectionHeader = SwiftUI.Font.system(size: 13, weight: .semibold)
         static let rowTitle = SwiftUI.Font.system(size: 16)
         static let name = SwiftUI.Font.system(size: 15, weight: .semibold)
         static let time = SwiftUI.Font.system(size: 13)
@@ -137,11 +134,7 @@ enum Theme {
         static let avatarCornerFraction: CGFloat = 0.225
         static let profileAvatar: CGFloat = 58
         static let signInLogo: CGFloat = 96
-        static let rowIcon: CGFloat = 28
-        static let headerAvatar: CGFloat = 36
-        static let badgeHeight: CGFloat = 18
         static let unreadDot: CGFloat = 9
-        static let searchHeight: CGFloat = 38
         static let buttonHeight: CGFloat = 50
         static let smallButtonHeight: CGFloat = 44
         static let corner: CGFloat = 14

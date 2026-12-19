@@ -285,8 +285,6 @@ final class MediathekUITests: XCTestCase {
         let app = try launch([:])
         try openTab("Für dich", in: app)
         let row = app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", "Karte Antwort \(stamp)")).firstMatch
-        let fold = app.buttons["foryou.readToggle"]
-        if !row.waitForExistence(timeout: 30), fold.exists { fold.tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in Für dich")
         row.tap()
         try checkRoomLinkOpensTheRoom(app, shot: "foryou-thread-room")

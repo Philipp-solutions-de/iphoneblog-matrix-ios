@@ -276,6 +276,106 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "discussion-mention-hint")
     }
 
+    /// A comment deleted under a blog post stays deleted after going back and opening
+    /// Mitdiskutieren again (ios#476; tester report, 2026-12-19, iPhone and iPad). Deleted a
+    /// moment after it was sent, while the app still draws it from its own book of sent replies.
+    func testMemberDeletedCommentStaysDeletedRightAfterSending() throws {
+        let app = try openMemberDiscussion()
+        let composer = app.textViews["room-message_composer"].firstMatch
+        composer.tap()
+        let marker = "sofort\(Int.random(in: 1000...9999))"
+        composer.typeText("Gleich weg \(marker)")
+        app.buttons["room-send_button"].tap()
+        let sent = comment(app, marker)
+        XCTAssertTrue(sent.waitForExistence(timeout: 30), "the comment did not show")
+        deleteNewest(app, sent, confirmation: false)
+        reopenAndCheckGone(app, marker)
+    }
+
+    /// The same for an older comment of one's own, on the server before the app started (ios#476).
+    func testMemberDeletedOlderCommentStaysDeleted() throws {
+        let me = try TestServer.signIn(1)
+        defer { me.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
+        let marker = "alt\(Int.random(in: 1000...9999))"
+        try me.send("Schon älter \(marker)", in: room, thread: root)
+        let app = try openMemberDiscussion()
+        let old = comment(app, marker)
+        XCTAssertTrue(old.waitForExistence(timeout: 30), "the older comment does not show")
+        sleep(2)
+        deleteNewest(app, old, confirmation: true)
+        reopenAndCheckGone(app, marker)
+    }
+
+    /// A comment deleted elsewhere (the web chat) while its discussion was open before: the
+    /// reopened discussion does not show it (ios#476).
+    func testMemberCommentDeletedElsewhereStaysDeleted() throws {
+        let me = try TestServer.signIn(1)
+        defer { me.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
+        let marker = "web\(Int.random(in: 1000...9999))"
+        let event = try me.send("Vom Web gelöscht \(marker)", in: room, thread: root)
+        let app = try openMemberDiscussion()
+        XCTAssertTrue(comment(app, marker).waitForExistence(timeout: 30), "the comment does not show")
+        swipeBackFromLeftEdge(app)
+        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+        _ = try me.redact(event, in: room)
+        sleep(5) // a sync pass brings the redaction
+        reopenAndCheckGone(app, marker, goBack: false)
+    }
+
+    private func openMemberDiscussion() throws -> XCUIApplication {
+        let app = try launch(member: true)
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.links["Diskussion 1"].waitForExistence(timeout: 30))
+        waitForSession(app)
+        web.links["Diskussion 1"].tap()
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 60), "no composer")
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 30), "the composer takes no tap")
+        return app
+    }
+
+    private func comment(_ app: XCUIApplication, _ marker: String) -> XCUIElement {
+        app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
+    }
+
+    /// Long-presses the newest comment, just above the composer, and deletes it. A comment the
+    /// app still draws from its book goes without the confirmation (a send-queue abort).
+    private func deleteNewest(_ app: XCUIApplication, _ shown: XCUIElement, confirmation: Bool) {
+        let composer = app.textViews["room-message_composer"].firstMatch
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48)).press(forDuration: 1.2)
+        let remove = app.buttons["Nachricht entfernen"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 15), "no Nachricht entfernen in the own comment's menu")
+        remove.tap()
+        let confirm = app.buttons.matching(NSPredicate(format: "label == %@", "Entfernen")).firstMatch
+        if confirm.waitForExistence(timeout: confirmation ? 10 : 3) {
+            confirm.tap()
+        } else {
+            XCTAssertFalse(confirmation, "no confirmation")
+        }
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: shown)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, "the deleted comment still shows its text")
+    }
+
+    /// Back once, then Mitdiskutieren again: the deleted comment's text is not there.
+    private func reopenAndCheckGone(_ app: XCUIApplication, _ marker: String, goBack: Bool = true, line: UInt = #line) {
+        if goBack {
+            sleep(2)
+            swipeBackFromLeftEdge(app)
+            XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForNonExistence(timeout: 5), "swipe did not go back")
+        }
+        app.webViews.firstMatch.links["Diskussion 1"].tap()
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 60), "the discussion did not open again")
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 30), "the reopened discussion takes no tap")
+        sleep(5)
+        attach(app, "member-deleted-reopened-\(marker)")
+        XCTAssertFalse(comment(app, marker).exists, "the deleted comment came back after opening Mitdiskutieren again",
+                       line: line)
+    }
+
     /// A discussion without replies shows one calm note right under the header, and no date
     /// divider and no "Noch keine Antworten" at the bottom above the reply field (#320).
     func testMemberSeesAnEmptyDiscussionNoteUnderTheHeader() throws {

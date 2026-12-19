@@ -36,8 +36,45 @@ final class ReadStateUITests: XCTestCase {
         app = launch(tab: "mentions")
         let again = self.row(app, "Lesetest Thread \(stamp)")
         XCTAssertTrue(reveal(again, timeout: 120), "the mention left @Mentions")
-        sleep(3)
-        XCTAssertFalse(again.label.contains("ungelesen"), "unread again after a relaunch")
+        assertStays(for: 3, "unread again after a relaunch") { !again.label.contains("ungelesen") }
+    }
+
+    // ios#467: a thread mention opened from Für dich is read the moment you are back: it sits in
+    // the read part, under the gap, without leaving the tab; read entries need no tap to show. On
+    // the iPad the thread opens beside the list, and the entry moves while it is open.
+    func testAnEntryReadInItsThreadMovesToTheReadPartAtOnce() throws {
+        let (me, other) = try accounts()
+        defer { me.signOut(); other.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try other.send("Sofort Wurzel \(stamp)", in: room)
+        try other.send("Sofort Thread \(stamp)", in: room, mention: me.userID, thread: root)
+        // Another one that stays unread, newer, so the unread part is not empty and the gap shows.
+        let otherRoot = try other.send("Bleibt Wurzel \(stamp)", in: room)
+        try other.send("Bleibt neu \(stamp)", in: room, mention: me.userID, thread: otherRoot)
+
+        let app = launch(tab: "mentions")
+        let row = self.row(app, "Sofort Thread \(stamp)")
+        let stays = self.row(app, "Bleibt neu \(stamp)")
+        XCTAssertTrue(row.waitForExistence(timeout: 120) && stays.waitForExistence(timeout: 30), "the mentions are not in Für dich")
+        XCTAssertTrue(row.label.contains("ungelesen"), "the mention is not unread to start with")
+        row.tap()
+        // The thread's composer: the iPad's thread beside the list has no header bar.
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
+        sleep(2)
+        if UIDevice.current.userInterfaceIdiom != .pad {
+            // A swipe while the thread still loads its root can come to nothing: again, up to three times.
+            for _ in 0..<3 where app.textViews["Antworten…"].exists { goBack(app) }
+            XCTAssertFalse(app.textViews["Antworten…"].exists, "still in the thread after going back")
+        }
+
+        let gap = app.descendants(matching: .any)["foryou.readGap"]
+        let moved = waitFor(20) {
+            gap.exists && row.exists && !row.label.contains("ungelesen") && row.frame.minY > gap.frame.minY
+        }
+        attach(app, "foryou-read-at-once")
+        XCTAssertTrue(moved, "back from its thread, the entry is not in the read part under the gap")
+        XCTAssertTrue(stays.frame.maxY <= gap.frame.minY + 1, "the unread entry is not above the gap")
+        XCTAssertFalse(app.buttons["foryou.readToggle"].exists, "read entries are folded away")
     }
 
     // 2) @Mentions → a mention in the room's own timeline → back: read, on the server too (so
@@ -69,8 +106,7 @@ final class ReadStateUITests: XCTestCase {
         app = launch(tab: "mentions")
         let again = self.row(app, "Lesetest Raum \(stamp)")
         XCTAssertTrue(reveal(again, timeout: 120), "the mention left @Mentions")
-        sleep(3)
-        XCTAssertFalse(again.label.contains("ungelesen"), "unread again after a relaunch")
+        assertStays(for: 3, "unread again after a relaunch") { !again.label.contains("ungelesen") }
     }
 
     // 5) The other way round: read elsewhere (a second client) → the iPhone clears both kinds.
@@ -111,7 +147,6 @@ final class ReadStateUITests: XCTestCase {
         app.tabBars.buttons["Ich"].tap()
         sleep(1)
         let mention = try other.send("Danach \(stamp)", in: room, mention: me.userID)
-        sleep(5) // sync brings it; the room's timeline is not on screen
         app.tabBars.buttons["Für dich"].tap()
         let row = self.row(app, "Danach \(stamp)")
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the mention is not in @Mentions")
@@ -132,9 +167,6 @@ final class ReadStateUITests: XCTestCase {
 
         let app = launch(tab: "foryou")
         XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
-        // Für dich is an inbox (design A2, 2026-12-06): read entries fold under "Gelesen".
-        let fold = app.buttons["foryou.readToggle"]
-        if fold.waitForExistence(timeout: 30) { fold.tap() }
         let threadRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mein Thread \(stamp)")).firstMatch
         XCTAssertTrue(threadRow.waitForExistence(timeout: 30), "the thread is not in Für dich › Threads")
         let unread = NSPredicate(format: "label CONTAINS 'ungelesen'")
@@ -219,30 +251,23 @@ final class ReadStateUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
-    /// Read: the row shows without "ungelesen". Für dich is an inbox (design A2, 2026-12-06): a
-    /// read entry moves under the folded "Gelesen" once the tab shows again, so the fold opens
-    /// (once) when the row is gone.
+    /// Read: the row shows without "ungelesen" (in the read part under the gap, ios#467).
     private func waitUntilRead(_ row: XCUIElement, timeout: TimeInterval = 20) -> Bool {
-        let end = Date().addingTimeInterval(timeout)
-        var opened = false
-        while Date() < end {
-            if row.exists {
-                if !row.label.contains("ungelesen") { return true }
-            } else if !opened {
-                let fold = XCUIApplication().buttons["foryou.readToggle"]
-                if fold.exists { fold.tap(); opened = true }
-            }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        return false
+        waitFor(timeout) { row.exists && !row.label.contains("ungelesen") }
     }
 
-    /// The row in the list, opening the folded "Gelesen" if it is not among the new ones.
+    /// The row in the list, read or not: no fold since ios#467.
     private func reveal(_ row: XCUIElement, timeout: TimeInterval) -> Bool {
-        if row.waitForExistence(timeout: min(timeout, 5)) { return true }
-        let fold = XCUIApplication().buttons["foryou.readToggle"]
-        if fold.waitForExistence(timeout: timeout) { fold.tap() }
-        return row.waitForExistence(timeout: timeout)
+        row.waitForExistence(timeout: timeout)
+    }
+
+    private func waitFor(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return condition()
     }
 
     private func mentionsBadge(_ app: XCUIApplication) -> Int? {
