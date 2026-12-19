@@ -582,6 +582,16 @@ final class EpisodesModel: ObservableObject {
         return live
     }
 
+    /// An article page opened before #one loaded its list (ios#486: the comments page's red
+    /// headline): loads the list once, unless a load is under way or one has answered already.
+    func loadUnlessUnderWay() async {
+        guard !hasLoaded, loads == 0 else { return }
+        await load()
+    }
+
+    /// Whether the article on `page` is one of this list's episodes (`isOneArticle(_:in:)`).
+    func isOneArticle(_ page: URL?) -> Bool { Self.isOneArticle(page, in: episodes) }
+
     func load() async {
         lastLoad = .now
         loads += 1

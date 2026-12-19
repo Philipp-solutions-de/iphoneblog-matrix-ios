@@ -70,12 +70,11 @@ struct DiscussionView: View {
             // No thread file yet (a new thread, or none): no empty title line.
             if page != nil || state == .loading {
                 Button(action: openArticle) {
-                    Text(page?.root.title ?? " ")
+                    headlineTint(Text(page?.root.title ?? " ")
                         .font(.system(size: 22))
-                        .foregroundStyle(Theme.articleHeadline(isOne: isOneArticle))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .redacted(reason: page == nil ? .placeholder : [])
+                        .redacted(reason: page == nil ? .placeholder : []))
                 }
                 .buttonStyle(.plain)
                 .disabled(page?.root.link == nil)
@@ -95,9 +94,14 @@ struct DiscussionView: View {
         .padding(.bottom, 14)
     }
 
-    /// A #one article's headline is red (ios#486), from the episode list the #one tab loaded.
-    private var isOneArticle: Bool {
-        EpisodesModel.isOneArticle(page?.root.link.flatMap(URL.init(string:)), in: EpisodesModel.current?.episodes ?? [])
+    /// Red for a #one article (ios#486), by the account's episode list; teal without one (signed out).
+    @ViewBuilder
+    private func headlineTint(_ title: some View) -> some View {
+        if let episodes = session?.episodes ?? EpisodesModel.current {
+            title.modifier(ArticleHeadlineTint(page: page?.root.link.flatMap(URL.init(string:)), episodes: episodes))
+        } else {
+            title.foregroundStyle(Theme.articleHeadline(isOne: false))
+        }
     }
 
     /// The card's article in the Blog tab's web view, which is under this page.
@@ -432,5 +436,19 @@ struct FullPictureView: View {
                 .toolbarBackground(.visible, for: .navigationBar)
         }
         .accessibilityIdentifier("discussion.fullPicture")
+    }
+}
+
+/// The headline's tint (ios#486): red for a #one article. It watches the account's episode list,
+/// so the headline turns red when the list arrives, and starts that list's load if the page opened
+/// before #one did (the same model, no second load while one runs).
+private struct ArticleHeadlineTint: ViewModifier {
+    let page: URL?
+    @ObservedObject var episodes: EpisodesModel
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Theme.articleHeadline(isOne: episodes.isOneArticle(page)))
+            .task { await episodes.loadUnlessUnderWay() }
     }
 }
