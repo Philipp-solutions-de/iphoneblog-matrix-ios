@@ -250,6 +250,10 @@ final class OneHubUITests: XCTestCase {
         pictures += app.descendants(matching: .any).matching(identifier: "one.coverflow").allElementsBoundByIndex
             .map { $0.frame.insetBy(dx: -4, dy: -34) }
         pictures += app.descendants(matching: .any).matching(identifier: "episode.play").allElementsBoundByIndex.map(\.frame)
+        // Weiterschauen's posters (#398), each with its progress bar along the foot: the bar is
+        // the iPhoneBlog red by decision (Thorsten, 2026-12-06), as on every poster.
+        pictures += app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '.continue.episode'")).allElementsBoundByIndex
+            .map { CGRect(x: $0.frame.minX - 4, y: $0.frame.minY - 4, width: $0.frame.width + 8, height: $0.frame.width * 9 / 16 + 8) }
         // The video page plays as it opens (2026-12-09): its 16:9 picture above the title.
         let episodeTitle = app.staticTexts["episode.title"]
         if episodeTitle.exists {
