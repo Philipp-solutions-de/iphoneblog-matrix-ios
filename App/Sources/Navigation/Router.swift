@@ -34,6 +34,12 @@ final class Router: ObservableObject {
     enum DiscussionRoute: Hashable {
         case article(URL)
         case thread(rootEventID: String)
+
+        /// The article, for a route that names one.
+        var articleURL: URL? {
+            if case .article(let url) = self { return url }
+            return nil
+        }
     }
 
     /// One step in the #one tab, on top of the hub (variant A, Thorsten 2026-11-18).

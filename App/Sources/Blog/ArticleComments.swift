@@ -74,7 +74,7 @@ struct ArticleComments: View {
             ForEach(replies, id: \.eventId) { reply in
                 // A picture opens the discussion, where it opens full size: the footer lives in
                 // the web view, which cannot present the picture sheet.
-                CommentRow(reply: reply) { _ in openDiscussion() }
+                CommentRow(reply: reply, open: { _ in openDiscussion() }, router: router, article: article)
             }
         case .empty:
             note("Noch keine Kommentare.")
