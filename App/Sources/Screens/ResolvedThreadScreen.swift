@@ -96,7 +96,7 @@ struct ResolvedThreadScreen: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .modifier(BackButtonSurface(glass: true))
+            .modifier(BackButtonSurface())
             .accessibilityLabel("Zurück")
             .accessibilityIdentifier("thread.back")
             ThreadHeader(thread: thread, session: session, router: router)
@@ -104,7 +104,7 @@ struct ResolvedThreadScreen: View {
             ThreadNameMenu(thread: thread, session: session, mayRename: mayRename)
                 .font(.system(size: 20))
                 .frame(width: 44, height: 44)
-                .modifier(BackButtonSurface(glass: true))
+                .modifier(BackButtonSurface())
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)

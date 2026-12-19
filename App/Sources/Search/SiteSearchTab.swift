@@ -182,7 +182,7 @@ struct SiteSearchScopePills: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .modifier(BackButtonSurface(glass: true))
+                    .modifier(BackButtonSurface())
                     .accessibilityLabel("Zurück")
                     .accessibilityIdentifier("site-search.back")
                     .padding(.leading, 16)
