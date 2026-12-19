@@ -44,7 +44,6 @@ struct PreparedMedia: Identifiable, Sendable {
 
 enum MediaPreparerError: Error {
     case unreadableImage
-    case videoExportFailed
 }
 
 enum MediaPreparer {

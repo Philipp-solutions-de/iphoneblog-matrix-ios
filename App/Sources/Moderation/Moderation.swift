@@ -44,11 +44,6 @@ enum Moderation {
         (try? JSONSerialization.data(withJSONObject: ["reason": reason])) ?? Data()
     }
 
-    /// Whether this person may be reported or blocked from this account: never oneself.
-    static func canModerate(userID: String, ownUserID: String) -> Bool {
-        userID != ownUserID && userID.hasPrefix("@")
-    }
-
     /// The address shown in Ich and as the App Store's support address for moderation: Alex,
     /// who also receives every report by mail (decided 2026-11-16). The row is hidden while it
     /// is nil.

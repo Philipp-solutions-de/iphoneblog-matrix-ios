@@ -58,7 +58,6 @@ struct OwnMediaImage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
-    @State private var showsFull = false
     @State private var failed = false
 
     private var display: CGSize {

@@ -31,12 +31,6 @@ final class ModerationTests: XCTestCase {
         XCTAssertEqual(json, ["reason": "Spam oder Werbung"])
     }
 
-    /// The guard fires: nobody reports or blocks themselves.
-    func testNobodyModeratesThemselves() {
-        XCTAssertFalse(Moderation.canModerate(userID: "@kyrios:iphoneblog.de", ownUserID: "@kyrios:iphoneblog.de"))
-        XCTAssertTrue(Moderation.canModerate(userID: "@anna.mueller:iphoneblog.de", ownUserID: "@kyrios:iphoneblog.de"))
-    }
-
     func testDeletionOpensTheWebsitePageInAppView() {
         XCTAssertEqual(AccountDeletionView.deletionURL(blogBase: URL(string: "https://www.iphoneblog.de/")!),
                        URL(string: "https://www.iphoneblog.de/konto/loeschen/?app=1"))

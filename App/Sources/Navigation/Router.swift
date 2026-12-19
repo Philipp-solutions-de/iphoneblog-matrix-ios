@@ -166,8 +166,6 @@ final class Router: ObservableObject {
         }
     }
     private static let lastRoomKey = "one.lastRoom"
-    /// The room on screen in #one, if any.
-    var selectedRoomID: String? { currentRoomID }
 
     /// The episode open in its page: a layer above every tab and the tab bar, not a page pushed
     /// on a tab, after YouTube (Thorsten, 2026-12-09). Closing it shows exactly the screen it

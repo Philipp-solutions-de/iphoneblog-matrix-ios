@@ -47,7 +47,7 @@ final class RouterTests: XCTestCase {
         router.open(.thread(.init(roomID: "!a", rootEventID: "$root")))
         XCTAssertEqual(router.tab, .chat)
         XCTAssertEqual(router.places.chatPath, [.chat, .thread(Router.ThreadRoute(roomID: "!a", rootEventID: "$root"))])
-        XCTAssertEqual(router.selectedRoomID, "!a")
+        XCTAssertEqual(router.currentRoomID, "!a")
     }
 
     /// From "Für dich" the thread goes on top of it, so back returns to "Für dich", not into the

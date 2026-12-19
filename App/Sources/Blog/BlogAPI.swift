@@ -16,11 +16,6 @@ enum GuestAPI {
         let links: [String: String]
     }
 
-    struct ThreadsPage: Decodable {
-        let threads: [Thread]
-        let next: String?
-    }
-
     struct ThreadPage: Decodable {
         let root: Thread
         let replies: [Reply]
@@ -70,15 +65,6 @@ enum GuestAPI {
         let thumbnailUrl: URL?
         let thumbnailW: Int?
         let thumbnailH: Int?
-    }
-
-    /// The bot's field on every article root event: `de.iphoneblog.article`.
-    struct ArticleField: Decodable {
-        let title: String?
-        let link: String?
-        let teaser: String?
-        let imageUrl: String?
-        let publishedTs: Int64?
     }
 }
 
