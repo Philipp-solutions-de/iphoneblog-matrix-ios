@@ -39,6 +39,9 @@ enum Theme {
     /// highlight behind rooms with new posts, their counts, the tab's badge in the tab bar, the
     /// Videos list's top lines (#302). The blog's $goldcolor, #EB686E, in both modes.
     static let oneAccent = coral
+    /// The #one red of design C3 (ios#460, Thorsten 2026-12-18): the "#one" title, the dot for
+    /// news and the mention bubble. #DA505A light (white on it 4.0:1), the blog's #EB686E dark.
+    static let oneRed = dynamic(light: 0xDA505A, dark: 0xEB686E)
     /// Behind a room tile with new posts on the #one hub: a breath of the #one red.
     static let oneHighlight = coralSoft
     /// #one's colour rules (Kyrios, 2026-12-05, after Alex O.'s proposal): red only for the
@@ -91,6 +94,9 @@ enum Theme {
         static let screenTitle = SwiftUI.Font.system(size: 30, weight: .semibold)
         /// A tab's name in its navigation bar (TabTitleLabel, #200).
         static let tabTitle = SwiftUI.Font.system(size: 34, weight: .bold)
+        /// "#one" in design C3 (ios#460): 20 % lighter than 800, weight 640 (UIKit 0.34, between
+        /// semibold 0.3 and bold 0.4).
+        static let oneTitle = SwiftUI.Font(UIFont.systemFont(ofSize: 34, weight: UIFont.Weight(rawValue: 0.34)))
         static let signInTitle = SwiftUI.Font.system(size: 30, weight: .semibold)
         /// "DISKUSSION", "MITTEILUNGEN": small capitals over a group.
         static let overline = SwiftUI.Font.system(size: 13, weight: .semibold)

@@ -56,10 +56,7 @@ struct FoyerTab: View {
                     // hairline from the name on, as Mail draws it, but none touching the teal.
                     .listRowBackground(
                         ZStack(alignment: .bottom) {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(chosen ? Theme.teal : .clear)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
+                            FoyerRoomRow.ground(chosen: chosen)
                             if !railOnly, !chosen, !nextIsChosen(room), room.id != rooms.last?.id {
                                 Rectangle().fill(Color(.separator))
                                     .frame(height: 1 / 3)
@@ -180,51 +177,150 @@ private struct FoyerRoomRow: View {
     /// Philip's symbol, the same in every view (OneRoomIcon).
     private var icon: Image { OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name)) }
 
-    private var unread: Bool { (summary?.unreadMessages ?? 0) > 0 || (summary?.unreadMentions ?? 0) > 0 }
+    private var unread: Bool { Self.isNew(summary) }
+    private var mentions: Int { summary?.unreadMentions ?? 0 }
+
+    static func isNew(_ summary: RoomSummary?) -> Bool {
+        (summary?.unreadMessages ?? 0) > 0 || (summary?.unreadMentions ?? 0) > 0 || summary?.isMarkedUnread == true
+    }
+
+    /// The row's ground: teal for the open room.
+    static func ground(chosen: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(chosen ? Theme.teal : .clear)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+    }
+
+    /// A mention's red bubble with the count only (ios#460, design C3); white with red on the
+    /// open room.
+    private func mentionBubble(_ size: CGFloat) -> some View {
+        Text(OneRooms.count(mentions))
+            .font(.system(size: size, weight: .bold).monospacedDigit())
+            .foregroundStyle(chosen ? Theme.oneRed : .white)
+            .padding(.horizontal, 6)
+            .frame(minWidth: size + 8, minHeight: size + 8)
+            .background(chosen ? Color.white : Theme.oneRed, in: Capsule())
+    }
+
+    /// Something new without a mention: the red dot, white on the open room.
+    private var dot: some View {
+        Circle().fill(chosen ? Color.white : Theme.oneRed).frame(width: 10, height: 10)
+    }
+
+    private var label: String {
+        let name = Self.hashName(self.name)
+        if mentions > 0 { return name + (mentions == 1 ? ", 1 Erwähnung" : ", \(mentions) Erwähnungen") }
+        let count = summary?.unreadMessages ?? 0
+        if count > 0 { return name + ", \(count) ungelesen" }
+        return unread ? name + ", neu" : name
+    }
 
     var body: some View {
         if iconOnly {
             icon
                 .font(.title3)
-                .foregroundStyle(chosen ? .white : Theme.teal)
+                .foregroundStyle(chosen ? .white : Theme.ink2)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .overlay(alignment: .topTrailing) {
-                    if unread { Circle().fill(Theme.teal).frame(width: 8, height: 8) }
+                    // The dot on the centre a one-digit bubble has (C3, 2026-12-18).
+                    if mentions > 0 {
+                        mentionBubble(10).offset(x: 4, y: -4)
+                    } else if unread {
+                        dot
+                    }
                 }
-                .accessibilityLabel(Self.hashName(name))
+                .accessibilityLabel(label)
                 .accessibilityIdentifier("foyer.room.\(name)")
         } else {
             row
         }
     }
 
+    /// C3: grey icon, the name bold and ink for read and new; the dot or the bubble centred in
+    /// one 28 pt slot, so they line up from row to row (Thorsten, 2026-12-18: "Center above").
     private var row: some View {
         Label {
             HStack {
                 Text(Self.hashName(name))
+                    .fontWeight(.bold)
+                    .foregroundStyle(chosen ? .white : Theme.ink)
                 Spacer()
-                if let summary, summary.unreadMentions > 0 {
-                    Text("@").font(.subheadline.weight(.bold)).foregroundStyle(chosen ? .white : Theme.teal)
-                } else if let summary, summary.unreadMessages > 0 {
-                    // A count in a round badge, as Mail and Messages mark unread.
-                    Text(summary.unreadMessages > 99 ? "99+" : "\(summary.unreadMessages)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(chosen ? Theme.teal : .white)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(chosen ? Color.white : Theme.teal, in: Capsule())
+                Group {
+                    if mentions > 0 {
+                        mentionBubble(12)
+                    } else if unread {
+                        dot
+                    }
                 }
+                .frame(width: 28)
             }
         } icon: {
             icon.font(.system(size: 16))
+                .foregroundStyle(chosen ? .white : Theme.ink2)
         }
         .foregroundStyle(chosen ? .white : .primary)
         .tint(chosen ? .white : Theme.teal)
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(label)
         .accessibilityIdentifier("foyer.room.\(name)")
     }
 }
+
+#if DEBUG
+/// ios#460: the Foyer's sidebar, as a list and as the icon rail, with a fixed mix of states for
+/// the design page. Laid out as the List does (insets 22/14, Mail's hairline from the name on),
+/// since ImageRenderer draws no List. Rendered by OneMarksGalleryTests.
+struct FoyerMarksGallery: View {
+    private static let rooms: [(ChatSession.OneRoom, RoomSummary)] = [
+        ("allgemein", 0, 0), ("software", 12, 0), ("entertainment", 4, 1), ("market", 9, 3), ("bugs", 0, 0), ("releases", 2, 0),
+    ].map { name, unread, mentions in
+        var summary = RoomSummary(id: name, name: name, isDirect: false)
+        summary.unreadMessages = unread
+        summary.sdkMentions = mentions
+        return (ChatSession.OneRoom(id: name, name: name, topic: nil, locked: false), summary)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            card(width: 240, title: "Foyer", rail: false)
+            card(width: 76, title: " ", rail: true)
+        }
+        .padding(16)
+        .background(Color(.systemGroupedBackground))
+    }
+
+    private func card(width: CGFloat, title: String, rail: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.largeTitle.bold()).padding(.horizontal, 20).padding(.bottom, 12)
+            VStack(spacing: 0) {
+                ForEach(Array(Self.rooms.enumerated()), id: \.offset) { index, pair in
+                    let chosen = index == 0
+                    FoyerRoomRow(room: pair.0, summary: pair.1, iconOnly: rail, chosen: chosen)
+                        .padding(.leading, rail ? 8 : 22).padding(.trailing, rail ? 8 : 14)
+                        .frame(minHeight: 44)
+                        .background(
+                            ZStack(alignment: .bottom) {
+                                FoyerRoomRow.ground(chosen: chosen)
+                                if !rail, !chosen, index != Self.rooms.count - 1 {
+                                    Rectangle().fill(Color(.separator)).frame(height: 1 / 3)
+                                        .padding(.leading, 58).padding(.trailing, 14)
+                                }
+                            }
+                        )
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 22)
+        .frame(width: width, height: 420, alignment: .top)
+        .background(Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x1C1C1E) : .white }))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+}
+#endif
 
 /// Threads: every thread you take part in, newest activity first, beside the open one, as the
 /// web chat has it (Thorsten, 2026-12-10). A tap in the list opens the thread on the right

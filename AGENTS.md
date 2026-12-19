@@ -43,8 +43,8 @@ loop in short:
 sessions. Comment when something lands, move the Status, and close only with proof that the
 change works where the user sees it.
 
-**Feature freeze from the morning of 2026-12-10 until the go-live on 2026-12-24:** only bugs,
-UI bugs and visual flaws included. New features, Thorsten's own too, get `after-launch` and wait.
+**No feature freeze.** Thorsten lifted it on 2026-12-15 and decides when one starts again; until he
+says so, features and bugs go in as usual.
 
 This repository's beads: prefix `ios`. They are kept in `refs/dolt/data` on the private hub
 repository, not here, so agents' notes stay private (`.beads/config.yaml`, `sync.remote`). The

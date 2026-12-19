@@ -121,7 +121,8 @@ struct OneHubTitleBar: ViewModifier {
     private var title: some View {
         // The one red word in the tab (Thorsten, 2026-12-04): everything else is teal.
         // The tab title every tab has (#200); "#one" keeps its red.
-        TabTitleLabel(text: "#one", id: "one", color: Theme.coral)
+        // Design C3 (ios#460): the C3 red at weight 640.
+        TabTitleLabel(text: "#one", id: "one", color: Theme.oneRed, font: Theme.Font.oneTitle)
             #if DEBUG
             // Design variants for audio against video in the cover flow (Thorsten, 2026-12-06),
             // to compare on the phone: a long press on "#one" picks one.
@@ -1139,8 +1140,8 @@ extension OneRooms {
                       videos: Bool, wide: Bool) -> [Item] {
         var items: [Item] = []
         if videos {
-            items.append(.init(id: "videos", name: "Alle Videos und Wochenrückblicke", threads: true, wide: wide,
-                               badge: 0, mention: false, accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
+            items.append(.init(id: "videos", name: "Videos und Wochenrückblicke", threads: true, wide: wide,
+                               badge: 0, mentions: 0, accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
         }
         // Every named thread is listed.
         let rooms = Set(session.oneRooms.map(\.id))
@@ -1149,13 +1150,13 @@ extension OneRooms {
         if !threads.isEmpty || named {
             items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
                                // As the Threads list and Für dich: a thread marked "ungelesen" counts (hub#54).
-                               badge: threads.filter(forYou.isUnread).count, mention: false,
+                               badge: threads.filter(forYou.isUnread).count, mentions: 0,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
         for room in session.oneRooms {
             let found = roomList.rooms.first { $0.id == room.id }
             items.append(.init(id: room.id, name: room.name, threads: false,
-                               badge: found?.unreadMessages ?? 0, mention: (found?.unreadMentions ?? 0) > 0,
+                               badge: found?.unreadMessages ?? 0, mentions: found?.unreadMentions ?? 0,
                                accessibilityID: "one.room.\(room.name)") { [router] in router.openChat(roomID: room.id) })
         }
         return items
@@ -1169,10 +1170,14 @@ struct OneRooms: View {
         let threads: Bool
         /// Full width at half height, above the rooms (videos, Threads).
         var wide = false
+        /// New messages (a room) or threads with new replies (Threads).
         let badge: Int
-        let mention: Bool
+        /// Unread mentions of you in it.
+        let mentions: Int
         let accessibilityID: String
         let open: () -> Void
+
+        var mention: Bool { mentions > 0 }
     }
 
     let items: [Item]
@@ -1200,26 +1205,18 @@ struct OneRooms: View {
 
     /// A full-width tile at half a room tile's height: icon, name, badge, chevron.
     private func wideTile(_ item: Item) -> some View {
-        let unread = item.badge > 0
-        return HStack(spacing: 12) {
+        HStack(spacing: 12) {
             OneRoomIcon.image(Self.symbol(item))
                 .font(.system(size: 20))
-                .foregroundStyle(Theme.coral)
+                .foregroundStyle(iconColor(item))
                 .frame(width: 28)
                 .accessibilityHidden(true)
             Text(item.name)
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Theme.ink)
+                .font(.system(size: 17, weight: nameWeight(item)))
+                .foregroundStyle(nameColor(item))
                 .lineLimit(1)
             Spacer(minLength: 0)
-            if unread {
-                Text(item.badge > 99 ? "99+" : "\(item.badge)")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .frame(minWidth: 22, minHeight: 22)
-                    .background(Theme.oneAccent, in: Capsule())
-            }
+            mark(item)
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.ink3)
@@ -1228,47 +1225,77 @@ struct OneRooms: View {
         .padding(.horizontal, 14)
         // 20 % above half a room tile (Thorsten, 2026-12-06).
         .frame(maxWidth: .infinity, minHeight: 55, maxHeight: 55)
-        .background(unread ? Theme.oneHighlight : Theme.surface, in: CardShape.shape)
+        .background(background(item), in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.name + (unread ? ", \(item.badge) ungelesen" : ""))
+        .accessibilityLabel(accessibilityText(item, name: item.name))
     }
 
     private func tile(_ item: Item) -> some View {
-        let unread = item.badge > 0
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 OneRoomIcon.image(Self.symbol(item))
                     .font(.system(size: 22))
                     // The tiles' icons in the #one red, their "#" grey (Thorsten, 2026-12-06).
-                    .foregroundStyle(Theme.coral)
+                    .foregroundStyle(iconColor(item))
                     .frame(height: 26)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
-                if unread {
-                    Text((item.mention ? "@" : "") + (item.badge > 99 ? "99+" : "\(item.badge)"))
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .frame(minWidth: 22, minHeight: 22)
-                        .background(Theme.oneAccent, in: Capsule())
-                }
+                mark(item)
             }
             Spacer(minLength: 8)
             (item.threads ? Text(item.name) : Text("#" + item.name))
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Theme.ink)
+                .font(.system(size: 17, weight: nameWeight(item)))
+                .foregroundStyle(nameColor(item))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 83, maxHeight: 83, alignment: .topLeading)
-        .background(unread ? Theme.oneHighlight : Theme.surface, in: CardShape.shape)
+        .background(background(item), in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((item.threads ? item.name : "#" + item.name)
-                            + (unread ? ", \(item.badge) ungelesen" + (item.mention ? ", mit Erwähnung" : "") : ""))
+        .accessibilityLabel(accessibilityText(item, name: item.threads ? item.name : "#" + item.name))
     }
+
+    // MARK: Marks (ios#460, design C3)
+
+    private func isNew(_ item: Item) -> Bool { item.badge > 0 || item.mention }
+
+    /// The top right of a tile (design C3, 2026-12-18): a mention's red bubble with the count of
+    /// mentions only; else, with something new, the red dot; nothing when read.
+    @ViewBuilder private func mark(_ item: Item) -> some View {
+        if item.mention {
+            Text(Self.count(item.mentions))
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 22, minHeight: 22)
+                .background(Theme.oneRed, in: Capsule())
+        } else if isNew(item) {
+            Circle().fill(Theme.oneRed)
+                .frame(width: 11, height: 11)
+                .frame(minWidth: 22, minHeight: 22)
+        }
+    }
+
+    /// C3: the same ground, grey icon and bold ink name for read and new; red only for the marks.
+    private func background(_ item: Item) -> Color { Theme.surface }
+    private func iconColor(_ item: Item) -> Color { Theme.ink2 }
+    private func nameColor(_ item: Item) -> Color { Theme.ink }
+    private func nameWeight(_ item: Item) -> Font.Weight { .bold }
+
+    private func accessibilityText(_ item: Item, name: String) -> String {
+        if item.mention {
+            return name + (item.mentions == 1 ? ", 1 Erwähnung" : ", \(item.mentions) Erwähnungen")
+        }
+        if item.badge > 0 {
+            return name + (item.threads ? ", \(item.badge) mit neuen Antworten" : ", \(item.badge) ungelesen")
+        }
+        return name
+    }
+
+    static func count(_ number: Int) -> String { number > 99 ? "99+" : "\(number)" }
 
     /// Philip's icons per room; a plain number sign for a room he named none for.
     static func symbol(_ item: Item) -> String {
