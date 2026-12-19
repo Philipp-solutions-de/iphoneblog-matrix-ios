@@ -10,7 +10,7 @@ import SwiftUI
 /// event with an m.thread relation is a reply, and the route moves to its root.
 struct ResolvedThreadScreen: View {
     let thread: Router.ThreadRoute
-    /// Element's views in "one", ours in "two" (ChatScreens).
+    /// Element's views (ChatScreens).
     let screens: ChatScreenProviding
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router

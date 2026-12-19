@@ -71,23 +71,6 @@ struct MeView: View {
                 }
                 .padding(.top, 12)
 
-                #if TWO
-                // Whose conversation views open from Für dich, pushes, links, the blog and the
-                // search: Element X's or our own. "one" and "two" keep theirs (ChatScreens).
-                // Only with the compiler flag TWO (docs/two.md).
-                GroupHeader("Foyer")
-                SettingsGroup {
-                    SettingsRow(label: "Chat-Ansicht") {
-                        Picker("Chat-Ansicht", selection: $router.chatViews) {
-                            ForEach(ChatViewChoice.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .fixedSize()
-                        .accessibilityIdentifier("me.chatViews")
-                    }
-                }
-                #endif
-
                 SettingsGroup {
                     Button { confirmSignOut = true } label: {
                         SettingsRow(label: "Abmelden", labelColor: Theme.coralText)

@@ -260,7 +260,7 @@ struct OneChatTab: View {
     }
 }
 
-/// The screen of a step on a chat stack, the same in #one, the Foyer and "two": a room, a thread,
+/// The screen of a step on a chat stack, the same in #one and the Foyer: a room, a thread,
 /// the Threads list, a search in rooms. The hub's own steps (Chat, Videos) are the #one tab's and
 /// show nothing here. A function, not a view, so it draws as part of the tab that calls it.
 @MainActor @ViewBuilder
@@ -283,7 +283,7 @@ func chatRouteScreen(_ route: Router.ChatRoute, screens: ChatScreenProviding, se
     }
 }
 
-/// The room bar and the open room: in "one" on Element's views, in "two" on ours (`screens`).
+/// The room bar and the open room, on Element's views (`screens`).
 struct OneRoomView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router

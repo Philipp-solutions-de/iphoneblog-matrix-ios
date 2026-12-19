@@ -6,21 +6,16 @@ import UIKit
 /// One per app, signed in or not; the signed-in session borrows it.
 @MainActor
 final class Router: ObservableObject {
-    /// `two` is #one's rooms on our own conversation views, beside `chat` on Element's
-    /// (docs/two.md). Only with the compiler flag `TWO`: not in any build by default.
     /// `search`: the search over blog and #one, iOS 26's search tab at the tab bar's end
     /// (Thorsten, 2026-12-06: variant 3).
     /// Every case is one tab in the bar, and there are never more than 5: a sixth goes behind
-    /// "Mehr" (Thorsten, 2026-12-06: "Max 5, drop a tab"). RouterTests checks it; when "two"
-    /// comes back, Thorsten decides which tab gives way.
+    /// "Mehr" (Thorsten, 2026-12-06: "Max 5, drop a tab"). RouterTests checks it; if #two
+    /// (branch `two`, docs/two.md) comes back, Thorsten decides which tab gives way.
     /// `foyer`, `threads`, `tv`: the wide layout only (an iPad's regular-width window, `wide`):
     /// the web chat's sidebar plus the Mediathek as "Mediathek" (Thorsten, 2026-12-10). There they
     /// take the place of "one". The iPhone keeps at most 5 tabs.
     enum Tab: Hashable, CaseIterable {
         case blog, chat, foyer, threads, forYou, mediathek, me
-        #if TWO
-        case two
-        #endif
         case search
     }
 
@@ -90,11 +85,6 @@ final class Router: ObservableObject {
         /// pushed on it; in Chat a thread, the Threads list or a search on top. `.room` routes are
         /// not pushed any more; the room bar switches rooms.
         var chatPath: [ChatRoute] = []
-        /// "two": the room bar and the open room at the root (no hub); a thread, the Threads list
-        /// or a search on top. Only `.thread`, `.threads` and `.search` are pushed here.
-        #if TWO
-        var twoPath: [ChatRoute] = []
-        #endif
         /// What the Foyer's sidebar has open: a room.
         var foyerSelection: FoyerItem?
         /// The Foyer's detail: a thread or a search on top of the open room.
@@ -138,9 +128,6 @@ final class Router: ObservableObject {
                 if case .thread(let thread) = route, fix(thread) == right { return .thread(right) }
                 return route
             }
-            #if TWO
-            twoPath = twoPath.map(chat)
-            #endif
         }
     }
 
@@ -152,12 +139,6 @@ final class Router: ObservableObject {
     /// The tabs shown so far: a tab's screens are built when it is first shown, not at launch
     /// (MainView, 2026-11-21, docs/performance.md).
     @Published private(set) var visitedTabs: Set<Tab> = [Router.startTab]
-    #if TWO
-    /// Ich › Chat-Ansicht: whose conversation views open outside the two chat tabs.
-    @Published var chatViews: ChatViewChoice = ChatViewChoice.stored {
-        didSet { ChatViewChoice.stored = chatViews }
-    }
-    #endif
     /// The room open in #one, remembered across launches: the tab opens the last room read.
     @Published var currentRoomID: String? = UserDefaults.standard.string(forKey: Router.lastRoomKey) {
         didSet {
@@ -332,9 +313,6 @@ final class Router: ObservableObject {
     @Published var isMember = false {
         didSet {
             if !isMember, tab == .forYou || tab == .me || Self.wideTabs.contains(tab) { tab = .chat }
-            #if TWO
-            if !isMember, tab == .two { tab = .chat }
-            #endif
         }
     }
 
@@ -365,11 +343,6 @@ final class Router: ObservableObject {
             places = Places()
             tab = Router.tab(named: env["IPHONEBLOG_START_TAB"])
         }
-        #if TWO
-        if let views = env["IPHONEBLOG_CHAT_VIEWS"].flatMap(ChatViewChoice.init(rawValue:)) {
-            chatViews = views
-        }
-        #endif
         if let root = env["IPHONEBLOG_START_DISCUSSION"], !root.isEmpty {
             places.blogPath = [.thread(rootEventID: root)]
         }
@@ -387,9 +360,6 @@ final class Router: ObservableObject {
         if let value = env["IPHONEBLOG_START_THREAD"], case let parts = value.split(separator: "|"), parts.count == 2 {
             currentRoomID = String(parts[0])
             let thread = ChatRoute.thread(ThreadRoute(roomID: String(parts[0]), rootEventID: String(parts[1])))
-            #if TWO
-            if env["IPHONEBLOG_START_TAB"] == "two" { places.twoPath = [thread]; return }
-            #endif
             places.chatPath = [.chat, thread]
         }
     }
@@ -397,9 +367,6 @@ final class Router: ObservableObject {
     static func tab(named name: String?) -> Tab {
         switch name {
         case "chat": return .chat
-        #if TWO
-        case "two": return .two
-        #endif
         case "mentions", "foryou": return .forYou
         case "me": return .me
         case "search": return .search
@@ -420,25 +387,15 @@ final class Router: ObservableObject {
         #endif
     }
 
-    /// The tab a room, thread or message opens in. A tap inside "one" or "two" stays in that tab;
-    /// from anywhere else (Für dich, a link, a search hit, the blog) and from a push (`outside`)
-    /// it follows Ich › Chat-Ansicht: "one" for Element, "two" for Eigen.
-    /// Without the flag `TWO` it is always "one".
+    /// The tab a room, thread or message opens in: always "one". (#two, on the branch `two`,
+    /// had a second chat tab here; docs/two.md.)
     func chatTab(outside: Bool = false) -> Tab {
-        #if TWO
-        if !outside, tab == .chat || tab == .two { return tab }
-        return chatViews == .own && isMember ? .two : .chat
-        #else
         return .chat
-        #endif
     }
 
     /// The room bar's stack of a chat tab, with `routes` on top of the open room.
     private func showRoom(in target: Tab, with routes: [ChatRoute] = []) {
         tab = target
-        #if TWO
-        if target == .two { places.twoPath = routes; return }
-        #endif
         places.chatPath = [.chat] + routes
     }
 
@@ -522,17 +479,10 @@ final class Router: ObservableObject {
         }
         let target = chatTab(outside: outside)
         // From the Threads list or a search, the thread goes on top, so back returns there.
-        #if TWO
-        let top = target == .two ? places.twoPath.last : places.chatPath.last
-        #else
         let top = places.chatPath.last
-        #endif
         switch top {
         case .threads?, .search?:
             tab = target
-            #if TWO
-            if target == .two { places.twoPath.append(route); return }
-            #endif
             places.chatPath.append(route)
             return
         default: break
@@ -552,9 +502,6 @@ final class Router: ObservableObject {
 
     func openThreadsList() {
         if wide { tab = .threads; return }
-        #if TWO
-        if tab == .two { places.twoPath.append(.threads); return }
-        #endif
         places.chatPath.append(.threads)
     }
 
@@ -593,14 +540,6 @@ final class Router: ObservableObject {
                 return false
             default: return false
             }
-        #if TWO
-        case .two:
-            switch places.twoPath.last {
-            case nil: return threadRootEventID == nil && currentRoomID == roomID
-            case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
-            default: return false
-            }
-        #endif
         case .blog:
             switch places.blogPath.last {
             case .thread(let root)?: return roomID == blogRoomID && root == threadRootEventID
@@ -616,9 +555,6 @@ final class Router: ObservableObject {
 
     func openSearch(in roomIDs: [String], current: String? = nil) {
         if wide, tab == .foyer { places.foyerPath.append(.search(roomIDs, current: current)); return }
-        #if TWO
-        if tab == .two { places.twoPath.append(.search(roomIDs, current: current)); return }
-        #endif
         places.chatPath.append(.search(roomIDs, current: current))
     }
 

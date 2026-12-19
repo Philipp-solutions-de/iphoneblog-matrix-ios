@@ -49,11 +49,6 @@ case "$action" in
 esac
 
 common=("${xcodebuild_common[@]}" "${simulator_signing[@]}")
-# #two, our own chat views (docs/two.md), is in no build by default: IPHONEBLOG_TWO=1 adds the
-# compiler flag TWO, beside DEBUG in Debug ($(inherited) keeps each configuration's own).
-if [[ "${IPHONEBLOG_TWO:-}" == 1 ]]; then
-    common+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) TWO')
-fi
 
 run() {
     local log="build/$1.log"; shift
@@ -206,7 +201,7 @@ for d in json.load(sys.stdin)["devices"].get(os.environ["RUNTIME"], []):
 
 # How a test action reaches its tests: by building the scheme, or, with TEST_WITHOUT_BUILDING=1
 # (CI's shards), from the products build-for-testing left in build/DerivedData. Fills the array
-# test_args, not a string: an argument with a space ('...=$(inherited) TWO') stays one word.
+# test_args, not a string: an argument with a space stays one word.
 test_args=()
 set_test_args() { # scheme: where the tests come from
     if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then
@@ -315,8 +310,6 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         run build "${common[@]}" -scheme iphoneblog -destination 'generic/platform=iOS Simulator' build
         ;;
     test)
-        # Our own chat views stay free of Element's code (docs/architecture.md, "#two").
-        scripts/check-ownchat-clean.sh
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
         # In CI the job's one simulator (fresh_simulator): the unit tests would otherwise boot
         # the runner's old one, which the next step deletes for a clone.
