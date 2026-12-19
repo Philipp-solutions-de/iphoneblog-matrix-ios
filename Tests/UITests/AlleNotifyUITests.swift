@@ -45,8 +45,7 @@ final class AlleNotifyUITests: XCTestCase {
 
         let reaction = try other.react("👍", to: message, in: room)
         let edit = try other.edit(message, in: room, to: "Alle-Test bearbeitet")
-        sleep(3)
-        XCTAssertEqual(try me.notificationCount(in: room), 0, "a reaction or an edit counts in an Alle room")
+        assertStays(for: 3, "a reaction or an edit counts in an Alle room") { (try? me.notificationCount(in: room)) == 0 }
         let notified = try me.notifiedEvents()
         XCTAssertFalse(notified.contains(reaction), "a reaction is in the notification list (it would push)")
         XCTAssertFalse(notified.contains(edit), "an edit is in the notification list (it would push)")
@@ -85,7 +84,8 @@ final class AlleNotifyUITests: XCTestCase {
         ])
         // The room rows sit on Ich › Mitteilungen (MePages.swift).
         let page = app.buttons["me.page.notifications"]
-        if page.waitForExistence(timeout: 120) { page.tap() }
+        XCTAssertTrue(page.waitForExistence(timeout: 120), "no Mitteilungen page on Ich")
+        page.tap()
         return app
     }
 

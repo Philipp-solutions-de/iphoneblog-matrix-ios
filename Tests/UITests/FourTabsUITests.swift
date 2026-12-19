@@ -246,8 +246,7 @@ final class FourTabsUITests: XCTestCase {
         app.terminate()
         let plain = launch(tab: "chat", room: room, extra: ["IPHONEBLOG_BOTS": "@nobody:localhost"])
         XCTAssertTrue(plain.buttons["room-send_button"].waitForExistence(timeout: 120))
-        sleep(3)
-        XCTAssertFalse(plain.descendants(matching: .any)["bot-badge"].exists, "a Bot pill for someone not listed")
+        assertStays(for: 3, "a Bot pill for someone not listed") { !plain.descendants(matching: .any)["bot-badge"].exists }
     }
 
     // MARK: Für dich

@@ -93,7 +93,7 @@ final class FuerDichCountUITests: XCTestCase {
 
     private func markAllRead(_ app: XCUIApplication) {
         let button = app.buttons["foryou.markAllRead"]
-        guard button.waitForExistence(timeout: 10) else { return }
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "no Alle gelesen")
         button.tap()
     }
 

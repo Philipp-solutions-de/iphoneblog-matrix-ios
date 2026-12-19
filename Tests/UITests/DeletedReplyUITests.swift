@@ -55,9 +55,9 @@ final class DeletedReplyUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Antworten…"].firstMatch.waitForExistence(timeout: 30), "the thread did not open again")
         XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Erste Antwort \(stamp)")).firstMatch
             .waitForExistence(timeout: 30), "the reopened thread shows no replies")
-        sleep(3)
-        XCTAssertFalse(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Löschtest \(stamp)")).firstMatch.exists,
-                       "the deleted reply came back when the thread was opened again")
+        assertStays(for: 3, "the deleted reply came back when the thread was opened again") {
+            !app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Löschtest \(stamp)")).firstMatch.exists
+        }
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "reopened"; shot.lifetime = .keepAlways; add(shot)
     }
 }

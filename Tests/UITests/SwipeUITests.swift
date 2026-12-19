@@ -77,9 +77,8 @@ final class SwipeUITests: XCTestCase {
             .withOffset(CGVector(dx: app.frame.width * 0.85, dy: row.frame.midY))
         // The row spans the width now; the text itself ends well before the swipe's start.
         let words = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", short)).firstMatch
-        if words.exists {
-            XCTAssertGreaterThan(app.frame.width * 0.85, words.frame.maxX + 40, "the message is not short enough to leave space beside it")
-        }
+        XCTAssertTrue(words.exists, "the message's text is not on screen")
+        XCTAssertGreaterThan(app.frame.width * 0.85, words.frame.maxX + 40, "the message is not short enough to leave space beside it")
 
         beside.tap()
         XCTAssertFalse(app.textViews["Antworten…"].waitForExistence(timeout: 3), "a tap beside the message opened its thread")
