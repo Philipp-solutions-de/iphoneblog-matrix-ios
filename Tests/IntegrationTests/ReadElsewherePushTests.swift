@@ -104,6 +104,75 @@ final class ReadElsewherePushTests: XCTestCase {
         await model.signOut()
     }
 
+    /// With the app closed (ios#471): the extension's request for the counts against Synapse. The
+    /// other device reads a room message and a thread reply; the next message to the room then
+    /// lets the extension remove both pushes. Before the read, both stay.
+    func testTheNextPushRemovesPushesReadElsewhereWhileTheAppIsClosed() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
+              let password = env["IPHONEBLOG_TEST_PASSWORD"], let other = env["IPHONEBLOG_TEST_USER2"],
+              let otherPassword = env["IPHONEBLOG_TEST_PASSWORD2"] else {
+            throw XCTSkip("no test homeserver configured")
+        }
+        let me = try await Self.login(server: server, user: user, password: password)
+        let writer = try await Self.login(server: server, user: other, password: otherPassword)
+        func call(_ method: String, _ path: String, _ body: [String: Any], as token: String) async throws -> [String: Any] {
+            var request = URLRequest(url: try XCTUnwrap(URL(string: server.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path)))
+            request.httpMethod = method
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            if method != "GET" { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+            let (data, response) = try await URLSession.shared.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "\(method) \(path)")
+            return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        }
+        let whoami = try await call("GET", "/_matrix/client/v3/account/whoami", [:], as: me)
+        let myID = try XCTUnwrap(whoami["user_id"] as? String)
+        let created = try await call("POST", "/_matrix/client/v3/createRoom",
+                                     ["name": "Geschlossen gelesen", "preset": "private_chat", "invite": [myID]], as: writer)
+        let roomID = try XCTUnwrap(created["room_id"] as? String)
+        let room = try XCTUnwrap(roomID.addingPercentEncoding(withAllowedCharacters: .alphanumerics))
+        _ = try await call("POST", "/_matrix/client/v3/rooms/\(room)/join", [:], as: me)
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        func send(_ body: String, root: String? = nil, _ n: Int) async throws -> (id: String, ts: Double) {
+            var content: [String: Any] = ["msgtype": "m.text", "body": body]
+            if let root { content["m.relates_to"] = ["rel_type": "m.thread", "event_id": root] }
+            let sent = try await call("PUT", "/_matrix/client/v3/rooms/\(room)/send/m.room.message/c\(stamp)-\(n)", content, as: writer)
+            let id = try XCTUnwrap(sent["event_id"] as? String)
+            let event = try await call("GET", "/_matrix/client/v3/rooms/\(room)/event/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)", [:], as: me)
+            return (id, try XCTUnwrap(event["origin_server_ts"] as? Double))
+        }
+        let message = try await send("Im Raum", 1)
+        let reply = try await send("Im Thread", root: message.id, 2)
+        let pushes = [
+            ReadPushCounts.Push(id: "room", roomID: roomID, threadRoot: nil, date: Date(timeIntervalSince1970: message.ts / 1000)),
+            ReadPushCounts.Push(id: "thread", roomID: roomID, threadRoot: message.id, date: Date(timeIntervalSince1970: reply.ts / 1000)),
+        ]
+        // Synapse counts a notification once its push rules ran: wait for the room's two.
+        var counts = await ReadPushCounts.fetch(homeserver: server, token: me, rooms: [roomID])
+        for _ in 0..<20 where (counts?.unread(.init(roomID: roomID, root: nil)) ?? 0) + (counts?.unread(.init(roomID: roomID, root: message.id)) ?? 0) < 2 {
+            try? await Task.sleep(for: .milliseconds(500))
+            counts = await ReadPushCounts.fetch(homeserver: server, token: me, rooms: [roomID])
+        }
+        let before = try XCTUnwrap(counts, "no counts from the server")
+        XCTAssertEqual(ReadPushCounts.read(pushes, counts: before, arriving: nil), [], "removed before anything was read")
+
+        // The other device reads both; then the next message comes to the room.
+        _ = try await call("POST", "/_matrix/client/v3/rooms/\(room)/receipt/m.read/\(message.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")",
+                           ["thread_id": "main"], as: me)
+        _ = try await call("POST", "/_matrix/client/v3/rooms/\(room)/receipt/m.read/\(reply.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")",
+                           ["thread_id": message.id], as: me)
+        _ = try await send("Die nächste", 3)
+        let fetched = await ReadPushCounts.fetch(homeserver: server, token: me, rooms: [roomID])
+        let after = try XCTUnwrap(fetched, "no counts from the server")
+        XCTAssertEqual(ReadPushCounts.read(pushes, counts: after, arriving: .init(roomID: roomID, root: nil)), ["room", "thread"],
+                       "the pushes read elsewhere stayed: \(after)")
+
+        _ = try? await call("POST", "/_matrix/client/v3/rooms/\(room)/leave", [:], as: me)
+        _ = try? await call("POST", "/_matrix/client/v3/rooms/\(room)/leave", [:], as: writer)
+        _ = try? await call("POST", "/_matrix/client/v3/logout", [:], as: me)
+        _ = try? await call("POST", "/_matrix/client/v3/logout", [:], as: writer)
+    }
+
     private func waitFor(_ seconds: Double, _ condition: @MainActor () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
