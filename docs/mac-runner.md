@@ -458,12 +458,19 @@ job when the Mac has another major version, or no simulator runtime for its SDK.
 - **Xcode itself**, on the Mac Studio, updates through the App Store with automatic updates on,
   signed in with Thorsten's Apple ID. That sign-in is the one thing only he can do. A new major
   Xcode (28) means changing `XCODE_MAJOR` in the same pull request that moves the hosted image.
-- **The MacBook Pro gets a copy** of the Mac Studio's Xcode and iOS runtime:
-  `scripts/mac-runner/copy-xcode.sh mbp`, run on the Mac Studio. There the App Store asks for
-  his password on every install, and `xcodebuild -downloadPlatform iOS` fails as root. The
-  script needs passwordless sudo on the MacBook Pro while it runs. Run it after the Mac Studio's
-  Xcode updates; a MacBook Pro with an older 27.x keeps working, one with another major fails
-  its jobs at "Xcode".
+- **The MacBook Pro gets a copy** of the Mac Studio's Xcode and iOS runtime, every hour, from
+  the Mac Studio's LaunchAgent `de.iphoneblog.xcode-sync` (Thorsten's user, log
+  `~/Library/Logs/xcode-sync.log`). Its App Store updates Xcode by itself, but
+  `xcodebuild -downloadPlatform iOS` fails there as root, so without the copy its runners stay
+  offline after every update (a day and a half from 2026-12-18). The agent runs
+  `scripts/mac-runner/copy-xcode.sh mbp`, which only reads while both Macs are in step. It
+  copies Xcode when the Studio's is newer and no job runs there (an older 27.x keeps working
+  meanwhile; another major fails its jobs at "Xcode"), and the runtime when the MacBook Pro
+  lacks the one for the SDK. It waits while the MacBook Pro is away, while Game Mode is on here,
+  and while the MacBook Pro's Xcode is newer than the Studio's, until the Studio's App Store
+  catches up. It needs passwordless sudo on the MacBook Pro. Install or update it with
+  `scripts/mac-runner/xcode-sync.sh mbp`, remove it with `--remove`, both on the Mac Studio
+  without sudo; run `copy-xcode.sh mbp` by hand to do it now.
 - **Everything after an update** is `de.iphoneblog.ci-runner.xcode`. It starts when Xcode's
   `version.plist` changes, at boot and daily at 05:10. It accepts the licence, runs the
   first-launch install, and downloads the iOS simulator runtime that matches the new SDK
@@ -562,4 +569,6 @@ scripts/mac-runner/remove.sh --machine mbp      # the MacBook Pro
 unregisters that Mac's runners, stops and deletes the LaunchDaemons and the network wall, and ends
 whatever still runs as `ci`. CI carries on at once on GitHub's runner. `--delete-user` deletes
 the user `ci` and its home as well. The home folders stay closed; the script prints the modes
-they had. Developer mode (`DevToolsSecurity`) stays on.
+they had. Developer mode (`DevToolsSecurity`) stays on. The Mac Studio's Xcode sync is separate:
+`scripts/mac-runner/xcode-sync.sh --remove` there; left in place, it finds no runner on a
+MacBook Pro without one and does nothing.
