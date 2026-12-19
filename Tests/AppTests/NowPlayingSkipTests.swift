@@ -14,9 +14,8 @@ final class NowPlayingSkipTests: XCTestCase {
                              progress: PlaybackProgress(defaults: defaults)) { nil }
     }
 
-    /// What a player does when it starts: the skip buttons, then the lock screen.
+    /// What a player does when it starts: it takes the one now-playing holder (ios#472).
     private func start(_ player: EpisodePlayer) {
-        NowPlayingSkip.activate(player)
         NowPlaying.take(player)
     }
 
