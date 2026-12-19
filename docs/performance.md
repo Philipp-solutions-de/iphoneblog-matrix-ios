@@ -79,7 +79,8 @@ tab-bar animation settles, so `testSwitchTabs` no longer takes the clock around 
 app times its own switch (`App/Sources/Perf/TabSwitchTrace.swift`, a signpost interval in the
 category "tabs" as well) from the tab's change to the last frame its main thread held back, and
 writes the totals to the file `IPHONEBLOG_PERF_TABS` names; `TabSwitchMetric` reports the mean
-per switch in ms.
+per switch in ms. Its baseline (300 ms) is a guess for CI's runner from the Mac Studio's
+79 to 111 ms (2026-12-19), about four times slower there; write it from the first CI run.
 
 **The gate is a smoke test.** It catches a screen that got twice as slow, nothing finer.
 `scripts/perf-gate.py` drops each metric's first iteration (the warm-up: caches, the first

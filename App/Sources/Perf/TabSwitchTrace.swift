@@ -6,9 +6,9 @@ import os
 /// the last frame the main thread held back while it built or updated the new tab's screen.
 ///
 /// The end is found with a display link: frames come one slot apart while the main thread is
-/// free, and late while it works. The switch ends at the last late frame before the first frame
-/// on time (or at the first frame, when that one came on time: the switch cost less than a
-/// frame). The system's tab-bar animation, which draws on time, does not count; nor does
+/// free, and late while it works. From the first frame after the change, the switch ends at the
+/// last frame before the first one on time (the first frame itself, when the next came on time:
+/// the switch cost less than a frame). The system's tab-bar animation, which draws on time, does not count; nor does
 /// XCUITest's "wait for app to idle" after its tap, which took ~1.7 s per switch in the old
 /// clock-time test while the app's own work was a few ms (#171, docs/performance.md).
 ///
@@ -74,15 +74,17 @@ enum TabSwitchTrace {
 
         @objc private func tick(_ link: CADisplayLink) {
             let now = CACurrentMediaTime()
+            // The first frame can come before SwiftUI has even begun the new tab (the selection
+            // reaches the tab view in a later turn of the run loop): it only starts the count.
+            // Measured with it as the end, every switch took 0.6 ms (2026-12-19).
+            guard let previous = last else { last = now; return }
             // The slot a frame is due in: 8.3 ms at 120 Hz, 16.7 ms at 60.
             let slot = max(1.0 / 120, link.targetTimestamp - link.timestamp)
-            let previous = last ?? start
             let onTime = now - previous <= slot * 1.5
             // Two seconds at most: a screen that never settles is not a tab switch any more.
             if onTime || now - start > 2 {
-                let end = last ?? now
                 cancel()
-                done((end - start) * 1000)
+                done((previous - start) * 1000)
                 return
             }
             last = now
