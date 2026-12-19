@@ -129,8 +129,9 @@ private struct FillKey: Hashable {
 }
 
 /// The list's order. Older pages load as the list reaches its end, so "älteste zuerst" shows the
-/// oldest of the pages loaded so far. "Beliebteste zuerst" is most played in 30 days first, a tie
-/// newest first: until the server holds play counts, the date order.
+/// oldest of the pages loaded so far. "Beliebteste zuerst" is the server's `sort=popular`: plays
+/// fading over about a month, so an episode still played stays; a tie newest first, and until the
+/// server holds play counts, the date order.
 enum EpisodeOrder: String, CaseIterable, Identifiable {
     case newest, oldest, popular
     var id: String { rawValue }

@@ -279,6 +279,8 @@ protocol EpisodesSource: Sendable {
     func page(before: String?) async throws -> EpisodesPage
     /// A page by plays (`sort=popular`), from `offset` entries in.
     func popularPage(offset: Int) async throws -> EpisodesPage
+    /// The first page of what is played now (`sort=trending&kind=video`), in the server's order.
+    func trendingVideos() async throws -> EpisodesPage
     /// The first page as it last came, kept on disk; nil when there is none.
     func cachedFirstPage() -> EpisodesPage?
     /// Forgets the kept page: the account may no longer see the episodes.
@@ -292,6 +294,9 @@ extension EpisodesSource {
         let start = min(offset, all.count), end = min(start + 20, all.count)
         return EpisodesPage(total: all.count, next: nil, episodes: Array(all[start..<end]), nextOffset: end < all.count ? end : nil)
     }
+
+    /// A source without the trending order: the Mediathek keeps its newest-first videos.
+    func trendingVideos() async throws -> EpisodesPage { throw EpisodesError.unavailable }
 
     func cachedFirstPage() -> EpisodesPage? { nil }
     func clearCache() {}
@@ -360,6 +365,12 @@ struct LiveEpisodesSource: EpisodesSource {
     /// disk: the hub's cover flow shows the newest.
     func popularPage(offset: Int) async throws -> EpisodesPage {
         try await fetch([URLQueryItem(name: "sort", value: "popular"), URLQueryItem(name: "offset", value: String(offset))]).page
+    }
+
+    /// `sort=trending&kind=video`: what is played now, for the iPad's Videos shelf. Its first page
+    /// only, not kept on disk.
+    func trendingVideos() async throws -> EpisodesPage {
+        try await fetch([URLQueryItem(name: "sort", value: "trending"), URLQueryItem(name: "kind", value: "video")]).page
     }
 
     private func fetch(_ query: [URLQueryItem]) async throws -> (page: EpisodesPage, data: Data) {
@@ -431,6 +442,22 @@ struct FixtureEpisodesSource: EpisodesSource {
     /// A "Kalenderwochen" podcast in front (kind "audio", a wide poster drawn here, the sample
     /// video's file as its sound), for the app half before the route has one (2026-12-04).
     var podcast = false
+    /// The trending order (IPHONEBLOG_EPISODES_TRENDING): "reverse" answers the list oldest
+    /// first, "hang" never answers; unset, the source has none.
+    var trending: String?
+
+    func trendingVideos() async throws -> EpisodesPage {
+        switch trending {
+        case "reverse":
+            let page = try await page(before: nil)
+            return EpisodesPage(total: page.total, next: nil, episodes: page.episodes.reversed())
+        case "hang":
+            try await Task.sleep(for: .seconds(3600))
+            throw EpisodesError.unavailable
+        default:
+            throw EpisodesError.unavailable
+        }
+    }
 
     func page(before: String?) async throws -> EpisodesPage {
         guard let url = Bundle.main.url(forResource: "episodes-fixture", withExtension: "json") else { throw EpisodesError.unavailable }
@@ -532,7 +559,8 @@ final class EpisodesModel: ObservableObject {
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
             let fixture = FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1",
                                                 tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1",
-                                                podcast: env["IPHONEBLOG_EPISODES_PODCAST"] == "1")
+                                                podcast: env["IPHONEBLOG_EPISODES_PODCAST"] == "1",
+                                                trending: env["IPHONEBLOG_EPISODES_TRENDING"])
             // Access ends while the app runs (#264): the list until the app first goes to the
             // background, a refusal after that.
             if env["IPHONEBLOG_EPISODES_REFUSE_AFTER_BACKGROUND"] == "1" { return RefusesAfterBackgroundSource(fixture: fixture) }
@@ -614,6 +642,7 @@ final class EpisodesModel: ObservableObject {
         // The list by plays too (#264): Videos sorted by plays shows nothing either.
         popular = []
         popularNext = nil
+        trending = nil
         source.clearCache()
         EpisodePlayers.shared.stopAll()
         Self.onRefusal?()
@@ -655,6 +684,18 @@ final class EpisodesModel: ObservableObject {
 
     /// More pages behind the ones loaded.
     var hasMore: Bool { next != nil }
+
+    // MARK: Trending (the iPad's Videos shelf, #341)
+
+    /// The first page of `sort=trending&kind=video` as the server sent it; nil until it answers
+    /// and after a failure, so the shelf shows the newest videos instead.
+    @Published private(set) var trending: [Episode]?
+
+    /// Asks for what is played now. A failure keeps what the shelf had.
+    func loadTrending() async {
+        guard let page = try? await source.trendingVideos() else { return }
+        if page.episodes != trending { trending = page.episodes }
+    }
 
     // MARK: By plays ("nach Beliebtheit", Thorsten, 2026-12-06)
 
