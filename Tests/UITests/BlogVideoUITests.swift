@@ -81,6 +81,27 @@ final class BlogVideoUITests: XCTestCase {
                       "the page played its video itself: \(state.label)")
     }
 
+    /// An article's video has no number, date or notes: the episodes' grey box under the video
+    /// held only its length, a block that must not be there (ios#466).
+    func testArticleVideoPageShowsNoLengthBlock() throws {
+        let app = try launch(path: "/2026/12/01/video-im-artikel/")
+        let play = app.webViews.buttons.matching(NSPredicate(format: "label IN {'Video abspielen', 'Abspielen'}")).firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 60), "no round play button on the article's video")
+        play.tap()
+        let title = app.staticTexts["episode.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "the tap did not open the app's video page")
+        // Long enough for the player to learn the clip's 40 s, which the box would then show.
+        let length = app.staticTexts.matching(NSPredicate(format: "label == '0:40'")).firstMatch
+        _ = length.waitForExistence(timeout: 5)
+        attach(app, "article-video-page")
+        XCTAssertFalse(app.descendants(matching: .any)["episode.description"].exists,
+                       "the box under an article's video is there")
+        XCTAssertFalse(length.exists, "a block under an article's video shows its length")
+        app.swipeDownTheVideo()
+        let close = app.buttons["miniplayer.close"]
+        if close.waitForExistence(timeout: 5) { close.tap() }
+    }
+
     // MARK: Helpers
 
     /// True once `format` holds for `element`; checked at once first, as XCTWaiter looks only

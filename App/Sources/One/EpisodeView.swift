@@ -189,8 +189,12 @@ private struct EpisodePage: View {
                     .padding(.horizontal, Theme.Space.page)
                     .padding(.top, 12)
 
-                descriptionBox
-                    .padding(.top, 12)
+                // An article's video has no number, date or notes: the box held only its length,
+                // a block nobody wanted under the video (ios#466).
+                if !episode.isArticleVideo {
+                    descriptionBox
+                        .padding(.top, 12)
+                }
 
                 EpisodeCommentsTeaser(episode: episode, router: router)
                     .padding(.top, 12)
