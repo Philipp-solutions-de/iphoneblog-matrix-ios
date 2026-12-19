@@ -332,7 +332,8 @@ struct BrandVideoPlayer: View {
     }
 }
 
-/// The red bar along the foot: how far it is, and a knob to drag to another place.
+/// The red bar along the foot: how far it is, and a knob to drag to another place (the one
+/// `Scrubber`, #395).
 private struct VideoScrubber: View {
     @ObservedObject var model: EpisodePlayer
     let touched: () -> Void
@@ -342,25 +343,9 @@ private struct VideoScrubber: View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
             let duration = max(model.duration, 1)
             let position = dragging ?? model.position
-            GeometryReader { proxy in
-                let knob: CGFloat = dragging == nil ? 12 : 18
-                let x = ScrubberKnob.centre(progress: position / duration, width: proxy.size.width, diameter: knob)
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(.white.opacity(0.3)).frame(height: dragging == nil ? 3 : 5)
-                    Rectangle().fill(Theme.coral).frame(width: x, height: dragging == nil ? 3 : 5)
-                    Circle().fill(Theme.coral).frame(width: knob, height: knob)
-                        .offset(x: x - knob / 2)
-                }
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged {
-                        dragging = ScrubberKnob.progress(at: $0.location.x, width: proxy.size.width, diameter: knob) * duration
-                        touched()
-                    }
-                    .onEnded { _ in if let dragging { model.seek(to: dragging) }; dragging = nil })
+            Scrubber(position: model.position, duration: duration, dragging: $dragging, style: .video, touched: touched) {
+                model.seek(to: $0)
             }
-            .frame(height: 24)
             .accessibilityElement()
             .accessibilityLabel("Fortschritt")
             .accessibilityValue("\(Episode.duration(position)) von \(Episode.duration(duration))")
@@ -371,38 +356,14 @@ private struct VideoScrubber: View {
     }
 }
 
-/// Where the scrubber's knob stands (#307): its centre runs from half its width inside the left
-/// edge to half its width inside the right one, so the whole dot shows at 0:00 and at the end.
-/// The knob had its centre on the bar's ends and was cut in half there.
-enum ScrubberKnob {
-    static func centre(progress: Double, width: CGFloat, diameter: CGFloat) -> CGFloat {
-        let radius = diameter / 2
-        let track = max(0, width - diameter)
-        return radius + track * CGFloat(min(max(progress, 0), 1))
-    }
-
-    /// The progress a finger at `x` asks for: the inverse of `centre`.
-    static func progress(at x: CGFloat, width: CGFloat, diameter: CGFloat) -> Double {
-        let track = width - diameter
-        guard track > 0 else { return 0 }
-        return Double(min(max((x - diameter / 2) / track, 0), 1))
-    }
-}
-
 /// The thin red line along the foot while the controls are away.
 private struct ThinProgress: View {
     @ObservedObject var model: EpisodePlayer
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(.white.opacity(0.25))
-                    Rectangle().fill(Theme.coral)
-                        .frame(width: proxy.size.width * min(1, model.position / max(model.duration, 1)))
-                }
-            }
-            .frame(height: 2)
+            PlaybackBar(fraction: min(1, model.position / max(model.duration, 1)),
+                        style: .init(track: .white.opacity(0.25), fill: Theme.coral, height: 2))
         }
         .accessibilityHidden(true)
     }
