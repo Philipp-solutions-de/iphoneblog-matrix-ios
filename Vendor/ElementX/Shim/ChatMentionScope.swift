@@ -25,6 +25,10 @@ public enum ChatMentionScope {
     /// admins), bots left out, as the web chat counts them.
     nonisolated public static let teamPowerLevel = 50
 
+    /// The hint above the ＠ list in an article discussion: it offers only the people there
+    /// (ios#450, Thorsten 2026-12-18: "Keep it, add a hint").
+    public static let listHint = "Nur Leute aus dieser Diskussion"
+
     /// Whether a thread's composer limits its ＠ list.
     public static func limits(roomID: String, threadRootEventID: String?) -> Bool {
         threadRootEventID != nil && isDiscussionRoom(roomID)

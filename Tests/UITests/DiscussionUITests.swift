@@ -255,6 +255,27 @@ final class DiscussionUITests: XCTestCase {
         attach(app, "member-reply-reopened")
     }
 
+    /// The ＠ list in an article discussion offers only the people there, and says so above the
+    /// list (ios#450, Thorsten 2026-12-18: "Keep it, add a hint"); a channel's list has no such hint.
+    func testDiscussionMentionListSaysItOffersOnlyItsPeople() throws {
+        let other = try TestServer.signIn(2)
+        defer { other.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
+        try other.join(room)
+        let root = try other.send("Hinweis-Diskussion \(Int(Date().timeIntervalSince1970))", in: room)
+        try other.send("Erste Antwort", in: room, thread: root)
+        let app = try launch(member: true, extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_DISCUSSION": root])
+        XCTAssertTrue(app.staticTexts["DISKUSSION"].waitForExistence(timeout: 60), "the discussion did not open")
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 60), "the composer takes no tap")
+        composer.tap()
+        composer.typeText("@")
+        let hint = app.descendants(matching: .any).matching(identifier: "discussion-mention-hint").firstMatch
+        XCTAssertTrue(hint.waitForExistence(timeout: 20), "no hint above the discussion's ＠ list")
+        XCTAssertTrue(app.staticTexts["Nur Leute aus dieser Diskussion"].exists, "the hint says something else")
+        attach(app, "discussion-mention-hint")
+    }
+
     /// A discussion without replies shows one calm note right under the header, and no date
     /// divider and no "Noch keine Antworten" at the bottom above the reply field (#320).
     func testMemberSeesAnEmptyDiscussionNoteUnderTheHeader() throws {
