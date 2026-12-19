@@ -1,0 +1,15 @@
+--- a/ElementX/Sources/Other/SDKListener.swift
++++ b/ElementX/Sources/Other/SDKListener.swift
+@@ -107,6 +107,12 @@
+ nonisolated extension SDKListener: RoomListServiceSyncIndicatorListener where T == RoomListServiceSyncIndicator {
+     func onUpdate(syncIndicator: RoomListServiceSyncIndicator) {
+         onUpdateClosure(syncIndicator)
++    }
++}
++
++nonisolated extension SDKListener: FullyReadEventIdListener where T == String? {
++    func onUpdate(eventId: String?) {
++        onUpdateClosure(eventId)
+     }
+ }
+ 

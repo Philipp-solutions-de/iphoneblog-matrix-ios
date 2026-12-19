@@ -153,6 +153,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         }
         
         state.timelineState.paginationState = timelineController.paginationState
+        state.timelineState.fullyReadEventID = timelineController.fullyReadEventID
         buildTimelineViews(timelineItems: timelineController.timelineItems)
         
         updateRoomInfo(roomProxy.infoPublisher.value)
@@ -488,7 +489,6 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
         state.pinnedEventIDs = roomInfo.pinnedEventIDs
         state.isDM = roomInfo.isDM
-        state.timelineState.fullyReadEventID = roomInfo.fullyReadEventID
         
         if let powerLevels = roomInfo.powerLevels {
             state.canCurrentUserSendMessage = powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted)
@@ -530,6 +530,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                     }
                 case .messageSentOrEdited:
                     actionsSubject.send(.composer(action: .clear))
+                case .fullyReadEventID(let eventID):
+                    state.timelineState.fullyReadEventID = eventID
                 }
             }
             .store(in: &cancellables)

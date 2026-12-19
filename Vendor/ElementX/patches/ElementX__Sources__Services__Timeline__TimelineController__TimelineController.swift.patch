@@ -1,6 +1,17 @@
 --- a/ElementX/Sources/Services/Timeline/TimelineController/TimelineController.swift
 +++ b/ElementX/Sources/Services/Timeline/TimelineController/TimelineController.swift
-@@ -136,7 +136,24 @@
+@@ -129,6 +129,10 @@
+         }
+     }
+     
++    var fullyReadEventID: String? {
++        activeTimeline.fullyReadEventID
++    }
++    
+     func sendReadReceipt(for itemID: TimelineItemIdentifier) async {
+         let receiptType: MatrixRustSDK.ReceiptType = userSettings.account.sharePresence ? .read : .readPrivate
+         
+@@ -136,7 +140,24 @@
              return
          }
          
@@ -26,7 +37,7 @@
      }
      
      func processItemAppearance(_ itemID: TimelineItemIdentifier) async {
-@@ -292,6 +309,8 @@
+@@ -292,6 +313,8 @@
      }
      
      func pendingSendTarget(for itemID: TimelineItemIdentifier) -> SendTarget? {
@@ -35,7 +46,7 @@
          for timelineItemProxy in activeTimelineItemProvider.itemProxies {
              switch timelineItemProxy {
              case .event(let item):
-@@ -307,6 +326,10 @@
+@@ -307,6 +330,10 @@
      }
      
      func retrySend(_ itemID: TimelineItemIdentifier, target: SendTarget) async {
@@ -46,7 +57,7 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot retry sending on \(itemID).")
              return
-@@ -323,6 +346,10 @@
+@@ -323,6 +350,10 @@
      }
      
      func abortSend(_ itemID: TimelineItemIdentifier, target: SendTarget) async {
@@ -57,7 +68,7 @@
          guard let eventOrTransactionID = itemID.eventOrTransactionID else {
              MXLog.error("Cannot abort sending on \(itemID).")
              return
-@@ -340,12 +367,28 @@
+@@ -340,12 +371,28 @@
      
      // MARK: - Sending
      
@@ -86,7 +97,7 @@
          switch await activeTimeline.sendMessage(message,
                                                  html: html,
                                                  inReplyToEventID: inReplyToEventID,
-@@ -356,6 +399,7 @@
+@@ -356,6 +403,7 @@
              await donateSendMessageIntent()
          case .failure(let error):
              MXLog.error("Failed sending message with error: \(error)")
@@ -94,31 +105,41 @@
          }
      }
      
-@@ -495,6 +539,8 @@
+@@ -495,6 +543,9 @@
      
      /// The cancellable used to update the timeline items.
      private var updateTimelineItemsCancellable: AnyCancellable?
++    private var fullyReadEventIDCancellable: AnyCancellable?
 +    private var pendingRepliesCancellable: AnyCancellable?
 +    private var erasedRepliesCancellable: AnyCancellable?
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -511,6 +557,13 @@
+@@ -502,6 +553,13 @@
+     /// - Parameter clearExistingItems: Whether or not to clear any existing items before loading the timeline's contents.
+     private func configureActiveTimelineItemProvider() {
+         updateTimelineItemsCancellable = nil
++        
++        fullyReadEventIDCancellable = activeTimeline.fullyReadEventIDPublisher
++            .prepend(activeTimeline.fullyReadEventID)
++            .removeDuplicates()
++            .sink { [weak self] eventID in
++                self?.callbacks.send(.fullyReadEventID(eventID))
++            }
          
-         let contentSizeChangePublisher = NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)
-         let timelineUpdates = activeTimelineItemProvider.updatePublisher.merge(with: contentSizeChangePublisher.compactMap { [weak self] _ in
+         isSwitchingTimelines = true
+         
+@@ -516,8 +574,33 @@
+             }
+             
+             return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
++        }, activeTimeline.fullyReadEventIDPublisher.removeDuplicates().compactMap { [weak self] _ in
++            // iphoneblog: the read position can arrive after the items; place the Neu divider then.
 +            guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
 +                return nil
 +            }
 +            
 +            return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
-+        }, roomProxy.infoPublisher.map(\.fullyReadEventID).removeDuplicates().dropFirst().compactMap { [weak self] _ in
-+            // iphoneblog: the read position can arrive after the items; place the Neu divider then.
-             guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
-                 return nil
-             }
-@@ -518,12 +571,159 @@
-             return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
          })
          
 +        // iphoneblog: a thread's pending replies changed (sending, sent, failed): only a thread's
@@ -142,10 +163,10 @@
          updateTimelineItemsCancellable = Task { [weak self] in
              for await (items, paginationState) in timelineUpdates.values {
                  await self?.updateTimelineItems(itemProxies: items, paginationState: paginationState)
-             }
+@@ -525,6 +608,136 @@
          }.asCancellable()
-+    }
-+    
+     }
+     
 +    /// iphoneblog: the thread's replies still on their way, as the room's local echo would show
 +    /// them (Shim/ChatPendingReplies). Each one leaves the book in the rebuild that brings its
 +    /// event, so it is never shown twice and the real row takes its place at the end.
@@ -202,7 +223,7 @@
 +                                              canBeRepliedTo: false, sender: sender,
 +                                              content: .init(body: reply.body), properties: properties))
 +        }
-     }
++    }
 +
 +    /// The quote of a pending reply: the quoted message as the thread shows it, else loading.
 +    private static func replyDetails(quoting eventID: String, in items: [RoomTimelineItemProtocol]) -> TimelineItemReplyDetails {
@@ -266,7 +287,8 @@
 +        default: return
 +        }
 +        guard !items.contains(where: { $0 is ReadMarkerRoomTimelineItem }),
-+              let fullyRead = roomProxy.infoPublisher.value.fullyReadEventID,
++              // SDK 26.12: the timeline's marker, the closest visible event at or before m.fully_read.
++              let fullyRead = activeTimeline.fullyReadEventID,
 +              let index = items.firstIndex(where: { $0.id.eventID == fullyRead }) else {
 +            return
 +        }
@@ -274,22 +296,23 @@
 +        guard later.contains(where: { ($0 as? EventBasedTimelineItemProtocol)?.isOutgoing == false }) else { return }
 +        items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index + 1)
 +    }
-     
++    
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
-@@ -569,6 +769,11 @@
-             
+         isSwitchingTimelines = false
+@@ -570,6 +783,11 @@
              return newTimelineItems
          }.value
-+        
+         
 +        insertReadMarkerIfMissing(into: &newTimelineItems)
 +        appendPendingReplies(into: &newTimelineItems)
 +        insertErasedReplies(into: &newTimelineItems)
 +        markEmptyHeaderThread(in: &newTimelineItems)
-         
++        
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
-@@ -602,6 +807,11 @@
+         case .paginating:
+@@ -602,6 +820,11 @@
              let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
              
              if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {

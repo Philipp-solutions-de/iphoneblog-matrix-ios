@@ -1,0 +1,13 @@
+--- a/ElementX/Sources/Services/Room/RoomInfoProxy.swift
++++ b/ElementX/Sources/Services/Room/RoomInfoProxy.swift
+@@ -167,10 +167,6 @@
+         UInt(roomInfo.numUnreadMentions)
+     }
+     
+-    var fullyReadEventID: String? {
+-        roomInfo.fullyReadEventId
+-    }
+-    
+     var pinnedEventIDs: Set<String> {
+         Set(roomInfo.pinnedEventIds)
+     }

@@ -325,7 +325,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
         guard !seen.isEmpty else { return }
         let loaded = timelineController.timelineItems.compactMap { $0.id.eventID } // oldest first
         guard let newest = loaded.lastIndex(where: seen.contains) else { return }
-        if let current = roomProxy.infoPublisher.value.fullyReadEventID {
+        if let current = timelineController.fullyReadEventID {
             if let index = loaded.firstIndex(of: current) {
                 guard newest > index else { return }
             } else if timelineController.timelineKind != .live {

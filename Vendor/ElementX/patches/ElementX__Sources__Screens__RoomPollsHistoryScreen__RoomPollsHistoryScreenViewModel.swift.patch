@@ -1,0 +1,11 @@
+--- a/ElementX/Sources/Screens/RoomPollsHistoryScreen/RoomPollsHistoryScreenViewModel.swift
++++ b/ElementX/Sources/Screens/RoomPollsHistoryScreen/RoomPollsHistoryScreenViewModel.swift
+@@ -79,7 +79,7 @@
+                     if self.state.canBackPaginate != canBackPaginate {
+                         self.state.canBackPaginate = canBackPaginate
+                     }
+-                case .isLive, .messageSentOrEdited:
++                case .isLive, .messageSentOrEdited, .fullyReadEventID:
+                     break
+                 }
+             }

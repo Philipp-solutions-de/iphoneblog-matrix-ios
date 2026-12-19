@@ -129,6 +129,10 @@ class TimelineController: TimelineControllerProtocol {
         }
     }
     
+    var fullyReadEventID: String? {
+        activeTimeline.fullyReadEventID
+    }
+    
     func sendReadReceipt(for itemID: TimelineItemIdentifier) async {
         let receiptType: MatrixRustSDK.ReceiptType = userSettings.account.sharePresence ? .read : .readPrivate
         
@@ -539,6 +543,7 @@ class TimelineController: TimelineControllerProtocol {
     
     /// The cancellable used to update the timeline items.
     private var updateTimelineItemsCancellable: AnyCancellable?
+    private var fullyReadEventIDCancellable: AnyCancellable?
     private var pendingRepliesCancellable: AnyCancellable?
     private var erasedRepliesCancellable: AnyCancellable?
     /// The controller is switching the `activeTimelineItemProvider`.
@@ -548,6 +553,13 @@ class TimelineController: TimelineControllerProtocol {
     /// - Parameter clearExistingItems: Whether or not to clear any existing items before loading the timeline's contents.
     private func configureActiveTimelineItemProvider() {
         updateTimelineItemsCancellable = nil
+        
+        fullyReadEventIDCancellable = activeTimeline.fullyReadEventIDPublisher
+            .prepend(activeTimeline.fullyReadEventID)
+            .removeDuplicates()
+            .sink { [weak self] eventID in
+                self?.callbacks.send(.fullyReadEventID(eventID))
+            }
         
         isSwitchingTimelines = true
         
@@ -562,7 +574,7 @@ class TimelineController: TimelineControllerProtocol {
             }
             
             return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
-        }, roomProxy.infoPublisher.map(\.fullyReadEventID).removeDuplicates().dropFirst().compactMap { [weak self] _ in
+        }, activeTimeline.fullyReadEventIDPublisher.removeDuplicates().compactMap { [weak self] _ in
             // iphoneblog: the read position can arrive after the items; place the Neu divider then.
             guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
                 return nil
@@ -716,7 +728,8 @@ class TimelineController: TimelineControllerProtocol {
         default: return
         }
         guard !items.contains(where: { $0 is ReadMarkerRoomTimelineItem }),
-              let fullyRead = roomProxy.infoPublisher.value.fullyReadEventID,
+              // SDK 26.12: the timeline's marker, the closest visible event at or before m.fully_read.
+              let fullyRead = activeTimeline.fullyReadEventID,
               let index = items.firstIndex(where: { $0.id.eventID == fullyRead }) else {
             return
         }
