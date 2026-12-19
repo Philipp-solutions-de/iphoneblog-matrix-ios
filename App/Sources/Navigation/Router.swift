@@ -606,8 +606,13 @@ final class Router: ObservableObject {
             }
             return hit.url.map(SearchTarget.blogPage) ?? .nothing
         case .video:
+            // A #one episode's passage plays in its episode page; an article's own video (no
+            // `episode`, ADR-0010) is not in the episode list, so its article opens at the
+            // second, where the website's player starts (ios#479: "Video nicht gefunden").
             let page = hit.deepLink ?? hit.url
-            if chat, let postID = hit.postID { return .video(postID: postID, seconds: hit.seconds ?? 0, page: page) }
+            if chat, hit.episode != nil, let postID = hit.postID {
+                return .video(postID: postID, seconds: hit.seconds ?? 0, page: page)
+            }
             return page.map(SearchTarget.blogPage) ?? .nothing
         case .chat, .archive:
             // A Slack message from the older `archive` type opens like a chat hit.
@@ -625,8 +630,15 @@ final class Router: ObservableObject {
         }
     }
 
-    /// Opens a search hit's target; `.outside` is the caller's (Safari).
+    /// Puts the keyboard away; tests count it instead.
+    var hideKeyboard: () -> Void = {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    /// Opens a search hit's target; `.outside` is the caller's (Safari). The search field's
+    /// keyboard goes first: it stayed up behind the page a hit opened (ios#479).
     func open(hit target: SearchTarget) {
+        if target != .nothing { hideKeyboard() }
         switch target {
         case .blogPage(let url):
             // Over the search, as a video opens: back returns to the hits, not to the Blog tab's

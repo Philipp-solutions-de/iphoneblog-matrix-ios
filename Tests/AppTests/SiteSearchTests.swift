@@ -145,12 +145,79 @@ final class SiteSearchTests: XCTestCase {
 
     // MARK: Where a hit opens
 
+    /// ios#479: the search field's keyboard stayed up behind the page a hit opened. Every hit
+    /// that opens something puts it away first; a hit that opens nothing leaves it.
+    func testOpeningAHitPutsTheKeyboardAway() throws {
+        let router = Router()
+        var hidden = 0
+        router.hideKeyboard = { hidden += 1 }
+        let article = try XCTUnwrap(URL(string: "https://www.iphoneblog.de/2026/12/11/a/"))
+        router.open(hit: .blogPage(article))
+        XCTAssertEqual(hidden, 1)
+        router.open(hit: .video(postID: 65493, seconds: 484, page: article))
+        XCTAssertEqual(hidden, 2)
+        router.open(hit: .nothing)
+        XCTAssertEqual(hidden, 2)
+    }
+
+    /// ios#479: every video hit opens where its video is. The query "24-" finds the "24 Tage im
+    /// Dezember" articles, each with its own video and a passage ("Im Video ab 4:21"), and a
+    /// #one podcast. An article's video is no #one episode (the server sends no `episode`), so
+    /// it opens in the article at the second; looked up in the episode list it showed "Video
+    /// nicht gefunden". The shapes are the live server's answer of 2026-12-19.
+    func testEveryVideoHitOpensWhereItsVideoIs() throws {
+        let page = try SiteSearchPage.prepare(Data("""
+            {"total":5,"counts":{"post":3,"video":2},"hits":[
+              {"id":"post:66077","type":"post","title":"[24-Tage-im-Dezember] A","snippet":"a",
+               "url":"https://www.iphoneblog.de/2026/12/11/a/","post_id":66077,
+               "video":{"t":261,"deep_link":"https://www.iphoneblog.de/2026/12/11/a/?t=261"}},
+              {"id":"video:66052","type":"video","title":"[24-Tage-im-Dezember] B","snippet":"b",
+               "url":"https://www.iphoneblog.de/2026/12/07/b/","deep_link":"https://www.iphoneblog.de/2026/12/07/b/?t=90",
+               "t":90,"post_id":66052},
+              {"id":"post:65493","type":"post","title":"Kalenderwoche 24","snippet":"c","episode":"podcast",
+               "url":"https://www.iphoneblog.de/kw24/","post_id":65493,
+               "video":{"t":484,"deep_link":"https://www.iphoneblog.de/kw24/?t=484"}},
+              {"id":"video:65522","type":"video","title":"Kalenderwoche 32","snippet":"d","episode":"podcast",
+               "url":"https://www.iphoneblog.de/kw32/","deep_link":"https://www.iphoneblog.de/kw32/?t=300",
+               "t":300,"post_id":65522},
+              {"id":"one:66113","type":"one","title":"Kalenderwoche 50","snippet":"e","episode":"podcast",
+               "url":"https://www.iphoneblog.de/kw50/","post_id":66113}
+            ]}
+            """.utf8))
+        let (article, articleVideo, episode, episodeVideo, one) = (page.hits[0], page.hits[1], page.hits[2], page.hits[3], page.hits[4])
+        func url(_ text: String) throws -> URL { try XCTUnwrap(URL(string: text)) }
+
+        // An article with its own video: the article; its passage line: the article at the second.
+        XCTAssertNil(article.episode)
+        XCTAssertEqual(Router.target(for: article, chat: true), .blogPage(try url("https://www.iphoneblog.de/2026/12/11/a/")))
+        XCTAssertEqual(Router.target(for: try XCTUnwrap(article.videoHit), chat: true),
+                       .blogPage(try url("https://www.iphoneblog.de/2026/12/11/a/?t=261")))
+        // An article's video passage as a hit of its own: the article at the second.
+        XCTAssertEqual(Router.target(for: articleVideo, chat: true),
+                       .blogPage(try url("https://www.iphoneblog.de/2026/12/07/b/?t=90")))
+
+        // A #one episode: its page; its passage line and its own passage hit: its page at the second.
+        XCTAssertEqual(Router.target(for: episode, chat: true),
+                       .video(postID: 65493, seconds: 0, page: try url("https://www.iphoneblog.de/kw24/")))
+        XCTAssertEqual(Router.target(for: try XCTUnwrap(episode.videoHit), chat: true),
+                       .video(postID: 65493, seconds: 484, page: try url("https://www.iphoneblog.de/kw24/?t=484")))
+        XCTAssertEqual(Router.target(for: episodeVideo, chat: true),
+                       .video(postID: 65522, seconds: 300, page: try url("https://www.iphoneblog.de/kw32/?t=300")))
+        XCTAssertEqual(Router.target(for: one, chat: true),
+                       .video(postID: 66113, seconds: 0, page: try url("https://www.iphoneblog.de/kw50/")))
+
+        // Outside #one every video opens in its article.
+        XCTAssertEqual(Router.target(for: episodeVideo, chat: false), .blogPage(try url("https://www.iphoneblog.de/kw32/?t=300")))
+    }
+
     private func hit(_ kind: SiteSearchHit.Kind, room: String? = nil, event: String? = nil, root: String? = nil,
                      url: String? = "https://www.iphoneblog.de/2026/11/01/a/", deep: String? = nil,
-                     seconds: Int? = nil, post: Int? = 1) -> SiteSearchHit {
-        SiteSearchHit(id: "x", kind: kind, label: "", title: "", snippet: "", meta: "", url: url.flatMap(URL.init(string:)),
-                      deepLink: deep.flatMap(URL.init(string:)), seconds: seconds, roomID: room, eventID: event,
-                      threadRoot: root, postID: post, locked: false)
+                     seconds: Int? = nil, post: Int? = 1, episode: String? = nil) -> SiteSearchHit {
+        var hit = SiteSearchHit(id: "x", kind: kind, label: "", title: "", snippet: "", meta: "", url: url.flatMap(URL.init(string:)),
+                                deepLink: deep.flatMap(URL.init(string:)), seconds: seconds, roomID: room, eventID: event,
+                                threadRoot: root, postID: post, locked: false)
+        hit.episode = episode
+        return hit
     }
 
     func testEachKindOpensWhereItLives() throws {
@@ -158,7 +225,7 @@ final class SiteSearchTests: XCTestCase {
         let atT = try XCTUnwrap(URL(string: "https://www.iphoneblog.de/2026/11/01/a/?t=90"))
         XCTAssertEqual(Router.target(for: hit(.post), chat: false), .blogPage(article))
         XCTAssertEqual(Router.target(for: hit(.one), chat: true), .blogPage(article))
-        XCTAssertEqual(Router.target(for: hit(.video, deep: atT.absoluteString, seconds: 90, post: 7), chat: true),
+        XCTAssertEqual(Router.target(for: hit(.video, deep: atT.absoluteString, seconds: 90, post: 7, episode: "video"), chat: true),
                        .video(postID: 7, seconds: 90, page: atT))
         // Outside #one the episode list is closed to the reader: the article at the second.
         XCTAssertEqual(Router.target(for: hit(.video, deep: atT.absoluteString, seconds: 90, post: 7), chat: false), .blogPage(atT))
@@ -173,13 +240,13 @@ final class SiteSearchTests: XCTestCase {
     }
 
     /// A video or podcast post opens its episode page, not the article (Thorsten, 2026-12-06):
-    /// the server's `episode` field, or a post merged with its own video. An article stays an
-    /// article; outside #one the episode list is closed, so the article.
+    /// the server's `episode` field. An article stays an article, also one with its own video
+    /// (ios#479); outside #one the episode list is closed, so the article.
     func testAVideoOrPodcastPostOpensItsEpisodePage() throws {
         let page = try SiteSearchPage.prepare(Data("""
             {"total":4,"counts":{"post":4},"hits":[
               {"id":"post:7","type":"post","title":"V","snippet":"a","url":"https://www.iphoneblog.de/v/","post_id":7,
-               "video":{"t":754,"deep_link":"https://www.iphoneblog.de/v/?t=754"}},
+               "episode":"video","video":{"t":754,"deep_link":"https://www.iphoneblog.de/v/?t=754"}},
               {"id":"post:8","type":"post","title":"P","snippet":"b","url":"https://www.iphoneblog.de/p/","post_id":8,"episode":"podcast"},
               {"id":"post:9","type":"post","title":"W","snippet":"c","url":"https://www.iphoneblog.de/w/","post_id":9,"episode":"video"},
               {"id":"post:10","type":"post","title":"A","snippet":"d","url":"https://www.iphoneblog.de/a/","post_id":10}

@@ -68,12 +68,15 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// The merged video as a hit of its own, so a tap opens it the way a video hit opens.
+    /// The merged video as a hit of its own, so a tap opens it the way a video hit opens: an
+    /// episode's passage in its episode page, an article's video in the article (ios#479).
     var videoHit: SiteSearchHit? {
         guard let videoSeconds else { return nil }
-        return SiteSearchHit(id: id + "#video", kind: .video, label: "Video", title: title, snippet: AttributedString(),
-                             meta: "", url: url, deepLink: videoLink ?? url, seconds: videoSeconds, roomID: nil,
-                             eventID: nil, threadRoot: nil, postID: postID, locked: locked)
+        var hit = SiteSearchHit(id: id + "#video", kind: .video, label: "Video", title: title, snippet: AttributedString(),
+                                meta: "", url: url, deepLink: videoLink ?? url, seconds: videoSeconds, roomID: nil,
+                                eventID: nil, threadRoot: nil, postID: postID, locked: locked)
+        hit.episode = episode
+        return hit
     }
 
     /// The merged discussion as a hit of its own. Its link names the room and a reply:
@@ -284,7 +287,10 @@ extension SiteSearchPage {
                 discussionCount: hit.discussion?.count ?? 0,
                 discussionLink: hit.discussion?.deep_link.flatMap(URL.init(string:)),
                 discussionRoot: hit.discussion?.thread_root,
-                episode: hit.episode ?? (hit.video != nil ? "video" : nil),
+                // Only the server's field (ADR-0010, "Episodes"): an article with its own video,
+                // such as "24 Tage im Dezember", is no #one episode and is not in the episode list
+                // (ios#479: "Video nicht gefunden").
+                episode: hit.episode,
                 isSlack: isSlack)
         }
         return SiteSearchPage(total: response.total, counts: response.counts ?? [:], hits: hits)
