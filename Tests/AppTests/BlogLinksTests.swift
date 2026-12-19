@@ -53,7 +53,7 @@ final class BlogLinksTests: XCTestCase {
     func testReplyTimes() {
         let now = Date()
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)!
-        XCTAssertTrue(ReplyRow.format(yesterday, now: now).hasPrefix("Gestern, "))
+        XCTAssertTrue(CommentRow.format(yesterday, now: now).hasPrefix("Gestern, "))
         XCTAssertEqual(MentionRow.shortTime(yesterday, now: now), "Gestern")
     }
 

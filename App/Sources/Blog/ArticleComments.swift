@@ -4,8 +4,8 @@ import WebKit
 
 /// An article's comments at the end of its web page in the Blog tab (#319, Thorsten 2026-12-10:
 /// "web page + comments"). The headline opens the article's page as before; the page's own
-/// "Kommentare lesen" link gives way to the replies, read-only for everyone, and
-/// "Mitdiskutieren", which opens the discussion screen with the composer.
+/// "Kommentare lesen" link gives way to the comments, read-only for everyone, and
+/// "Kommentieren", which opens the comments screen with the composer.
 struct ArticleComments: View {
     let article: URL
     @ObservedObject var router: Router
@@ -17,7 +17,8 @@ struct ArticleComments: View {
 
     enum LoadState: Equatable { case loading, ready, empty, failed }
 
-    @State private var page: GuestAPI.ThreadPage?
+    /// Comments shown once: a failed reload keeps them.
+    @State private var loaded = false
     /// The file's replies without those deleted on this phone (DiscussionStore, ios#476).
     @State private var replies: [GuestAPI.Reply] = []
     @State private var count = 0
@@ -42,7 +43,7 @@ struct ArticleComments: View {
             .padding(.bottom, 4)
             content
             Button(action: openDiscussion) {
-                Text("Mitdiskutieren").frame(maxWidth: .infinity, minHeight: Theme.Size.smallButtonHeight)
+                Text("Kommentieren").frame(maxWidth: .infinity, minHeight: Theme.Size.smallButtonHeight)
             }
             .buttonStyle(FilledButton(fill: Theme.coralButton))
             .padding(.horizontal, Theme.Space.page)
@@ -73,8 +74,7 @@ struct ArticleComments: View {
             ForEach(replies, id: \.eventId) { reply in
                 // A picture opens the discussion, where it opens full size: the footer lives in
                 // the web view, which cannot present the picture sheet.
-                ReplyRow(name: reply.senderName, date: Date(milliseconds: reply.ts), text: reply.body, html: reply.formattedBody,
-                         media: reply.media) { _ in openDiscussion() }
+                CommentRow(reply: reply) { _ in openDiscussion() }
             }
         case .empty:
             note("Noch keine Kommentare.")
@@ -96,21 +96,23 @@ struct ArticleComments: View {
     }
 
     /// The existing thread only: a reader who scrolls to the end makes no thread; a tap on
-    /// "Mitdiskutieren" does, as the discussion screen does for members.
+    /// "Kommentieren" does, as the comments screen does for members.
     private func load() async {
-        let store = DiscussionStore.shared
         do {
-            guard let root = try await store.rootEventID(for: article, token: nil) else {
+            guard let comments = try await DiscussionStore.shared.comments(for: article, token: nil) else {
                 state = .empty
                 return
             }
-            let page = try await store.thread(root)
-            self.page = page
-            replies = store.replies(page, root: root)
-            count = max(0, page.root.replyCount - store.hiddenCount(page))
+            guard comments.page != nil else {
+                state = loaded ? .ready : .failed
+                return
+            }
+            loaded = true
+            replies = comments.replies
+            count = comments.count
             state = replies.isEmpty ? .empty : .ready
         } catch {
-            state = page == nil ? .failed : .ready
+            state = loaded ? .ready : .failed
         }
     }
 }

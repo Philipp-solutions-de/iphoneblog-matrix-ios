@@ -125,13 +125,6 @@ final class DiscussionStore {
     static let shared = DiscussionStore()
 
     private var byPath: [String: String] = [:]
-    /// Comments this phone sent, by thread root, until the thread file holds them: they show at
-    /// once and survive closing the sheet or the page (Thorsten, 2026-12-09).
-    private var sent: [String: [GuestAPI.Reply]] = [:]
-
-    func remember(_ reply: GuestAPI.Reply, in root: String) { sent[root, default: []].append(reply) }
-
-    func forget(_ eventID: String, in root: String) { sent[root]?.removeAll { $0.eventId == eventID } }
 
     /// Comments deleted on this phone, by event ID, with when: the bot writes the thread file
     /// anew within a minute, and until then the file still holds them. A deleted comment showed
@@ -155,15 +148,10 @@ final class DiscussionStore {
         replies.filter { reply in deleted[reply.eventId].map { now.timeIntervalSince($0) >= deletedFor } ?? true }
     }
 
-    /// The file's replies, without the ones deleted here, then the sent ones it does not hold
-    /// yet (same writer, same text).
-    func replies(_ page: GuestAPI.ThreadPage, root: String, now: Date = .now) -> [GuestAPI.Reply] {
+    /// The file's replies, without the ones deleted here.
+    func replies(_ page: GuestAPI.ThreadPage, now: Date = .now) -> [GuestAPI.Reply] {
         deleted = deleted.filter { now.timeIntervalSince($0.value) < Self.deletedFor }
-        let pending = (sent[root] ?? []).filter { mine in
-            !page.replies.contains { $0.senderName == mine.senderName && $0.body == mine.body && $0.ts >= mine.ts - 60_000 }
-        }
-        sent[root] = pending
-        return Self.shown(page.replies, deleted: deleted, now: now) + pending
+        return Self.shown(page.replies, deleted: deleted, now: now)
     }
 
     /// How many of the file's replies are hidden as deleted here, for the count beside them.
@@ -171,8 +159,31 @@ final class DiscussionStore {
         page.replies.count - Self.shown(page.replies, deleted: deleted, now: now).count
     }
 
-    /// The sent replies alone, for a thread whose file could not be read.
-    func pending(_ root: String) -> [GuestAPI.Reply] { sent[root] ?? [] }
+    /// An article's comments as every list shows them (the end of the article, the comments
+    /// screen, a video's comments box and sheet): one loader for all four (ios#396).
+    struct Comments {
+        let root: String
+        /// Nil while the thread has no file yet: the bot writes it within a minute.
+        let page: GuestAPI.ThreadPage?
+        /// The file's comments, oldest first, without those deleted on this phone.
+        let replies: [GuestAPI.Reply]
+        /// The file's count, less those deleted on this phone.
+        let count: Int
+    }
+
+    /// The article's comments. Nil: the article has no thread (only a member's token makes
+    /// one); throws when the lookup failed, which is not the same as no comments.
+    func comments(for article: URL, token: String?) async throws -> Comments? {
+        guard let root = try await rootEventID(for: article, token: token) else { return nil }
+        return await comments(root: root)
+    }
+
+    /// A thread's comments, by its root.
+    func comments(root: String) async -> Comments {
+        guard let page = try? await thread(root) else { return Comments(root: root, page: nil, replies: [], count: 0) }
+        let replies = replies(page)
+        return Comments(root: root, page: page, replies: replies, count: max(replies.count, page.root.replyCount - hiddenCount(page)))
+    }
     private var loadedAt: Date?
     /// The account's Matrix token, nil while signed out. The server answers the Blog files
     /// (links.json, threads/, media/) only with one (Thorsten, 2026-11-30: signed out, no blog).

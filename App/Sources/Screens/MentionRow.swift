@@ -51,7 +51,7 @@ struct MentionRow: View {
         case .channel(_, let root, let name):
             ("#one" + (name.map { " · " + $0 } ?? "") + (root == nil ? "" : " · Thread"), Theme.teal)
         case .discussion(_, let title):
-            ("Diskussion" + (title.map { " · " + $0 } ?? ""), Theme.teal)
+            ("Kommentare" + (title.map { " · " + $0 } ?? ""), Theme.teal)
         case .room(_, let name):
             (name ?? "Raum", Theme.ink3)
         }

@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// An article's discussion (previews 2a and 2b): "DISKUSSION", the article's title,
-/// "n Antworten", then the thread. #one members read and write in the
-/// conversation views; everyone else reads, with a panel that says who can write.
+/// An article's comments (previews 2a and 2b): "KOMMENTARE", the article's title,
+/// "n Kommentare", then the thread. #one members read and write in the
+/// conversation views; everyone else reads (CommentsList), with a panel that says who can write.
+/// One word for it everywhere, "Kommentare" (Thorsten, 18.12., ios#396); the type keeps its name.
 struct DiscussionView: View {
     let route: Router.DiscussionRoute
     /// Nil while signed out.
@@ -11,7 +12,7 @@ struct DiscussionView: View {
     @EnvironmentObject private var model: AppModel
 
     @State private var rootEventID: String?
-    @State private var page: GuestAPI.ThreadPage?
+    @State private var comments: DiscussionStore.Comments?
     @State private var state: LoadState = .loading
     /// A reply's picture, full size.
     @State private var fullPicture: FullPicture?
@@ -26,6 +27,8 @@ struct DiscussionView: View {
     /// turns into the members' live thread once it is, instead of keeping the guests' list of
     /// the bot's file (no new replies, no count).
     private var isMember: Bool { session != nil && router.isMember }
+
+    private var page: GuestAPI.ThreadPage? { comments?.page }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,10 +62,11 @@ struct DiscussionView: View {
                               open: episode.map { episode in { router.openEpisode(episode) } })
                     .padding(.bottom, 8)
             }
-            Text("DISKUSSION")
+            Text("KOMMENTARE")
                 .font(Theme.Font.overline)
                 .tracking(0.5)
                 .foregroundStyle(Theme.ink3)
+                .accessibilityIdentifier("discussion.header")
             // No thread file yet (a new thread, or none): no empty title line.
             if page != nil || state == .loading {
                 Button(action: openArticle) {
@@ -79,8 +83,8 @@ struct DiscussionView: View {
             }
             // Members see the live count under the thread's first message; the file's count
             // lags behind the chat by up to a minute.
-            if let page, session == nil {
-                Text(page.root.replyCount == 1 ? "1 Antwort" : "\(page.root.replyCount) Antworten")
+            if let comments, comments.page != nil, session == nil {
+                Text(comments.count == 1 ? "1 Kommentar" : "\(comments.count) Kommentare")
                     .font(Theme.Font.footnote)
                     .foregroundStyle(Theme.ink3)
             }
@@ -108,22 +112,22 @@ struct DiscussionView: View {
         case .signInToStart:
             if session == nil {
                 ContentUnavailableView {
-                    Label("Noch keine Antworten", systemImage: "bubble.left.and.bubble.right")
+                    Label("Noch keine Kommentare", systemImage: "bubble.left.and.bubble.right")
                 } description: {
-                    Text("Anmelden, um mitzudiskutieren.")
+                    Text("Anmelden, um zu kommentieren.")
                 } actions: {
                     Button("Anmelden") { router.showSignIn = true }
                         .buttonStyle(.borderedProminent)
                         .tint(Theme.coralButton)
                 }
             } else {
-                ContentUnavailableView("Noch keine Antworten", systemImage: "bubble.left.and.bubble.right")
+                ContentUnavailableView("Noch keine Kommentare", systemImage: "bubble.left.and.bubble.right")
             }
         case .unavailable:
             ContentUnavailableView {
                 Label("Nicht erreichbar", systemImage: "wifi.slash")
             } description: {
-                Text("Die Diskussion lässt sich gerade nicht laden.")
+                Text("Die Kommentare lassen sich gerade nicht laden.")
             } actions: {
                 Button("Nochmal versuchen") { Task { await load() } }
                     .tint(Theme.teal)
@@ -133,40 +137,9 @@ struct DiscussionView: View {
                 // Members: the conversation views, with the composer that answers in the thread.
                 ChatScreens.current.discussionScreen(roomID: roomID, rootEventID: rootEventID, host: session, startPostInHeader: true)
             } else {
-                readOnly
-            }
-        }
-    }
-
-    /// The replies, readable by everyone, and the panel that says who can write.
-    private var readOnly: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(page?.replies ?? [], id: \.eventId) { reply in
-                    if reply.deleted {
-                        DeletedReplyRow(date: Date(milliseconds: reply.ts))
-                    } else {
-                        ReplyRow(name: reply.senderName, date: Date(milliseconds: reply.ts), text: reply.body, html: reply.formattedBody,
-                                 media: reply.media) { fullPicture = FullPicture(url: $0) }
-                    }
+                CommentsList(replies: comments?.replies ?? [], signedIn: session != nil, router: router) {
+                    fullPicture = FullPicture(url: $0)
                 }
-                if page?.replies.isEmpty ?? true {
-                    Text("Noch keine Antworten.")
-                        .font(Theme.Font.body)
-                        .foregroundStyle(Theme.ink3)
-                        .padding(.horizontal, Theme.Space.page)
-                        .padding(.vertical, Theme.Space.row)
-                }
-            }
-            .padding(.top, 6)
-            .padding(.bottom, 180)
-        }
-        .overlay(alignment: .bottom) {
-            // Read-only for everyone but #one members; signed out, a way to sign in.
-            if session == nil {
-                ReaderPanel(router: router)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
             }
         }
     }
@@ -181,7 +154,8 @@ struct DiscussionView: View {
             do {
                 // Only a member's tap makes a thread; everyone else reads the existing ones.
                 let token = isMember ? session.flatMap { try? $0.client.session().accessToken } : nil
-                rootEventID = try await store.rootEventID(for: url, token: token)
+                comments = try await store.comments(for: url, token: token)
+                rootEventID = comments?.root
                 // So its timeline counts as on screen and sends its receipts (Router.isOnScreen).
                 if let rootEventID { router.articleRoots[url] = rootEventID }
             } catch {
@@ -191,6 +165,7 @@ struct DiscussionView: View {
             }
         case .thread(let id):
             rootEventID = id
+            comments = await store.comments(root: id)
         }
         // An article's discussion opened, from the list, a push, a mention or a link: the
         // article counts as read (ios#414).
@@ -200,13 +175,12 @@ struct DiscussionView: View {
             return
         }
         // A thread made a moment ago has no file yet; the bot writes it within a minute.
-        page = try? await store.thread(rootEventID)
         state = .ready
         var waited = 0
-        while page == nil, waited < 6, !Task.isCancelled {
+        while comments?.page == nil, waited < 6, !Task.isCancelled {
             try? await Task.sleep(for: .seconds(10))
             waited += 1
-            page = try? await store.thread(rootEventID)
+            comments = await store.comments(root: rootEventID)
         }
     }
 }
@@ -251,23 +225,74 @@ struct ReplyPicture: View {
     }
 }
 
-/// One reply: round initials, name, time, text or picture (preview 2b).
-struct ReplyRow: View {
-    let name: String
-    let date: Date
-    let text: String
-    var html: String?
-    var media: GuestAPI.Media?
+/// The comments as everyone reads them, oldest first, and under them who may write: one view
+/// for the comments screen and a video's comments sheet (ios#396).
+struct CommentsList: View {
+    let replies: [GuestAPI.Reply]
+    let signedIn: Bool
+    @ObservedObject var router: Router
+    /// Opens a picture full size.
+    var open: (URL) -> Void = { _ in }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(replies, id: \.eventId) { reply in
+                    CommentRow(reply: reply, open: open)
+                }
+                if replies.isEmpty {
+                    Text("Noch keine Kommentare.")
+                        .font(Theme.Font.body)
+                        .foregroundStyle(Theme.ink3)
+                        .padding(.horizontal, Theme.Space.page)
+                        .padding(.vertical, Theme.Space.row)
+                }
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 180)
+        }
+        .overlay(alignment: .bottom) {
+            // Read-only for everyone but #one members: signed out, a way to sign in; signed in,
+            // who may comment.
+            Group {
+                if signedIn {
+                    Text("Kommentieren können #one-Mitglieder.")
+                        .font(Theme.Font.footnote)
+                        .foregroundStyle(Theme.ink3)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                } else {
+                    ReaderPanel(router: router)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
+    }
+}
+
+/// One comment: round initials, name, time, text or picture (preview 2b); one erased with its
+/// account reads "Account wurde gelöscht". Every list of comments draws this row (ios#396).
+struct CommentRow: View {
+    let reply: GuestAPI.Reply
     /// Opens the full picture.
     var open: (URL) -> Void = { _ in }
 
     var body: some View {
+        if reply.deleted {
+            DeletedReplyRow(date: Date(milliseconds: reply.ts))
+        } else {
+            row(name: reply.senderName, date: Date(milliseconds: reply.ts), text: reply.body, html: reply.formattedBody,
+                media: reply.media)
+        }
+    }
+
+    private func row(name: String, date: Date, text: String, html: String?, media: GuestAPI.Media?) -> some View {
         HStack(alignment: .top, spacing: Theme.Space.rowGap) {
             InitialsAvatar(name: name, size: Theme.Size.avatar)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(name).font(Theme.Font.name).foregroundStyle(Theme.ink)
-                    Text(ReplyRow.format(date)).font(Theme.Font.time).foregroundStyle(Theme.ink3)
+                    Text(CommentRow.format(date)).font(Theme.Font.time).foregroundStyle(Theme.ink3)
                 }
                 if let media {
                     ReplyPicture(media: media, label: text) { open(media.url) }
@@ -280,6 +305,7 @@ struct ReplyRow: View {
         .padding(.horizontal, Theme.Space.page)
         .padding(.vertical, Theme.Space.row)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("comment")
     }
 
     /// "10:42", "Gestern, 11:48", "Mo., 09:12" or "12.11., 09:12".
@@ -306,7 +332,7 @@ struct DeletedReplyRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(DeletedAccounts.anonName).font(Theme.Font.name).foregroundStyle(Theme.ink3)
-                    Text(ReplyRow.format(date)).font(Theme.Font.time).foregroundStyle(Theme.ink3)
+                    Text(CommentRow.format(date)).font(Theme.Font.time).foregroundStyle(Theme.ink3)
                 }
                 Label(DeletedAccounts.placeholder, systemImage: "person.crop.circle.badge.xmark")
                     .font(Theme.Font.body.italic())

@@ -59,12 +59,12 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
         return "Im Video ab \(Self.clock(videoSeconds))"
     }
 
-    /// "3 Antworten in der Diskussion" under a merged post; empty without replies.
+    /// "3 Kommentare" under a merged post; empty without comments (one word, ios#396).
     var discussionLine: String {
         switch discussionCount {
         case ...0: return ""
-        case 1: return "1 Antwort in der Diskussion"
-        default: return "\(discussionCount) Antworten in der Diskussion"
+        case 1: return "1 Kommentar"
+        default: return "\(discussionCount) Kommentare"
         }
     }
 
@@ -85,7 +85,7 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
         guard discussionCount > 0, let link = discussionLink else { return nil }
         let parts = (link.fragment ?? "").split(separator: "/").map(String.init)
         guard parts.count >= 3, parts[0] == "room" else { return nil }
-        return SiteSearchHit(id: id + "#discussion", kind: .discussion, label: "Diskussion", title: title,
+        return SiteSearchHit(id: id + "#discussion", kind: .discussion, label: "Kommentare", title: title,
                              snippet: AttributedString(), meta: "", url: url, deepLink: link, seconds: nil,
                              roomID: parts[1].removingPercentEncoding ?? parts[1],
                              eventID: parts[2].removingPercentEncoding ?? parts[2], threadRoot: discussionRoot,
@@ -269,7 +269,8 @@ extension SiteSearchPage {
             return SiteSearchHit(
                 id: hit.id,
                 kind: kind,
-                label: isSlack ? "Slack" : hit.label ?? kind.fallbackLabel,
+                // The server still says "Diskussion"; the app says "Kommentare" (ios#396).
+                label: isSlack ? "Slack" : kind == .discussion ? kind.fallbackLabel : hit.label ?? kind.fallbackLabel,
                 title: SearchMarkup.attributed(hit.title ?? "", markFont: .system(size: 16, weight: .bold)),
                 snippet: SearchMarkup.attributed(hit.snippet ?? ""),
                 meta: meta(hit, kind: kind),
@@ -343,7 +344,7 @@ extension SiteSearchHit.Kind {
         case .video: return "Video"
         case .link: return "Link"
         case .chat: return "Foyer"
-        case .discussion: return "Diskussion"
+        case .discussion: return "Kommentare"
         case .archive: return "Slack"
         }
     }

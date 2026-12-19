@@ -61,7 +61,7 @@ final class SiteSearchUITests: XCTestCase {
         search(app, "akku")
         XCTAssertTrue(hits(app, containing: "Beitrag").firstMatch.waitForExistence(timeout: 15), "no post hit")
         XCTAssertTrue(hits(app, containing: "Video").firstMatch.exists, "no video hit")
-        XCTAssertTrue(hits(app, containing: "Diskussion").firstMatch.exists, "no discussion hit")
+        XCTAssertTrue(hits(app, containing: "Kommentare").firstMatch.exists, "no discussion hit")
         XCTAssertTrue(hits(app, containing: "Nur für #one").firstMatch.exists, "a #one post is not marked for anonymous readers")
         XCTAssertFalse(hits(app, containing: "Foyer").firstMatch.exists, "Foyer hits for an anonymous reader")
         attach(app, "site-search-all")
@@ -132,7 +132,7 @@ final class SiteSearchUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == 'Foyer'")).firstMatch.tap()
         XCTAssertTrue(waitFor(10) { (try? self.searches().last?["types"] as? [String]) == ["chat", "discussion"] }, "the chip did not ask for chat")
         XCTAssertTrue(waitFor(10) { !self.hits(app, containing: "Beitrag").firstMatch.exists }, "posts under Foyer")
-        let reply = hits(app, containing: "Diskussion").firstMatch
+        let reply = hits(app, containing: "Kommentare").firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 10), "no discussion hit")
         // The discussion hit lies under the keyboard (#447's tapHit).
         tapHit(app, reply)
@@ -154,7 +154,7 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(articleLoads().last).contains("/artikel-folge/"))
         XCTAssertTrue(postPage(app).waitForExistence(timeout: 5), "the article did not open over the search")
         sleep(2)
-        XCTAssertFalse(app.staticTexts["DISKUSSION"].exists, "the discussion opened over the article")
+        XCTAssertFalse(app.staticTexts["discussion.header"].exists, "the discussion opened over the article")
         attach(app, "site-search-article-not-discussion")
     }
 
