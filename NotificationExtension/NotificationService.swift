@@ -35,6 +35,8 @@ final class NotificationService: UNNotificationServiceExtension {
         content.categoryIdentifier = PushActions.messageCategory
 
         task = Task {
+            // Meanwhile: the pushes on the lock screen that were read elsewhere (ios#471).
+            async let readElsewhere = Self.pushesReadElsewhere()
             let viaSDK: Outcome<PushFill>
             do {
                 viaSDK = try await Deadline.run(seconds: 12) { await Self.fillViaSDK(roomID: roomID, eventID: eventID) }
@@ -48,8 +50,29 @@ final class NotificationService: UNNotificationServiceExtension {
                     + (fill == nil ? "; direct failed too" : "")
             }
             fill?.apply(to: content)
+            // A failed fill leaves the push's thread unknown: then it is taken off no count.
+            let arriving = fill.map { ReadPushCounts.Timeline(roomID: roomID, root: $0.threadID) }
+            if let (pushes, counts) = await readElsewhere {
+                let read = ReadPushCounts.read(pushes, counts: counts, arriving: arriving)
+                if !read.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: read) }
+            }
             deliver()
         }
+    }
+
+    /// The delivered message pushes and the server's unread counts for their rooms (ReadPushCounts),
+    /// or nil: no pushes, no session, or no answer within 8 seconds.
+    private static func pushesReadElsewhere() async -> ([ReadPushCounts.Push], ReadPushCounts.Counts)? {
+        try? await Deadline.run(seconds: 8) {
+            let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
+            let pushes = delivered.compactMap {
+                ReadPushCounts.Push(id: $0.request.identifier, userInfo: $0.request.content.userInfo)
+            }
+            guard !pushes.isEmpty, let stored = SessionStore().load(),
+                  let counts = await ReadPushCounts.fetch(homeserver: stored.homeserverURL, token: stored.accessToken,
+                                                          rooms: Array(Set(pushes.map(\.roomID)))) else { return nil }
+            return (pushes, counts)
+        } ?? nil
     }
 
     override func serviceExtensionTimeWillExpire() {

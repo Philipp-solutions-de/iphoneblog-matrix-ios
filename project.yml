@@ -220,6 +220,7 @@ targets:
       - path: App/Sources/Matrix/UserIDText.swift
       - path: App/Sources/Matrix/PushActions.swift
       - path: App/Sources/Matrix/PushBadge.swift
+      - path: App/Sources/Matrix/ReadPushCounts.swift
       - path: App/Sources/Matrix/SharedStorage.swift
       - path: Vendor/ElementX/Shim/MatrixREST.swift
     dependencies:
