@@ -2,14 +2,14 @@ import SwiftUI
 import UIKit
 
 /// The share sheet: what goes out on top, a line to write something, the #one rooms to pick
-/// from, and "Senden". Everything here is #one, so the tint is the #one red (Theme: #EB686E,
-/// #C4434A where it carries white text or must read on white).
+/// from, and "Senden". Everything here is #one, so the tint is the #one red (Theme.brandRed:
+/// #DA505A light, #EB686E dark; ios#464).
 struct ShareView: View {
     @ObservedObject var model: ShareModel
 
     static let tint = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0xEB / 255, green: 0x68 / 255, blue: 0x6E / 255, alpha: 1)
-        : UIColor(red: 0xC4 / 255, green: 0x43 / 255, blue: 0x4A / 255, alpha: 1) })
+        : UIColor(red: 0xDA / 255, green: 0x50 / 255, blue: 0x5A / 255, alpha: 1) })
 
     var body: some View {
         NavigationStack {
