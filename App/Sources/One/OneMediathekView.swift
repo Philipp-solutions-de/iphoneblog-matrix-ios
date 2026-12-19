@@ -46,14 +46,14 @@ struct OneMediathekView: View {
                     } else {
                         notice.padding(.top, 16)
                     }
-                    if !shelves.continueWatching.isEmpty {
-                        shelf("Weiterschauen", id: "continue", episodes: shelves.continueWatching, width: 300)
-                    }
+                    ContinueWatchingShelf(episodes: shelves.continueWatching, place: "mediathek", width: 300, router: router)
                     if !shelves.videos.isEmpty {
-                        shelf("Videos", id: "videos", episodes: shelves.videos, width: 280, all: true)
+                        EpisodeShelf(title: "Videos", id: "mediathek.videos", episodes: shelves.videos, width: 280,
+                                     router: router, all: { router.openVideosList() })
                     }
                     if !shelves.weeks.isEmpty {
-                        shelf("Kalenderwochen", id: "weeks", episodes: shelves.weeks, width: 220, all: true)
+                        EpisodeShelf(title: "Kalenderwochen", id: "mediathek.weeks", episodes: shelves.weeks, width: 220,
+                                     router: router, all: { router.openVideosList() })
                     }
                 }
                 .padding(.bottom, 96)
@@ -151,36 +151,6 @@ struct OneMediathekView: View {
                 .frame(height: 300)
                 .padding(.horizontal, Theme.Space.page)
                 .accessibilityHidden(true)
-        }
-    }
-
-    /// One shelf: a heading, "Alle" for the full list, and cards that scroll sideways; the next
-    /// card shows at the edge, so the row reads as more.
-    private func shelf(_ title: String, id: String, episodes list: [Episode], width: CGFloat, all: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HubSection(title) {
-                if all {
-                    Button("Alle") { router.openVideosList() }
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.coralText)
-                        .accessibilityIdentifier("mediathek.\(id).all")
-                }
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(list) { episode in
-                        Button { router.openEpisode(episode) } label: {
-                            MediathekCard(episode: episode, entry: progress.entry(episode.videoID), width: width)
-                        }
-                        .buttonStyle(.plain)
-                        .waitsForPlaybackConfirmation()
-                        .accessibilityIdentifier("mediathek.\(id).episode")
-                    }
-                }
-                .padding(.horizontal, Theme.Space.page)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("mediathek.\(id)")
         }
     }
 }
@@ -339,31 +309,6 @@ extension MediathekHero {
         .waitsForPlaybackConfirmation()
         .accessibilityLabel("Zur Folge")
         .accessibilityIdentifier("mediathek.hero.open")
-    }
-}
-
-/// A shelf's card: the poster with its badges and progress, the title, and the date or length.
-private struct MediathekCard: View {
-    let episode: Episode
-    let entry: PlaybackProgress.Entry?
-    let width: CGFloat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            EpisodePoster(episode: episode, entry: entry)
-            // The line stays when empty, so every card's title stands at the same height.
-            Text(episode.kindLabel ?? " ")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.ink3)
-            Text(episode.title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(2, reservesSpace: true)
-                .multilineTextAlignment(.leading)
-        }
-        .frame(width: width)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel([episode.spokenKindLabel, episode.title, PlaybackProgress.shared.label(episode.videoID)].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
