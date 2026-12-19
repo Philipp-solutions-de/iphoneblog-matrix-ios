@@ -5,7 +5,6 @@ import XCTest
 /// path on the iPhone and on the iPad (its wide layout: the Blog and Threads tabs at the top).
 /// A member, the blog fixture (scripts/blog-fixture-server.py) and the test homeserver.
 final class CommentsBackUITests: XCTestCase {
-    private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
     private var wide: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
@@ -24,13 +23,13 @@ final class CommentsBackUITests: XCTestCase {
         scrollToMiddle(link, in: web, app: app)
         link.tap()
         XCTAssertTrue(discussion(app).waitForExistence(timeout: 45), "the discussion did not open")
-        attach(app, "list-discussion")
+        attachScreen(app, "list-discussion")
         app.tapBack()
         XCTAssertTrue(discussion(app).waitForNonExistence(timeout: 10), "back did not leave the discussion")
         XCTAssertTrue(web.staticTexts["Artikel 2"].waitForExistence(timeout: 10), "back did not return to the Blog list")
         XCTAssertTrue(web.links["Weiterlesen 2"].exists, "back landed on another page than the list")
         XCTAssertTrue(isSelected("Blog", in: app), "back left the Blog tab")
-        attach(app, "list-after-back")
+        attachScreen(app, "list-after-back")
     }
 
     /// An article's own page, "Mitdiskutieren" under its comments: back returns to the article.
@@ -48,13 +47,13 @@ final class CommentsBackUITests: XCTestCase {
         for _ in 0..<6 where !(join.isHittable && join.frame.maxY < app.frame.height * 0.8) { web.swipeUp(velocity: .slow) }
         join.tap()
         XCTAssertTrue(discussion(app).waitForExistence(timeout: 45), "Mitdiskutieren did not open the discussion")
-        attach(app, "article-discussion")
+        attachScreen(app, "article-discussion")
         app.tapBack()
         XCTAssertTrue(discussion(app).waitForNonExistence(timeout: 10), "back did not leave the discussion")
         XCTAssertTrue(web.staticTexts["Artikel unter /2026/11/14/artikel-2/"].waitForExistence(timeout: 10),
                       "back did not return to the article")
         XCTAssertTrue(isSelected("Blog", in: app), "back left the Blog tab")
-        attach(app, "article-after-back")
+        attachScreen(app, "article-after-back")
     }
 
     /// #one's Threads overview, an article's thread in it: the comments open on top of the list
@@ -75,7 +74,7 @@ final class CommentsBackUITests: XCTestCase {
         entry.tap()
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 45), "the list opened no discussion")
         XCTAssertFalse(isSelected("Blog", in: app), "the discussion switched to the Blog tab")
-        attach(app, "threads-discussion")
+        attachScreen(app, "threads-discussion")
         if wide {
             // Beside the list: the list stays, nothing to go back to.
             XCTAssertTrue(isSelected("Threads", in: app), "the discussion left the Threads tab")
@@ -87,7 +86,7 @@ final class CommentsBackUITests: XCTestCase {
             XCTAssertFalse(isSelected("Blog", in: app), "back landed in the Blog tab")
             XCTAssertFalse(app.buttons["room-send_button"].exists, "back landed in a room")
         }
-        attach(app, "threads-after-back")
+        attachScreen(app, "threads-after-back")
     }
 
     // MARK: Helpers
@@ -182,7 +181,7 @@ final class CommentsBackUITests: XCTestCase {
         for _ in 0..<8 where !(element.isHittable && element.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
     }
 
-    private func attach(_ app: XCUIApplication, _ name: String) {
+    private func attachScreen(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = (wide ? "ipad-" : "iphone-") + name
         shot.lifetime = .keepAlways
