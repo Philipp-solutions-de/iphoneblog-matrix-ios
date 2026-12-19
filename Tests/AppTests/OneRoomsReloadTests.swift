@@ -17,6 +17,18 @@ final class OneRoomsReloadTests: XCTestCase {
         XCTAssertFalse(ChatSession.oneRoomsNeedReload([room("!a:example.org"), room("!b:example.org")]))
     }
 
+    func testAnEmptyLoadKeepsTheShownRooms() {
+        // The retry 30 s after start-up found no rooms and emptied the tab: a spinner (red-main-2).
+        let shown = [room("!a:example.org"), room("!b:example.org")]
+        XCTAssertEqual(ChatSession.oneRooms(loaded: [], shown: shown), shown)
+    }
+
+    func testALoadWithRoomsReplacesTheShownOnes() {
+        let loaded = [room("!c:example.org")]
+        XCTAssertEqual(ChatSession.oneRooms(loaded: loaded, shown: [room("!a:example.org")]), loaded)
+        XCTAssertEqual(ChatSession.oneRooms(loaded: [], shown: []), [])
+    }
+
     func testLockedRoomsDoNotReload() {
         // A non-member sees the rooms locked: that list is right and needs no second load.
         XCTAssertFalse(ChatSession.oneRoomsNeedReload([room("!a:example.org", locked: true)]))
@@ -42,6 +54,12 @@ final class SpaceListingTimeoutTests: XCTestCase {
         let quick = Task<[String], Never> { ["!a:example.org", "!b:example.org"] }
         let result = await ChatSession.value(of: quick, within: .seconds(5))
         XCTAssertEqual(result, ["!a:example.org", "!b:example.org"])
+    }
+
+    func testASlowListingKeepsTheKnownOrder() {
+        XCTAssertEqual(ChatSession.spaceOrder(listed: nil, known: ["!a:example.org"]), ["!a:example.org"])
+        XCTAssertEqual(ChatSession.spaceOrder(listed: [], known: ["!a:example.org"]), [])
+        XCTAssertEqual(ChatSession.spaceOrder(listed: ["!b:example.org"], known: ["!a:example.org"]), ["!b:example.org"])
     }
 
     func testEmptySpaceIsAnEmptyList() async {
