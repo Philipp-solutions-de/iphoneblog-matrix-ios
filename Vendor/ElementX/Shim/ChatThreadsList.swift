@@ -309,6 +309,10 @@ final class ChatThreadsListModel: ObservableObject {
     /// Article roots preview as the article's title, not their URL: the bot's
     /// `de.iphoneblog.article` field, read once per root ("" when there is none).
     private var articleTitles: [String: String] = [:]
+    /// When each article root's post was published (`de.iphoneblog.article.published_ts`), read
+    /// with its title: an older article's thread, made today when someone opened its discussion,
+    /// is dated and sorted by its article, not by today (ios#483).
+    private var articlePublished: [String: Date] = [:]
     private var looking: Set<String> = []
     private var roomInfo: [String: (name: String, isDirect: Bool)] = [:]
     /// Root event IDs of threads you wrote in, per room, from the server.
@@ -535,7 +539,10 @@ final class ChatThreadsListModel: ObservableObject {
                                               latestSender: latest.map { person($0, roomID: roomID) },
                                               latest: latest.map { preview($0.content, sender: $0.sender, roomID: roomID) },
                                               latestIsOwn: latest?.isOwn ?? root.isOwn,
-                                              lastActivity: Self.date(latest?.timestamp ?? root.timestamp),
+                                              lastActivity: ChatArticleTime.activity(
+                                                  latestReply: latest.map { Self.date($0.timestamp) },
+                                                  published: articlePublished[root.eventId],
+                                                  root: Self.date(root.timestamp)),
                                               isMine: isMine,
                                               latestEventID: latest?.eventId))
             }
@@ -672,8 +679,10 @@ final class ChatThreadsListModel: ObservableObject {
                 return
             }
             let content = json["content"] as? [String: Any]
-            let title = (content?["de.iphoneblog.article"] as? [String: Any])?["title"] as? String ?? ""
+            let article = content?["de.iphoneblog.article"] as? [String: Any]
+            let title = article?["title"] as? String ?? ""
             self?.articleTitles[rootEventID] = title
+            self?.articlePublished[rootEventID] = ChatArticleTime.published(article)
             if !title.isEmpty { self?.rebuild() }
         }
     }
@@ -793,6 +802,32 @@ nonisolated enum ChatThreadSections {
         return [.pinned: pinned.sorted { $0.0 < $1.0 }.map(\.1),
                 .recent: recent.sorted { lastActivity($0) > lastActivity($1) },
                 .hidden: hidden.sorted { lastActivity($0) > lastActivity($1) }]
+    }
+}
+
+/// **An article thread's time** (ios#483, as chat-web#154): the bot makes an older article's
+/// thread the moment someone opens its discussion, so the root's own time is today. A row shows
+/// and sorts by its newest reply; without one, by the article's date: its `published_ts` when
+/// present and not later than the post (a later one is not believed: it would pin the post to the
+/// top), else the post's time. Tested in AppTests (ChatArticleTimeTests).
+enum ChatArticleTime {
+    /// `de.iphoneblog.article.published_ts`, milliseconds since 1970; nil when missing or not positive.
+    nonisolated static func published(_ article: [String: Any]?) -> Date? {
+        // A number only, as chat-web reads it: not a string, and not `true` (Foundation's 1).
+        guard let raw = article?["published_ts"] as? NSNumber, CFGetTypeID(raw) != CFBooleanGetTypeID() else { return nil }
+        let ms = raw.doubleValue
+        guard ms.isFinite, ms > 0 else { return nil }
+        return Date(timeIntervalSince1970: ms / 1000)
+    }
+
+    /// The article's date: its publish date when it has one, never later than the post itself.
+    nonisolated static func articleDate(published: Date?, root: Date) -> Date {
+        published.map { min($0, root) } ?? root
+    }
+
+    /// The row's time: the newest reply, else the article's date.
+    nonisolated static func activity(latestReply: Date?, published: Date?, root: Date) -> Date {
+        latestReply ?? articleDate(published: published, root: root)
     }
 }
 

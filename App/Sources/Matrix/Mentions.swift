@@ -487,6 +487,16 @@ final class NotificationPrefs: ObservableObject {
                     log.error("Alle migration failed: \(error.localizedDescription, privacy: .public)")
                 }
             }
+            // The old "Neue Artikel" rule rang for every article post, an old article's thread
+            // too (ios#483): written again with the announced-only condition, for its own room.
+            if let rule = Self.articleRuleToRewrite(rules: rules) {
+                do {
+                    _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)",
+                                              body: JSONSerialization.data(withJSONObject: rule))
+                } catch {
+                    log.error("article rule migration failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
             confirmed = confirmed.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
             roomModes = Self.merge(read: read.modes, confirmed: confirmed.mapValues(\.mode))
             confirmedThreads = confirmedThreads.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
@@ -711,14 +721,52 @@ final class NotificationPrefs: ObservableObject {
 
 
     private func putArticleRule(blogRoomID: String, session: ChatSession) async throws {
-        let rule: [String: Any] = [
+        _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)",
+                                  body: JSONSerialization.data(withJSONObject: Self.articleRule(blogRoomID: blogRoomID)))
+    }
+
+    /// The "Neue Artikel" rule: in the Blog room, an article the bot **announced**. The bot posts
+    /// a new post with a room mention (`m.mentions.room: true`); an older article's thread, made
+    /// when someone opens its discussion, carries `m.mentions: {}` and must ring nobody (ios#483:
+    /// old articles rang as new). The same rule as chat-web's `articleRule` (chat-web#154).
+    nonisolated static func articleRule(blogRoomID: String) -> [String: Any] {
+        [
             "conditions": [
                 ["kind": "event_match", "key": "room_id", "pattern": blogRoomID],
                 ["kind": "event_match", "key": "content.de\\.iphoneblog\\.article.title", "pattern": "*"],
+                ["kind": "event_property_is", "key": "content.m\\.mentions.room", "value": true],
             ],
             "actions": ["notify", ["set_tweak": "sound", "value": "default"]],
         ]
-        _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)",
-                                  body: JSONSerialization.data(withJSONObject: rule))
+    }
+
+    /// The "Neue Artikel" rule to write again on start, if any, as chat-web's `migrateArticles`
+    /// (chat-web#154): a switched-on rule whose conditions are not today's (before ios#483 it rang
+    /// for quiet posts too), written for the Blog room the rule itself names. A rule that is off
+    /// (`enabled: false`), absent, or names no room stays as it is.
+    nonisolated static func articleRuleToRewrite(rules: [String: Any]) -> [String: Any]? {
+        guard let rule = ((rules["override"] as? [[String: Any]]) ?? []).first(where: { ($0["rule_id"] as? String) == articleRuleID }),
+              (rule["enabled"] as? Bool) ?? true else { return nil }
+        let have = (rule["conditions"] as? [[String: Any]]) ?? []
+        guard let room = have.first(where: { ($0["kind"] as? String) == "event_match" && ($0["key"] as? String) == "room_id" })?["pattern"] as? String
+        else { return nil }
+        let want = articleRule(blogRoomID: room)
+        let conditions = (want["conditions"] as? [[String: Any]]) ?? []
+        let same = have.count == conditions.count && zip(have, conditions).allSatisfy { a, b in
+            ["kind", "key", "pattern", "value"].allSatisfy { sameJSON(a[$0], b[$0]) }
+        }
+        return same ? nil : want
+    }
+
+    /// Two JSON values alike as chat-web's `===` sees them: `true` is not the number 1.
+    nonisolated static func sameJSON(_ x: Any?, _ y: Any?) -> Bool {
+        switch (x, y) {
+        case (nil, nil): return true
+        case let (a as String, b as String): return a == b
+        case let (a as NSNumber, b as NSNumber):
+            let bool = CFBooleanGetTypeID()
+            return (CFGetTypeID(a) == bool) == (CFGetTypeID(b) == bool) && a == b
+        default: return false
+        }
     }
 }
