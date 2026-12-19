@@ -94,7 +94,10 @@ enum GuestAPI {
                 formattedBody = nil
                 media = nil
             } else {
-                senderName = try c.decode(String.self, forKey: .senderName)
+                // The writer's name never with the server part (#456): the server writes the full
+                // user ID when it finds no display name (right after a first comment, until the
+                // file is written again). A full ID reads "@name"; a real name stays as it is.
+                senderName = UserIDText.shortening(try c.decode(String.self, forKey: .senderName))
                 body = try c.decode(String.self, forKey: .body)
                 msgtype = try c.decodeIfPresent(String.self, forKey: .msgtype)
                 formattedBody = try c.decodeIfPresent(String.self, forKey: .formattedBody)
@@ -119,27 +122,6 @@ enum GuestAPI {
         let teaser: String?
         let imageUrl: String?
         let publishedTs: Int64?
-    }
-}
-
-extension GuestAPI.Reply {
-    private enum CodingKeys: String, CodingKey {
-        case eventId, ts, senderName, body, msgtype, formattedBody, media
-    }
-
-    /// As the file has it, but the writer's name never with the server part (#456): the server
-    /// writes the full user ID when it finds no display name (right after a first comment, until
-    /// the file is written again), and the article's comments showed it for a moment. A full ID
-    /// reads "@name"; a real name stays as it is.
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(eventId: try values.decode(String.self, forKey: .eventId),
-                  ts: try values.decode(Int64.self, forKey: .ts),
-                  senderName: UserIDText.shortening(try values.decode(String.self, forKey: .senderName)),
-                  body: try values.decode(String.self, forKey: .body),
-                  msgtype: try values.decodeIfPresent(String.self, forKey: .msgtype),
-                  formattedBody: try values.decodeIfPresent(String.self, forKey: .formattedBody),
-                  media: try values.decodeIfPresent(GuestAPI.Media.self, forKey: .media))
     }
 }
 
