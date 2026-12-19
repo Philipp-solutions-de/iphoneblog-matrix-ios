@@ -28,8 +28,15 @@ import Foundation
 enum ForYouBadge {
     /// The number on Für dich's tab and on the app icon. Without the server's counts yet, the
     /// list's own count (ForYouModel.count).
-    static func count(server: ReadPushCounts.Counts?, notifications: [MentionsModel.Mention]) -> Int {
+    /// `hidden`: unread notifications the list leaves out (blocked senders, ios#492); the server
+    /// still counts them, so each conversation's count loses them.
+    static func count(server: ReadPushCounts.Counts?, notifications: [MentionsModel.Mention],
+                      hidden: [MentionsModel.Mention] = []) -> Int {
         guard let server else { return ForYouModel.count(notifications) }
+        var hiddenUnread: [ReadPushCounts.Timeline: Int] = [:]
+        for note in hidden where note.unread {
+            hiddenUnread[ReadPushCounts.Timeline(roomID: note.roomID, root: note.threadRoot), default: 0] += 1
+        }
         var newest: [ReadPushCounts.Timeline: MentionsModel.Mention] = [:]
         var listUnread: [ReadPushCounts.Timeline: Int] = [:]
         for note in notifications {
@@ -44,7 +51,7 @@ enum ForYouBadge {
             if let latest = newest[timeline], !latest.unread {
                 counts[timeline] = 0
             } else {
-                counts[timeline] = max(counts[timeline] ?? 0, listUnread[timeline] ?? 0)
+                counts[timeline] = max((counts[timeline] ?? 0) - (hiddenUnread[timeline] ?? 0), listUnread[timeline] ?? 0)
             }
         }
         return counts.values.reduce(0) { $0 + max($1, 0) }

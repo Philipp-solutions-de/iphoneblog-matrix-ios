@@ -67,12 +67,16 @@ struct SessionModeration: ModerationBackend {
         _ = try await session.api("POST", path, body: Moderation.reportUserBody(reason))
     }
 
+    /// The blog's comments and Für dich follow a block at once, Für dich's notifications from
+    /// before it included (ios#490, ios#492).
     func ignore(userID: String) async throws {
         try await session.client.ignoreUser(userId: userID)
+        session.mentions.blockedChanged(userID, blocked: true)
         await refreshBlockedComments()
     }
     func unignore(userID: String) async throws {
         try await session.client.unignoreUser(userId: userID)
+        session.mentions.blockedChanged(userID, blocked: false)
         await refreshBlockedComments()
     }
     func ignoredUsers() async throws -> [String] { try await session.client.ignoredUsers() }
