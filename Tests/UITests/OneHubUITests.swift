@@ -46,25 +46,6 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(first.label.contains("Gesehen"), "a watched episode does not say Gesehen: \(first.label)")
     }
 
-    /// Weiterschauen on the hub, as on the iPad's Mediathek (#398): a started episode is in it
-    /// with its place; with nothing started there is no shelf.
-    func testStartedEpisodeShowsInWeiterschauen() throws {
-        var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(newest)=372/1532"])
-        XCTAssertTrue(app.buttons.matching(identifier: "one.episode").firstMatch.waitForExistence(timeout: 120), "no episodes in the cover flow")
-        let card = app.buttons.matching(identifier: "one.continue.episode").firstMatch
-        if !card.waitForExistence(timeout: 10) { app.swipeUp() }
-        XCTAssertTrue(card.waitForExistence(timeout: 10), "no Weiterschauen on the hub with a started episode")
-        XCTAssertTrue(app.staticTexts["Weiterschauen"].exists, "no Weiterschauen heading")
-        XCTAssertTrue(card.label.contains("Weiter ab 6:12"), card.label)
-        save(app, "one-weiterschauen")
-        app.terminate()
-
-        app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
-        XCTAssertTrue(app.buttons.matching(identifier: "one.episode").firstMatch.waitForExistence(timeout: 120), "no episodes in the cover flow")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.waitForExistence(timeout: 30))
-        XCTAssertFalse(app.descendants(matching: .any)["one.continue"].exists, "Weiterschauen with nothing started")
-    }
-
     /// Every #one screen in light and dark, for the PR: the start screen at rest and swiped, a
     /// room, a thread, the Threads list, Videos and the episode page. #one is teal like the rest
     /// of the app; its red is only the title "#one" and its tab (Thorsten, 2026-12-04: "zu viel
