@@ -20,6 +20,11 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 120), "no episodes in the cover flow")
         XCTAssertTrue(app.buttons["one.videos.all"].exists && app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.exists, "Alle Videos und Folgen or the rooms missing")
         XCTAssertFalse(app.staticTexts["Videos"].exists, "a Videos heading (Thorsten, 2026-12-04: removed)")
+        // The cover flow's last card names the list (#469; the app's VideosNames.heading).
+        let heading = "Alle Videos und Wochenrückblicke"
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", heading + ", ")).firstMatch
+        XCTAssertTrue(card.exists, "the cover flow's last card does not say \(heading)")
+        XCTAssertFalse(app.staticTexts["Alle Videos"].exists, "the cover flow's last card still says Alle Videos")
         XCTAssertTrue(first.label.contains("Fokus-Modi, die wirklich helfen"), first.label)
         XCTAssertFalse(app.descendants(matching: .any)["episode.new"].exists, "a Neu badge in the cover flow (Thorsten, 2026-12-02: removed)")
         for gone in ["Neu für dich", "Bereiche", "Gerade aktiv"] {
