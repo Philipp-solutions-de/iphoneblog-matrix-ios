@@ -32,13 +32,6 @@ struct FoyerTab: View {
 
     /// The rooms as icons only, a rail beside the room (Thorsten, 2026-12-10); kept across starts.
     @AppStorage("ipad.foyerRail") private var railOnly = false
-    #if DEBUG
-    /// ios#460's design switch, the same as on the iPhone's hub (a long press on "#one" there).
-    @AppStorage(OneRooms.Marks.key) private var marksRaw = OneRooms.Marks.today.rawValue
-    private var marks: OneRooms.Marks { OneRooms.Marks(rawValue: marksRaw) ?? .today }
-    #else
-    private var marks: OneRooms.Marks { .today }
-    #endif
 
     var body: some View {
         WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly,
@@ -49,7 +42,7 @@ struct FoyerTab: View {
                     let chosen = router.places.foyerSelection == item
                     Button { selection.wrappedValue = item } label: {
                         FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
-                                     iconOnly: railOnly, chosen: chosen, marks: marks)
+                                     iconOnly: railOnly, chosen: chosen)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -63,8 +56,7 @@ struct FoyerTab: View {
                     // hairline from the name on, as Mail draws it, but none touching the teal.
                     .listRowBackground(
                         ZStack(alignment: .bottom) {
-                            FoyerRoomRow.ground(chosen: chosen, isNew: FoyerRoomRow.isNew(roomList.rooms.first { $0.id == room.id }),
-                                                marks: marks)
+                            FoyerRoomRow.ground(chosen: chosen)
                             if !railOnly, !chosen, !nextIsChosen(room), room.id != rooms.last?.id {
                                 Rectangle().fill(Color(.separator))
                                     .frame(height: 1 / 3)
@@ -176,7 +168,6 @@ private struct FoyerRoomRow: View {
     let summary: RoomSummary?
     var iconOnly = false
     var chosen = false
-    var marks: OneRooms.Marks = .today
 
     private var name: String { room.name.hasPrefix("#") ? String(room.name.dropFirst()) : room.name }
 
@@ -193,45 +184,35 @@ private struct FoyerRoomRow: View {
         (summary?.unreadMessages ?? 0) > 0 || (summary?.unreadMentions ?? 0) > 0 || summary?.isMarkedUnread == true
     }
 
-    /// The row's ground: teal for the open room; in design B (ios#460) a frame round a room with news.
-    @ViewBuilder static func ground(chosen: Bool, isNew: Bool, marks: OneRooms.Marks) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        ZStack {
-            shape.fill(chosen ? Theme.teal : .clear)
-            if !chosen, isNew, marks == .border { shape.strokeBorder(Theme.teal, lineWidth: 2) }
-            if !chosen, isNew, marks == .borderSoft { shape.strokeBorder(Theme.oneAccent.opacity(0.5), lineWidth: 2) }
-            if !chosen, isNew, marks == .borderGrey { shape.strokeBorder(Theme.ink3, lineWidth: 2) }
-            if !chosen, isNew, marks == .borderLight { shape.strokeBorder(OneRooms.lightFrame, lineWidth: 2) }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
+    /// The row's ground: teal for the open room.
+    static func ground(chosen: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(chosen ? Theme.teal : .clear)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
     }
 
-    /// A mention's red bubble with the count only (ios#460); white with red on the open room.
+    /// A mention's red bubble with the count only (ios#460, design C3); white with red on the
+    /// open room.
     private func mentionBubble(_ size: CGFloat) -> some View {
-        let red = marks == .c3 ? Theme.oneRed : marks == .borderSoft ? Theme.oneAccent.opacity(0.5) : marks == .borderGrey || marks == .borderLight ? Theme.oneAccent : Theme.coralButton
-        return Text(OneRooms.count(mentions))
+        Text(OneRooms.count(mentions))
             .font(.system(size: size, weight: .bold).monospacedDigit())
-            .foregroundStyle(chosen ? (marks == .c3 ? Theme.oneRed : Theme.coralButton) : .white)
+            .foregroundStyle(chosen ? Theme.oneRed : .white)
             .padding(.horizontal, 6)
             .frame(minWidth: size + 8, minHeight: size + 8)
-            .background(chosen ? Color.white : red, in: Capsule())
+            .background(chosen ? Color.white : Theme.oneRed, in: Capsule())
     }
 
-    private var nameColor: Color {
-        if chosen { return .white }
-        switch marks {
-        case .dim: return unread ? Theme.ink : Theme.ink3
-        case .dot, .dotRed: return unread ? Theme.ink : Theme.ink2
-        case .c3: return Theme.ink
-        default: return .primary
-        }
+    /// Something new without a mention: the red dot, white on the open room.
+    private var dot: some View {
+        Circle().fill(chosen ? Color.white : Theme.oneRed).frame(width: 10, height: 10)
     }
 
     private var label: String {
         let name = Self.hashName(self.name)
-        guard marks != .today else { return name }
         if mentions > 0 { return name + (mentions == 1 ? ", 1 Erwähnung" : ", \(mentions) Erwähnungen") }
+        let count = summary?.unreadMessages ?? 0
+        if count > 0 { return name + ", \(count) ungelesen" }
         return unread ? name + ", neu" : name
     }
 
@@ -239,16 +220,15 @@ private struct FoyerRoomRow: View {
         if iconOnly {
             icon
                 .font(.title3)
-                .foregroundStyle(chosen ? .white : marks == .c3 ? Theme.ink2 : marks == .dim && !unread ? Theme.ink3 : Theme.teal)
+                .foregroundStyle(chosen ? .white : Theme.ink2)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .overlay(alignment: .topTrailing) {
-                    if marks != .today, mentions > 0 {
+                    // The dot on the centre a one-digit bubble has (C3, 2026-12-18).
+                    if mentions > 0 {
                         mentionBubble(10).offset(x: 4, y: -4)
-                    } else if unread, marks == .today || marks.isDot {
-                        // C3: 10 pt, on the centre a one-digit bubble has (ios#460, 2026-12-18).
-                        Circle().fill(chosen && marks != .today ? Color.white : marks.dotColor)
-                            .frame(width: marks == .c3 ? 10 : 8, height: marks == .c3 ? 10 : 8)
+                    } else if unread {
+                        dot
                     }
                 }
                 .accessibilityLabel(label)
@@ -258,45 +238,27 @@ private struct FoyerRoomRow: View {
         }
     }
 
+    /// C3: grey icon, the name bold and ink for read and new; the dot or the bubble centred in
+    /// one 28 pt slot, so they line up from row to row (Thorsten, 2026-12-18: "Center above").
     private var row: some View {
         Label {
             HStack {
                 Text(Self.hashName(name))
-                    .fontWeight(marks == .c3 ? .bold : marks.isDot && unread && !chosen ? .semibold : nil)
-                    .foregroundStyle(nameColor)
+                    .fontWeight(.bold)
+                    .foregroundStyle(chosen ? .white : Theme.ink)
                 Spacer()
-                if marks == .c3 {
-                    // C3: dot and bubble centred in one 28 pt slot, so they line up from row to
-                    // row (Thorsten, 2026-12-18: "Center above").
-                    Group {
-                        if mentions > 0 {
-                            mentionBubble(12)
-                        } else if unread {
-                            Circle().fill(chosen ? Color.white : marks.dotColor).frame(width: 10, height: 10)
-                        }
-                    }
-                    .frame(width: 28)
-                } else if marks != .today {
+                Group {
                     if mentions > 0 {
                         mentionBubble(12)
-                    } else if marks.isDot, unread {
-                        Circle().fill(chosen ? Color.white : marks.dotColor).frame(width: 10, height: 10)
+                    } else if unread {
+                        dot
                     }
-                } else if let summary, summary.unreadMentions > 0 {
-                    Text("@").font(.subheadline.weight(.bold)).foregroundStyle(chosen ? .white : Theme.teal)
-                } else if let summary, summary.unreadMessages > 0 {
-                    // A count in a round badge, as Mail and Messages mark unread.
-                    Text(summary.unreadMessages > 99 ? "99+" : "\(summary.unreadMessages)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(chosen ? Theme.teal : .white)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(chosen ? Color.white : Theme.teal, in: Capsule())
                 }
+                .frame(width: 28)
             }
         } icon: {
             icon.font(.system(size: 16))
-                .foregroundStyle(chosen ? .white : marks == .c3 ? Theme.ink2 : marks == .dim && !unread ? Theme.ink3 : .primary)
+                .foregroundStyle(chosen ? .white : Theme.ink2)
         }
         .foregroundStyle(chosen ? .white : .primary)
         .tint(chosen ? .white : Theme.teal)
@@ -312,8 +274,6 @@ private struct FoyerRoomRow: View {
 /// the design page. Laid out as the List does (insets 22/14, Mail's hairline from the name on),
 /// since ImageRenderer draws no List. Rendered by OneMarksGalleryTests.
 struct FoyerMarksGallery: View {
-    let marks: OneRooms.Marks
-
     private static let rooms: [(ChatSession.OneRoom, RoomSummary)] = [
         ("allgemein", 0, 0), ("software", 12, 0), ("entertainment", 4, 1), ("market", 9, 3), ("bugs", 0, 0), ("releases", 2, 0),
     ].map { name, unread, mentions in
@@ -338,12 +298,12 @@ struct FoyerMarksGallery: View {
             VStack(spacing: 0) {
                 ForEach(Array(Self.rooms.enumerated()), id: \.offset) { index, pair in
                     let chosen = index == 0
-                    FoyerRoomRow(room: pair.0, summary: pair.1, iconOnly: rail, chosen: chosen, marks: marks)
+                    FoyerRoomRow(room: pair.0, summary: pair.1, iconOnly: rail, chosen: chosen)
                         .padding(.leading, rail ? 8 : 22).padding(.trailing, rail ? 8 : 14)
                         .frame(minHeight: 44)
                         .background(
                             ZStack(alignment: .bottom) {
-                                FoyerRoomRow.ground(chosen: chosen, isNew: FoyerRoomRow.isNew(pair.1), marks: marks)
+                                FoyerRoomRow.ground(chosen: chosen)
                                 if !rail, !chosen, index != Self.rooms.count - 1 {
                                     Rectangle().fill(Color(.separator)).frame(height: 1 / 3)
                                         .padding(.leading, 58).padding(.trailing, 14)

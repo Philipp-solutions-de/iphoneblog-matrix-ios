@@ -19,17 +19,7 @@ struct OneHubView: View {
     #if DEBUG
     /// The hidden "Coverflow-Stil" switch: a long press on "#one" (debug builds only).
     @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.standard.rawValue
-    /// The hidden switch between the tile designs of ios#460: the same long press.
-    @AppStorage(OneRooms.Marks.key) private var marks = OneRooms.Marks.today.rawValue
     #endif
-
-    private var tileMarks: OneRooms.Marks {
-        #if DEBUG
-        OneRooms.Marks(rawValue: marks) ?? .today
-        #else
-        .today
-        #endif
-    }
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
         self.session = session
@@ -88,7 +78,7 @@ struct OneHubView: View {
 
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
                 // rooms; "a layout that maybe even avoids the headline altogether").
-                OneRooms(items: roomItems, marks: tileMarks)
+                OneRooms(items: roomItems)
                     // "Alle Videos und Folgen" is the first tile now (Thorsten, 2026-12-06).
                     .padding(.top, episodes.episodes.isEmpty ? 12 : 16)
             }
@@ -115,10 +105,6 @@ struct OneHubView: View {
 struct OneHubTitleBar: ViewModifier {
     #if DEBUG
     @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.standard.rawValue
-    @AppStorage(OneRooms.Marks.key) private var marks = OneRooms.Marks.today.rawValue
-    private var tileMarks: OneRooms.Marks { OneRooms.Marks(rawValue: marks) ?? .today }
-    #else
-    private var tileMarks: OneRooms.Marks { .today }
     #endif
 
     func body(content: Content) -> some View {
@@ -135,19 +121,14 @@ struct OneHubTitleBar: ViewModifier {
     private var title: some View {
         // The one red word in the tab (Thorsten, 2026-12-04): everything else is teal.
         // The tab title every tab has (#200); "#one" keeps its red.
-        TabTitleLabel(text: "#one", id: "one", color: tileMarks.titleColor,
-                      font: tileMarks == .c3 ? Theme.Font.oneTitle : Theme.Font.tabTitle)
+        // Design C3 (ios#460): the C3 red at weight 640.
+        TabTitleLabel(text: "#one", id: "one", color: Theme.oneRed, font: Theme.Font.oneTitle)
             #if DEBUG
             // Design variants for audio against video in the cover flow (Thorsten, 2026-12-06),
             // to compare on the phone: a long press on "#one" picks one.
             .contextMenu {
                 Picker("Coverflow-Stil", selection: $coverflowStyle) {
                     ForEach(CoverFlowStyle.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                .pickerStyle(.inline)
-                // ios#460: how a tile marks a mention and something new.
-                Picker("Kachel-Markierung", selection: $marks) {
-                    ForEach(OneRooms.Marks.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 .pickerStyle(.inline)
             }
@@ -1159,7 +1140,7 @@ extension OneRooms {
                       videos: Bool, wide: Bool) -> [Item] {
         var items: [Item] = []
         if videos {
-            items.append(.init(id: "videos", name: "Alle Videos und Wochenrückblicke", threads: true, wide: wide,
+            items.append(.init(id: "videos", name: "Videos und Wochenrückblicke", threads: true, wide: wide,
                                badge: 0, mentions: 0, accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
         }
         // Every named thread is listed.
@@ -1199,42 +1180,7 @@ struct OneRooms: View {
         var mention: Bool { mentions > 0 }
     }
 
-    /// How a tile tells "you were mentioned" from "something new" (ios#460, three designs for
-    /// Thorsten to choose from). `today` is the look before: the red tint and count for both, an
-    /// "@" for a mention. In the others a mention is a red bubble with the count of mentions only.
-    enum Marks: String, CaseIterable, Identifiable {
-        case today, dim, border, borderSoft, borderGrey, borderLight, dot, dotRed, c3
-        var id: String { rawValue }
-        static let key = "oneTileMarks"
-
-        var title: String {
-            switch self {
-            case .today: "Heute"
-            case .dim: "A: Gelesenes gedimmt"
-            case .border: "B: Rahmen bei Neuem"
-            case .borderSoft: "B2: Rahmen, Rot 50 %"
-            case .borderGrey: "B3: grauer Rahmen, volles Rot"
-            case .borderLight: "B4: hellerer Rahmen, volles Rot"
-            case .dot: "C: Punkt bei Neuem"
-            case .dotRed: "C2: roter Punkt bei Neuem"
-            case .c3: "C3: graue Icons, roter Punkt"
-            }
-        }
-
-        /// C and C2 differ only in the dot's colour.
-        var isDot: Bool { self == .dot || self == .dotRed || self == .c3 }
-
-        /// C2 (phlp, 2026-12-18: "wo der Dot nicht Teal ist sondern iphoneblog-one rot").
-        /// C3 (Thorsten, 2026-12-18): the C3 red, design system "iPhoneblog", token one-red.
-        var dotColor: Color { self == .c3 ? Theme.oneRed : self == .dotRed ? Theme.oneAccent : Theme.teal }
-
-        /// C3: icons grey, every name bold and ink, read or not; red only for the dot, the
-        /// mention bubble and the title.
-        var titleColor: Color { self == .c3 ? Theme.oneRed : Theme.coral }
-    }
-
     let items: [Item]
-    var marks: Marks = .today
     /// Two by two on the iPhone; the iPad's Mediathek fills its width with tiles of 200 pt or more.
     var columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)
 
@@ -1265,13 +1211,12 @@ struct OneRooms: View {
                 .foregroundStyle(iconColor(item))
                 .frame(width: 28)
                 .accessibilityHidden(true)
-            // C3 (2026-12-18): "Videos und Wochenrückblicke", without "Alle".
-            Text(marks == .c3 && item.name.hasPrefix("Alle ") ? String(item.name.dropFirst(5)) : item.name)
+            Text(item.name)
                 .font(.system(size: 17, weight: nameWeight(item)))
                 .foregroundStyle(nameColor(item))
                 .lineLimit(1)
             Spacer(minLength: 0)
-            mark(item, todayMention: false)
+            mark(item)
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.ink3)
@@ -1281,7 +1226,6 @@ struct OneRooms: View {
         // 20 % above half a room tile (Thorsten, 2026-12-06).
         .frame(maxWidth: .infinity, minHeight: 55, maxHeight: 55)
         .background(background(item), in: CardShape.shape)
-        .overlay { frame(item) }
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(item, name: item.name))
@@ -1297,7 +1241,7 @@ struct OneRooms: View {
                     .frame(height: 26)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
-                mark(item, todayMention: true)
+                mark(item)
             }
             Spacer(minLength: 8)
             (item.threads ? Text(item.name) : Text("#" + item.name))
@@ -1309,103 +1253,46 @@ struct OneRooms: View {
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 83, maxHeight: 83, alignment: .topLeading)
         .background(background(item), in: CardShape.shape)
-        .overlay { frame(item) }
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(item, name: item.threads ? item.name : "#" + item.name))
     }
 
-    // MARK: Marks (ios#460)
+    // MARK: Marks (ios#460, design C3)
 
     private func isNew(_ item: Item) -> Bool { item.badge > 0 || item.mention }
 
-    /// The top right of a tile: the count today; a mention's red bubble; in C the teal dot, in C2 a red one.
-    @ViewBuilder private func mark(_ item: Item, todayMention: Bool) -> some View {
-        switch marks {
-        case .today:
-            if item.badge > 0 {
-                Text((todayMention && item.mention ? "@" : "") + Self.count(item.badge))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .frame(minWidth: 22, minHeight: 22)
-                    .background(Theme.oneAccent, in: Capsule())
-            }
-        case .dim, .border, .borderSoft, .borderGrey, .borderLight, .dot, .dotRed, .c3:
-            if item.mention {
-                // The darker #one red: white on it 5:1 (the lighter one gives 3:1).
-                Text(Self.count(item.mentions))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .frame(minWidth: 22, minHeight: 22)
-                    .background(mentionColor, in: Capsule())
-            } else if marks.isDot, isNew(item) {
-                Circle().fill(marks.dotColor)
-                    .frame(width: 11, height: 11)
-                    .frame(minWidth: 22, minHeight: 22)
-            }
+    /// The top right of a tile (design C3, 2026-12-18): a mention's red bubble with the count of
+    /// mentions only; else, with something new, the red dot; nothing when read.
+    @ViewBuilder private func mark(_ item: Item) -> some View {
+        if item.mention {
+            Text(Self.count(item.mentions))
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 22, minHeight: 22)
+                .background(Theme.oneRed, in: Capsule())
+        } else if isNew(item) {
+            Circle().fill(Theme.oneRed)
+                .frame(width: 11, height: 11)
+                .frame(minWidth: 22, minHeight: 22)
         }
     }
 
-    private func background(_ item: Item) -> Color {
-        marks == .today && item.badge > 0 ? Theme.oneHighlight : Theme.surface
-    }
-
-    @ViewBuilder private func frame(_ item: Item) -> some View {
-        if marks == .border, isNew(item) {
-            CardShape.shape.strokeBorder(Theme.teal, lineWidth: 2)
-        } else if marks == .borderSoft, isNew(item) {
-            CardShape.shape.strokeBorder(Theme.oneAccent.opacity(0.5), lineWidth: 2)
-        } else if marks == .borderGrey, isNew(item) {
-            CardShape.shape.strokeBorder(Theme.ink3, lineWidth: 2)
-        } else if marks == .borderLight, isNew(item) {
-            CardShape.shape.strokeBorder(Self.lightFrame, lineWidth: 2)
-        }
-    }
-
-    /// B2 (phlp, 2026-12-18: "im iphoneblog-one rot aber mit 50% alpha"): bubble and frame softer.
-    /// B3 (phlp, 2026-12-18: "dunkelgraue borders. Volle rote Zahlen"): the full #one red.
-    private var mentionColor: Color {
-        switch marks {
-        case .borderSoft: Theme.oneAccent.opacity(0.5)
-        case .borderGrey, .borderLight: Theme.oneAccent
-        case .c3: Theme.oneRed
-        default: Theme.coralButton
-        }
-    }
-
-    /// B4 (phlp, 2026-12-18: "Die border ist zu stark … 25% heller"): B3's grey moved a quarter of
-    /// the way to the tile's ground, #6E6E6E → #929292 light, #8A8A8A → #6E6E6E dark.
-    static let lightFrame = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x6E6E6E) : UIColor(hex: 0x929292) })
-
-    private func iconColor(_ item: Item) -> Color {
-        if marks == .c3 { return Theme.ink2 }
-        return marks == .dim && !isNew(item) ? Theme.ink3 : Theme.coral
-    }
-
-    private func nameColor(_ item: Item) -> Color {
-        switch marks {
-        case .dim: isNew(item) ? Theme.ink : Theme.ink3
-        case .dot, .dotRed: isNew(item) ? Theme.ink : Theme.ink2
-        default: Theme.ink
-        }
-    }
-
-    private func nameWeight(_ item: Item) -> Font.Weight {
-        marks.isDot && marks != .c3 && !isNew(item) ? .medium : .bold
-    }
+    /// C3: the same ground, grey icon and bold ink name for read and new; red only for the marks.
+    private func background(_ item: Item) -> Color { Theme.surface }
+    private func iconColor(_ item: Item) -> Color { Theme.ink2 }
+    private func nameColor(_ item: Item) -> Color { Theme.ink }
+    private func nameWeight(_ item: Item) -> Font.Weight { .bold }
 
     private func accessibilityText(_ item: Item, name: String) -> String {
-        if marks == .today {
-            guard item.badge > 0 else { return name }
-            return name + ", \(item.badge) ungelesen" + (item.mention ? ", mit Erwähnung" : "")
-        }
         if item.mention {
             return name + (item.mentions == 1 ? ", 1 Erwähnung" : ", \(item.mentions) Erwähnungen")
         }
-        guard isNew(item) else { return name }
-        return name + (item.threads && item.badge > 0 ? ", \(item.badge) mit neuen Antworten" : ", neu")
+        if item.badge > 0 {
+            return name + (item.threads ? ", \(item.badge) mit neuen Antworten" : ", \(item.badge) ungelesen")
+        }
+        return name
     }
 
     static func count(_ number: Int) -> String { number > 99 ? "99+" : "\(number)" }
