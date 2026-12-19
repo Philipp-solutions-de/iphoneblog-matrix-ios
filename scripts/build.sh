@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build and test for the iOS Simulator, arm64 only and signed ad hoc (scripts/xcodebuild-common.sh).
 #
+#   scripts/build.sh resolve            fetch the Swift packages only (CI runs it with its own
+#                                       time limit: a stalled download fails in minutes)
 #   scripts/build.sh build              build the app
 #   scripts/build.sh build-for-testing  build the app and every test bundle once, for CI's shards
 #   scripts/build.sh test               build and run the unit tests
@@ -271,6 +273,12 @@ photo_library_settled() {
 }
 
 case "$action" in
+    resolve)
+        # The Matrix SDK's binary (MatrixSDKFFI.xcframework.zip, about 50 MB) once stalled inside
+        # xcodebuild's download for over 30 minutes with no CPU and no error, while curl fetched it
+        # in seconds (ios#462). On its own step the stall cannot eat the build's time.
+        run resolve "${xcodebuild_common[@]}" -scheme iphoneblog -resolvePackageDependencies
+        ;;
     build-for-testing)
         for scheme in iphoneblog Integration UITests; do
             run "build-for-testing-$scheme" "${common[@]}" -scheme "$scheme" \
@@ -378,5 +386,5 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
             -retry-tests-on-failure -test-iterations 2 ${only[@]+"${only[@]}"} "$(test_verb)"
         ;;
     *)
-        echo "usage: scripts/build.sh build|test|integration|ui" >&2; exit 2 ;;
+        echo "usage: scripts/build.sh resolve|build|test|integration|ui" >&2; exit 2 ;;
 esac

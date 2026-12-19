@@ -110,6 +110,12 @@ nonisolated extension SDKListener: RoomListServiceSyncIndicatorListener where T 
     }
 }
 
+nonisolated extension SDKListener: FullyReadEventIdListener where T == String? {
+    func onUpdate(eventId: String?) {
+        onUpdateClosure(eventId)
+    }
+}
+
 nonisolated extension SDKListener: VerificationStateListener where T == VerificationState {
     func onUpdate(status: VerificationState) {
         onUpdateClosure(status)

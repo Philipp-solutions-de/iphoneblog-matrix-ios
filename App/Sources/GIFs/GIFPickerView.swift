@@ -70,7 +70,7 @@ final class GIFPickerModel: ObservableObject {
     /// A still frame for a tile, from the server's thumbnail of the GIF.
     func thumbnail(for gif: LibraryGIF) async {
         guard thumbnails[gif.id] == nil, let source = try? MediaSource.fromUrl(url: gif.mxc),
-              let data = try? await client.getMediaThumbnail(mediaSource: source, width: 240, height: 240),
+              let data = try? await client.getMediaThumbnail(mediaSource: source, width: 240, height: 240, animated: false),
               let image = UIImage(data: data) else { return }
         thumbnails[gif.id] = image
     }
@@ -78,7 +78,7 @@ final class GIFPickerModel: ObservableObject {
     /// The GIF's file, once its still shows. Files over 8 MB keep the still.
     func file(for gif: LibraryGIF) async {
         guard files[gif.id] == nil, let source = try? MediaSource.fromUrl(url: gif.mxc),
-              let data = try? await client.getMediaContent(mediaSource: source),
+              let data = try? await client.getMediaContent(mediaSource: source, progressWatcher: nil),
               data.count <= 8_000_000, !Task.isCancelled else { return }
         files[gif.id] = data
     }

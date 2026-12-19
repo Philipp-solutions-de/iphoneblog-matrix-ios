@@ -1,0 +1,10 @@
+--- a/ElementX/Sources/Services/Room/RoomInfoProxyProtocol.swift
++++ b/ElementX/Sources/Services/Room/RoomInfoProxyProtocol.swift
+@@ -69,7 +69,6 @@
+     var unreadNotificationsCount: UInt { get }
+     // periphery:ignore - might be useful to have
+     var unreadMentionsCount: UInt { get }
+-    var fullyReadEventID: String? { get }
+     var pinnedEventIDs: Set<String> { get }
+     var joinRule: JoinRule? { get }
+     var historyVisibility: RoomHistoryVisibility { get }

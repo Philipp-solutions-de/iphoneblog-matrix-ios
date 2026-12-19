@@ -29,12 +29,21 @@ final class SessionStoreTests: XCTestCase {
     func testStoredSessionRoundTrip() throws {
         let stored = StoredSession(.init(accessToken: "a", refreshToken: "r", userId: "@x:iphoneblog.de",
                                          deviceId: "D", homeserverUrl: "https://example.org",
-                                         oauthData: nil, slidingSyncVersion: .native),
+                                         oauthData: nil, slidingSyncVersion: .unstable),
                                    storeID: "s")
         let data = try JSONEncoder().encode(stored)
         let back = try JSONDecoder().decode(StoredSession.self, from: data)
         XCTAssertEqual(back, stored)
-        XCTAssertEqual(back.sdkSession.slidingSyncVersion, .native)
+        XCTAssertEqual(back.sdkSession.slidingSyncVersion, .unstable)
+        XCTAssertEqual(stored.slidingSyncVersion, "native", "the word builds before SDK 26.12 wrote and read")
+    }
+
+    /// A session stored by a build before SDK 26.12 ("native") still signs in on the same
+    /// endpoint (ios#462).
+    func testASessionStoredBeforeSDK2612ReadsAsUnstable() {
+        XCTAssertEqual(StoredSession.sdkVersion("native"), .unstable)
+        XCTAssertEqual(StoredSession.sdkVersion("stable"), .stable)
+        XCTAssertEqual(StoredSession.sdkVersion("none"), .none)
     }
 
     func testKeychainAccessibilityIsDeviceOnly() {

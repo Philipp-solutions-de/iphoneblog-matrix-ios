@@ -13,7 +13,7 @@ extension ChatSession {
     /// The picture behind the account's avatar URL, as a thumbnail.
     func loadAvatar() async {
         guard let url = try? await client.avatarUrl(), let source = try? MediaSource.fromUrl(url: url),
-              let data = try? await client.getMediaThumbnail(mediaSource: source, width: 240, height: 240) else {
+              let data = try? await client.getMediaThumbnail(mediaSource: source, width: 240, height: 240, animated: false) else {
             avatar = nil
             return
         }
