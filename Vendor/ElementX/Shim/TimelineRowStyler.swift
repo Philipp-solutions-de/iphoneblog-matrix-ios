@@ -157,7 +157,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
+            // One line, never cross-faded when the name resolves (ChatSenderName, ios#456).
+            ChatSenderName(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                 // iPad: the name as large as the post below it, the body's own font (Thorsten,
                 // 2026-12-10); the iPhone keeps its 16 pt.
                 .font(wide ? .compound.bodyLGSemibold : style.fonts.senderName)
