@@ -17,7 +17,7 @@ enum BlogURLPolicy {
         case allow
         /// Off the blog: cancel here and open in Safari.
         case openOutside
-        /// A scheme the web view has no business loading.
+        /// A scheme the web view has no business loading, or a purchase (`BlogLinks.isPurchase`).
         case cancel
     }
 
@@ -31,6 +31,8 @@ enum BlogURLPolicy {
             return mainFrame && scheme != "about" ? .cancel : .allow
         }
         guard scheme == "http" || scheme == "https" else { return .cancel }
+        // A redirect or a form that leads to a purchase is stopped, in a frame too (3.1.3(f)).
+        if BlogLinks.isPurchase(url, blogHost: blogHost) { return .cancel }
         guard mainFrame else { return .allow }
         guard let host = url.host()?.lowercased() else { return .cancel }
         let blog = blogHost?.lowercased()

@@ -355,6 +355,24 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.presentedURL, web)
     }
 
+    /// App Review 3.1.3(f): a chat link, profile link or search hit to a way of buying #one opens
+    /// nothing, neither the Safari sheet nor the system browser.
+    func testAPurchaseLinkOpensNothing() {
+        let router = Router()
+        var openedBySystem: [URL] = []
+        for link in ["https://buy.stripe.com/00wcN5cFp6SC5Uw7Ut8IU04", "https://www.iphoneblog.de/one/",
+                     "https://www.iphoneblog.de/konto/"] {
+            router.openExternal(URL(string: link)!, openSystem: { openedBySystem.append($0) })
+            XCTAssertNil(router.presentedURL, link)
+            router.presentedURL = URL(string: link)!
+            XCTAssertNil(router.presentedURL, "set directly: \(link)")
+        }
+        XCTAssertTrue(openedBySystem.isEmpty)
+        let rules = URL(string: "https://www.iphoneblog.de/regeln/")!
+        router.presentedURL = rules
+        XCTAssertEqual(router.presentedURL, rules)
+    }
+
     /// hub#54: a discussion opened from its article ("Diskussion" in the Blog tab) sent no read
     /// receipt, because only `.thread` counted as on screen there; the web kept it unread.
     func testAnArticlesDiscussionInTheBlogTabIsOnScreen() {

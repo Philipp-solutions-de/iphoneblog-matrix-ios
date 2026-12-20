@@ -269,7 +269,13 @@ final class Router: ObservableObject {
     /// it: an article's discussion on top of the stack is on screen too (isOnScreen).
     var articleRoots: [URL: String] = [:]
 
-    @Published var presentedURL: URL?
+    /// The page in the in-app Safari sheet. Never a way to buy #one (App Review 3.1.3(f),
+    /// `BlogLinks.isPurchase`): a chat link, a profile's link or a search hit there opens nothing.
+    @Published var presentedURL: URL? {
+        didSet {
+            if let url = presentedURL, BlogLinks.isPurchase(url, blogHost: nil) { presentedURL = nil }
+        }
+    }
 
     /// Opens an untrusted external URL safely: only HTTP/HTTPS reaches SFSafariViewController
     /// (other schemes crash it with NSInvalidArgumentException); mailto/tel go to the system.

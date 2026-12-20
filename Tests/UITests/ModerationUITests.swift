@@ -72,8 +72,8 @@ final class ModerationUITests: XCTestCase {
         XCTAssertEqual(rules.label, "Regeln für #one")
         for _ in 0..<4 where !rules.isHittable { app.swipeDown() }
         rules.tap()
-        // The in-app Safari is its own process: its sheet covering the row is the check, as for
-        // Impressum.
+        // The page's sheet (BlogPageSheet, a web view the app steers) covering the row is the
+        // check, as for Impressum.
         XCTAssertTrue(waitUntil(20) { !rules.isHittable }, "Regeln für #one did not open")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
             .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
@@ -96,8 +96,8 @@ final class ModerationUITests: XCTestCase {
         XCTAssertTrue(provider.label.contains("83209 Prien am Chiemsee"), "no address in the provider line")
         for _ in 0..<4 where !imprint.isHittable { app.swipeDown() }
         imprint.tap()
-        // The in-app Safari runs in its own process: its buttons are not in the app's tree, so
-        // the check is that its sheet covers Ich. No screenshot: the page names a person.
+        // The check is that the page's sheet (BlogPageSheet) covers Ich. No screenshot: the page
+        // names a person.
         // The page's own Impressum row is covered while the sheet is open and free again after.
         XCTAssertTrue(waitUntil(20) { !imprint.isHittable }, "Impressum did not open")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))

@@ -117,7 +117,10 @@ struct MainView: View {
         // Safari; anything else as before.
         .environment(\.openURL, OpenURLAction { url in model.open(url) ? .handled : .systemAction })
         .sheet(item: $router.presentedURL) { url in
-            if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            // The blog's own pages in a web view the app steers (no way to buy, 3.1.3(f)); the rest in Safari's.
+            if BlogPageSheet.shows(url) {
+                BlogPageSheet(url: url)
+            } else if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 SafariView(url: url).ignoresSafeArea()
             }
         }
