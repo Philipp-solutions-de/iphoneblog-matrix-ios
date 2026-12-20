@@ -1,1 +1,13 @@
-The first version on the App Store.
+New in version 1.1:
+
+• Pick up where you left off: rooms and threads open at the first unread post.
+• For You shows replies and mentions with a preview, and the number on the app icon matches the app.
+• Threads: get a notification for every new reply, if you like.
+• Continue watching: #one videos resume where you stopped.
+• In #one: picture groups, replies with a quote, and pinned posts.
+• Videos right in the article, show notes with the #one episodes; the mini player takes you to the matching room.
+• iPad: a new wide layout with Foyer, Threads and Mediathek, and a visible way back to the article list.
+• Short ipho.fi links open the app.
+• Delete account: you decide whether your messages stay.
+• Privacy: you can turn off receiving contact details from others.
+• Plus many small improvements and fixes.

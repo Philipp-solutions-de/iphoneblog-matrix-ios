@@ -70,12 +70,11 @@ struct DiscussionView: View {
             // No thread file yet (a new thread, or none): no empty title line.
             if page != nil || state == .loading {
                 Button(action: openArticle) {
-                    Text(page?.root.title ?? " ")
+                    headlineTint(Text(page?.root.title ?? " ")
                         .font(.system(size: 22))
-                        .foregroundStyle(Theme.tealBright)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .redacted(reason: page == nil ? .placeholder : [])
+                        .redacted(reason: page == nil ? .placeholder : []))
                 }
                 .buttonStyle(.plain)
                 .disabled(page?.root.link == nil)
@@ -93,6 +92,16 @@ struct DiscussionView: View {
         .padding(.horizontal, Theme.Space.page)
         .padding(.top, 4)
         .padding(.bottom, 14)
+    }
+
+    /// Red for a #one article (ios#486), by the account's episode list; teal without one (signed out).
+    @ViewBuilder
+    private func headlineTint(_ title: some View) -> some View {
+        if let episodes = session?.episodes ?? EpisodesModel.current {
+            title.modifier(ArticleHeadlineTint(page: page?.root.link.flatMap(URL.init(string:)), episodes: episodes))
+        } else {
+            title.foregroundStyle(Theme.articleHeadline(isOne: false))
+        }
     }
 
     /// The card's article in the Blog tab's web view, which is under this page.
@@ -137,7 +146,8 @@ struct DiscussionView: View {
                 // Members: the conversation views, with the composer that answers in the thread.
                 ChatScreens.current.discussionScreen(roomID: roomID, rootEventID: rootEventID, host: session, startPostInHeader: true)
             } else {
-                CommentsList(replies: comments?.replies ?? [], signedIn: session != nil, router: router) {
+                CommentsList(replies: comments?.replies ?? [], signedIn: session != nil, router: router,
+                             article: route.articleURL ?? page?.root.link.flatMap(URL.init(string:))) {
                     fullPicture = FullPicture(url: $0)
                 }
             }
@@ -231,6 +241,8 @@ struct CommentsList: View {
     let replies: [GuestAPI.Reply]
     let signedIn: Bool
     @ObservedObject var router: Router
+    /// The comments' article, named in a report by mail (ios#490).
+    var article: URL? = nil
     /// Opens a picture full size.
     var open: (URL) -> Void = { _ in }
 
@@ -238,7 +250,7 @@ struct CommentsList: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(replies, id: \.eventId) { reply in
-                    CommentRow(reply: reply, open: open)
+                    CommentRow(reply: reply, open: open, router: router, article: article)
                 }
                 if replies.isEmpty {
                     Text("Noch keine Kommentare.")
@@ -276,6 +288,10 @@ struct CommentRow: View {
     let reply: GuestAPI.Reply
     /// Opens the full picture.
     var open: (URL) -> Void = { _ in }
+    /// "Melden" in the long-press menu (ios#490); nil: no menu.
+    var router: Router? = nil
+    /// The comment's article, named in a report by mail.
+    var article: URL? = nil
 
     var body: some View {
         if reply.deleted {
@@ -306,6 +322,7 @@ struct CommentRow: View {
         .padding(.vertical, Theme.Space.row)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("comment")
+        .modifier(CommentReportMenu(eventID: reply.eventId, article: article, router: router))
     }
 
     /// "10:42", "Gestern, 11:48", "Mo., 09:12" or "12.11., 09:12".
@@ -427,5 +444,19 @@ struct FullPictureView: View {
                 .toolbarBackground(.visible, for: .navigationBar)
         }
         .accessibilityIdentifier("discussion.fullPicture")
+    }
+}
+
+/// The headline's tint (ios#486): red for a #one article. It watches the account's episode list,
+/// so the headline turns red when the list arrives, and starts that list's load if the page opened
+/// before #one did (the same model, no second load while one runs).
+private struct ArticleHeadlineTint: ViewModifier {
+    let page: URL?
+    @ObservedObject var episodes: EpisodesModel
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Theme.articleHeadline(isOne: episodes.isOneArticle(page)))
+            .task { await episodes.loadUnlessUnderWay() }
     }
 }

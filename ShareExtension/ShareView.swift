@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 import UIKit
 
@@ -6,6 +7,8 @@ import UIKit
 /// #DA505A light, #EB686E dark; ios#464).
 struct ShareView: View {
     @ObservedObject var model: ShareModel
+    /// The rules page, from the card above the form.
+    @State private var rulesOpen = false
 
     static let tint = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0xEB / 255, green: 0x68 / 255, blue: 0x6E / 255, alpha: 1)
@@ -60,6 +63,20 @@ struct ShareView: View {
 
     private var form: some View {
         Form {
+            // The rules before the first post, as the app shows them on the first visit to #one
+            // (ios#491): sending agrees to them, so the card says so before "Senden".
+            if !model.rulesSeen {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(RulesAgreement.title).font(.headline)
+                        Text(RulesAgreement.text).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Button("Regeln lesen") { rulesOpen = true }
+                        .accessibilityIdentifier("share.rules.read")
+                }
+                .accessibilityIdentifier("share.rules")
+            }
             if !model.images.isEmpty {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -120,5 +137,19 @@ struct ShareView: View {
             }
         }
         .disabled(model.state == .sending)
+        .sheet(isPresented: $rulesOpen) {
+            if let url = URL(string: Brand.rulesURL) {
+                RulesPage(url: url).ignoresSafeArea()
+            }
+        }
     }
+}
+
+/// The rules page in Safari's view: an extension opens no app.
+private struct RulesPage: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

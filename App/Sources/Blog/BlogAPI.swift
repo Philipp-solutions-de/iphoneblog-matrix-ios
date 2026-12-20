@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import IBChatKit
 import UIKit
@@ -60,14 +61,17 @@ enum GuestAPI {
         /// A reply the bot erased with its account (DeletedAccounts): `{"event_id", "ts",
         /// "deleted": true}`, no sender and no body. It reads "Account wurde gelöscht".
         let deleted: Bool
+        /// Who wrote it, as the export hashes the account with the thread's root (ios#490):
+        /// `DiscussionStore.senderHash`. Nil in a file from before, and for a deleted reply.
+        let senderHash: String?
 
         private enum CodingKeys: String, CodingKey {
-            case eventId, ts, senderName, body, msgtype, formattedBody, media, deleted
+            case eventId, ts, senderName, body, msgtype, formattedBody, media, deleted, senderHash
         }
 
         /// A reply of the reader's own, shown before the server has it (EpisodeCommentsSheet).
         init(eventId: String, ts: Int64, senderName: String, body: String, msgtype: String?,
-             formattedBody: String?, media: Media?, deleted: Bool = false) {
+             formattedBody: String?, media: Media?, deleted: Bool = false, senderHash: String? = nil) {
             self.eventId = eventId
             self.ts = ts
             self.senderName = senderName
@@ -76,6 +80,7 @@ enum GuestAPI {
             self.formattedBody = formattedBody
             self.media = media
             self.deleted = deleted
+            self.senderHash = senderHash
         }
 
         init(from decoder: Decoder) throws {
@@ -83,6 +88,7 @@ enum GuestAPI {
             eventId = try c.decode(String.self, forKey: .eventId)
             ts = try c.decode(Int64.self, forKey: .ts)
             deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
+            senderHash = deleted ? nil : try c.decodeIfPresent(String.self, forKey: .senderHash)
             if deleted {
                 senderName = DeletedAccounts.anonName
                 body = DeletedAccounts.placeholder
@@ -143,20 +149,45 @@ final class DiscussionStore {
     /// A discussion closed: what was written or deleted in it shows under the article.
     func discussionClosed() { NotificationCenter.default.post(name: Self.changed, object: self) }
 
-    /// The file's replies without those deleted on this phone in the last `deletedFor`.
-    nonisolated static func shown(_ replies: [GuestAPI.Reply], deleted: [String: Date], now: Date = .now) -> [GuestAPI.Reply] {
-        replies.filter { reply in deleted[reply.eventId].map { now.timeIntervalSince($0) >= deletedFor } ?? true }
+    /// **The people this account blocked** (Matrix's ignore list), by user ID: their comments
+    /// leave every list drawn from the public files too (ios#490, App Review 1.2), as the
+    /// server already leaves them out of the conversation views. Empty while signed out.
+    private(set) var blocked: Set<String> = []
+
+    func setBlocked(_ userIDs: Set<String>) {
+        guard userIDs != blocked else { return }
+        blocked = userIDs
+        NotificationCenter.default.post(name: Self.changed, object: self)
     }
 
-    /// The file's replies, without the ones deleted here.
+    /// The export's `sender_hash` (decision, 2026-12-19): the first 16 hex characters of
+    /// SHA-256(thread root + "\n" + user ID). Salted per thread, so the public files carry no
+    /// account and no hash that follows a person across articles.
+    nonisolated static func senderHash(root: String, userID: String) -> String {
+        SHA256.hash(data: Data("\(root)\n\(userID)".utf8)).map { String(format: "%02x", $0) }.joined().prefix(16).lowercased()
+    }
+
+    /// The file's replies without those deleted on this phone in the last `deletedFor`, and
+    /// without those of the people blocked here. A reply without a hash (a file from before the
+    /// export had one) is never hidden as blocked.
+    nonisolated static func shown(_ replies: [GuestAPI.Reply], deleted: [String: Date], blocked: Set<String> = [],
+                                  root: String = "", now: Date = .now) -> [GuestAPI.Reply] {
+        let hidden = Set(blocked.map { senderHash(root: root, userID: $0) })
+        return replies.filter { reply in
+            if let hash = reply.senderHash, hidden.contains(hash) { return false }
+            return deleted[reply.eventId].map { now.timeIntervalSince($0) >= deletedFor } ?? true
+        }
+    }
+
+    /// The file's replies, without the ones deleted here or by people blocked here.
     func replies(_ page: GuestAPI.ThreadPage, now: Date = .now) -> [GuestAPI.Reply] {
         deleted = deleted.filter { now.timeIntervalSince($0.value) < Self.deletedFor }
-        return Self.shown(page.replies, deleted: deleted, now: now)
+        return Self.shown(page.replies, deleted: deleted, blocked: blocked, root: page.root.rootEventId, now: now)
     }
 
-    /// How many of the file's replies are hidden as deleted here, for the count beside them.
+    /// How many of the file's replies are hidden here, for the count beside them.
     func hiddenCount(_ page: GuestAPI.ThreadPage, now: Date = .now) -> Int {
-        page.replies.count - Self.shown(page.replies, deleted: deleted, now: now).count
+        page.replies.count - Self.shown(page.replies, deleted: deleted, blocked: blocked, root: page.root.rootEventId, now: now).count
     }
 
     /// An article's comments as every list shows them (the end of the article, the comments

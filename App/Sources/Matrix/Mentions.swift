@@ -49,8 +49,17 @@ final class MentionsModel: ObservableObject {
         var conversationRoot: String? { threadRoot ?? (isArticle ? id : nil) }
     }
 
+    /// What Für dich shows: the server's list without the people this account blocked.
     @Published private(set) var items: [Mention] = []
     @Published private(set) var hasLoaded = false
+    /// **Blocked people's notifications are hidden, older ones too** (ios#492, App Review 1.2).
+    /// Matrix's ignore list stops new messages from them, but `GET /notifications` still lists
+    /// what arrived before the block, and the server's counts still hold its unread ones. The
+    /// list leaves them out at once (`blockedChanged`, from SessionModeration), and their unread
+    /// ones come off the server's count (`hiddenUnread`, ForYouBadge).
+    private(set) var hiddenUnread: [Mention] = []
+    private var all: [Mention] = []
+    private var blocked: Set<String> = []
     /// Für dich's number: its unread notifications, in messages (= its tab badge = the app icon).
     var unreadCount: Int { items.filter(\.unread).count }
 
@@ -174,8 +183,30 @@ final class MentionsModel: ObservableObject {
     }
 
     private func applyReadState() {
-        let result = Self.withReadState(items, state: .shared)
-        if result != items { items = result }
+        all = Self.withReadState(all, state: .shared)
+        publish()
+    }
+
+    /// A block set or lifted on this device: the list follows at once, then the server's list.
+    func blockedChanged(_ userID: String, blocked isBlocked: Bool) {
+        if isBlocked { blocked.insert(userID) } else { blocked.remove(userID) }
+        publish()
+        reload()
+    }
+
+    /// `items` and `hiddenUnread` from the whole list; `hiddenUnread` first, since the badge
+    /// reads it when `items` changes.
+    private func publish() {
+        let split = Self.split(all, blocked: blocked)
+        hiddenUnread = split.hiddenUnread
+        if split.shown != items { items = split.shown }
+    }
+
+    /// The list without blocked senders, and the unread ones it left out.
+    nonisolated static func split(_ all: [Mention], blocked: Set<String>) -> (shown: [Mention], hiddenUnread: [Mention]) {
+        guard !blocked.isEmpty else { return (all, []) }
+        let hidden = all.filter { blocked.contains($0.senderID) }
+        return (all.filter { !blocked.contains($0.senderID) }, hidden.filter(\.unread))
     }
 
     func reload() {
@@ -208,7 +239,12 @@ final class MentionsModel: ObservableObject {
                 from = page.nextToken
                 if from == nil || fresh.contains(where: { !$0.unread }) { break }
             }
-            if result != items { items = result }
+            // The ignore list from the SDK's account data, read with every load so a block set on
+            // another device shows here too; unreadable, the last one stays.
+            if let ignored = try? await session.client.ignoredUsers() { blocked = Set(ignored) }
+            guard !Task.isCancelled else { return }
+            all = result
+            publish()
             hasLoaded = true
         } catch {
             if !Task.isCancelled { log.error("mentions failed: \(error.localizedDescription, privacy: .public)") }

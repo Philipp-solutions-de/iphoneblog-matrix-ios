@@ -582,6 +582,16 @@ final class EpisodesModel: ObservableObject {
         return live
     }
 
+    /// An article page opened before #one loaded its list (ios#486: the comments page's red
+    /// headline): loads the list once, unless a load is under way or one has answered already.
+    func loadUnlessUnderWay() async {
+        guard !hasLoaded, loads == 0 else { return }
+        await load()
+    }
+
+    /// Whether the article on `page` is one of this list's episodes (`isOneArticle(_:in:)`).
+    func isOneArticle(_ page: URL?) -> Bool { Self.isOneArticle(page, in: episodes) }
+
     func load() async {
         lastLoad = .now
         loads += 1
@@ -802,6 +812,15 @@ struct FailingEpisodesSource: EpisodesSource {
 
 extension EpisodesModel {
     /// The episode of an article page, or of a media file the page plays.
+    /// Whether an article is a #one article: its page is one of the episodes' (ios#486, the
+    /// comments page of "Kalenderwoche 49"). The one place the app decides this for an article;
+    /// `Theme.articleHeadline` says what follows from it.
+    static func isOneArticle(_ page: URL?, in episodes: [Episode]) -> Bool {
+        guard let page else { return false }
+        let key = DiscussionStore.key(for: page)
+        return episodes.contains { $0.link.map(DiscussionStore.key(for:)) == key }
+    }
+
     func episode(page: URL?, media: URL?) -> Episode? {
         if let page {
             let key = DiscussionStore.key(for: page)

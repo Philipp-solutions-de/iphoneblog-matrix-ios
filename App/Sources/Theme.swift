@@ -51,6 +51,10 @@ enum Theme {
     /// The #one red of design C3 (ios#460, Thorsten 2026-12-18): the "#one" title, the dot for
     /// news and the mention bubble. #DA505A light (white on it 4.0:1), the blog's #EB686E dark.
     static let oneRed = dynamic(light: 0xDA505A, dark: 0xEB686E)
+    /// An article's headline where the app draws it (the comments page): the #one red for a
+    /// #one article, as its page on the site draws it since #451, teal for every other
+    /// (ios#486). Whether it is #one: `EpisodesModel.isOneArticle`.
+    static func articleHeadline(isOne: Bool) -> Color { isOne ? oneRed : tealBright }
     /// Behind a room tile with new posts on the #one hub: a breath of the #one red.
     static let oneHighlight = coralSoft
     /// #one's colour rules (Kyrios, 2026-12-05, after Alex O.'s proposal): red only for the

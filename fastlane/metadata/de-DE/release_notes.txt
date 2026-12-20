@@ -1,1 +1,13 @@
-Die erste Version im App Store.
+Neu in Version 1.1:
+
+• Weiterlesen, wo du warst: Räume und Threads öffnen sich beim ersten ungelesenen Beitrag.
+• Für dich zeigt Antworten und Erwähnungen mit einer Vorschau, und die Zahl am App-Symbol stimmt mit der App überein.
+• Threads: Auf Wunsch bekommst du eine Mitteilung bei jeder neuen Antwort.
+• Weiterschauen: #one-Videos laufen dort weiter, wo du aufgehört hast.
+• In #one: Bildergruppen, Antworten mit Zitat und angeheftete Beiträge.
+• Videos direkt im Artikel, Shownotes bei den #one-Folgen; der Mini-Player führt zum passenden Raum.
+• iPad: eine neue breite Ansicht mit Foyer, Threads und Mediathek, und ein sichtbarer Weg zurück zur Artikelliste.
+• Links in der Kurzform ipho.fi öffnen die App.
+• Konto löschen: Du entscheidest, ob deine Nachrichten bleiben.
+• Privatsphäre: Kontaktdaten von anderen lassen sich abschalten.
+• Dazu viele kleine Verbesserungen und Fehlerbehebungen.

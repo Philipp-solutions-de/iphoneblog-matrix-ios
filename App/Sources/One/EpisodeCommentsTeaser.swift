@@ -41,6 +41,9 @@ struct EpisodeCommentsTeaser: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The newest comment shown here is reported like any other (ios#490).
+        .modifier(CommentReportMenu(eventID: newest?.eventId ?? "", article: episode.link,
+                                    router: newest == nil ? nil : router))
         .padding(.horizontal, Theme.Space.page)
         .accessibilityIdentifier("episode.comments")
         .task(id: episode.link) { await load() }

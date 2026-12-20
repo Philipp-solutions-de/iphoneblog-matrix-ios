@@ -19,8 +19,11 @@ final class FuerDichCountUITests: XCTestCase {
         let app = launch()
         tapForYou(app)
 
-        // A clean start: whatever earlier tests left unread, read through "Alle gelesen".
-        markAllRead(app)
+        // A clean start: whatever earlier tests left unread, read through "Alle gelesen". The
+        // button is there only while something is unread (ForYouView, `count > 0`); since #488
+        // a new account, or a second run, often starts with nothing unread, and then there is
+        // nothing to tap.
+        if let start = steadyNumbers(app), start.list > 0 { markAllRead(app) }
         XCTAssertNotNil(waitForNumbers(app) { $0.list == 0 && $0.badge == 0 && $0.icon == 0 },
                         "after Alle gelesen: \(numbersText(app))")
 
@@ -111,6 +114,26 @@ final class FuerDichCountUITests: XCTestCase {
 
     private func numbersText(_ app: XCUIApplication) -> String {
         numbers(app).map { "list \($0.list), badge \($0.badge), icon \($0.icon)" } ?? "unreadable"
+    }
+
+    /// The numbers once Für dich has loaded and they hold still for five seconds: right after
+    /// the launch the list may still say "Alles gelesen" before the server's list arrives.
+    private func steadyNumbers(_ app: XCUIApplication, timeout: TimeInterval = 30) -> Numbers? {
+        let end = Date().addingTimeInterval(timeout)
+        var last: Numbers?
+        var same = 0
+        while Date() < end {
+            let now = numbers(app)
+            if let now, let last, now.list == last.list, now.badge == last.badge, now.icon == last.icon {
+                same += 1
+                if same >= 5 { return now }
+            } else {
+                same = 0
+            }
+            last = now
+            sleep(1)
+        }
+        return last
     }
 
     private func waitForNumbers(_ app: XCUIApplication, timeout: TimeInterval = 45, _ ok: (Numbers) -> Bool) -> Numbers? {

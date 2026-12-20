@@ -1,8 +1,8 @@
 import SwiftUI
 
 // The parts both #one start screens are built from (#398, Thorsten 2026-12-15: "share the
-// start-screen parts now, one sectioned screen later"). The iPhone's hub (`OneHubView`: cover flow,
-// Weiterschauen, the room tiles) and the iPad's Mediathek (`OneMediathekView`: carousel,
+// start-screen parts now, one sectioned screen later"). The iPhone's hub (`OneHubView`: cover flow
+// and the room tiles, no Weiterschauen since #503) and the iPad's Mediathek (`OneMediathekView`: carousel,
 // Weiterschauen, Videos, Kalenderwochen) keep their own models (note after #334): the iPhone's
 // #one has the rooms, the iPad's rooms live in the Foyer. A section changed here changes on both.
 
@@ -49,10 +49,11 @@ struct EpisodeShelf: View {
 
 /// "Weiterschauen": the episodes started and not finished, the last watched first
 /// (`MediathekShelves.continueWatching`); nothing at all while there are none. On the iPad's
-/// Mediathek since 2026-12-10, on the iPhone's hub since #398 (Thorsten, 2026-12-15).
+/// Mediathek since 2026-12-10. On the iPhone's hub from #398 until #503 took it off again
+/// (Thorsten, 2026-12-20: "Das muss weg").
 struct ContinueWatchingShelf: View {
     let episodes: [Episode]
-    /// The screen it stands on, for the identifiers: "mediathek" or "one".
+    /// The screen it stands on, for the identifiers: "mediathek".
     let place: String
     let width: CGFloat
     @ObservedObject var router: Router

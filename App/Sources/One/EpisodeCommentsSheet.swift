@@ -35,7 +35,8 @@ struct EpisodeCommentsSheet: View {
             } else if comments == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                CommentsList(replies: comments?.replies ?? [], signedIn: session != nil, router: router) {
+                CommentsList(replies: comments?.replies ?? [], signedIn: session != nil, router: router,
+                             article: episode.link) {
                     fullPicture = FullPicture(url: $0)
                 }
             }

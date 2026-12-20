@@ -10,17 +10,38 @@ import UserNotifications
 
 extension ChatSession {
     /// Für dich's badge and the app icon: one number, its unread notifications, in messages
-    /// (ios#413). The #one tab has no badge; each room's mention count follows the mentions.
+    /// (ios#413), counted as the server counts them (ForYouBadge, ios#485). The #one tab has no
+    /// badge; each room's mention count follows the mentions.
     func watchBadge() {
         badgeWatch = mentions.$items
             .receive(on: RunLoop.main)
             .sink { [weak self] items in
                 guard let self else { return }
                 self.rooms.serverMentions = Self.mentionsByRoom(items)
-                let unread = ForYouModel.count(items)
-                if router.forYouBadge != unread { router.forYouBadge = unread }
-                self.setIconBadge(unread)
+                self.showBadge(items)
+                self.refreshServerCounts()
             }
+    }
+
+    private func showBadge(_ items: [MentionsModel.Mention]) {
+        let unread = ForYouBadge.count(server: serverCounts, notifications: items, hidden: mentions.hiddenUnread)
+        if router.forYouBadge != unread { router.forYouBadge = unread }
+        setIconBadge(unread)
+    }
+
+    /// Asks the server for its counts a moment after the list moved (a receipt sent here reaches
+    /// it first), the newest request only. Without an answer the last counts stay.
+    func refreshServerCounts() {
+        serverCountsFetch?.cancel()
+        serverCountsFetch = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, let path = ReadPushCounts.syncPath(rooms: nil),
+                  let data = try? await self.api("GET", path),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  !Task.isCancelled else { return }
+            self.serverCounts = ReadPushCounts.counts(fromSync: json)
+            self.showBadge(self.mentions.items)
+        }
     }
 
     /// Each room's unread mentions of this account (highlights only), for the room list.
@@ -42,6 +63,7 @@ extension ChatSession {
     /// goes on it again, even when that count has not changed (ios#366).
     func iconMayHaveChanged() {
         writeIconBadge(iconBadge.iconMayHaveChanged())
+        refreshServerCounts()
     }
 
     private func writeIconBadge(_ count: Int?) {

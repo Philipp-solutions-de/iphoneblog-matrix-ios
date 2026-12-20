@@ -25,6 +25,8 @@ final class ShareModel: ObservableObject {
     @Published var failure: String?
     /// Pictures that could not be read (a format ImageIO does not know).
     @Published private(set) var skipped = 0
+    /// The rules for #one were seen in the app or with an earlier post (RulesAgreement).
+    @Published private(set) var rulesSeen = RulesAgreement.shown()
 
     var finish: (Bool) -> Void = { _ in }
 
@@ -85,6 +87,9 @@ final class ShareModel: ObservableObject {
             try await ShareSender(store: sessionStore).send(roomID: roomID, text: ShareMessage.text(words: words, link: link),
                                                             pictures: pictures)
             ShareTargets.remember(roomID: roomID)
+            // The first post agrees to the rules the card above the form showed.
+            RulesAgreement.markShown()
+            rulesSeen = true
             finish(true)
         } catch {
             state = .ready
