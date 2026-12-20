@@ -96,6 +96,11 @@ struct FoyerTab: View {
             }
             .animation(.snappy, value: router.places.foyerThread)
             }
+            // The rules on the first visit (ios#491): the Foyer is the iPad's #one, as the #one
+            // tab is the iPhone's (OneChatTab); above the room, until "Verstanden".
+            .safeAreaInset(edge: .top, spacing: 0) {
+                RulesNoticeSlot { router.presentedURL = LegalPage.rules.url }
+            }
         }
         // Landscape: a thread opens in a column beside the room (Slack); narrower, on top of it.
         .onGeometryChange(for: Bool.self) { $0.size.width >= 1150 } action: { roomy in
