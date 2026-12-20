@@ -475,6 +475,12 @@ final class OneHubUITests: XCTestCase {
     /// The page: title, notes, the poster with play; playing shows the drawn captions; leaving
     /// and coming back after a relaunch reads "Weiter ab".
     func testEpisodePagePlaysWithCaptionsAndKeepsProgress() throws {
+        // **Off on CI for 1.1** (#505; Thorsten, 2026-12-20: "Yes"): it fails only on the CI Macs,
+        // where no player control comes back after the taps on the picture, and passes locally.
+        // It still runs locally, and the diagnostics below (no-cc-switch) stay for the hunt.
+        if env["IPHONEBLOG_CI"] == "1" {
+            throw XCTSkip("fails only on CI, switched off for 1.1: iphoneblog-matrix-ios#505")
+        }
         var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
         let first = app.buttons.matching(identifier: "one.episode").firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 120))

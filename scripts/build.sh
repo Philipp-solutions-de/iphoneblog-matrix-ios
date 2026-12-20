@@ -358,6 +358,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         session_slot_exit_hook 'kill "$fixture" 2>/dev/null'
         sleep 1
         export TEST_RUNNER_IPHONEBLOG_FIXTURE="http://127.0.0.1:$fixture_port"
+        # Whether this run is CI's, for a test that is switched off there only (#505).
+        if [[ "${CI:-}" == true ]]; then export TEST_RUNNER_IPHONEBLOG_CI=1; fi
         pass_to_tests TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 \
             TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS \
             TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG
