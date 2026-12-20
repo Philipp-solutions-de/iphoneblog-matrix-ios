@@ -85,6 +85,17 @@ build() {
 }
 
 start_servers() {
+    # PERF_SEEDED=1: the homeserver on $port was started and seeded beforehand (a seed at live
+    # size, PERF_HISTORY, takes longer than a test run; docs/performance.md), so keep it.
+    if [[ "${PERF_SEEDED:-}" == 1 && -f build/perf-data.env ]] && curl -sf "http://127.0.0.1:$port/_matrix/client/versions" >/dev/null; then
+        set -a; . build/perf-homeserver.env; . build/perf-data.env; set +a
+        python3 scripts/blog-fixture-server.py "$fixture_port" "$IPHONEBLOG_TEST_ARTICLE_ROOT" >build/perf-fixture.log 2>&1 &
+        echo $! > build/perf-fixture.pid
+        python3 scripts/latency-proxy.py "$slow_port" "$port" 50 >build/perf-latency.log 2>&1 &
+        echo $! > build/perf-latency.pid
+        sleep 1
+        return
+    fi
     for p in "$port" "$fixture_port"; do
         if lsof -nP -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1; then
             echo "perf.sh: port $p is taken; set PERF_HOMESERVER_PORT / PERF_FIXTURE_PORT" >&2; exit 1

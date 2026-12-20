@@ -142,6 +142,27 @@ final class PerformanceTests: XCTestCase {
         }
     }
 
+    /// #one › Threads, from the hub until the long thread's row shows: the room's first page of
+    /// threads and its `include=participated` page (live-perf 2026-12-19: the seed at live size,
+    /// PERF_HISTORY, puts ~23k threads in the room; docs/performance.md).
+    func testOpenThreadsList() throws {
+        let app = try app()
+        launchSignedIn(app)
+        allowLocalNetwork()
+        let tab = tabButton(app, "one")
+        XCTAssertTrue(tab.waitForExistence(timeout: 30), "no #one tab")
+        tab.tap()
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads in #one")
+        let longThread = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Der lange Thread")).firstMatch
+        measure(metrics: [XCTClockMetric()], options: options) {
+            threads.tap()
+            XCTAssertTrue(longThread.waitForExistence(timeout: 60), "the long thread is not listed")
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(threads.waitForExistence(timeout: 10))
+        }
+    }
+
     /// The long thread itself, flung down and up.
     func testScrollThread() throws {
         let app = try app()
