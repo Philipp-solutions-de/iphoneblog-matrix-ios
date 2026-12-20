@@ -27,46 +27,45 @@ final class GifUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"].flatMap { $0.isEmpty ? nil : $0 })
-        // A caption of its own finds this test's GIF among the pictures other tests left in the
-        // channel (body differs from filename: Matrix shows the body as the caption).
+        // A caption of its own (body differs from filename: Matrix shows the body as the
+        // caption) tells when the message has reached the channel.
         let tag = "gif-\(UUID().uuidString.prefix(8).lowercased())"
         try me.sendContent(["msgtype": "m.image", "body": tag, "filename": "animation.gif", "url": try me.uploadGIF(),
                             "info": ["mimetype": "image/gif", "w": 240, "h": 160]], in: room)
         let app = try openChannel()
         let caption = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", tag)).firstMatch
         XCTAssertTrue(caption.waitForExistence(timeout: 60), "the GIF's caption is not in the channel")
-        // Wait for this GIF to load, not for any picture: rc1 took a still picture of another
-        // test's while this one still loaded, and two shots of a still picture are equal. Its
-        // marker (LoadableImage, DEBUG) is the nearest above the caption, at the picture's centre.
-        let markers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'timeline-image.'"))
-        var centre: CGPoint?
-        let loaded = waitUntil(timeout: 60) {
-            let top = caption.frame.minY
-            let nearest = markers.allElementsBoundByIndex
-                .filter { $0.frame.midY < top && top - $0.frame.midY < 300 }
-                .max { $0.frame.midY < $1.frame.midY }
-            guard let nearest, nearest.identifier == "timeline-image.loaded" else { return false }
-            centre = CGPoint(x: nearest.frame.midX, y: nearest.frame.midY)
-            return true
-        }
-        XCTAssertTrue(loaded, "this test's GIF did not load")
-        let point = try XCTUnwrap(centre)
-        // Compare a square of the picture, not the marker (a clear 1×1 pt view: rc1's shots were
-        // 910 bytes). The GIF shows 8 colours for 0.1 s each, so two frames differ everywhere;
-        // shots go on until two differ or 6 s pass, which also covers the first frame arriving
-        // after the loader has the data.
-        let square = CGRect(x: point.x - 30, y: point.y - 30, width: 60, height: 60)
-        let first = crop(app.screenshot(), to: square)
-        var second = first
-        let start = Date()
-        while Date().timeIntervalSince(start) < 6 {
-            usleep(130_000)
-            second = crop(app.screenshot(), to: square)
-            if second.pngData() != first.pngData() { break }
+        // Wait for this GIF to play, not for any picture to load. In rc1 the test took another
+        // test's still picture while this one was out of its reach, and two shots of a still
+        // picture are equal: right after testGifFromLibraryIsSentUnchanged the same account's two
+        // GIFs draw as one picture group, whose tiles (chat.pictureGroup.picture) hide the
+        // `timeline-image.loaded` marker. So both kinds count, and this GIF is known by what it
+        // does: uploadGIF's frames are one colour each, 8 colours for 0.1 s, so a square at its
+        // centre is one colour and another one a moment later. A placeholder is one colour but
+        // never changes; every other picture in the channel has more than one colour. Squares of
+        // the screen are compared, not the marker (a clear 1×1 pt view: rc1's shots were 910 bytes).
+        let pictures = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'timeline-image.loaded' OR identifier == 'chat.pictureGroup.picture'"))
+        var first = UIImage(), second = UIImage()
+        let plays = waitUntil(timeout: 60) {
+            let squares = pictures.allElementsBoundByIndex.filter(\.isHittable).map {
+                CGRect(x: $0.frame.midX - 30, y: $0.frame.midY - 30, width: 60, height: 60)
+            }
+            let shotA = app.screenshot()
+            usleep(350_000)
+            let shotB = app.screenshot()
+            for square in squares {
+                let a = self.crop(shotA, to: square), b = self.crop(shotB, to: square)
+                if self.isOneColour(a), self.isOneColour(b), a.pngData() != b.pngData() {
+                    (first, second) = (a, b)
+                    return true
+                }
+            }
+            return false
         }
         attach(first, "gif-frame-a")
         attach(second, "gif-frame-b")
-        XCTAssertNotEqual(first.pngData(), second.pngData(), "the GIF does not move")
+        XCTAssertTrue(plays, "the GIF does not move (no picture in the channel showed two of its frames)")
     }
 
     func testGifFromLibraryIsSentUnchanged() throws {
@@ -105,6 +104,24 @@ final class GifUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Whether a picture is one colour: drawn into 8 × 8 pixels, no channel differs by more than 6.
+    private func isOneColour(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage else { return false }
+        var pixels = [UInt8](repeating: 0, count: 8 * 8 * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: 8, height: 8))
+            return true
+        }
+        guard drawn else { return false }
+        for channel in 0..<3 {
+            let values = stride(from: channel, to: pixels.count, by: 4).map { Int(pixels[$0]) }
+            if (values.max() ?? 0) - (values.min() ?? 0) > 6 { return false }
+        }
+        return true
     }
 
     /// `rect` (in points) cut out of a screenshot of the whole screen.
