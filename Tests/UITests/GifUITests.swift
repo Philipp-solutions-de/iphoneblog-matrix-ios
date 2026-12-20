@@ -27,31 +27,46 @@ final class GifUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"].flatMap { $0.isEmpty ? nil : $0 })
-        try me.sendContent(["msgtype": "m.image", "body": "animation.gif", "url": try me.uploadGIF(),
+        // A caption of its own finds this test's GIF among the pictures other tests left in the
+        // channel (body differs from filename: Matrix shows the body as the caption).
+        let tag = "gif-\(UUID().uuidString.prefix(8).lowercased())"
+        try me.sendContent(["msgtype": "m.image", "body": tag, "filename": "animation.gif", "url": try me.uploadGIF(),
                             "info": ["mimetype": "image/gif", "w": 240, "h": 160]], in: room)
         let app = try openChannel()
-        // Wait for the picture itself, not a fixed time: a slow CI runner took more than six
-        // seconds to load it (2026-11-19), and two shots of the placeholder are equal.
-        let loaded = app.descendants(matching: .any).matching(identifier: "timeline-image.loaded")
-        XCTAssertTrue(waitUntil(timeout: 60) { loaded.count > 0 }, "no picture loaded in the channel")
-        // The newest picture, this test's GIF, is the lowest on screen. Not the last in the
-        // accessibility order: the timeline is built from the bottom, and since build.sh's library
-        // GIF really arrives (2026-11-20) another test's GIF can come last there.
-        let gif = loaded.allElementsBoundByIndex.filter(\.isHittable).max { $0.frame.midY < $1.frame.midY } ?? loaded.firstMatch
-        XCTAssertTrue(gif.exists, "the GIF did not load")
-        // Only the picture is compared (the marker sits at its centre), so nothing else that
-        // moves on the screen counts. The GIF loops every 0.8 s (8 frames of 0.1 s); evenly
-        // spaced shots once landed on the same frame every time, 400 ms apart plus the time a
-        // screenshot takes. Uneven gaps cannot all match the loop.
-        var first = gif.screenshot(), second = first
-        for gap: UInt32 in [130_000, 270_000, 350_000, 610_000, 190_000, 470_000] {
-            usleep(gap)
-            second = gif.screenshot()
-            if second.pngRepresentation != first.pngRepresentation { break }
+        let caption = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", tag)).firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 60), "the GIF's caption is not in the channel")
+        // Wait for this GIF to load, not for any picture: rc1 took a still picture of another
+        // test's while this one still loaded, and two shots of a still picture are equal. Its
+        // marker (LoadableImage, DEBUG) is the nearest above the caption, at the picture's centre.
+        let markers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'timeline-image.'"))
+        var centre: CGPoint?
+        let loaded = waitUntil(timeout: 60) {
+            let top = caption.frame.minY
+            let nearest = markers.allElementsBoundByIndex
+                .filter { $0.frame.midY < top && top - $0.frame.midY < 300 }
+                .max { $0.frame.midY < $1.frame.midY }
+            guard let nearest, nearest.identifier == "timeline-image.loaded" else { return false }
+            centre = CGPoint(x: nearest.frame.midX, y: nearest.frame.midY)
+            return true
+        }
+        XCTAssertTrue(loaded, "this test's GIF did not load")
+        let point = try XCTUnwrap(centre)
+        // Compare a square of the picture, not the marker (a clear 1×1 pt view: rc1's shots were
+        // 910 bytes). The GIF shows 8 colours for 0.1 s each, so two frames differ everywhere;
+        // shots go on until two differ or 6 s pass, which also covers the first frame arriving
+        // after the loader has the data.
+        let square = CGRect(x: point.x - 30, y: point.y - 30, width: 60, height: 60)
+        let first = crop(app.screenshot(), to: square)
+        var second = first
+        let start = Date()
+        while Date().timeIntervalSince(start) < 6 {
+            usleep(130_000)
+            second = crop(app.screenshot(), to: square)
+            if second.pngData() != first.pngData() { break }
         }
         attach(first, "gif-frame-a")
         attach(second, "gif-frame-b")
-        XCTAssertNotEqual(first.pngRepresentation, second.pngRepresentation, "the GIF does not move")
+        XCTAssertNotEqual(first.pngData(), second.pngData(), "the GIF does not move")
     }
 
     func testGifFromLibraryIsSentUnchanged() throws {
@@ -85,11 +100,20 @@ final class GifUITests: XCTestCase {
 
     // MARK: Helpers
 
-    private func attach(_ shot: XCUIScreenshot, _ name: String) {
-        let attachment = XCTAttachment(screenshot: shot)
+    private func attach(_ image: UIImage, _ name: String) {
+        let attachment = XCTAttachment(image: image)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// `rect` (in points) cut out of a screenshot of the whole screen.
+    private func crop(_ shot: XCUIScreenshot, to rect: CGRect) -> UIImage {
+        let image = shot.image
+        let scale = image.scale
+        let pixels = CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale)
+        guard let cg = image.cgImage?.cropping(to: pixels.integral) else { return image }
+        return UIImage(cgImage: cg, scale: scale, orientation: .up)
     }
 
     private func latestOwnImageInfo(after: Date) throws -> [String: Any] {
