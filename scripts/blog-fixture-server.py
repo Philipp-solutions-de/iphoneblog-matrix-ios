@@ -89,7 +89,10 @@ def episode_hits(word):
     return [
         dict(common, id="post:91234", type="post", label="Beitrag", title=f"Videobeitrag über {word}",
              snippet=f"die <mark>{word}</mark> mit Video", url=video_url, deep_link=video_url, post_id=91234,
-             score=0.9, video={"t": 754, "deep_link": video_url + "?t=754", "more": 0}),
+             score=0.9, video={"t": 754, "deep_link": video_url + "?t=754", "more": 0},
+             # The server marks an episode's post (ADR-0010, "Episodes"); since ios#479 the app
+             # takes only this field, so without it the post opened its article.
+             episode="video"),
         dict(common, id="post:70001", type="post", label="Beitrag", title=f"Artikel über {word}",
              snippet=f"die <mark>{word}</mark> ohne Video", url=article_url, deep_link=article_url, post_id=70001,
              score=0.8, discussion={"count": 22, "deep_link": "https://chat.iphoneblog.de/#/room/!blog/$folge-reply",
