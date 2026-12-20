@@ -33,11 +33,18 @@ struct VideosView: View {
         List {
             // Video or Audio, a hard choice in the system's segmented control (2026-12-08:
             // "a clear picker between A and B"); no "Alle".
-            Picker("Filter", selection: $filter) {
-                ForEach([EpisodeFilter.video, .podcast]) { Text($0.title).tag($0) }
+            // On the iPad "Sortieren" stands at the filter's right: the bar's trailing place is
+            // under the profile picture there (MainView's overlay, ios#487).
+            HStack(spacing: 12) {
+                Picker("Filter", selection: $filter) {
+                    ForEach([EpisodeFilter.video, .podcast]) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("videos.filter")
+                if router.wide {
+                    sortMenu
+                }
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("videos.filter")
             .listRowInsets(EdgeInsets(top: 4, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
@@ -81,23 +88,12 @@ struct VideosView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Sorting (Thorsten, 2026-12-06: "nach Datum, nach Popularität"). By plays is the
-            // route's `sort=popular` (WordPress #408), paged on its own.
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Sortieren", selection: $order) {
-                        ForEach(EpisodeOrder.allCases) { Text($0.title).tag($0) }
-                    }
-                } label: {
-                    // The system's bar button, as the back button beside it: iOS 26 draws the glass
-                    // circle itself. A circle of our own inside it drew a ring in a ring (2026-12-08).
-                    Label("Sortieren", systemImage: "arrow.up.arrow.down")
-                        .labelStyle(.iconOnly)
+            // route's `sort=popular` (WordPress #408), paged on its own. In the bar on the iPhone;
+            // on the iPad beside the filter (above).
+            if !router.wide {
+                ToolbarItem(placement: .topBarTrailing) {
+                    sortMenu
                 }
-                // White in dark mode, black in light, as the back button's chevron beside it, not
-                // the app's teal (#302).
-                .tint(.primary)
-                .accessibilityLabel("Sortieren: \(order.title)")
-                .accessibilityIdentifier("videos.sort")
             }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
@@ -113,12 +109,48 @@ struct VideosView: View {
         }
     }
 
+    /// "Sortieren": newest, oldest or most played first.
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sortieren", selection: $order) {
+                ForEach(EpisodeOrder.allCases) { Text($0.title).tag($0) }
+            }
+        } label: {
+            // The system's bar button, as the back button beside it: iOS 26 draws the glass
+            // circle itself. A circle of our own inside it drew a ring in a ring (2026-12-08).
+            Label("Sortieren", systemImage: "arrow.up.arrow.down")
+                .labelStyle(.iconOnly)
+                // In the list (iPad) the bar draws no glass: the menu's own round button.
+                .modifier(SortGlass(on: router.wide))
+        }
+        // White in dark mode, black in light, as the back button's chevron beside it, not
+        // the app's teal (#302).
+        .tint(.primary)
+        .accessibilityLabel("Sortieren: \(order.title)")
+        .accessibilityIdentifier("videos.sort")
+    }
+
     /// Pages until the filter shows a screenful, or there are no more.
     private func fill() async {
         var pages = 0
         while shown.count < 8, hasMore, pages < 10 {
             await loadMore()
             pages += 1
+        }
+    }
+}
+
+/// The round glass of "Sortieren" when it stands in the list, not in the bar.
+private struct SortGlass: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if !on {
+            content
+        } else if #available(iOS 26, *) {
+            content.frame(width: 36, height: 36).glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            content.frame(width: 36, height: 36).background(.regularMaterial, in: Circle())
         }
     }
 }
