@@ -76,10 +76,8 @@ struct OneHubView: View {
                         .accessibilityIdentifier("one.videos.loading")
                 }
 
-                // Weiterschauen, the shelf the iPad's Mediathek has (#398, Thorsten 2026-12-15: "the
-                // iPhone gains Weiterschauen"); nothing while no episode is started.
-                ContinueWatchingShelf(episodes: MediathekShelves(episodes: episodes.episodes, progress: progress.entries).continueWatching,
-                                      place: "one", width: 240, router: router)
+                // No Weiterschauen shelf here (#503, Thorsten 2026-12-20: "Das muss weg"): a started
+                // episode shows its place in the cover flow ("Weiter ab"). The iPad's Mediathek keeps it.
 
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
                 // rooms; "a layout that maybe even avoids the headline altogether").

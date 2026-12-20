@@ -46,23 +46,19 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(first.label.contains("Gesehen"), "a watched episode does not say Gesehen: \(first.label)")
     }
 
-    /// Weiterschauen on the hub, as on the iPad's Mediathek (#398): a started episode is in it
-    /// with its place; with nothing started there is no shelf.
-    func testStartedEpisodeShowsInWeiterschauen() throws {
-        var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(newest)=372/1532"])
-        XCTAssertTrue(app.buttons.matching(identifier: "one.episode").firstMatch.waitForExistence(timeout: 120), "no episodes in the cover flow")
-        let card = app.buttons.matching(identifier: "one.continue.episode").firstMatch
-        if !card.waitForExistence(timeout: 10) { app.swipeUp() }
-        XCTAssertTrue(card.waitForExistence(timeout: 10), "no Weiterschauen on the hub with a started episode")
-        XCTAssertTrue(app.staticTexts["Weiterschauen"].exists, "no Weiterschauen heading")
-        XCTAssertTrue(card.label.contains("Weiter ab 6:12"), card.label)
-        save(app, "one-weiterschauen")
-        app.terminate()
-
-        app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
-        XCTAssertTrue(app.buttons.matching(identifier: "one.episode").firstMatch.waitForExistence(timeout: 120), "no episodes in the cover flow")
+    /// No Weiterschauen on the iPhone's hub (#503, Thorsten 2026-12-20: "Das muss weg"), not even
+    /// with a started episode: its place shows in the cover flow. The iPad's Mediathek keeps it.
+    func testHubHasNoWeiterschauenWithAStartedEpisode() throws {
+        let app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_PLAYBACK_SEED": "\(newest)=372/1532"])
+        let first = app.buttons.matching(identifier: "one.episode").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 120), "no episodes in the cover flow")
+        XCTAssertTrue(first.label.contains("Weiter ab 6:12"), first.label)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "one.room.")).firstMatch.waitForExistence(timeout: 30))
-        XCTAssertFalse(app.descendants(matching: .any)["one.continue"].exists, "Weiterschauen with nothing started")
+        save(app, "one-started-no-weiterschauen")
+        app.swipeUp()
+        XCTAssertFalse(app.descendants(matching: .any)["one.continue"].exists, "a Weiterschauen shelf on the hub")
+        XCTAssertFalse(app.buttons["one.continue.episode"].exists, "a Weiterschauen card on the hub")
+        XCTAssertFalse(app.staticTexts["Weiterschauen"].exists, "a Weiterschauen heading on the hub")
     }
 
     /// Every #one screen in light and dark, for the PR: the start screen at rest and swiped, a
@@ -95,8 +91,8 @@ final class OneHubUITests: XCTestCase {
                                   "IPHONEBLOG_APPEARANCE": name, "IPHONEBLOG_EXPOSE_BADGES": "1"])
             let flow = app.descendants(matching: .any)["one.coverflow"]
             XCTAssertTrue(flow.waitForExistence(timeout: 120), "no cover flow")
-            // Weiterschauen (#398) with the seeded episode, its progress line included.
-            XCTAssertTrue(app.buttons["one.continue.episode"].waitForExistence(timeout: 30), "no Weiterschauen (\(name))")
+            // The seeded episode with its progress bar, in the cover flow (no Weiterschauen since #503).
+            XCTAssertTrue(app.descendants(matching: .any)["episode.progress"].waitForExistence(timeout: 30), "no progress bar (\(name))")
             sleep(2)
             check(app, "one-\(name)-top")
             // The one tab has no badge (ios#413): the room's tile carries its new messages.
@@ -529,6 +525,23 @@ final class OneHubUITests: XCTestCase {
                     .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
                 _ = cc.waitForExistence(timeout: 2)
             }
+            // **What lay on the picture, into the log itself** (rc2, 2026-12-20): on the CI Macs no
+            // player control came back after these taps, while every local run passed. The
+            // hierarchy and the screenshot say what took the taps; the log carries them without
+            // anyone downloading the result bundle.
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "no-cc-switch"
+            shot.lifetime = .keepAlways
+            add(shot)
+            let tree = app.debugDescription
+            let hierarchy = XCTAttachment(string: tree)
+            hierarchy.name = "no-cc-switch-hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+            let hit = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY))
+            print("no-cc-switch: tap point \(hit.screenPoint), picture \(picture.integral)")
+            print("no-cc-switch: hierarchy begins\n\(tree)\nno-cc-switch: hierarchy ends")
             XCTFail("no CC switch after taps on the picture: exists=\(cc.exists) frame=\(cc.exists ? cc.frame.integral : .null) picture=\(picture.integral) buttons=\(app.buttons.allElementsBoundByIndex.prefix(12).map(\.identifier))")
         }
         // The controls hide 3 s after the last touch. When CC still existed as the check ran but

@@ -136,7 +136,10 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(reply.waitForExistence(timeout: 10), "no discussion hit")
         // The discussion hit lies under the keyboard (#447's tapHit).
         tapHit(app, reply)
-        XCTAssertTrue(app.navigationBars.buttons["Blog"].waitForExistence(timeout: 15), "the discussion did not open")
+        // The discussion itself, in the Blog tab: not the back button's label, which iOS 26 gives
+        // as the previous title ("Blog") or, as on the CI runner since 2026-12-18, "Zurück".
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 15), "the discussion did not open")
+        XCTAssertTrue(app.tabBars.buttons["Blog"].isSelected, "the discussion did not open in the Blog tab")
         attach(app, "site-search-discussion")
     }
 
