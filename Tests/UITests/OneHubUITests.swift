@@ -529,6 +529,23 @@ final class OneHubUITests: XCTestCase {
                     .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
                 _ = cc.waitForExistence(timeout: 2)
             }
+            // **What lay on the picture, into the log itself** (rc2, 2026-12-20): on the CI Macs no
+            // player control came back after these taps, while every local run passed. The
+            // hierarchy and the screenshot say what took the taps; the log carries them without
+            // anyone downloading the result bundle.
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "no-cc-switch"
+            shot.lifetime = .keepAlways
+            add(shot)
+            let tree = app.debugDescription
+            let hierarchy = XCTAttachment(string: tree)
+            hierarchy.name = "no-cc-switch-hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+            let hit = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY))
+            print("no-cc-switch: tap point \(hit.screenPoint), picture \(picture.integral)")
+            print("no-cc-switch: hierarchy begins\n\(tree)\nno-cc-switch: hierarchy ends")
             XCTFail("no CC switch after taps on the picture: exists=\(cc.exists) frame=\(cc.exists ? cc.frame.integral : .null) picture=\(picture.integral) buttons=\(app.buttons.allElementsBoundByIndex.prefix(12).map(\.identifier))")
         }
         // The controls hide 3 s after the last touch. When CC still existed as the check ran but
