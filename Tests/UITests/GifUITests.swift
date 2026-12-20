@@ -51,9 +51,11 @@ final class GifUITests: XCTestCase {
             let squares = pictures.allElementsBoundByIndex.filter(\.isHittable).map {
                 CGRect(x: $0.frame.midX - 30, y: $0.frame.midY - 30, width: 60, height: 60)
             }
-            let shotA = app.screenshot()
+            // The screen, not `app`: right after the library test the app element's frame can
+            // read empty for a while, and XCTest then refuses its screenshot (rc2, local class run).
+            let shotA = XCUIScreen.main.screenshot()
             usleep(350_000)
-            let shotB = app.screenshot()
+            let shotB = XCUIScreen.main.screenshot()
             for square in squares {
                 let a = self.crop(shotA, to: square), b = self.crop(shotB, to: square)
                 if self.isOneColour(a), self.isOneColour(b), a.pngData() != b.pngData() {
