@@ -10,14 +10,14 @@ final class BlogURLPolicyTests: XCTestCase {
 
     func testBlogPagesStay() {
         XCTAssertEqual(BlogURLPolicy.decide(url("https://www.iphoneblog.de/2026/11/16/kw47/?app=1"), mainFrame: true, blogHost: live), .allow)
-        XCTAssertEqual(BlogURLPolicy.decide(url("https://iphoneblog.de/konto/?app=1"), mainFrame: true, blogHost: live), .allow)
+        XCTAssertEqual(BlogURLPolicy.decide(url("https://iphoneblog.de/konto/loeschen/?app=1"), mainFrame: true, blogHost: live), .allow)
         XCTAssertEqual(BlogURLPolicy.decide(url("https://beta.iphoneblog.de/anmelden/?app=1"), mainFrame: true, blogHost: beta), .allow)
     }
 
-    /// The case the policy exists for: a redirect off the blog (Stripe's portal from /konto/,
-    /// a short link in an article) must not open in the app's web view.
+    /// The case the policy exists for: a redirect off the blog (a short link in an article) must
+    /// not open in the app's web view.
     func testRedirectOffTheBlogOpensOutside() {
-        XCTAssertEqual(BlogURLPolicy.decide(url("https://billing.stripe.com/p/session/live_YWNjdF8xTjRx"), mainFrame: true, blogHost: live), .openOutside)
+        XCTAssertEqual(BlogURLPolicy.decide(url("https://bit.ly/3abcdef"), mainFrame: true, blogHost: live), .openOutside)
         XCTAssertEqual(BlogURLPolicy.decide(url("https://www.google.com/search?q=iphone"), mainFrame: true, blogHost: live), .openOutside)
         // A look-alike host is not the blog.
         XCTAssertEqual(BlogURLPolicy.decide(url("https://www.iphoneblog.de.example.org/"), mainFrame: true, blogHost: live), .openOutside)
@@ -47,5 +47,18 @@ final class BlogURLPolicyTests: XCTestCase {
         XCTAssertEqual(BlogURLPolicy.decide(url("http://beta.iphoneblog.de/?app=1"), mainFrame: true, blogHost: beta), .cancel)
         XCTAssertEqual(BlogURLPolicy.decide(url("http://auth.phso.de/"), mainFrame: true, blogHost: beta), .cancel)
         XCTAssertEqual(BlogURLPolicy.decide(url("http://127.0.0.1:8793/?app=1"), mainFrame: true, blogHost: "127.0.0.1"), .allow)
+    }
+
+    /// App Review 3.1.3(f): a redirect or a form that leads to a purchase is stopped, not opened
+    /// in Safari, in the main frame and in a frame; from the blog and from the deletion page.
+    func testARedirectToAPurchaseIsCancelled() {
+        for link in ["https://billing.stripe.com/p/session/live_YWNjdF8xTjRx", "https://checkout.stripe.com/c/pay/cs_live_a1",
+                     "https://buy.stripe.com/00wcN5cFp6SC5Uw7Ut8IU04", "https://www.paypal.com/checkoutnow",
+                     "https://iphoneblog.memberful.com/checkout", "https://www.iphoneblog.de/konto/?app=1",
+                     "https://www.iphoneblog.de/one/", "https://www.iphoneblog.de/willkommen/?session_id=cs_live_x",
+                     "https://beta.iphoneblog.de/2016/05/12/one/?app=1"] {
+            XCTAssertEqual(BlogURLPolicy.decide(url(link), mainFrame: true, blogHost: live), .cancel, link)
+            XCTAssertEqual(BlogURLPolicy.decide(url(link), mainFrame: false, blogHost: live), .cancel, "frame: \(link)")
+        }
     }
 }

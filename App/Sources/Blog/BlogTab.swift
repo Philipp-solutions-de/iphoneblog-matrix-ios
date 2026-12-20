@@ -475,6 +475,8 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             UIApplication.shared.open(url)
         case .ignore:
             decisionHandler(url.scheme == "iphoneblog-chat" ? .cancel : .allow)
+        case .blocked:
+            decisionHandler(.cancel)
         }
     }
 
@@ -529,7 +531,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             case .discussion(let article): openDiscussion?(article)
             case .blog(let keeping): webView.load(URLRequest(url: keeping ?? url))
             case .external: UIApplication.shared.open(url)
-            case .ignore: break
+            case .ignore, .blocked: break
             }
         }
         return nil
@@ -555,7 +557,39 @@ enum BlogLinks {
         case external
         /// about:blank, data: and the like, which the page loads for itself.
         case ignore
+        /// A way to buy #one (`isPurchase`): opened neither here nor in Safari. A tap does nothing.
+        case blocked
     }
+
+    /// App Review 3.1.3(f): the app is free beside a paid web service, so it must not lead to a
+    /// purchase. Payment providers' pages and the site's own sales and account pages are never
+    /// opened, neither in the web view nor in Safari, and no hint says where to buy instead (that
+    /// would itself be a call to action). The site's articles may still talk about #one.
+    ///
+    /// `/konto/loeschen/` stays open: account deletion (5.1.1(v)) happens on that page.
+    static func isPurchase(_ url: URL, blogHost: String?) -> Bool {
+        guard let host = url.host()?.lowercased() else { return false }
+        if purchaseHosts.contains(host)
+            || purchaseDomains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            return true
+        }
+        guard blogHosts.contains(host) || host == blogHost?.lowercased() else { return false }
+        var path = url.path().lowercased()
+        if !path.hasSuffix("/") { path += "/" }
+        if path.hasPrefix(accountDeletionPath) { return false }
+        return purchasePaths.contains(path) || purchasePathPrefixes.contains(where: { path.hasPrefix($0) })
+    }
+
+    /// Stripe's checkout, payment links and customer portal.
+    static let purchaseHosts: Set<String> = ["buy.stripe.com", "checkout.stripe.com", "billing.stripe.com"]
+    /// Every host of these: the old membership service and PayPal.
+    static let purchaseDomains: [String] = ["memberful.com", "paypal.com", "paypal.me"]
+    /// The #one sales page (`/one/` redirects to the post that is it) and the welcome page a
+    /// purchase ends on (iphoneblog-wordpress `info-page.php`, `checkout.php`).
+    static let purchasePaths: Set<String> = ["/one/", "/2016/05/12/one/", "/willkommen/"]
+    /// The account pages, with the subscription and the billing portal.
+    static let purchasePathPrefixes: [String] = ["/konto/"]
+    static let accountDeletionPath = "/konto/loeschen/"
 
     static let blogHosts: Set<String> = ["www.iphoneblog.de", "iphoneblog.de", "beta.iphoneblog.de"]
 
@@ -579,6 +613,7 @@ enum BlogLinks {
     }
 
     static func classify(_ url: URL, blogHost: String?) -> Target {
+        if isPurchase(url, blogHost: blogHost) { return .blocked }
         switch url.scheme?.lowercased() {
         case "iphoneblog-chat":
             guard url.host() == "diskussion",

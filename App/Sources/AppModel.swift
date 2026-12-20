@@ -82,6 +82,8 @@ final class AppModel: ObservableObject {
             return true
         }
         #endif
+        // A way to buy #one (App Review 3.1.3(f)): handled, so nothing opens, not even Safari.
+        if BlogLinks.isPurchase(url, blogHost: nil) { return true }
         // A person's link: their profile, signed in; signed out the browser as before, since a
         // profile needs a session.
         if let user = ChatLink.userID(url) {
