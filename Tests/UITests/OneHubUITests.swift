@@ -95,8 +95,12 @@ final class OneHubUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["episode.progress"].waitForExistence(timeout: 30), "no progress bar (\(name))")
             sleep(2)
             check(app, "one-\(name)-top")
-            // The one tab has no badge (ios#413): the room's tile carries its new messages.
-            let tile = app.buttons.matching(NSPredicate(format: "identifier == 'one.room.Allgemein' AND label CONTAINS 'ungelesen'")).firstMatch
+            // The one tab has no badge (ios#413): the room's tile carries its new messages. A tile
+            // with a mention says "N Erwähnung(en)" in place of "N ungelesen" (FoyerTab's label),
+            // and the test server's seed mentions the tester in Allgemein (homeserver.sh): the
+            // mention is still there when this test runs first or alone, and gone once an earlier
+            // test has opened the room. So either label, each with a count of 1 or more.
+            let tile = app.buttons.matching(NSPredicate(format: "identifier == 'one.room.Allgemein' AND label MATCHES '#Allgemein, [1-9][0-9]* (ungelesen|Erwähnung|Erwähnungen)'")).firstMatch
             XCTAssertTrue(reveal(tile, in: app, timeout: 60), "the Allgemein tile shows no new messages (\(name))")
             sleep(2)
             check(app, "one-\(name)")
@@ -239,6 +243,17 @@ final class OneHubUITests: XCTestCase {
         var pictures = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'timeline-image.' OR label IN {'Bild', 'Video'} OR label BEGINSWITH 'Sticker, '"))
             .allElementsBoundByIndex.map { $0.frame.insetBy(dx: -4, dy: -4) }
+        // A picture that reaches under the room's glass bar goes on behind it, past its frame
+        // (which ends at the bar), and the glass spreads its colours sideways: a test picture's red
+        // stripe showed between the back button and the pill (62, 94 pt; 45, 78 pt) whenever
+        // earlier messages left a picture at the top of the room (2026-12-21). So the bar's band
+        // over such a picture, 16 pt to each side, is masked; the rest of the bar is still checked.
+        let bar = app.descendants(matching: .any)["one.roomBar"]
+        if bar.exists {
+            let band = bar.frame
+            pictures += pictures.filter { $0.minY < band.maxY && $0.maxY > band.minY }
+                .map { CGRect(x: $0.minX - 16, y: 0, width: $0.width + 32, height: band.maxY) }
+        }
         // Not the app's colours: the navigation bar with the red title "#one", the cover flow's
         // posters (their turned neighbours reach 30 pt past it), the episode's poster, and each
         // video row's picture (132 pt from the row's leading edge, with its margin).
