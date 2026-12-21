@@ -279,8 +279,8 @@ apart, which MAS treats as reuse and answers by revoking the session (Alex's log
 the same on every device and in the web chat: a room opens with the first message of someone
 else after the newest of its receipts (main or unthreaded, public or private) on top, with "Zum
 Ende springen"; with nothing unread, at the end. The room screen asks the server before it opens
-(Shim `ChatReadStart`: the SDK's receipts, then `/context` on the receipt, at most 2 s, else the
-end); a thread takes its first new reply from `ChatThreadActivity` by the same receipts. Scrolling
+(Shim `ChatReadStart`: the SDK's receipts, then `/context` on the receipt, at most 5 s behind the
+room's spinner, else the end; 2 s was too short on a slow network, ios#535); a thread takes its first new reply from `ChatThreadActivity` by the same receipts. Scrolling
 back and leaving is not remembered, since a receipt never moves back. Until ios#416 the position
 was the message at the top of the screen, kept on the device only (`ChatReadPositions`, removed
 with its UserDefaults keys).
