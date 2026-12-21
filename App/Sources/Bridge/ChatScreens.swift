@@ -132,6 +132,9 @@ protocol ChatScreenProviding: AnyObject {
     /// The accounts their owners deleted (DeletedAccounts): "Gelöschtes Konto" and the letter
     /// avatar, whatever name the SDK gives.
     func setDeletedAccounts(_ ids: Set<String>)
+    /// The account's own display name, for own rows that have no profile in the room yet, such
+    /// as the first comment of a discussion while it is sent (ios#456).
+    func setOwnProfile(userID: String, displayName: String?)
     /// Thread names by `roomID|rootEventID` (ThreadNames): the title of the thread in the
     /// Threads list. A thread without a name has no key.
     func setThreadNames(_ names: [String: String])

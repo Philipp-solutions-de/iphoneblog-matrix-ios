@@ -62,6 +62,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatThreadFollows.shared.followed = []
         // Deleted accounts and erased thread replies (Konto löschen) of the last account.
         ChatKitDeletedAccounts.ids = []
+        ChatKitOwnProfile.set(userID: nil, displayName: nil)
         ChatErasedReplies.shared.reset()
     }
 
@@ -137,6 +138,7 @@ final class ElementXChatScreens: ChatScreenProviding {
 
     func setBots(_ ids: Set<String>) { ChatKitBots.ids = ids }
     func setDeletedAccounts(_ ids: Set<String>) { ChatKitDeletedAccounts.ids = ids }
+    func setOwnProfile(userID: String, displayName: String?) { ChatKitOwnProfile.set(userID: userID, displayName: displayName) }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
     func setPinnableRooms(_ roomIDs: Set<String>) {
         if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }
