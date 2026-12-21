@@ -59,7 +59,7 @@ final class AvatarStore {
         let pixels = UInt64(size * 3)
         if let cached = cached(url, pixels: pixels) { return cached }
         guard let source = try? MediaSource.fromUrl(url: url),
-              let data = try? await client.getMediaThumbnail(mediaSource: source, width: pixels, height: pixels),
+              let data = try? await client.getMediaThumbnail(mediaSource: source, width: pixels, height: pixels, animated: false),
               let image = UIImage(data: data) else { return nil }
         remember(image, for: url)
         return image

@@ -82,6 +82,11 @@ enum TimelineProxyError: Error {
 protocol TimelineProxyProtocol: Sendable {
     var timelineItemProvider: TimelineItemProviderProtocol { get }
     
+    /// The fully read marker (m.fully_read), the timeline's since SDK 26.12 (as Element X 26.12.0).
+    var fullyReadEventID: String? { get }
+    /// Updates to ``fullyReadEventID``, delivered on the main actor.
+    var fullyReadEventIDPublisher: AnyPublisher<String?, Never> { get }
+    
     func subscribeForUpdates() async
     
     func fetchDetails(for eventID: String)

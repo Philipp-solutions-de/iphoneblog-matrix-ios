@@ -22,7 +22,14 @@ struct StoredSession: Codable, Equatable {
         deviceID = session.deviceId
         homeserverURL = session.homeserverUrl
         oauthData = session.oauthData
-        slidingSyncVersion = session.slidingSyncVersion == .native ? "native" : "none"
+        // SDK 26.12 renamed `.native` to `.unstable` (the same endpoint) and added `.stable`. The
+        // keychain keeps the old word, so a session written by either build reads in the other
+        // (the app and the extension may run different builds for a moment after an update).
+        switch session.slidingSyncVersion {
+        case .unstable: slidingSyncVersion = "native"
+        case .stable: slidingSyncVersion = "stable"
+        case .none: slidingSyncVersion = "none"
+        }
         self.storeID = storeID
     }
 
@@ -33,7 +40,15 @@ struct StoredSession: Codable, Equatable {
                 deviceId: deviceID,
                 homeserverUrl: homeserverURL,
                 oauthData: oauthData,
-                slidingSyncVersion: slidingSyncVersion == "native" ? .native : .none)
+                slidingSyncVersion: Self.sdkVersion(slidingSyncVersion))
+    }
+
+    static func sdkVersion(_ stored: String) -> SlidingSyncVersion {
+        switch stored {
+        case "native": .unstable
+        case "stable": .stable
+        default: .none
+        }
     }
 }
 
