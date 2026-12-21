@@ -7,6 +7,9 @@
 #   scripts/build.sh build-for-testing  build the app and every test bundle once, for CI's shards
 #   scripts/build.sh test               build and run the unit tests
 #   scripts/build.sh ui                 run the UI tests (blog → discussion → swipe back)
+#   scripts/build.sh launch-check       install the built app on the job's simulator and launch it
+#                                       (CI, before the tests: a broken simulator service fails
+#                                       in 2 minutes, not at a step's 30-minute limit)
 #   scripts/build.sh integration        run the sign-in test against a test homeserver
 #                                       (needs IPHONEBLOG_TEST_* in the environment,
 #                                       see scripts/homeserver.sh)
@@ -43,7 +46,7 @@ device_name="${DEVICE_NAME:-$device_type}"
 . scripts/session-slot.sh
 . scripts/simulator.sh
 case "$action" in
-    test|ui|integration)
+    test|ui|integration|launch-check)
         simulator_take "$(basename "$here") build.sh $action" "$device_type" "$device" "${DEVICE_NAME:-}" "$device_type"
         device="$sim_device" runtime="$sim_runtime"
         [[ -z "$sim_name" ]] || device_name="$sim_name"
@@ -331,6 +334,39 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         set_test_args iphoneblog
         run test "${test_args[@]}" ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
         ;;
+    launch-check)
+        # **A simulator service that cannot launch apps names itself.** On 2026-12-21 one CI Mac's
+        # CoreSimulator stopped launching apps: the unit tests' host app hung until the step's
+        # 30-minute limit, then "(ipc/mig) server died", with no test started. Here the built app
+        # is installed and launched once, 120 s at most. The simulator is the job's one
+        # (fresh_simulator), which the test steps after this reuse.
+        [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
+        fresh_simulator
+        app_bundle="$(ls -d build/DerivedData/Build/Products/Debug-iphonesimulator/iphoneblog.app 2>/dev/null | head -1)"
+        [[ -n "$app_bundle" ]] || { echo "build.sh: no built iphoneblog.app; run build-for-testing first" >&2; exit 1; }
+        bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_bundle/Info.plist")"
+        launch_failed() {
+            echo "::error title=Simulator cannot launch apps::Simulator service on runner ${RUNNER_NAME:-this Mac} cannot launch apps ($1); restart CoreSimulator" >&2
+            xcrun simctl list devices booted >&2 || true
+            exit 1
+        }
+        # simctl has no time limit of its own; the hang this catches is simctl waiting forever.
+        within() { # seconds, command...
+            local limit=$1; shift
+            "$@" & local pid=$! waited=0
+            while kill -0 "$pid" 2>/dev/null; do
+                if (( waited >= limit )); then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; fi
+                sleep 1; waited=$((waited + 1))
+            done
+            wait "$pid"
+        }
+        stamp "installing $bundle_id"
+        within 120 xcrun simctl install "$device" "$app_bundle" || launch_failed "install failed or took over 120 s"
+        stamp "launching"
+        within 120 xcrun simctl launch "$device" "$bundle_id" || launch_failed "launch failed or took over 120 s"
+        xcrun simctl terminate "$device" "$bundle_id" 2>/dev/null || true
+        stamp "the app launches"
+        ;;
     integration)
         [[ -n "$device" ]] || { echo "build.sh: no iPhone simulator" >&2; exit 1; }
         fresh_simulator
@@ -389,5 +425,5 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
             -retry-tests-on-failure -test-iterations 2 ${only[@]+"${only[@]}"} "$(test_verb)"
         ;;
     *)
-        echo "usage: scripts/build.sh resolve|build|test|integration|ui" >&2; exit 2 ;;
+        echo "usage: scripts/build.sh resolve|build|test|launch-check|integration|ui" >&2; exit 2 ;;
 esac
