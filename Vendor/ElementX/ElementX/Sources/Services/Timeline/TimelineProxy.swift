@@ -253,21 +253,11 @@ final class TimelineProxy: TimelineProxyProtocol {
         do {
             try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
             
-            // iphoneblog: a thread reply still in ChatKit's book of sent replies leaves it, or the
-            // reopened thread shows it again (ChatPendingReplies). The app hears of the deleted
-            // event too: a Blog thread's public file still holds it for up to a minute (ios#476).
-            await MainActor.run {
-                let deleted: String?
-                switch eventOrTransactionID {
-                case .eventID(let eventID):
-                    deleted = eventID
-                    ChatPendingReplies.shared.forget(eventID: eventID)
-                case .transactionID(let transactionID):
-                    deleted = ChatPendingReplies.shared.reply(transactionID: transactionID)?.eventID
-                    ChatPendingReplies.shared.forget(transactionID: transactionID)
-                }
-                if let deleted {
-                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": deleted])
+            // iphoneblog: the app hears of the deleted event: a Blog thread's public file still
+            // holds it for up to a minute (ios#476). A message still being sent has no event yet.
+            if case .eventID(let eventID) = eventOrTransactionID {
+                await MainActor.run {
+                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": eventID])
                 }
             }
             
@@ -550,18 +540,10 @@ final class TimelineProxy: TimelineProxyProtocol {
         
         do {
             if let inReplyToEventID {
-                let handle = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
-                // iphoneblog: a quote-reply in a thread is in ChatKit's book of replies too.
-                if case .thread(let rootEventID) = kind {
-                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
-                }
+                _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
                 MXLog.info("Finished sending reply to eventID: \(inReplyToEventID)")
             } else {
-                let handle = try await timeline.send(msg: messageContent)
-                // iphoneblog: the handle for Erneut senden on a thread reply ChatKit shows itself.
-                if case .thread(let rootEventID) = kind {
-                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
-                }
+                _ = try await timeline.send(msg: messageContent)
                 MXLog.info("Finished sending message")
             }
         } catch {

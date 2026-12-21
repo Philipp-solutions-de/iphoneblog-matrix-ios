@@ -334,13 +334,11 @@ does not take the server's counts instead: they follow push rules, and the app t
 before, public: Element X ties both to `sharePresence`, so only the display is cut
 (`TimelineViewModel`, patch).
 
-**A reply in a thread shows at once.** The SDK's thread timeline has no local echo (matrix-rust-sdk
-26.11.12; threads are tracked upstream in matrix-org/matrix-rust-sdk#4869, no issue for this yet), so a
-reply showed only with the server's echo, 20 s late on a busy server. ChatKit keeps its own book
-(`Shim/ChatPendingReplies.swift`): the controller shows each reply as the room's local echo would
-(sending, sent, failed with retry and remove), matched to the send queue by transaction, and drops it in
-the rebuild that brings the real event. It outlives the screen, so a reopened thread still shows it.
-Goes once the SDK echoes in threads.
+**A reply in a thread shows while it is sent, by the SDK's own local echo.** Until 2026-12 the app kept
+its own rows for thread replies on their way (#88), because the SDK's thread timeline showed none. The
+SDK echoes in threads now (26.12.11): measured with the test server paused at each send, its echo shows
+0.3–0.6 s after Send and stays, as sending, until the server answers; plain, mention, quote-reply and
+media alike. The app's rows went (ios#528); sending, failed with Erneut senden, and remove are the SDK's.
 
 **A thread opens only on its root.** A thread timeline built on a reply's ID sends receipts
 naming that reply as the thread, and Synapse refuses each with 400 (Alex's #bugs, 2026-11-17).
