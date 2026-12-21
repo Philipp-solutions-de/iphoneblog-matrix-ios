@@ -76,12 +76,10 @@
              subject.send(timelineEndReached ? .endReached : .idle)
              return .success(())
          } catch {
-@@ -174,6 +203,26 @@
-             subject.send(.idle)
-             return .failure(.sdkError(error))
+@@ -176,6 +205,26 @@
          }
-+    }
-+    
+     }
+     
 +    /// iphoneblog: a thread starts with its root, so "start reached" without the root is wrong.
 +    /// The SDK says so when a page back loads an older chunk of the thread from its disk cache
 +    /// and that chunk has no chunk before it (matrix-rust-sdk 139b466,
@@ -100,35 +98,27 @@
 +        if hasRoot { return false }
 +        falseThreadStarts += 1
 +        return true
-     }
-     
++    }
++    
      func retryDecryption(sessionIDs: [String]?) {
-@@ -204,6 +253,24 @@
+         let sessionIDs = sessionIDs ?? []
+         
+@@ -204,6 +253,14 @@
          do {
              try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
              
-+            // iphoneblog: a thread reply still in ChatKit's book of sent replies leaves it, or the
-+            // reopened thread shows it again (ChatPendingReplies). The app hears of the deleted
-+            // event too: a Blog thread's public file still holds it for up to a minute (ios#476).
-+            await MainActor.run {
-+                let deleted: String?
-+                switch eventOrTransactionID {
-+                case .eventID(let eventID):
-+                    deleted = eventID
-+                    ChatPendingReplies.shared.forget(eventID: eventID)
-+                case .transactionID(let transactionID):
-+                    deleted = ChatPendingReplies.shared.reply(transactionID: transactionID)?.eventID
-+                    ChatPendingReplies.shared.forget(transactionID: transactionID)
-+                }
-+                if let deleted {
-+                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": deleted])
++            // iphoneblog: the app hears of the deleted event: a Blog thread's public file still
++            // holds it for up to a minute (ios#476). A message still being sent has no event yet.
++            if case .eventID(let eventID) = eventOrTransactionID {
++                await MainActor.run {
++                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": eventID])
 +                }
 +            }
 +            
              MXLog.info("Redacted timeline item: \(eventOrTransactionID)")
              
              return .success(())
-@@ -276,15 +343,17 @@
+@@ -276,15 +333,17 @@
                     audioInfo: AudioInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -152,7 +142,7 @@
              
              requestHandle(handle)
              
-@@ -302,15 +371,17 @@
+@@ -302,15 +361,17 @@
                    fileInfo: FileInfo,
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -176,7 +166,7 @@
              
              requestHandle(handle)
              
-@@ -329,16 +400,17 @@
+@@ -329,16 +390,17 @@
                     imageInfo: ImageInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -201,7 +191,7 @@
              
              requestHandle(handle)
              
-@@ -381,16 +453,17 @@
+@@ -381,16 +443,17 @@
                     videoInfo: VideoInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -226,7 +216,7 @@
              
              requestHandle(handle)
              
-@@ -407,12 +480,14 @@
+@@ -407,12 +470,14 @@
      func sendGallery(itemInfos: [GalleryItemInfo],
                       caption: String?,
                       inReplyToEventID: String?) async -> Result<Void, TimelineProxyError> {
@@ -244,7 +234,7 @@
                                                                  inReplyTo: inReplyToEventID),
                                                    itemInfos: itemInfos)
              try await handle.join()
-@@ -430,16 +505,17 @@
+@@ -430,16 +495,17 @@
                            waveform: [Float],
                            inReplyToEventID: String?,
                            requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
@@ -269,7 +259,7 @@
              
              requestHandle(handle)
              
-@@ -460,6 +536,8 @@
+@@ -460,6 +526,8 @@
                       html: String?,
                       inReplyToEventID: String? = nil,
                       intentionalMentions: IntentionalMentions) async -> Result<Void, TimelineProxyError> {
@@ -278,28 +268,7 @@
          if let inReplyToEventID {
              MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
          } else {
-@@ -472,10 +550,18 @@
-         
-         do {
-             if let inReplyToEventID {
--                _ = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
-+                let handle = try await timeline.sendReply(msg: messageContent, eventId: inReplyToEventID)
-+                // iphoneblog: a quote-reply in a thread is in ChatKit's book of replies too.
-+                if case .thread(let rootEventID) = kind {
-+                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
-+                }
-                 MXLog.info("Finished sending reply to eventID: \(inReplyToEventID)")
-             } else {
--                _ = try await timeline.send(msg: messageContent)
-+                let handle = try await timeline.send(msg: messageContent)
-+                // iphoneblog: the handle for Erneut senden on a thread reply ChatKit shows itself.
-+                if case .thread(let rootEventID) = kind {
-+                    await ChatPendingReplies.shared.attachLatest(handle, threadRootID: rootEventID, body: message)
-+                }
-                 MXLog.info("Finished sending message")
-             }
-         } catch {
-@@ -636,8 +722,12 @@
+@@ -636,8 +704,12 @@
              }
              content = buildEmoteMessageContentFor(emoteMessage, html: emoteHtml)
          } else {

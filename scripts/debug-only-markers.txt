@@ -18,3 +18,5 @@ IPHONEBLOG_FORCE_COMPACT_WIDTH
 IPHONEBLOG_CONTACT_SHARE_URL
 # SelfScroll.swift: the performance tests' self-scroll trigger file
 .iphoneblog-perf-self-scroll
+# MatrixClientFactory.swift: the UI tests' HTTP proxy for the client (ThreadEchoUITests)
+IPHONEBLOG_MATRIX_HTTP_PROXY

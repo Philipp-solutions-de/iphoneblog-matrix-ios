@@ -10,6 +10,16 @@ enum MatrixClientFactory {
         override ?? ProcessInfo.processInfo.environment["IPHONEBLOG_HOMESERVER"] ?? Brand.homeserverURL
     }
 
+    /// A UI test's HTTP proxy for the client's requests: the blog fixture server, which can hold or
+    /// refuse messages on their way to the test server (ThreadEchoUITests). Debug builds only.
+    private static var testProxy: String? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["IPHONEBLOG_MATRIX_HTTP_PROXY"]
+        #else
+        nil
+        #endif
+    }
+
     /// `process` names the holder of the store's cross-process lock: the app and the
     /// notification extension open the same store and must not refresh tokens at once.
     static func makeClient(homeserverURL: String,
@@ -27,7 +37,7 @@ enum MatrixClientFactory {
             .autoEnableBackups(autoEnableBackups: false)
             .threadsEnabled(enabled: true, threadSubscriptions: false)
             .crossProcessLockConfig(crossProcessLockConfig: .multiProcess(holderName: process))
-            .httpSettings(settings: HttpSettings(userAgent: userAgent(appName: Brand.appName, version: Bundle.main.shortVersion)))
+            .httpSettings(settings: HttpSettings(proxy: testProxy, userAgent: userAgent(appName: Brand.appName, version: Bundle.main.shortVersion)))
         if let sessionDelegate {
             builder = builder.setSessionDelegate(sessionDelegate: sessionDelegate)
         }

@@ -41,8 +41,14 @@
                 {"receive": true, "fail_put": false} sets it up; fail_put answers every PUT 500
 /20…/           an article page, as a search hit or article 2's "Weiterlesen 2" opens it, with its
                 "Kommentare lesen" link; counted in /calls ("article_loads")
+/matrix-gate?mode=open|hold|fail
+                the app's Matrix requests come through here as an HTTP proxy when a test sets
+                IPHONEBLOG_MATRIX_HTTP_PROXY (ThreadEchoUITests): every request is passed on to
+                the test server, but a message sent (PUT …/send/…) waits while the mode is "hold"
+                and is refused with 403 while it is "fail". Answers the mode and how many sends
+                were held, refused and passed on.
 """
-import html, json, os, secrets, sys, time, urllib.parse
+import html, http.client, json, os, secrets, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 port = int(sys.argv[1])
@@ -56,6 +62,9 @@ gif_library = {"gifs": [], "last_tags": [], "last_query": ""}
 calls = {"gif_lists": 0, "gif_reports": 0, "gif_tag_changes": 0, "gif_lookups": 0, "created": 0, "found": 0, "blog_loads": 0, "gate_starts": 0, "episodes_ok": 0, "episodes_gated": 0}
 gate = {"token": secrets.token_hex(16)}
 contact_share = {"receive": True, "fail_put": False, "puts": []}
+# The proxy's gate for sent messages (/matrix-gate).
+matrix_gate = {"mode": "open", "held": 0, "refused": 0, "passed": 0}
+matrix_gate_changed = threading.Condition()
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures")
 EPISODES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures", "episodes-fixture.json")
 
@@ -235,6 +244,48 @@ def thread(root):
                      "last_repliers": [], "video": video}, "replies": replies, "next": None}
 
 class Handler(BaseHTTPRequestHandler):
+    def matrix_proxy(self):
+        """A request for the test server, sent to this server as a proxy (absolute URL)."""
+        target = urllib.parse.urlparse(self.path)
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0) or 0))
+        if self.command == "PUT" and "/send/" in target.path:
+            with matrix_gate_changed:
+                if matrix_gate["mode"] == "hold":
+                    matrix_gate["held"] += 1
+                matrix_gate_changed.wait_for(lambda: matrix_gate["mode"] != "hold")
+                refuse = matrix_gate["mode"] == "fail"
+                matrix_gate["refused" if refuse else "passed"] += 1
+            if refuse:
+                return self.send(403, {"errcode": "M_FORBIDDEN", "error": "fixture: matrix-gate fail"})
+        connection = http.client.HTTPConnection(target.hostname, target.port or 80, timeout=120)
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in ("proxy-connection", "connection", "keep-alive")}
+        path = target.path + (f"?{target.query}" if target.query else "")
+        try:
+            connection.request(self.command, path, body=body or None, headers=headers)
+            answer = connection.getresponse()
+            data = answer.read()
+        except OSError as error:
+            return self.send(502, {"errcode": "M_UNKNOWN", "error": f"fixture proxy: {error}"})
+        finally:
+            connection.close()
+        self.send_response(answer.status)
+        for name, value in answer.getheaders():
+            if name.lower() not in ("transfer-encoding", "connection", "content-length", "keep-alive"):
+                self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_DELETE(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
+        return self.send(404, {})
+
+    def do_OPTIONS(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
+        return self.send(404, {})
+
     def send(self, status, body, kind="application/json", headers=()):
         data = body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode()
         self.send_response(status)
@@ -246,6 +297,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
         parsed = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(parsed.path)
         if path.startswith("/blog"):
@@ -262,6 +315,13 @@ class Handler(BaseHTTPRequestHandler):
             # A 1×1 transparent GIF.
             gif = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
             return self.send(200, gif, "image/gif")
+        if path == "/matrix-gate":
+            mode = urllib.parse.parse_qs(parsed.query).get("mode", [None])[0]
+            with matrix_gate_changed:
+                if mode in ("open", "hold", "fail"):
+                    matrix_gate["mode"] = mode
+                    matrix_gate_changed.notify_all()
+                return self.send(200, dict(matrix_gate))
         if path == "/gate/start":
             calls["gate_starts"] += 1
             target = urllib.parse.parse_qs(parsed.query).get("rd", ["/blog/?app=1"])[0]
@@ -359,11 +419,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200, {"id": gid, "tags": tags})
 
     def do_PATCH(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
         if urllib.parse.urlparse(self.path).path.endswith("/tags"):
             return self.gif_tags(replace=True)
         return self.send(404, {})
 
     def do_PUT(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
         if urllib.parse.urlparse(self.path).path != "/_iphoneblog/v1/contact-share":
             return self.send(404, {})
         if not self.headers.get("Authorization", "").startswith("Bearer "):
@@ -378,6 +442,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200, {"receive": contact_share["receive"]})
 
     def do_POST(self):
+        if self.path.startswith("http://"):
+            return self.matrix_proxy()
         path = urllib.parse.urlparse(self.path).path
         if path == "/contact-share-fixture":
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
