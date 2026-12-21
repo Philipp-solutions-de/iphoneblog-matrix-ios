@@ -15,6 +15,7 @@ enum TimelineControllerCallback {
     case paginationState(TimelinePaginationState)
     case isLive(Bool)
     case messageSentOrEdited
+    case fullyReadEventID(String?)
 }
 
 enum TimelineControllerAction {
@@ -46,6 +47,9 @@ enum TimelineControllerError: Error {
 @MainActor
 protocol TimelineControllerProtocol: Sendable {
     var timelineKind: TimelineKind { get }
+    
+    /// The active timeline's fully read marker (m.fully_read).
+    var fullyReadEventID: String? { get }
     
     /// The gallery attachments this timeline includes, or `nil` when it isn't filtered.
     var allowedGalleryItemTypes: [TimelineAllowedGalleryItemType]? { get }

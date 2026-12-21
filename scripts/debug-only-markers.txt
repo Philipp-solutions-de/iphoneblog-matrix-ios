@@ -16,3 +16,5 @@ iphoneblog-ui-test-start
 IPHONEBLOG_FORCE_COMPACT_WIDTH
 # ContactShare.swift: the UI tests' contact-share endpoint on the fixture server
 IPHONEBLOG_CONTACT_SHARE_URL
+# SelfScroll.swift: the performance tests' self-scroll trigger file
+.iphoneblog-perf-self-scroll

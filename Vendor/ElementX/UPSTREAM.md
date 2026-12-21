@@ -8,7 +8,7 @@ Why we reuse it and how it fits the app: docs/architecture.md, "Reuse before wri
 |---|---|
 | Upstream | https://github.com/element-hq/element-x-ios, tag in `UPSTREAM.tag` (today `release/26.11.0`) |
 | Copied | the paths in `paths.txt` (427 Swift files, about 48,000 lines, plus Compound, strings and assets) |
-| Our edits | `patches/` (one patch per upstream file, 43 today) and `Shim/` (our own files) |
+| Our edits | `patches/` (one patch per upstream file, 66 today) and `Shim/` (our own files) |
 | App side | `Adapter/ElementXChatScreens.swift`, the one file the app target compiles |
 
 ## The layout
@@ -63,33 +63,9 @@ controller, media provider) do the rest.
 
 ## Our edits to upstream files
 
-| Patch | Why |
-|---|---|
-| `UserIDText` callers (pills, replies, thread summaries, reactions, read receipts, polls, state lines, menus, `disambiguatedDisplayName`) | people show as "@name", never with the server part of their ID (#356, #443) |
-| `compound-ios/Package.swift` | Compound's snapshot tests are not copied; their target and dependency go |
-| `RoomTimelineItemViewState`, `RoomTimelineItemView`, `TimelineViewModel.buildTimelineViews` | pictures sent together draw as one group, the text below; one hook each, the rest in `Shim/ChatPictureGroupView.swift` (ios#480) |
-| `Other/Extensions/Bundle.swift` | `Bundle.app` means ChatKit's bundle, where the strings and assets are; Element X's meaning stays as `hostApp` |
-| `Other/Pills/PillAttachmentViewProvider.swift` | a preview-only mock in a non-preview code path |
-| `Other/Pills/PillView.swift` | others' mentions in soft teal (`MentionPillColors`), not a dark badge |
-| `Screens/Timeline/TimelineTableViewController.swift` | the composer's height as top inset (the table is upside down) so messages run under the composer, widened to everything below the composer's top (`chatComposerTop`: the iPhone's tab bar), a table at the newest kept there when the inset changes; "at the end" within 80 pt or with the newest row on screen, re-checked after a snapshot and after the jump, so "Zum Ende springen" hides |
-| `Screens/Timeline/View/TimelineView.swift` | the timeline under the floating composer (`chatTimelineBottomInset`), its table told where the composer begins (`chatComposerTop`) |
-| `Screens/ThreadTimelineScreen/View/ThreadTimelineScreen.swift` | as a room: composer measured and floating, the card's top fade, "Zum Ende springen" |
-| `Screens/Timeline/View/Style/TimelineStyler.swift` | messages as rows in the design's Slack style (`Shim/TimelineRowStyler.swift`), not bubbles |
-| `Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift` | no Forward and no Pin in the message menu; "Im Thread antworten" first |
-| `Screens/RoomScreen/ComposerToolbar/View/RoomAttachmentPicker.swift` | the + menu offers text formatting, photos, camera and files: no polls; a plain + without its own glass inside the field (`chatComposerPlainPlus`) |
-| `Screens/RoomScreen/ComposerToolbar/View/ComposerToolbar.swift` | no voice-message record button (the send button stays, greyed while empty); the placeholder and the "not encrypted" note come from the screen (environment values in `Shim/ChatScreens.swift`); the + and the send button sit inside one capsule field, as Slack draws it |
-| `Screens/RoomScreen/ComposerToolbar/View/MessageComposer.swift` | room inside the field for the + and send (`chatComposerLeadingRoom`, `chatComposerTrailingRoom`), 54 pt tall with round ends (radius 27) |
-| `Screens/Timeline/View/Supplementary/TimelineReactionsView.swift` | a preview container built on mocks |
-| `Services/Client/ClientProxyProtocol.swift` | the protocol cut to the members the views use; `Shim/ChatClientProxy` implements it |
-| `Services/Room/JoinedRoomProxy.swift` | `reportUtds: false`: no encryption, so no undecryptable events and no hook to report them; membership, name, topic, avatar and other room-setting events hidden in every timeline (the bot runs the rooms) |
-| `Services/Session/UserSessionProtocol.swift` | without calls, notifications and app hooks |
-| `Services/Timeline/TimelineItemProxy.swift` | without the SDK mocks import and a mock send handle; hands each local echo's upload progress to `Shim/ChatUploadProgress.swift` |
-| `Services/Timeline/TimelineItemSender.swift` | a deleted account (`Shim/ChatDeletedAccounts.swift`) shows "Gelöschtes Konto" without a picture |
-| `Services/Timeline/TimelineItems/RoomTimelineItemFactory.swift` | a message the bot erased (redaction reason "Account wurde gelöscht") reads so, from "Gelöschtes Konto" |
-| `Services/Timeline/TimelineController/TimelineController.swift` | (also) a thread shows its erased replies at their time (`ChatErasedReplies`) |
-| `Screens/Timeline/View/Replies/TimelineReplyView.swift` | a quoted, redacted message of a deleted account reads "Account wurde gelöscht" |
-| `Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift` | (also) no menu on an erased reply's row |
-| `Screens/Timeline/TimelineViewModel.swift` | (also) a mention of a deleted account reads "@Gelöschtes Konto", never the ID |
+Every patch, what it changes, why, and whether it could go upstream:
+[docs/elementx-patches.md](../../docs/elementx-patches.md). Change its row there in the same pull
+request as the patch.
 
 ## Left out (paths.txt, "!" lines) and what replaces it
 

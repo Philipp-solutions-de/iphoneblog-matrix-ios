@@ -192,6 +192,15 @@ jobs:
           key: spm-${{ runner.os }}-${{ github.workspace }}-${{ hashFiles('project.yml') }}
           restore-keys: spm-${{ runner.os }}-${{ github.workspace }}-
 
+      # On their own step with a short limit: the Matrix SDK's binary once stalled inside
+      # xcodebuild's download for over 30 minutes with no error (ios#462). Resolved here, the
+      # build below finds the packages in place.
+      - name: Resolve Swift packages
+        timeout-minutes: 10
+        env:
+          SPM_DIR: ${{ runner.environment == 'self-hosted' && format('{0}/spm', runner.workspace) || '' }}
+        run: scripts/build.sh resolve
+
       - name: Build the app and every test bundle
         # One build at a time on a Mac: two share its Xcode build service and one hangs.
         env:

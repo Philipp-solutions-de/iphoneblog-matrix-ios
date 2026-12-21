@@ -20,14 +20,14 @@ enum MatrixClientFactory {
         var builder = ClientBuilder()
             .homeserverUrl(url: homeserverURL)
             .sqliteStore(config: SqliteStoreBuilder(dataPath: paths.data.path, cachePath: paths.cache.path))
-            .slidingSyncVersionBuilder(versionBuilder: .discoverNative)
+            .slidingSyncVersionBuilder(versionBuilder: .discoverUnstable)
             // No encryption in this community: never create cross-signing keys or backups,
             // so a new device has nothing to confirm.
             .autoEnableCrossSigning(autoEnableCrossSigning: false)
             .autoEnableBackups(autoEnableBackups: false)
             .threadsEnabled(enabled: true, threadSubscriptions: false)
             .crossProcessLockConfig(crossProcessLockConfig: .multiProcess(holderName: process))
-            .userAgent(userAgent: userAgent(appName: Brand.appName, version: Bundle.main.shortVersion))
+            .httpSettings(settings: HttpSettings(userAgent: userAgent(appName: Brand.appName, version: Bundle.main.shortVersion)))
         if let sessionDelegate {
             builder = builder.setSessionDelegate(sessionDelegate: sessionDelegate)
         }

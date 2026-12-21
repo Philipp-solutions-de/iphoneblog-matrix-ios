@@ -14,6 +14,17 @@ final class TimelineProxy: TimelineProxyProtocol {
     private let timeline: Timeline
     
     private var backPaginationStateObservationToken: TaskHandle?
+    private var fullyReadEventIDObservationToken: TaskHandle?
+    
+    private let fullyReadEventIDSubject = PassthroughSubject<String?, Never>()
+    
+    var fullyReadEventID: String? {
+        timeline.fullyReadEventId()
+    }
+    
+    var fullyReadEventIDPublisher: AnyPublisher<String?, Never> {
+        fullyReadEventIDSubject.eraseToAnyPublisher()
+    }
     
     // The default values shouldn't matter here as they will be updated when calling subscribeToPagination
     // but empirically we randomly see the timeline start virtual item when we shouldn't.
@@ -38,6 +49,7 @@ final class TimelineProxy: TimelineProxyProtocol {
     deinit {
         backPaginationStatusContinuation.finish()
         backPaginationStateObservationToken?.cancel()
+        fullyReadEventIDObservationToken?.cancel()
     }
     
     /// Bridge from the SDK's synchronous callback into Swift Concurrency. Yielding is safe from any
@@ -76,6 +88,10 @@ final class TimelineProxy: TimelineProxyProtocol {
             .eraseToAnyPublisher()
         
         await subscribeToPagination()
+        
+        fullyReadEventIDObservationToken = timeline.subscribeToFullyReadEventId(listener: SDKListener.onMainActor { [weak self] eventID in
+            self?.fullyReadEventIDSubject.send(eventID)
+        })
         
         let provider = TimelineItemProvider(timeline: timeline, kind: kind, paginationStatePublisher: paginationStatePublisher)
         
@@ -332,12 +348,12 @@ final class TimelineProxy: TimelineProxyProtocol {
         MXLog.info("Sending audio")
         
         do {
-            let handle = try timeline.sendAudio(params: .init(source: .file(filename: url.path(percentEncoded: false)),
-                                                              caption: ComposerText.caption(caption)?.body,
-                                                              formattedCaption: ComposerText.caption(caption)?.html.map { FormattedBody(format: .html, body: $0) },
-                                                              mentions: ComposerText.caption(caption).flatMap { $0.userIDs.isEmpty ? nil : Mentions(userIds: $0.userIDs, room: false) },
-                                                              inReplyTo: nil),
-                                                audioInfo: audioInfo)
+            let handle = try timeline.sendAttachment(params: .init(source: .file(filename: url.path(percentEncoded: false)),
+                                                                   caption: ComposerText.caption(caption)?.body,
+                                                                   formattedCaption: ComposerText.caption(caption)?.html.map { FormattedBody(format: .html, body: $0) },
+                                                                   mentions: ComposerText.caption(caption).flatMap { $0.userIDs.isEmpty ? nil : Mentions(userIds: $0.userIDs, room: false) },
+                                                                   inReplyTo: nil),
+                                                     attachment: .audio(audioInfo: audioInfo))
             
             requestHandle(handle)
             
@@ -360,12 +376,12 @@ final class TimelineProxy: TimelineProxyProtocol {
         MXLog.info("Sending file")
         
         do {
-            let handle = try timeline.sendFile(params: .init(source: .file(filename: url.path(percentEncoded: false)),
-                                                             caption: ComposerText.caption(caption)?.body,
-                                                             formattedCaption: ComposerText.caption(caption)?.html.map { FormattedBody(format: .html, body: $0) },
-                                                             mentions: ComposerText.caption(caption).flatMap { $0.userIDs.isEmpty ? nil : Mentions(userIds: $0.userIDs, room: false) },
-                                                             inReplyTo: nil),
-                                               fileInfo: fileInfo)
+            let handle = try timeline.sendAttachment(params: .init(source: .file(filename: url.path(percentEncoded: false)),
+                                                                   caption: ComposerText.caption(caption)?.body,
+                                                                   formattedCaption: ComposerText.caption(caption)?.html.map { FormattedBody(format: .html, body: $0) },
+                                                                   mentions: ComposerText.caption(caption).flatMap { $0.userIDs.isEmpty ? nil : Mentions(userIds: $0.userIDs, room: false) },
+                                                                   inReplyTo: nil),
+                                                     attachment: .file(fileInfo: fileInfo))
             
             requestHandle(handle)
             
@@ -389,13 +405,12 @@ final class TimelineProxy: TimelineProxyProtocol {
         MXLog.info("Sending image")
         
         do {
-            let handle = try timeline.sendImage(params: .init(source: .file(filename: url.path(percentEncoded: false)),
-                                                              caption: ComposerText.caption(caption)?.body,
-                                                              formattedCaption: ComposerText.caption(caption)?.html.map { FormattedBody(format: .html, body: $0) },
-                                                              mentions: ComposerText.caption(caption).flatMap { $0.userIDs.isEmpty ? nil : Mentions(userIds: $0.userIDs, room: false) },
-                                                              inReplyTo: nil),
-                                                thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)),
-                                                imageInfo: imageInfo)
+            let handle = try timeline.sendAttachment(params: .init(source: .file(filename: url.path(percentEncoded: false)),
+                                                                   caption: ComposerText.caption(caption)?.body,
+                                                                   formattedCaption: ComposerText.caption(caption)?.html.map { FormattedBody(format: .html, body: $0) },
+                                                                   mentions: ComposerText.caption(caption).flatMap { $0.userIDs.isEmpty ? nil : Mentions(userIds: $0.userIDs, room: false) },
+                                                                   inReplyTo: nil),
+                                                     attachment: .image(imageInfo: imageInfo, thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false))))
             
             requestHandle(handle)
             
@@ -443,13 +458,12 @@ final class TimelineProxy: TimelineProxyProtocol {
         MXLog.info("Sending video")
         
         do {
-            let handle = try timeline.sendVideo(params: .init(source: .file(filename: url.path(percentEncoded: false)),
-                                                              caption: ComposerText.caption(caption)?.body,
-                                                              formattedCaption: ComposerText.caption(caption)?.html.map { FormattedBody(format: .html, body: $0) },
-                                                              mentions: ComposerText.caption(caption).flatMap { $0.userIDs.isEmpty ? nil : Mentions(userIds: $0.userIDs, room: false) },
-                                                              inReplyTo: nil),
-                                                thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false)),
-                                                videoInfo: videoInfo)
+            let handle = try timeline.sendAttachment(params: .init(source: .file(filename: url.path(percentEncoded: false)),
+                                                                   caption: ComposerText.caption(caption)?.body,
+                                                                   formattedCaption: ComposerText.caption(caption)?.html.map { FormattedBody(format: .html, body: $0) },
+                                                                   mentions: ComposerText.caption(caption).flatMap { $0.userIDs.isEmpty ? nil : Mentions(userIds: $0.userIDs, room: false) },
+                                                                   inReplyTo: nil),
+                                                     attachment: .video(videoInfo: videoInfo, thumbnailSource: .file(filename: thumbnailURL.path(percentEncoded: false))))
             
             requestHandle(handle)
             
@@ -496,13 +510,12 @@ final class TimelineProxy: TimelineProxyProtocol {
         MXLog.info("Sending voice message")
         
         do {
-            let handle = try timeline.sendVoiceMessage(params: .init(source: .file(filename: url.path(percentEncoded: false)),
-                                                                     caption: nil,
-                                                                     formattedCaption: nil,
-                                                                     mentions: nil,
-                                                                     inReplyTo: inReplyToEventID),
-                                                       audioInfo: audioInfo,
-                                                       waveform: waveform)
+            let handle = try timeline.sendAttachment(params: .init(source: .file(filename: url.path(percentEncoded: false)),
+                                                                   caption: nil,
+                                                                   formattedCaption: nil,
+                                                                   mentions: nil,
+                                                                   inReplyTo: inReplyToEventID),
+                                                     attachment: .voice(audioInfo: audioInfo, waveform: waveform))
             
             requestHandle(handle)
             

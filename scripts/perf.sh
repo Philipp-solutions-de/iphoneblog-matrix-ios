@@ -8,7 +8,7 @@
 #                                 measured twice more and judged by the median (gate_run)
 #   scripts/perf.sh gate          gate the last result (build/perf.xcresult)
 #   scripts/perf.sh baseline      run, then write the medians into scripts/perf-baseline.json
-#   PERF_ONLY=testScrollOneChat scripts/perf.sh run     one test
+#   PERF_ONLY=testScrollOneChat scripts/perf.sh run     one test (or several, comma-separated)
 #   PERF_DEVICE_UDID=<udid> scripts/perf.sh device      build for and run on a real device,
 #                                                       signed with APPLE_TEAM_ID (brand.env)
 #
@@ -142,11 +142,46 @@ run() {
         unset TEST_RUNNER_IPHONEBLOG_PERF_STATS
     fi
     only=()
-    [[ -n "${PERF_ONLY:-}" ]] && only=(-only-testing "PerfTests/PerformanceTests/$PERF_ONLY")
+    # One test, or several separated by commas (PERF_ONLY=testScrollOneChat,testSwitchTabs).
+    local t
+    for t in ${PERF_ONLY:+${PERF_ONLY//,/ }}; do only+=(-only-testing "PerfTests/PerformanceTests/$t"); done
     measure build/perf.log "$result" ${only[@]+"${only[@]}"}
 }
 
-# measure <log> <result bundle> [xcodebuild args]: one run of the tests on a clean app.
+# **What the Mac was doing during a run** (build/perf-env.log, a line before and after): the hitch
+# ratio of testScrollOneChat came in two modes on the same build (docs/performance.md,
+# "Self-scrolling"), and none of these explained it; they stay in the log for the next puzzle: other
+# booted simulators, Simulator.app, the display (on, locked, its refresh rate), load, swap, Low
+# Power Mode and thermal pressure. After the run the app's own frame totals follow, with
+# `max_fps`, the simulated screen's maximum (60 or 120).
+perf_env() {
+    local booted display hz nices=""
+    # **The nice values of the measured simulator's processes** (launchd_sim and below, the app
+    # among them): build.sh lowers a slot simulator's tree to 20 (low-priority.sh), and a renice
+    # cannot be raised again without root, so a simulator a build lowered stays lowered.
+    if [[ -n "${device:-}" ]]; then
+        local pid
+        for pid in $(pgrep -f "launchd_sim.*${device}" 2>/dev/null); do
+            nices="$(ps -o nice= -p "$pid" $(lowprio_tree "$pid") 2>/dev/null | sort -n | uniq -c | awk '{printf "%s%sx%s", sep, $1, $2; sep=","}')"
+        done
+    fi
+    booted="$(xcrun simctl list devices booted 2>/dev/null | grep -c '(Booted)' || true)"
+    display="$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGDisplayIsAsleep($.CGMainDisplayID()) ? "asleep" : "awake"' 2>/dev/null || echo '?')"
+    hz="$(system_profiler SPDisplaysDataType 2>/dev/null | grep -oE '@ [0-9.]+Hz' | tr -d '@ ' | paste -sd, - || true)"
+    printf 'perf-env: %s load=%s swap=%s booted=%s simulator_app=%s display=%s locked=%s host_hz=%s lowpower=%s therm=%s sim_nice=%s\n' \
+        "$(date +%H:%M:%S)" \
+        "$(sysctl -n vm.loadavg | awk '{print $2}')" \
+        "$(sysctl -n vm.swapusage | sed -E 's/.*used = ([0-9.]+M).*/\1/')" \
+        "$booted" \
+        "$(pgrep -qx Simulator && echo yes || echo no)" \
+        "$display" \
+        "$(ioreg -n Root -d1 | grep -q '"IOConsoleLocked" = Yes' && echo yes || echo no)" \
+        "${hz:-?}" \
+        "$(pmset -g | awk '/lowpowermode/ {print $2}')" \
+        "$(pmset -g therm 2>/dev/null | grep -oE 'CPU_Speed_Limit[^0-9]*[0-9]+' | grep -oE '[0-9]+$' || echo '?')" \
+        "${nices:-none}"
+}
+
 measure() {
     local log="$1" bundle="$2"
     shift 2
@@ -168,9 +203,20 @@ measure() {
     # not the app (scripts/low-priority.sh). Said, so nobody wonders why the Mac is busy.
     lower_stop
     echo "perf.sh: measuring at normal CPU priority" >&2
+    local env_log="build/perf-env.log" sampler=""
+    if [[ -z "$lan" ]]; then
+        echo "perf-env: run $(date '+%F %T') ${PERF_ONLY:-all}" >> "$env_log"
+        perf_env >> "$env_log"
+        sampler=yes
+    fi
     xcodebuild "${common[@]}" "${destination[@]}" -resultBundlePath "$bundle" "$@" \
         -retry-tests-on-failure -test-iterations 2 test-without-building 2>&1 \
         | tee "$log" | grep -E 'error:|Test Case .*(passed|failed|skipped)|measured \[|\*\* TEST '
+    if [[ -n "$sampler" ]]; then
+        perf_env >> "$env_log"
+        echo "perf-stats: $(cat build/perf-stats.json 2>/dev/null || echo none)" >> "$env_log"
+        tail -3 "$env_log" >&2
+    fi
     set -e
 }
 

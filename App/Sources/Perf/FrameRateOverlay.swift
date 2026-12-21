@@ -136,7 +136,12 @@ final class FrameRateOverlay {
             let line = String(format: "{\"frames\":%d,\"scroll_frames\":%d,\"late\":%d,\"hitch_ms\":%.2f,\"scroll_seconds\":%.4f,\"seconds\":%.4f,\"max_fps\":%d}\n",
                               totalFrames, scrollFrames, lateFrames, totalHitch * 1000, scrollSeconds, totalSeconds,
                               scene?.screen.maximumFramesPerSecond ?? 0)
-            Self.writer.async { try? Data(line.utf8).write(to: statsURL, options: .atomic) }
+            Self.writer.async {
+                try? Data(line.utf8).write(to: statsURL, options: .atomic)
+                #if DEBUG
+                SelfScroll.poll(statsURL: statsURL)
+                #endif
+            }
         }
         let elapsed = now - windowStart
         guard elapsed >= 1 else { return }
@@ -155,6 +160,10 @@ final class FrameRateOverlay {
 @MainActor
 enum ScrollWatch {
     static var lastMove: CFTimeInterval = 0
+    #if DEBUG
+    /// The scroll view that moved last: the one `SelfScroll` flings.
+    static weak var lastView: UIScrollView?
+    #endif
     private static var installed = false
 
     static func install() {
@@ -169,7 +178,14 @@ enum ScrollWatch {
 
 extension UIScrollView {
     @objc dynamic func perf_setContentOffset(_ offset: CGPoint) {
-        if offset != contentOffset { MainActor.assumeIsolated { ScrollWatch.lastMove = CACurrentMediaTime() } }
+        if offset != contentOffset {
+            MainActor.assumeIsolated {
+                ScrollWatch.lastMove = CACurrentMediaTime()
+                #if DEBUG
+                ScrollWatch.lastView = self
+                #endif
+            }
+        }
         perf_setContentOffset(offset) // the original, after the swap
     }
 }

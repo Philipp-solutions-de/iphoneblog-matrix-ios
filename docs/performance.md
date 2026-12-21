@@ -43,7 +43,7 @@ warm-up:
 | `testOneChatAfterLaunch` | a launch with a stored session to the first #one messages, through a phone's 100 ms round trip | first messages (the app's own time) |
 | `testScrollOneChat` | #one-Chat, 160 messages, 30 photos up to 4032x3024, flung up and down by coordinates | hitch ratio, late frames |
 | `testOpenThread` | channel to the long thread and back | clock time |
-| `testScrollThread` | the long thread, 90 replies, 12 photos, flung by coordinates | hitch ratio, late frames |
+| `testScrollThread` | the long thread, 90 replies, 12 photos, flung up and down (measured flings by the app) | hitch ratio, late frames |
 | `testSwitchTabs` | Blog, #one-Chat, Für dich, Ich, Blog | tab switch (the app's own time) |
 | `testScrollBlog` | the Blog tab's web view on the blog fixture | hitch ratio, late frames |
 | `testScrollSearch` | the search's list, 60 mixed hits with highlights from the fixture's search API | hitch ratio, late frames |
@@ -81,6 +81,38 @@ category "tabs" as well) from the tab's change to the last frame its main thread
 writes the totals to the file `IPHONEBLOG_PERF_TABS` names; `TabSwitchMetric` reports the mean
 per switch in ms. Its baseline (300 ms) is a guess for CI's runner from the Mac Studio's
 79 to 111 ms (2026-12-19), about four times slower there; write it from the first CI run.
+
+**Self-scrolling: the chat's measured flings come from the app** (`testScrollOneChat`,
+`testScrollThread`, `App/Sources/Perf/SelfScroll.swift`, Debug and Perf only). A fling by coordinates still snapshots
+the app: XCUITest resolves the target application five times while it synthesizes the drag,
+each on the app's main thread, while the list scrolls. How long that takes changes from one
+simulator start to the next, so the hitch ratio came in two modes on the same build.
+
+On the Mac Studio, 12 runs (2026-12-21) gave about 60 ms/s, with a snapshot taking 0.29 s, or
+about 180 ms/s at 0.70 s. All five iterations in a run agreed. None of these explained the mode:
+- the frame cap;
+- other simulators;
+- the display;
+- Low Power Mode;
+- load;
+- nice values.
+
+Now the test writes the directions into a trigger file next to the stats file and waits for the
+app's done file. The app plays each fling on the scroll view that moved last: XCUITest's drag
+speed over 60 % of the list, then UIKit's normal deceleration, set frame by frame through
+`contentOffset`. No query reaches the app while it scrolls. The warm-up flings that load the
+history stay XCUITest's. On a device, where the app can't see the Mac's files, the test still
+flings through XCUITest. Numbers from before the change aren't comparable with those after it.
+
+On the Mac Studio, six runs with self-scrolling (2026-12-21) gave 44.6, 48.2, 51.3, 51.5, 51.8 and
+52.4 ms/s. One run's warm-up was in the fast mode (160 s per test), five in the slow mode (about
+245 s), and the hitch ratio barely moved between them. The baseline in `perf-baseline.json` is
+CI's (`xcode-27`), not the Mac Studio's. It stays at the old 180.04 until the first CI run with
+self-scrolling; write the new one from that run.
+
+`testScrollThread` self-scrolls the same way since #171's follow-up: six Mac Studio runs
+(2026-12-21) gave 35.1 to 42.1 ms/s, against 222 to 291 with XCUITest's flings. Its baseline
+stays CI's 217.03 until the first CI run with self-scrolling.
 
 **The gate is a smoke test.** It catches a screen that got twice as slow, nothing finer.
 `scripts/perf-gate.py` drops each metric's first iteration (the warm-up: caches, the first
@@ -233,6 +265,29 @@ while coasting:
 Single passes still spike to 190 to 210 ms/s while dragging, and the thread opens slower since a
 photo row first shows its placeholder and lays out again when the decoded image arrives. Both
 are open in [#171](https://github.com/Philipp-solutions-de/iphoneblog-matrix-ios/issues/171).
+
+**Building a message row** (#171, 2026-12-18). A profile of the app (`sample` attached during
+the perf tests) shows where the scrolling time goes: building the cells of rows that come into
+view. The timeline gives every row its own identity, so a reused cell builds its content anew,
+and the largest single piece of that was the message's `UITextView` with its text interactions
+(a fifth of building a cell), then measuring its text again (7 %). Now a row's text view goes
+back to a pool when the row leaves and the next row takes it, and text sizes are shared between
+rows. Building a cell costs 17 to 19 % less; the thread's hitch ratio in the simulator fell
+from medians of 235 to 247 ms/s to 197 to 209 over three runs each.
+
+| change | where |
+|---|---|
+| A row's text view is reused by the next row; only its text, delegate and context are set again | `Vendor/ElementX/Shim/MessageTextViewPool.swift`, `MessageText` (patch) |
+| The size of a measured text is kept for every row (text, width, Dynamic Type size, bold text) | `MessageText.sizeThatFits` (patch) |
+
+**What the simulator's numbers also measure.** Every `swipe`, `tap` and `exists` of XCUITest
+takes an accessibility snapshot of the app, and UIKit builds a cell for every row of the table
+for it (160 in #one, about 90 in the thread): 100 to 400 ms on the main thread, often while the
+last fling still coasts, so part of the hitch ratio is the test's own. `testSwitchTabs` is
+almost all XCUITest: after each tap it waits about 1.7 s for the app to be idle while the
+system's tab bar animation settles; the app's own work per switch is a few milliseconds. The
+redraws through the observed `Router` and the thread's reply walk in the row do not show in the
+profile.
 
 Hitches in the timeline, threads, @Mentions and the session code are the chat views' owners' to
 fix; the list with causes went to them with these numbers.
