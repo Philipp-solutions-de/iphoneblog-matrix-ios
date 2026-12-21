@@ -630,9 +630,10 @@ class TimelineController: TimelineControllerProtocol {
                                              echoedTransactions: echoed)
         guard !replies.isEmpty else { return }
         let ownID = roomProxy.ownUserID
-        // The writer as their own rows show them (name, picture), else by ID.
+        // The writer as their own rows show them (name, picture), else by the account's own name:
+        // a first comment has no own row yet (ios#456).
         let sender = items.lazy.compactMap { ($0 as? EventBasedTimelineItemProtocol)?.sender }.last { $0.id == ownID }
-            ?? TimelineItemSender(id: ownID)
+            ?? .own(ownID)
         for reply in replies {
             var properties = RoomTimelineItemProperties()
             properties.isThreaded = true
