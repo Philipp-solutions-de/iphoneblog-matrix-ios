@@ -88,8 +88,13 @@ public final class ChatReadStart: @unchecked Sendable {
 
     /// The first unread message of a room, asked of the server, or nil (nothing unread, no
     /// receipt, or no answer within `timeout`: the room then opens at the end).
+    ///
+    /// The room waits for the answer behind its spinner and cannot move to it later: opening at
+    /// the end sends a receipt for the newest message, which reads everything. Two round trips
+    /// (the receipts, then /context) took more than 2 s on a slow network or a slow Mac, and the
+    /// room opened at the end (ios#535); 5 s gives them room, a fast network answers as before.
     @MainActor
-    public static func room(client: Client, roomID: String, ownUserID: String, timeout: Duration = .seconds(2)) async -> String? {
+    public static func room(client: Client, roomID: String, ownUserID: String, timeout: Duration = .seconds(5)) async -> String? {
         guard isOn else { return nil }
         let lookup = Task { await lookUp(client: client, roomID: roomID, ownUserID: ownUserID) }
         let deadline = Task { try? await Task.sleep(for: timeout); lookup.cancel() }

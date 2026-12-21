@@ -145,12 +145,20 @@ final class ReadPositionUITests: XCTestCase {
         return room
     }
 
+    /// The app alone behind a slow network, the test's own requests direct: run with
+    /// TEST_RUNNER_IPHONEBLOG_SLOW_HOMESERVER=http://127.0.0.1:<port> and
+    /// `scripts/latency-proxy.py <port> <test server port> 400` (ios#535: the start's lookup took
+    /// more than its limit, and the room opened at the end).
+    private var slowHomeserver: [String: String] {
+        ProcessInfo.processInfo.environment["IPHONEBLOG_SLOW_HOMESERVER"].map { ["IPHONEBLOG_HOMESERVER": $0] } ?? [:]
+    }
+
     private func launch(room: String, tab: String = "chat") -> XCUIApplication {
         let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_START_ROOM": room,
             // Other tests open rooms at the end; these test the start at the first unread message.
             "IPHONEBLOG_READ_START": "1",
-        ])
+        ].merging(slowHomeserver) { $1 })
         return app
     }
 
