@@ -345,11 +345,6 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         app_bundle="$(ls -d build/DerivedData/Build/Products/Debug-iphonesimulator/iphoneblog.app 2>/dev/null | head -1)"
         [[ -n "$app_bundle" ]] || { echo "build.sh: no built iphoneblog.app; run build-for-testing first" >&2; exit 1; }
         bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_bundle/Info.plist")"
-        launch_failed() {
-            echo "::error title=Simulator cannot launch apps::Simulator service on runner ${RUNNER_NAME:-this Mac} cannot launch apps ($1); restart CoreSimulator" >&2
-            xcrun simctl list devices booted >&2 || true
-            exit 1
-        }
         # simctl has no time limit of its own; the hang this catches is simctl waiting forever.
         within() { # seconds, command...
             local limit=$1; shift
@@ -359,6 +354,13 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
                 sleep 1; waited=$((waited + 1))
             done
             wait "$pid"
+        }
+        # The list of booted devices can hang on the same broken service (CI 2026-12-21: the step
+        # then ran into its limit after the error): 20 s at most.
+        launch_failed() {
+            echo "::error title=Simulator cannot launch apps::Simulator service on runner ${RUNNER_NAME:-this Mac} cannot launch apps ($1); restart CoreSimulator" >&2
+            within 20 xcrun simctl list devices booted >&2 || echo "build.sh: simctl list devices booted did not answer either" >&2
+            exit 1
         }
         stamp "installing $bundle_id"
         within 120 xcrun simctl install "$device" "$app_bundle" || launch_failed "install failed or took over 120 s"
