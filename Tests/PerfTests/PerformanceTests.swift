@@ -175,7 +175,7 @@ final class PerformanceTests: XCTestCase {
         }
     }
 
-    /// The long thread itself, flung down and up.
+    /// The long thread itself, flung down and up; the measured flings come from the app (`selfScroll`).
     func testScrollThread() throws {
         let app = try app()
         launchSignedIn(app)
@@ -185,12 +185,23 @@ final class PerformanceTests: XCTestCase {
         let fling = flings(app, in: timeline(app))
         for _ in 0..<8 { fling(.older) }
         for _ in 0..<8 { fling(.newer) }
-        measure(metrics: [HitchMetric(statsPath: statsPath), XCTOSSignpostMetric.scrollDecelerationMetric, XCTOSSignpostMetric.scrollDraggingMetric],
-                options: options) {
-            fling(.older)
-            fling(.older)
-            fling(.newer)
-            fling(.newer)
+        // The measured flings come from the app, as in testScrollOneChat: the warm-up flings
+        // above moved the thread's timeline last, so that is the list SelfScroll plays them on.
+        // Without a stats file the simulator shares (a device), XCUITest flings as before.
+        guard env["IPHONEBLOG_PERF_STATS"] != nil else {
+            measure(metrics: [HitchMetric(statsPath: statsPath), XCTOSSignpostMetric.scrollDecelerationMetric, XCTOSSignpostMetric.scrollDraggingMetric],
+                    options: options) {
+                fling(.older)
+                fling(.older)
+                fling(.newer)
+                fling(.newer)
+            }
+            return
+        }
+        // The last warm-up fling decelerates for about 2 s; it must not count.
+        Thread.sleep(forTimeInterval: 3)
+        measure(metrics: [HitchMetric(statsPath: statsPath)], options: options) {
+            selfScroll(["older", "older", "newer", "newer"])
         }
     }
 

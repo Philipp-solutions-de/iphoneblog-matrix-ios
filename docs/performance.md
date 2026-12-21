@@ -43,7 +43,7 @@ warm-up:
 | `testOneChatAfterLaunch` | a launch with a stored session to the first #one messages, through a phone's 100 ms round trip | first messages (the app's own time) |
 | `testScrollOneChat` | #one-Chat, 160 messages, 30 photos up to 4032x3024, flung up and down by coordinates | hitch ratio, late frames |
 | `testOpenThread` | channel to the long thread and back | clock time |
-| `testScrollThread` | the long thread, 90 replies, 12 photos, flung by coordinates | hitch ratio, late frames |
+| `testScrollThread` | the long thread, 90 replies, 12 photos, flung up and down (measured flings by the app) | hitch ratio, late frames |
 | `testSwitchTabs` | Blog, #one-Chat, Für dich, Ich, Blog | tab switch (the app's own time) |
 | `testScrollBlog` | the Blog tab's web view on the blog fixture | hitch ratio, late frames |
 | `testScrollSearch` | the search's list, 60 mixed hits with highlights from the fixture's search API | hitch ratio, late frames |
@@ -83,7 +83,7 @@ per switch in ms. Its baseline (300 ms) is a guess for CI's runner from the Mac 
 79 to 111 ms (2026-12-19), about four times slower there; write it from the first CI run.
 
 **Self-scrolling: the chat's measured flings come from the app** (`testScrollOneChat`,
-`App/Sources/Perf/SelfScroll.swift`, Debug and Perf only). A fling by coordinates still snapshots
+`testScrollThread`, `App/Sources/Perf/SelfScroll.swift`, Debug and Perf only). A fling by coordinates still snapshots
 the app: XCUITest resolves the target application five times while it synthesizes the drag,
 each on the app's main thread, while the list scrolls. How long that takes changes from one
 simulator start to the next, so the hitch ratio came in two modes on the same build.
@@ -109,6 +109,10 @@ On the Mac Studio, six runs with self-scrolling (2026-12-21) gave 44.6, 48.2, 51
 245 s), and the hitch ratio barely moved between them. The baseline in `perf-baseline.json` is
 CI's (`xcode-27`), not the Mac Studio's. It stays at the old 180.04 until the first CI run with
 self-scrolling; write the new one from that run.
+
+`testScrollThread` self-scrolls the same way since #171's follow-up: six Mac Studio runs
+(2026-12-21) gave 35.1 to 42.1 ms/s, against 222 to 291 with XCUITest's flings. Its baseline
+stays CI's 217.03 until the first CI run with self-scrolling.
 
 **The gate is a smoke test.** It catches a screen that got twice as slow, nothing finer.
 `scripts/perf-gate.py` drops each metric's first iteration (the warm-up: caches, the first
