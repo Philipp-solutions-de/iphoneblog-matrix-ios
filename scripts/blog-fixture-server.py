@@ -4,7 +4,9 @@
     scripts/blog-fixture-server.py <port> [root-event-id]
 
 /blog/          a long app-view page: twelve articles, each with its "Diskussion" link, and
-                "Ältere Artikel" at its end
+                "Ältere Artikel" at its end; ?slow=<s> adds a picture that takes s seconds
+/slow-picture   that picture (?s=<seconds>, 20 at most); ?slowfont=<s> a font that takes s seconds
+/slow-font      that font (it never comes: 404 after the wait)
 /api/links.json the threads that exist (articles 2 and 6 have one)
 /api/threads/<root>.json
 /article-thread POST as on chat.iphoneblog.de (2026-11-14_interfaces.md): 401 without a token;
@@ -46,7 +48,7 @@
                 and is refused with 403 while it is "fail". Answers the mode and how many sends
                 were held, refused and passed on.
 """
-import html, http.client, json, os, secrets, sys, threading, urllib.parse
+import html, http.client, json, os, secrets, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 port = int(sys.argv[1])
@@ -66,7 +68,7 @@ matrix_gate_changed = threading.Condition()
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures")
 EPISODES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Fixtures", "episodes-fixture.json")
 
-def page():
+def page(slow=0, slow_font=0):
     body = []
     for i, link, title in ARTICLES:
         href = "iphoneblog-chat://diskussion?url=" + urllib.parse.quote(link, safe="")
@@ -75,14 +77,22 @@ def page():
         more = f'<p><a href="{urllib.parse.urlparse(link).path}?app=1">Weiterlesen {i}</a></p>' if i == 2 else ""
         body.append(f'<article><h2>{html.escape(title)}</h2><p>{text}</p>{more}'
                     f'<p class="post__discussion"><a data-app-discussion href="{href}">Diskussion {i}</a></p></article>')
+    # slow_font=<s>: the page's font takes s seconds and shows meanwhile in the fallback font
+    # (font-display: swap, as on the blog), BlogLoadUITests, ios#534.
+    font = ('<style>@font-face{font-family:slowfont;src:url(/slow-font?s=%s) format("woff2");font-display:swap}'
+            'body{font-family:slowfont,-apple-system !important}</style>' % slow_font) if slow_font else ''
     # The blog's own viewport, viewport-fit=cover included: with it the page runs under the tab
     # bar unless the app gives it room (#203).
     return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" '
             'content="minimum-scale=1.0, initial-scale=1, width=device-width, viewport-fit=cover">'
             '<style>body{font:17px -apple-system;margin:16px}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}'
-            'a{color:#0f7d78}</style></head><body class="app-view">' + "".join(body)
+            'a{color:#0f7d78}</style>' + font + '</head><body class="app-view">' + "".join(body)
             # The page's last link, as the blog's pagination ends a page (BlogLoadUITests, #203).
-            + '<p class="nav-previous"><a href="/blog/?app=1&amp;page=2">Ältere Artikel</a></p></body></html>')
+            + '<p class="nav-previous"><a href="/blog/?app=1&amp;page=2">Ältere Artikel</a></p>'
+            # slow=<s>: a picture that takes s seconds, so the page is on screen long before it
+            # has loaded (BlogLoadUITests, ios#534).
+            + (f'<img src="/slow-picture?s={slow}" width="1" height="1" alt="">' if slow else '')
+            + '</body></html>')
 
 SEARCH_KINDS = ["post", "video", "link", "discussion", "one", "post", "chat", "video", "post", "link"]
 LABELS = {"post": "Beitrag", "one": "#one", "video": "Video", "link": "Link", "chat": "Chat", "discussion": "Diskussion"}
@@ -277,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(404, {})
 
     def send(self, status, body, kind="application/json", headers=()):
-        data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        data = body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode()
         self.send_response(status)
         for name, value in headers:
             self.send_header(name, value)
@@ -293,7 +303,18 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(parsed.path)
         if path.startswith("/blog"):
             calls["blog_loads"] += 1
-            return self.send(200, page(), "text/html; charset=utf-8")
+            query = urllib.parse.parse_qs(parsed.query)
+            slow, slow_font = float(query.get("slow", ["0"])[0]), float(query.get("slowfont", ["0"])[0])
+            return self.send(200, page(slow, slow_font), "text/html; charset=utf-8")
+        if path == "/slow-font":
+            time.sleep(min(float(urllib.parse.parse_qs(parsed.query).get("s", ["0"])[0]), 20))
+            # Not a font: the page keeps its fallback, as when a font fails.
+            return self.send(404, "", "text/plain")
+        if path == "/slow-picture":
+            time.sleep(min(float(urllib.parse.parse_qs(parsed.query).get("s", ["0"])[0]), 20))
+            # A 1×1 transparent GIF.
+            gif = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
+            return self.send(200, gif, "image/gif")
         if path == "/matrix-gate":
             mode = urllib.parse.parse_qs(parsed.query).get("mode", [None])[0]
             with matrix_gate_changed:
