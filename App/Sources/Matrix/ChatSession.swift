@@ -33,7 +33,11 @@ final class ChatSession: ObservableObject, ChatHost {
     @Published private(set) var isOneMember = false
 
     @Published private(set) var syncState: SyncServiceState = .idle
-    @Published private(set) var displayName: String?
+    @Published private(set) var displayName: String? {
+        // The conversation views name the first own comment with it before the room has a
+        // profile for it (ios#456).
+        didSet { for screens in ChatScreens.all { screens.setOwnProfile(userID: userID, displayName: displayName) } }
+    }
     /// The profile picture, small, for Ich; nil without one. Set only by ChatSession+Avatar.
     @Published var avatar: UIImage?
 

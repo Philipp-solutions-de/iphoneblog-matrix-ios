@@ -45,8 +45,10 @@ nonisolated struct TimelineItemSender: Identifiable, Hashable {
                       avatarURL: avatarURL.flatMap(URL.init(string:)),
                       status: .init(rustStatus: status, rustCall: call))
         default:
+            // iphoneblog: the own name while the room has no profile for the writer yet, as on the
+            // first comment of a discussion (ChatKitOwnProfile, ios#456).
             self.init(id: senderID,
-                      displayName: nil,
+                      displayName: ChatKitOwnProfile.name(for: senderID),
                       isDisplayNameAmbiguous: false,
                       avatarURL: nil)
         }
