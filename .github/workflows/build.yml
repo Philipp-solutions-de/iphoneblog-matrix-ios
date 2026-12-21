@@ -386,6 +386,12 @@ jobs:
         timeout-minutes: 10
         run: scripts/test-homeserver.sh start
 
+      # A simulator service that cannot launch apps fails here in about 2 minutes, with the
+      # runner's name, instead of at the next step's limit (scripts/build.sh launch-check).
+      - name: The simulator launches the app
+        timeout-minutes: 6
+        run: scripts/build.sh launch-check
+
       # Shard 1 carries the unit and sign-in tests; ui-shards.py gives it that much less UI.
       # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists.
       - name: Unit tests
