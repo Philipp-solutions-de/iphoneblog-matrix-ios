@@ -1,11 +1,9 @@
 --- a/ElementX/Sources/Other/Pills/MessageText.swift
 +++ b/ElementX/Sources/Other/Pills/MessageText.swift
-@@ -19,6 +19,16 @@
-             gestureRecognizer.delegate = self
-         }
+@@ -21,6 +21,16 @@
          super.addGestureRecognizer(gestureRecognizer)
-+    }
-+    
+     }
+     
 +    /// iphoneblog: a double tap on a message starts no selection and no Writing Tools (Philip,
 +    /// 2026-11-18). Links and mentions keep their single tap; "Text auswählen" in the long-press
 +    /// menu selects text on purpose (ChatTextSelection).
@@ -14,10 +12,50 @@
 +            return false
 +        }
 +        return super.gestureRecognizerShouldBegin(gestureRecognizer)
-     }
-     
++    }
++    
      /// This prevents the magnifying glass from showing up
-@@ -118,6 +128,8 @@
+     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+         if otherGestureRecognizer is UILongPressGestureRecognizer {
+@@ -88,7 +98,7 @@
+     
+     /// The inputs the text view's text was built from. Compared instead of the text itself, which UIKit
+     /// normalises and which gets a new trailing spacer attachment on every build, so it never matches.
+-    fileprivate struct TextInputs: Equatable {
++    fileprivate struct TextInputs: Hashable {
+         let attributedString: AttributedString
+         let trailingReservedSize: CGSize
+         let layoutDirection: LayoutDirection
+@@ -96,6 +106,28 @@
+     
+     @State private var computedSizes = [SizeCacheKey: CGSize]()
+     
++    /// iphoneblog: the sizes of texts already measured, for every row (#171). A row's own
++    /// `computedSizes` starts empty each time the timeline builds the row again, so a message
++    /// scrolled back into view was measured by TextKit again. The same text at the same width,
++    /// Dynamic Type size and weight has the same size; a pill that draws again (a name that
++    /// arrived) empties it, as it empties the row's own.
++    private struct SharedSizeKey: Hashable {
++        // periphery:ignore - used via the synthesized Hashable conformance
++        let inputs: TextInputs
++        // periphery:ignore - used via the synthesized Hashable conformance
++        let width: Double
++        // periphery:ignore - used via the synthesized Hashable conformance
++        let contentSize: UIContentSizeCategory
++        // periphery:ignore - used via the synthesized Hashable conformance
++        let legibilityWeight: UILegibilityWeight
++    }
++    
++    private static var sharedSizes = [SharedSizeKey: CGSize]()
++    
++    /// For tests.
++    static func forgetSharedSizes() { sharedSizes.removeAll() }
++    static var sharedSizeCount: Int { sharedSizes.count }
++    
+     let attributedString: AttributedString
+     
+     /// Reserves an invisible inline area of this size at the very end of the rendered
+@@ -118,6 +150,8 @@
          
          let combined = NSMutableAttributedString(attributedString: baseText)
          combined.applyParagraphWritingDirections()
@@ -26,8 +64,42 @@
          if trailingReservedSize.width > 0 {
              let attachment = TransparentTextAttachment()
              attachment.isAccessibilityElement = false
-@@ -183,6 +195,8 @@
+@@ -173,16 +207,40 @@
+     }
+     
+     func makeUIView(context: Context) -> MessageTextView {
+-        // Need to use TextKit 1 for mentions
+-        let textView = MessageTextView(usingTextLayoutManager: false)
++        // iphoneblog: a text view from a row that left the screen, when there is one (#171,
++        // MessageTextViewPool); only the per-message state below is set again.
++        let textView = MessageTextViewPool.take() ?? Self.makeTextView()
+         textView.timelineContext = viewModel
+         textView.updateClosure = {
+             DispatchQueue.main.async {
+                 computedSizes.removeAll()
++                Self.sharedSizes.removeAll()
+             }
          }
++        if let attributedText = makeAttributedText() {
++            textView.attributedText = attributedText
++            context.coordinator.textInputs = textInputs
++        } else if textView.attributedText.length > 0 {
++            // A pooled view never shows the message it was made for.
++            textView.attributedText = NSAttributedString()
++        }
++        textView.delegate = context.coordinator
++        return textView
++    }
++
++    /// iphoneblog: the row's text view goes back to the pool instead of being thrown away (#171).
++    static func dismantleUIView(_ uiView: MessageTextView, coordinator: Coordinator) {
++        MessageTextViewPool.giveBack(uiView)
++    }
++
++    /// A new text view with everything that is the same for every message.
++    private static func makeTextView() -> MessageTextView {
++        // Need to use TextKit 1 for mentions
++        let textView = MessageTextView(usingTextLayoutManager: false)
          textView.isEditable = false
          textView.isScrollEnabled = false
 +        // iphoneblog: no Writing Tools over a message (Philip, 2026-11-18).
@@ -35,3 +107,30 @@
          textView.adjustsFontForContentSizeCategory = true
          
          // Required to allow tapping links
+@@ -205,11 +263,6 @@
+         textView.layoutManager.usesFontLeading = false
+         textView.layoutManager.delegate = textView
+         textView.backgroundColor = .clear
+-        if let attributedText = makeAttributedText() {
+-            textView.attributedText = attributedText
+-            context.coordinator.textInputs = textInputs
+-        }
+-        textView.delegate = context.coordinator
+         return textView
+     }
+     
+@@ -231,7 +284,13 @@
+             return size
+         }
+         
+-        let size = uiView.sizeThatFits(CGSize(width: proposalWidth, height: UIView.layoutFittingCompressedSize.height))
++        let sharedKey = SharedSizeKey(inputs: textInputs, width: proposalWidth,
++                                      contentSize: uiView.traitCollection.preferredContentSizeCategory,
++                                      legibilityWeight: uiView.traitCollection.legibilityWeight)
++        let size = Self.sharedSizes[sharedKey]
++            ?? uiView.sizeThatFits(CGSize(width: proposalWidth, height: UIView.layoutFittingCompressedSize.height))
++        if Self.sharedSizes.count >= 2000 { Self.sharedSizes.removeAll(keepingCapacity: true) }
++        Self.sharedSizes[sharedKey] = size
+         DispatchQueue.main.async {
+             computedSizes[key] = size
+         }
