@@ -239,13 +239,19 @@ sets. `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 �
 6.9" size, which App Store Connect scales down for smaller iPhones) and, run again with an iPad
 Pro 13-inch (2064 × 2752 portrait, Apple's 13" size), the same seven as `ipad-*.png`. Apple also
 requires a set for the 6.3" iPhone (1206 × 2622, as of 2026-12): run it again with "iPhone 17
-Pro"; that size scrolls the discussion and #one a little too far, so take only those that sit
-right (2026-12: 1, 2, 5, 6, 7). German,
+Pro". That size scrolls the discussion and #one a little too far, so the script takes only the
+shots that sit right there (1, 2, 5, 6, 7) and names them `6.3-*.png`. German,
 light, with Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Its first argument is the simulator type ("iPhone 17 Pro Max", "iPad Pro 13-inch (M5)"); the run uses its simulator slot's own simulator of that type. Articles come from live www's app
 view, the article list through a local copy of the blog API with every member trace removed
 (`scripts/store-blog-api.py`: no repliers, no reply counts, no real discussion); the one
-discussion it serves is the staged one, so the shot shows its article's title. Shot 1 shows
-whatever article leads the blog that day: take the shots on a day with a good lead article; the signed-in shots from the store server (`scripts/homeserver.sh store start`, port 8018,
+discussion it serves is the staged one, so the shot shows its article's title. The front page
+in the shots is a copy without its #one posts (`blog.html`, #516): to a signed-out reader they
+show a PREVIEW watermark and the subscription text. Shot 1 still leads with the newest free
+article, so look at it before uploading. Take the shots from the **live** app
+(`IPHONEBLOG_APP=live scripts/configure.sh`, then build): the iPad's status bar shows the app's
+name, and the script refuses the beta, whose name is "iPhoneBlog β". Every shot, signed out too,
+talks only to the local store server: the script refuses any other chat server and logs it per
+shot, because the live app's default is the real one. The signed-in shots from the store server (`scripts/homeserver.sh store start`, port 8018,
 server name iphoneblog.de), which `scripts/store-seed.py` fills with an invented cast: the demo
 member Lena Hoffmann and four others, all fictional, so nobody's consent is needed. They talk in
 German about the news: a real public article's discussion, episode #532 in Allgemein, a thread
@@ -259,9 +265,9 @@ about the Passwords app, and a mention of Lena.
 6. `6_fuer-dich`: Für dich, the mention of Lena.
 7. `7_ich`: Ich, the profile and its five pages (Mitteilungen, #one, Privatsphäre, Konto, Über die App).
 
-The iPad set has four of them (1, 2, 4, 7): on the iPad's top tab bar the script's start
-tabs for 3, 5 and 6 land on the wrong page (an error on Mediathek, the room again, an empty
-Für dich), so those are left out until the script follows the iPad layout.
+The iPad set has four of them (1, 2, 4, 7), and the script takes only those: on the iPad's top
+tab bar the start tabs for 3, 5 and 6 land on the wrong page (an error on Mediathek, the room
+again, an empty Für dich), so they are left out until the script follows the iPad layout.
 
 No prices, no "Chat" in a caption; the tab is "#one". Take the shots from the build that is
 submitted: run the script on that commit.
