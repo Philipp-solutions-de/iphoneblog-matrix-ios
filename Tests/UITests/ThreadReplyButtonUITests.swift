@@ -19,14 +19,26 @@ final class ThreadReplyButtonUITests: XCTestCase {
         ])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
 
-        let thread = app.buttons.matching(identifier: "row-thread").firstMatch
-        XCTAssertTrue(thread.waitForExistence(timeout: 30), "no thread button on a message")
+        // The buttons sit on a sender's name line. The room opens at its end, where the last
+        // messages may all continue one sender, and the tree can hold a row that is not drawn
+        // (frame 0), so take a name line that is on screen, scrolling up to one if needed.
+        let threads = app.buttons.matching(identifier: "row-thread")
+        XCTAssertTrue(threads.firstMatch.waitForExistence(timeout: 30), "no thread button on a message")
+        func onScreen(_ query: XCUIElementQuery) -> [XCUIElement] {
+            query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        }
+        var visible = onScreen(threads)
+        for _ in 0..<6 where visible.isEmpty {
+            app.swipeDown()
+            visible = onScreen(threads)
+        }
+        let thread = try XCTUnwrap(visible.last, "no thread button on a message on screen")
         XCTAssertEqual(thread.label, "Im Thread antworten")
         // Same line as the reaction button, to its right, as on the web.
-        let react = app.buttons.matching(identifier: "row-react").firstMatch
-        XCTAssertTrue(react.exists, "no reaction button beside the thread button")
-        XCTAssertEqual(react.frame.midY, thread.frame.midY, accuracy: 4, "not on the same line")
-        XCTAssertLessThan(react.frame.minX, thread.frame.minX, "thread button is not right of the reaction button")
+        let react = onScreen(app.buttons.matching(identifier: "row-react"))
+            .first { abs($0.frame.midY - thread.frame.midY) <= 4 }
+        XCTAssertNotNil(react, "no reaction button on the thread button's line")
+        XCTAssertLessThan(react?.frame.minX ?? .infinity, thread.frame.minX, "thread button is not right of the reaction button")
 
         thread.tap()
         let composer = app.textViews["Antworten…"]
