@@ -1,0 +1,126 @@
+# Element X patches: the record
+
+We copy Element X's chat views into `Vendor/ElementX` and keep editing them through patches: one
+patch per upstream file in `Vendor/ElementX/patches/`, applied by `scripts/sync-elementx.sh`
+(Refs #410: we keep patching rather than forking or dropping the copy). How the copy works, and the
+rule "shim before patch", are in [Vendor/ElementX/UPSTREAM.md](../Vendor/ElementX/UPSTREAM.md).
+
+This page lists every patch: what it changes, why, and whether the change could go to Element X
+upstream. Each patch is a merge conflict waiting for the next Element X release, so a patch that
+upstream could take is one we would rather not carry.
+
+- **Upstream: yes** means a bug fix or a gain any Element X user has, small enough to offer as is.
+- **Maybe** means useful upstream, but it needs a different shape there (a setting, or a fix in
+  the SDK instead).
+- **No** means it is our product: our design, our German wording, features upstream does not
+  have, or cuts that only make sense in our smaller copy.
+
+Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 66 patches, as of
+#508 (Matrix SDK 26.12.11). When you add, change or drop a patch, change its row here in the same pull request.
+
+## Summary
+
+| Upstream | Patches |
+|---|---|
+| yes | 6 |
+| maybe | 10 |
+| no | 50 |
+
+## Text, links and mentions
+
+| Patch | What it changes | Why | Upstream |
+|---|---|---|---|
+| `Resources/Localizations/de.lproj/Localizable.strings` | Four German strings: "Link kopieren", "Melden", "Profil ansehen", "Nur das Team schreibt hier" | Our shorter menu wording, and read-only rooms say who writes there (#52) | No: our wording |
+| `Other/Extensions/Bundle.swift` | `Bundle.app` is ChatKit's framework bundle; the strings are German whatever the device language | The views run in our framework, not in Element X's app; the app is German only (#30) | No: our packaging |
+| `Other/Extensions/NSItemProvider.swift` | A pasted GIF is taken as a GIF, before the still JPEG or PNG beside it on the pasteboard | Keyboards and Safari put a still image next to the GIF, and the still won, so a pasted GIF arrived as a picture (#46) | Yes: the same bug upstream |
+| `Other/HTMLParsing/AttributedStringBuilder.swift` | Timeline paragraphs and line breaks as the web shows them; no leading space after `<br>`; a link to a masked mail address drops its link; an edit keeps a mention's name | Paragraphs showed as empty lines and broken lines were indented (#79, #58); a masked address is no link (#43); an edit re-sent a mention as its user ID (#167) | Maybe: the indent after `<br>` is an upstream bug; the paragraph spacing and mail masking are ours |
+| `Other/Pills/MessageText.swift` | A double tap starts no selection; 4 pt after a paragraph; text sizes measured once are kept for every row at the same width, Dynamic Type size and weight | Double tap selected text by accident (#40); paragraph spacing (#79); scrolling back re-measured every message with TextKit (#512, Refs #171) | Maybe: the size cache helps any long timeline; the tap and spacing are our design |
+| `Other/Pills/PillAttachmentViewProvider.swift` | Drops a preview-only mock from the code path that runs in the app and in tests | The mock ran in unit tests and drew a fake "Alice" pill; it also needs mocks we do not copy | Yes: preview code in a shipping path |
+| `Other/Pills/PillUtilities.swift` | A mention without a name shows the short ID | People show as "@name", never with the server part (#443) | No: our ID rule |
+| `Other/Pills/PillView.swift` | Mentions of others in soft teal, with room after the pill before the next word | Our colours; the next word sat too close to the pill (#91) | Maybe: the spacing; the colour is ours |
+| `Screens/Timeline/TimelineInteractionHandler.swift` | "Link kopieren" gives the app's readable link on its own domain; an edit in the plain composer keeps its mentions' links | Message links open in our app and web chat (#30, #245); an edit lost its mentions (#139) | No: our links and plain composer |
+| `Screens/Timeline/TimelineModels.swift` | An action for the GIF library picker; mentions in a quoted text with the short ID | GIFs from the chat (#78); short IDs (#443) | No: our features |
+
+## Composer
+
+| Patch | What it changes | Why | Upstream |
+|---|---|---|---|
+| `Screens/RoomScreen/ComposerToolbar/CompletionSuggestionService.swift` | The @ list in an article discussion offers only the people there and the team; authors imported from Slack can't be mentioned, with a hint above the list | Mentions stay inside a discussion (#245, #450); imported authors have no account to reach (#285, #362) | No: our rooms |
+| `Screens/RoomScreen/ComposerToolbar/CompletionSuggestionServiceProtocol.swift` | Suggestions without a display name show the short ID | Short IDs (#445) | No: our ID rule |
+| `Screens/RoomScreen/ComposerToolbar/ComposerToolbarModels.swift` | State for photos waiting above the field, the GIF library entry, text-only rooms and the mention hints | Photos and text go in one post (#233); GIFs from the chat (#78); article discussions take text only (#196); hints (#285, #362, #450) | No: our features |
+| `Screens/RoomScreen/ComposerToolbar/ComposerToolbarViewModel.swift` | Waiting photos send with the text as their caption; a question before a mail address or phone number goes to a whole room; mentions outside a discussion or of imported authors go as plain text; a space after a picked mention; text-only rooms refuse pasted files | #233, #245, #285, #301, #196, #167 | Maybe: the space after a picked mention; the rest is ours |
+| `Screens/RoomScreen/ComposerToolbar/View/ComposerToolbar.swift` | One capsule field with + and send inside, on every width; no voice-message button; photos wait above the field; hint lines; no + menu in text-only rooms | Our composer design (#345); no voice messages; #233, #196, #285, #362 | No: our design |
+| `Screens/RoomScreen/ComposerToolbar/View/MessageComposer.swift` | Room inside the field for the + and send; 54 pt tall with round ends | Our composer design (#345) | No: our design |
+| `Screens/RoomScreen/ComposerToolbar/View/RoomAttachmentPicker.swift` | The + menu offers formatting, photos, camera, files and "GIFs aus dem Chat"; no polls; a plain + inside the field | We hide polls; GIFs from the chat (#78); our composer (#345) | No: our menu |
+| `Screens/MediaUploadPreviewScreen/MediaUploadPreviewScreenCoordinator.swift` | The upload preview gets @ suggestions and the room's timeline context for drawing pills | A caption's mention reached nobody (#39) | Maybe: caption mentions would help upstream; needs their rich composer there |
+| `Screens/MediaUploadPreviewScreen/MediaUploadPreviewScreenModels.swift` | State for caption mentions and for tags of a GIF new to the library | #39, #78 | No: tied to our GIF library |
+| `Screens/MediaUploadPreviewScreen/MediaUploadPreviewScreenViewModel.swift` | Mentions in the caption go out as mentions; a new GIF asks for tags, checked before sending | #39, #78 | No: tied to our features |
+| `Screens/MediaUploadPreviewScreen/View/MediaUploadPreviewScreen.swift` | No caption field (the text from the composer shows, read only); drawing on a photo with PencilKit; tags for a new GIF; a test identifier on Send | One post for photo and text (#233, #247); drawing on photos (#54); #78 | No: our flow |
+| `Services/Media/MediaUploadingPreprocessor.swift` | Photos scaled to the app's size rule, shared with the share extension | One photo size everywhere (#197) | No: our size rule |
+
+## Timeline and threads
+
+| Patch | What it changes | Why | Upstream |
+|---|---|---|---|
+| `Screens/ThreadTimelineScreen/ThreadTimelineScreenCoordinator.swift` | The thread gets the GIF picker, the timeline context for pills, waiting photos, and the cursor in the composer when opened to write | #78, #39, #233, #118 | No: our features |
+| `Screens/ThreadTimelineScreen/View/ThreadTimelineScreen.swift` | The article discussion's own header; the composer measured and floating; the iPad card's top fade; "Zum Ende springen" | Threads behave as rooms (#48, #345); discussions have a header (#15) | No: our design |
+| `Screens/Timeline/TimelineTableViewController.swift` | No scroll bar; the timeline runs under a floating bar and the glass composer; a table at the newest message stays there when the inset arrives; "at the end" re-checked so the jump button hides; a pending thread reply turns into its event without an insert animation | Our floating composer and room bar (#225, #345); the newest message was left under the composer (#344); the screen twitched after each thread reply (#160); reading position (#48, #440) | Maybe: the "stay at the newest when the inset changes" fix; the rest follows our layout |
+| `Screens/Timeline/TimelineViewModel.swift` | Pages of 50 events back; the fully read marker comes from the timeline (SDK 26.12); a room opens quietly at the first unread message; no read-receipt avatars; the app's own profile sheet; no empty long-press sheet; text-only rooms refuse drops | A room filled its first screen only after four round trips (#64); reading position (#440); no receipts shown (as the web); an empty sheet opened on a deleted message (#475); #184, #196 | Maybe: the page size and the empty-sheet fix; the rest is ours |
+| `Screens/Timeline/View/TimelineView.swift` | Hands the table the floating bar's and the composer's insets | Our floating composer and room bar (#225, #345) | No: our layout |
+| `Screens/Timeline/View/Style/TimelineStyler.swift` | Rows in the design's chat-row style (`Shim/TimelineRowStyler.swift`), not bubbles | Our design | No: our design |
+| `Screens/Timeline/View/Style/TimelineItemAccessibilityModifier.swift` | VoiceOver reads a sender without a name by the short ID | Short IDs (#463) | No: our ID rule |
+| `Screens/Timeline/View/ItemMenu/TimelineItemMenu.swift` | Three fixed quick reactions, then the add-reaction button; no row of recent emoji | As the web chat's bar (#228) | No: our design |
+| `Screens/Timeline/View/ItemMenu/TimelineItemMenuAction.swift` | Actions for the quick reactions, "Text auswählen", sharing a message's link and "Mit Zitat antworten" | #228, #245, #30; quote-reply (#430) | No: our menu |
+| `Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift` | "Im Thread antworten" first; quote-reply in rooms and threads; no forwarding, pinning, translate or caption edits; no menu on an erased reply | Our menu (#245, #465, #247); erased replies (#184) | No: our menu |
+| `Screens/Timeline/View/Polls/PollView.swift` | A poll's author without a name shows the short ID | Short IDs (#463) | No: our ID rule |
+| `Screens/Timeline/View/Replies/TimelineReplyView.swift` | A quoted message of a deleted account reads "Account wurde gelöscht"; short IDs | Account deletion (#184); #463 | No: our accounts |
+| `Screens/Timeline/View/Supplementary/ReactionsSummaryView.swift` | Who reacted shows by short ID, without repeating it under the name | Short IDs (#463) | No: our ID rule |
+| `Screens/Timeline/View/Supplementary/TimelineReactionsView.swift` | Drops a preview container built on mocks | Preview code we do not copy | Yes: preview code outside `#Preview` |
+| `Screens/Timeline/View/Supplementary/TimelineReadReceiptsView.swift` | A reader without a name shows the short ID | Short IDs (#463) | No: our ID rule |
+| `Screens/Timeline/View/Threads/TimelineThreadSummaryView.swift` | The last replier without a name shows the short ID | Short IDs (#463) | No: our ID rule |
+| `Screens/Timeline/View/TimelineItemViews/ActiveCallTimelineItemView.swift` | A caller without a name shows the short ID | Short IDs (#463) | No: our ID rule |
+| `Screens/Timeline/View/TimelineItemViews/FormattedBodyText.swift` | No inset: the text starts where the sender's name starts | Our row design; the inset belonged to bubbles (#40) | No: our design |
+| `Screens/Timeline/View/TimelineItemViews/ImageRoomTimelineView.swift` | With a caption, the picture is rounded and the row is not clipped | The caption lost its first letter (#58) | Yes: the clipping also hits upstream's captions |
+| `Screens/Timeline/View/TimelineItemViews/VideoRoomTimelineView.swift` | As for pictures: rounded video, unclipped caption | As above (#58) | Yes: as above |
+| `Screens/Timeline/View/TimelineItemViews/ReadMarkerRoomTimelineView.swift` | The web's "Neu" divider, a teal line above the first unread message | Our design (#33) | No: our design |
+| `Other/SwiftUI/Views/LoadableAvatarImage.swift` | Square pictures with continuous corners; authors imported from Slack in black and white with a badge | Our design (#40); imported authors (#278) | No: our design |
+| `Other/SwiftUI/Views/LoadableImage.swift` | The loader follows a new source (the server's copy after the local echo) and retries a failed load; Reduce Motion shows a GIF's first frame; a test flag for a loaded picture | A sent picture kept the local file, which could be gone, and showed only its blurhash (#38); a failed load stayed failed | Yes: the source change and retry are upstream bugs |
+| `Services/Timeline/TimelineItems/RoomTimelineItemView.swift` | Pictures sent together draw as one group | Picture groups (#480, in #484) | No: our design |
+| `Services/Timeline/TimelineItems/RoomTimelineItemViewState.swift` | A row knows its part in a picture group | As above | No: our design |
+
+## Services and the SDK
+
+| Patch | What it changes | Why | Upstream |
+|---|---|---|---|
+| `Services/Client/ClientProxyProtocol.swift` | The client protocol cut to the members the copied views use | The rest of Element X's client is not copied; `Shim/ChatClientProxy.swift` implements this | No: our cut |
+| `Services/Session/UserSessionProtocol.swift` | The session without calls, notifications and app hooks | Left out of the copy (`Shim/LeftOut.swift`) | No: our cut |
+| `Services/Room/JoinedRoomProxy.swift` | Membership, name, topic and avatar events hidden in every timeline, the focused ones too; no reporting of undecryptable events | A bot runs our rooms, so those events are noise (#27); our rooms are not encrypted | No: our rooms |
+| `Services/Room/RoomMember/RoomMemberProxy.swift` | Two people with the same name are told apart by the short ID | Short IDs (#463) | No: our ID rule |
+| `Services/Room/RoomSummary/RoomEventStringBuilder.swift` | Room list lines name a sender without a name by the short ID | Short IDs (#463) | No: our ID rule |
+| `Services/Timeline/TimelineItems/RoomStateEventStringBuilder.swift` | State lines name people by the short ID | Short IDs (#463) | No: our ID rule |
+| `Services/Timeline/TimelineItems/RoomTimelineItemFactory.swift` | A message the bot erased for a deleted account reads "Account wurde gelöscht"; short IDs | Account deletion (#184); #463 | No: our accounts |
+| `Services/Timeline/TimelineItemSender.swift` | A deleted account shows "Gelöschtes Konto" without a picture; an own row with no profile yet shows the account's own name | Account deletion (#184); the first comment showed a short ID while it was sent (#456, #511) | Maybe: the own name for an own echo; deleted accounts are ours |
+| `Services/Timeline/TimelineItemProxy.swift` | No SDK mocks import; each local echo reports its upload progress | Mocks are not copied; the upload progress bar (#23) | No: our cut and feature |
+| `Services/Timeline/TimelineController/TimelineController.swift` | Read state at once in the app's lists before the receipt comes back; thread replies show at once (the SDK's thread timeline has no local echo); GIFs sent by their mxc; the "Neu" divider placed when the read position arrives late; erased replies kept; the own name on a first comment; the fully read marker followed from the timeline, its first rebuild only after the first items | Reading position and receipts (#296, #440, #455); thread echo (#88); #78; #184; #456; SDK 26.12 moved the marker to the timeline (#462, #508) | Maybe: a thread local echo belongs in the SDK; the rest is ours |
+| `Services/Timeline/TimelineProxy.swift` | Attachments go through `sendAttachment`; the fully read marker and its updates; a thread's "start reached" without its root is taken back; room-open timing marks; the posting notice before a send; caption mentions; deleted replies stay deleted | SDK 26.12 deprecates the five send calls and moved the marker (#508); the SDK said "start reached" from a cached chunk, so a discussion showed only its newest replies (#99); start-up timing (#60); #39; #149 | Maybe: the false thread start is an SDK bug worth reporting to matrix-rust-sdk |
+
+## Packages
+
+| Patch | What it changes | Why | Upstream |
+|---|---|---|---|
+| `compound-ios/Package.swift` | Compound without its snapshot-test target and that target's dependency | The snapshot tests are not copied | No: our cut |
+
+## SDK 26.12 adaptations
+
+These patches only follow SDK 26.12 API changes; Element X adapts its own code to the same SDK. Check
+each of them against upstream when we move the copy to a newer Element X release.
+
+| Patch | What it changes | Why | Upstream |
+|---|---|---|---|
+| `Other/SDKListener.swift` | A listener for the timeline's fully read marker | SDK 26.12 moved `m.fully_read` from the room to the timeline (#462, #508) | No: follows the SDK; upstream adapts its own code to the same SDK |
+| `Screens/RoomPollsHistoryScreen/RoomPollsHistoryScreenViewModel.swift` | Ignores the new fully-read callback | The timeline controller has one more callback (#508) | No: follows the SDK; upstream adapts its own code to the same SDK |
+| `Services/Media/Provider/MediaLoader.swift` | Media calls pass no progress watcher and ask for still thumbnails | New parameters in SDK 26.12 (#508) | No: follows the SDK; upstream adapts its own code to the same SDK |
+| `Services/Room/RoomInfoProxy.swift` | Drops the room's fully read event | Gone from the room in SDK 26.12 (#508) | No: follows the SDK; upstream adapts its own code to the same SDK |
+| `Services/Room/RoomInfoProxyProtocol.swift` | As above, in the protocol | As above (#508) | No: follows the SDK; upstream adapts its own code to the same SDK |
+| `Services/Timeline/TimelineController/TimelineControllerProtocol.swift` | The active timeline's fully read marker and its callback | The marker is the timeline's in SDK 26.12 (#508) | No: follows the SDK; upstream adapts its own code to the same SDK |
+| `Services/Timeline/TimelineProxyProtocol.swift` | The timeline's fully read marker and a publisher for its updates | As above (#508) | No: follows the SDK; upstream adapts its own code to the same SDK |
