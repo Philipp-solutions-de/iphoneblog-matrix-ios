@@ -317,6 +317,9 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # UNIT_ONLY=AlleRuleTests (or Class/test) runs a part.
         unit_only=()
         [[ -n "${UNIT_ONLY:-}" ]] && unit_only+=(-only-testing:"AppTests/$UNIT_ONLY")
+        # The checkout the unit tests read sources from (TestSwitchesTests): in CI the bundle may
+        # come from another Mac, so #filePath can point at a checkout that is not here.
+        export TEST_RUNNER_IPHONEBLOG_SOURCE_ROOT="$here"
         set_test_args iphoneblog
         run test "${test_args[@]}" ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
         ;;
