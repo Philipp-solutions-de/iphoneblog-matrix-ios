@@ -17,9 +17,17 @@ final class TestSwitchesTests: XCTestCase {
     /// No other file in App/Sources reads the environment or the launch arguments. The exception
     /// is MatrixClientFactory, which the extensions compile without TestSwitches.
     func testNoOtherAppSourceReadsTheProcess() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        // The checkout these tests run in. CI builds the bundle on one Mac and may run it on
+        // another, where #filePath (the building Mac's checkout) does not exist; build.sh passes
+        // its own root. Run from Xcode, #filePath is this checkout.
+        let root = ProcessInfo.processInfo.environment["IPHONEBLOG_SOURCE_ROOT"].map { URL(fileURLWithPath: $0) }
+            ?? URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("App/Sources")
+        let sources = root.appendingPathComponent("App/Sources")
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: sources.path, isDirectory: &isFolder), isFolder.boolValue else {
+            return XCTFail("no App/Sources at \(sources.path): this test cannot check anything")
+        }
         let allowed: Set = ["TestSwitches.swift", "MatrixClientFactory.swift"]
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
         var checked = 0
