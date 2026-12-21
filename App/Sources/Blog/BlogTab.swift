@@ -140,6 +140,9 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     /// The room for the tab bar and the mini player (setBottomBar); the footer's height comes on top.
     private var barRoom: CGFloat = 0
     private var contentSizeObservation: NSKeyValueObservation?
+    /// A picture of the page the reader saw, over a reload they did not ask for (the web
+    /// login's), until the new page stands (ios#534).
+    private var cover: UIView?
 
     /// The signed-in person, for WordPress's web login (BlogWebLogin.swift).
     struct Member {
@@ -181,11 +184,16 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         BlogMedia.install(in: webView.configuration) { [weak self] in self?.webView }
         // Cards scrolled past read their articles; unread ones get a dot (ArticleSeen, ios#414).
         ArticleSeen.install(in: webView.configuration)
+        // The page says when it stands (ios#534).
+        BlogReveal.install(in: webView.configuration) { [weak self] in self?.reveal() }
         let background = UIColor(Theme.background)
         webView.isOpaque = false
         webView.backgroundColor = background
         webView.scrollView.backgroundColor = background
         webView.underPageBackgroundColor = background
+        // Hidden until its first page stands (BlogReveal, ios#534), for VoiceOver too.
+        webView.alpha = 0
+        webView.accessibilityElementsHidden = true
         webView.allowsBackForwardNavigationGestures = webBackSwipe
         historyObservations = [
             webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
@@ -339,13 +347,55 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
 
     private func finished(failed: Bool) {
         webView.scrollView.refreshControl?.endRefreshing()
-        if !failed { phase = .ready } else if phase != .ready { phase = .failed }
+        if failed {
+            if phase != .ready { phase = .failed }
+            uncover()
+        } else {
+            // Normally the page said so before (BlogReveal); this is the fallback.
+            reveal()
+        }
         if !failed {
             Task { await webLoginIfNeeded() }
             Task { await attachFooterIfArticle() }
             ArticleSeen.showUnread(unreadKeys, in: webView)
             ArticleReads.current?.reload()
         }
+    }
+
+    /// **The page appears once it stands** (ios#534). WebKit paints a page as it arrives: on the
+    /// Blog tab's first page the reader saw the headlines underlined, a grey box where a video's
+    /// picture goes and the spinner on top, then a moment later the finished page with the app's
+    /// own player bars. The web view stays hidden (the spinner shows) until the page stands
+    /// (BlogReveal: its document is read, its fonts are ready, it has painted; 2 s at most), then
+    /// fades in. Pictures and videos still load after that: a slow one never holds the page back.
+    /// A covered reload (the web login's) ends the same way.
+    private func reveal() {
+        if phase != .ready { phase = .ready }
+        if webView.alpha < 1 {
+            webView.accessibilityElementsHidden = false
+            UIView.animate(withDuration: BlogReveal.fade) { self.webView.alpha = 1 }
+        }
+        uncover()
+    }
+
+    /// Covers the page with a picture of itself while a load the reader did not start runs.
+    private func coverForReload() {
+        guard cover == nil, webView.alpha == 1, let picture = webView.snapshotView(afterScreenUpdates: false) else { return }
+        picture.frame = webView.bounds
+        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.addSubview(picture)
+        cover = picture
+        // Never longer than this, whatever the load does.
+        Task { @MainActor [weak self, weak picture] in
+            try? await Task.sleep(for: BlogReveal.coverLimit)
+            if let self, let picture, cover === picture { uncover() }
+        }
+    }
+
+    private func uncover() {
+        guard let picture = cover else { return }
+        cover = nil
+        UIView.animate(withDuration: BlogReveal.fade, animations: { picture.alpha = 0 }, completion: { _ in picture.removeFromSuperview() })
     }
 
     /// The unread articles' path keys: dots on their cards, now and on every page loaded later.
@@ -400,6 +450,9 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             switch WebLogin.outcome(status: status, body: result?["body"] as? String ?? "", pageHost: host) {
             case .open(let url):
                 webLoginDone = member.userID
+                // The one-time address signs in and loads the same page again: the reader keeps
+                // seeing the page until the signed-in one stands (ios#534).
+                coverForReload()
                 webView.load(URLRequest(url: url))
                 return
             case .refreshToken where attempt == 0:
@@ -539,6 +592,54 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
 }
 
 /// The web view in SwiftUI; the model owns it.
+/// How the blog's page appears (ios#534): BlogWebModel.reveal.
+@MainActor
+enum BlogReveal {
+    static let handlerName = "iphoneblogReveal"
+    /// After the document is read (DOMContentLoaded: the stylesheets in its head are in, the
+    /// app's player bars start), waits for its fonts (1.5 s at most), then for two frames, so the
+    /// page has painted what it shows; says so 2 s after DOMContentLoaded at the latest.
+    static let script = WKUserScript(source: """
+    (function () {
+      var said = false;
+      function say() {
+        if (said) return;
+        said = true;
+        try { window.webkit.messageHandlers.\(handlerName).postMessage(location.href); } catch (e) {}
+      }
+      function limit(ms) { return new Promise(function (done) { setTimeout(done, ms); }); }
+      function settle() {
+        setTimeout(say, 2000);
+        Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), limit(1500)])
+          .then(function () {
+            return Promise.race([new Promise(function (done) {
+              requestAnimationFrame(function () { requestAnimationFrame(done); });
+            }), limit(150)]);
+          })
+          .then(say);
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', settle); else settle();
+    })();
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+
+    static func install(in configuration: WKWebViewConfiguration, stands: @escaping @MainActor () -> Void) {
+        configuration.userContentController.addUserScript(script)
+        configuration.userContentController.add(Handler(stands: stands), name: handlerName)
+    }
+
+    private final class Handler: NSObject, WKScriptMessageHandler {
+        let stands: @MainActor () -> Void
+        init(stands: @escaping @MainActor () -> Void) { self.stands = stands }
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            MainActor.assumeIsolated { stands() }
+        }
+    }
+
+    static let fade: TimeInterval = 0.2
+    /// A covered reload shows the new page after this at the latest.
+    static let coverLimit: Duration = .seconds(8)
+}
+
 struct BlogWebView: UIViewRepresentable {
     let model: BlogWebModel
 

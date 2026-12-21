@@ -33,6 +33,46 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertEqual(try count("blog_loads"), started, "the tab switch reloaded the blog")
     }
 
+    /// The page appears once it stands, not while it arrives, and a slow font or picture does not
+    /// hold it back (ios#534). The page's font and a picture take 8 s: just after the page came,
+    /// nothing of it is on screen; about 2 s later (the upper bound) its text is, long before
+    /// the font or the picture.
+    func testPageAppearsOnceItStands() throws {
+        let before = try count("blog_loads")
+        let app = try launch(tab: "blog", blog: "/blog/?app=1&slowfont=8&slow=8")
+        let deadline = Date().addingTimeInterval(120)
+        while try count("blog_loads") == before, Date() < deadline { usleep(50_000) }
+        XCTAssertGreaterThan(try count("blog_loads"), before, "the blog page was never asked for")
+        let came = Date()
+        // What the reader sees, not the accessibility tree: WebKit lists a hidden page's text too.
+        while Self.textPixels(app.screenshot()) < 500, Date().timeIntervalSince(came) < 15 { usleep(100_000) }
+        let shown = Date().timeIntervalSince(came)
+        attach(app, "shown")
+        XCTAssertGreaterThanOrEqual(Self.textPixels(app.screenshot()), 500, "the page never appeared")
+        // Painted as it arrived, the text showed at once in the fallback font.
+        XCTAssertGreaterThan(shown, 1.2, "the page showed after \(shown) s, before its font had its 1.5 s")
+        XCTAssertLessThan(shown, 6, "the page waited \(shown) s for its slow font or picture")
+    }
+
+    /// Dark pixels in the screen's middle (no bars, no logo): the page's text.
+    private static func textPixels(_ shot: XCUIScreenshot) -> Int {
+        guard let image = shot.image.cgImage else { return 0 }
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var dark = 0
+        for y in stride(from: height / 4, to: height * 3 / 4, by: 2) {
+            for x in stride(from: 0, to: width, by: 2) {
+                let i = (y * width + x) * 4
+                if Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) < 200 { dark += 1 }
+            }
+        }
+        return dark
+    }
+
     /// Without a gate session the hub shows no episodes and starts no sign-in; after the Blog
     /// web view went through the gate, the hub shows them.
     func testHubAsksForEpisodesWithTheGateSession() throws {
