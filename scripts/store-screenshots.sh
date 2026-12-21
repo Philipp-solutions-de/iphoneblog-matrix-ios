@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The App Store screenshots: seven shots on a 6.9" iPhone, five on a 6.3" iPhone, four on a 13"
+# The App Store screenshots: seven shots on a 6.9" iPhone, four on a 6.3" iPhone, four on a 13"
 # iPad, German, light, articles first (docs/app-store.md, "Store listing"). Written to
 # fastlane/screenshots/de-DE, where `fastlane ios store_listing` uploads them; Apple sorts them by
 # size into its sets. Run it once per device: the 6.3" files start with "6.3-", the iPad's with
@@ -74,7 +74,10 @@ dev="$sim_device"
 
 # Each size gets its own names, so one run does not replace another's, and the shots that sit
 # right on it (docs/app-store.md): on the iPad the start tabs for 3, 5 and 6 land on the wrong
-# page, and the 6.3" iPhone scrolls the discussion and #one a little too far.
+# page, and the 6.3" iPhone scrolls the discussion and #one a little too far. The thread (5) is
+# left out there too: its replies wrap onto more lines on that screen, so the thread is taller
+# than the screen and opens scrolled, with the header cutting the first avatar. This script only
+# launches the app and cannot scroll it.
 kind="$(xcrun simctl list devices -j | python3 -c 'import json,sys
 u=sys.argv[1]
 d=[x for v in json.load(sys.stdin)["devices"].values() for x in v if x["udid"]==u]
@@ -82,7 +85,7 @@ t=d[0].get("deviceTypeIdentifier","") if d else ""
 print("ipad" if "iPad" in t else "6.3" if t.endswith("iPhone-17-Pro") else "6.9")' "$dev")"
 case "$kind" in
     ipad) prefix="ipad-"; shots="${STORE_SHOTS:-1 2 4 7}" ;;
-    6.3)  prefix="6.3-";  shots="${STORE_SHOTS:-1 2 5 6 7}" ;;
+    6.3)  prefix="6.3-";  shots="${STORE_SHOTS:-1 2 6 7}" ;;
     *)    prefix="";      shots="${STORE_SHOTS:-1 2 3 4 5 6 7}" ;;
 esac
 mkdir -p "$out"

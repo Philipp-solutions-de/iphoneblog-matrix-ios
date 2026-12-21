@@ -239,8 +239,9 @@ sets. `scripts/store-screenshots.sh` takes seven on an iPhone 17 Pro Max (1320 �
 6.9" size, which App Store Connect scales down for smaller iPhones) and, run again with an iPad
 Pro 13-inch (2064 × 2752 portrait, Apple's 13" size), the same seven as `ipad-*.png`. Apple also
 requires a set for the 6.3" iPhone (1206 × 2622, as of 2026-12): run it again with "iPhone 17
-Pro". That size scrolls the discussion and #one a little too far, so the script takes only the
-shots that sit right there (1, 2, 5, 6, 7) and names them `6.3-*.png`. German,
+Pro". That size scrolls the discussion and #one a little too far, and the thread is taller than
+the screen, so it opens scrolled with the first avatar cut; the script cannot scroll. So it takes
+only the shots that sit right there (1, 2, 6, 7) and names them `6.3-*.png`. German,
 light, with Apple's status bar (9:41), into `fastlane/screenshots/de-DE`. Its first argument is the simulator type ("iPhone 17 Pro Max", "iPad Pro 13-inch (M5)"); the run uses its simulator slot's own simulator of that type. Articles come from live www's app
 view, the article list through a local copy of the blog API with every member trace removed
 (`scripts/store-blog-api.py`: no repliers, no reply counts, no real discussion); the one
