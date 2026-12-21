@@ -1,0 +1,11 @@
+--- a/ElementX/Sources/Screens/Timeline/View/TimelineItemViews/CollapsibleRoomTimelineView.swift
++++ b/ElementX/Sources/Screens/Timeline/View/TimelineItemViews/CollapsibleRoomTimelineView.swift
+@@ -18,7 +18,7 @@
+     private let timelineItem: CollapsibleTimelineItem
+     private let groupedViewStates: [RoomTimelineItemViewState]
+     
+-    @State private var isExpanded = false
++    @RowState private var isExpanded = false // iphoneblog: per group, a reused cell shows another (ios#520)
+     @AccessibilityFocusState private var accessibilityFocusState: AccessibilityFocus?
+     
+     init(timelineItem: CollapsibleTimelineItem) {

@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Services/Timeline/TimelineItems/RoomTimelineItemView.swift
 +++ b/ElementX/Sources/Services/Timeline/TimelineItems/RoomTimelineItemView.swift
-@@ -14,7 +14,14 @@
+@@ -14,16 +14,25 @@
      @ObservedObject var viewState: RoomTimelineItemViewState
      
      var body: some View {
@@ -13,6 +13,23 @@
 +                timelineView
 +            }
 +        }
++            // iphoneblog: a reused cell shows another message without a fresh identity (ios#520):
++            // that change is not animated, only changes to the same message are. The table sends
++            // itemAppeared and itemDisappeared per cell (TimelineTableViewController).
++            .transaction(value: viewState.identifier) {
++                $0.animation = nil
++                $0.disablesAnimations = true
++            }
              .animation(.elementDefault, value: viewState.groupStyle)
              .animation(.elementDefault, value: viewState.type)
              .environment(\.timelineGroupStyle, viewState.groupStyle)
+-            .onAppear {
+-                context?.send(viewAction: .itemAppeared(itemID: viewState.identifier))
+-            }
+-            .onDisappear {
+-                context?.send(viewAction: .itemDisappeared(itemID: viewState.identifier))
+-            }
++            .environment(\.timelineRowID, viewState.identifier)
+     }
+     
+     @ViewBuilder private var timelineView: some View {

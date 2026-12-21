@@ -16,7 +16,9 @@ struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
     @Environment(\.timelineContext) private var context
     let timelineItem: TextRoomTimelineItem
     
-    @State private var linkMetadata: OrderedDictionary<URL, LinkMetadataProviderItem>
+    private let linkMetadata: OrderedDictionary<URL, LinkMetadataProviderItem>
+    /// iphoneblog: previews fetched for this message only; a reused cell shows another (ios#520).
+    @State private var fetchedLinkMetadata = ItemKeyed<[URL: LinkMetadataProviderItem]>([:])
     
     init(timelineItem: TextRoomTimelineItem, linkMetadata: OrderedDictionary<URL, LinkMetadataProviderItem> = [:]) {
         self.timelineItem = timelineItem
@@ -39,7 +41,8 @@ struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
                 if context?.viewState.linkPreviewsEnabled ?? false, !linkMetadata.keys.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(linkMetadata.keys, id: \.absoluteString) { url in
-                            let metadata = linkMetadata[url]?.metadata ?? context?.viewState.linkMetadataProvider?.metadataItems[url]?.metadata
+                            let fetched = fetchedLinkMetadata[AnyHashable(timelineItem.id)][url]
+                            let metadata = (fetched ?? linkMetadata[url])?.metadata ?? context?.viewState.linkMetadataProvider?.metadataItems[url]?.metadata
                             LinkPreviewView(url: url, metadata: metadata)
                         }
                     }
@@ -49,7 +52,7 @@ struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
                 }
             }
         }
-        .task { await fetchLinkPreviews() }
+        .task(id: timelineItem.id) { await fetchLinkPreviews() }
     }
     
     private func fetchLinkPreviews() async {
@@ -71,8 +74,9 @@ struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
     
     @MainActor
     private func fetchLinkPreview(for url: URL) async {
-        if case let .success(metadata) = await context?.viewState.linkMetadataProvider?.fetchMetadataFor(url: url) {
-            linkMetadata[url] = metadata
+        let id = AnyHashable(timelineItem.id)
+        if case let .success(metadata) = await context?.viewState.linkMetadataProvider?.fetchMetadataFor(url: url), !Task.isCancelled {
+            fetchedLinkMetadata[id][url] = metadata
         }
     }
 }
