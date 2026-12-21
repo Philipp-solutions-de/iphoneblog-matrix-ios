@@ -1,13 +1,13 @@
-iPhoneBlog is the companion app to iPhoneBlog.de, an independent German blog about Apple since 2006. Every article, and the reader comments under it, is free and needs no account.
+iPhoneBlog is the companion app to iPhoneBlog.de, an independent German blog about Apple since 2006: its products, its software and the people who use them. The app brings articles, comments, videos, tips and tricks together in one place. Every article, and the reader comments under it, is free and needs no account.
 
-#one is the site's paid membership. Members get an exclusive video about apps and workflows every week, plus a weekly roundup of finds from the web. They also get members' rooms, where they discuss the news. Reading articles and comments is free and needs no account; #one members write comments. The app is free. It sells nothing, and it does not mention or link to any purchase. #one is sold on the website only (guideline 3.1.3(f): a free stand-alone app beside a paid web service).
+#one is the site's paid membership. Members get an exclusive video about apps and workflows every week, plus a weekly roundup of finds from the web. They also get members' rooms, where they discuss the news. The publisher sells #one only on the website. Articles and comments work the same without #one. 
 
 ## HOW TO REVIEW (the demo account is a #one member, so everything is unlocked)
 1. Tab "one" → "Anmelden" → sign in on the website's page with the demo account from App Review Information.
 2. Blog: the articles. Tap "Kommentieren" under one.
 3. one: the weekly #one videos and roundups, and the members' foyer, where members discuss articles in threads.
 4. Für dich: replies and mentions addressed to you.
-5. Ich: notification settings, Privatsphäre (blocked users, moderation contact), Konto → "Konto löschen" (Account deletion)
+5. Ich: notification settings, blocked users, "Konto löschen" (Account deletion)
 
 ## PUBLISHER
 The publisher named in the imprint (https://www.iphoneblog.de/impressum/) owns iPhoneBlog.de, its name, logo and content. Thorsten Philipp builds and publishes this app for the publication under a written agreement with the publisher. We can send the publisher's signed authorization on request.
@@ -15,17 +15,17 @@ The publisher named in the imprint (https://www.iphoneblog.de/impressum/) owns i
 ## USER-GENERATED CONTENT
 - Report: long-press a comment → "Melden", or tap a person → "Melden". Our moderators get each report, the content, the reason and both accounts.
 - The moderators remove content and block users on the server.
-- Block: tap a person → "Blockieren". Their posts in the members' rooms and threads disappear for this account on all devices. Ich → Privatsphäre → "Blockiert" undoes it.
-- The members' rooms hold the members' discussions, including posts carried over from their earlier group chat. #allgemein has a welcome post from the editor. "Melden" and "Blockieren" are in every post's long-press menu and on every member's profile.
+- Block: tap a person → "Blockieren". Their posts disappear for this account on all devices. Ich → "Blockiert" undoes it.
+- The members' rooms are new and therefore still empty. #allgemein has a welcome post from the editor. "Melden" and "Blockieren" are in every post's long-press menu and on every member's profile.
 - Rules: on the first visit to #one, a card says that posting means agreeing to the rules (no abuse, hate, advertising or anything illegal; zero tolerance) and links to them. They are also under Ich → Über die App → "Regeln für #one" (https://www.iphoneblog.de/regeln/).
 - Only #one members can post in the members' rooms. Every member has a known, paid account on iphoneblog.de. There are no anonymous accounts.
 - Moderation contact, also in the app under Ich → Privatsphäre: ao@iphoneblog.de. Reports go to this address.
-- "Kontaktdaten an <Name> senden…" (on a member's profile): a member can send their own email address or phone number, with a short note, to one other member. The server sends it as one email to the recipient's address on file. Nothing appears in the app, and the app never shows the recipient's address. Recipients can forward unwanted mails to ao@iphoneblog.de, and can turn off receiving them under Ich → Privatsphäre → "Kontaktdaten von anderen empfangen".
+- "Kontaktdaten teilen": a member can send their own email address or phone number, with a short note, to one other member. The server sends it as one email to the recipient's address on file. Nothing appears in the app, and the app never shows the recipient's address. Recipients can forward unwanted mails to ao@iphoneblog.de.
 
 ## ACCOUNT DELETION
-Ich → Konto → "Konto löschen" explains what gets deleted and opens the website's deletion page, signed in. Confirming deletes the account at once. A running #one subscription ends at the end of its paid period, with no further charges. The server deletes the member's discussion account the following night. Their messages stay under "Gelöschtes Konto" unless they tick the box on the website's page to delete their messages too.
+Ich → "Konto löschen" explains what gets deleted and opens the website's deletion page, signed in. Confirming deletes the account at once. A running #one subscription ends at the end of its paid period, with no further charges. The server deletes the member's discussion account the following night.
 
-## ENCRYPTION
+##ENCRYPTION
 The connection uses TLS. Comments and posts are not end-to-end encrypted. The Matrix SDK contains standard cryptography (vodozemac), declared in export compliance as standard encryption. The app is offered in Germany, Austria, Switzerland, Finland and the USA.
 
 Contact for this review: see App Review Information.

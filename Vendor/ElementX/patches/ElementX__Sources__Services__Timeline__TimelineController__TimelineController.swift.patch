@@ -103,17 +103,22 @@
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -516,8 +562,33 @@
-             }
-             
-             return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
-+        }, roomProxy.infoPublisher.map(\.fullyReadEventID).removeDuplicates().dropFirst().compactMap { [weak self] _ in
-+            // iphoneblog: the read position can arrive after the items; place the Neu divider then.
+@@ -511,6 +557,13 @@
+         
+         let contentSizeChangePublisher = NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)
+         let timelineUpdates = activeTimelineItemProvider.updatePublisher.merge(with: contentSizeChangePublisher.compactMap { [weak self] _ in
 +            guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
 +                return nil
 +            }
 +            
 +            return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
++        }, roomProxy.infoPublisher.map(\.fullyReadEventID).removeDuplicates().dropFirst().compactMap { [weak self] _ in
++            // iphoneblog: the read position can arrive after the items; place the Neu divider then.
+             guard let activeTimelineProvider = self?.activeTimelineItemProvider else {
+                 return nil
+             }
+@@ -518,12 +571,159 @@
+             return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
          })
          
 +        // iphoneblog: a thread's pending replies changed (sending, sent, failed): only a thread's
@@ -137,10 +142,10 @@
          updateTimelineItemsCancellable = Task { [weak self] in
              for await (items, paginationState) in timelineUpdates.values {
                  await self?.updateTimelineItems(itemProxies: items, paginationState: paginationState)
-@@ -525,6 +596,134 @@
+             }
          }.asCancellable()
-     }
-     
++    }
++    
 +    /// iphoneblog: the thread's replies still on their way, as the room's local echo would show
 +    /// them (Shim/ChatPendingReplies). Each one leaves the book in the rebuild that brings its
 +    /// event, so it is never shown twice and the real row takes its place at the end.
@@ -175,9 +180,10 @@
 +                                             echoedTransactions: echoed)
 +        guard !replies.isEmpty else { return }
 +        let ownID = roomProxy.ownUserID
-+        // The writer as their own rows show them (name, picture), else by ID.
++        // The writer as their own rows show them (name, picture), else by the account's own name:
++        // a first comment has no own row yet (ios#456).
 +        let sender = items.lazy.compactMap { ($0 as? EventBasedTimelineItemProtocol)?.sender }.last { $0.id == ownID }
-+            ?? TimelineItemSender(id: ownID)
++            ?? .own(ownID)
 +        for reply in replies {
 +            var properties = RoomTimelineItemProperties()
 +            properties.isThreaded = true
@@ -196,7 +202,7 @@
 +                                              canBeRepliedTo: false, sender: sender,
 +                                              content: .init(body: reply.body), properties: properties))
 +        }
-+    }
+     }
 +
 +    /// The quote of a pending reply: the quoted message as the thread shows it, else loading.
 +    private static func replyDetails(quoting eventID: String, in items: [RoomTimelineItemProtocol]) -> TimelineItemReplyDetails {
@@ -268,11 +274,10 @@
 +        guard later.contains(where: { ($0 as? EventBasedTimelineItemProtocol)?.isOutgoing == false }) else { return }
 +        items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index + 1)
 +    }
-+    
+     
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
-         isSwitchingTimelines = false
-@@ -569,6 +768,11 @@
+@@ -569,6 +769,11 @@
              
              return newTimelineItems
          }.value
@@ -284,7 +289,7 @@
          
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
-@@ -602,6 +806,11 @@
+@@ -602,6 +807,11 @@
              let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
              
              if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {
