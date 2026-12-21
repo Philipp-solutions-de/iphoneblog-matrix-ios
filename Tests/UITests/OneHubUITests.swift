@@ -508,6 +508,7 @@ final class OneHubUITests: XCTestCase {
         // the video, which then stayed in the first cue (nightly full runs, 2026-12-07).
         // The small CC switch top right (2026-12-09).
         let cc = app.buttons["player.captions"]
+        let pictureEdge = CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)
         func tapCC() {
             // A tap on the picture toggles the controls (BrandVideoPlayer.toggleControls), so it
             // goes only to a picture whose controls are hidden. While the CC switch exists the
@@ -515,34 +516,37 @@ final class OneHubUITests: XCTestCase {
             // controls' fade sent the next tap to the picture, which hid them, and three such
             // rounds failed v1.0.0-rc12. If they hid between the check and the tap, that tap
             // lands on the picture and shows them; setCaptions checks and taps again.
-            for _ in 0..<4 {
+            // Each round's outcome goes into the failure message (#505).
+            var rounds: [String] = []
+            for round in 1...4 {
                 if cc.waitForExistence(timeout: 0.5) {
                     let frame = cc.frame
                     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
                     return
                 }
-                app.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
-                _ = cc.waitForExistence(timeout: 2)
+                app.coordinate(withNormalizedOffset: .zero).withOffset(pictureEdge).tap()
+                rounds.append("\(round): \(cc.waitForExistence(timeout: 2) ? "controls" : "no controls")")
             }
-            // **What lay on the picture, into the log itself** (rc2, 2026-12-20): on the CI Macs no
-            // player control came back after these taps, while every local run passed. The
-            // hierarchy and the screenshot say what took the taps; the log carries them without
-            // anyone downloading the result bundle.
+            // **What lay on the picture, in the failure message itself** (#505). On the CI Macs no
+            // player control came back after these taps while every local run passed, and in the
+            // nightly of 2026-12-20 neither `episode.play` nor any `player.*` button was in the
+            // tree: the video had started and its controls were hidden. A 0.6 s press on the
+            // picture brings them back as a tap does (checked locally, 2026-12-21), so a slow tap
+            // under load is not the cause. The message names every element under the tap point
+            // and every button; `scripts/build.sh` shows only error lines in the job log, so a
+            // `print` there never reached it. The screenshot and the hierarchy stay attached.
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "no-cc-switch"
             shot.lifetime = .keepAlways
             add(shot)
-            let tree = app.debugDescription
-            let hierarchy = XCTAttachment(string: tree)
+            let hierarchy = XCTAttachment(string: app.debugDescription)
             hierarchy.name = "no-cc-switch-hierarchy"
             hierarchy.lifetime = .keepAlways
             add(hierarchy)
-            let hit = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY))
-            print("no-cc-switch: tap point \(hit.screenPoint), picture \(picture.integral)")
-            print("no-cc-switch: hierarchy begins\n\(tree)\nno-cc-switch: hierarchy ends")
-            XCTFail("no CC switch after taps on the picture: exists=\(cc.exists) frame=\(cc.exists ? cc.frame.integral : .null) picture=\(picture.integral) buttons=\(app.buttons.allElementsBoundByIndex.prefix(12).map(\.identifier))")
+            let point = app.coordinate(withNormalizedOffset: .zero).withOffset(pictureEdge).screenPoint
+            let seen = elements(in: app, at: point)
+            XCTFail("no CC switch after 4 rounds of taps on the picture: rounds=\(rounds) tap=\(point) picture=\(picture.integral) "
+                    + "under the tap=\(seen.under) buttons=\(seen.buttons)")
         }
         // The controls hide 3 s after the last touch. When CC still existed as the check ran but
         // was gone when the tap arrived, the tap went to the picture and only toggled the
@@ -700,6 +704,29 @@ final class OneHubUITests: XCTestCase {
             "IPHONEBLOG_CLICK_SOUND": env["IPHONEBLOG_CLICK_SOUND"] ?? "",
         ].merging(extra) { _, new in new })
         return app
+    }
+
+    /// From one snapshot of the tree, so a page that changes meanwhile cannot fail the query
+    /// (resolving buttons one by one did: "No matches found for Element at index 19"):
+    /// every element whose frame holds `point`, outermost first, as "type id 'label' frame",
+    /// which is what a tap there could have landed on; and every button's identifier, or its
+    /// label when it has none (#505).
+    private func elements(in app: XCUIApplication, at point: CGPoint) -> (under: [String], buttons: [String]) {
+        guard let root = try? app.snapshot() else { return (["no snapshot"], []) }
+        let names: [XCUIElement.ElementType: String] = [.application: "app", .window: "window", .other: "other",
+                                                      .button: "button", .staticText: "text", .image: "image",
+                                                      .scrollView: "scroll", .cell: "cell", .switch: "switch"]
+        var under: [String] = [], buttons: [String] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.elementType == .button { buttons.append(node.identifier.isEmpty ? "'\(node.label.prefix(20))'" : node.identifier) }
+            if node.frame.contains(point) {
+                under.append("\(names[node.elementType] ?? "type\(node.elementType.rawValue)") "
+                             + "\(node.identifier.isEmpty ? "-" : node.identifier) '\(node.label.prefix(30))' \(node.frame.integral)")
+            }
+            node.children.forEach(walk)
+        }
+        walk(root)
+        return (Array(under.suffix(25)), Array(buttons.prefix(40)))
     }
 
     private func save(_ app: XCUIApplication, _ name: String) {
