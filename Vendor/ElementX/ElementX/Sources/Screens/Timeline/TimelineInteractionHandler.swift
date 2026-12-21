@@ -230,6 +230,15 @@ class TimelineInteractionHandler {
             actionsSubject.send(.viewInRoomTimeline(eventID: eventID))
         case .downloadMedia:
             break // Handled inline in the media preview screen.
+        case .retrySend, .removeUnsent:
+            // iphoneblog: what the failure alert's buttons do (#530). A message's send target is
+            // the event itself; the controller knows it unless the send handle is already gone.
+            let target = timelineController.pendingSendTarget(for: itemID) ?? .event
+            if case .retrySend = action {
+                Task { await timelineController.retrySend(itemID, target: target) }
+            } else {
+                Task { await timelineController.abortSend(itemID, target: target) }
+            }
         case .translate:
             guard let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol else { return }
             actionsSubject.send(.showTranslation(text: messageTimelineItem.body))

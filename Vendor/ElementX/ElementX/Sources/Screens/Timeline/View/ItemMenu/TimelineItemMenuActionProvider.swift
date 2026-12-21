@@ -126,6 +126,13 @@ struct TimelineItemMenuActionProvider {
         if item.hasFailedToSend {
             actions = actions.filter(\.canAppearInFailedEcho)
             secondaryActions = secondaryActions.filter(\.canAppearInFailedEcho)
+            // iphoneblog: the menu carries what Element X's failure alert offers (#530): send
+            // again first, and take the message out of the queue instead of deleting it.
+            if case .sendingFailed(.unknown) = item.properties.deliveryStatus {
+                actions.insert(.retrySend, at: 0)
+                secondaryActions.removeAll { if case .redact = $0 { true } else { false } }
+                secondaryActions.append(.removeUnsent)
+            }
         }
         
         if item.isRedacted {

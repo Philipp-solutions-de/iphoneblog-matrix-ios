@@ -74,6 +74,12 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
     case unpin
     case viewInRoomTimeline
     case downloadMedia
+    /// iphoneblog: a message the server refused, sent again (#530). Element X offers this only in
+    /// the alert behind its bubble's failure marker, and our rows have no bubble.
+    case retrySend
+    /// iphoneblog: a message the server refused, taken out of the send queue (#530). Unlike
+    /// `redact`, it needs no right to delete and sends nothing to the server.
+    case removeUnsent
     
     var id: Self {
         self
@@ -92,7 +98,7 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
     /// Whether the action should be shown for an item that failed to send.
     var canAppearInFailedEcho: Bool {
         switch self {
-        case .copy, .edit, .redact, .viewSource, .editPoll:
+        case .copy, .edit, .redact, .viewSource, .editPoll, .retrySend, .removeUnsent:
             true
         default:
             false
@@ -112,7 +118,7 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
     /// Whether or not the action is destructive.
     var isDestructive: Bool {
         switch self {
-        case .redact, .report, .removeCaption:
+        case .redact, .report, .removeCaption, .removeUnsent:
             true
         default:
             false
@@ -193,6 +199,12 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
             Label(L10n.actionViewInTimeline, icon: \.visibilityOn)
         case .downloadMedia:
             Label(L10n.actionDownload, icon: \.downloadIos)
+        case .retrySend:
+            Label(L10n.actionRetry, icon: \.restart)
+                .accessibilityIdentifier("menu-retry-send")
+        case .removeUnsent:
+            Label(L10n.actionRemoveMessage, icon: \.delete)
+                .accessibilityIdentifier("menu-remove-unsent")
         }
     }
 }

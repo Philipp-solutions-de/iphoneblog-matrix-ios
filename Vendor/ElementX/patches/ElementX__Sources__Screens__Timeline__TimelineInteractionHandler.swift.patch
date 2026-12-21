@@ -15,19 +15,31 @@
 +            guard let url = ChatKitLinks.message?(roomProxy.id, roomProxy.infoPublisher.value.canonicalAlias, eventID) else {
 +                actionsSubject.send(.displayErrorToast(L10n.errorFailedCreatingThePermalink))
 +                return
-+            }
+             }
 +            UIPasteboard.general.url = url
 +        case .sharePermalink:
 +            guard let eventID = eventTimelineItem.id.eventID,
 +                  let url = ChatLinkShare.url(roomID: roomProxy.id, alias: roomProxy.infoPublisher.value.canonicalAlias, eventID: eventID) else {
 +                actionsSubject.send(.displayErrorToast(L10n.errorFailedCreatingThePermalink))
 +                return
-             }
++            }
 +            ChatLinkShare.present(url)
          case .redact:
              break // Handled above, before the timeline item is looked up.
          case .reply:
-@@ -228,6 +233,9 @@
+@@ -225,9 +230,21 @@
+             actionsSubject.send(.viewInRoomTimeline(eventID: eventID))
+         case .downloadMedia:
+             break // Handled inline in the media preview screen.
++        case .retrySend, .removeUnsent:
++            // iphoneblog: what the failure alert's buttons do (#530). A message's send target is
++            // the event itself; the controller knows it unless the send handle is already gone.
++            let target = timelineController.pendingSendTarget(for: itemID) ?? .event
++            if case .retrySend = action {
++                Task { await timelineController.retrySend(itemID, target: target) }
++            } else {
++                Task { await timelineController.abortSend(itemID, target: target) }
++            }
          case .translate:
              guard let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol else { return }
              actionsSubject.send(.showTranslation(text: messageTimelineItem.body))
@@ -37,7 +49,7 @@
          }
          
          if action.switchToDefaultComposer {
-@@ -274,9 +282,13 @@
+@@ -274,9 +291,13 @@
              text = messageTimelineItem.body
          }
          

@@ -39,7 +39,38 @@
      case redact(isMedia: Bool)
      case reply(isThread: Bool)
      case replyInThread
-@@ -148,6 +145,8 @@
+@@ -77,6 +74,12 @@
+     case unpin
+     case viewInRoomTimeline
+     case downloadMedia
++    /// iphoneblog: a message the server refused, sent again (#530). Element X offers this only in
++    /// the alert behind its bubble's failure marker, and our rows have no bubble.
++    case retrySend
++    /// iphoneblog: a message the server refused, taken out of the send queue (#530). Unlike
++    /// `redact`, it needs no right to delete and sends nothing to the server.
++    case removeUnsent
+     
+     var id: Self {
+         self
+@@ -95,7 +98,7 @@
+     /// Whether the action should be shown for an item that failed to send.
+     var canAppearInFailedEcho: Bool {
+         switch self {
+-        case .copy, .edit, .redact, .viewSource, .editPoll:
++        case .copy, .edit, .redact, .viewSource, .editPoll, .retrySend, .removeUnsent:
+             true
+         default:
+             false
+@@ -115,7 +118,7 @@
+     /// Whether or not the action is destructive.
+     var isDestructive: Bool {
+         switch self {
+-        case .redact, .report, .removeCaption:
++        case .redact, .report, .removeCaption, .removeUnsent:
+             true
+         default:
+             false
+@@ -148,6 +151,8 @@
              Label(L10n.actionCopyText, icon: \.copy)
          case .translate:
              Label(L10n.actionTranslate, icon: \.translate)
@@ -48,7 +79,7 @@
          case .copyCaption:
              Label(L10n.actionCopyCaption, icon: \.copy)
          case .edit:
-@@ -163,8 +162,12 @@
+@@ -163,8 +168,12 @@
              Label(L10n.actionEditPoll, icon: \.edit)
          case .copyPermalink:
              Label(L10n.actionCopyLinkToMessage, icon: \.link)
@@ -63,3 +94,16 @@
          case .replyInThread:
              Label(L10n.actionReplyInThread, icon: \.threads)
          case .forward:
+@@ -190,6 +199,12 @@
+             Label(L10n.actionViewInTimeline, icon: \.visibilityOn)
+         case .downloadMedia:
+             Label(L10n.actionDownload, icon: \.downloadIos)
++        case .retrySend:
++            Label(L10n.actionRetry, icon: \.restart)
++                .accessibilityIdentifier("menu-retry-send")
++        case .removeUnsent:
++            Label(L10n.actionRemoveMessage, icon: \.delete)
++                .accessibilityIdentifier("menu-remove-unsent")
+         }
+     }
+ }
