@@ -31,9 +31,6 @@ final class ElementXChatScreens: ChatScreenProviding {
         let newSession = try ChatKitSession(client: host.client, roomListService: host.roomListService)
         session = newSession
         sessionUserID = host.userID
-        // Beside start, not inside it: an await here let a second start() through the guard
-        // above before sessionUserID was set, and two sessions broke sending (#88's CI).
-        Task { await newSession.startPendingReplies() }
         hosts = [:]
         // The one channel (ios#401): every question ChatKit asks outside a screen goes to this
         // account's host, and reset() drops it with all of them.

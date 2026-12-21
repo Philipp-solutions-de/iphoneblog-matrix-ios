@@ -9,12 +9,10 @@
          
          // The tableview is flipped to display the newest items at the bottom.
          tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
-@@ -262,8 +264,58 @@
-         tableView.contentOffset.y = -1
-         hasAppearedOnce = true
+@@ -264,6 +266,56 @@
          paginatePublisher.send()
-+    }
-+    
+     }
+     
 +    /// iPhoneBlog: a bar floating over the top of the timeline (`chatTimelineTopInset`). The table
 +    /// is flipped, so the visual top is its bottom inset. Not through the safe area: the flipped
 +    /// table would put that at the visual bottom, and its self-sizing cells there grow by it.
@@ -42,8 +40,8 @@
 +            guard composerTop != oldValue else { return }
 +            applyBottomInset()
 +        }
-     }
-     
++    }
++    
 +    override func viewDidLayoutSubviews() {
 +        super.viewDidLayoutSubviews()
 +        applyBottomInset()
@@ -68,22 +66,7 @@
      override func viewWillLayoutSubviews() {
          super.viewWillLayoutSubviews()
          
-@@ -361,7 +413,13 @@
-         let newestItemIdentifier = snapshot.mainItemIdentifiers.first
-         let currentNewestItemIdentifier = currentSnapshot.mainItemIdentifiers.first
-         let newestItemIDChanged = snapshot.numberOfMainItems > 0 && currentSnapshot.numberOfMainItems > 0 && newestItemIdentifier != currentNewestItemIdentifier
--        let animated = isLive && !isSwitchingTimelines && newestItemIDChanged
-+        // iphoneblog: a thread reply's own pending row giving way to its event is the same message,
-+        // not a new one: swapped without the insert animation, which made the screen twitch up
-+        // after each reply (Alex O., #bugs 2026-12-05).
-+        let pendingRowBecameEvent = currentNewestItemIdentifier?.value.hasPrefix(TimelineController.pendingPrefix) == true
-+            && newestItemIdentifier?.value.hasPrefix(TimelineController.pendingPrefix) == false
-+            && snapshot.numberOfMainItems == currentSnapshot.numberOfMainItems
-+        let animated = isLive && !isSwitchingTimelines && newestItemIDChanged && !pendingRowBecameEvent
-         
-         let layout: Layout? = if !isLive, newestItemIDChanged {
-             snapshotLayout()
-@@ -386,6 +444,10 @@
+@@ -386,6 +438,10 @@
          // Re-evaluate after the snapshot has been applied so the new layout is reflected.
          DispatchQueue.main.async { [weak self] in
              self?.updateReadMarkerVisibility()
@@ -94,7 +77,7 @@
              
              // Make sure we paginate with the final timeline geometry
              self?.paginatePublisher.send(())
-@@ -432,7 +494,11 @@
+@@ -432,7 +488,11 @@
                  // Scrolling to the middle created a small bump in the timeline
                  // Using top, which is bottom in the reversed timeline helps with rendering
                  // in full long messages and images
@@ -107,7 +90,7 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -444,6 +510,26 @@
+@@ -444,6 +504,26 @@
          }
      }
      
@@ -134,7 +117,7 @@
      /// Checks whether or not pagination is needed in either direction and requests one if so.
      ///
      /// **Note:** Prefer not to call this directly, instead using ``paginatePublisher`` to throttle requests.
-@@ -491,7 +577,10 @@
+@@ -491,7 +571,10 @@
          // These are already in reverse order because the table view is flipped
          for indexPath in visibleIndexPaths {
              if let visibleItemUniqueID = dataSource?.itemIdentifier(for: indexPath),
@@ -146,7 +129,7 @@
                  coordinator.send(viewAction: .sendReadReceiptIfNeeded(visibleItemID))
                  return
              }
-@@ -509,7 +598,12 @@
+@@ -509,7 +592,12 @@
          DispatchQueue.main.async { [weak self] in
              guard let self else { return }
              
@@ -160,7 +143,7 @@
              
              // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
              if self.isScrolledToBottom != isScrolledToBottom {
-@@ -564,6 +658,7 @@
+@@ -564,6 +652,7 @@
      }
      
      func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
