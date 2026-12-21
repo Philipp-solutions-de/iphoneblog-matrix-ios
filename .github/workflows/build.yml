@@ -4,10 +4,10 @@ name: Build
 # one simulator. The full suite, in four shards against throwaway Synapses, runs on a release
 # tag, every night on main (nightly.yml starts it on the Mac), weekly on GitHub's image, by hand,
 # and on a pull request labelled full-tests (docs/mac-runner.md, "Smoke and full runs"). A red
-# nightly or weekly run opens an issue. On main, TestFlight uploads right after the build,
-# without waiting for the tests, unless the last main build's tests were red (docs/mac-runner.md,
-# "TestFlight"), on the MacBook Pro while it is online, else on GitHub; the nightly run uploads
-# nothing.
+# nightly or weekly run opens an issue (a cancelled one too); only a green one closes it. On
+# main, TestFlight uploads right after the build, without waiting for the tests, unless the last
+# main build's tests were red (docs/mac-runner.md, "TestFlight"), on the MacBook Pro while it is
+# online, else on GitHub; the nightly run uploads nothing.
 # TestFlight runs only when the repository variable TESTFLIGHT_ENABLED is "true".
 # Two apps (docs/releasing.md): main uploads the beta app, a tag v<APP_VERSION> uploads the live
 # app, and only after all of that tag's tests are green.
@@ -569,7 +569,74 @@ jobs:
   report:
     name: Report a red scheduled build
     needs: [pick, build, shards, test, testflight, testflight-after-tests]
-    if: failure() && (github.event_name == 'schedule' || inputs.nightly)
+    # Red or cancelled: a cancelled nightly or weekly run is reported too, unless a newer run of
+    # this workflow on the same branch replaced it (the step checks that).
+    if: (failure() || cancelled()) && (github.event_name == 'schedule' || inputs.nightly)
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: read
+    steps:
+      - id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+          BRANCH: ${{ github.ref_name }}
+          CANCELLED: ${{ cancelled() }}
+        run: |
+          what="Red"
+          if [ "$CANCELLED" = true ]; then
+            # A newer run on the same branch that started after this one: it replaced this run,
+            # and its own result counts. Nothing to report.
+            started="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .created_at)"
+            newer="$(gh run list --workflow build.yml --branch "$BRANCH" --limit 20 --json databaseId,createdAt \
+              --jq "[.[] | select(.databaseId != $RUN_ID and .createdAt > \"$started\")] | length")"
+            if [ "${newer:-0}" -gt 0 ]; then
+              echo "Cancelled, and a newer run on $BRANCH replaced it: nothing to report."
+              exit 0
+            fi
+            what="Cancelled"
+          fi
+          gh label create build-failure --color B60205 --description "Scheduled build is red" 2>/dev/null || true
+          open="$(gh issue list --label build-failure --state open --json number --jq '.[0].number')"
+          if [ -z "$open" ]; then
+            # Closed by hand while the scheduled runs were still red: only a green scheduled run
+            # closes it (the close job below), so it opens again.
+            last="$(gh issue list --label build-failure --state closed --limit 1 --json number --jq '.[0].number')"
+            if [ -n "$last" ] && ! gh issue view "$last" --json comments --jq '.comments[].body' | grep -q '<!-- closed-by-green-scheduled-run -->'; then
+              gh issue reopen "$last" --comment "Opened again: it was closed before a green scheduled run."
+              open="$last"
+            fi
+          fi
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Still red ($what): $RUN_URL"
+          else
+            open="$(gh issue create --title "Scheduled build failed" --label build-failure --body "$what: $RUN_URL" | grep -o '[0-9]*$')"
+          fi
+          echo "number=$open" >> "$GITHUB_OUTPUT"
+      # The board (iPhoneblog, project 1): the workflow's own token can't write the
+      # organization's projects, so this step needs a token with project scope in the secret
+      # PROJECTS_TOKEN. Without the secret it skips.
+      - name: Put the issue on the board
+        if: steps.issue.outputs.number != ''
+        env:
+          BOARD_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
+          ISSUE_URL: ${{ github.server_url }}/${{ github.repository }}/issues/${{ steps.issue.outputs.number }}
+        run: |
+          if [ -z "$BOARD_TOKEN" ]; then
+            echo "No PROJECTS_TOKEN secret: the issue stays off the board."
+            exit 0
+          fi
+          GH_TOKEN="$BOARD_TOKEN" gh project item-add 1 --owner "${{ github.repository_owner }}" --url "$ISSUE_URL"
+
+  close-report:
+    name: Close the red-build issue after a green scheduled run
+    needs: [pick, build, shards, test, testflight, testflight-after-tests]
+    # Only a green nightly or weekly run closes it: a green push, pull request or tag run says
+    # nothing about the full suite on main.
+    if: success() && (github.event_name == 'schedule' || inputs.nightly)
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -579,10 +646,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh label create build-failure --color B60205 --description "Scheduled build is red" 2>/dev/null || true
-          open="$(gh issue list --label build-failure --state open --json number --jq '.[0].number')"
-          if [ -n "$open" ]; then
-            gh issue comment "$open" --body "Still red: $RUN_URL"
-          else
-            gh issue create --title "Scheduled build failed" --label build-failure --body "$RUN_URL"
-          fi
+          for n in $(gh issue list --label build-failure --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Green scheduled run: $RUN_URL <!-- closed-by-green-scheduled-run -->"
+          done
