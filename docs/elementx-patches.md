@@ -22,9 +22,9 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 66 patc
 
 | Upstream | Patches |
 |---|---|
-| yes | 6 |
+| yes | 2 |
 | maybe | 10 |
-| no | 50 |
+| no | 54 |
 
 ## Text, links and mentions
 
@@ -32,10 +32,10 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 66 patc
 |---|---|---|---|
 | `Resources/Localizations/de.lproj/Localizable.strings` | Four German strings: "Link kopieren", "Melden", "Profil ansehen", "Nur das Team schreibt hier" | Our shorter menu wording, and read-only rooms say who writes there (#52) | No: our wording |
 | `Other/Extensions/Bundle.swift` | `Bundle.app` is ChatKit's framework bundle; the strings are German whatever the device language | The views run in our framework, not in Element X's app; the app is German only (#30) | No: our packaging |
-| `Other/Extensions/NSItemProvider.swift` | A pasted GIF is taken as a GIF, before the still JPEG or PNG beside it on the pasteboard | Keyboards and Safari put a still image next to the GIF, and the still won, so a pasted GIF arrived as a picture (#46) | Yes: the same bug upstream |
+| `Other/Extensions/NSItemProvider.swift` | A pasted GIF is taken as a GIF, before the still JPEG or PNG beside it on the pasteboard | Keyboards and Safari put a still image next to the GIF, and the still won, so a pasted GIF arrived as a picture (#46) | Yes: the same bug is still upstream. Draft ready locally, waiting for the owner's OK to publish |
 | `Other/HTMLParsing/AttributedStringBuilder.swift` | Timeline paragraphs and line breaks as the web shows them; no leading space after `<br>`; a link to a masked mail address drops its link; an edit keeps a mention's name | Paragraphs showed as empty lines and broken lines were indented (#79, #58); a masked address is no link (#43); an edit re-sent a mention as its user ID (#167) | Maybe: the indent after `<br>` is an upstream bug; the paragraph spacing and mail masking are ours |
 | `Other/Pills/MessageText.swift` | A double tap starts no selection; 4 pt after a paragraph; text sizes measured once are kept for every row at the same width, Dynamic Type size and weight | Double tap selected text by accident (#40); paragraph spacing (#79); scrolling back re-measured every message with TextKit (#512, Refs #171) | Maybe: the size cache helps any long timeline; the tap and spacing are our design |
-| `Other/Pills/PillAttachmentViewProvider.swift` | Drops a preview-only mock from the code path that runs in the app and in tests | The mock ran in unit tests and drew a fake "Alice" pill; it also needs mocks we do not copy | Yes: preview code in a shipping path |
+| `Other/Pills/PillAttachmentViewProvider.swift` | Drops a preview-only mock from the code path that runs in the app and in tests | The mock ran in unit tests and drew a fake "Alice" pill; it also needs mocks we do not copy | No: upstream uses the mock on purpose, for its preview and snapshot tests |
 | `Other/Pills/PillUtilities.swift` | A mention without a name shows the short ID | People show as "@name", never with the server part (#443) | No: our ID rule |
 | `Other/Pills/PillView.swift` | Mentions of others in soft teal, with room after the pill before the next word | Our colours; the next word sat too close to the pill (#91) | Maybe: the spacing; the colour is ours |
 | `Screens/Timeline/TimelineInteractionHandler.swift` | "Link kopieren" gives the app's readable link on its own domain; an edit in the plain composer keeps its mentions' links | Message links open in our app and web chat (#30, #245); an edit lost its mentions (#139) | No: our links and plain composer |
@@ -75,16 +75,16 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 66 patc
 | `Screens/Timeline/View/Polls/PollView.swift` | A poll's author without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/Replies/TimelineReplyView.swift` | A quoted message of a deleted account reads "Account wurde gelöscht"; short IDs | Account deletion (#184); #463 | No: our accounts |
 | `Screens/Timeline/View/Supplementary/ReactionsSummaryView.swift` | Who reacted shows by short ID, without repeating it under the name | Short IDs (#463) | No: our ID rule |
-| `Screens/Timeline/View/Supplementary/TimelineReactionsView.swift` | Drops a preview container built on mocks | Preview code we do not copy | Yes: preview code outside `#Preview` |
+| `Screens/Timeline/View/Supplementary/TimelineReactionsView.swift` | Drops a preview container built on mocks | Preview code we do not copy | No: upstream's own `#Preview` uses the container |
 | `Screens/Timeline/View/Supplementary/TimelineReadReceiptsView.swift` | A reader without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/Threads/TimelineThreadSummaryView.swift` | The last replier without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/TimelineItemViews/ActiveCallTimelineItemView.swift` | A caller without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/TimelineItemViews/FormattedBodyText.swift` | No inset: the text starts where the sender's name starts | Our row design; the inset belonged to bubbles (#40) | No: our design |
-| `Screens/Timeline/View/TimelineItemViews/ImageRoomTimelineView.swift` | With a caption, the picture is rounded and the row is not clipped | The caption lost its first letter (#58) | Yes: the clipping also hits upstream's captions |
-| `Screens/Timeline/View/TimelineItemViews/VideoRoomTimelineView.swift` | As for pictures: rounded video, unclipped caption | As above (#58) | Yes: as above |
+| `Screens/Timeline/View/TimelineItemViews/ImageRoomTimelineView.swift` | With a caption, the picture is rounded and the row is not clipped | The caption lost its first letter (#58) | No: upstream pads a captioned bubble, so its captions are not cut. The clipping comes from our styler, and the patch only sets our corner radius |
+| `Screens/Timeline/View/TimelineItemViews/VideoRoomTimelineView.swift` | As for pictures: rounded video, unclipped caption | As above (#58) | No: as for pictures |
 | `Screens/Timeline/View/TimelineItemViews/ReadMarkerRoomTimelineView.swift` | The web's "Neu" divider, a teal line above the first unread message | Our design (#33) | No: our design |
 | `Other/SwiftUI/Views/LoadableAvatarImage.swift` | Square pictures with continuous corners; authors imported from Slack in black and white with a badge | Our design (#40); imported authors (#278) | No: our design |
-| `Other/SwiftUI/Views/LoadableImage.swift` | The loader follows a new source (the server's copy after the local echo) and retries a failed load; Reduce Motion shows a GIF's first frame; a test flag for a loaded picture | A sent picture kept the local file, which could be gone, and showed only its blurhash (#38); a failed load stayed failed | Yes: the source change and retry are upstream bugs |
+| `Other/SwiftUI/Views/LoadableImage.swift` | The loader follows a new source (the server's copy after the local echo) and retries a failed load; Reduce Motion shows a GIF's first frame; a test flag for a loaded picture | A sent picture kept the local file, which could be gone, and showed only its blurhash (#38); a failed load stayed failed | Yes: the source change is still an upstream bug; the retry, the Reduce Motion frame and the test flag stay ours. Draft ready locally, waiting for the owner's OK to publish |
 | `Services/Timeline/TimelineItems/RoomTimelineItemView.swift` | Pictures sent together draw as one group | Picture groups (#480, in #484) | No: our design |
 | `Services/Timeline/TimelineItems/RoomTimelineItemViewState.swift` | A row knows its part in a picture group | As above | No: our design |
 
