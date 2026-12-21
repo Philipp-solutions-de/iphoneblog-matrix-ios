@@ -137,9 +137,9 @@ run() {
     measure build/perf.log "$result" ${only[@]+"${only[@]}"}
 }
 
-# **What the Mac was doing during a run** (build/perf-env.log, one line every 30 s): the hitch
-# ratio of testScrollOneChat comes in two modes on the same build, about 60 and about 200 ms/s,
-# and every iteration in a run agrees. These are the candidates for what picks the mode: other
+# **What the Mac was doing during a run** (build/perf-env.log, a line before and after): the hitch
+# ratio of testScrollOneChat came in two modes on the same build (docs/performance.md,
+# "Self-scrolling"), and none of these explained it; they stay in the log for the next puzzle: other
 # booted simulators, Simulator.app, the display (on, locked, its refresh rate), load, swap, Low
 # Power Mode and thermal pressure. After the run the app's own frame totals follow, with
 # `max_fps`, the simulated screen's maximum (60 or 120).
@@ -196,14 +196,12 @@ measure() {
     if [[ -z "$lan" ]]; then
         echo "perf-env: run $(date '+%F %T') ${PERF_ONLY:-all}" >> "$env_log"
         perf_env >> "$env_log"
-        ( while sleep 30; do perf_env; done ) >> "$env_log" 2>/dev/null &
-        sampler=$!
+        sampler=yes
     fi
     xcodebuild "${common[@]}" "${destination[@]}" -resultBundlePath "$bundle" "$@" \
         -retry-tests-on-failure -test-iterations 2 test-without-building 2>&1 \
         | tee "$log" | grep -E 'error:|Test Case .*(passed|failed|skipped)|measured \[|\*\* TEST '
     if [[ -n "$sampler" ]]; then
-        kill "$sampler" 2>/dev/null || true
         perf_env >> "$env_log"
         echo "perf-stats: $(cat build/perf-stats.json 2>/dev/null || echo none)" >> "$env_log"
         tail -3 "$env_log" >&2

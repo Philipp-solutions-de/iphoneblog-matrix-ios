@@ -116,13 +116,46 @@ final class PerformanceTests: XCTestCase {
         // network: up until the top, then back to the newest.
         for _ in 0..<12 { fling(.older) }
         for _ in 0..<12 { fling(.newer) }
-        measure(metrics: [HitchMetric(statsPath: statsPath), XCTOSSignpostMetric.scrollDecelerationMetric, XCTOSSignpostMetric.scrollDraggingMetric],
-                options: options) {
-            fling(.older)
-            fling(.older)
-            fling(.newer)
-            fling(.newer)
+        // **The measured flings come from the app itself** (App/Sources/Perf/SelfScroll.swift):
+        // XCUITest's own flings snapshot the app five times each while the list scrolls, and how
+        // long a snapshot takes changes from one simulator start to the next, so the hitch ratio
+        // came in two modes on one build (about 60 and 180 ms/s). Here the test only writes a
+        // file and waits for one: no query reaches the app during the measured scroll. Without
+        // a stats file the simulator shares (a device), XCUITest flings as before.
+        guard env["IPHONEBLOG_PERF_STATS"] != nil else {
+            measure(metrics: [HitchMetric(statsPath: statsPath), XCTOSSignpostMetric.scrollDecelerationMetric, XCTOSSignpostMetric.scrollDraggingMetric],
+                    options: options) {
+                fling(.older)
+                fling(.older)
+                fling(.newer)
+                fling(.newer)
+            }
+            return
         }
+        // The last warm-up fling decelerates for about 2 s; it must not count.
+        Thread.sleep(forTimeInterval: 3)
+        measure(metrics: [HitchMetric(statsPath: statsPath)], options: options) {
+            selfScroll(["older", "older", "newer", "newer"])
+        }
+    }
+
+    /// The app plays the flings itself, and the test waits for its done file: the trigger and
+    /// the done file sit next to the stats file, which the simulator shares with the Mac.
+    private func selfScroll(_ directions: [String]) {
+        let trigger = statsPath + ".iphoneblog-perf-self-scroll"
+        let done = trigger + ".done"
+        try? FileManager.default.removeItem(atPath: done)
+        XCTAssertTrue(FileManager.default.createFile(atPath: trigger, contents: Data(directions.joined(separator: ",").utf8)),
+                      "could not write \(trigger)")
+        let deadline = Date().addingTimeInterval(60)
+        while !FileManager.default.fileExists(atPath: done), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: done), "the app did not scroll by itself within 60 s")
+        try? FileManager.default.removeItem(atPath: done)
+        // The app writes its totals every 0.1 s: the last frames reach the file before
+        // HitchMetric reads it.
+        Thread.sleep(forTimeInterval: 0.3)
     }
 
     /// From the channel into the long thread (90 replies, 12 photos) until its first replies show.
