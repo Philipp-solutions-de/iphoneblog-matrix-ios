@@ -82,6 +82,34 @@ writes the totals to the file `IPHONEBLOG_PERF_TABS` names; `TabSwitchMetric` re
 per switch in ms. Its baseline (300 ms) is a guess for CI's runner from the Mac Studio's
 79 to 111 ms (2026-12-19), about four times slower there; write it from the first CI run.
 
+**Self-scrolling: the chat's measured flings come from the app** (`testScrollOneChat`,
+`App/Sources/Perf/SelfScroll.swift`, Debug and Perf only). A fling by coordinates still snapshots
+the app: XCUITest resolves the target application five times while it synthesizes the drag,
+each on the app's main thread, while the list scrolls. How long that takes changes from one
+simulator start to the next, so the hitch ratio came in two modes on the same build.
+
+On the Mac Studio, 12 runs (2026-12-21) gave about 60 ms/s, with a snapshot taking 0.29 s, or
+about 180 ms/s at 0.70 s. All five iterations in a run agreed. None of these explained the mode:
+- the frame cap;
+- other simulators;
+- the display;
+- Low Power Mode;
+- load;
+- nice values.
+
+Now the test writes the directions into a trigger file next to the stats file and waits for the
+app's done file. The app plays each fling on the scroll view that moved last: XCUITest's drag
+speed over 60 % of the list, then UIKit's normal deceleration, set frame by frame through
+`contentOffset`. No query reaches the app while it scrolls. The warm-up flings that load the
+history stay XCUITest's. On a device, where the app can't see the Mac's files, the test still
+flings through XCUITest. Numbers from before the change aren't comparable with those after it.
+
+On the Mac Studio, six runs with self-scrolling (2026-12-21) gave 44.6, 48.2, 51.3, 51.5, 51.8 and
+52.4 ms/s. One run's warm-up was in the fast mode (160 s per test), five in the slow mode (about
+245 s), and the hitch ratio barely moved between them. The baseline in `perf-baseline.json` is
+CI's (`xcode-27`), not the Mac Studio's. It stays at the old 180.04 until the first CI run with
+self-scrolling; write the new one from that run.
+
 **The gate is a smoke test.** It catches a screen that got twice as slow, nothing finer.
 `scripts/perf-gate.py` drops each metric's first iteration (the warm-up: caches, the first
 layout) and takes the best of the other four, because a shared runner only ever adds time. It
