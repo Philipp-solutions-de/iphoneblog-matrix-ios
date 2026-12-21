@@ -424,6 +424,8 @@ struct ThreadRootCount: View {
     var body: some View {
         Text(ChatKitStrings.replies(max(loaded, activity.thread(roomID: roomID, rootEventID: rootEventID)?.serverReplies ?? 0)))
             .onAppear { activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: -1) }
+            // A reused cell shows another thread without appearing again (ios#520).
+            .onChange(of: rootEventID) { activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: -1) }
     }
 }
 
@@ -502,7 +504,12 @@ struct ChatThreadSummary: View {
             activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
             names.load?(roomID, rootEventID)
         }
+        // A new reply, or a reused cell that shows another thread without appearing again (ios#520).
         .onChange(of: numberOfReplies) {
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
+            names.load?(roomID, rootEventID)
+        }
+        .onChange(of: rootEventID) {
             activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
             names.load?(roomID, rootEventID)
         }

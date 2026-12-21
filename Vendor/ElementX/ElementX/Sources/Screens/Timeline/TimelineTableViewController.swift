@@ -359,8 +359,9 @@ class TimelineTableViewController: UIViewController {
                 }
                 
                 cell.contentConfiguration = UIHostingConfiguration { [coordinator, hideTimelineMedia] in
+                    // iphoneblog: no `.id(id)` here: a reused cell updates its row instead of
+                    // building it again (ios#520, #171). Row state is per message (Shim/RowState.swift).
                     RoomTimelineItemView(viewState: viewState)
-                        .id(id)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .environmentObject(coordinator.context) // Attempted fix at a crash in TimelineItemContextMenu
                         .environment(\.timelineContext, coordinator.context)
@@ -625,6 +626,17 @@ extension TimelineTableViewController: UITableViewDelegate {
         } else if velocity < -scrollVelocityThreshold {
             scrollDirectionPublisher.send(.bottom)
         }
+    }
+    
+    // iphoneblog: per cell, since a reused cell's row no longer appears again in SwiftUI (ios#520).
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        guard let item = (cell as? TimelineItemCell)?.item else { return }
+        coordinator.send(viewAction: .itemAppeared(itemID: item.identifier))
+    }
+    
+    func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        guard let item = (cell as? TimelineItemCell)?.item else { return }
+        coordinator.send(viewAction: .itemDisappeared(itemID: item.identifier))
     }
     
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {

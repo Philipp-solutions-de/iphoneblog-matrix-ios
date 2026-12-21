@@ -15,8 +15,8 @@ upstream could take is one we would rather not carry.
 - **No** means it is our product: our design, our German wording, features upstream does not
   have, or cuts that only make sense in our smaller copy.
 
-Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 66 patches, as of
-#508 (Matrix SDK 26.12.11). When you add, change or drop a patch, change its row here in the same pull request.
+Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 69 patches, as of
+#520 (timeline rows reused in place). When you add, change or drop a patch, change its row here in the same pull request.
 
 ## Summary
 
@@ -24,7 +24,7 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 66 patc
 |---|---|
 | yes | 5 |
 | maybe | 0 |
-| no | 61 |
+| no | 64 |
 
 ## Text, links and mentions
 
@@ -64,10 +64,10 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 66 patc
 |---|---|---|---|
 | `Screens/ThreadTimelineScreen/ThreadTimelineScreenCoordinator.swift` | The thread gets the GIF picker, the timeline context for pills, waiting photos, and the cursor in the composer when opened to write | #78, #39, #233, #118 | No: our features |
 | `Screens/ThreadTimelineScreen/View/ThreadTimelineScreen.swift` | The article discussion's own header; the composer measured and floating; the iPad card's top fade; "Zum Ende springen" | Threads behave as rooms (#48, #345); discussions have a header (#15) | No: our design |
-| `Screens/Timeline/TimelineTableViewController.swift` | No scroll bar; the timeline runs under a floating bar and the glass composer; a table at the newest message stays there when the inset arrives; "at the end" re-checked so the jump button hides | Our floating composer and room bar (#225, #345); the newest message was left under the composer (#344); reading position (#48, #440) | No: the inset fix exists for our floating bar and composer; upstream's table gets no such insets |
+| `Screens/Timeline/TimelineTableViewController.swift` | No scroll bar; the timeline runs under a floating bar and the glass composer; a table at the newest message stays there when the inset arrives; "at the end" re-checked so the jump button hides; no `.id` per row, so a reused cell updates its row instead of building it again, and the table sends a row's appear and disappear | Our floating composer and room bar (#225, #345); the newest message was left under the composer (#344); reading position (#48, #440); rebuilding every reused row cost a fifth of the scroll's hitch time (#520, Refs #171) | No: the row reuse is part of a set of 8 patches (#520), too large to offer as is; the inset fix exists for our floating bar and composer; upstream's table gets no such insets |
 | `Screens/Timeline/TimelineViewModel.swift` | Pages of 50 events back; the fully read marker comes from the timeline (SDK 26.12); a room opens quietly at the first unread message; no read-receipt avatars; the app's own profile sheet; no empty long-press sheet; text-only rooms refuse drops | A room filled its first screen only after four round trips (#64); reading position (#440); no receipts shown (as the web); an empty sheet opened on a deleted message (#475); #184, #196 | Yes: the empty sheet on a deleted message is still an upstream bug (view source off, not pinned); the page size is a trade-off for our rooms; the rest is ours. Draft ready locally, waiting for the owner's OK to publish |
 | `Screens/Timeline/View/TimelineView.swift` | Hands the table the floating bar's and the composer's insets | Our floating composer and room bar (#225, #345) | No: our layout |
-| `Screens/Timeline/View/Style/TimelineStyler.swift` | Rows in the design's chat-row style (`Shim/TimelineRowStyler.swift`), not bubbles | Our design | No: our design |
+| `Screens/Timeline/View/Style/TimelineStyler.swift` | Rows in the design's chat-row style (`Shim/TimelineRowStyler.swift`), not bubbles; the delayed delivery status is kept per message | Our design; a reused cell shows another message (#520) | No: our design, and the row reuse set (#520) |
 | `Screens/Timeline/View/Style/TimelineItemAccessibilityModifier.swift` | VoiceOver reads a sender without a name by the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/ItemMenu/TimelineItemMenu.swift` | Three fixed quick reactions, then the add-reaction button; no row of recent emoji | As the web chat's bar (#228) | No: our design |
 | `Screens/Timeline/View/ItemMenu/TimelineItemMenuAction.swift` | Actions for the quick reactions, "Text auswählen", sharing a message's link and "Mit Zitat antworten" | #228, #245, #30; quote-reply (#430) | No: our menu |
@@ -79,13 +79,16 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 66 patc
 | `Screens/Timeline/View/Supplementary/TimelineReadReceiptsView.swift` | A reader without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/Threads/TimelineThreadSummaryView.swift` | The last replier without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/TimelineItemViews/ActiveCallTimelineItemView.swift` | A caller without a name shows the short ID | Short IDs (#463) | No: our ID rule |
-| `Screens/Timeline/View/TimelineItemViews/FormattedBodyText.swift` | No inset: the text starts where the sender's name starts | Our row design; the inset belonged to bubbles (#40) | No: our design |
+| `Screens/Timeline/View/TimelineItemViews/FormattedBodyText.swift` | No inset: the text starts where the sender's name starts; an opened `<details>` block stays with its message (`@RowState`) | Our row design; the inset belonged to bubbles (#40); a reused cell shows another message (#520) | No: our design, and the row reuse set (#520) |
+| `Screens/Timeline/View/TimelineItemViews/TextRoomTimelineView.swift` | Fetched link previews are kept per message, and fetched again for the next message a cell shows | A reused cell shows another message (#520) | No: part of the row reuse set (#520), 8 patches across the row views tested only with our row design: not small enough to offer as is |
+| `Screens/Timeline/View/TimelineItemViews/CollapsibleRoomTimelineView.swift` | An opened group of events stays with its group (`@RowState`) | As above (#520) | No: part of the row reuse set (#520), 8 patches across the row views tested only with our row design: not small enough to offer as is |
 | `Screens/Timeline/View/TimelineItemViews/ImageRoomTimelineView.swift` | With a caption, the picture is rounded and the row is not clipped | The caption lost its first letter (#58) | No: upstream pads a captioned bubble, so its captions are not cut. The clipping comes from our styler, and the patch only sets our corner radius |
 | `Screens/Timeline/View/TimelineItemViews/VideoRoomTimelineView.swift` | As for pictures: rounded video, unclipped caption | As above (#58) | No: as for pictures |
 | `Screens/Timeline/View/TimelineItemViews/ReadMarkerRoomTimelineView.swift` | The web's "Neu" divider, a teal line above the first unread message | Our design (#33) | No: our design |
 | `Other/SwiftUI/Views/LoadableAvatarImage.swift` | Square pictures with continuous corners; authors imported from Slack in black and white with a badge | Our design (#40); imported authors (#278) | No: our design |
+| `Other/SwiftUI/Views/ContentScanningView.swift` | A scan's verdict is kept per media source, so a reused cell never shows the previous message's verdict | A reused cell shows another message's media in the same view (#520) | No: part of the row reuse set (#520), 8 patches across the row views tested only with our row design: not small enough to offer as is |
 | `Other/SwiftUI/Views/LoadableImage.swift` | The loader follows a new source (the server's copy after the local echo) and retries a failed load; Reduce Motion shows a GIF's first frame; a test flag for a loaded picture | A sent picture kept the local file, which could be gone, and showed only its blurhash (#38); a failed load stayed failed | Yes: the source change is still an upstream bug; the retry, the Reduce Motion frame and the test flag stay ours. Draft ready locally, waiting for the owner's OK to publish |
-| `Services/Timeline/TimelineItems/RoomTimelineItemView.swift` | Pictures sent together draw as one group | Picture groups (#480, in #484) | No: our design |
+| `Services/Timeline/TimelineItems/RoomTimelineItemView.swift` | Pictures sent together draw as one group; the row tells its views which message it shows (`\.timelineRowID`), does not animate a switch to another message, and leaves appear and disappear to the table | Picture groups (#480, in #484); a reused cell shows another message (#520) | No: our design, and the row reuse set (#520) |
 | `Services/Timeline/TimelineItems/RoomTimelineItemViewState.swift` | A row knows its part in a picture group | As above | No: our design |
 
 ## Services and the SDK

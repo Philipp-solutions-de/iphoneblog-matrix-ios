@@ -48,7 +48,11 @@ struct ContentScanningView<SafeContent: View, ScanningContent: View, UnsafeConte
     private let scanningContent: () -> ScanningContent
     private let unsafeContent: (ContentScanningFailure) -> UnsafeContent
     
-    @State private var scanState: ScanState?
+    /// iphoneblog: the verdict for these media only: a reused timeline cell shows another
+    /// message's media in the same view (ios#520), which must not inherit this verdict.
+    @State private var scanStates = ItemKeyed<ScanState?>(nil)
+    private var scanKey: String { mediaSources.map(\.url.absoluteString).joined(separator: "|") }
+    private var scanState: ScanState? { scanStates[AnyHashable(scanKey)] }
     
     /// - Parameters:
     ///   - contentScannerService: The service used to scan the media. Passing `nil` disables
@@ -82,7 +86,7 @@ struct ContentScanningView<SafeContent: View, ScanningContent: View, UnsafeConte
     var body: some View {
         content
             .preference(key: ContentScanningFailurePreferenceKey.self, value: containerShowsFailure ? scanFailure : nil)
-            .task(id: mediaSources.map(\.url.absoluteString).joined(separator: "|")) {
+            .task(id: scanKey) {
                 await scan()
             }
     }
@@ -128,13 +132,14 @@ struct ContentScanningView<SafeContent: View, ScanningContent: View, UnsafeConte
             return
         }
         
+        let key = AnyHashable(scanKey)
         switch await contentScannerService.loadScanResultFromSources(mediaSources) {
         case .success(true):
-            scanState = .safe
+            scanStates[key] = .safe
         case .success(false):
-            scanState = .unsafe(.notSafe)
+            scanStates[key] = .unsafe(.notSafe)
         case .failure:
-            scanState = .unsafe(.notFound)
+            scanStates[key] = .unsafe(.notFound)
         }
     }
 }
