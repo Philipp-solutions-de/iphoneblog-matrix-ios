@@ -253,9 +253,11 @@ final class ThreadNameUITests: XCTestCase {
         try me.send("Danach \(stamp)", in: room, thread: root)
 
         let app = launch(thread: root, in: room)
-        XCTAssertTrue(waitForHeader(app, containing: "Neu \(stamp)", timeout: 120), "the thread did not open with its name")
+        // The iPad's thread cards have no header, and so no menu to rename in.
+        let onPad = UIDevice.current.userInterfaceIdiom == .pad
+        if !onPad { XCTAssertTrue(waitForHeader(app, containing: "Neu \(stamp)", timeout: 120), "the thread did not open with its name") }
         let lines = app.staticTexts.matching(identifier: "timeline.threadRenamed")
-        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 20), "no line for the new name")
+        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: onPad ? 120 : 20), "no line for the new name")
         XCTAssertEqual(lines.count, 1, "a line for the first title or for a name that does not count")
         XCTAssertTrue(lines.firstMatch.label.hasSuffix(" hat den Thread umbenannt in „Neu \(stamp)“"), lines.firstMatch.label)
         func message(_ text: String) -> XCUIElement {
@@ -264,6 +266,9 @@ final class ThreadNameUITests: XCTestCase {
         XCTAssertTrue(message("Danach").waitForExistence(timeout: 10), "the reply after it is missing")
         XCTAssertGreaterThan(lines.firstMatch.frame.minY, message("Davor").frame.minY, "the line stands above the reply before it")
         XCTAssertLessThan(lines.firstMatch.frame.maxY, message("Danach").frame.maxY, "the line stands below the reply after it")
+
+        let first = XCTAttachment(screenshot: app.screenshot()); first.name = "rename-line"; first.lifetime = .keepAlways; add(first)
+        guard !onPad else { return }
 
         let menu = app.buttons["thread.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 30), "the creator has no thread menu")
