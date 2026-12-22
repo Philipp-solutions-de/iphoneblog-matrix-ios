@@ -41,6 +41,8 @@ extension ChatSession {
                   !Task.isCancelled else { return }
             self.serverCounts = ReadPushCounts.counts(fromSync: json)
             self.showBadge(self.mentions.items)
+            // The same answer names each room's newest event (hub#148).
+            self.hiddenNews.look(fromSync: json)
         }
     }
 

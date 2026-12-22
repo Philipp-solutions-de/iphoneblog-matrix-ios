@@ -6,8 +6,11 @@ struct RoomSummary: Identifiable, Equatable {
     let id: String
     var name: String
     var isDirect: Bool
-    /// Messages since the last read marker.
-    var unreadMessages: Int = 0
+    /// Messages since the last read marker: the SDK's count, or, where its newest event hides
+    /// them from the SDK, the ones the app found itself (HiddenNews, hub#148).
+    var unreadMessages: Int { max(sdkUnread, hiddenUnread) }
+    var sdkUnread = 0
+    var hiddenUnread = 0
     /// Mentions of me since the last read marker. The SDK counts them in the few last events it
     /// holds for a room, so a mention with six or more messages after it drops out; the server's
     /// notification list (as @Mentions reads it) sees them all, and the larger count wins.
@@ -41,6 +44,16 @@ final class RoomListModel: ObservableObject {
             if merged != rooms { rooms = merged }
         }
     }
+    /// Unread messages per room the SDK does not see (HiddenNewsFinder), merged into each row.
+    var hiddenUnread: [String: Int] = [:] {
+        didSet {
+            guard hiddenUnread != oldValue else { return }
+            let merged = Self.withHiddenUnread(rooms, hiddenUnread)
+            if merged != rooms { rooms = merged }
+        }
+    }
+    /// After every update from the SDK, changed rows or not.
+    var onUpdate: (() -> Void)?
     var channels: [RoomSummary] { rooms.filter { !$0.isDirect && !hidden.contains($0.id) && channelIDs.contains($0.id) } }
     var withMentions: [RoomSummary] { rooms.filter { $0.unreadMentions > 0 && !hidden.contains($0.id) } }
 
@@ -79,6 +92,15 @@ final class RoomListModel: ObservableObject {
         }
     }
 
+    /// The rows with the messages the SDK does not see: a room it does not name has none.
+    nonisolated static func withHiddenUnread(_ rooms: [RoomSummary], _ unread: [String: Int]) -> [RoomSummary] {
+        rooms.map { room in
+            var room = room
+            room.hiddenUnread = unread[room.id] ?? 0
+            return room
+        }
+    }
+
     private func apply(_ updates: [RoomListEntriesUpdate]) async {
         for update in updates {
             switch update {
@@ -100,7 +122,7 @@ final class RoomListModel: ObservableObject {
             var summary = RoomSummary(id: room.id(), name: room.displayName() ?? room.id(), isDirect: await room.isDirect())
             if let info = try? await room.roomInfo() {
                 summary.isDirect = info.isDirect
-                summary.unreadMessages = Int(info.numUnreadMessages)
+                summary.sdkUnread = Int(info.numUnreadMessages)
                 summary.sdkMentions = Int(info.numUnreadMentions)
                 summary.isMarkedUnread = info.isMarkedUnread
             }
@@ -119,14 +141,15 @@ final class RoomListModel: ObservableObject {
             }
             summaries.append(summary)
         }
-        // The mention counts last, with no await before the rows go out: they can arrive while the
+        // Both merged counts last, with no await before the rows go out: they can arrive while the
         // rooms above are read, and rows built with the older counts would take the mention's
         // bubble away again until the next change (hub#148).
-        summaries = Self.withServerMentions(summaries, serverMentions)
+        summaries = Self.withHiddenUnread(Self.withServerMentions(summaries, serverMentions), hiddenUnread)
         // Publish only a real change: every publish re-renders the tab bar and wakes @Mentions
         // and the membership check (perf review, 2026-11-16).
         if summaries != rooms { rooms = summaries }
         hasLoaded = true
+        onUpdate?()
     }
 }
 

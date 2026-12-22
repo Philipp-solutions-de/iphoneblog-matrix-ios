@@ -1,5 +1,7 @@
 import XCTest
 
+/// The marks of rooms whose newest event is no room message (hub#148).
+///
 /// A mention in a thread, where the room itself has nothing unread (hub#148): the red bubble on
 /// the room's tile on the #one hub, and the mark on the room's pill, closed and open. That the
 /// bubble stays over the launches is `testRowsTakeTheServersNewestMentionCounts` (unit test).
@@ -36,5 +38,43 @@ final class OneMarksUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Nachricht an #\(name)"].waitForExistence(timeout: 30), "the pill does not open its room")
         XCTAssertTrue(pill.exists && pill.isSelected, "the room's open pill shows no mention")
         attach(app, "thread-mention-open-pill")
+    }
+
+    /// A new message with a reaction, an edit or a thread reply after it marks its room; a room
+    /// read up to a thread reply stays unmarked; read on another device, the mark goes.
+    func testAMessageBehindALaterEventMarksItsRoom() throws {
+        let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
+        addTeardownBlock { [me, anna].forEach { $0.signOut() } }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let space = try me.resolve("#one:localhost")
+        var news: [String: String] = [:]
+        var rooms: [String: String] = [:]
+        for kind in ["Reaktion", "Bearbeitet", "Antwort", "Gelesen"] {
+            let room = try me.createRoom("\(kind) \(stamp)")
+            try me.addChild(room, toSpace: space, order: "z\(stamp)")
+            try anna.join(room)
+            try me.readReceipt(try anna.send("Alt", in: room), in: room, thread: "main")
+            let new = try anna.send("Neu", in: room)
+            switch kind {
+            case "Reaktion": _ = try anna.react("👍", to: new, in: room)
+            case "Bearbeitet": _ = try anna.edit(new, in: room, to: "Neuer")
+            case "Antwort": try anna.send("Eine Antwort", in: room, thread: new)
+            default: try me.readReceipt(try anna.send("Eine Antwort", in: room, thread: new), in: room, thread: nil)
+            }
+            (rooms[kind], news[kind]) = (room, new)
+        }
+
+        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"], fresh: true)
+        func tiles(_ marked: Bool) -> XCUIElementQuery {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' AND identifier ENDSWITH %@ AND \(marked ? "" : "NOT ")label CONTAINS ' ungelesen'", " \(stamp)"))
+        }
+        // One query for all rooms: each look at the hub takes seconds.
+        XCTAssertTrue(waitUntil(timeout: 40) { tiles(true).count == 3 }, "not three rooms marked")
+        let unmarked = tiles(false).firstMatch
+        XCTAssertEqual(unmarked.identifier, "one.room.Gelesen \(stamp)", "the room read up to a thread reply is marked")
+        attach(app, "hidden-messages")
+
+        try me.readReceipt(XCTUnwrap(news["Reaktion"]), in: XCTUnwrap(rooms["Reaktion"]), thread: "main")
+        XCTAssertTrue(waitUntil(timeout: 20) { tiles(true).count == 2 }, "read on another device, the mark stays")
     }
 }

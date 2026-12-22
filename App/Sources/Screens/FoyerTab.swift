@@ -284,7 +284,7 @@ struct FoyerMarksGallery: View {
         ("allgemein", 0, 0), ("software", 12, 0), ("entertainment", 4, 1), ("market", 9, 3), ("bugs", 0, 0), ("releases", 2, 0),
     ].map { name, unread, mentions in
         var summary = RoomSummary(id: name, name: name, isDirect: false)
-        summary.unreadMessages = unread
+        summary.sdkUnread = unread
         summary.sdkMentions = mentions
         return (ChatSession.OneRoom(id: name, name: name, topic: nil, locked: false), summary)
     }

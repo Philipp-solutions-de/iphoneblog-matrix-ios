@@ -76,7 +76,7 @@ final class MentionsModel: ObservableObject {
         // Only when a room's unread counts move: a new message or a read receipt, not every
         // room-list update (perf review, 2026-11-16).
         watch = session.rooms.$rooms
-            .map { rooms in rooms.map { "\($0.id):\($0.unreadMessages):\($0.sdkMentions)" } }
+            .map { rooms in rooms.map { "\($0.id):\($0.sdkUnread):\($0.sdkMentions)" } }
             .removeDuplicates()
             .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.reload() }
