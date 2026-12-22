@@ -37,6 +37,8 @@ final class ThreadNames: ObservableObject {
     private var levels: [String: (power: Power, at: Date)] = [:]
     private var fetched: [String: Date] = [:]
     private var running: Set<String> = []
+    /// Threads renamed here while their names were loading: that answer may miss the new name.
+    private var stale: Set<String> = []
 
     static func key(_ roomID: String, _ rootEventID: String) -> String { roomID + "|" + rootEventID }
 
@@ -182,8 +184,11 @@ final class ThreadNames: ObservableObject {
         let key = Self.key(roomID, rootEventID)
         if let creator { creators[key] = creator }
         if !force, let last = fetched[key], Date().timeIntervalSince(last) < 60 { return }
-        guard running.insert(key).inserted, let session else { return }
-        defer { running.remove(key) }
+        guard let session, running.insert(key).inserted else { return }
+        defer {
+            running.remove(key)
+            if stale.remove(key) != nil { reload(roomID: roomID, rootEventID: rootEventID) }
+        }
         guard let room = Self.encode(roomID), let root = Self.encode(rootEventID) else { return }
         // Oldest first, every page (at most 10 of 50).
         var events: [NameEvent] = []
@@ -199,6 +204,7 @@ final class ThreadNames: ObservableObject {
             from = next
         }
         fetched[key] = Date()
+        guard !stale.contains(key) else { return }
         guard !events.isEmpty else {
             show(Resolved(), key)
             if lines[key] != nil { lines[key] = nil }
@@ -206,15 +212,22 @@ final class ThreadNames: ObservableObject {
         }
         let owner = await self.creator(roomID: roomID, rootEventID: rootEventID)
         let power = await power(roomID: roomID)
+        guard !stale.contains(key) else { return }
         show(Self.resolve(events, owner: owner, power: power), key)
         // The title first; its lines ask the server for the start post's time and people's names.
+        // Without that time a new thread's own title would pass for a renaming: no lines then.
         if started[key] == nil { await readRoot(roomID: roomID, rootEventID: rootEventID) }
+        guard let start = started[key] else { return }
         var new: [Line] = []
-        for rename in Self.renames(events, owner: owner, started: started[key], power: power) {
+        for rename in Self.renames(events, owner: owner, started: start, power: power) {
             let who = await session.mentions.name(of: rename.sender, session: session)
             new.append(Line(eventID: rename.id, date: rename.date, text: Self.text(rename.name, by: who == MentionsModel.shownID(rename.sender) ? nil : who)))
         }
         if lines[key] ?? [] != new { lines[key] = new.isEmpty ? nil : new }
+    }
+
+    private func reload(roomID: String, rootEventID: String) {
+        Task { await load(roomID: roomID, rootEventID: rootEventID, force: true) }
     }
 
     private func show(_ state: Resolved, _ key: String) {
@@ -274,7 +287,7 @@ final class ThreadNames: ObservableObject {
         names[key] = title
         fetched[key] = Date()
         // Its line comes with the event, at the server's time.
-        Task { await load(roomID: roomID, rootEventID: rootEventID, force: true) }
+        if running.contains(key) { stale.insert(key) } else { reload(roomID: roomID, rootEventID: rootEventID) }
     }
 
     private func creator(roomID: String, rootEventID: String) async -> String? {
