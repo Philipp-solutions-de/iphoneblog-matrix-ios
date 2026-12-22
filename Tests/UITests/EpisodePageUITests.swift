@@ -74,6 +74,7 @@ final class EpisodePageUITests: XCTestCase {
         }
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitUntilHittable(timeout: 60), "no composer in the room")
+        let empty = composer.value as? String ?? ""
         composer.tap()
         let draft = "Entwurf \(UUID().uuidString.prefix(6))"
         composer.typeText(draft)
@@ -93,10 +94,18 @@ final class EpisodePageUITests: XCTestCase {
         XCTAssertTrue(composer.waitUntilHittable(timeout: 10), "not back in the room")
         XCTAssertEqual(composer.value as? String, draft, "the draft is gone")
         save("keyboard-3-draft-kept")
-        // A room keeps its draft on the device: none for the next test.
+        // The mini player first: it hides while the keyboard is up (#304).
+        let stop = app.buttons["miniplayer.close"].firstMatch
+        XCTAssertTrue(stop.waitUntilHittable(timeout: 10), "no mini player for the paused podcast")
+        stop.tap()
+        // A room keeps its draft on the device: none for the next test. The tap that brings the
+        // keyboard leaves the cursor at the start, a second one behind the text puts it there.
         composer.tap()
+        XCTAssertTrue(waitUntil(timeout: 5) { self.hasFocus(composer) }, "the composer does not take the keyboard again")
+        sleep(1) // no double tap, and the field rests on the keyboard
+        composer.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: draft.count))
-        app.buttons["miniplayer.close"].firstMatch.tap()
+        XCTAssertTrue(waitUntil(timeout: 5) { ["", empty].contains(composer.value as? String ?? "") }, "the draft stays")
     }
 
     // MARK: Helpers
