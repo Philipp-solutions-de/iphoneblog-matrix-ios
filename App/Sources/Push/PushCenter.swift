@@ -12,7 +12,8 @@ final class PushCenter: NSObject, ObservableObject {
 
     private var token: Data?
     private weak var session: ChatSession?
-    /// A push tapped while the app was still starting; opened once the session is there.
+    /// A push or a room shortcut tapped while the app was still starting; opened once the session
+    /// is there.
     private var pendingTap: [AnyHashable: Any]?
     private let log = Logger(subsystem: Brand.bundleID, category: "push")
 
@@ -85,6 +86,15 @@ final class PushCenter: NSObject, ObservableObject {
             session?.router.open(.room(roomID), from: .outside)
         }
     }
+
+    /// A room from the app icon's menu (RoomShortcuts) opens as a tapped push for that room does:
+    /// at once, or when the session is there.
+    @discardableResult
+    func open(shortcut item: UIApplicationShortcutItem) -> Bool {
+        guard let roomID = RoomShortcuts.roomID(of: item) else { return false }
+        open(userInfo: ["room_id": roomID])
+        return true
+    }
 }
 
 extension PushCenter: UNUserNotificationCenterDelegate {
@@ -116,6 +126,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // The buttons under a push; the notification extension names the category per push.
         UNUserNotificationCenter.current().setNotificationCategories(PushActions.categories)
         return true
+    }
+
+    /// The app icon's room shortcuts (RoomShortcuts): the one that started the app comes with the
+    /// scene, later ones through the scene's delegate.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { PushCenter.shared.open(shortcut: item) }
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = ShortcutSceneDelegate.self
+        return configuration
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

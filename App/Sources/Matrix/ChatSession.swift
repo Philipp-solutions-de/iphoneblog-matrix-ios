@@ -556,6 +556,8 @@ final class ChatSession: ObservableObject, ChatHost {
                      rooms: ShareTargets.rooms(from: oneRooms.map { ($0.id, $0.name, $0.locked) },
                                                joined: isOneMember ? rooms.channelIDs : [],
                                                textOnly: Set([blogRoomID].compactMap { $0 }))).save()
+        // The app icon's menu: the same rooms as the room bar.
+        RoomShortcuts.update(oneRooms)
     }
 
     /// Resolves an alias of this account's own server. Another server's alias would send the
