@@ -72,4 +72,5 @@ in full screen it closes full screen); autoplay, AirPlay, a small CC switch and 
 top right; restart, play or pause, next in the middle; the time bottom left, full screen bottom
 right; the red bar to drag, a thin red line while the controls are away. Gestures: double tap
 ±10 s (more taps add up), hold for 2×, swipe up for full screen, swipe down to minimize (full
-screen: to close it). Autoplay counts down five seconds at the end, then plays "Als Nächstes".
+screen: to close it). In an iPad window the chevron stands beside the window's own controls
+(`clearOfWindowControls`, hub#172). Autoplay counts down five seconds at the end, then plays "Als Nächstes".

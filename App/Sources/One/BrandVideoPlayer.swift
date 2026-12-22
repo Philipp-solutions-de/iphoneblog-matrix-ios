@@ -224,6 +224,7 @@ struct BrandVideoPlayer: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.top, fullScreen ? 16 : 2)
+                .clearOfWindowControls()
 
                 Spacer(minLength: 0)
                 HStack(spacing: fullScreen ? 56 : 36) {

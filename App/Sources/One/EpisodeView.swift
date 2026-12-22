@@ -58,6 +58,7 @@ struct PageCloseButton: View {
         }
         .buttonStyle(.plain)
         .padding(.leading, 8)
+        .clearOfWindowControls()
         .accessibilityLabel("Schließen")
         .accessibilityIdentifier("episode.close")
     }
