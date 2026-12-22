@@ -45,12 +45,13 @@ jobs:
             exit 0
           fi
           # A hand start always runs; a slot skips when an earlier slot (or a person) started a
-          # full run on main in the last 20 hours, whether it is still running or done.
+          # full run on main in the last 20 hours, whether it is still running or done. A run of
+          # named tests (build.yml's run-name) is none: on main it stops at once.
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             since="$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
             recent="$(gh run list --workflow build.yml --branch main --event workflow_dispatch \
-              --limit 20 --json createdAt,conclusion,url \
-              --jq "[.[] | select(.createdAt >= \"$since\" and .conclusion != \"cancelled\")][0].url // \"\"")"
+              --limit 20 --json createdAt,conclusion,url,displayTitle \
+              --jq "[.[] | select(.createdAt >= \"$since\" and .conclusion != \"cancelled\" and .displayTitle != \"Named UI tests\")][0].url // \"\"")"
             if [[ -n "$recent" ]]; then
               echo "a full run on main started in the last 20 hours ($recent); this slot skips" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0

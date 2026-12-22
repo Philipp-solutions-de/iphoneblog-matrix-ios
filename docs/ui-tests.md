@@ -3,7 +3,8 @@
 `Tests/UITests/` drive the app in the simulator against a throwaway Synapse and the blog
 fixture (README, "Build it"). CI runs the smoke set (`scripts/smoke-tests.txt`) on every pull
 request and push, and all of them in shards on a release tag and every night (docs/mac-runner.md,
-"Smoke and full runs"). A new core path gets one quick test in the smoke list.
+"Smoke and full runs"). A hand run with `tests` = `only` runs just the UI tests you name on your
+branch. A new core path gets one quick test in the smoke list.
 
 ## One running app, not a launch per test
 
