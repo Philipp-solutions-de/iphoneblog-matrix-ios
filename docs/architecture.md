@@ -346,10 +346,16 @@ naming that reply as the thread, and Synapse refuses each with 400 (Alex's #bugs
 
 **Contact details go by mail, not into the chat.** A tap on a name, an avatar or a mention
 opens the person's profile; a long press on a name or avatar opens "Kontaktdaten teilen" at
-once. Members choose their email address (the blog account's, held by the server) and/or a phone
-number typed each time, see who gets it and a warning, and confirm by name; the chat server
-mails the recipient (`ContactShare`; contract in infra's docs/matrix.md, "Sharing contact
-details"). Not offered with oneself or the room bot. A message with an email address or a
+once. Members choose their email address and/or a phone number, see who gets it and a warning, and
+confirm by name; the chat server mails the recipient (`ContactShare`; contract in infra's
+docs/matrix.md, "Sharing contact details"). The address is the blog account's, held by the
+server, or another one typed here ("Andere Adresse", hub#163), and then the mail says so. **Another
+address is offered only when the server's GET says `custom_email: true`:** an older server ignores
+it and mails the account's address without an error. The number and the other address of the last
+share are filled in next time, with the switches off. They are kept per account in this device's
+keychain only (`RememberedContacts`: not in iCloud or a backup, in a keychain group the extensions
+don't have) and deleted on sign-out, which deleting the account also does. The server stores
+neither. Not offered with oneself or the room bot. A message with an email address or a
 phone number asks first (`ChatContactWarning`); the server stores email addresses in messages
 masked.
 
