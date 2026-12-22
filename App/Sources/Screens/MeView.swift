@@ -66,7 +66,7 @@ struct MeView: View {
                 }
                 .padding(.top, 12)
                 SettingsGroup {
-                    MePageRow(page: .account, detail: "iphoneblog.de, Konto löschen")
+                    MePageRow(page: .account, detail: "Anzeigename, Konto löschen")
                     MePageRow(page: .about, detail: "Datenschutz, Impressum, Lizenzen")
                 }
                 .padding(.top, 12)

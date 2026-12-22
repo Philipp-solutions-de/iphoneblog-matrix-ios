@@ -10,6 +10,7 @@ are. Apple's texts quoted here were read on 2026-11-16.
 |---|---|---|
 | In-app purchase (3.1.1) | None. #one is sold on the website; the app has no price, buy button or link to buy anywhere in its code, and the Blog tab's web view sells nothing (iphoneblog-wordpress `docs/app-view.md`, "No purchase in the app"). A free app beside a paid web service, 3.1.3(f) | review notes |
 | User content (1.2) | Report a message or a person (mailed to the moderation contact ao@iphoneblog.de), block a person; no word filter (Thorsten, 2026-11-16: added only if review refuses for its lack) | `App/Sources/Moderation/`, server module (infra) |
+| Display name | Ich → Konto → Anzeigename ändern → the website's `/konto/name/`, which holds the name alone. `/konto/` itself, with the subscription, stays closed in the app (3.1.3(f)) | `NameChange.swift`, `BlogLinks.isPurchase`, iphoneblog-wordpress |
 | Account deletion (5.1.1(v)) | Ich → Konto → Konto löschen → the website's `/konto/loeschen/` | `AccountDeletionView.swift`, iphoneblog-wordpress |
 | Privacy manifest | `PrivacyInfo.xcprivacy` in the app, the notification extension and ChatKit | below |
 | Push permission | Asked on the first visit to #one-Chat, after one sentence; not at sign-in | `PushPrimer.swift` |

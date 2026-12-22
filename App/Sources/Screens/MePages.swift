@@ -232,6 +232,7 @@ struct MePageView: View {
 
     @ViewBuilder private var account: some View {
         SettingsGroup {
+            NameChangeRow()
             LinkRow(label: "Konto auf iphoneblog.de", external: true) {
                 Task { if let url = await session.accountURL() { router.presentedURL = url } }
             }

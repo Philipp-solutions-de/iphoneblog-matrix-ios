@@ -29,7 +29,8 @@ final class ModerationUITests: XCTestCase {
     }
 
     /// Ich › Privatsphäre: the blocked list opens (empty for the test user) and the moderation
-    /// contact is there. Ich › Konto: the deletion screen says what goes before it opens the page.
+    /// contact is there. Ich › Konto: "Anzeigename ändern" opens its sheet, and the
+    /// deletion screen says what goes before it opens the page.
     func testIchHasBlockedListContactAndDeletion() throws {
         let app = try launch(["IPHONEBLOG_START_TAB": "me"])
         openPage(app, "me.page.privacy")
@@ -40,6 +41,12 @@ final class ModerationUITests: XCTestCase {
         app.buttons["Fertig"].tap()
         back(app)
         openPage(app, "me.page.account")
+        XCTAssertTrue(app.buttons["me.changeName"].waitForExistence(timeout: 20), "no Anzeigename ändern row")
+        attach(app, "account-page")
+        app.buttons["me.changeName"].tap()
+        XCTAssertTrue(app.navigationBars["Anzeigename ändern"].waitForExistence(timeout: 10), "the name page did not open")
+        attach(app, "change-name")
+        app.navigationBars["Anzeigename ändern"].buttons["Fertig"].tap()
         XCTAssertTrue(app.buttons["me.deleteAccount"].waitForExistence(timeout: 20), "no Konto löschen row")
         app.buttons["me.deleteAccount"].tap()
         XCTAssertTrue(app.buttons["me.deleteAccount.continue"].waitForExistence(timeout: 10))
