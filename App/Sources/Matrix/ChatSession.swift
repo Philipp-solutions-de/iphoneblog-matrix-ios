@@ -110,6 +110,8 @@ final class ChatSession: ObservableObject, ChatHost {
     func start() async throws {
         StartTrace.mark("session start")
         if syncService == nil {
+            // Asks for nothing yet: "Gespeichert" is read when a list or a player shows it.
+            SavedVideos.shared.attach(to: self)
             // The send queue reports how far an upload is; the message row shows it as a bar.
             client.enableSendQueueUploadProgress(enable: true)
             // Offline mode: on a network error or a server that is down, the SDK waits and
@@ -589,6 +591,7 @@ final class ChatSession: ObservableObject, ChatHost {
         stopped = true
         readPushes.detach()
         articleReads.stop()
+        SavedVideos.shared.detach(from: self)
         authGuard.cancel()
         restartTask?.cancel()
         await syncService?.stop()

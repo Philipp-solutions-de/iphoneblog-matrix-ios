@@ -420,8 +420,8 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
         let filter = app.segmentedControls["videos.filter"]
         XCTAssertTrue(filter.exists, "no filter on top")
-        // hub#87: "Video" and "Wochenrückblick", the page called "#one" either way.
-        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Video", "Wochenrückblick"])
+        // hub#87: "Video" and "Wochenrückblick", the page called "#one" either way; hub#153: "Gespeichert".
+        XCTAssertEqual(filter.buttons.allElementsBoundByIndex.map(\.label), ["Video", "Wochenrückblick", "Gespeichert"])
         XCTAssertTrue(filter.buttons["Video"].isSelected, "Video is not the start")
         XCTAssertEqual(app.staticTexts["videos.title"].label, "#one")
         XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.label.contains("Podcast") }, "a podcast under Video")
@@ -433,6 +433,104 @@ final class OneHubUITests: XCTestCase {
         filter.buttons["Video"].tap()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.label.contains("Podcast") }, "a podcast under Video")
+    }
+
+    /// "Gespeichert" (hub#153): empty with one line; a long press on a row and the player's bookmark
+    /// save, last saved first; the account keeps it, another device's save shows, one that no longer
+    /// exists is left out and stays stored, and the bookmark removes again. Light and dark.
+    func testAVideoSavedForLater() throws {
+        let type = "de.iphoneblog.saved_videos"
+        let me = try TestServer.signIn(1)
+        defer { me.signOut() }
+        try me.setAccountData(type, ["version": 1, "videos": [String: Any]()])
+        let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
+        let all = app.buttons["one.videos.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 120))
+        all.tap()
+        let rows = app.buttons.matching(identifier: "videos.row")
+        let filter = app.segmentedControls["videos.filter"]
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        filter.buttons["Gespeichert"].tap()
+        XCTAssertTrue(app.staticTexts["videos.empty"].waitForExistence(timeout: 5), "no empty state")
+        XCTAssertEqual(app.staticTexts["videos.empty"].label, "Speichere Videos mit dem Lesezeichen.")
+        save(app, "saved-empty")
+
+        // A long press on Folge 525.
+        filter.buttons["Video"].tap()
+        let row = rows.matching(NSPredicate(format: "label CONTAINS 'Folge 525'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1.2)
+        let keep = app.buttons["Für später speichern"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5), "no save in the row's menu")
+        save(app, "saved-menu")
+        keep.tap()
+        XCTAssertTrue(waitForLabel(row, "Gespeichert"), "the row does not say it is saved: \(row.label)")
+
+        // The bookmark in the podcast's player.
+        filter.buttons["Wochenrückblick"].tap()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        rows.firstMatch.tap()
+        let bookmark = app.buttons["episode.save"]
+        XCTAssertTrue(bookmark.waitForExistence(timeout: 10), "no bookmark in the player")
+        XCTAssertEqual(bookmark.label, "Für später speichern")
+        XCTAssertGreaterThanOrEqual(min(bookmark.frame.width, bookmark.frame.height), 44)
+        bookmark.tap()
+        XCTAssertTrue(waitForLabel(bookmark, "Aus Gespeichert entfernen"), bookmark.label)
+        save(app, "saved-podcast-player")
+        app.buttons["episode.close"].tap()
+
+        // Last saved first, and on the server.
+        filter.buttons["Gespeichert"].tap()
+        XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 10), "not both saved ones")
+        XCTAssertTrue(rows.element(boundBy: 0).label.contains("Podcast") && rows.element(boundBy: 1).label.contains("Folge 525"),
+                      "\(rows.allElementsBoundByIndex.map(\.label))")
+        var videos = try XCTUnwrap(stored(me, type) { $0.count == 2 }, "the account does not have both")
+        XCTAssertEqual(videos["90876"]?["published"] as? String, "2026-11-03T18:30:00Z")
+
+        // Another device saves Folge 527 and a post that no longer exists.
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        videos["91234"] = ["saved": true, "ts": now + 1000, "published": "2026-11-17T06:00:00Z"]
+        videos["12345"] = ["saved": true, "ts": now + 2000, "published": "2026-11-01T06:00:00Z"]
+        try me.setAccountData(type, ["version": 1, "videos": videos])
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 30), "the other device's save does not show")
+        XCTAssertTrue(rows.element(boundBy: 0).label.contains("Folge 527"), rows.element(boundBy: 0).label)
+        XCTAssertEqual(rows.count, 3)
+        save(app, "saved-list")
+
+        // Removed with the video player's bookmark.
+        rows.element(boundBy: 0).tap()
+        XCTAssertTrue(waitForLabel(bookmark, "Aus Gespeichert entfernen"), "the video's page does not say it is saved")
+        save(app, "saved-video-player")
+        bookmark.tap()
+        XCTAssertTrue(waitForLabel(bookmark, "Für später speichern"), bookmark.label)
+        app.swipeDownTheVideo()
+        let gone = rows.matching(NSPredicate(format: "label CONTAINS 'Folge 527'")).firstMatch
+        XCTAssertTrue(gone.waitForNonExistence(timeout: 10), "the removed one is still listed")
+        videos = try XCTUnwrap(stored(me, type) { $0["91234"]?["saved"] as? Bool == false }, "the account does not know of the removal")
+        XCTAssertEqual(videos["12345"]?["saved"] as? Bool, true, "the entry without an episode was dropped")
+        app.terminate()
+
+        // Kept over a new start, in dark.
+        let dark = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_APPEARANCE": "dark"])
+        XCTAssertTrue(dark.buttons["one.videos.all"].waitForExistence(timeout: 120))
+        dark.buttons["one.videos.all"].tap()
+        dark.segmentedControls["videos.filter"].buttons["Gespeichert"].tap()
+        XCTAssertTrue(dark.buttons.matching(identifier: "videos.row").element(boundBy: 1).waitForExistence(timeout: 20), "the list is gone after a new start")
+        save(dark, "saved-list-dark")
+    }
+
+    private func waitForLabel(_ element: XCUIElement, _ text: String) -> Bool {
+        let holds = expectation(for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: element)
+        return XCTWaiter.wait(for: [holds], timeout: 10) == .completed
+    }
+
+    /// The account's saved videos once they are as asked for, or nil after 20 seconds.
+    private func stored(_ user: TestServer, _ type: String, _ done: ([String: [String: Any]]) -> Bool) throws -> [String: [String: Any]]? {
+        for _ in 0..<20 {
+            if let videos = try user.accountData(type)?["videos"] as? [String: [String: Any]], done(videos) { return videos }
+            sleep(1)
+        }
+        return nil
     }
 
     /// "Sortieren" offers "Beliebteste zuerst" (Thorsten, 2026-12-06: "nach Popularität"): the
