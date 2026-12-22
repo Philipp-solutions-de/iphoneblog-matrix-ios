@@ -102,7 +102,12 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     static func fill(from item: NotificationItem, bots: Set<String>) -> PushFill {
-        let sender = item.senderInfo.displayName ?? "Jemand"
+        let sender: String
+        if case .timeline(let event) = item.event {
+            sender = PushText.senderName(item.senderInfo.displayName, userID: event.senderId())
+        } else {
+            sender = item.senderInfo.displayName.map(UserIDText.shortening) ?? "Jemand"
+        }
         let room = item.roomInfo.displayName
         var fill = PushFill()
         let fromBot: Bool
@@ -145,7 +150,7 @@ final class NotificationService: UNNotificationServiceExtension {
               let sender = event["sender"] as? String else { return nil }
         async let member = get("rooms", roomID, "state", "m.room.member", sender)
         async let name = get("rooms", roomID, "state", "m.room.name", "")
-        let senderName = await member?["displayname"] as? String ?? PushText.localPart(sender)
+        let senderName = PushText.senderName(await member?["displayname"] as? String, userID: sender)
         let roomName = await name?["name"] as? String
         let fromBot = SharedStorage.bots.contains(sender)
         let threadID = PushText.threadRoot(ofContent: content)
@@ -172,13 +177,13 @@ final class NotificationService: UNNotificationServiceExtension {
         case .text(let c): PushText.plain(body: c.body, formattedBody: html(c.formatted))
         case .notice(let c): PushText.plain(body: c.body, formattedBody: html(c.formatted))
         case .emote(let c): "* " + PushText.plain(body: c.body, formattedBody: html(c.formatted))
-        case .image(let c): c.caption ?? "Bild"
+        case .image(let c): PushText.caption(c.caption, formattedBody: html(c.formattedCaption))
         case .video: "Video"
         case .audio: "Audio"
         case .file(let c): c.filename
         case .gallery: "Bilder"
         case .location: "Standort"
-        case .other(_, let body): body
+        case .other(_, let body): UserIDText.shortening(body)
         }
     }
 

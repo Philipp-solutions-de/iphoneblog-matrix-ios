@@ -80,6 +80,31 @@ final class ShownUserIDUITests: XCTestCase {
         XCTAssertFalse(texts(app, containing: other.userID).firstMatch.exists, "the reaction list shows \(other.userID)")
     }
 
+    /// hub#138: someone without a display name types.
+    func testTypingLineShowsNoServerPart() throws {
+        let other = try TestServer.signIn(2)
+        defer { other.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let name = try other.displayName()
+        try other.setDisplayName("")
+        addTeardownBlock { try? TestServer.signIn(2).setDisplayName(name ?? "") }
+        let localpart = String(other.userID.dropFirst().prefix { $0 != ":" })
+        let stamp = "Gleich mehr \(Int(Date().timeIntervalSince1970))"
+        _ = try other.send(stamp, in: room)
+
+        let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
+        let last = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", stamp)).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 120), "message not shown")
+        try other.setTyping(true, in: room)
+        let line = texts(app, containing: "schreibt…").firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), "no typing line")
+        sleep(1)
+        shot(app, "Tippzeile")
+        XCTAssertEqual(line.label, "@\(localpart) schreibt…")
+        XCTAssertFalse(texts(app, containing: other.userID).firstMatch.exists, "a label shows \(other.userID)")
+        try other.setTyping(false, in: room)
+    }
+
     func testMentionListShowsTheIDWithoutTheServer() throws {
         let me = try TestServer.signIn(1)
         let other = try TestServer.signIn(2)

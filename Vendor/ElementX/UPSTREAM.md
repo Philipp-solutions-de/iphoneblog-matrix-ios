@@ -8,7 +8,7 @@ Why we reuse it and how it fits the app: docs/architecture.md, "Reuse before wri
 |---|---|
 | Upstream | https://github.com/element-hq/element-x-ios, tag in `UPSTREAM.tag` (today `release/26.11.0`) |
 | Copied | the paths in `paths.txt` (427 Swift files, about 48,000 lines, plus Compound, strings and assets) |
-| Our edits | `patches/` (one patch per upstream file, 66 today) and `Shim/` (our own files) |
+| Our edits | `patches/` (one patch per upstream file, 76 today) and `Shim/` (our own files) |
 | App side | `Adapter/ElementXChatScreens.swift`, the one file the app target compiles |
 
 ## The layout

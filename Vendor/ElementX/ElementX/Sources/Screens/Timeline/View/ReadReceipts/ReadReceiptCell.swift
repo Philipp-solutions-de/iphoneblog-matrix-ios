@@ -14,14 +14,13 @@ struct ReadReceiptCell: View {
     let mediaProvider: MediaProviderProtocol?
     
     private var title: String {
-        memberState?.displayName ?? readReceipt.userID
+        // iPhoneBlog: never the server part of an ID (UserIDText)
+        UserIDText.name(memberState?.displayName, userID: readReceipt.userID)
     }
     
     private var subtitle: String {
-        guard title != readReceipt.userID else {
-            return ""
-        }
-        return readReceipt.userID
+        let shownID = UserIDText.shownID(readReceipt.userID) // iPhoneBlog: as the title
+        return title != shownID ? shownID : ""
     }
     
     var body: some View {

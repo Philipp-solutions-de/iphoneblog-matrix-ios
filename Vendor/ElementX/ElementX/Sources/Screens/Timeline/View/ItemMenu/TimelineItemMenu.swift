@@ -179,7 +179,7 @@ private struct VerifiedUserSendFailureView: View {
         self.action = action
         
         let userIDs = failure.affectedUserIDs
-        memberDisplayName = userIDs.first.map { members[$0]?.displayName ?? $0 } ?? ""
+        memberDisplayName = userIDs.first.map { UserIDText.name(members[$0]?.displayName, userID: $0) } ?? "" // iPhoneBlog: no server part
         isYou = ownUserID == userIDs.first
     }
     

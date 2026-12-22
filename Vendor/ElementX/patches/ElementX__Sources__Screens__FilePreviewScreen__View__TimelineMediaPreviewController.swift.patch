@@ -1,0 +1,11 @@
+--- a/ElementX/Sources/Screens/FilePreviewScreen/View/TimelineMediaPreviewController.swift
++++ b/ElementX/Sources/Screens/FilePreviewScreen/View/TimelineMediaPreviewController.swift
+@@ -390,7 +390,7 @@
+     private var content: some View {
+         if let mediaItem = currentItem.mediaItem {
+             VStack(spacing: 0) {
+-                Text(mediaItem.sender.displayName ?? mediaItem.sender.id)
++                Text(UserIDText.name(mediaItem.sender.displayName, userID: mediaItem.sender.id)) // iPhoneBlog: no server part
+                     .font(.compound.bodySMSemibold)
+                     .foregroundStyle(.compound.textPrimary)
+                 Text(mediaItem.timestamp.formatted(date: .abbreviated, time: .omitted))

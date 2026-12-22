@@ -58,6 +58,10 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     var typingMembersPublisher: CurrentValuePublisher<[String], Never> {
         typingMembersSubject.asCurrentValuePublisher()
     }
+
+    // iPhoneBlog: who is typing, by ID, and their names from the member list (ChatTypingNames).
+    private let typingUserIDsSubject = CurrentValueSubject<[String], Never>([])
+    private var typingNamesCancellable: AnyCancellable?
     
     private let identityStatusChangesSubject = CurrentValueSubject<[IdentityStatusChange], Never>([])
     var identityStatusChangesPublisher: CurrentValuePublisher<[IdentityStatusChange], Never> {
@@ -750,20 +754,20 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     // MARK: - Private
     
     private func subscribeToTypingNotifications() {
+        // iPhoneBlog: never the full ID; the name follows once the member list is loaded
+        // (updateMembers, already under way since init, so no request of its own).
+        let displayNames = membersSubject.map { members -> ChatTypingNames.Lookup in
+            { userID in members.first { $0.userID == userID }?.displayName }
+        }
+        typingNamesCancellable = ChatTypingNames.publisher(typing: typingUserIDsSubject, displayNames: displayNames)
+            .sink { [weak self] in self?.typingMembersSubject.send($0) }
+        
         typingNotificationObservationToken = room.subscribeToTypingNotifications(listener: SDKListener.onMainActor { [weak self] typingUserIDs in
             guard let self else { return }
             
             MXLog.info("Received typing notification update, typingUsers: \(typingUserIDs)")
             
-            let typingMembers = typingUserIDs.compactMap { userID in
-                if let member = self.membersPublisher.value.first(where: { $0.userID == userID }) {
-                    return member.displayName ?? member.userID
-                } else {
-                    return userID
-                }
-            }
-            
-            typingMembersSubject.send(typingMembers)
+            typingUserIDsSubject.send(typingUserIDs) // iPhoneBlog: the names come from ChatTypingNames
         })
     }
     
