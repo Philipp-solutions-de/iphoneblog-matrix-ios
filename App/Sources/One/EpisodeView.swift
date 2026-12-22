@@ -112,6 +112,9 @@ private struct EpisodePage: View {
     @ObservedObject private var progress = PlaybackProgress.shared
 
     @State private var notesOpen = false
+    @State private var commentsOpen = false
+    /// The video in full screen over the open description or comments (hub#170).
+    @State private var fullOverSheet = false
     /// Closes the page (Router.minimizePage).
     let collapse: () -> Void
     /// How far the video has been pulled down. From the first point the page around it goes and
@@ -196,7 +199,7 @@ private struct EpisodePage: View {
                         .padding(.top, 12)
                 }
 
-                EpisodeCommentsTeaser(episode: episode, router: router)
+                EpisodeCommentsTeaser(episode: episode, router: router, sheet: $commentsOpen, fullScreen: sheetFullScreen)
                     .padding(.top, 12)
 
                 // An article's video is no #one episode: nothing follows it (ios#369).
@@ -214,8 +217,8 @@ private struct EpisodePage: View {
             // Only once it plays: a UIKit view under the poster would take its tap.
             if player.started {
                 BrandVideoPlayer(model: player, autoplayControl: !episode.isArticleVideo,
-                                 minimize: { minimize() },
-                                 next: nextEpisode.map { next in { router.openEpisodeInPlace(next) } })
+                                 minimize: { minimize() }, next: playNext,
+                                 overSheet: notesOpen || commentsOpen ? $fullOverSheet : nil)
             } else {
                 Button { player.play() } label: {
                     EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
@@ -278,6 +281,16 @@ private struct EpisodePage: View {
         return UpNext.pick(after: episode, in: EpisodesModel.current?.episodes ?? []) { progress.entry($0.videoID)?.finished == true }.first
     }
 
+    /// The player's next button.
+    private var playNext: (() -> Void)? {
+        nextEpisode.map { next in { router.openEpisodeInPlace(next) } }
+    }
+
+    /// What the page's sheets present when the video goes to full screen over them.
+    private var sheetFullScreen: FullScreenVideo {
+        FullScreenVideo(isPresented: $fullOverSheet, model: player, autoplayControl: !episode.isArticleVideo, next: playNext)
+    }
+
     /// The meta line and the first lines of the show notes in one box; "…mehr" opens them whole
     /// in a sheet, as YouTube's description.
     private var descriptionBox: some View {
@@ -335,6 +348,7 @@ private struct EpisodePage: View {
                 }
             }
             .underTheVideo()
+            .modifier(sheetFullScreen)
         }
     }
 

@@ -1,0 +1,100 @@
+import XCTest
+
+/// The episode page with something else on screen: a sheet of the page.
+/// iPhone and iPad (`DEVICE_TYPE="iPad Pro 11-inch (M5)" scripts/build.sh ui`).
+/// Episodes from the bundled fixture, playing the bundled sample.
+final class EpisodePageUITests: XCTestCase {
+    private var onPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    override func tearDown() {
+        XCUIDevice.shared.orientation = .portrait
+        super.tearDown()
+    }
+
+    /// The double arrow makes the video full screen at once while the description or the comments
+    /// are open; it waited until they closed (hub#170). Leaving full screen shows them again.
+    func testFullScreenOpensOverTheDescriptionAndTheComments() throws {
+        let app = try launch()
+        try openVideo(app)
+        pause(app)
+        let sheets = [("episode.description", app.navigationBars["Beschreibung"], "description"),
+                      ("episode.comments", app.otherElements["episode.comments.sheet"], "comments")]
+        for (box, sheet, name) in sheets {
+            app.buttons[box].tap()
+            XCTAssertTrue(sheet.waitForExistence(timeout: 5), "the \(name) did not open")
+            sleep(1) // the sheet comes to rest under the video
+            save("fullscreen-\(name)-1-open")
+            let enter = app.buttons["Vollbild"].firstMatch, leave = app.buttons["Vollbild verlassen"].firstMatch
+            XCTAssertTrue(enter.exists, "no double arrow above the \(name)")
+            // Its place, not the element: XCTest calls everything beside an open sheet covered.
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: enter.frame.midX, dy: enter.frame.midY)).tap()
+            let opened = leave.waitForExistence(timeout: 5)
+            sleep(1) // the turn to landscape
+            save("fullscreen-\(name)-2-after-the-tap")
+            XCTAssertTrue(opened, "the double arrow does nothing while the \(name) is open")
+            XCTAssertTrue(leave.waitUntilHittable(timeout: 5), "the \(name) lies over the full-screen video")
+            app.buttons.matching(NSPredicate(format: "identifier == 'player.fullscreen' AND label == 'Vollbild verlassen'")).firstMatch.tap()
+            XCTAssertTrue(leave.waitForNonExistence(timeout: 5), "full screen stays")
+            XCTAssertTrue(sheet.waitForExistence(timeout: 5), "the \(name) went away with full screen")
+            sleep(1)
+            save("fullscreen-\(name)-3-back")
+            app.buttons["Schließen"].firstMatch.tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "the \(name) stayed")
+            XCTAssertFalse(leave.waitForExistence(timeout: 2), "the video went to full screen again as the \(name) closed")
+        }
+    }
+
+    // MARK: Helpers
+
+    private func launch(_ extra: [String: String] = [:]) throws -> XCUIApplication {
+        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
+        var own = ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1",
+                   // Pictures in dark, too: TEST_RUNNER_IPHONEBLOG_APPEARANCE=dark.
+                   "IPHONEBLOG_APPEARANCE": env["IPHONEBLOG_APPEARANCE"] ?? ""]
+        // The iPad's wide window opens on the Mediathek by itself.
+        if !onPad { own.merge(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"]) { $1 } }
+        return TestApp.launch(own.merging(extra) { $1 }, arguments: TestApp.german + ["-pushPrimerShown", "YES"])
+    }
+
+    /// The newest video's page.
+    private func openVideo(_ app: XCUIApplication) throws {
+        let video = app.buttons.matching(identifier: onPad ? "mediathek.videos.episode" : "one.episode").firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 120), "no video")
+        video.tap()
+        XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 20), "no episode page")
+    }
+
+    /// Pauses the video: its controls then stay.
+    private func pause(_ app: XCUIApplication) {
+        let buttons = app.buttons.matching(identifier: "player.playPause")
+        let playing = buttons.matching(NSPredicate(format: "label == 'Pause'")).firstMatch
+        let paused = buttons.matching(NSPredicate(format: "label == 'Abspielen'")).firstMatch
+        // The picture's left part, beside the middle's buttons; the title starts 12 pt under it.
+        let height = app.staticTexts["episode.title"].frame.minY
+        let picture = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.2, dy: height * 0.55))
+        // It plays as it opens; until then the button says "Abspielen", too.
+        _ = playing.waitForExistence(timeout: 15)
+        for _ in 0..<5 {
+            // By place: the controls may go between the look and the tap, which then brings them back.
+            if playing.exists { picture.withOffset(CGVector(dx: app.frame.width * 0.3, dy: 0)).tap() } else { picture.tap() }
+            guard paused.waitForExistence(timeout: 2) else { continue }
+            // It may have run out instead (a slow Mac): then the next one waits to start.
+            let cancel = app.buttons["Abbrechen"].firstMatch
+            if cancel.exists { cancel.tap() }
+            return
+        }
+        XCTFail("the video does not pause")
+    }
+
+    private func save(_ name: String) {
+        // The screen, not the app: a landscape app.screenshot() comes out cropped.
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "\(onPad ? "ipad" : "iphone")-\(name)"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

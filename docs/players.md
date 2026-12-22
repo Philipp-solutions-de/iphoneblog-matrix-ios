@@ -58,7 +58,8 @@ player and Picture in Picture. Decided with Thorsten on 2026-12-09, after YouTub
 
 - **Video page** (`EpisodePage`): the video pinned at the top, black behind the status bar; under
   it title, description (five lines, "mehr" opens a sheet), comments, "Als Nächstes". Sheets
-  open right under the video, which plays on.
+  open right under the video, which plays on. Full screen works over an open sheet at once; the
+  sheet is there again afterwards (hub#170).
 - **Podcast page** (`AudioPageLayer` with `AudioEpisodePage`): cover, notes, transcript; the
   chevron and a top bar to swipe down.
 - **Comments**: the article's discussion thread, newest first; members write at the foot.
