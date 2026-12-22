@@ -14,7 +14,8 @@ final class Router: ObservableObject {
     /// `foyer`, `threads`, `tv`: the wide layout only (an iPad's regular-width window, `wide`):
     /// the web chat's sidebar plus the Mediathek as "Mediathek" (Thorsten, 2026-12-10). There they
     /// take the place of "one". The iPhone keeps at most 5 tabs.
-    enum Tab: Hashable, CaseIterable {
+    /// The raw value is what the app keeps as the last tab (`lastTabKey`): never rename a case's.
+    enum Tab: String, Hashable, CaseIterable {
         case blog, chat, foyer, threads, forYou, mediathek, me
         case search
     }
@@ -140,13 +141,114 @@ final class Router: ObservableObject {
         }
     }
 
-    @Published var places = Places()
+    @Published var places = Places() {
+        didSet {
+            // Whether #one had its room open (Chat over the hub), kept with the last tab (hub#144).
+            guard signedIn, remembersTab else { return }
+            let inChat = places.chatPath.first == .chat
+            if inChat != defaults.bool(forKey: Self.lastInChatKey) { defaults.set(inChat, forKey: Self.lastInChatKey) }
+        }
+    }
 
     @Published var tab: Tab = Router.startTab {
         didSet {
             if !visitedTabs.contains(tab) { visitedTabs.insert(tab) }
             if tab != oldValue { TabSwitchTrace.began("\(tab)") }
+            // Anything but the launch's own choice ends it: the reader, a push, a link.
+            if tab != launchPick { launchPick = nil }
+            if signedIn, remembersTab, tab != .search, tab != oldValue {
+                defaults.set(tab.rawValue, forKey: Self.lastTabKey)
+            }
         }
+    }
+
+    // MARK: - The start tab (ios#541)
+
+    /// The last tab a signed-in reader chose, reopened at the next launch (Thorsten, 2026-12-21:
+    /// "merken wo der User zuletzt war").
+    static let lastTabKey = "app.lastTab"
+    /// #one had its room open, not the hub: the next launch opens the room again, the last one
+    /// read (`lastRoomKey`). The Foyer opens that room by itself.
+    static let lastInChatKey = "app.lastInChat"
+    /// Where the last tab is kept: the standard defaults, a suite of their own in unit tests.
+    private let defaults: UserDefaults
+    /// The app keeps and reopens the last tab: always in a Release build; in a debug build not in
+    /// a UI test, screenshot or performance run (`Router.remembersTabByDefault`).
+    let remembersTab: Bool
+    /// Someone is signed in (AppModel sets it): only their tab changes are kept.
+    var signedIn = false
+    /// The tab kept by the last launch, read once as this launch chose its tab.
+    private var launchSaved: Tab?
+    /// The last launch left #one with its room open (`lastInChatKey`).
+    private var launchInChat = false
+    /// The tab this launch chose, while nothing else has moved the app: the reader's tap, a push
+    /// or a link clears it. While it is set, a layout or membership that settles later chooses
+    /// again (a first launch learns the membership after the sync, an iPad its wide layout when
+    /// the window appears).
+    private var launchPick: Tab?
+
+    /// The tab a signed-in launch opens on: the kept tab where this layout and role have it,
+    /// otherwise #one, in the wide layout the Mediathek (Thorsten, 2026-12-21). `wide` is
+    /// `Router.wide` (a member's wide layout), `member` `Router.isMember`. A kept tab this
+    /// layout does not have is mapped as `wide`'s didSet maps it; the search never reopens.
+    static func launchTab(saved: Tab?, wide: Bool, member: Bool) -> Tab {
+        let fallback: Tab = wide ? .mediathek : .chat
+        guard let saved else { return fallback }
+        switch saved {
+        case .blog: return .blog
+        case .chat: return wide ? .foyer : .chat
+        case .foyer, .threads, .mediathek: return wide ? saved : .chat
+        case .forYou: return member ? .forYou : fallback
+        // Ich is a sheet in the wide layout, not a tab.
+        case .me: return member && !wide ? .me : fallback
+        case .search: return fallback
+        }
+    }
+
+    /// A signed-in launch, before the session shows (AppModel): the tab to open on. A push or a
+    /// link that arrives afterwards still opens where it goes. Not in debug runs whose start tab
+    /// a switch sets (IPHONEBLOG_START_TAB wins) or that do not remember tabs.
+    func openSignedInLaunch() {
+        guard remembersTab, !Self.startTabSet else { return }
+        launchSaved = defaults.string(forKey: Self.lastTabKey).flatMap(Tab.init(rawValue:))
+        // #one's room counts where #one opens: kept as the last tab, or the default nothing was
+        // kept against (a first launch's #one, left in a room, saved no tab).
+        launchInChat = (launchSaved ?? .chat) == .chat && defaults.bool(forKey: Self.lastInChatKey)
+        // The launch's choice replaces the wide layout's own first Mediathek.
+        openedWide = true
+        chooseLaunchTab()
+    }
+
+    /// The launch's tab for the layout and membership known now.
+    private func chooseLaunchTab() {
+        let pick = Self.launchTab(saved: launchSaved, wide: wide, member: isMember)
+        // #one as it was left: its last room open, not the hub (hub#144).
+        if pick == .chat, launchInChat, currentRoomID != nil, places.chatPath.isEmpty { places.chatPath = [.chat] }
+        launchPick = pick
+        tab = pick
+    }
+
+    /// A debug run's IPHONEBLOG_START_TAB: it opens that tab, never the kept one.
+    private static var startTabSet: Bool {
+        #if DEBUG
+        return TestSwitches.value("IPHONEBLOG_START_TAB") != nil
+        #else
+        return false
+        #endif
+    }
+
+    /// Release builds keep the last tab. A debug build does too, but not in a run the test tools
+    /// started (any IPHONEBLOG_ switch: UI tests, screenshots, performance runs), so no test
+    /// opens on a tab an earlier run kept. IPHONEBLOG_REMEMBER_TAB=1 turns it on for the UI test
+    /// of the kept tab; =fresh also forgets the kept tab first, as a first launch would have none.
+    nonisolated static var remembersTabByDefault: Bool {
+        #if DEBUG
+        let env = TestSwitches.environment
+        if let remember = env["IPHONEBLOG_REMEMBER_TAB"] { return remember == "1" || remember == "fresh" }
+        return !env.keys.contains { $0.hasPrefix("IPHONEBLOG_") }
+        #else
+        return true
+        #endif
     }
     /// The tabs shown so far: a tab's screens are built when it is first shown, not at launch
     /// (MainView, 2026-11-21, docs/performance.md).
@@ -205,8 +307,11 @@ final class Router: ObservableObject {
     @Published var wide = false {
         didSet {
             guard wide != oldValue else { return }
-            // The wide layout opens on the Mediathek (Thorsten, 2026-12-10): once per launch, when
-            // membership makes the layout wide and the reader is still on the start tab.
+            // The launch's tab for the layout now known, while the reader has not moved (ios#541).
+            if launchPick != nil { return chooseLaunchTab() }
+            // Otherwise (a sign-in after launch, a run that keeps no tab) the wide layout opens on
+            // the Mediathek (Thorsten, 2026-12-10), once per launch, when membership makes the
+            // layout wide and the reader is still on the start tab.
             if wide, !openedWide {
                 openedWide = true
                 if tab == Self.startTab, tab == .blog { tab = .mediathek }
@@ -258,6 +363,7 @@ final class Router: ObservableObject {
     /// discussion, then to the Blog list, and on the list to its top (ios#371 on the iPad, ios#481
     /// on the iPhone too, as iOS tabs do; the iPhone's logo stays a second way).
     func select(_ new: Tab) {
+        launchPick = nil
         if new == tab, new == .blog {
             if places.blogPath.isEmpty { blogHome?() } else { places.blogPath = [] }
         }
@@ -328,14 +434,26 @@ final class Router: ObservableObject {
     /// ChatSession whenever membership changes, so the tabs follow without a restart.
     @Published var isMember = false {
         didSet {
+            // The launch's tab for the membership now known (a first launch learns it after the
+            // sync), while the reader has not moved (ios#541).
+            if isMember != oldValue, launchPick != nil { return chooseLaunchTab() }
             if !isMember, tab == .forYou || tab == .me || Self.wideTabs.contains(tab) { tab = .chat }
         }
     }
 
     /// Debug screenshot runs open a discussion (IPHONEBLOG_START_DISCUSSION=<root event>), a room
     /// (IPHONEBLOG_START_ROOM=<room>) or a thread (IPHONEBLOG_START_THREAD=<room>|<root event>).
-    init() {
+    /// `defaults` keeps the last tab, and `remembersTab` says whether the app keeps and reopens
+    /// it (unit tests pass their own).
+    init(defaults: UserDefaults = .standard, remembersTab: Bool = Router.remembersTabByDefault) {
+        self.defaults = defaults
+        self.remembersTab = remembersTab
         #if DEBUG
+        // The UI test of the kept tab starts as a first launch would, with none kept.
+        if TestSwitches.value("IPHONEBLOG_REMEMBER_TAB") == "fresh" {
+            defaults.removeObject(forKey: Self.lastTabKey)
+            defaults.removeObject(forKey: Self.lastInChatKey)
+        }
         applyStart(TestSwitches.environment, atLaunch: true)
         #endif
     }
@@ -357,6 +475,7 @@ final class Router: ObservableObject {
             watching = nil
             videoRequest = nil
             places = Places()
+            launchPick = nil
             tab = Router.tab(named: env["IPHONEBLOG_START_TAB"])
         }
         if let root = env["IPHONEBLOG_START_DISCUSSION"], !root.isEmpty {
@@ -394,7 +513,9 @@ final class Router: ObservableObject {
     }
     #endif
 
-    /// Blog, except in debug screenshot runs (IPHONEBLOG_START_TAB=blog|chat|foryou|me).
+    /// The tab before anyone is known: the Blog, where a signed-out reader stays; a signed-in
+    /// launch then chooses its own (`openSignedInLaunch`). Debug screenshot and UI test runs set it
+    /// (IPHONEBLOG_START_TAB=blog|chat|foryou|me), and it wins there.
     private static var startTab: Tab {
         #if DEBUG
         return tab(named: TestSwitches.value("IPHONEBLOG_START_TAB"))
@@ -426,6 +547,8 @@ final class Router: ObservableObject {
     /// The Blog room has no room screen: its rooms and messages open the Blog tab's list, its
     /// threads the article's discussion there.
     func open(_ place: Place, from origin: Origin = .screen) {
+        // A push or a link wins over the launch's tab, even where it opens that same tab.
+        launchPick = nil
         let outside = origin == .outside
         // From "Für dich" the place goes on top of it, so back returns to "Für dich" (2026-12-06:
         // back from a thread landed in the room; issue 214: from a discussion in the Blog tab).
@@ -674,6 +797,11 @@ final class Router: ObservableObject {
 
     /// Back to a clean state after signing out; the Blog tab stays readable.
     func reset() {
+        // The next account starts as a first launch would, not on this one's last tab.
+        signedIn = false
+        launchPick = nil
+        defaults.removeObject(forKey: Self.lastTabKey)
+        defaults.removeObject(forKey: Self.lastInChatKey)
         watching = nil
         videoRequest = nil
         currentRoomID = nil

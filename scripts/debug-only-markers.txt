@@ -20,3 +20,5 @@ IPHONEBLOG_CONTACT_SHARE_URL
 .iphoneblog-perf-self-scroll
 # MatrixClientFactory.swift: the UI tests' HTTP proxy for the client (ThreadEchoUITests)
 IPHONEBLOG_MATRIX_HTTP_PROXY
+# Router.swift: the UI test of the kept start tab (ios#541)
+IPHONEBLOG_REMEMBER_TAB
