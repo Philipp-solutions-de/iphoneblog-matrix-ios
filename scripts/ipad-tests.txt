@@ -22,6 +22,8 @@ MediathekUITests/testFuerDichAlleGelesenIsReachable
 MediathekUITests/testLongPressOnFuerDichTabReadsEverything
 MediathekUITests/testMiniPlayerTakesRoomOnlyWhereItStands
 MediathekUITests/testAThreadInTheFoyerKeepsItsBarInTheCard
+# The thread menu in an open thread's card: its notifications go on and off again (hub#165)
+MediathekUITests/testTheOpenThreadsMenuSwitchesItsNotifications
 # The sidebar's share in portrait: 40 % on an iPad mini, unchanged elsewhere (ios#424)
 MediathekUITests/testSidebarShareInPortrait
 

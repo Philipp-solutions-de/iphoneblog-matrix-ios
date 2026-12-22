@@ -248,8 +248,48 @@ final class MediathekUITests: XCTestCase {
         try checkRoomLinkOpensTheRoom(app, shot: "threads-thread-room")
     }
 
-    /// On the iPad the Threads list's menu names a thread (its card has no header, Thorsten
-    /// 2026-12-10), with the same alert as the thread menu on the iPhone (#392).
+    /// An open thread on the iPad has its menu in the card (hub#165): "Mitteilungen für diesen
+    /// Thread" goes on and off again there, not only by a long press in the list.
+    func testTheOpenThreadsMenuSwitchesItsNotifications() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let me = try TestServer.signIn(1)
+        defer { me.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try me.send("Karte Menü \(stamp)", in: room)
+        try me.send("Antwort \(stamp)", in: room, thread: root)
+        let ruleID = "de.iphoneblog.thread.\(room).\(root)"
+        let app = try launch([:])
+        try openTab("Threads", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Karte Menü \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
+        row.tap()
+        let menu = app.buttons["thread.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 60), "no thread menu on the thread's card")
+        XCTAssertEqual(menu.label, "Thread-Menü")
+        checkMenuIsClearOfTheEdge(menu, in: app)
+        save(app, "threads-thread-menu")
+        for on in [true, false] {
+            menu.tap()
+            let toggle = app.descendants(matching: .any)["thread.notify"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no notification switch in the menu")
+            toggle.tap()
+            // A failed request proves neither: it is asked again.
+            let rule = NSPredicate { _, _ in (try? me.pushRules("underride")).map { ($0[ruleID] != nil) == on } ?? false }
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: rule, evaluatedWith: nil)], timeout: 20), .completed,
+                           on ? "the switch wrote no rule" : "the switch left the rule")
+        }
+    }
+
+    /// 44 points to tap, and off the card's edge, where the round button once sat under the
+    /// profile picture (Thorsten, 2026-12-10). The card ends 16 points before the window.
+    private func checkMenuIsClearOfTheEdge(_ menu: XCUIElement, in app: XCUIApplication) {
+        XCTAssertGreaterThanOrEqual(min(menu.frame.width, menu.frame.height), 43.5, "the menu's tap area is \(menu.frame)")
+        XCTAssertLessThanOrEqual(menu.frame.maxX, app.windows.firstMatch.frame.maxX - 16 - 10, "the menu sits on the card's edge: \(menu.frame)")
+    }
+
+    /// On the iPad the Threads list's menu names a thread too, with the same alert as the thread
+    /// menu (#392).
     func testTheThreadsListMenuNamesAThreadInTheAlert() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -306,7 +346,7 @@ final class MediathekUITests: XCTestCase {
             let summaries = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "2 Antworten"))
             XCTAssertTrue(summaries.firstMatch.waitForExistence(timeout: 60), "no thread summary")
             try XCTUnwrap(summaries.allElementsBoundByIndex.last { $0.isHittable }, "no thread summary on screen").tap()
-            let back = app.buttons["BackButton"], close = app.buttons["Thread schließen"]
+            let back = app.buttons["thread.back"], close = app.buttons["Thread schließen"]
             XCTAssertTrue(back.waitForExistence(timeout: 30) || close.exists, "the thread did not open")
             sleep(1)
             save(app, "foyer-thread-\(name)")
@@ -316,6 +356,12 @@ final class MediathekUITests: XCTestCase {
             let cardTop = app.staticTexts["Foyer"].firstMatch.frame.minY - 22
             XCTAssertGreaterThanOrEqual(button.frame.minY, cardTop + 4,
                                         "\(name): the bar's button is cut off: \(button.frame), card top \(cardTop)")
+            // The thread menu in the same line, right of the title and clear of the card's edge (hub#165).
+            let menu = app.buttons["thread.menu"], title = app.descendants(matching: .any)["thread.header"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 20) && menu.isHittable, "\(name): no thread menu in the card")
+            XCTAssertEqual(menu.frame.midY, button.frame.midY, accuracy: 2, "\(name): the menu is not in the header's line")
+            XCTAssertLessThanOrEqual(title.frame.maxX, menu.frame.minX, "\(name): the title runs under the menu")
+            checkMenuIsClearOfTheEdge(menu, in: app)
             app.terminate()
         }
     }

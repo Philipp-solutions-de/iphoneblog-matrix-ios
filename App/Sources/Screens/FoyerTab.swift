@@ -118,15 +118,10 @@ struct FoyerTab: View {
     /// The thread beside the room, with a close button where Slack has it.
     private func threadColumn(_ thread: Router.ThreadRoute) -> some View {
         NavigationStack {
-            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
+            ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router,
+                                 headerInPage: true, close: { router.places.foyerThread = nil })
                 .id(thread)
                 .miniPlayerRoom(router)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { router.places.foyerThread = nil } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel("Thread schließen")
-                    }
-                }
         }
     }
 
@@ -164,7 +159,7 @@ struct FoyerTab: View {
     }
 
     private func destination(_ route: Router.ChatRoute) -> some View {
-        chatRouteScreen(route, screens: ChatScreens.element, session: session, router: router)
+        chatRouteScreen(route, screens: ChatScreens.element, session: session, router: router, headerInPage: true)
     }
 }
 
@@ -344,9 +339,8 @@ struct ThreadsTab: View {
         } detail: {
             NavigationStack {
                 if let thread = router.places.threadsSelection {
-                    ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router)
-                        .modifier(CardChat())
-                        .overlay(alignment: .topTrailing) { ThreadRoomLink(thread: thread, session: session, router: router) }
+                    ResolvedThreadScreen(thread: thread, screens: ChatScreens.element, session: session, router: router,
+                                         onCard: true)
                         .id(thread)
                         .transition(.identity)
                         .miniPlayerRoom(router)

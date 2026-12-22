@@ -86,7 +86,7 @@ struct ThreadHeader: View {
 /// The way from a thread on an iPad card to its room (#381). The card has no header (CardChat;
 /// Thorsten, 2026-12-10), so a small "#Raum" capsule in its top trailing corner opens the room
 /// at the thread's start, as a tap on ThreadHeader does on iPhone. The name is in the list
-/// beside it.
+/// beside it. ThreadCardCorner puts it there, with the thread menu.
 struct ThreadRoomLink: View {
     let thread: Router.ThreadRoute
     @ObservedObject var session: ChatSession
@@ -116,10 +116,35 @@ struct ThreadRoomLink: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .padding(.top, 36)
-        .padding(.trailing, 16)
         .opacity(roomName.isEmpty ? 0 : 1)
         .accessibilityLabel("Im Raum zeigen, #\(roomName)")
         .accessibilityIdentifier("thread.room")
+    }
+}
+
+/// The top trailing corner of a thread's iPad card without a header (Threads, Für dich): the way to
+/// the room and, at the right end of the same line, the thread menu (hub#165). The card has no
+/// title to stand beside, by design (CardChat). Circle and capsule are 34 points high and 16
+/// clear of the card's edge; the tap area of the menu is 44, which the paddings make up for. A long
+/// room name is cut before the menu.
+struct ThreadCardCorner: View {
+    let thread: Router.ThreadRoute
+    let session: ChatSession
+    let router: Router
+    let isChecked: Bool
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ThreadRoomLink(thread: thread, session: session, router: router)
+            ThreadCardMenu(thread: thread, session: session, isChecked: isChecked)
+                .background {
+                    Circle().fill(.regularMaterial)
+                        .overlay(Circle().stroke(Color(.separator), lineWidth: 0.5))
+                        .frame(width: 34, height: 34)
+                }
+        }
+        .padding(.top, 31)
+        .padding(.trailing, 11)
+        .padding(.leading, 16)
     }
 }

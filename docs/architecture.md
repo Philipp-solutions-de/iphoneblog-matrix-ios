@@ -451,7 +451,7 @@ under articles do not ring.
 
 **Notifications for one thread** (ios#418, the web's chat-web#128). A thread is not a
 notification by default; a mention in it still is. "Mitteilungen für diesen Thread" in the
-thread's menu and in the Threads list's row menu writes an account push rule, so every device
+thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu writes an account push rule, so every device
 and the web follow it:
 
     kind        underride
