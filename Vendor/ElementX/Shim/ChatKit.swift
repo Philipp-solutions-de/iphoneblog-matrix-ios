@@ -181,6 +181,7 @@ public final class ChatKitSession {
         userSession = ChatUserSession(clientProxy: clientProxy, userSettings: settings)
         self.roomListService = roomListService
         emojiProvider = EmojiProvider(userSettings: settings)
+        EmojiCodes.load(from: emojiProvider)
         timelineControllerFactory = TimelineControllerFactory(userSettings: settings)
     }
 

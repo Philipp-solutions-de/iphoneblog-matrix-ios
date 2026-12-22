@@ -715,6 +715,12 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
                 let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count + spaced, length: 0)
                 state.bindings.selectedRange = newSelectedRange
             }
+        case let .emoji(emoji): // iphoneblog: hub#147; the list opens in the plain composer only
+            guard !EmojiCodeTyping.insert(emoji.emoji, text: state.bindings.plainComposerText.string),
+                  let result = EmojiCodes.inserting(emoji.emoji, into: state.bindings.plainComposerText,
+                                                          selectedRange: state.bindings.selectedRange) else { return }
+            state.bindings.plainComposerText = result.text
+            state.bindings.selectedRange = result.selectedRange
         }
     }
     

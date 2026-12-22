@@ -267,7 +267,7 @@
                  state.bindings.selectedRange = newSelectedRange
              }
          case let .room(room):
-@@ -579,12 +705,14 @@
+@@ -579,14 +705,22 @@
              
              if context.composerFormattingEnabled {
                  wysiwygViewModel.setMention(url: url.absoluteString, name: room.name, mentionType: .room)
@@ -282,8 +282,16 @@
 +                let newSelectedRange = NSRange(location: state.bindings.selectedRange.location - suggestion.rawSuggestionText.count + spaced, length: 0)
                  state.bindings.selectedRange = newSelectedRange
              }
++        case let .emoji(emoji): // iphoneblog: hub#147; the list opens in the plain composer only
++            guard !EmojiCodeTyping.insert(emoji.emoji, text: state.bindings.plainComposerText.string),
++                  let result = EmojiCodes.inserting(emoji.emoji, into: state.bindings.plainComposerText,
++                                                          selectedRange: state.bindings.selectedRange) else { return }
++            state.bindings.plainComposerText = result.text
++            state.bindings.selectedRange = result.selectedRange
          }
-@@ -656,9 +784,12 @@
+     }
+     
+@@ -656,9 +790,12 @@
          } else {
              let attributedString = NSMutableAttributedString(string: text)
              
@@ -297,7 +305,7 @@
              }
              
              let matches = MatrixEntityRegex.allUsersRegex.matches(in: attributedString.string)
-@@ -672,7 +803,7 @@
+@@ -672,7 +809,7 @@
          }
      }
      
@@ -306,7 +314,7 @@
          // Define the regex pattern
          let pattern = "\\[(.*?)\\]\\(https://matrix\\.to/#/(@.*?)\\)"
          
-@@ -697,7 +828,7 @@
+@@ -697,7 +834,7 @@
              let fullURLString = "https://matrix.to/#/\(userID)"
              
              if let url = URL(string: fullURLString) {
