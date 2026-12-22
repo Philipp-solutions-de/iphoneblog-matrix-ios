@@ -53,10 +53,12 @@ send and react with is kept on the chat server so the conversation can be shown;
 that as collected, so it is declared.
 
 **Data Used to Track You**: none. **Not collected**: a name (members have a nickname, under User
-ID); the phone number of "Kontaktdaten teilen" (`ContactShare.swift`), which is typed for one
-share, passed to the recipient by mail and stored nowhere, and which Apple's optional-disclosure
-exception also covers (optional, rare, not the app's purpose, typed in a form that shows the
-sender's account); purchases (Stripe on the website, not in the
+ID); the phone number of "Kontaktdaten senden" (`ContactShare.swift`): our server passes it to the
+recipient by mail and doesn't store it. The app fills it in next time from this device's keychain
+(`RememberedContacts.swift`), and what stays on the device is not collected in Apple's sense. The
+same holds for another email address typed there; Email Address is declared anyway. Apple's
+optional-disclosure exception is no second argument any more: it wants the sender's account shown
+in the form, and the form does not show it while another address is chosen; purchases (Stripe on the website, not in the
 app), location, contacts, browsing history, search history (the chat search sends the term to
 our server and keeps nothing), other usage data (no analytics or advertising data), and diagnostics: `MetricsReporter` reports only from
 TestFlight and Xcode builds, and the labels describe the App Store build. The push token is not a

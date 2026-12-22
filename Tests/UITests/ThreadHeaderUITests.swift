@@ -108,44 +108,6 @@ final class ThreadHeaderUITests: XCTestCase {
         XCTAssertLessThanOrEqual(header.frame.maxX, app.frame.width - 8, "the header runs off the screen: \(header.frame)")
     }
 
-    /// Inside a thread a right swipe does nothing: no thread icon, nothing opens. In the room
-    /// the right swipe still opens the message's thread (Philip, 2026-11-18).
-    func testRightSwipeDoesNothingInsideAThread() throws {
-        let other = try TestServer.signIn(2)
-        addTeardownBlock { other.signOut() }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let root = try other.send("Wisch Wurzel \(stamp)", in: room)
-        _ = try other.send("Wisch Antwort \(stamp)", in: room, thread: root)
-
-        let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
-        let composer = app.textViews["room-message_composer"].firstMatch
-        XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 120), "thread did not open")
-        XCTAssertTrue(composer.waitUntilHittable(timeout: 30), "the composer takes no tap")
-        // As SwipeUITests swipes: 30 % to 90 % of the width, fast, along the newest row.
-        let y = composer.frame.minY - 48
-        let row = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.3, dy: y))
-        row.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.9, dy: y)),
-                  withVelocity: .fast, thenHoldForDuration: 0.05)
-        sleep(2)
-        save(app, "thread-swipe")
-        XCTAssertTrue(app.descendants(matching: .any)["thread.header"].exists, "the thread screen changed")
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "thread.header").count, 1, "a second thread opened")
-
-        // In the room, the right swipe still answers in the thread.
-        app.tapBack()
-        let roomComposer = app.textViews["Nachricht an #Allgemein"]
-        XCTAssertTrue(roomComposer.waitForExistence(timeout: 30), "not back in the room")
-        // The swipe goes to the middle of the screen, where the room's rows must have settled
-        // after the pop; the composer is there before them (ios#405: waiting for it failed).
-        sleep(2)
-        let mid = app.frame.height * 0.5
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.3, dy: mid))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.9, dy: mid)),
-                   withVelocity: .fast, thenHoldForDuration: 0.05)
-        XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 15),
-                      "the right swipe in the room no longer opens the thread")
-    }
-
     /// A double tap on a message selects nothing and brings up no Writing Tools; "Text auswählen"
     /// in the long-press menu still selects (Philip, 2026-11-18; Alex wanted the menu item).
     func testDoubleTapSelectsNothingButTheMenuStillSelects() throws {

@@ -95,14 +95,28 @@ enum PushText {
         case "m.emote": return "* " + plain(body: body, formattedBody: html)
         case "m.image":
             // A caption is a body beside a filename; a bare image's body is its filename.
-            if let file = content["filename"] as? String, file != body, !body.isEmpty { return body }
+            if let file = content["filename"] as? String, file != body { return caption(body, formattedBody: html) }
             return "Bild"
         case "m.video": return "Video"
         case "m.audio": return "Audio"
         case "m.file": return content["filename"] as? String ?? body
         case "m.location": return "Standort"
-        default: return body.isEmpty ? "Neue Nachricht" : body
+        default: return body.isEmpty ? "Neue Nachricht" : UserIDText.shortening(body)
         }
+    }
+
+    /// A picture's caption as the push shows it, "Bild" without one: a mention in it is "@Name", as
+    /// in a text message, not a link with the full ID (hub#97).
+    static func caption(_ caption: String?, formattedBody: String?) -> String {
+        let text = plain(body: caption ?? "", formattedBody: formattedBody)
+        return text.isEmpty ? "Bild" : text
+    }
+
+    /// Who wrote it, for the push's title or subtitle: the display name, without the server part
+    /// should it be a full ID, else the part of the ID before the colon.
+    static func senderName(_ displayName: String?, userID: String) -> String {
+        guard let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty else { return localPart(userID) }
+        return UserIDText.name(displayName, userID: userID)
     }
 
     /// "anna" for "@anna:iphoneblog.de": a sender whose display name is not to be had.

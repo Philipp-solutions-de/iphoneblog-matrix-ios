@@ -60,6 +60,7 @@ final class AppModel: ObservableObject {
     /// someone is signed in.
     private var pendingLinkURL: URL?
     private let store: SessionStore
+    private let contacts: RememberedContacts
     private var pendingClient: (client: Client, storeID: String)?
     /// Keeps the SDK's auth-error callback registered while signed in.
     private var authErrorHandle: TaskHandle?
@@ -67,9 +68,11 @@ final class AppModel: ObservableObject {
     private var authErrorDelegate: AuthErrorDelegate?
     private let log = Logger(subsystem: Brand.bundleID, category: "auth")
 
-    init(homeserverURL: String = MatrixClientFactory.homeserverURL(), store: SessionStore = SessionStore()) {
+    init(homeserverURL: String = MatrixClientFactory.homeserverURL(), store: SessionStore = SessionStore(),
+         contacts: RememberedContacts = RememberedContacts()) {
         self.homeserverURL = homeserverURL
         self.store = store
+        self.contacts = contacts
     }
 
     // MARK: - Links
@@ -277,12 +280,13 @@ final class AppModel: ObservableObject {
 
     // MARK: - Helpers
 
-    /// What both sign-outs clear on this device, in this order (ios#403): the keychain's session,
-    /// the warm start and the share sheet's rooms, a half-finished sign-in, every chat screen,
+    /// What both sign-outs clear on this device, in this order (ios#403): the keychain's session
+    /// and the contact details of the last share, the warm start and the share sheet's rooms, a half-finished sign-in, every chat screen,
     /// navigation, avatars, and then the state. The Matrix store and the server's side are the
     /// caller's: `signOut` does them first, `sessionLost` after.
     func forgetAccount(userID: String) {
         store.delete()
+        contacts.forget(userID: userID)
         WarmStart.forget(for: userID)
         pendingClient = nil
         for screens in ChatScreens.all { screens.reset() }

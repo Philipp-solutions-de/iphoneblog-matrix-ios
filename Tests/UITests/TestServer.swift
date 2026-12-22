@@ -123,6 +123,12 @@ struct TestServer {
                           token: token, body: ["displayname": name])
     }
 
+    /// This user starts typing in the room (for a minute) or stops.
+    func setTyping(_ typing: Bool, in room: String) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/typing/\(Self.encode(userID))", method: "PUT",
+                          token: token, body: typing ? ["typing": true, "timeout": 60000] : ["typing": false])
+    }
+
     /// Uploads a small square picture and makes it this user's avatar; "" removes it.
     func setAvatar(colored color: UIColor?) throws {
         var url = ""

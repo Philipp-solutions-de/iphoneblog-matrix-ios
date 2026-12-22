@@ -59,4 +59,22 @@ final class PushTextTests: XCTestCase {
         XCTAssertEqual(PushText.threadRoot(ofContent: ["m.relates_to": ["rel_type": "m.thread", "event_id": "$root"]]), "$root")
         XCTAssertEqual(PushText.localPart("@anna:iphoneblog.de"), "anna")
     }
+
+    /// hub#97: a picture's caption and the sender show no server part either.
+    func testCaptionAndSenderWithoutTheServerPart() {
+        let link = "https://matrix.to/#/@anna:iphoneblog.de"
+        let caption = "[@anna:iphoneblog.de](\(link)) schau mal"
+        let html = "<a href=\"\(link)\">@anna:iphoneblog.de</a> schau mal"
+        XCTAssertEqual(PushText.caption(caption, formattedBody: html), "@anna schau mal")
+        XCTAssertEqual(PushText.caption(caption, formattedBody: nil), "@anna schau mal")
+        XCTAssertEqual(PushText.caption("Mein Hund", formattedBody: nil), "Mein Hund")
+        XCTAssertEqual(PushText.caption(nil, formattedBody: nil), "Bild")
+        XCTAssertEqual(PushText.caption(" ", formattedBody: nil), "Bild")
+        XCTAssertEqual(PushText.body(ofContent: ["msgtype": "m.image", "body": caption, "filename": "IMG_1.jpg",
+                                                 "format": "org.matrix.custom.html", "formatted_body": html]), "@anna schau mal")
+
+        XCTAssertEqual(PushText.senderName("Anna", userID: "@anna:iphoneblog.de"), "Anna")
+        XCTAssertEqual(PushText.senderName(nil, userID: "@anna:iphoneblog.de"), "anna")
+        XCTAssertEqual(PushText.senderName("@anna:iphoneblog.de", userID: "@anna:iphoneblog.de"), "@anna")
+    }
 }

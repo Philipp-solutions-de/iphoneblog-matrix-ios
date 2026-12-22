@@ -46,7 +46,7 @@ private struct TimelineItemAccessibilityModifier: ViewModifier {
                 .accessibilityLabel { _ in
                     Text(UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                     if let caption = timelineItem.content.caption, !caption.isBlank {
-                        Text(caption)
+                        Text(UserIDText.shortening(caption)) // iPhoneBlog: no server part in a spoken caption
                     }
                     Text(timelineItem.localizedSendInfo)
                 })

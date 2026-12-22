@@ -346,10 +346,16 @@ naming that reply as the thread, and Synapse refuses each with 400 (Alex's #bugs
 
 **Contact details go by mail, not into the chat.** A tap on a name, an avatar or a mention
 opens the person's profile; a long press on a name or avatar opens "Kontaktdaten teilen" at
-once. Members choose their email address (the blog account's, held by the server) and/or a phone
-number typed each time, see who gets it and a warning, and confirm by name; the chat server
-mails the recipient (`ContactShare`; contract in infra's docs/matrix.md, "Sharing contact
-details"). Not offered with oneself or the room bot. A message with an email address or a
+once. Members choose their email address and/or a phone number, see who gets it and a warning, and
+confirm by name; the chat server mails the recipient (`ContactShare`; contract in infra's
+docs/matrix.md, "Sharing contact details"). The address is the blog account's, held by the
+server, or another one typed here ("Andere Adresse", hub#163), and then the mail says so. **Another
+address is offered only when the server's GET says `custom_email: true`:** an older server ignores
+it and mails the account's address without an error. The number and the other address of the last
+share are filled in next time, with the switches off. They are kept per account in this device's
+keychain only (`RememberedContacts`: not in iCloud or a backup, in a keychain group the extensions
+don't have) and deleted on sign-out, which deleting the account also does. The server stores
+neither. Not offered with oneself or the room bot. A message with an email address or a
 phone number asks first (`ChatContactWarning`); the server stores email addresses in messages
 masked.
 
@@ -488,7 +494,7 @@ That code is AGPL-3.0, so this app is AGPL-3.0 too; the repository is public, as
 |---|---|---|---|
 | Sync | `SyncService` | | start and stop with the app's life cycle |
 | Room list | `RoomListService`, filters, diffs, unread and mention counts | | `RoomListModel`, the channel list view (our design) |
-| Timeline | `Timeline`: pagination, local echo, send queue, edits, reactions, receipts | `Screens/Timeline` (cells, list, reactions, replies, thread summaries), `Services/Timeline` (SDK wrapper, view items) | adapters, our colours and type, cells we do not want removed; 16 pt between two messages of a group and above a new sender, 4 pt after a paragraph inside a message, a run of blank lines one paragraph, a `<br>` a line break without space (`Shim/ChatParagraphs.swift`, values shared with the web, chat-web PR #23); swipes on a message (`Shim/MessageSwipe.swift`): right opens the thread, left the menu with its reactions, across the whole row width (beside a short message too), never within 30 pt of the left edge, where swipe-back lives |
+| Timeline | `Timeline`: pagination, local echo, send queue, edits, reactions, receipts | `Screens/Timeline` (cells, list, reactions, replies, thread summaries), `Services/Timeline` (SDK wrapper, view items) | adapters, our colours and type, cells we do not want removed; 16 pt between two messages of a group and above a new sender, 4 pt after a paragraph inside a message, a run of blank lines one paragraph, a `<br>` a line break without space (`Shim/ChatParagraphs.swift`, values shared with the web, chat-web PR #23); swipes on a message (`Shim/MessageSwipe.swift`): right as in Apple Mail (hub#145, no setting): a full swipe opens the thread, inside a thread it quotes the message; a short one leaves the row open with "Thread öffnen" and "Zitieren", inside a thread "Zitieren" alone; left the menu with its reactions; across the whole row width (beside a short message too), never within 30 pt of the left edge, where swipe-back lives |
 | Threads | thread focus, `ThreadListService`, thread subscriptions | `Screens/ThreadTimelineScreen`, `Screens/RoomThreadListScreen` | the article discussions and the threads in #one |
 | Composer | send queue, replies, edits, `Mentions`, markdown to HTML, media upload | the composer, its formatting toolbar (+ › Textformatierung) and mention suggestions from `Screens/RoomScreen`, `Other/Pills` | no polls, no voice messages |
 | Media | thumbnails, files, upload with progress | `Screens/FilePreviewScreen`, `Screens/MediaPickerScreen`, `Screens/MediaUploadPreviewScreen`; link previews through Apple's `LPMetadataProvider` (the phone fetches the page, not Synapse's preview_url) | the upload progress bar under a sending photo, video or file (`Shim/ChatUploadProgress.swift`); animated GIFs play from the original and go out unchanged (Element X), with Reduce Motion as their first frame (patch); with a caption, the picture alone gets the rounded corners, so the caption keeps its first letter (patch); Markieren in the upload preview draws on a photo, not a GIF, with PencilKit and sends the marked-up copy (`Shim/ChatMarkup.swift`); "GIFs aus dem Chat" in the + menu of #one rooms and threads, for members, never the Blog room: Beliebt, Neu and a search over the server's library of GIFs posted in #one (gif-library.md, `App/Sources/GIFs`); a tap sends an m.image with the library's mxc, no upload (`Shim/ChatGIFLibrary.swift`, `TimelineController.sendMessageEventContent` patch, behind the posting notice); a long press edits tags or reports; a GIF of one's own that is new to the library asks for tags above the caption, with on-device Vision suggestions, and sends them after the GIF (`Shim/ChatGIFTags.swift`) |

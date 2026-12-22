@@ -1,0 +1,36 @@
+--- a/ElementX/Sources/Other/SwiftUI/Views/AvatarHeaderView.swift
++++ b/ElementX/Sources/Other/SwiftUI/Views/AvatarHeaderView.swift
+@@ -46,7 +46,7 @@
+             subtitle = roomAlias
+             status = nil
+         } else if room.isDirect, case let .heroes(heroes) = room.avatar, heroes.count == 1 {
+-            subtitle = heroes[0].id
++            subtitle = UserIDText.shownID(heroes[0].id) // iPhoneBlog: no server part
+             status = heroes[0].status
+         } else {
+             subtitle = nil
+@@ -76,8 +76,9 @@
+          @ViewBuilder footer: @escaping () -> Footer) {
+         let dmRecipientProfile = UserProfile(member: dmRecipient)
+         avatarInfo = .room(.heroes([dmRecipientProfile, UserProfile(member: accountOwner)]))
+-        title = dmRecipientProfile.displayName ?? dmRecipientProfile.id
+-        subtitle = dmRecipientProfile.displayName == nil ? nil : dmRecipientProfile.id
++        // iPhoneBlog: no server part
++        title = UserIDText.name(dmRecipientProfile.displayName, userID: dmRecipientProfile.id)
++        subtitle = title == UserIDText.shownID(dmRecipientProfile.id) ? nil : UserIDText.shownID(dmRecipientProfile.id)
+         status = dmRecipientProfile.status
+         
+         avatarSize = .user(on: .dmDetails)
+@@ -111,9 +112,10 @@
+          onAvatarTap: ((URL) -> Void)? = nil,
+          @ViewBuilder footer: @escaping () -> Footer) {
+         avatarInfo = .user(user)
+-        title = user.displayName ?? user.id
++        // iPhoneBlog: no server part
++        title = UserIDText.name(user.displayName, userID: user.id)
+         status = user.status
+-        subtitle = user.displayName == nil ? nil : user.id
++        subtitle = title == UserIDText.shownID(user.id) ? nil : UserIDText.shownID(user.id)
+         
+         self.avatarSize = avatarSize
+         self.mediaProvider = mediaProvider

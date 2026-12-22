@@ -711,6 +711,9 @@ enum ChatKitStrings {
     static let replyPlaceholder = "Antworten…"
     /// A message's menu: reply with the message quoted above, as the web shows it (issue 430).
     static let quoteReply = "Mit Zitat antworten"
+    /// The buttons of a message's right swipe (hub#145).
+    static let quote = "Zitieren"
+    static let openThread = "Thread öffnen"
     static let unread = "ungelesen"
     /// The Threads list's swipe actions (asked for on 2026-12-05).
     static let pin = "Anpinnen"

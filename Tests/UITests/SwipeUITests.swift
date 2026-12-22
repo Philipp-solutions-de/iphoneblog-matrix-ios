@@ -1,7 +1,8 @@
 import XCTest
 
-/// Swipes on a message: right opens its thread, left the menu with its reactions; inside a
-/// thread a swipe from the screen's left edge still goes back.
+/// Swipes on a message. Right as in Apple Mail (hub#145): a full swipe opens its thread, or inside
+/// a thread quotes it; a short one leaves the row open with its buttons. Left: the menu with its
+/// reactions. A swipe from the screen's left edge still goes back.
 final class SwipeUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -32,10 +33,20 @@ final class SwipeUITests: XCTestCase {
 
     /// A drag that starts on the message itself, `from` across its width, and moves `by` a share
     /// of the screen's width.
-    private func swipe(_ app: XCUIApplication, on row: XCUIElement, from: CGFloat, by: CGFloat) {
+    private func swipe(_ app: XCUIApplication, on row: XCUIElement, from: CGFloat, by: CGFloat,
+                       velocity: XCUIGestureVelocity = .fast) {
         let start = row.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * by, dy: 0)),
-                    withVelocity: .fast, thenHoldForDuration: 0.05)
+                    withVelocity: velocity, thenHoldForDuration: 0.05)
+    }
+
+    private func quoteButton(_ app: XCUIApplication) -> XCUIElement { app.buttons["message.swipe.quote"] }
+    private func threadButton(_ app: XCUIApplication) -> XCUIElement { app.buttons["message.swipe.thread"] }
+
+    /// The quote above the composer (QuoteReplyUITests).
+    private func composerQuote(_ app: XCUIApplication, _ quoted: String) -> XCUIElement {
+        app.staticTexts.matching(identifier: "room-message_composer")
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Als Antwort auf", quoted)).firstMatch
     }
 
     func testSwipeRightOpensTheThread() throws {
@@ -48,6 +59,90 @@ final class SwipeUITests: XCTestCase {
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)),
                    withVelocity: .default, thenHoldForDuration: 0.1)
         XCTAssertTrue(app.textViews["Antworten…"].waitForNonExistence(timeout: 10), "swipe-back from the edge did not leave the thread")
+    }
+
+    /// A short swipe leaves the row open with both buttons and runs neither; a tap on the message
+    /// or a scroll closes it, and each button does what it says.
+    func testShortSwipeRightOffersQuoteAndThread() throws {
+        let text = "Kurzwisch \(Int(Date().timeIntervalSince1970))"
+        let (app, row) = try openChannel(text: text)
+        let quote = quoteButton(app), thread = threadButton(app)
+
+        swipe(app, on: row, from: 0.3, by: 0.3, velocity: .slow)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5) && thread.exists, "a short swipe did not leave both buttons")
+        XCTAssertEqual(quote.label, "Zitieren")
+        XCTAssertEqual(thread.label, "Thread öffnen")
+        XCTAssertFalse(app.descendants(matching: .any)["thread.header"].exists, "a short swipe opened the thread")
+        attach(app, "swipe-right-channel")
+
+        // A tap on the message closes the row and does not open the thread.
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: quote.frame.maxX + 40, dy: quote.frame.midY)).tap()
+        XCTAssertTrue(quote.waitForNonExistence(timeout: 5), "a tap on the message did not close the row")
+        XCTAssertFalse(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 2), "the tap opened the thread")
+
+        // So does a scroll.
+        swipe(app, on: row, from: 0.3, by: 0.3, velocity: .slow)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "the row did not open again")
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 60)))
+        XCTAssertTrue(quote.waitForNonExistence(timeout: 5), "a scroll did not close the row")
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -200)))
+        sleep(1)
+
+        swipe(app, on: row, from: 0.3, by: 0.3, velocity: .slow)
+        XCTAssertTrue(quote.waitUntilHittable(timeout: 5), "no \"Zitieren\" to tap")
+        quote.tap()
+        XCTAssertTrue(composerQuote(app, text).waitForExistence(timeout: 15), "\"Zitieren\" did not quote the message")
+        XCTAssertTrue(quote.waitForNonExistence(timeout: 5), "the row stayed open after \"Zitieren\"")
+        attach(app, "swipe-right-quoted")
+        // The room keeps its draft for the next test: drop the quote.
+        app.buttons["Schließen"].firstMatch.tap()
+        XCTAssertTrue(composerQuote(app, text).waitForNonExistence(timeout: 5), "the quote did not go")
+
+        swipe(app, on: row, from: 0.3, by: 0.3, velocity: .slow)
+        XCTAssertTrue(thread.waitUntilHittable(timeout: 5), "no \"Thread öffnen\" to tap")
+        thread.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 20), "\"Thread öffnen\" did not open the thread")
+    }
+
+    /// Inside a thread a short swipe offers "Zitieren" alone, a full swipe quotes at once, no other
+    /// thread opens, and the swipe from the screen's edge still goes back.
+    func testSwipeRightQuotesInsideAThread() throws {
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let other = try TestServer.signIn(2)
+        defer { other.signOut() }
+        try? other.join(room)
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try other.send("Wischthread \(stamp)", in: room)
+        try other.send("Wischantwort \(stamp)", in: room, thread: root)
+        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
+        let header = app.descendants(matching: .any).matching(identifier: "thread.header")
+        XCTAssertTrue(header.firstMatch.waitForExistence(timeout: 120), "the thread did not open")
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Wischantwort \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the reply is not in the thread")
+        sleep(2)
+
+        swipe(app, on: row, from: 0.3, by: 0.2, velocity: .slow)
+        XCTAssertTrue(quoteButton(app).waitForExistence(timeout: 5), "a short swipe did not leave \"Zitieren\"")
+        XCTAssertFalse(threadButton(app).exists, "\"Thread öffnen\" inside a thread")
+        XCTAssertFalse(composerQuote(app, "Wischantwort \(stamp)").exists, "a short swipe quoted at once")
+        attach(app, "swipe-right-thread")
+        // Swiped back, the row closes and nothing runs.
+        swipe(app, on: row, from: 0.6, by: -0.3, velocity: .slow)
+        XCTAssertTrue(quoteButton(app).waitForNonExistence(timeout: 5), "a swipe back did not close the row")
+        XCTAssertFalse(composerQuote(app, "Wischantwort \(stamp)").exists, "a swipe back quoted")
+
+        swipe(app, on: row, from: 0.3, by: 0.6)
+        XCTAssertTrue(composerQuote(app, "Wischantwort \(stamp)").waitForExistence(timeout: 15), "a full swipe did not quote")
+        XCTAssertFalse(quoteButton(app).exists, "the row stayed open after a full swipe")
+        XCTAssertEqual(header.count, 1, "a second thread opened")
+        attach(app, "swipe-right-thread-quoted")
+
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.4)),
+                   withVelocity: .default, thenHoldForDuration: 0.1)
+        XCTAssertTrue(header.firstMatch.waitForNonExistence(timeout: 10), "swipe-back from the edge did not leave the thread")
     }
 
     func testSwipeLeftOffersReactions() throws {
