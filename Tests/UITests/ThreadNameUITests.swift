@@ -250,6 +250,7 @@ final class ThreadNameUITests: XCTestCase {
         try me.send("Davor \(stamp)", in: room, thread: root)
         try me.nameThread(root, "Neu \(stamp)", in: room)
         try member.nameThread(root, "Falsch \(stamp)", in: room)
+        sleep(1) // the timeline knows a message's time only to the second
         try me.send("Danach \(stamp)", in: room, thread: root)
 
         let app = launch(thread: root, in: room)
@@ -261,11 +262,11 @@ final class ThreadNameUITests: XCTestCase {
         XCTAssertEqual(lines.count, 1, "a line for the first title or for a name that does not count")
         XCTAssertTrue(lines.firstMatch.label.hasSuffix(" hat den Thread umbenannt in „Neu \(stamp)“"), lines.firstMatch.label)
         func message(_ text: String) -> XCUIElement {
-            app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "\(text) \(stamp)")).firstMatch
+            app.otherElements.matching(NSPredicate(format: "label == %@", "\(text) \(stamp)")).firstMatch
         }
         XCTAssertTrue(message("Danach").waitForExistence(timeout: 10), "the reply after it is missing")
         XCTAssertGreaterThan(lines.firstMatch.frame.minY, message("Davor").frame.minY, "the line stands above the reply before it")
-        XCTAssertLessThan(lines.firstMatch.frame.maxY, message("Danach").frame.maxY, "the line stands below the reply after it")
+        XCTAssertLessThan(lines.firstMatch.frame.minY, message("Danach").frame.minY, "the line stands below the reply after it")
 
         let first = XCTAttachment(screenshot: app.screenshot()); first.name = "rename-line"; first.lifetime = .keepAlways; add(first)
         guard !onPad else { return }
