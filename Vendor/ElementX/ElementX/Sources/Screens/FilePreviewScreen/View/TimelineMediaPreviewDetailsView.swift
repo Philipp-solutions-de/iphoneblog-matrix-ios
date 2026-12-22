@@ -57,12 +57,12 @@ struct TimelineMediaPreviewDetailsView: View {
                     
                     VStack(alignment: .leading, spacing: 2) {
                         if let displayName = item.sender.displayName {
-                            Text(displayName)
+                            Text(UserIDText.name(displayName, userID: item.sender.id)) // iPhoneBlog: no server part
                                 .font(.compound.bodyLGSemibold)
                                 .foregroundStyle(.compound.decorativeColor(for: item.sender.id).text)
                         }
                         
-                        Text(item.sender.id)
+                        Text(UserIDText.shownID(item.sender.id)) // iPhoneBlog: no server part
                             .font(.compound.bodyMD)
                             .foregroundStyle(.compound.textSecondary)
                     }

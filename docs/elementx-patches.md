@@ -15,8 +15,8 @@ upstream could take is one we would rather not carry.
 - **No** means it is our product: our design, our German wording, features upstream does not
   have, or cuts that only make sense in our smaller copy.
 
-Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 69 patches, as of
-#520 (timeline rows reused in place). When you add, change or drop a patch, change its row here in the same pull request.
+Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 76 patches, as of
+hub#97 (short IDs in the last places). When you add, change or drop a patch, change its row here in the same pull request.
 
 ## Summary
 
@@ -24,7 +24,7 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 69 patc
 |---|---|
 | yes | 5 |
 | maybe | 0 |
-| no | 64 |
+| no | 71 |
 
 ## Text, links and mentions
 
@@ -68,10 +68,12 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 69 patc
 | `Screens/Timeline/TimelineViewModel.swift` | Pages of 50 events back; the fully read marker comes from the timeline (SDK 26.12); a room opens quietly at the first unread message; no read-receipt avatars; the app's own profile sheet; no empty long-press sheet; text-only rooms refuse drops | A room filled its first screen only after four round trips (#64); reading position (#440); no receipts shown (as the web); an empty sheet opened on a deleted message (#475); #184, #196 | Yes: the empty sheet on a deleted message is still an upstream bug (view source off, not pinned); the page size is a trade-off for our rooms; the rest is ours. Kept local (decision 21.12., see #410); drafts exist |
 | `Screens/Timeline/View/TimelineView.swift` | Hands the table the floating bar's and the composer's insets | Our floating composer and room bar (#225, #345) | No: our layout |
 | `Screens/Timeline/View/Style/TimelineStyler.swift` | Rows in the design's chat-row style (`Shim/TimelineRowStyler.swift`), not bubbles; the delayed delivery status is kept per message | Our design; a reused cell shows another message (#520) | No: our design, and the row reuse set (#520) |
-| `Screens/Timeline/View/Style/TimelineItemAccessibilityModifier.swift` | VoiceOver reads a sender without a name by the short ID | Short IDs (#463) | No: our ID rule |
-| `Screens/Timeline/View/ItemMenu/TimelineItemMenu.swift` | Three fixed quick reactions, then the add-reaction button; no row of recent emoji | As the web chat's bar (#228) | No: our design |
+| `Screens/Timeline/View/Style/TimelineItemAccessibilityModifier.swift` | VoiceOver reads a sender without a name by the short ID, and short IDs in a gallery's caption | Short IDs (#463, hub#97) | No: our ID rule |
+| `Screens/Timeline/View/ItemMenu/TimelineItemMenu.swift` | Three fixed quick reactions, then the add-reaction button; no row of recent emoji; short IDs in the send-failure line | As the web chat's bar (#228); short IDs (hub#97) | No: our design |
 | `Screens/Timeline/View/ItemMenu/TimelineItemMenuAction.swift` | Actions for the quick reactions, "Text auswählen", sharing a message's link and "Mit Zitat antworten" | #228, #245, #30; quote-reply (#430) | No: our menu |
 | `Screens/Timeline/View/ItemMenu/TimelineItemMenuActionProvider.swift` | "Im Thread antworten" first; quote-reply in rooms and threads; no forwarding, pinning, translate or caption edits; no menu on an erased reply | Our menu (#245, #465, #247); erased replies (#184) | No: our menu |
+| `Screens/Timeline/View/ReadReceipts/ReadReceiptCell.swift` | A reader's name and the line under it without the server part | Short IDs (hub#97) | No: our ID rule |
+| `Screens/Timeline/View/Style/TimelineItemBubbledStylerView.swift` | Sender names in the bubble style (which our rows do not use) without the server part | Short IDs (hub#97) | No: our ID rule |
 | `Screens/Timeline/View/Polls/PollView.swift` | A poll's author without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/Replies/TimelineReplyView.swift` | A quoted message of a deleted account reads "Account wurde gelöscht"; short IDs | Account deletion (#184); #463 | No: our accounts |
 | `Screens/Timeline/View/Supplementary/ReactionsSummaryView.swift` | Who reacted shows by short ID, without repeating it under the name | Short IDs (#463) | No: our ID rule |
@@ -85,6 +87,11 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 69 patc
 | `Screens/Timeline/View/TimelineItemViews/ImageRoomTimelineView.swift` | With a caption, the picture is rounded and the row is not clipped | The caption lost its first letter (#58) | No: upstream pads a captioned bubble, so its captions are not cut. The clipping comes from our styler, and the patch only sets our corner radius |
 | `Screens/Timeline/View/TimelineItemViews/VideoRoomTimelineView.swift` | As for pictures: rounded video, unclipped caption | As above (#58) | No: as for pictures |
 | `Screens/Timeline/View/TimelineItemViews/ReadMarkerRoomTimelineView.swift` | The web's "Neu" divider, a teal line above the first unread message | Our design (#33) | No: our design |
+| `Screens/FilePreviewScreen/View/TimelineMediaPreviewController.swift` | The full-screen picture's title names a sender without a name by the short ID | Short IDs (hub#97) | No: our ID rule |
+| `Screens/FilePreviewScreen/View/TimelineMediaPreviewDetailsView.swift` | The picture's details show the short ID under the sender's name | Short IDs (hub#97) | No: our ID rule |
+| `Screens/ManageRoomMemberSheet/ManageRoomMemberSheetViewModel.swift` | The notices while removing, banning or unbanning name people by the short ID | Short IDs (hub#97) | No: our ID rule |
+| `Other/SwiftUI/Views/AvatarHeaderView.swift` | The short ID as title or under the name, in the sheet for managing a member | Short IDs (hub#97) | No: our ID rule |
+| `Other/SwiftUI/Views/UserProfileListRow.swift` | The short ID as title or under the name | Short IDs (hub#97) | No: our ID rule |
 | `Other/SwiftUI/Views/LoadableAvatarImage.swift` | Square pictures with continuous corners; authors imported from Slack in black and white with a badge | Our design (#40); imported authors (#278) | No: our design |
 | `Other/SwiftUI/Views/ContentScanningView.swift` | A scan's verdict is kept per media source, so a reused cell never shows the previous message's verdict | A reused cell shows another message's media in the same view (#520) | No: part of the row reuse set (#520), 8 patches across the row views tested only with our row design: not small enough to offer as is |
 | `Other/SwiftUI/Views/LoadableImage.swift` | The loader follows a new source (the server's copy after the local echo) and retries a failed load; Reduce Motion shows a GIF's first frame; a test flag for a loaded picture | A sent picture kept the local file, which could be gone, and showed only its blurhash (#38); a failed load stayed failed | Yes: the source change is still an upstream bug; the retry, the Reduce Motion frame and the test flag stay ours. Kept local (decision 21.12., see #410); drafts exist |
@@ -97,7 +104,7 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 69 patc
 |---|---|---|---|
 | `Services/Client/ClientProxyProtocol.swift` | The client protocol cut to the members the copied views use | The rest of Element X's client is not copied; `Shim/ChatClientProxy.swift` implements this | No: our cut |
 | `Services/Session/UserSessionProtocol.swift` | The session without calls, notifications and app hooks | Left out of the copy (`Shim/LeftOut.swift`) | No: our cut |
-| `Services/Room/JoinedRoomProxy.swift` | Membership, name, topic and avatar events hidden in every timeline, the focused ones too; no reporting of undecryptable events | A bot runs our rooms, so those events are noise (#27); our rooms are not encrypted | No: our rooms |
+| `Services/Room/JoinedRoomProxy.swift` | Membership, name, topic and avatar events hidden in every timeline, the focused ones too; no reporting of undecryptable events; the typing line names people by display name or short ID, and anew once the members are loaded (`Shim/ChatTypingNames.swift`) | A bot runs our rooms, so those events are noise (#27); our rooms are not encrypted; the typing line showed full IDs (hub#138) | No: our rooms |
 | `Services/Room/RoomMember/RoomMemberProxy.swift` | Two people with the same name are told apart by the short ID | Short IDs (#463) | No: our ID rule |
 | `Services/Room/RoomSummary/RoomEventStringBuilder.swift` | Room list lines name a sender without a name by the short ID | Short IDs (#463) | No: our ID rule |
 | `Services/Timeline/TimelineItems/RoomStateEventStringBuilder.swift` | State lines name people by the short ID | Short IDs (#463) | No: our ID rule |
