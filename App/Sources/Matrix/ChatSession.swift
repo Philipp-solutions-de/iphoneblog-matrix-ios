@@ -78,10 +78,10 @@ final class ChatSession: ObservableObject, ChatHost {
     var refreshing: Task<Void, Never>?
 
     /// New messages the SDK does not count: behind a reaction, an edit or a thread reply (hub#148).
-    private(set) lazy var hiddenNews = HiddenNewsFinder(rooms: rooms, me: userID) { [weak self] body in
+    private(set) lazy var hiddenNews = HiddenNewsFinder(rooms: rooms, me: userID, send: { [weak self] body in
         guard let self else { throw CancellationError() }
         return try await api("POST", HiddenNews.path, body: body)
-    }
+    }, recount: { [weak self] in self?.refreshServerCounts() })
 
     private var syncService: SyncService?
     private var stateHandle: TaskHandle?

@@ -43,6 +43,21 @@ final class OneMarksUITests: XCTestCase {
     /// A new message with a reaction, an edit or a thread reply after it marks its room; a room
     /// read up to a thread reply stays unmarked; read on another device, the mark goes.
     func testAMessageBehindALaterEventMarksItsRoom() throws {
+        TestApp.app().terminate()
+        try checkHiddenMessages()
+    }
+
+    /// The same when the app was open and saw every message arrive: then the SDK has counts of
+    /// its own for these rooms, and its count for the room read up to a thread reply is wrong.
+    func testTheSameMarksWhenTheAppSawTheMessagesArrive() throws {
+        let app = TestApp.launch(Self.hub, fresh: true)
+        XCTAssertTrue(app.buttons["one.room.Allgemein"].firstMatch.waitForExistence(timeout: 60), "no hub")
+        try checkHiddenMessages()
+    }
+
+    private static let hub = ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"]
+
+    private func checkHiddenMessages() throws {
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { [me, anna].forEach { $0.signOut() } }
         let stamp = Int(Date().timeIntervalSince1970)
@@ -64,17 +79,20 @@ final class OneMarksUITests: XCTestCase {
             (rooms[kind], news[kind]) = (room, new)
         }
 
-        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1"], fresh: true)
-        func tiles(_ marked: Bool) -> XCUIElementQuery {
-            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' AND identifier ENDSWITH %@ AND \(marked ? "" : "NOT ")label CONTAINS ' ungelesen'", " \(stamp)"))
+        let app = TestApp.launch(Self.hub, fresh: true)
+        let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' AND identifier ENDSWITH %@", " \(stamp)"))
+        /// The kinds with a mark. One query for all rooms: each look at the hub takes seconds.
+        func marked() -> [String] {
+            tiles.allElementsBoundByIndex.filter { $0.label.contains(" ungelesen") }
+                .map { $0.identifier.dropFirst("one.room.".count).split(separator: " ").first.map(String.init) ?? "" }.sorted()
         }
-        // One query for all rooms: each look at the hub takes seconds.
-        XCTAssertTrue(waitUntil(timeout: 40) { tiles(true).count == 3 }, "not three rooms marked")
-        let unmarked = tiles(false).firstMatch
-        XCTAssertEqual(unmarked.identifier, "one.room.Gelesen \(stamp)", "the room read up to a thread reply is marked")
+        var seen: [String] = []
+        XCTAssertTrue(waitUntil(timeout: 40) { seen = marked(); return seen == ["Antwort", "Bearbeitet", "Reaktion"] },
+                      "marked: \(seen)")
         attach(app, "hidden-messages")
 
         try me.readReceipt(XCTUnwrap(news["Reaktion"]), in: XCTUnwrap(rooms["Reaktion"]), thread: "main")
-        XCTAssertTrue(waitUntil(timeout: 20) { tiles(true).count == 2 }, "read on another device, the mark stays")
+        XCTAssertTrue(waitUntil(timeout: 20) { seen = marked(); return seen == ["Antwort", "Bearbeitet"] },
+                      "read on another device, marked: \(seen)")
     }
 }
