@@ -4,7 +4,8 @@ import XCTest
 /// opening the Blog tab alone (ios#414). Another member posts four articles as the article bot
 /// does, for cards 1 to 4 of the blog fixture, card 1 the newest. Reading one sends the Blog room's
 /// receipt on it, which clears the notifications (#374); the dots ("Neu") come from the account
-/// data `de.iphoneblog.read_articles` alone, so the older cards keep theirs.
+/// data `de.iphoneblog.read_articles` alone, so the older cards keep theirs. A quiet post among
+/// them, for card 5, never has a dot and does not hold `up_to` back (hub#166).
 /// Needs the test homeserver and the blog fixture (scripts/build.sh ui).
 final class ArticleReadUITests: XCTestCase {
     private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
@@ -30,16 +31,20 @@ final class ArticleReadUITests: XCTestCase {
         try bot.join(blog)
         // Every article notifies, so the server's count shows what the receipt clears.
         try me.setRoomRule(blog, notify: true)
-        func post(_ number: Int) throws -> String {
-            try bot.sendContent(["msgtype": "m.text", "body": "Artikel \(number)",
-                                 "de.iphoneblog.article": ["title": "Artikel \(number)", "link": link(number)]], in: blog)
+        // Quiet: an older article whose discussion someone opened, posted without the room mention.
+        func post(_ number: Int, quiet: Bool = false) throws -> String {
+            let mentions: [String: Any] = quiet ? [:] : ["room": true]
+            return try bot.sendContent(["msgtype": "m.text", "body": "Artikel \(number)", "m.mentions": mentions,
+                                        "de.iphoneblog.article": ["title": "Artikel \(number)", "link": link(number)]], in: blog)
         }
         // As after the account's first count: everything so far read, nothing counted.
         let before = try post(0)
         try me.setRoomAccountData(type, in: blog, ["up_to": before, "read": [] as [String]])
         try me.readReceipt(before, in: blog, thread: "main")
         // Oldest first on the timeline: card 4 … card 1, so card 1 at the top is the newest.
-        let ids = try [4, 3, 2, 1].map(post)
+        let older = try [4, 3].map { try post($0) }
+        _ = try post(5, quiet: true)
+        let ids = try older + [2, 1].map { try post($0) }
         let (second, first) = (ids[2], ids[3])
         XCTAssertTrue(try wait { try me.notificationCount(in: blog) >= 4 }, "the new articles do not count on the server")
 
@@ -65,7 +70,10 @@ final class ArticleReadUITests: XCTestCase {
 
         // Article 2 opened from its card: read out of order too.
         let more = web.links["Weiterlesen 2"]
-        for _ in 0..<6 where !(more.isHittable && more.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
+        for _ in 0..<6 {
+            if more.isHittable, more.frame.maxY < app.frame.height * 0.6 { break }
+            web.swipeUp(velocity: .slow)
+        }
         more.tap()
         let page = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Artikel unter")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 20), "the article did not open")
@@ -90,7 +98,11 @@ final class ArticleReadUITests: XCTestCase {
                 .press(forDuration: 0.2, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
                        withVelocity: .slow, thenHoldForDuration: 0.3)
         }
-        for _ in 0..<60 where !(link.exists && link.frame.maxY < web.frame.minY) { drag() }
+        // `break`, not `where`: that looked the link up 60 times, however soon it was past the edge.
+        for _ in 0..<60 {
+            if link.exists, link.frame.maxY < web.frame.minY { break }
+            drag()
+        }
         drag()
     }
 
