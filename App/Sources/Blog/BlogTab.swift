@@ -667,7 +667,8 @@ enum BlogLinks {
     /// opened, neither in the web view nor in Safari, and no hint says where to buy instead (that
     /// would itself be a call to action). The site's articles may still talk about #one.
     ///
-    /// `/konto/loeschen/` stays open: account deletion (5.1.1(v)) happens on that page.
+    /// Two pages under `/konto/` stay open (`accountPagePaths`): account deletion (5.1.1(v)), and
+    /// the display name (hub#149), a page of its own without the subscription.
     static func isPurchase(_ url: URL, blogHost: String?) -> Bool {
         guard let host = url.host()?.lowercased() else { return false }
         if purchaseHosts.contains(host)
@@ -677,7 +678,7 @@ enum BlogLinks {
         guard blogHosts.contains(host) || host == blogHost?.lowercased() else { return false }
         var path = url.path().lowercased()
         if !path.hasSuffix("/") { path += "/" }
-        if path.hasPrefix(accountDeletionPath) { return false }
+        if accountPagePaths.contains(path) { return false }
         return purchasePaths.contains(path) || purchasePathPrefixes.contains(where: { path.hasPrefix($0) })
     }
 
@@ -690,7 +691,8 @@ enum BlogLinks {
     static let purchasePaths: Set<String> = ["/one/", "/2016/05/12/one/", "/willkommen/"]
     /// The account pages, with the subscription and the billing portal.
     static let purchasePathPrefixes: [String] = ["/konto/"]
-    static let accountDeletionPath = "/konto/loeschen/"
+    /// Exactly these: nothing below them, and nothing else under `/konto/`.
+    static let accountPagePaths: Set<String> = ["/konto/loeschen/", "/konto/name/"]
 
     static let blogHosts: Set<String> = ["www.iphoneblog.de", "iphoneblog.de", "beta.iphoneblog.de"]
 
