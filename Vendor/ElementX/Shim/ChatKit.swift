@@ -224,9 +224,10 @@ public final class ChatKitSession {
     }
 
     /// Shows a message in its room's timeline, in context (a search result's tap); with a thread
-    /// root, the reply in that thread's screen when it opens next (a link to a reply).
-    public func focus(roomID: String, eventID: String, threadRootEventID: String? = nil) {
-        ChatFocusRequests.shared.pending = .init(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID)
+    /// root, the reply in that thread's screen when it opens next (a link to a reply, or the
+    /// thread's first new reply, which goes to the top).
+    public func focus(roomID: String, eventID: String, threadRootEventID: String? = nil, isFirstNew: Bool = false) {
+        ChatFocusRequests.shared.pending = .init(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isFirstNew: isFirstNew)
     }
 
     /// The "Threads" row for the top of a channel: your threads with news, counted.

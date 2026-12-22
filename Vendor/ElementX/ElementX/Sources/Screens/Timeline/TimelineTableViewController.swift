@@ -175,6 +175,15 @@ class TimelineTableViewController: UIViewController {
     /// Whether or not the view has been shown on screen yet.
     private var hasAppearedOnce = false
     
+    /// iPhoneBlog: a jump to one message, which stands in the middle and lights up (hub#164).
+    private lazy var jump = ChatJump(tableView: tableView) { [weak self] eventID in
+        guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
+        return dataSource?.indexPath(for: key)
+    } bars: { [weak self] in
+        guard let self else { return (0, 0) }
+        return (max(topOverlayInset, view.safeAreaInsets.top), max(tableView.contentInset.top, view.safeAreaInsets.bottom))
+    }
+    
     init(coordinator: TimelineViewRepresentable.Coordinator,
          isScrolledToBottom: Binding<Bool>,
          isReadMarkerVisible: Binding<Bool>,
@@ -454,6 +463,7 @@ class TimelineTableViewController: UIViewController {
         guard !timelineItemsIDs.isEmpty else {
             return
         }
+        jump.cancel()
         tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
         scrollDirectionPublisher.send(.bottom)
     }
@@ -466,6 +476,7 @@ class TimelineTableViewController: UIViewController {
               tableView.numberOfRows(inSection: 1) > 0 else {
             return
         }
+        jump.cancel()
         tableView.scrollToRow(at: IndexPath(item: tableView.numberOfRows(inSection: 1) - 1, section: 1), at: .bottom, animated: animated)
         scrollDirectionPublisher.send(.top)
     }
@@ -476,6 +487,7 @@ class TimelineTableViewController: UIViewController {
     private func scrollToItem(uniqueID: TimelineItemIdentifier.UniqueID, animated: Bool) {
         DispatchQueue.main.async { [weak self] in
             guard let self, let indexPath = dataSource?.indexPath(for: uniqueID) else { return }
+            jump.cancel()
             tableView.scrollToRow(at: indexPath, at: .middle, animated: animated)
         }
     }
@@ -486,14 +498,16 @@ class TimelineTableViewController: UIViewController {
             guard let self else { return }
             if let kvPair = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID }),
                let indexPath = dataSource?.indexPath(for: kvPair.key) {
-                // Scrolling to the middle created a small bump in the timeline
-                // Using top, which is bottom in the reversed timeline helps with rendering
-                // in full long messages and images
-                // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart).
-                let isStart = ChatReadStart.shared.didOpen(eventID)
-                let position: UITableView.ScrollPosition = isStart ? .bottom : .top
-                tableView.scrollToRow(at: indexPath, at: position, animated: animated)
-                if isStart { settleStart(eventID: eventID) }
+                // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart), any
+                // other to the middle (ChatJump, which also avoids the bump the middle gave here).
+                if ChatReadStart.shared.didOpen(eventID) {
+                    jump.cancel()
+                    tableView.scrollToRow(at: indexPath, at: .bottom, animated: animated)
+                    settleStart(eventID: eventID)
+                    if ChatReadStart.shared.startLightsUp(eventID) { ChatJumpLight.shared.land(on: eventID) }
+                } else {
+                    jump.go(to: eventID, animated: animated)
+                }
                 coordinator.send(viewAction: .scrolledToFocussedItem)
                 // Ensure VoiceOver focus happens after the scroll animation (if any)
                 DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
@@ -645,6 +659,7 @@ extension TimelineTableViewController: UITableViewDelegate {
     }
     
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        jump.cancel()
         isDraggingScrollView = true
         scrollViewIsScrolling = true
     }
@@ -664,6 +679,7 @@ extension TimelineTableViewController: UITableViewDelegate {
     }
     
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        jump.scrollingEnded()
         scrollViewDidScroll(scrollView) // iPhoneBlog: settle "Zum Ende springen" where the jump ended
         sendLastVisibleItemReadReceipt()
     }
@@ -709,6 +725,7 @@ extension TimelineTableViewController {
                Calendar.current.isDate(timestamp, inSameDayAs: floatingDate),
                let indexPath = dataSource?.indexPath(for: uniqueID) {
                 // The table view is flipped, so .bottom aligns the cell to the visual top.
+                jump.cancel()
                 tableView.scrollToRow(at: indexPath, at: .bottom, animated: true)
                 return
             }

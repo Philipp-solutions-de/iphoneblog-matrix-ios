@@ -109,6 +109,10 @@ final class ElementXChatScreens: ChatScreenProviding {
         session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID)
     }
 
+    func focus(roomID: String, threadRootEventID: String, firstNew eventID: String) {
+        session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isFirstNew: true)
+    }
+
     func firstNewReply(roomID: String, rootEventID: String) async -> String? {
         await session?.firstNewReply(roomID: roomID, rootEventID: rootEventID)
     }

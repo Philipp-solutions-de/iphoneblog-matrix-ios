@@ -211,6 +211,8 @@ final class ChatFocusRequests: ObservableObject {
         let roomID: String
         let eventID: String
         var threadRootEventID: String?
+        /// The thread's first new reply: where reading goes on, not a jump (ChatReadStart).
+        var isFirstNew = false
     }
     static let shared = ChatFocusRequests()
     @Published var pending: Request?
@@ -534,7 +536,8 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         if let request = ChatFocusRequests.shared.pending, request.roomID == roomProxy.id,
            request.threadRootEventID == rootEventID {
             ChatFocusRequests.shared.pending = nil
-            readPosition = ChatReadStart.shared.link(request.eventID)
+            readPosition = request.isFirstNew ? ChatReadStart.shared.start(request.eventID, lightsUp: true)
+                : ChatReadStart.shared.link(request.eventID)
         } else {
             readPosition = ChatReadStart.shared.start(await firstNew)
         }

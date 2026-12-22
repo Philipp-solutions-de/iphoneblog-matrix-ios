@@ -122,7 +122,7 @@ struct ResolvedThreadScreen: View {
         guard atFirstNew, !Task.isCancelled,
               let eventID = await screens.firstNewReply(roomID: thread.roomID, rootEventID: thread.rootEventID),
               !Task.isCancelled else { return }
-        screens.focus(roomID: thread.roomID, threadRootEventID: thread.rootEventID, eventID: eventID)
+        screens.focus(roomID: thread.roomID, threadRootEventID: thread.rootEventID, firstNew: eventID)
     }
 }
 

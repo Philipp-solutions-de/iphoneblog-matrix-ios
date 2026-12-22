@@ -285,6 +285,15 @@ back and leaving is not remembered, since a receipt never moves back. Until ios#
 was the message at the top of the screen, kept on the device only (`ChatReadPositions`, removed
 with its UserDefaults keys).
 
+**A jump to one message** (hub#164: a search hit, a quote, a link, a notification, a mention)
+puts it in the middle of what the reader sees, one taller than that from its top edge, and
+lights it up once when the table has arrived (Shim `ChatJump`). The first unread message a room
+or thread opens on is no jump and goes to the top. Element X puts a message at the bottom edge,
+because the middle gave a small bump: rows on the way get their real heights only when they
+appear. The table therefore goes there in one step first, which measures the rows, then glides
+over measured rows only, and for 1.5 s keeps the message in the middle while heights around it
+still change. With Reduce Motion there is no glide; the light, a fade, stays.
+
 **The Neu divider.** A room shows "Neu" above the first message after the reader's
 `m.fully_read`, which moves only when the reader leaves the room (Shim `ChatScreens`,
 `moveFullyRead`). The SDK draws its read marker only when that event came with the room's first
