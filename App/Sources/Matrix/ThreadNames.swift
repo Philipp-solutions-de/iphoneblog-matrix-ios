@@ -14,7 +14,8 @@ import Foundation
 /// others are skipped. An empty name takes the title away. Power levels are the room's current
 /// ones. Stock Matrix clients do not know the type and show nothing.
 ///
-/// The name is the thread's title in the thread screen, the Threads list and "Für dich".
+/// The name is the thread's title in the thread screen, the Threads list and "Für dich". Each
+/// change of it is a line in the thread, where it happened (hub#143, `renames`).
 @MainActor
 final class ThreadNames: ObservableObject {
     static let eventType = "de.iphoneblog.thread.name"
@@ -24,13 +25,20 @@ final class ThreadNames: ObservableObject {
     /// Names by `roomID|rootEventID`; a thread without a name has no key.
     @Published private(set) var names: [String: String] = [:]
 
+    /// The changes of each thread's name as lines for the thread, by the same key, oldest first.
+    @Published private(set) var lines: [String: [Line]] = [:]
+
     private weak var session: ChatSession?
     private var creators: [String: String] = [:]
+    /// When a thread's start post was written, by key.
+    private var started: [String: Date] = [:]
     /// The title and whether an admin set it, by key, as `resolve` left them.
     private var states: [String: Resolved] = [:]
     private var levels: [String: (power: Power, at: Date)] = [:]
     private var fetched: [String: Date] = [:]
     private var running: Set<String> = []
+    /// Threads renamed here while their names were loading: that answer may miss the new name.
+    private var stale: Set<String> = []
 
     static func key(_ roomID: String, _ rootEventID: String) -> String { roomID + "|" + rootEventID }
 
@@ -43,6 +51,24 @@ final class ThreadNames: ObservableObject {
     struct NameEvent: Equatable {
         let sender: String
         let name: String
+        /// The event and when it was sent, where the server's page gave them.
+        var id: String?
+        var date: Date?
+    }
+
+    /// One change of a thread's name; no name: it was taken away.
+    struct Rename: Equatable {
+        let id: String
+        let sender: String
+        let name: String?
+        let date: Date
+    }
+
+    /// A change as the thread shows it.
+    struct Line: Equatable {
+        let eventID: String
+        let date: Date
+        let text: String
     }
 
     /// What a room allows: its current power levels, and its creators (room version 12, who
@@ -70,13 +96,39 @@ final class ThreadNames: ObservableObject {
     /// The title from the name events, oldest first: each counts if its sender was allowed by
     /// the title the events before it left.
     static func resolve(_ oldestFirst: [NameEvent], owner: String?, power: Power) -> Resolved {
+        oldestFirst.reduce(Resolved()) { apply($1, to: $0, owner: owner, power: power) }
+    }
+
+    private static func apply(_ event: NameEvent, to state: Resolved, owner: String?, power: Power) -> Resolved {
+        guard may(rename: event.sender, owner: owner, state: state, power: power) else { return state }
+        let name = clean(event.name)
+        return Resolved(title: name.isEmpty ? nil : name, byAdmin: power.isAdmin(event.sender) && !name.isEmpty)
+    }
+
+    /// A name its author sets this soon after the start post came with the new thread ("Neuer
+    /// Thread" on the web): no renaming.
+    static let creation: TimeInterval = 60
+
+    /// The changes of the name that counted, oldest first (hub#143, the web's `renamesOf`): by the
+    /// same rule as the title, so an event the rule skips is no change, and neither is a name that
+    /// stayed the same or the title a new thread starts with.
+    static func renames(_ oldestFirst: [NameEvent], owner: String?, started: Date?, power: Power) -> [Rename] {
+        var renames: [Rename] = []
         var state = Resolved()
-        for event in oldestFirst where may(rename: event.sender, owner: owner, state: state, power: power) {
-            let name = clean(event.name)
-            state.title = name.isEmpty ? nil : name
-            state.byAdmin = power.isAdmin(event.sender) && state.title != nil
+        for event in oldestFirst {
+            let next = apply(event, to: state, owner: owner, power: power)
+            defer { state = next }
+            guard next.title != state.title, let id = event.id, let date = event.date else { continue }
+            if state == Resolved(), event.sender == owner, let started, date.timeIntervalSince(started) < creation { continue }
+            renames.append(Rename(id: id, sender: event.sender, name: next.title, date: date))
         }
-        return state
+        return renames
+    }
+
+    /// The line's words, the same on the web; `who`: the person's name, if known.
+    static func text(_ name: String?, by who: String?) -> String {
+        guard let name else { return who.map { "\($0) hat den Namen des Threads entfernt" } ?? "Name des Threads entfernt" }
+        return (who.map { "\($0) hat den Thread umbenannt in" } ?? "Thread umbenannt in") + " „\(name)“"
     }
 
     /// One line, no surrounding space, at most 80 characters (the rename alert cleans the same way).
@@ -95,9 +147,13 @@ final class ThreadNames: ObservableObject {
         let events: [NameEvent] = chunk.compactMap { event in
             guard event["type"] as? String == eventType, let sender = event["sender"] as? String,
                   let content = event["content"] as? [String: Any], let name = content["name"] as? String else { return nil }
-            return NameEvent(sender: sender, name: name)
+            return NameEvent(sender: sender, name: name, id: event["event_id"] as? String, date: date(event))
         }
         return (events, json["next_batch"] as? String)
+    }
+
+    private static func date(_ event: [String: Any]) -> Date? {
+        (event["origin_server_ts"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
     }
 
     /// Room versions from 12 on rank their creators above every power level.
@@ -128,8 +184,11 @@ final class ThreadNames: ObservableObject {
         let key = Self.key(roomID, rootEventID)
         if let creator { creators[key] = creator }
         if !force, let last = fetched[key], Date().timeIntervalSince(last) < 60 { return }
-        guard running.insert(key).inserted, let session else { return }
-        defer { running.remove(key) }
+        guard let session, running.insert(key).inserted else { return }
+        defer {
+            running.remove(key)
+            if stale.remove(key) != nil { reload(roomID: roomID, rootEventID: rootEventID) }
+        }
         guard let room = Self.encode(roomID), let root = Self.encode(rootEventID) else { return }
         // Oldest first, every page (at most 10 of 50).
         var events: [NameEvent] = []
@@ -145,13 +204,33 @@ final class ThreadNames: ObservableObject {
             from = next
         }
         fetched[key] = Date()
-        let state: Resolved
-        if events.isEmpty {
-            state = Resolved()
-        } else {
-            let owner = await self.creator(roomID: roomID, rootEventID: rootEventID)
-            state = Self.resolve(events, owner: owner, power: await power(roomID: roomID))
+        guard !stale.contains(key) else { return }
+        guard !events.isEmpty else {
+            show(Resolved(), key)
+            if lines[key] != nil { lines[key] = nil }
+            return
         }
+        let owner = await self.creator(roomID: roomID, rootEventID: rootEventID)
+        let power = await power(roomID: roomID)
+        guard !stale.contains(key) else { return }
+        show(Self.resolve(events, owner: owner, power: power), key)
+        // The title first; its lines ask the server for the start post's time and people's names.
+        // Without that time a new thread's own title would pass for a renaming: no lines then.
+        if started[key] == nil { await readRoot(roomID: roomID, rootEventID: rootEventID) }
+        guard let start = started[key] else { return }
+        var new: [Line] = []
+        for rename in Self.renames(events, owner: owner, started: start, power: power) {
+            let who = await session.mentions.name(of: rename.sender, session: session)
+            new.append(Line(eventID: rename.id, date: rename.date, text: Self.text(rename.name, by: who == MentionsModel.shownID(rename.sender) ? nil : who)))
+        }
+        if lines[key] ?? [] != new { lines[key] = new.isEmpty ? nil : new }
+    }
+
+    private func reload(roomID: String, rootEventID: String) {
+        Task { await load(roomID: roomID, rootEventID: rootEventID, force: true) }
+    }
+
+    private func show(_ state: Resolved, _ key: String) {
         states[key] = state
         if names[key] != state.title { names[key] = state.title }
     }
@@ -207,17 +286,25 @@ final class ThreadNames: ObservableObject {
         states[key] = Resolved(title: title, byAdmin: await power(roomID: roomID).isAdmin(session.userID) && title != nil)
         names[key] = title
         fetched[key] = Date()
+        // Its line comes with the event, at the server's time.
+        if running.contains(key) { stale.insert(key) } else { reload(roomID: roomID, rootEventID: rootEventID) }
     }
 
     private func creator(roomID: String, rootEventID: String) async -> String? {
         let key = Self.key(roomID, rootEventID)
-        if let known = creators[key] { return known }
+        if creators[key] == nil { await readRoot(roomID: roomID, rootEventID: rootEventID) }
+        return creators[key]
+    }
+
+    /// Who wrote the thread's start post, and when.
+    private func readRoot(roomID: String, rootEventID: String) async {
         guard let session, let room = Self.encode(roomID), let root = Self.encode(rootEventID),
               let data = try? await session.api("GET", "/_matrix/client/v3/rooms/\(room)/event/\(root)"),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let sender = json["sender"] as? String else { return nil }
+              let sender = json["sender"] as? String else { return }
+        let key = Self.key(roomID, rootEventID)
         creators[key] = sender
-        return sender
+        started[key] = Self.date(json)
     }
 
     /// The room's power levels and creators, kept five minutes. Without an answer nobody is an
