@@ -461,6 +461,10 @@ private struct RoomBar: View {
     private var lensOn: Bool { !reduceMotion }
     private func unread(_ id: String) -> Int { summary(id)?.unreadMessages ?? 0 }
     private func mentions(_ id: String) -> Int { summary(id)?.unreadMentions ?? 0 }
+    /// Unread messages, or a mention alone: one in a thread leaves the room's count at 0 (hub#148).
+    private func hasNews(_ id: String) -> Bool {
+        RoomBadge.shows(count: unread(id), mention: mentions(id) > 0, look: .pill)
+    }
 
     // MARK: Widths
 
@@ -475,9 +479,8 @@ private struct RoomBar: View {
     }
 
     private func badgeWidth(_ id: String) -> CGFloat {
-        let count = unread(id)
-        guard count > 0 else { return 0 }
-        let text = RoomBadge.text(count: count, mention: mentions(id) > 0, look: .pill)
+        guard hasNews(id) else { return 0 }
+        let text = RoomBadge.text(count: unread(id), mention: mentions(id) > 0, look: .pill)
         return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
     }
 
@@ -536,7 +539,7 @@ private struct RoomBar: View {
         guard let first = ids.firstIndex(where: visible.contains),
               let last = ids.lastIndex(where: visible.contains) else { return (false, false) }
         var left = false, right = false
-        for (index, id) in ids.enumerated() where id != open && unread(id) > 0 && !visible.contains(id) {
+        for (index, id) in ids.enumerated() where id != open && hasNews(id) && !visible.contains(id) {
             if index < first { left = true }
             if index > last { right = true }
         }
@@ -740,7 +743,7 @@ private struct RoomBar: View {
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 26)
                     .overlay(alignment: .topTrailing) {
-                        if !selected && count > 0 {
+                        if !selected && hasNews(room.id) {
                             Circle().fill(Theme.teal)
                                 .frame(width: 7, height: 7)
                                 .offset(x: 3, y: -2)
@@ -754,7 +757,7 @@ private struct RoomBar: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     // The count stays whole; the name gives way.
-                    if RoomBadge.shows(count: count, mention: mentions(room.id) > 0, look: .pill) {
+                    if hasNews(room.id) {
                         RoomBadge(count: count, mention: mentions(room.id) > 0, look: .pill).fixedSize().layoutPriority(1)
                     }
                 }
@@ -767,7 +770,7 @@ private struct RoomBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(count > 0 ? "\(room.name), \(count) ungelesen" + (mentions(room.id) > 0 ? ", Erwähnung" : "") : room.name)
+        .accessibilityLabel(RoomBadge.spoken(name: room.name, count: count, mention: mentions(room.id) > 0))
         // The open pill is the screen's heading now that the title above it is gone.
         .accessibilityAddTraits(selected ? [.isSelected, .isButton, .isHeader] : .isButton)
         .accessibilityIdentifier("one-room")

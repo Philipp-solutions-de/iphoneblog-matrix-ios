@@ -37,11 +37,7 @@ final class RoomListModel: ObservableObject {
     var serverMentions: [String: Int] = [:] {
         didSet {
             guard serverMentions != oldValue else { return }
-            let merged = rooms.map { room in
-                var room = room
-                room.serverMentions = serverMentions[room.id] ?? 0
-                return room
-            }
+            let merged = Self.withServerMentions(rooms, serverMentions)
             if merged != rooms { rooms = merged }
         }
     }
@@ -74,6 +70,15 @@ final class RoomListModel: ObservableObject {
         _ = result.controller().setFilter(kind: .all(filters: [.joined, .nonSpace]))
     }
 
+    /// The rows with the server's mention counts: a room it does not name has none.
+    nonisolated static func withServerMentions(_ rooms: [RoomSummary], _ mentions: [String: Int]) -> [RoomSummary] {
+        rooms.map { room in
+            var room = room
+            room.serverMentions = mentions[room.id] ?? 0
+            return room
+        }
+    }
+
     private func apply(_ updates: [RoomListEntriesUpdate]) async {
         for update in updates {
             switch update {
@@ -99,7 +104,6 @@ final class RoomListModel: ObservableObject {
                 summary.sdkMentions = Int(info.numUnreadMentions)
                 summary.isMarkedUnread = info.isMarkedUnread
             }
-            summary.serverMentions = serverMentions[summary.id] ?? 0
             if case let .remote(timestamp, sender, _, profile, content) = await room.latestEvent() {
                 summary.lastActivity = timestamp
                 if case let .ready(displayName, _, _, _, _) = profile { summary.lastSender = displayName }
@@ -115,6 +119,10 @@ final class RoomListModel: ObservableObject {
             }
             summaries.append(summary)
         }
+        // The mention counts last, with no await before the rows go out: they can arrive while the
+        // rooms above are read, and rows built with the older counts would take the mention's
+        // bubble away again until the next change (hub#148).
+        summaries = Self.withServerMentions(summaries, serverMentions)
         // Publish only a real change: every publish re-renders the tab bar and wakes @Mentions
         // and the membership check (perf review, 2026-11-16).
         if summaries != rooms { rooms = summaries }
