@@ -48,7 +48,8 @@ final class ContactsUITests: XCTestCase {
     func testSharesContactDetailsWithAnotherMember() throws {
         let other = try TestServer.signIn(2)
         other.signOut()
-        let start = ["IPHONEBLOG_CONTACT_SHARE_STUB": "1", "IPHONEBLOG_START_PROFILE": other.userID]
+        var start = ["IPHONEBLOG_CONTACT_SHARE_STUB": "1", "IPHONEBLOG_START_PROFILE": other.userID]
+        start["IPHONEBLOG_APPEARANCE"] = env["IPHONEBLOG_SHOTS_STYLE"] // pictures only: "dark" or "light"
         var app = try launch(start)
         let share = app.buttons["profile.shareContact"]
         XCTAssertTrue(share.waitForExistence(timeout: 120), "no \"Kontaktdaten an … senden\" on another member's profile")
@@ -199,18 +200,19 @@ final class ContactsUITests: XCTestCase {
 
     /// Under load a tap can land before the screen takes it: tap again when nothing happened.
     private func turnOn(_ toggle: XCUIElement, in app: XCUIApplication, shows field: XCUIElement) {
-        for _ in 0..<3 where !field.exists {
+        for _ in 0..<3 {
             scroll(to: toggle, in: app)
             tapSwitch(toggle)
-            _ = field.waitForExistence(timeout: 10)
+            if field.waitForExistence(timeout: 10) { return }
         }
-        XCTAssertTrue(field.exists, "\(toggle) shows no field")
+        XCTFail("\(toggle) shows no field")
     }
 
     /// Clears a field, which may be filled in from the last time, and types.
     private func replace(_ field: XCUIElement, with text: String, in app: XCUIApplication) {
         scroll(to: field, in: app)
-        for _ in 0..<3 where !hasFocus(field) {
+        for _ in 0..<3 {
+            if hasFocus(field) { break }
             field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() // the cursor at the end
             sleep(1)
         }
@@ -221,7 +223,8 @@ final class ContactsUITests: XCTestCase {
     /// The form's rows exist only near the visible part: down to the element, else back up.
     private func scroll(to element: XCUIElement, in app: XCUIApplication) {
         for (from, to) in [(0.5, 0.3), (0.3, 0.5)] {
-            for _ in 0..<4 where !(element.exists && element.isHittable) {
+            for _ in 0..<4 {
+                if element.exists, element.isHittable { return }
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
                     .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)))
             }
@@ -264,11 +267,7 @@ final class ContactsUITests: XCTestCase {
         guard env["IPHONEBLOG_SHOTS"] == "1" else { return }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iphoneblog-shots")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for (appearance, suffix) in [(XCUIDevice.Appearance.light, ""), (.dark, "-dark")] {
-            XCUIDevice.shared.appearance = appearance
-            sleep(1)
-            try? app.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("\(name)\(suffix).png"))
-        }
-        XCUIDevice.shared.appearance = .light
+        let style = env["IPHONEBLOG_SHOTS_STYLE"].map { "-" + $0 } ?? ""
+        try? app.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("\(name)\(style).png"))
     }
 }
