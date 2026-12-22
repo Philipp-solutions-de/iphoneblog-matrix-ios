@@ -256,9 +256,16 @@ final class ThreadNameUITests: XCTestCase {
         let app = launch(thread: root, in: room)
         // The iPad's thread cards have no header, and so no menu to rename in.
         let onPad = UIDevice.current.userInterfaceIdiom == .pad
-        if !onPad { XCTAssertTrue(waitForHeader(app, containing: "Neu \(stamp)", timeout: 120), "the thread did not open with its name") }
+        if onPad {
+            // The wide window starts in the thread's room; its card there opens the thread.
+            let card = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label BEGINSWITH %@", "Neu \(stamp)")).firstMatch
+            XCTAssertTrue(card.waitUntilHittable(timeout: 120), "no card with the thread's name in the room")
+            card.tap()
+        } else {
+            XCTAssertTrue(waitForHeader(app, containing: "Neu \(stamp)", timeout: 120), "the thread did not open with its name")
+        }
         let lines = app.staticTexts.matching(identifier: "timeline.threadRenamed")
-        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: onPad ? 120 : 20), "no line for the new name")
+        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 20), "no line for the new name")
         XCTAssertEqual(lines.count, 1, "a line for the first title or for a name that does not count")
         XCTAssertTrue(lines.firstMatch.label.hasSuffix(" hat den Thread umbenannt in „Neu \(stamp)“"), lines.firstMatch.label)
         func message(_ text: String) -> XCUIElement {
