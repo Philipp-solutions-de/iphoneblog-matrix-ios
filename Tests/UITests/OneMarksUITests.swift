@@ -67,6 +67,8 @@ final class OneMarksUITests: XCTestCase {
         for kind in ["Reaktion", "Bearbeitet", "Antwort", "Gelesen"] {
             let room = try me.createRoom("\(kind) \(stamp)")
             try me.addChild(room, toSpace: space, order: "z\(stamp)")
+            // Rooms left behind push the next try's tiles below the screen, where none is found.
+            addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
             try anna.join(room)
             try me.readReceipt(try anna.send("Alt", in: room), in: room, thread: "main")
             let new = try anna.send("Neu", in: room)
