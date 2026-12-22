@@ -437,19 +437,17 @@ final class OneHubUITests: XCTestCase {
 
     /// "Gespeichert" (hub#153): empty with one line; a long press on a row and the player's bookmark
     /// save, last saved first; the account keeps it, another device's save shows, one that no longer
-    /// exists is left out and stays stored, and the bookmark removes again. Light and dark.
+    /// exists is left out and stays stored, and the bookmark removes again. Light and dark, iPhone and
+    /// iPad (there from the Mediathek).
     func testAVideoSavedForLater() throws {
         let type = "de.iphoneblog.saved_videos"
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         try me.setAccountData(type, ["version": 1, "videos": [String: Any]()])
-        let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
-        let all = app.buttons["one.videos.all"]
-        XCTAssertTrue(all.waitForExistence(timeout: 120))
-        all.tap()
+        XCUIDevice.shared.orientation = .portrait
+        let app = try launchVideos("light")
         let rows = app.buttons.matching(identifier: "videos.row")
         let filter = app.segmentedControls["videos.filter"]
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
         filter.buttons["Gespeichert"].tap()
         XCTAssertTrue(app.staticTexts["videos.empty"].waitForExistence(timeout: 5), "no empty state")
         XCTAssertEqual(app.staticTexts["videos.empty"].label, "Speichere Videos mit dem Lesezeichen.")
@@ -511,12 +509,27 @@ final class OneHubUITests: XCTestCase {
         app.terminate()
 
         // Kept over a new start, in dark.
-        let dark = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_APPEARANCE": "dark"])
-        XCTAssertTrue(dark.buttons["one.videos.all"].waitForExistence(timeout: 120))
-        dark.buttons["one.videos.all"].tap()
+        let dark = try launchVideos("dark")
         dark.segmentedControls["videos.filter"].buttons["Gespeichert"].tap()
-        XCTAssertTrue(dark.buttons.matching(identifier: "videos.row").element(boundBy: 1).waitForExistence(timeout: 20), "the list is gone after a new start")
+        let kept = dark.buttons.matching(identifier: "videos.row")
+        XCTAssertTrue(kept.element(boundBy: 1).waitForExistence(timeout: 20), "the list is gone after a new start")
         save(dark, "saved-list-dark")
+        kept.element(boundBy: 1).tap()
+        XCTAssertTrue(waitForLabel(dark.buttons["episode.save"], "Aus Gespeichert entfernen"), "the video's page does not say it is saved")
+        save(dark, "saved-video-player-dark")
+    }
+
+    /// The app on Videos, from the hub or, on the iPad, from the Mediathek's shelf.
+    private func launchVideos(_ appearance: String) throws -> XCUIApplication {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1",
+                              "IPHONEBLOG_START_TAB": pad ? "mediathek" : "chat", "IPHONEBLOG_APPEARANCE": appearance],
+                             arguments: TestApp.german + ["-pushPrimerShown", "YES"])
+        let all = app.buttons[pad ? "mediathek.videos.all" : "one.videos.all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 120))
+        all.tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "videos.row").firstMatch.waitForExistence(timeout: 20), "no list")
+        return app
     }
 
     private func waitForLabel(_ element: XCUIElement, _ text: String) -> Bool {
@@ -807,7 +820,7 @@ final class OneHubUITests: XCTestCase {
         save(app, "one-weak")
     }
 
-    private func launch(_ extra: [String: String]) throws -> XCUIApplication {
+    private func launch(_ extra: [String: String], arguments: [String] = TestApp.german) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }
         let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
@@ -815,7 +828,7 @@ final class OneHubUITests: XCTestCase {
             // The click's sound in the simulator, for a local run that tests its engine
             // (TEST_RUNNER_IPHONEBLOG_CLICK_SOUND=1); off in CI.
             "IPHONEBLOG_CLICK_SOUND": env["IPHONEBLOG_CLICK_SOUND"] ?? "",
-        ].merging(extra) { _, new in new })
+        ].merging(extra) { _, new in new }, arguments: arguments)
         return app
     }
 

@@ -60,6 +60,11 @@ nonisolated struct SavedVideoList: Equatable {
         return content
     }
 
+    /// What goes to the server; the keys sorted, so the tests can hold the text.
+    static func data(_ content: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: content, options: [.sortedKeys])
+    }
+
     /// A whole number, not a Bool and not a fraction.
     private static func whole(_ value: Any?) -> Int64? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
@@ -158,7 +163,7 @@ final class SavedVideos: ObservableObject {
             }
         }, put: { [weak session] content in
             guard let session else { throw URLError(.cancelled) }
-            _ = try await session.api("PUT", path, body: JSONSerialization.data(withJSONObject: content))
+            _ = try await session.api("PUT", path, body: SavedVideoList.data(content))
         }))
     }
 

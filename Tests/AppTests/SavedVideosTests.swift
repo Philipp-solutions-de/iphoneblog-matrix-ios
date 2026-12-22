@@ -22,6 +22,29 @@ final class SavedVideosTests: XCTestCase {
         XCTAssertTrue(written.contains(#""saved":true"#) && written.contains(#""saved":false"#), written)
     }
 
+    /// One list as each client puts it on the wire, byte for byte. The web chat's
+    /// test/savedvideos.test.ts holds the same two texts and checks the other half: it writes
+    /// `webWrote` and reads `appWrote`. Change them in both repositories or in neither.
+    private static let webWrote = #"{"version":1,"videos":{"65700":{"saved":false,"ts":1766400100000,"published":"2026-10-08T06:00:00Z"},"65744":{"saved":true,"ts":1766400000000,"published":"2026-10-15T13:31:08Z"},"65766":{"saved":true,"ts":1766400200001}}}"#
+    private static let appWrote = #"{"version":1,"videos":{"65700":{"published":"2026-10-08T06:00:00Z","saved":false,"ts":1766400100000},"65744":{"published":"2026-10-15T13:31:08Z","saved":true,"ts":1766400000000},"65766":{"saved":true,"ts":1766400200001}}}"#
+    private static let sample = SavedVideoList([
+        65744: Entry(saved: true, ts: 1_766_400_000_000, published: "2026-10-15T13:31:08Z"),
+        65700: Entry(saved: false, ts: 1_766_400_100_000, published: "2026-10-08T06:00:00Z"),
+        65766: Entry(saved: true, ts: 1_766_400_200_001, published: nil),
+    ])
+
+    func testTheListTheWebChatWroteReads() throws {
+        let content = try JSONSerialization.jsonObject(with: Data(Self.webWrote.utf8)) as? [String: Any]
+        let list = try XCTUnwrap(SavedVideoList(content: content))
+        XCTAssertEqual(list, Self.sample)
+        XCTAssertEqual(list.saved.map(\.postID), [65766, 65744])
+    }
+
+    func testTheListForTheWebChatIsWrittenByteForByte() throws {
+        let data = try SavedVideoList.data(Self.sample.content(base: [:]))
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), Self.appWrote)
+    }
+
     func testEntriesThatAreNoneAreLeftOut() throws {
         let json = #"{"version":1,"videos":{"1":{"saved":1,"ts":5},"2":{"saved":true,"ts":1.5},"3":{"saved":true},"x":{"saved":true,"ts":5},"04":{"saved":true,"ts":5},"5":7,"6":{"saved":true,"ts":5,"published":"gestern"}}}"#
         let content = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
