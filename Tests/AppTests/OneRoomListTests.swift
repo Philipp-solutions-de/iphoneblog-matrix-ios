@@ -32,6 +32,18 @@ final class OneRoomListTests: XCTestCase {
         XCTAssertTrue(OneRoomList.rooms([room("software", locked: true)], in: .foyer).first?.locked == true)
     }
 
+    // MARK: The server's mention counts
+
+    /// The rows carry the newest counts, whichever came first, the rooms or the counts (hub#148).
+    func testRowsTakeTheServersNewestMentionCounts() {
+        var old = RoomSummary(id: "!a:x", name: "a", isDirect: false)
+        old.serverMentions = 0
+        var gone = RoomSummary(id: "!b:x", name: "b", isDirect: false)
+        gone.serverMentions = 2
+        let rows = RoomListModel.withServerMentions([old, gone], ["!a:x": 1])
+        XCTAssertEqual(rows.map(\.unreadMentions), [1, 0])
+    }
+
     // MARK: The badge
 
     /// The room bar's pill. The hub's tiles and the Foyer's rows draw design C3's marks (ios#460).
