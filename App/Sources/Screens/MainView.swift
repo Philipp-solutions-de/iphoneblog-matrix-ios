@@ -184,6 +184,18 @@ struct MainView: View {
                     .accessibilityIdentifier("debug.badges")
             }
         }
+        // What the Picture in Picture window's "back to the app" does, a button of the system's
+        // that the simulators do not offer everywhere (IPHONEBLOG_EXPOSE_RESTORE=1).
+        .overlay(alignment: .leading) {
+            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") {
+                Button("restore") {
+                    guard let episode = EpisodePlayers.shared.nowPlaying?.episode else { return }
+                    EpisodePlayers.shared.restore?(episode, router.tab)
+                }
+                .frame(width: 44, height: 44).opacity(0.02)
+                .accessibilityIdentifier("debug.restore")
+            }
+        }
         #endif
     }
 

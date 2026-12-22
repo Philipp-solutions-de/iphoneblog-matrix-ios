@@ -600,4 +600,16 @@ final class RouterTests: XCTestCase {
         router.wide = true
         XCTAssertEqual(router.tab, .mediathek)
     }
+
+    /// hub#171: with a message being written, the way from the floating video to the episode's
+    /// page left the keyboard up, over the page.
+    func testOpeningAnEpisodePutsTheKeyboardAway() throws {
+        let router = Router()
+        var hidden = 0
+        router.hideKeyboard = { hidden += 1 }
+        let episode = try JSONDecoder().decode(Episode.self, from: Data(#"{"post_id":1,"title":"t","published":"2026-12-01T00:00:00Z","video_id":"v"}"#.utf8))
+        router.openEpisode(episode)
+        XCTAssertEqual(hidden, 1)
+        XCTAssertEqual(router.watching, episode)
+    }
 }

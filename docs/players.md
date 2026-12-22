@@ -28,7 +28,8 @@ player and Picture in Picture. Decided with Thorsten on 2026-12-09, after YouTub
   confirmed access (`EpisodePlayGate`). Video and podcast alike.
 - **A page lies above everything** (`Router.watching`, `VideoPageLayer`): above the tab it was
   opened from, the tab bar and the mini player. It never switches tabs and is never pushed on a
-  tab's stack.
+  tab's stack. A keyboard that is up goes as the page opens; a message being written stays a
+  draft (hub#171).
 - **A blog article's own video** that is no episode opens the same video page and player
   (Thorsten, 2026-12-17, ios#369: "Episodes' player", one code path). `BlogMedia` makes an
   `Episode` of it (`isArticleVideo`) from what the page reports: the file, the WebVTT captions,

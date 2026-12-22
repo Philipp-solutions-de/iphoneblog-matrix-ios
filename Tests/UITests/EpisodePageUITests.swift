@@ -1,6 +1,6 @@
 import XCTest
 
-/// The episode page with something else on screen: a sheet of the page.
+/// The episode page with something else on screen: a sheet of the page, the keyboard.
 /// iPhone and iPad (`DEVICE_TYPE="iPad Pro 11-inch (M5)" scripts/build.sh ui`).
 /// Episodes from the bundled fixture, playing the bundled sample.
 final class EpisodePageUITests: XCTestCase {
@@ -48,6 +48,56 @@ final class EpisodePageUITests: XCTestCase {
         }
     }
 
+    /// Back to the episode's page from the floating video while a message is being written: the
+    /// keyboard goes, it covered the page (hub#171), and the draft is still there afterwards.
+    func testTheWayBackToThePageClosesTheKeyboardAndKeepsTheDraft() throws {
+        let app = try launch(["IPHONEBLOG_EPISODES_PODCAST": "1", "IPHONEBLOG_EXPOSE_RESTORE": "1"])
+        // The podcast: it plays on outside its page on every simulator.
+        let podcast = app.buttons.matching(identifier: onPad ? "mediathek.hero.play" : "one.episode")
+        XCTAssertTrue(podcast.firstMatch.waitForExistence(timeout: 120), "no podcast")
+        (podcast.allElementsBoundByIndex.first { $0.isHittable } ?? podcast.firstMatch).tap()
+        let close = app.buttons["episode.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 20), "the podcast's page did not open")
+        XCTAssertTrue(waitUntil(timeout: 15) { app.buttons["episode.play"].label == "Pause" }, "the podcast does not play")
+        // Paused, or the short sample ends, and with it the way back, before the draft is written.
+        app.buttons["episode.play"].firstMatch.tap()
+        XCTAssertTrue(waitUntil(timeout: 5) { app.buttons["episode.play"].label != "Pause" }, "the podcast does not pause")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "the page stayed")
+
+        if onPad {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Foyer'")).allElementsBoundByIndex.first { $0.isHittable }?.tap()
+        } else {
+            let room = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.'")).firstMatch
+            XCTAssertTrue(room.waitForExistence(timeout: 60), "no room on the hub")
+            room.tap()
+        }
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 60), "no composer in the room")
+        composer.tap()
+        let draft = "Entwurf \(UUID().uuidString.prefix(6))"
+        composer.typeText(draft)
+        XCTAssertTrue(hasFocus(composer), "the composer does not have the keyboard")
+        save("keyboard-1-draft")
+
+        app.buttons["debug.restore"].firstMatch.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the page did not come back")
+        sleep(1) // the page slides up, the keyboard down
+        save("keyboard-2-page")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertFalse(keyboard.exists && keyboard.frame.minY < app.windows.firstMatch.frame.maxY - 100, "the keyboard covers the page: \(keyboard.frame)")
+        XCTAssertFalse(hasFocus(composer), "the composer under the page keeps the keyboard")
+
+        close.tap()
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 10), "not back in the room")
+        XCTAssertEqual(composer.value as? String, draft, "the draft is gone")
+        save("keyboard-3-draft-kept")
+        // A room keeps its draft on the device: none for the next test.
+        composer.tap()
+        composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: draft.count))
+        app.buttons["miniplayer.close"].firstMatch.tap()
+    }
+
     // MARK: Helpers
 
     private func launch(_ extra: [String: String] = [:]) throws -> XCUIApplication {
@@ -88,6 +138,10 @@ final class EpisodePageUITests: XCTestCase {
             return
         }
         XCTFail("the video does not pause")
+    }
+
+    private func hasFocus(_ element: XCUIElement) -> Bool {
+        element.exists && (element.value(forKey: "hasKeyboardFocus") as? Bool ?? false)
     }
 
     private func save(_ name: String) {
