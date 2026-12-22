@@ -20,6 +20,11 @@ struct ResolvedThreadScreen: View {
     /// the bar hidden. With the bar, the interactive pop to the bar-less room let UIKit move
     /// the back arrow and the menu on their own, lagging and jumping behind the page (#330).
     var headerInPage = false
+    /// An iPad card without a header (Threads, Für dich): the way to the room and the thread menu
+    /// in its top corner (ThreadCardCorner).
+    var onCard = false
+    /// The Foyer's thread column: the ✕ at the header's end, in place of the way back.
+    var close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var checked: String?
     /// Whether the reader may name this thread now (ThreadNames' rule): only then the menu names it.
@@ -31,7 +36,7 @@ struct ResolvedThreadScreen: View {
                 // Element X's own header (the room's coloured letter) gives way to ThreadHeader.
                 screens.discussionScreen(roomID: thread.roomID, rootEventID: thread.rootEventID, host: session,
                                          startPostInHeader: false)
-                    .modifier(PageHeader(on: headerInPage) { pageHeader })
+                    .modifier(PageHeader(on: headerInPage && !router.wide) { pageHeader })
                     .toolbar {
                         if !headerInPage {
                             ToolbarItem(placement: .principal) {
@@ -39,9 +44,9 @@ struct ResolvedThreadScreen: View {
                             }
                         }
                         // For everyone: the notification switch (ios#418); naming for those who may.
-                        // Not on the iPad's cards: the round button sat on the card's edge under
-                        // the profile picture (Thorsten, 2026-12-10); there the Threads list's menu
-                        // has both.
+                        // Never in the bar of an iPad card: the round button sat on the card's edge
+                        // under the profile picture (Thorsten, 2026-12-10). There it stands in the
+                        // page: cardHeader and ThreadCardCorner (hub#165).
                         if !headerInPage, !router.wide {
                             ToolbarItem(placement: .topBarTrailing) {
                                 ThreadNameMenu(thread: thread, session: session, mayRename: mayRename)
@@ -55,10 +60,18 @@ struct ResolvedThreadScreen: View {
                     .onReceive(session.threadNames.$names.dropFirst()) { _ in
                         Task { mayRename = await session.threadNames.mayRename(roomID: thread.roomID, rootEventID: thread.rootEventID) }
                     }
+            } else if router.wide {
+                // The card's header and corner stand from the start, at the card's edges.
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView()
             }
         }
+        // On the iPad round both states: the ✕ and the way back work while the thread is checked.
+        .modifier(PageHeader(on: headerInPage && router.wide) { cardHeader })
+        .modifier(CardCorner(on: onCard) {
+            ThreadCardCorner(thread: thread, session: session, router: router, isChecked: isChecked)
+        })
         .task(id: thread) {
             // Right after launch the session may not answer yet: ask again for up to 30 s, then
             // open the thread as it came rather than not at all.
@@ -84,21 +97,59 @@ struct ResolvedThreadScreen: View {
         }
     }
 
+    /// The menu writes push rules and names under the thread's root, so it waits for the check.
+    private var isChecked: Bool { checked == thread.rootEventID }
+
+    private var backButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .modifier(BackButtonSurface())
+        .accessibilityLabel("Zurück")
+        .accessibilityIdentifier("thread.back")
+    }
+
+    /// The thread's header in an iPad card of the Foyer (hub#165): the title and, at its right
+    /// end, the thread menu, 16 points clear of the card's edge; before it the way back (a thread
+    /// over the room), after it the ✕ (a thread beside the room). A long title is cut.
+    private var cardHeader: some View {
+        HStack(spacing: 8) {
+            if close == nil { backButton }
+            ThreadHeader(thread: thread, session: session, router: router)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ThreadCardMenu(thread: thread, session: session, isChecked: isChecked)
+                .modifier(BackButtonSurface())
+            if let close {
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+                .modifier(BackButtonSurface())
+                .accessibilityLabel("Thread schließen")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+        .background(Theme.background)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("thread.cardHeader")
+    }
+
     /// The bar's three parts in the page: the back button as the room draws it (a 44 pt glass
     /// circle), the header in the middle, the thread menu on the right.
     private var pageHeader: some View {
         HStack(spacing: 8) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.backward")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .modifier(BackButtonSurface())
-            .accessibilityLabel("Zurück")
-            .accessibilityIdentifier("thread.back")
+            backButton
             ThreadHeader(thread: thread, session: session, router: router)
                 .frame(maxWidth: .infinity)
             ThreadNameMenu(thread: thread, session: session, mayRename: mayRename)
@@ -139,6 +190,20 @@ private struct PageHeader<Header: View>: ViewModifier {
                 .toolbar(.hidden, for: .navigationBar)
                 .safeAreaInset(edge: .top, spacing: 0) { header() }
                 .background(InteractiveBackSwipe())
+        } else {
+            content
+        }
+    }
+}
+
+/// A thread on an iPad card without a header: CardChat, and the corner over the messages.
+private struct CardCorner<Corner: View>: ViewModifier {
+    let on: Bool
+    @ViewBuilder let corner: () -> Corner
+
+    func body(content: Content) -> some View {
+        if on {
+            content.modifier(CardChat()).overlay(alignment: .topTrailing) { corner() }
         } else {
             content
         }
