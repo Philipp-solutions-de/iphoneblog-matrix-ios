@@ -70,7 +70,10 @@ final class ArticleReadUITests: XCTestCase {
 
         // Article 2 opened from its card: read out of order too.
         let more = web.links["Weiterlesen 2"]
-        for _ in 0..<6 where !(more.isHittable && more.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
+        for _ in 0..<6 {
+            if more.isHittable, more.frame.maxY < app.frame.height * 0.6 { break }
+            web.swipeUp(velocity: .slow)
+        }
         more.tap()
         let page = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Artikel unter")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 20), "the article did not open")
@@ -95,7 +98,11 @@ final class ArticleReadUITests: XCTestCase {
                 .press(forDuration: 0.2, thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
                        withVelocity: .slow, thenHoldForDuration: 0.3)
         }
-        for _ in 0..<60 where !(link.exists && link.frame.maxY < web.frame.minY) { drag() }
+        // `break`, not `where`: that looked the link up 60 times, however soon it was past the edge.
+        for _ in 0..<60 {
+            if link.exists, link.frame.maxY < web.frame.minY { break }
+            drag()
+        }
         drag()
     }
 
