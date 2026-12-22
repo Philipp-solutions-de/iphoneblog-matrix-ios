@@ -403,6 +403,9 @@ final class ThreadsUITests: XCTestCase {
         pin.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
                        "the long press menu did not pin it")
+        // The pinned thread went to the top; in a list longer than the screen that is above what shows.
+        for _ in 0..<5 where !row.isHittable { app.swipeDown() }
+        XCTAssertTrue(row.isHittable, "the pinned thread is not at the top of the list")
         swipeAction(row, right: true, in: app)
     }
 
