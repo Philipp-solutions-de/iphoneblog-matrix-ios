@@ -68,6 +68,26 @@ once (Thorsten, 2026-12-03). The **full suite**, four shards, runs on:
 | a pull request with the label `full-tests` | its next push (a re-run reads the labels the run started with) |
 | by hand | Actions → Build → Run workflow, `tests` full or smoke |
 
+**Named UI tests, by hand on a branch.** The smoke run does not hold a new test, and the full suite
+costs an hour. The choice `only` runs the unit tests, the sign-in test and exactly the UI tests in
+`names`, classes or `Class/test`, separated by spaces or commas, on one simulator:
+
+```bash
+gh workflow run build.yml --ref <branch> -f tests=only -f names="SwipeUITests OneHubUITests/testRoomsAndThreadsRows"
+```
+
+- "Pick a runner" checks the names against the Swift files in `Tests/UITests` before anything is
+  built: a name that does not exist, no name at all, or any character but letters, digits, `_`, `/`,
+  comma and space stops the run there (`scripts/ui-shards.py --check-names`, tests in
+  `scripts/test-ui-shards.sh`). So do names given with `full` or `smoke`.
+- The job is called "Named UI tests", not "Tests (1/4)". A hand run reports on the branch's commit,
+  and under the ruleset's name it would let a pull request merge on two chosen tests. The pull
+  request's own smoke run is still needed.
+- It runs on a branch only, never on `main` or a tag, so it uploads nothing to TestFlight.
+- A second named run on the same branch cancels the first; name all tests in one run.
+- The simulator is an iPhone: tests for the iPad (`MediathekUITests`) skip themselves there and prove
+  nothing.
+
 **The budget is 15 minutes** of Mac time for a smoke run, build and tests together, waiting for a
 runner or the simulator slot not counted (Thorsten, 2026-12-03). The test job's step "Within the
 15-minute budget?" writes the time into the run's summary and warns when it is over. Over

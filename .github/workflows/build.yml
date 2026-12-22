@@ -12,6 +12,10 @@ name: Build
 # Two apps (docs/releasing.md): main uploads the beta app, a tag v<APP_VERSION> uploads the live
 # app, and only after all of that tag's tests are green.
 
+# A hand run of named tests says so in the list of runs, and nightly.yml tells it from a full run
+# by this title. Every other run keeps GitHub's own title (an empty run-name).
+run-name: ${{ inputs.tests == 'only' && 'Named UI tests' || '' }}
+
 on:
   push:
     branches: [main]
@@ -22,10 +26,14 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: "full: all UI tests in four shards; smoke: the smoke tests on one simulator"
+        description: "full: all UI tests in four shards; smoke: the smoke tests on one simulator; only: the UI tests named below, on a branch"
         type: choice
-        options: [full, smoke]
+        options: [full, smoke, only]
         default: full
+      names:
+        description: "For only: test classes or Class/test, separated by spaces or commas"
+        type: string
+        default: ""
       nightly:
         description: "The nightly run (nightly.yml): no TestFlight upload; red opens an issue"
         type: boolean
@@ -35,7 +43,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  # A run of named tests has its own group, so it never cancels another hand run.
+  group: ${{ inputs.tests == 'only' && 'named-' || '' }}build-${{ github.ref }}
   # A new push to a branch cancels its older run; on main a merge waits instead, or merges
   # an hour apart cancelled every 2.5-hour main build and nothing reached TestFlight
   # (2026-11-20/21, architecture.md "Build and CI").
@@ -70,15 +79,36 @@ jobs:
       last-main-tests: ${{ steps.last.outputs.tests }}
       tests: ${{ steps.scope.outputs.tests }}
       shards: ${{ steps.scope.outputs.shards }}
+      names: ${{ steps.names.outputs.names }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            Tests/UITests
       - name: Test the choice
         run: |
           scripts/mac-runner/test-pick-runner.sh
           scripts/test-ci-superseded.sh
+          scripts/test-ui-shards.sh
+      # Before anything is built. The names are free text: they reach the shell only through the
+      # environment, and ui-shards.py lets nothing but names of existing tests through.
+      - name: Which UI tests are named?
+        id: names
+        if: inputs.tests == 'only' || inputs.names != ''
+        env:
+          REF: ${{ github.ref }}
+          INPUT_TESTS: ${{ inputs.tests }}
+          INPUT_NAMES: ${{ inputs.names }}
+        run: |
+          stop() { echo "::error title=Named UI tests::$1"; exit 1; }
+          [[ "$INPUT_TESTS" == only ]] || stop "names count only with tests = only"
+          # main has its own runs, with TestFlight behind them.
+          [[ "$REF" == refs/heads/* && "$REF" != refs/heads/main ]] || stop "tests = only runs on a branch, not on main or a tag"
+          names="$(scripts/ui-shards.py --check-names Tests/UITests "$INPUT_NAMES" 2> reason.txt)" || stop "$(cat reason.txt)"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+          { echo "Named: $names"; echo; cat reason.txt; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Wait a minute for later pushes
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -113,7 +143,7 @@ jobs:
           tests=smoke
           case "$EVENT_NAME:$REF" in
             push:refs/tags/v*|schedule:*) tests=full ;;
-            workflow_dispatch:*) [[ "$INPUT_TESTS" == smoke ]] || tests=full ;;
+            workflow_dispatch:*) case "$INPUT_TESTS" in smoke|only) tests="$INPUT_TESTS" ;; *) tests=full ;; esac ;;
           esac
           [[ "$FULL_LABEL" == true ]] && tests=full
           if [[ "$tests" == full ]]; then shards='[1, 2, 3, 4]'; else shards='[1]'; fi
@@ -298,7 +328,9 @@ jobs:
           echo "Shards: $(tail -1 reason.txt)" >> "$GITHUB_STEP_SUMMARY"
 
   test:
-    name: Tests (${{ matrix.shard }}/4)
+    # Named tests must not carry the name the ruleset asks for: a run reports on the branch's
+    # commit, so a pull request could merge on two tests of its author's choice.
+    name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/4)', matrix.shard) }}
     needs: [pick, build, shards]
     runs-on: ${{ matrix.runs-on }}
     # **The wait for the Mac's simulator slot does not count against the tests.** The runner's
@@ -313,11 +345,12 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
-      # [1] on a smoke run: one job, one simulator; [1, 2, 3, 4] on a full run.
+      # [1] on a smoke run or for named tests: one job, one simulator; [1, 2, 3, 4] on a full run.
       matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}
     env:
       SHARD: ${{ matrix.shard }}
       TESTS: ${{ needs.pick.outputs.tests }}
+      UI_NAMES: ${{ needs.pick.outputs.names }}
       BUILD_SECONDS: ${{ needs.build.outputs.seconds }}
       TEST_WITHOUT_BUILDING: "1"
     permissions:
@@ -393,7 +426,8 @@ jobs:
         run: scripts/build.sh launch-check
 
       # Shard 1 carries the unit and sign-in tests; ui-shards.py gives it that much less UI.
-      # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists.
+      # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists; a run of
+      # named tests is the same with the tests its starter named.
       - name: Unit tests
         if: matrix.shard == 1
         timeout-minutes: 30
@@ -411,6 +445,8 @@ jobs:
           scripts/build.sh enumerate-ui
           if [[ "$TESTS" == smoke ]]; then
             scripts/ui-shards.py build/ui-tests.json --smoke scripts/smoke-tests.txt > build/ui-shard.txt
+          elif [[ "$TESTS" == only ]]; then
+            scripts/ui-shards.py build/ui-tests.json --only "$UI_NAMES" > build/ui-shard.txt
           else
             scripts/ui-shards.py build/ui-tests.json 4 "$SHARD" --preload 360 > build/ui-shard.txt
           fi
@@ -436,6 +472,15 @@ jobs:
           line="Mac time: build $(( ${BUILD_SECONDS:-0} / 60 ))m$(( ${BUILD_SECONDS:-0} % 60 ))s + tests $(( tests / 60 ))m$(( tests % 60 ))s = $(( total / 60 ))m$(( total % 60 ))s of 15m (${{ runner.environment }})"
           echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
           if (( total > 900 )); then echo "::warning title=Over the 15-minute budget::$line"; fi
+
+      # No budget here: how long it takes is up to the tests named.
+      - name: Mac time of the named tests
+        if: always() && env.TESTS == 'only'
+        run: |
+          tests=$(( $(date +%s) - TESTS_STARTED ))
+          total=$(( ${BUILD_SECONDS:-0} + tests ))
+          echo "Mac time: build $(( ${BUILD_SECONDS:-0} / 60 ))m$(( ${BUILD_SECONDS:-0} % 60 ))s + tests $(( tests / 60 ))m$(( tests % 60 ))s = $(( total / 60 ))m$(( total % 60 ))s (${{ runner.environment }})" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: The job's processes and their priority (self-hosted Mac)
         if: always() && runner.environment == 'self-hosted'
