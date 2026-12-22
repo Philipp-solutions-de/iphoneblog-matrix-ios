@@ -90,15 +90,40 @@ struct ContactShare {
 
     /// 6 to 17 digits, written with + ( ) / . - and spaces, as the server accepts it.
     static func isPhoneNumber(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        let digits = trimmed.filter(\.isNumber).count
-        return (6...17).contains(digits) && trimmed.allSatisfy { $0.isNumber || "+()/.- ".contains($0) }
+        let number = cleanPhoneNumber(text)
+        let digits = number.filter(\.isNumber).count
+        return (6...17).contains(digits) && number.allSatisfy { $0.isNumber || "+()/.- ".contains($0) }
+    }
+
+    /// The number in the characters the server accepts. One filled in from the contacts can carry
+    /// non-breaking spaces and hyphens and invisible direction marks, which the server refuses.
+    static func cleanPhoneNumber(_ text: String) -> String {
+        var number = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "\u{2010}", "\u{2011}": number.append("-")
+            case _ where scalar.properties.generalCategory == .spaceSeparator: number.append(" ")
+            case _ where scalar.properties.generalCategory == .format: break
+            default: number.append(scalar)
+            }
+        }
+        return String(number).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// What the person still has to do before "senden" works, or nil: nothing is missing, or it is
+    /// nothing they can fix (the offer is loading or failed, or this account can share nothing).
+    static func missing(offer: Offer?, fields: [Field], phone: String) -> String? {
+        guard let offer, offer.member,
+              offer.fields.contains(.phone) || (offer.fields.contains(.email) && offer.email != nil) else { return nil }
+        if fields.isEmpty { return "Wähle aus, was du senden willst." }
+        guard fields.contains(.phone), !isPhoneNumber(phone) else { return nil }
+        return cleanPhoneNumber(phone).isEmpty ? "Gib deine Telefonnummer ein." : "Die Telefonnummer sieht nicht richtig aus."
     }
 
     static func request(to userID: String, fields: [Field], phone: String, note: String) -> Request {
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         return Request(to: userID, fields: fields,
-                       phone: fields.contains(.phone) ? phone.trimmingCharacters(in: .whitespaces) : nil,
+                       phone: fields.contains(.phone) ? cleanPhoneNumber(phone) : nil,
                        note: note.isEmpty ? nil : String(note.prefix(500)), dryRun: nil)
     }
 

@@ -18,6 +18,40 @@ final class ContactShareTests: XCTestCase {
         }
     }
 
+    /// Filled in from the contacts: non-breaking spaces and hyphens, invisible direction marks.
+    func testCleansANumberFromTheContacts() throws {
+        let filled = "\u{202A}+49\u{00A0}170\u{202F}123\u{2011}4567\u{202C}\u{200E}"
+        XCTAssertEqual(ContactShare.cleanPhoneNumber(filled), "+49 170 123-4567")
+        XCTAssertTrue(ContactShare.isPhoneNumber(filled))
+        let request = ContactShare.request(to: "@rudi:iphoneblog.de", fields: [.phone], phone: filled, note: "")
+        XCTAssertEqual(request.phone, "+49 170 123-4567")
+        XCTAssertEqual(ContactShare.cleanPhoneNumber("(089) 123/45.6-7"), "(089) 123/45.6-7")
+        XCTAssertFalse(ContactShare.isPhoneNumber("\u{202A}0170\u{00A0}123\u{00A0}abc\u{202C}"))
+    }
+
+    /// The line at the greyed-out button: only what the person can fix.
+    func testSaysWhatIsMissing() {
+        let offer = ContactShare.Offer(member: true, fields: [.email, .phone], email: "a@b.de")
+        func missing(_ fields: [ContactShare.Field], _ phone: String = "", offer: ContactShare.Offer?) -> String? {
+            ContactShare.missing(offer: offer, fields: fields, phone: phone)
+        }
+        XCTAssertEqual(missing([], offer: offer), "Wähle aus, was du senden willst.")
+        for empty in ["", "  ", "\u{00A0}\u{200E}"] {
+            XCTAssertEqual(missing([.phone], empty, offer: offer), "Gib deine Telefonnummer ein.")
+            XCTAssertEqual(missing([.email, .phone], empty, offer: offer), "Gib deine Telefonnummer ein.")
+        }
+        XCTAssertEqual(missing([.phone], "12345", offer: offer), "Die Telefonnummer sieht nicht richtig aus.")
+        XCTAssertEqual(missing([.email, .phone], "0170 123 abc", offer: offer), "Die Telefonnummer sieht nicht richtig aus.")
+
+        XCTAssertNil(missing([.phone], "+49 170 1234567", offer: offer))
+        XCTAssertNil(missing([.email], offer: offer))
+        XCTAssertNil(missing([.email], "123", offer: offer), "a number left behind a switched-off phone counts")
+
+        XCTAssertNil(missing([], offer: nil), "still loading, or loading failed")
+        XCTAssertNil(missing([], offer: .init(member: false, fields: [], email: nil)))
+        XCTAssertNil(missing([], offer: .init(member: true, fields: [.email], email: nil)), "nothing to choose from")
+    }
+
     func testOnlyWithAnotherPerson() {
         XCTAssertTrue(ContactShare.canShare(with: "@rudi:iphoneblog.de", me: "@tim:iphoneblog.de"))
         XCTAssertFalse(ContactShare.canShare(with: "@tim:iphoneblog.de", me: "@tim:iphoneblog.de"))

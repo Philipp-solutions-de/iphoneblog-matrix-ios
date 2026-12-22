@@ -138,6 +138,9 @@ struct ContactShareView: View {
         !chosen.isEmpty && (!sharePhone || ContactShare.isPhoneNumber(phone)) && !sending
     }
 
+    /// Why the button is greyed out, where the person can fix it.
+    private var missing: String? { ContactShare.missing(offer: offer, fields: chosen, phone: phone) }
+
     var body: some View {
         Form {
             Section {
@@ -206,7 +209,12 @@ struct ContactShareView: View {
                     }
                 }
                 .disabled(!canSend)
+                .accessibilityHint(missing ?? "")
                 .accessibilityIdentifier("contactShare.send")
+            } footer: {
+                if let missing {
+                    Text(missing).foregroundStyle(Theme.ink2).accessibilityIdentifier("contactShare.missing")
+                }
             }
         }
         .navigationTitle("Kontaktdaten senden")
@@ -223,7 +231,7 @@ struct ContactShareView: View {
     private var confirmText: String {
         var lines: [String] = []
         if shareEmail, let email = offer?.email { lines.append("E-Mail: \(email)") }
-        if sharePhone { lines.append("Telefon: \(phone.trimmingCharacters(in: .whitespaces))") }
+        if sharePhone { lines.append("Telefon: \(ContactShare.cleanPhoneNumber(phone))") }
         return lines.joined(separator: "\n") + "\n\n\(recipientName) kann sie danach behalten und weitergeben."
     }
 
