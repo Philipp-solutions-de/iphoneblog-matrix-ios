@@ -3,7 +3,7 @@
 //
 // The Threads list's swipe (Thorsten, 2026-12-06: "Die Swipe-Gesten für Ausblenden und Anpinnen
 // müssen weiter zur Mitte gehen, bevor sie aktiv werden … blendet versehentlich Threads aus").
-// Unlike a message's swipe (MessageSwipe), a short swipe only reveals the action: the row stays
+// A short swipe only reveals the action, as a message's right swipe does (MessageSwipe): the row stays
 // open with the button readable beside it, and a tap on the button acts. Only a swipe past half
 // the row's width acts at once, with a haptic tick at that point. One row is open at a time; a
 // tap on the open row, or a swipe back, closes it. Same pan rules as MessageSwipe (horizontal
@@ -82,7 +82,7 @@ struct ThreadRowSwipe<Leading: View, Trailing: View>: ViewModifier {
             }
             .animation(spring, value: offset)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .gesture(HorizontalPan(edgeMargin: MessageSwipe<EmptyView, EmptyView>.edgeMargin, isEnabled: { true }) { pan in
+            .gesture(HorizontalPan(edgeMargin: horizontalPanEdgeMargin, isEnabled: { true }) { pan, _ in
                 handle(pan)
             })
     }

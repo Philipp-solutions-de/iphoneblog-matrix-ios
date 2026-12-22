@@ -94,7 +94,7 @@ alle Test grün sind. Ich will identisches Verhalten, Features und Optik."
 | Melden reaches the server | testReport | Report |
 | React button → emoji → m.reaction | testReactButton | Reactions.testReactButtonAddsAReaction |
 | Tap chip toggles; own reaction removable | testReactionChipToggles | none |
-| Swipe right opens the thread; none inside a thread | testSwipeRightOpensThread | Swipe.testSwipeRightOpensTheThread, ThreadHeader.testRightSwipeDoesNothingInsideAThread |
+| Swipe right as in Apple Mail (hub#145): full opens the thread, or quotes inside a thread; short leaves the row open with "Thread öffnen" and "Zitieren", inside a thread "Zitieren" alone | testSwipeRightOpensThread | Swipe.testSwipeRightOpensTheThread, Swipe.testShortSwipeRightOffersQuoteAndThread, Swipe.testSwipeRightQuotesInsideAThread |
 | Swipe left offers reactions | testSwipeLeftOffersReactions | Swipe.* |
 | Long press on name shares contact | testLongPressNameSharesContact | none |
 

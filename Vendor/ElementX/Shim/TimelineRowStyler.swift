@@ -271,6 +271,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
         .timelineItemAccessibility(timelineItem) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
+        .accessibilityActions {
+            ForEach(swipeActions) { Button($0.title, action: $0.run) }
+        }
         .onTapGesture { } // keeps the long press working, as in Element X's bubble view
         // A tap on a message opens its thread, as in Slack, also to start one; inside a thread it
         // does nothing. The text is a UITextView that keeps taps to itself, so the gesture runs
@@ -285,24 +288,40 @@ struct TimelineItemRowStylerView<Content: View>: View {
         .longPressWithFeedback(isEnabled: !isMessageSelectionActive) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
-        // Right: answer in the thread; left: the message's menu with its reaction bar (Alex's
-        // request). Inside a thread the right swipe does nothing at all, no icon either (Philip,
-        // 2026-11-18). MessageSwipe keeps the screen's left edge free for swipe-back.
+        // Right: open the thread or quote (swipeActions); left: the message's menu with its
+        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
+        // swipe-back.
         .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
-                      allowsRight: { !context.viewState.timelineKind.isThread }) {
-            CompoundIcon(\.threads)
-                .foregroundColor(style.colors.accent)
-                .accessibilityHidden(true)
-        } trailing: {
+                      rightActions: { swipeActions },
+                      // Up to the sender's name, not over it, or into the space above a follow-up message.
+                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
             CompoundIcon(\.reactionAdd)
                 .foregroundColor(style.colors.ink2)
                 .accessibilityHidden(true)
-        } swipedRight: {
-            guard !context.viewState.timelineKind.isThread else { return }
-            context.send(viewAction: .displayThread(itemID: timelineItem.id))
         } swipedLeft: {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
+    }
+
+    /// The right swipe's buttons and VoiceOver's actions (hub#145, Thorsten 2026-12-22); the first
+    /// is the full swipe's: the thread, or inside a thread the quote. "Zitieren" is the menu's
+    /// "Mit Zitat antworten", offered where the menu offers it (TimelineItemMenuActionProvider).
+    private var swipeActions: [MessageSwipeAction] {
+        guard timelineItem.canBeRepliedTo, !isMessageSelectionActive else { return [] }
+        var actions: [MessageSwipeAction] = []
+        if !context.viewState.timelineKind.isThread {
+            actions.append(MessageSwipeAction(id: "message.swipe.thread", title: ChatKitStrings.openThread, icon: \.threads,
+                                              color: style.colors.accent, width: 92) {
+                context.send(viewAction: .displayThread(itemID: timelineItem.id))
+            })
+        }
+        if context.viewState.canCurrentUserSendMessage, !timelineItem.hasFailedToSend {
+            actions.append(MessageSwipeAction(id: "message.swipe.quote", title: ChatKitStrings.quote, icon: \.reply,
+                                              color: style.colors.send, width: 68) {
+                context.send(viewAction: .handleTimelineItemMenuAction(itemID: timelineItem.id, action: .reply(isThread: false)))
+            })
+        }
+        return actions
     }
 
     private func openThreadUnlessLink() {
