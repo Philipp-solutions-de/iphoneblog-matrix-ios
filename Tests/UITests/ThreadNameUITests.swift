@@ -14,7 +14,7 @@ final class ThreadNameUITests: XCTestCase {
             "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD\(user)"] ?? "",
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
             "IPHONEBLOG_APPEARANCE": env["IPHONEBLOG_APPEARANCE"] ?? "",
-        ])
+        ], arguments: env["IPHONEBLOG_TEXT_SIZE"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         SharedApp.quiet(app)
         app.launch()
         return app
@@ -238,8 +238,8 @@ final class ThreadNameUITests: XCTestCase {
 
     /// A rename leaves a line in the thread, between the messages it happened between (hub#143).
     /// The title the thread started with leaves none, a member's name that does not count neither,
-    /// and one's own rename shows at the end at once. Pictures in dark, too:
-    /// TEST_RUNNER_IPHONEBLOG_APPEARANCE=dark.
+    /// and one's own rename shows at the end at once. Pictures in dark and with
+    /// large text: TEST_RUNNER_IPHONEBLOG_APPEARANCE=dark, TEST_RUNNER_IPHONEBLOG_TEXT_SIZE=UICTContentSizeCategoryAccessibilityL.
     func testARenameLeavesALineInTheThread() throws {
         let me = try TestServer.signIn(1), member = try TestServer.signIn(3)
         defer { me.signOut(); member.signOut() }
