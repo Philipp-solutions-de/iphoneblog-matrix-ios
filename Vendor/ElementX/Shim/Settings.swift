@@ -41,7 +41,8 @@ final class AppSettings: @unchecked Sendable {
 
     private let voiceMessagePlaybackSpeedSubject = CurrentValueSubject<AudioPlaybackSpeed, Never>(.default)
 
-    /// Recently used emoji for the reaction picker, newest first, kept on this device.
+    /// How often this person reacted with which emoji, the most used first, kept on this device:
+    /// for the full picker and the message menu's row (QuickReactions).
     var frequentlyUsedSystemEmojis: [FrequentlyUsedEmoji] {
         get {
             guard let data = UserDefaults.standard.data(forKey: Self.emojiKey),
