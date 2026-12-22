@@ -16,7 +16,7 @@ struct MentionSuggestionItemView: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             avatar
-                .accessibilityHidden(!item.isEmoji) // iphoneblog: an emoji is read, with its code
+                .accessibilityHidden(true)
             
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 2) {
@@ -52,8 +52,6 @@ struct MentionSuggestionItemView: View {
             RoomAvatarImage(avatar: avatar, avatarSize: .room(on: .completionSuggestions), mediaProvider: mediaProvider)
         case .room(let room):
             RoomAvatarImage(avatar: room.avatar, avatarSize: .room(on: .completionSuggestions), mediaProvider: mediaProvider)
-        case .emoji(let emoji): // iphoneblog: hub#147
-            EmojiSuggestionIcon(emoji: emoji.emoji)
         }
     }
 }

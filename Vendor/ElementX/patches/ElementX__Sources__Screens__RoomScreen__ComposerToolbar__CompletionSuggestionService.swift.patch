@@ -39,7 +39,7 @@
                  guard let self,
                        let suggestionTrigger else {
                      return []
-@@ -43,16 +58,36 @@
+@@ -43,7 +58,7 @@
                  
                  switch suggestionTrigger.type {
                  case .user:
@@ -47,16 +47,9 @@
 +                    return membersSuggestions(suggestionTrigger: suggestionTrigger, members: members, ownUserID: ownUserID, participants: participants)
                  case .room:
                      return roomSuggestions(suggestionTrigger: suggestionTrigger, roomSummaries: roomSummaries)
-+                case .emoji:
-+                    return EmojiCodes.suggestions(suggestionTrigger)
                  }
-             }
-             // We only debounce if the suggestion is nil
-+            // iphoneblog: nor for an emoji's code, whose list is here already.
-             .debounceAndRemoveDuplicates(on: DispatchQueue.main) { [weak self] _ in
--                self?.suggestionTriggerSubject.value != nil ? .milliseconds(500) : .milliseconds(0)
-+                let type = self?.suggestionTriggerSubject.value?.type
-+                return type != nil && type != .emoji ? .milliseconds(500) : .milliseconds(0)
+@@ -53,6 +68,22 @@
+                 self?.suggestionTriggerSubject.value != nil ? .milliseconds(500) : .milliseconds(0)
              }
          
 +        discussionHintPublisher = suggestionTriggerSubject
@@ -78,7 +71,7 @@
          roomProxy.infoPublisher
              .receive(on: DispatchQueue.main)
              .sink { [weak self] roomInfo in
-@@ -61,6 +96,7 @@
+@@ -61,6 +92,7 @@
              .store(in: &cancellables)
          
          updateRoomInfo(roomProxy.infoPublisher.value)
@@ -86,7 +79,7 @@
      }
      
      func processTextMessage(_ textMessage: String, selectedRange: NSRange) {
-@@ -79,8 +115,45 @@
+@@ -79,8 +111,45 @@
              await roomProxy.updateMembers()
              self?.updateMembersTask = nil
          }
@@ -132,7 +125,7 @@
      // MARK: - Private
      
      private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
-@@ -91,11 +164,16 @@
+@@ -91,11 +160,16 @@
      
      private func membersSuggestions(suggestionTrigger: SuggestionTrigger,
                                      members: [RoomMemberProxyProtocol],
@@ -150,7 +143,7 @@
                        Self.shouldIncludeMember(userID: member.userID, displayName: member.displayName, searchText: suggestionTrigger.text) else {
                      return nil
                  }
-@@ -103,7 +181,14 @@
+@@ -103,7 +177,14 @@
                               range: suggestionTrigger.range, rawSuggestionText: suggestionTrigger.text)
              }
          
@@ -165,12 +158,3 @@
             !roomProxy.infoPublisher.value.isDM,
             Self.shouldIncludeMember(userID: PillUtilities.atRoom, displayName: PillUtilities.everyone, searchText: suggestionTrigger.text) {
              membersSuggestion
-@@ -141,7 +226,7 @@
-         }
-         
-         guard let match else {
--            return nil
-+            return EmojiCodes.trigger(text, selectedRange: selectedRange) // iphoneblog: hub#147
-         }
-         
-         var suggestionText = String(text[match.range])

@@ -163,7 +163,6 @@ private struct UITextViewWrapper: UIViewRepresentable {
         
         private let keyHandler: GenericKeyHandler
         private let pasteHandler: PasteHandler
-        private let emojiCodes = EmojiCodeTyping() // iphoneblog: ":joy:" becomes its emoji (hub#147)
         
         init(text: Binding<NSAttributedString>,
              selectedRange: Binding<NSRange>,
@@ -175,12 +174,7 @@ private struct UITextViewWrapper: UIViewRepresentable {
             self.pasteHandler = pasteHandler
         }
         
-        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            emojiCodes.shouldChange(textView, range: range, replacement: text)
-        }
-        
         func textViewDidChange(_ textView: UITextView) {
-            emojiCodes.didChange(textView)
             textView.textStorage.applyParagraphWritingDirections()
             text.wrappedValue = textView.attributedText
         }

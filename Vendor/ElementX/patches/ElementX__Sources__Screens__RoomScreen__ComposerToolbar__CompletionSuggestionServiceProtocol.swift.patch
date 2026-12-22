@@ -1,39 +1,6 @@
 --- a/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/CompletionSuggestionServiceProtocol.swift
 +++ b/ElementX/Sources/Screens/RoomScreen/ComposerToolbar/CompletionSuggestionServiceProtocol.swift
-@@ -14,6 +14,7 @@
-     enum SuggestionType: Equatable {
-         case user
-         case room
-+        case emoji // iphoneblog: an emoji's code, ":sm" (EmojiCodes, hub#147)
-     }
-     
-     let type: SuggestionType
-@@ -26,8 +27,15 @@
-         case user(User)
-         case allUsers(RoomAvatar)
-         case room(Room)
-+        case emoji(Emoji)
-     }
-     
-+    /// iphoneblog: an emoji by its code (EmojiCodes, hub#147).
-+    struct Emoji: Equatable {
-+        let code: String
-+        let emoji: String
-+    }
-+    
-     struct User: Equatable {
-         let id: String
-         let displayName: String?
-@@ -54,6 +62,8 @@
-             PillUtilities.atRoom
-         case .room(let room):
-             room.id
-+        case .emoji(let emoji):
-+            emoji.code
-         }
-     }
-     
-@@ -62,9 +72,11 @@
+@@ -62,7 +62,7 @@
          case .allUsers:
              PillUtilities.everyone
          case .user(let user):
@@ -41,21 +8,8 @@
 +            user.displayName ?? ChatMentionScope.shownID(user.id)
          case .room(let room):
              room.name
-+        case .emoji(let emoji):
-+            ":\(emoji.code):"
          }
-     }
-     
-@@ -72,7 +84,7 @@
-         switch suggestionType {
-         case .user(let user):
-             user.status.displayed?.emoji
--        case .allUsers, .room:
-+        case .allUsers, .room, .emoji:
-             nil
-         }
-     }
-@@ -82,9 +94,11 @@
+@@ -82,7 +82,7 @@
          case .allUsers:
              PillUtilities.atRoom
          case .user(let user):
@@ -63,8 +17,4 @@
 +            user.displayName == nil ? nil : ChatMentionScope.shownID(user.id)
          case .room(let room):
              room.canonicalAlias
-+        case .emoji:
-+            nil
          }
-     }
- }
