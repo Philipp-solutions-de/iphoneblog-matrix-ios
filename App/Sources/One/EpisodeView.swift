@@ -22,7 +22,7 @@ struct VideoPageLayer: View {
                     .transition(.move(edge: .bottom))
             }
             if let episode = router.watching, episode.isAudio {
-                AudioPageLayer(episode: episode, player: EpisodePlayers.shared.player(for: episode)) {
+                AudioPageLayer(episode: episode, player: EpisodePlayers.shared.player(for: episode), router: router) {
                     router.minimizePage()
                 }
                 .id(episode.videoID)
@@ -69,6 +69,7 @@ struct PageCloseButton: View {
 private struct AudioPageLayer: View {
     let episode: Episode
     @ObservedObject var player: EpisodePlayer
+    let router: Router
     let close: () -> Void
     @State private var pull: CGFloat = 0
     @State private var edge: CGFloat = 0
@@ -82,6 +83,8 @@ private struct AudioPageLayer: View {
                 HStack {
                     PageCloseButton(action: close)
                     Spacer()
+                    SaveVideoButton(episode: episode, router: router)
+                        .padding(.trailing, 8)
                 }
             }
             .frame(height: 44)
@@ -180,14 +183,24 @@ private struct EpisodePage: View {
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(episode.title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("episode.title")
-                    .padding(.horizontal, Theme.Space.page)
-                    .padding(.top, 12)
+                HStack(alignment: .top, spacing: 8) {
+                    Text(episode.title)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("episode.title")
+                    Spacer(minLength: 0)
+                    // An article's video is no #one episode: the list keeps episodes only.
+                    if !episode.isArticleVideo {
+                        // 44 pt to tap, level with the title's first line, its edge at the page's.
+                        SaveVideoButton(episode: episode, router: router)
+                            .padding(.vertical, -10)
+                            .padding(.trailing, -12)
+                    }
+                }
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.top, 12)
 
                 // An article's video has no number, date or notes: the box held only its length,
                 // a block nobody wanted under the video (ios#466).

@@ -479,6 +479,33 @@ mention keeps its highlight, and reactions, edits and notices stay quiet. A room
 (an override) silences its followed threads too. The app reads the followed threads back from
 the rules' conditions (`NotificationPrefs.followedThreads`), so a rule the web wrote counts.
 
+**Saved videos** ("Gespeichert", hub#153). #one videos and Wochenrückblicke kept for later, a
+bookmark and no download, in the account's global account data. The app alone reads and writes
+it; the web chat has no videos area (Thorsten, 2026-12-22) and leaves it alone.
+
+    type     de.iphoneblog.saved_videos
+    content  { "version": 1,
+               "videos": { "<post ID>": { "saved": true, "ts": 1766400000000,
+                                          "published": "2026-10-15T13:31:08Z" } } }
+
+- `ts`: when it was saved or removed, whole milliseconds since 1970; a change takes the clock, but
+  at least the old `ts` + 1. `published`: the post's time as the episode route writes it; it finds
+  an episode behind the loaded pages.
+- Two lists are one, video by video: the higher `ts` wins; the same `ts`: removed wins. So a
+  removed video stays as `"saved": false`.
+- A change reads the server's list, merges and writes; other keys of the content stay. Matrix
+  cannot refuse a write over a newer one, so a client keeps its own changes while it runs and
+  writes again when the synced list lacks one and has nothing newer for that video.
+- At most 300 saved and 100 removed ones; the oldest go. A 301st is refused with a message.
+- A higher `version`, or a content that is not this list, shows as empty and is never written over.
+  An entry without a boolean `saved` or a whole `ts` is left out.
+- Order: `ts`, newest first; the same: the higher post ID first.
+- One behind the loaded pages is asked for with `?before=<published + 1 s>`. One the route does not
+  list (deleted, or not for this member) is left out and stays stored.
+
+The app reads the list from the SDK's store when Videos or a player shows, never at the start
+(`SavedVideos.swift`, `EpisodesModel.locate`).
+
 **The app in the share sheet** (Thorsten, 2026-11-26: "Die app soll unter 'share' auftauchen.
 Mit raumauswahl"; content at 22:02: "Webseiten, Bilder, text, links", no videos). A share
 extension (`ShareExtension/`, bundle id `<BUNDLE_ID>.share`) takes a web page or link, text and

@@ -3,16 +3,23 @@ import SwiftUI
 
 /// All episodes, newest first (spec-ios.md "Videos"): poster with duration and progress,
 /// "Folge N", the title, and "Weiter ab m:ss", "Gesehen" or the date. A filter on top: Video,
-/// Audio, one of the two always chosen (2026-12-08: "„Alle“ weg", "a hard choice").
+/// Audio, one of them always chosen (2026-12-08: "„Alle“ weg", "a hard choice"), and since
+/// hub#153 "Gespeichert", what the member kept for later, last saved first.
 struct VideosView: View {
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject var router: Router
     @ObservedObject private var progress = PlaybackProgress.shared
+    @ObservedObject private var saved = SavedVideos.shared
+    /// The saved episodes behind the loaded pages: looked for, all looked for, or a request failed.
+    @State private var locating: Locating = .busy
     @State private var filter: EpisodeFilter = .video
     @State private var order: EpisodeOrder = .newest
 
+    private enum Locating { case busy, done, failed }
+
     private var shown: [Episode] {
-        switch order {
+        if filter == .saved { return saved.list.saved.compactMap { episodes.episode(postID: $0.postID) } }
+        return switch order {
         case .newest: episodes.episodes.filter(filter.includes)
         case .oldest: episodes.episodes.filter(filter.includes).reversed()
         case .popular: episodes.popular.filter(filter.includes)
@@ -20,10 +27,10 @@ struct VideosView: View {
     }
 
     /// More pages behind the ones loaded, in the order shown.
-    private var hasMore: Bool { order == .popular ? episodes.hasMorePopular : episodes.hasMore }
+    private var hasMore: Bool { filter == .saved ? false : order == .popular ? episodes.hasMorePopular : episodes.hasMore }
 
     /// The order's list has come: by plays, its first page.
-    private var loaded: Bool { order != .popular || episodes.popularLoaded }
+    private var loaded: Bool { filter == .saved ? locating == .done || saved.list.saved.isEmpty : order != .popular || episodes.popularLoaded }
 
     private func loadMore() async {
         if order == .popular { await episodes.loadMorePopular() } else { await episodes.loadMore() }
@@ -37,11 +44,11 @@ struct VideosView: View {
             // under the profile picture there (MainView's overlay, ios#487).
             HStack(spacing: 12) {
                 Picker("Filter", selection: $filter) {
-                    ForEach([EpisodeFilter.video, .podcast]) { Text($0.title).tag($0) }
+                    ForEach([EpisodeFilter.video, .podcast, .saved]) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("videos.filter")
-                if router.wide {
+                if router.wide, filter != .saved {
                     sortMenu
                 }
             }
@@ -58,7 +65,7 @@ struct VideosView: View {
                     .accessibilityIdentifier("one.videos.notice")
             }
             if shown.isEmpty, !hasMore, loaded, !episodes.refused {
-                Text(filter == .podcast ? "Noch kein Audio." : "Noch keine Videos.")
+                Text(filter.empty)
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.ink3)
                     .listRowBackground(Theme.background)
@@ -67,20 +74,48 @@ struct VideosView: View {
             }
             ForEach(shown) { episode in
                 Button { router.openEpisode(episode) } label: {
-                    VideoRow(episode: episode, entry: progress.entry(episode.videoID), status: progress.label(episode.videoID))
+                    VideoRow(episode: episode, entry: progress.entry(episode.videoID), status: progress.label(episode.videoID),
+                             saved: filter != .saved && saved.list.isSaved(episode.postID))
                 }
                 .buttonStyle(.plain)
                 .waitsForPlaybackConfirmation()
                 .listRowInsets(EdgeInsets(top: 8, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
                 .listRowBackground(Theme.background)
                 .accessibilityIdentifier("videos.row")
-                .onAppear { if episode == shown.last { Task { await loadMore() } } }
+                .contextMenu { saveAction(episode) }
+                .accessibilityActions { saveAction(episode) }
+                .onAppear { if filter != .saved, episode == shown.last { Task { await loadMore() } } }
+            }
+            if filter == .saved, !episodes.refused, locating != .done, shown.count < saved.list.saved.count {
+                Group {
+                    if locating == .failed {
+                        Button("Ein Teil lud nicht. Noch einmal") { Task { await locate() } }
+                            .foregroundStyle(Theme.teal)
+                    } else {
+                        Text("Lädt …").foregroundStyle(Theme.ink3)
+                    }
+                }
+                .font(Theme.Font.body)
+                .frame(minHeight: 44)
+                .listRowBackground(Theme.background)
+                .listRowSeparator(.hidden)
+                .accessibilityIdentifier("videos.saved.more")
             }
         }
         // A filter with few of its kind among the loaded pages loads more until there are some.
         .task(id: FillKey(filter: filter, order: order)) {
             if order == .popular, !episodes.popularLoaded { await episodes.loadPopular() }
             await fill()
+        }
+        // What the sync brought, from another device too: the SDK's store, no request.
+        .task {
+            while !Task.isCancelled {
+                await saved.load()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+        .task(id: LocateKey(on: filter == .saved, ids: Set(saved.list.saved.map(\.postID)))) {
+            if filter == .saved { await locate() }
         }
         .listStyle(.plain)
         .background(Theme.background)
@@ -90,7 +125,7 @@ struct VideosView: View {
             // Sorting (Thorsten, 2026-12-06: "nach Datum, nach Popularität"). By plays is the
             // route's `sort=popular` (WordPress #408), paged on its own. In the bar on the iPhone;
             // on the iPad beside the filter (above).
-            if !router.wide {
+            if !router.wide, filter != .saved {
                 ToolbarItem(placement: .topBarTrailing) {
                     sortMenu
                 }
@@ -107,6 +142,19 @@ struct VideosView: View {
         .refreshable {
             if order == .popular { await episodes.loadPopular() } else { await episodes.load() }
         }
+    }
+
+    private func saveAction(_ episode: Episode) -> some View {
+        let on = saved.list.isSaved(episode.postID)
+        return Button { saved.toggle(episode, router: router) } label: {
+            Label(SavedVideos.label(saved: on), systemImage: on ? "bookmark.slash" : "bookmark")
+        }
+    }
+
+    private func locate() async {
+        locating = .busy
+        let all = await episodes.locate(saved.list.saved)
+        if !Task.isCancelled { locating = all ? .done : .failed }
     }
 
     /// "Sortieren": newest, oldest or most played first.
@@ -155,6 +203,11 @@ private struct SortGlass: ViewModifier {
     }
 }
 
+private struct LocateKey: Hashable {
+    let on: Bool
+    let ids: Set<Int>
+}
+
 private struct FillKey: Hashable {
     let filter: EpisodeFilter
     let order: EpisodeOrder
@@ -178,7 +231,7 @@ enum EpisodeOrder: String, CaseIterable, Identifiable {
 
 /// The list's filter, in the order asked for on 2026-12-05 ("Erst „alle“").
 enum EpisodeFilter: String, CaseIterable, Identifiable {
-    case all, video, podcast
+    case all, video, podcast, saved
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -186,6 +239,15 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
         // "Wochenrückblick" for the audio episodes (hub#87, 2026-12-10).
         case .podcast: "Wochenrückblick"
         case .all: "Alle"
+        case .saved: "Gespeichert"
+        }
+    }
+    /// What the list says without a row.
+    var empty: String {
+        switch self {
+        case .podcast: "Noch kein Audio."
+        case .saved: "Speichere Videos mit dem Lesezeichen."
+        case .all, .video: "Noch keine Videos."
         }
     }
     /// The screen's title: "Alle" holds videos and podcasts, so it says both (#bugs, 2026-12-06:
@@ -197,7 +259,7 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
         switch self {
         case .video: !episode.isAudio
         case .podcast: episode.isAudio
-        case .all: true
+        case .all, .saved: true
         }
     }
 }
@@ -210,6 +272,8 @@ struct VideoRow: View {
     let episode: Episode
     let entry: PlaybackProgress.Entry?
     let status: String?
+    /// Kept for later: a small bookmark; "Gespeichert" itself needs none.
+    var saved = false
 
     var body: some View {
         // 16 between picture and text (phlp, 2026-11-30: "viel zu nah"; the poster also spilled
@@ -247,6 +311,12 @@ struct VideoRow: View {
                     .multilineTextAlignment(.leading)
             }
             Spacer(minLength: 0)
+            if saved {
+                Image(systemName: "bookmark.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.teal)
+                    .accessibilityLabel("Gespeichert")
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
