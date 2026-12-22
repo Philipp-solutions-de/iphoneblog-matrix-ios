@@ -372,6 +372,14 @@ SDK echoes in threads now (26.12.11): measured with the test server paused at ea
 0.3–0.6 s after Send and stays, as sending, until the server answers; plain, mention, quote-reply and
 media alike. The app's rows went (ios#528); sending, failed with Erneut senden, and remove are the SDK's.
 
+**An emoji by its code.** After ":" and two small letters the composer's ＠ list offers up to six
+emoji; a whole code, `:sweat_smile:`, becomes its emoji at the typed closing colon (hub#147). The rules
+and their order are the web chat's (`src/emojicode.ts` there), in `Vendor/ElementX/Shim/EmojiCodes.swift`,
+tested with the same cases in `EmojiCodesTests`; the codes are those of the emoji picker's data, no list
+of our own. Code, links, times and smileys stay as typed, and so does a pasted code. Two things
+the web does not need: a capital the keyboard writes at the start of a sentence counts as small, and
+autocorrection leaves a code alone. The composer with text formatting on has no codes.
+
 **A thread opens only on its root.** A thread timeline built on a reply's ID sends receipts
 naming that reply as the thread, and Synapse refuses each with 400 (Alex's #bugs, 2026-11-17).
 `ResolvedThreadScreen` asks the server first and moves the route to the real root.
