@@ -182,7 +182,10 @@ smaller and turned, each mirrored below; flat with Reduce Motion). Since 2026-12
 the route's whole first page (30), 3:2 cards with "Folge N", title, date and length laid over
 the poster, a flick brakes harder than a plain scroll, and the last card, "Alle Videos", opens
 the list as "Alle" does. The list and the posters are kept on disk (`PosterCache.swift`, the
-first page in Caches), so the hub shows them before the route answers. Under it, with no
+first page in Caches), so the hub shows them before the route answers: a kept page stands at full
+strength, opens its episodes' pages and refreshes without a sign; only playing waits for the
+route's answer, with a spinner in the page's play button. With nothing kept, the spinner stands in
+the empty card. Under it, with no
 heading, the rooms as tiles two side by side: Philip's icon, "#name" and the unread count, no
 message line; Threads first when there are any (`OneRooms` in `OneHubView.swift`). An episode
 opens its page, Threads the list, a room the Chat screen below on that room. Without episodes
@@ -284,6 +287,10 @@ room's spinner, else the end; 2 s was too short on a slow network, ios#535); a t
 back and leaving is not remembered, since a receipt never moves back. Until ios#416 the position
 was the message at the top of the screen, kept on the device only (`ChatReadPositions`, removed
 with its UserDefaults keys).
+
+While the room's first messages load, the loading sign stands in the middle of the part still empty
+(Shim `ChatFirstPage`); once they fill half the room, it is the row above the oldest message. As that
+row alone it sat right above the composer in an empty room, where nobody saw it (hub#151).
 
 **The Neu divider.** A room shows "Neu" above the first message after the reader's
 `m.fully_read`, which moves only when the reader leaves the room (Shim `ChatScreens`,

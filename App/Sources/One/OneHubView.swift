@@ -62,16 +62,14 @@ struct OneHubView: View {
                         .padding(.vertical, 12)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("one.videos.notice")
-                } else if episodes.episodes.isEmpty, !episodes.hasLoaded {
+                } else if episodes.waitsForFirstPage {
+                    // The spinner in the empty card, where the videos will stand. None over a kept
+                    // page: it stood under the cover flow on every launch (hub#151).
                     RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
                         .frame(width: EpisodeCoverFlow.cardWidth, height: EpisodeCard.posterHeight)
+                        .overlay { ProgressView() }
                         .frame(maxWidth: .infinity)
-                        .accessibilityHidden(true)
-                } else if !episodes.playbackConfirmed {
-                    // The kept page stands, and the route has not answered yet.
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 12)
+                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Videos werden geladen")
                         .accessibilityIdentifier("one.videos.loading")
                 }
@@ -353,7 +351,7 @@ struct EpisodeCoverFlow: View {
                                 .accessibilityLabel(EpisodeCard.label(episode, progress.entry(episode.videoID)))
                         }
                         .buttonStyle(.plain)
-                        .waitsForPlaybackConfirmation()
+                        .opensEpisodePage()
                         .frame(width: Self.cardWidth)
                         .accessibilityIdentifier("one.episode")
                         // In the row's order, the front card first: by position alone a turned

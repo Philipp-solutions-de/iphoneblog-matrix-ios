@@ -247,7 +247,7 @@ private struct MediathekHero: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if EpisodePlayGate.shared.confirmed { open() } }
+        .onTapGesture { if EpisodePlayGate.shared.opensPages { open() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mediathek.hero")
     }
@@ -284,7 +284,8 @@ extension MediathekHero {
             .fixedSize()
         }
         .buttonStyle(.plain)
-        .waitsForPlaybackConfirmation()
+        // It opens the page, which waits for the confirmation and then starts by itself.
+        .opensEpisodePage()
         .accessibilityLabel(label)
         .accessibilityIdentifier("mediathek.hero.play")
     }
@@ -312,7 +313,7 @@ extension MediathekHero {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .waitsForPlaybackConfirmation()
+        .opensEpisodePage()
         .accessibilityLabel("Zur Folge")
         .accessibilityIdentifier("mediathek.hero.open")
     }

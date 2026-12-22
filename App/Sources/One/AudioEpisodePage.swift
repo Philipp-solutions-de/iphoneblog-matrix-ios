@@ -33,7 +33,9 @@ struct AudioEpisodePage: View {
 
             VStack(spacing: 0) {
                 dots.padding(.vertical, 8)
+                if !player.started { EpisodePageNotice() }
                 AudioScrubber(player: player)
+                    .waitsForPlaybackConfirmation(!player.started)
                     .padding(.horizontal, Theme.Space.page)
                 transport.padding(.top, 10)
                 extras.padding(.top, 14).padding(.bottom, 12)
@@ -45,8 +47,14 @@ struct AudioEpisodePage: View {
         .navigationTitle(episode.weekLabel ?? "Podcast")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) } }
-        // The captions load with the file, so the transcript is there before playing.
-        .task { await player.prepare() }
+        // The captions load with the file, so the transcript is there before playing; not before
+        // the server has confirmed access, since the page opens earlier (hub#151).
+        .task {
+            if !player.mayStart {
+                guard await EpisodePlayGate.shared.confirmation() else { return }
+            }
+            await player.prepare()
+        }
     }
 
     // MARK: Pages
@@ -134,9 +142,10 @@ struct AudioEpisodePage: View {
     private var transport: some View {
         HStack(spacing: 44) {
             Button { player.skip(-15) } label: { Image(systemName: "gobackward.15").font(.system(size: 30, weight: .medium)) }
+                .waitsForPlaybackConfirmation(!player.started)
                 .accessibilityLabel("15 Sekunden zurück").accessibilityIdentifier("player.back")
             Button { player.togglePlay() } label: {
-                Image(systemName: player.playing ? "pause.fill" : "play.fill")
+                PlayMark(symbol: player.playing ? "pause.fill" : "play.fill", waits: !player.playing)
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 72, height: 72)
@@ -146,6 +155,7 @@ struct AudioEpisodePage: View {
             .waitsForPlaybackConfirmation(!player.playing)
             .accessibilityLabel(player.playing ? "Pause" : "Abspielen").accessibilityIdentifier("episode.play")
             Button { player.skip(30) } label: { Image(systemName: "goforward.30").font(.system(size: 30, weight: .medium)) }
+                .waitsForPlaybackConfirmation(!player.started)
                 .accessibilityLabel("30 Sekunden vor").accessibilityIdentifier("player.forward")
         }
         .foregroundStyle(Theme.ink)

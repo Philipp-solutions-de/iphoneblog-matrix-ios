@@ -347,16 +347,40 @@ final class EpisodePlayGate: ObservableObject {
     static let shared = EpisodePlayGate()
 
     var confirmed: Bool { EpisodesModel.current?.playbackConfirmed == true }
+    /// Whether an episode's page opens from a list (`EpisodesModel.opensPages`).
+    var opensPages: Bool { EpisodesModel.current?.opensPages == true }
+    /// The server has not answered in this session yet: a play button says so (`PlayMark`).
+    var answerPending: Bool { EpisodesModel.current.map { !$0.hasLoaded && !$0.playbackConfirmed } ?? false }
+}
+
+/// The triangle of an episode page's play button, or a spinner in its place while the server has
+/// not confirmed access yet: the page opens before that (`opensEpisodePage`) and starts by itself
+/// after (`playsOnceConfirmed`), so the wait shows where the reader looks.
+struct PlayMark: View {
+    let symbol: String
+    /// False for a video that needs no confirmation, or one that plays.
+    var waits = true
+    @ObservedObject private var gate = EpisodePlayGate.shared
+
+    var body: some View {
+        if waits, gate.answerPending {
+            ProgressView().tint(.white)
+        } else {
+            Image(systemName: symbol)
+        }
+    }
 }
 
 /// A control that starts a #one episode, while the episode may not start: dimmed, disabled, and
 /// VoiceOver says why.
 private struct WaitsForPlaybackConfirmation: ViewModifier {
     let applies: Bool
+    /// The control only opens the episode's page.
+    var opens = false
     @ObservedObject private var gate = EpisodePlayGate.shared
 
     func body(content: Content) -> some View {
-        let waits = applies && !gate.confirmed
+        let waits = applies && !(opens ? gate.opensPages : gate.confirmed)
         content
             .disabled(waits)
             .opacity(waits ? 0.45 : 1)
@@ -369,6 +393,13 @@ extension View {
     /// (a pause button, a card video).
     func waitsForPlaybackConfirmation(_ applies: Bool = true) -> some View {
         modifier(WaitsForPlaybackConfirmation(applies: applies))
+    }
+
+    /// A card or a row that opens an episode's page, not the player: usable from the kept page at
+    /// once, dimmed only after a load that failed. Before (#271) the whole kept page stood dimmed
+    /// and dead on every launch until the website answered (hub#151).
+    func opensEpisodePage() -> some View {
+        modifier(WaitsForPlaybackConfirmation(applies: true, opens: true))
     }
 }
 

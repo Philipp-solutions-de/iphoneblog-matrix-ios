@@ -70,7 +70,7 @@ struct VideosView: View {
                     VideoRow(episode: episode, entry: progress.entry(episode.videoID), status: progress.label(episode.videoID))
                 }
                 .buttonStyle(.plain)
-                .waitsForPlaybackConfirmation()
+                .opensEpisodePage()
                 .listRowInsets(EdgeInsets(top: 8, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
                 .listRowBackground(Theme.background)
                 .accessibilityIdentifier("videos.row")

@@ -180,6 +180,7 @@ private struct EpisodePage: View {
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if !episode.isArticleVideo, !player.started { EpisodePageNotice() }
                 Text(episode.title)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Theme.ink)
@@ -220,7 +221,7 @@ private struct EpisodePage: View {
                 Button { player.play() } label: {
                     EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
                         .overlay {
-                            Image(systemName: "play.fill")
+                            PlayMark(symbol: "play.fill", waits: !episode.isArticleVideo)
                                 .font(.system(size: 26, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 64, height: 64)
