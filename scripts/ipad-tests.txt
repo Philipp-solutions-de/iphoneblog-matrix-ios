@@ -42,3 +42,13 @@ ReadStateUITests/testAnEntryReadInItsThreadMovesToTheReadPartAtOnce
 
 # Videos saved for later: the Mediathek's list and both players' bookmark (hub#153)
 OneHubUITests/testAVideoSavedForLater
+
+# The Videos shelf's order, and the Threads list's menu
+MediathekUITests/testVideosShelfFollowsTheTrendingOrder
+MediathekUITests/testTheThreadsListMenuNamesAThreadInTheAlert
+
+# A jump to a message ends in the middle of the wide layout's card too (hub#164)
+JumpUITests/testAQuoteLeadsToItsMessageInTheMiddle
+
+# The message menu's row with the most used emoji fits the iPad's sheet (hub#154)
+MessageMenuUITests/testTheMenuOffersTheMostUsedReactions
