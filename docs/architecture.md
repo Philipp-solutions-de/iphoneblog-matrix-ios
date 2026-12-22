@@ -461,9 +461,9 @@ mention keeps its highlight, and reactions, edits and notices stay quiet. A room
 (an override) silences its followed threads too. The app reads the followed threads back from
 the rules' conditions (`NotificationPrefs.followedThreads`), so a rule the web wrote counts.
 
-**Saved videos** ("Gespeichert", hub#153; the web chat reads and writes the same, its README.md,
-"Saved videos"). #one videos and Wochenrückblicke kept for later, a bookmark and no download, in
-the account's global account data:
+**Saved videos** ("Gespeichert", hub#153). #one videos and Wochenrückblicke kept for later, a
+bookmark and no download, in the account's global account data. The app alone reads and writes
+it; the web chat has no videos area (Thorsten, 2026-12-22) and leaves it alone.
 
     type     de.iphoneblog.saved_videos
     content  { "version": 1,

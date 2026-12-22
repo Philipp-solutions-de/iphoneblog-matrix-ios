@@ -3,8 +3,9 @@ import os
 import SwiftUI
 
 // "Gespeichert" (hub#153): #one videos and Wochenrückblicke a member keeps for later, a bookmark,
-// no download. The account's, so the web chat shows the same list: global account data of our own
-// namespace (docs/architecture.md, "Saved videos"; the web chat's src/savedvideos.ts):
+// no download. The account's, so the member's other devices show the same list: global account data of
+// our own namespace (docs/architecture.md, "Saved videos"). The app alone reads and writes it: the web
+// chat has no videos area (Thorsten, 2026-12-22).
 //
 //     type     de.iphoneblog.saved_videos
 //     content  { "version": 1,

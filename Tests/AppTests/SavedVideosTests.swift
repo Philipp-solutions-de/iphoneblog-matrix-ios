@@ -1,7 +1,7 @@
 import XCTest
 @testable import iphoneblog
 
-/// "Gespeichert" (hub#153): the format the web chat shares, two devices at the same time, and
+/// "Gespeichert" (hub#153): the format in the account data, two devices at the same time, and
 /// saved episodes behind the loaded pages.
 @MainActor
 final class SavedVideosTests: XCTestCase {
@@ -9,7 +9,7 @@ final class SavedVideosTests: XCTestCase {
 
     // MARK: The format
 
-    /// The documented content (docs/architecture.md, the web chat's README.md) reads and writes back.
+    /// The documented content (docs/architecture.md, "Saved videos") reads and writes back.
     func testTheDocumentedContentReadsAndWritesBack() throws {
         let json = #"{"version":1,"videos":{"65744":{"saved":true,"ts":1766400000000,"published":"2026-10-15T13:31:08Z"},"65700":{"saved":false,"ts":1766400000001}},"later":{"a":1}}"#
         let content = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
@@ -22,10 +22,9 @@ final class SavedVideosTests: XCTestCase {
         XCTAssertTrue(written.contains(#""saved":true"#) && written.contains(#""saved":false"#), written)
     }
 
-    /// One list as each client puts it on the wire, byte for byte. The web chat's
-    /// test/savedvideos.test.ts holds the same two texts and checks the other half: it writes
-    /// `webWrote` and reads `appWrote`. Change them in both repositories or in neither.
-    private static let webWrote = #"{"version":1,"videos":{"65700":{"saved":false,"ts":1766400100000,"published":"2026-10-08T06:00:00Z"},"65744":{"saved":true,"ts":1766400000000,"published":"2026-10-15T13:31:08Z"},"65766":{"saved":true,"ts":1766400200001}}}"#
+    /// One list as the server may hand it back, its keys in another order, and as the app puts it
+    /// on the wire, byte for byte. Members' accounts hold it: a change here must still read both.
+    private static let otherOrder = #"{"version":1,"videos":{"65700":{"saved":false,"ts":1766400100000,"published":"2026-10-08T06:00:00Z"},"65744":{"saved":true,"ts":1766400000000,"published":"2026-10-15T13:31:08Z"},"65766":{"saved":true,"ts":1766400200001}}}"#
     private static let appWrote = #"{"version":1,"videos":{"65700":{"published":"2026-10-08T06:00:00Z","saved":false,"ts":1766400100000},"65744":{"published":"2026-10-15T13:31:08Z","saved":true,"ts":1766400000000},"65766":{"saved":true,"ts":1766400200001}}}"#
     private static let sample = SavedVideoList([
         65744: Entry(saved: true, ts: 1_766_400_000_000, published: "2026-10-15T13:31:08Z"),
@@ -33,14 +32,14 @@ final class SavedVideosTests: XCTestCase {
         65766: Entry(saved: true, ts: 1_766_400_200_001, published: nil),
     ])
 
-    func testTheListTheWebChatWroteReads() throws {
-        let content = try JSONSerialization.jsonObject(with: Data(Self.webWrote.utf8)) as? [String: Any]
+    func testAListWithItsKeysInAnotherOrderReads() throws {
+        let content = try JSONSerialization.jsonObject(with: Data(Self.otherOrder.utf8)) as? [String: Any]
         let list = try XCTUnwrap(SavedVideoList(content: content))
         XCTAssertEqual(list, Self.sample)
         XCTAssertEqual(list.saved.map(\.postID), [65766, 65744])
     }
 
-    func testTheListForTheWebChatIsWrittenByteForByte() throws {
+    func testTheListIsWrittenByteForByte() throws {
         let data = try SavedVideoList.data(Self.sample.content(base: [:]))
         XCTAssertEqual(String(decoding: data, as: UTF8.self), Self.appWrote)
     }

@@ -527,6 +527,10 @@ final class OneHubUITests: XCTestCase {
                              arguments: TestApp.german + ["-pushPrimerShown", "YES"])
         let all = app.buttons[pad ? "mediathek.videos.all" : "one.videos.all"]
         XCTAssertTrue(all.waitForExistence(timeout: 120))
+        // The Mediathek still moves while its shelves load: a tap on the button's old place opened
+        // the video that had moved there (iPad, 2026-12-22).
+        var frame = CGRect.null
+        for _ in 0..<20 where frame != all.frame { frame = all.frame; sleep(1) }
         all.tap()
         XCTAssertTrue(app.buttons.matching(identifier: "videos.row").firstMatch.waitForExistence(timeout: 20), "no list")
         return app
