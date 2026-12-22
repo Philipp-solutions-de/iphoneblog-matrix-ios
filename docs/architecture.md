@@ -171,7 +171,10 @@ discussion read it too. Opening the Blog tab reads nothing. What is read is room
 the Blog room, `de.iphoneblog.read_articles`: `{ "up_to": <event ID>, "read": [<event IDs>] }`.
 An article at or before `up_to`, or listed in `read`, is read; `up_to` moves to the newest article
 below which all are read and the IDs at or before it leave `read`. The first client sets `up_to`
-to the newest article, so older ones start read. Unread articles get a dot ("Neu") on their card;
+to the newest article, so older ones start read. A quiet post, one whose `m.mentions` does not
+name the room, counts as read and `up_to` passes it (hub#166): the bot posts an older article that
+way when someone first opens its discussion. A post without `m.mentions` counts as announced.
+Unread articles get a dot ("Neu") on their card;
 no tab counts them. Reading an article also sends the Blog room's main receipt on it if it is
 newer, which clears its notification and the older ones' (#374). The receipt runs ahead of what
 was read and is never used for the dots (`ArticleReads.swift`).
