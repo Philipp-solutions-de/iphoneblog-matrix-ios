@@ -574,7 +574,9 @@ class TimelineController: TimelineControllerProtocol {
         }
         
         updateTimelineItemsCancellable = Task { [weak self] in
-            for await (items, paginationState) in timelineUpdates.values {
+            // iphoneblog: with `values`, an update was lost when it came as the second one during a
+            // rebuild, and a thread stayed blank (hub#142; Shim/EveryValue).
+            for await (items, paginationState) in timelineUpdates.everyValue {
                 await self?.updateTimelineItems(itemProxies: items, paginationState: paginationState)
             }
         }.asCancellable()

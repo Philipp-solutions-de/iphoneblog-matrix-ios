@@ -37,10 +37,11 @@
      }
      
      func processItemAppearance(_ itemID: TimelineItemIdentifier) async {
-@@ -340,6 +361,14 @@
+@@ -339,6 +360,14 @@
+     }
      
      // MARK: - Sending
-     
++    
 +    /// iphoneblog: sends content made elsewhere (a GIF from the library, by its mxc) on the
 +    /// timeline in front, so a thread's message goes into the thread.
 +    func sendMessageEventContent(_ content: RoomMessageEventContentWithoutRelation) async -> Result<Void, TimelineProxyError> {
@@ -48,10 +49,9 @@
 +        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
 +        return await activeTimeline.sendMessageEventContent(content)
 +    }
-+    
+     
      func sendMessage(_ message: String,
                       html: String?,
-                      inReplyToEventID: String?,
 @@ -495,6 +524,8 @@
      
      /// The cancellable used to update the timeline items.
@@ -75,7 +75,7 @@
          isSwitchingTimelines = true
          
          // Inform the world that the initial items are loading from the store
-@@ -516,8 +554,25 @@
+@@ -516,13 +554,79 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -99,12 +99,15 @@
 +        }
 +        
          updateTimelineItemsCancellable = Task { [weak self] in
-             for await (items, paginationState) in timelineUpdates.values {
+-            for await (items, paginationState) in timelineUpdates.values {
++            // iphoneblog: with `values`, an update was lost when it came as the second one during a
++            // rebuild, and a thread stayed blank (hub#142; Shim/EveryValue).
++            for await (items, paginationState) in timelineUpdates.everyValue {
                  await self?.updateTimelineItems(itemProxies: items, paginationState: paginationState)
-@@ -525,6 +580,53 @@
+             }
          }.asCancellable()
-     }
-     
++    }
++    
 +    /// iphoneblog: an article discussion whose start post the app shows in its own header
 +    /// (ChatHeaderRoots) and that has no replies yet (#320). Its timeline would hold only the
 +    /// hidden start post and that post's date divider, at the bottom above the composer; the
@@ -150,12 +153,10 @@
 +        let later = items[(index + 1)...]
 +        guard later.contains(where: { ($0 as? EventBasedTimelineItemProtocol)?.isOutgoing == false }) else { return }
 +        items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index + 1)
-+    }
-+    
+     }
+     
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
-         let isNewTimeline = isSwitchingTimelines
-         isSwitchingTimelines = false
-@@ -570,6 +672,10 @@
+@@ -570,6 +674,10 @@
              return newTimelineItems
          }.value
          
@@ -166,7 +167,7 @@
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
          case .paginating:
-@@ -602,6 +708,11 @@
+@@ -602,6 +710,11 @@
              let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
              
              if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {
