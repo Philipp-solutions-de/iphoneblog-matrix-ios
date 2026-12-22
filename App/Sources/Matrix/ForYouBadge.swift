@@ -23,6 +23,10 @@ import Foundation
 /// - otherwise at least the list's own unread ones there, so a new notification counts before
 ///   the next answer.
 ///
+/// A room the account has left is not in the answer, which names every joined room. The list can
+/// still hold its unread notifications (`GET /notifications` keeps them), but the push leaves such
+/// a room out, and nobody can open it to read them: nothing of it counts (hub#102, infra#383).
+///
 /// Not counted, unlike Synapse's badge: pending invitations (`auto_accept_invites` takes ours at
 /// once).
 enum ForYouBadge {
@@ -39,7 +43,7 @@ enum ForYouBadge {
         }
         var newest: [ReadPushCounts.Timeline: MentionsModel.Mention] = [:]
         var listUnread: [ReadPushCounts.Timeline: Int] = [:]
-        for note in notifications {
+        for note in notifications where server.rooms[note.roomID] != nil {
             let timeline = ReadPushCounts.Timeline(roomID: note.roomID, root: note.threadRoot)
             if let known = newest[timeline], known.date >= note.date {} else { newest[timeline] = note }
             if note.unread { listUnread[timeline, default: 0] += 1 }
