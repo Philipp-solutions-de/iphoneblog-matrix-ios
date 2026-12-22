@@ -10,7 +10,8 @@ final class RouterTests: XCTestCase {
         XCTAssertLessThanOrEqual(Router.Tab.allCases.filter { !Router.wideTabs.contains($0) }.count, 5, "a sixth tab goes behind \"Mehr\" (the wide tabs are iPad only)")
     }
 
-    /// The app opens on the Blog tab, signed in or not.
+    /// The app opens on the Blog tab before anyone is known; a signed-in launch then chooses its
+    /// own (ios#541, below).
     func testStartsOnBlog() {
         XCTAssertEqual(Router().tab, .blog)
     }
@@ -388,5 +389,215 @@ final class RouterTests: XCTestCase {
         XCTAssertFalse(router.isOnScreen(roomID: "!blog", threadRootEventID: nil), "the Blog's own timeline is not shown")
         router.tab = .chat
         XCTAssertFalse(router.isOnScreen(roomID: "!blog", threadRootEventID: "$root"), "another tab in front")
+    }
+
+    // MARK: - The start tab (ios#541)
+
+    /// A router as the app has it, its last tab kept in `defaults`, which no other test sees.
+    private func launchRouter(_ defaults: UserDefaults, member: Bool, remembers: Bool = true) -> Router {
+        let router = Router(defaults: defaults, remembersTab: remembers)
+        router.isMember = member
+        return router
+    }
+
+    private func freshDefaults() -> UserDefaults {
+        let name = "RouterTests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)! // swiftlint:disable:this force_unwrapping
+    }
+
+    /// Signed out, the app opens on the Blog and keeps no tab: nothing chooses a launch tab, and
+    /// tapping around signed out is not kept.
+    func testSignedOutStartsOnBlogAndKeepsNothing() {
+        let defaults = freshDefaults()
+        let router = launchRouter(defaults, member: false)
+        XCTAssertEqual(router.tab, .blog)
+        router.select(.chat)
+        XCTAssertNil(defaults.string(forKey: Router.lastTabKey), "a signed-out tab was kept")
+    }
+
+    /// A first signed-in launch on an iPhone (or an iPad's narrow window) opens #one, member or not.
+    func testFirstSignedInLaunchOnIPhoneOpensOne() {
+        for member in [true, false] {
+            let router = launchRouter(freshDefaults(), member: member)
+            router.openSignedInLaunch()
+            XCTAssertEqual(router.tab, .chat, "member: \(member)")
+            XCTAssertTrue(router.visitedTabs.contains(.chat), "the #one tab is not built (member: \(member))")
+        }
+    }
+
+    /// A first signed-in launch in the iPad's wide layout opens the Mediathek, whether the window
+    /// or the membership (a first launch learns it after the sync) makes the layout wide later.
+    func testFirstSignedInLaunchOnWideIPadOpensMediathek() {
+        let warm = launchRouter(freshDefaults(), member: true)
+        warm.openSignedInLaunch()
+        warm.wide = true
+        XCTAssertEqual(warm.tab, .mediathek, "warm launch")
+
+        let cold = launchRouter(freshDefaults(), member: false)
+        cold.openSignedInLaunch()
+        XCTAssertEqual(cold.tab, .chat)
+        cold.isMember = true
+        cold.wide = true
+        XCTAssertEqual(cold.tab, .mediathek, "membership after the sync")
+
+        // Without #one there is no wide layout: the iPad opens #one, as an iPhone does.
+        let nonMember = launchRouter(freshDefaults(), member: false)
+        nonMember.openSignedInLaunch()
+        XCTAssertEqual(nonMember.tab, .chat, "non-member on an iPad")
+    }
+
+    /// The next launch opens the tab the reader chose last, on the iPhone and in the wide layout.
+    func testRelaunchOpensTheLastTab() {
+        let defaults = freshDefaults()
+        let first = launchRouter(defaults, member: true)
+        first.openSignedInLaunch()
+        first.signedIn = true
+        first.select(.forYou)
+        XCTAssertEqual(defaults.string(forKey: Router.lastTabKey), "forYou")
+        let next = launchRouter(defaults, member: true)
+        next.openSignedInLaunch()
+        XCTAssertEqual(next.tab, .forYou, "the last tab did not reopen")
+
+        // The Blog, chosen in the wide layout, reopens there and is not turned into the Mediathek.
+        let wideDefaults = freshDefaults()
+        let ipad = launchRouter(wideDefaults, member: true)
+        ipad.openSignedInLaunch()
+        ipad.signedIn = true
+        ipad.wide = true
+        ipad.select(.threads)
+        ipad.select(.blog)
+        let again = launchRouter(wideDefaults, member: true)
+        again.openSignedInLaunch()
+        again.wide = true
+        XCTAssertEqual(again.tab, .blog, "the Blog did not reopen in the wide layout")
+    }
+
+    /// #one reopens as it was left (hub#144): its last room open when the reader was in the room,
+    /// the hub when they were on the hub. A first launch's #one, never tapped, counts too.
+    func testRelaunchOpensTheLastRoomInOne() {
+        let defaults = freshDefaults()
+        let first = launchRouter(defaults, member: true)
+        first.openSignedInLaunch()
+        first.signedIn = true
+        first.currentRoomID = "!room"
+        first.places.chatPath = [.chat]
+        XCTAssertTrue(defaults.bool(forKey: Router.lastInChatKey))
+        XCTAssertNil(defaults.string(forKey: Router.lastTabKey), "the launch's own tab was kept as a choice")
+        let next = launchRouter(defaults, member: true)
+        next.currentRoomID = "!room" // kept under lastRoomKey
+        next.openSignedInLaunch()
+        XCTAssertEqual(next.tab, .chat)
+        XCTAssertEqual(next.places.chatPath, [.chat], "the last room did not reopen")
+
+        next.signedIn = true
+        next.places.chatPath = []
+        let hub = launchRouter(defaults, member: true)
+        hub.currentRoomID = "!room"
+        hub.openSignedInLaunch()
+        XCTAssertEqual(hub.places.chatPath, [], "the hub, left last, opened a room")
+
+        // A room kept by #one does not follow another tab: the Blog reopens as the Blog.
+        next.places.chatPath = [.chat]
+        next.select(.blog)
+        let blog = launchRouter(defaults, member: true)
+        blog.currentRoomID = "!room"
+        blog.openSignedInLaunch()
+        XCTAssertEqual(blog.tab, .blog)
+        XCTAssertEqual(blog.places.chatPath, [])
+        // Signing out forgets it.
+        blog.signedIn = true
+        blog.reset()
+        XCTAssertFalse(defaults.bool(forKey: Router.lastInChatKey))
+    }
+
+    /// A kept tab this layout or role does not have opens where `wide` and the membership map
+    /// it, or the default; the search never reopens.
+    func testUnavailableLastTabFallsBack() {
+        let cases: [(saved: Router.Tab?, wide: Bool, member: Bool, opens: Router.Tab)] = [
+            (nil, false, true, .chat), (nil, true, true, .mediathek),
+            (.search, false, true, .chat), (.search, true, true, .mediathek),
+            (.forYou, false, false, .chat), (.forYou, false, true, .forYou), (.forYou, true, true, .forYou),
+            (.me, false, false, .chat), (.me, false, true, .me), (.me, true, true, .mediathek),
+            (.foyer, false, true, .chat), (.threads, false, true, .chat), (.mediathek, false, false, .chat),
+            (.foyer, true, true, .foyer), (.threads, true, true, .threads), (.mediathek, true, true, .mediathek),
+            (.chat, true, true, .foyer), (.chat, false, false, .chat),
+            (.blog, false, false, .blog), (.blog, true, true, .blog),
+        ]
+        for item in cases {
+            XCTAssertEqual(Router.launchTab(saved: item.saved, wide: item.wide, member: item.member), item.opens,
+                           "\(String(describing: item.saved)), wide: \(item.wide), member: \(item.member)")
+        }
+        // Through the router: a Für dich kept by a member who lost #one opens #one, and a value
+        // no tab has (an older build's) the default.
+        let defaults = freshDefaults()
+        defaults.set("forYou", forKey: Router.lastTabKey)
+        let lost = launchRouter(defaults, member: false)
+        lost.openSignedInLaunch()
+        XCTAssertEqual(lost.tab, .chat)
+        defaults.set("two", forKey: Router.lastTabKey)
+        let unknown = launchRouter(defaults, member: true)
+        unknown.openSignedInLaunch()
+        XCTAssertEqual(unknown.tab, .chat)
+    }
+
+    /// The search is never kept: the tab before it stays the one to reopen.
+    func testSearchIsNeverKept() {
+        let defaults = freshDefaults()
+        let router = launchRouter(defaults, member: true)
+        router.openSignedInLaunch()
+        router.signedIn = true
+        router.select(.blog)
+        router.select(.search)
+        XCTAssertEqual(defaults.string(forKey: Router.lastTabKey), "blog")
+    }
+
+    /// A push or a link at launch wins: once it opened its place, the layout settling later does
+    /// not move the reader to the launch's tab.
+    func testPushAtLaunchWinsOverTheLaunchTab() {
+        let defaults = freshDefaults()
+        defaults.set("blog", forKey: Router.lastTabKey)
+        let router = launchRouter(defaults, member: true)
+        router.openSignedInLaunch()
+        XCTAssertEqual(router.tab, .blog)
+        router.open(.room("!room"), from: .outside)
+        XCTAssertEqual(router.tab, .chat)
+        router.wide = true
+        XCTAssertEqual(router.tab, .foyer, "the pushed room left for the launch's tab")
+
+        // A thread pushed while the launch's tab is #one stays open when the iPad turns wide.
+        let same = launchRouter(freshDefaults(), member: true)
+        same.openSignedInLaunch()
+        same.open(.thread(.init(roomID: "!room", rootEventID: "$root")), from: .outside)
+        same.wide = true
+        XCTAssertNotEqual(same.tab, .mediathek, "the pushed thread gave way to the Mediathek")
+    }
+
+    /// Signing out forgets the last tab: the next account starts as on a first launch.
+    func testSignOutForgetsTheLastTab() {
+        let defaults = freshDefaults()
+        let router = launchRouter(defaults, member: true)
+        router.openSignedInLaunch()
+        router.signedIn = true
+        router.select(.me)
+        router.reset()
+        XCTAssertEqual(router.tab, .blog)
+        XCTAssertNil(defaults.string(forKey: Router.lastTabKey), "the last account's tab is still kept")
+    }
+
+    /// A run that keeps no tab (UI tests, screenshots) opens where its start switch says and keeps
+    /// nothing; its iPad still opens the Mediathek as before.
+    func testRunWithoutKeptTabsStartsAsBefore() {
+        let defaults = freshDefaults()
+        defaults.set("forYou", forKey: Router.lastTabKey)
+        let router = launchRouter(defaults, member: true, remembers: false)
+        router.openSignedInLaunch()
+        XCTAssertEqual(router.tab, .blog, "a test run opened a kept tab")
+        router.signedIn = true
+        router.select(.me)
+        XCTAssertEqual(defaults.string(forKey: Router.lastTabKey), "forYou", "a test run kept its tab")
+        router.select(.blog)
+        router.wide = true
+        XCTAssertEqual(router.tab, .mediathek)
     }
 }
