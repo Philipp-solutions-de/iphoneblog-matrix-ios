@@ -25,6 +25,12 @@ final class JumpUITests: XCTestCase {
 
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         XCTAssertTrue(app.textViews["room-message_composer"].waitForExistence(timeout: 120), "the room did not open")
+        if app.windows.firstMatch.frame.width > 700 {
+            // The iPad's Foyer shows its first room while the new one is not in the list yet.
+            let entry = app.descendants(matching: .any)["foyer.room.Sprungtest \(stamp)"].firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 60), "the new room is not in the Foyer")
+            entry.tap()
+        }
 
         // A short post, between tall ones.
         try tapQuote(app, of: 22, stamp)
@@ -80,15 +86,16 @@ final class JumpUITests: XCTestCase {
 
     /// Where the message's own text stands (its label starts with the text, a quote's with the
     /// sender; the text view inside has no frame), and the part of the screen between the room's
-    /// bar and the composer; nil when it does not come on screen.
+    /// bar, on the iPad the top of the room's card, and the composer; nil when it does not come on screen.
     private func waitFor(_ app: XCUIApplication, _ number: Int, _ stamp: Int) -> (row: CGRect, visible: CGRect)? {
         for _ in 0..<15 {
             let all = elements(app)
             if let row = all.first(where: { $0.elementType == .other && $0.identifier != "row-quote" && $0.label.hasPrefix("Sprung \(number) \(stamp)") })?.frame,
                let composer = all.first(where: { $0.identifier == "room-message_composer" })?.frame,
-               let bar = all.first(where: { $0.identifier == "one.roomBar.back" })?.frame,
-               row.maxY > bar.maxY, row.minY < composer.minY {
-                return (row, CGRect(x: 0, y: bar.maxY, width: composer.width, height: composer.minY - bar.maxY))
+               let top = all.first(where: { $0.identifier == "one.roomBar.back" })?.frame.maxY
+                   ?? all.first(where: { $0.elementType == .table && $0.frame.minX <= composer.midX && $0.frame.maxX >= composer.midX })?.frame.minY,
+               row.maxY > top, row.minY < composer.minY {
+                return (row, CGRect(x: 0, y: top, width: composer.width, height: composer.minY - top))
             }
             sleep(1)
         }
