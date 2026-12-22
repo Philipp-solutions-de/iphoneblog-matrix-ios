@@ -1043,7 +1043,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         let oldDictionary = state.timelineState.itemsDictionary
         guard !oldDictionary.isEmpty,
               !newTimelineItems.isEmpty,
-              oldDictionary.keys.last != newTimelineItems.keys.last else {
+              // iphoneblog: the line of a renamed thread is no message (Shim/ChatThreadRenames, hub#143).
+              oldDictionary.keys.last(where: { !ChatThreadRenames.isRow($0) }) != newTimelineItems.keys.last(where: { !ChatThreadRenames.isRow($0) }) else {
             return
         }
         

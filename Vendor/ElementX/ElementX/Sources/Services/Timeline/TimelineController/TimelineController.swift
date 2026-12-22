@@ -526,6 +526,7 @@ class TimelineController: TimelineControllerProtocol {
     private var updateTimelineItemsCancellable: AnyCancellable?
     private var fullyReadEventIDCancellable: AnyCancellable?
     private var erasedRepliesCancellable: AnyCancellable?
+    private var threadRenamesCancellable: AnyCancellable?
     /// The controller is switching the `activeTimelineItemProvider`.
     private var isSwitchingTimelines = false
     
@@ -564,6 +565,7 @@ class TimelineController: TimelineControllerProtocol {
         })
         
         erasedRepliesCancellable = nil
+        threadRenamesCancellable = nil
         if case .thread(let rootEventID) = activeTimelineItemProvider.kind {
             // iphoneblog: the thread's replies the bot erased (Shim/ChatDeletedAccounts), placed
             // on the items already built when they arrive.
@@ -571,6 +573,15 @@ class TimelineController: TimelineControllerProtocol {
                 .filter { [roomID] in $0 == ChatErasedReplies.key(roomID, rootEventID) }
                 .sink { [weak self] _ in self?.refreshErasedReplies() }
             ChatErasedReplies.shared.request(roomID: roomID, rootEventID: rootEventID)
+            // The same for the lines where the thread was renamed (Shim/ChatThreadRenames, hub#143).
+            threadRenamesCancellable = ChatThreadRenames.shared.changes
+                .filter { [roomID] in $0 == "\(roomID)|\(rootEventID)" }
+                .sink { [weak self] _ in
+                    // The first items bring them along.
+                    guard let self, !self.isSwitchingTimelines else { return }
+                    self.refreshErasedReplies()
+                }
+            ChatKitThreadNames.shared.load?(roomID, rootEventID)
         }
         
         updateTimelineItemsCancellable = Task { [weak self] in
@@ -593,10 +604,12 @@ class TimelineController: TimelineControllerProtocol {
         if empty { items.removeAll { $0 is SeparatorRoomTimelineItem } }
     }
 
-    /// iphoneblog: rows for the thread's erased replies (Shim/ChatDeletedAccounts).
+    /// iphoneblog: rows for the thread's erased replies (Shim/ChatDeletedAccounts), and the lines
+    /// where it was renamed (Shim/ChatThreadRenames).
     private func insertErasedReplies(into items: inout [RoomTimelineItemProtocol]) {
         guard case .thread(let rootEventID) = timelineKind else { return }
         ChatErasedReplies.shared.insert(into: &items, roomID: roomID, rootEventID: rootEventID)
+        ChatThreadRenames.shared.insert(into: &items, roomID: roomID, rootEventID: rootEventID)
     }
 
     private func refreshErasedReplies() {
