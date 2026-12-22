@@ -110,10 +110,10 @@ struct TimelineItemMenu: View {
         }
     }
     
-    // iphoneblog: 👍 👀 🙌, then the add-reaction button right beside them, as the web chat's
-    // bar (Shim/QuickReactions.swift); no scrolling row of recently used emoji.
+    // iphoneblog: 👍 👀 🙌 as the web chat's bar, the emoji this person uses most as far as they
+    // fit, then the add-reaction button (Shim/QuickReactions.swift); no scrolling.
     private var reactionsSection: some View {
-        QuickReactionBar(hasReacted: hasReacted(to:)) { emoji in
+        QuickReactionBar(mostUsed: context.viewState.emojiProvider.frequentlyUsedSystemEmojis(), hasReacted: hasReacted(to:)) { emoji in
             feedbackGenerator.impactOccurred()
             dismiss()
             context.send(viewAction: .toggleReaction(key: emoji, itemID: item.id))
