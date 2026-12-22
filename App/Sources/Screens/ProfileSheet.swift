@@ -113,7 +113,8 @@ struct ProfileSheet: View {
 }
 
 /// Choose what to share, see who gets it and a warning, then confirm once more by name. The
-/// server mails the recipient; nothing appears in the chat.
+/// server mails the recipient; nothing appears in the chat. The number and the other address of
+/// the last share are filled in (hub#163); the switches always start off.
 struct ContactShareView: View {
     let recipientID: String
     let recipientName: String
@@ -123,6 +124,10 @@ struct ContactShareView: View {
     @State private var offer: ContactShare.Offer?
     @State private var loadError: String?
     @State private var shareEmail = false
+    /// Another address than the account's, offered only where the server takes one.
+    @State private var otherChosen = false
+    @State private var otherEmail = ""
+    @FocusState private var otherFocused: Bool
     @State private var sharePhone = false
     @State private var phone = ""
     @State private var note = ""
@@ -134,12 +139,17 @@ struct ContactShareView: View {
         (shareEmail ? [.email] : []) + (sharePhone ? [.phone] : [])
     }
 
-    private var canSend: Bool {
-        !chosen.isEmpty && (!sharePhone || ContactShare.isPhoneNumber(phone)) && !sending
-    }
+    private var usesOther: Bool { ContactShare.usesOther(otherChosen, offer: offer) }
+
+    private var canSend: Bool { !chosen.isEmpty && missing == nil && !sending }
 
     /// Why the button is greyed out, where the person can fix it.
-    private var missing: String? { ContactShare.missing(offer: offer, fields: chosen, phone: phone) }
+    private var missing: String? { ContactShare.missing(offer: offer, fields: chosen, phone: phone, other: usesOther ? otherEmail : nil) }
+
+    private var request: ContactShare.Request {
+        ContactShare.request(to: recipientID, fields: chosen, phone: phone, note: note,
+                             other: usesOther ? otherEmail : nil, offer: offer)
+    }
 
     var body: some View {
         Form {
@@ -150,15 +160,40 @@ struct ContactShareView: View {
                 Text("\(recipientName) bekommt eine E-Mail mit dem, was du hier auswählst. Im Chat erscheint nichts.")
             }
             if let offer, offer.member {
-                Section("Was du sendest") {
-                    if offer.fields.contains(.email), let email = offer.email {
+                Section {
+                    if offer.hasOwnEmail || offer.customEmail {
                         Toggle(isOn: $shareEmail) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("E-Mail-Adresse")
-                                Text(email).font(.footnote).foregroundStyle(Theme.ink3)
+                                if usesOther {
+                                    if !offer.hasOwnEmail {
+                                        Text("In deinem Konto ist keine E-Mail-Adresse hinterlegt.")
+                                            .font(.footnote).foregroundStyle(Theme.ink3)
+                                    }
+                                } else if let email = offer.email {
+                                    Text(email).font(.footnote).foregroundStyle(Theme.ink3)
+                                }
                             }
                         }
                         .accessibilityIdentifier("contactShare.email")
+                        if usesOther {
+                            TextField("name@example.de", text: $otherEmail)
+                                .keyboardType(.emailAddress)
+                                .textContentType(.emailAddress)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .focused($otherFocused)
+                                .accessibilityLabel("Andere E-Mail-Adresse")
+                                .accessibilityIdentifier("contactShare.otherEmail")
+                        }
+                        if offer.customEmail, offer.hasOwnEmail {
+                            Button(otherChosen ? "Adresse aus dem Konto" : "Andere Adresse") {
+                                otherChosen.toggle()
+                                // The field exists only after this update.
+                                if otherChosen { Task { otherFocused = true } }
+                            }
+                            .accessibilityIdentifier("contactShare.switchEmail")
+                        }
                     }
                     if offer.fields.contains(.phone) {
                         Toggle("Telefonnummer", isOn: $sharePhone)
@@ -171,6 +206,10 @@ struct ContactShareView: View {
                                 .accessibilityIdentifier("contactShare.phoneNumber")
                         }
                     }
+                } header: {
+                    Text("Was du sendest")
+                } footer: {
+                    Text("\(offer.customEmail ? "Nummer und Adresse" : "Die Nummer") merkt sich nur \(Self.thisDevice).")
                 }
                 .tint(Theme.teal)
                 Section("Nachricht (freiwillig)") {
@@ -223,21 +262,27 @@ struct ContactShareView: View {
             Button("Abbrechen", role: .cancel) { }
             Button("Senden") { Task { await send() } }
         } message: {
-            Text(confirmText)
+            Text(ContactShare.confirmation(request, offer: offer, name: recipientName))
         }
         .task { await load() }
     }
 
-    private var confirmText: String {
-        var lines: [String] = []
-        if shareEmail, let email = offer?.email { lines.append("E-Mail: \(email)") }
-        if sharePhone { lines.append("Telefon: \(ContactShare.cleanPhoneNumber(phone))") }
-        return lines.joined(separator: "\n") + "\n\n\(recipientName) kann sie danach behalten und weitergeben."
+    private static var thisDevice: String {
+        if ProcessInfo.processInfo.isiOSAppOnMac { return "dieser Mac" }
+        return UIDevice.current.userInterfaceIdiom == .pad ? "dieses iPad" : "dieses iPhone"
     }
 
     private func load() async {
+        guard offer == nil else { return } // shown again: what is typed stays
         do {
-            offer = try await ContactShare(session: session).offer()
+            let offer = try await ContactShare(session: session).offer()
+            let last = RememberedContacts().load(for: session.userID)
+            phone = last.phone ?? ""
+            if offer.customEmail, let email = last.email {
+                otherEmail = email
+                otherChosen = true
+            }
+            self.offer = offer
         } catch {
             loadError = "Was du senden kannst, ließ sich nicht laden. Versuch es später noch einmal."
         }
@@ -247,9 +292,13 @@ struct ContactShareView: View {
         sending = true
         sendError = nil
         defer { sending = false }
+        let request = request
         do {
-            try await ContactShare(session: session)
-                .send(ContactShare.request(to: recipientID, fields: chosen, phone: phone, note: note))
+            try await ContactShare(session: session).send(request)
+            // Not after a sign-out in the meantime, which has just deleted it.
+            if SessionStore().load()?.userID == session.userID {
+                RememberedContacts().remember(request, offer: offer, for: session.userID)
+            }
             done()
         } catch let failure as ContactShare.Failure {
             sendError = failure.message

@@ -41,13 +41,15 @@ final class ContactsUITests: XCTestCase {
         XCTAssertFalse((composer.value as? String ?? "").contains(stamp), "the composer kept the sent text")
     }
 
-    /// "Kontaktdaten an <Name> senden…" from a person's profile: choose, type the number, confirm by name.
-    /// The local test server has no such endpoint, so the app's stub answers (the contract's
-    /// requests are unit-tested in ContactShareTests).
+    /// "Kontaktdaten an <Name> senden…" from a person's profile: choose, type the number and another
+    /// address than the account's, confirm by name; the next time both are filled in and the
+    /// switches are off (hub#163). The local test server has no such endpoint, so the app's stub
+    /// answers (the contract's requests are unit-tested in ContactShareTests).
     func testSharesContactDetailsWithAnotherMember() throws {
         let other = try TestServer.signIn(2)
         other.signOut()
-        let app = try launch(["IPHONEBLOG_CONTACT_SHARE_STUB": "1", "IPHONEBLOG_START_PROFILE": other.userID])
+        let start = ["IPHONEBLOG_CONTACT_SHARE_STUB": "1", "IPHONEBLOG_START_PROFILE": other.userID]
+        var app = try launch(start)
         let share = app.buttons["profile.shareContact"]
         XCTAssertTrue(share.waitForExistence(timeout: 120), "no \"Kontaktdaten an … senden\" on another member's profile")
         // The button names the person and says "senden": sharing sounded public (Kyrios, 2026-12-04).
@@ -61,36 +63,70 @@ final class ContactsUITests: XCTestCase {
 
         XCTAssertTrue(app.descendants(matching: .any)["contactShare.recipient"].waitForExistence(timeout: 20),
                       "the share screen did not open")
-        let send = app.buttons["contactShare.send"]
-        XCTAssertTrue(send.waitForExistence(timeout: 10), "no send button")
-        XCTAssertFalse(send.isEnabled, "sending is possible before anything is chosen")
+        let switchEmail = app.buttons["contactShare.switchEmail"]
+        XCTAssertTrue(switchEmail.waitForExistence(timeout: 10), "no \"Andere Adresse\"")
+        // An earlier attempt on this simulator was remembered: back to the account's address.
+        if switchEmail.label == "Adresse aus dem Konto" { switchEmail.tap() }
         XCTAssertTrue(app.staticTexts["tester@example.org"].waitForExistence(timeout: 10), "the own address is not shown")
+        XCTAssertEqual(switchEmail.label, "Andere Adresse")
+        let send = app.buttons["contactShare.send"]
+        scroll(to: send, in: app)
+        XCTAssertFalse(send.isEnabled, "sending is possible before anything is chosen")
+        save(app, "share-start")
 
-        // Under load a tap can land before the screen takes it: tap again when nothing happened.
         let number = app.textFields["contactShare.phoneNumber"]
-        for _ in 0..<3 where !number.exists {
-            tapSwitch(app.switches["contactShare.phone"])
-            _ = number.waitForExistence(timeout: 10)
-        }
-        XCTAssertTrue(number.exists, "no field for the phone number")
+        turnOn(app.switches["contactShare.phone"], in: app, shows: number)
+        replace(number, with: "", in: app)
+        scroll(to: send, in: app)
         XCTAssertFalse(send.isEnabled, "sending is possible without a number")
-        for _ in 0..<3 where !hasFocus(number) {
-            number.tap()
-            sleep(1)
-        }
-        number.typeText("0170 1234567")
+        replace(number, with: "0170 1234567", in: app)
+        scroll(to: send, in: app)
         XCTAssertTrue(send.isEnabled, "a valid number does not enable sending")
+
+        let address = app.textFields["contactShare.otherEmail"]
+        scroll(to: switchEmail, in: app)
+        switchEmail.tap()
+        XCTAssertTrue(address.waitForExistence(timeout: 10), "no field for another address")
+        XCTAssertFalse(app.staticTexts["tester@example.org"].exists, "the account's address still shows")
+        let email = app.switches["contactShare.email"]
+        tapSwitch(email)
+        waitUntil(timeout: 5) { email.value as? String == "1" }
+        XCTAssertEqual(email.value as? String, "1", "the email switch did not turn on")
+        replace(address, with: "tester.privat@", in: app)
+        scroll(to: send, in: app)
+        XCTAssertFalse(send.isEnabled, "sending is possible with half an address")
+        replace(address, with: "tester.privat@example.com\n", in: app) // Return closes the keyboard
+        scroll(to: send, in: app)
+        XCTAssertTrue(send.isEnabled, "a valid address does not enable sending")
         save(app, "share")
 
         send.tap()
         let confirm = app.alerts.matching(NSPredicate(format: "label BEGINSWITH %@", "Kontaktdaten an")).firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no confirmation naming the recipient")
-        XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "0170 1234567")).firstMatch.exists,
-                      "the confirmation does not show the number")
+        for part in ["0170 1234567", "tester.privat@example.com", "selbst eingetippt"] {
+            XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch.exists,
+                          "the confirmation does not say \(part)")
+        }
         save(app, "share-confirm")
         confirm.buttons["Senden"].tap()
         let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Kontaktdaten an", "gesendet.")).firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 10), "no notice after sending")
+
+        // The next time, in a new start of the app.
+        app = try launch(start)
+        let again = app.buttons["profile.shareContact"]
+        XCTAssertTrue(again.waitForExistence(timeout: 120), "the profile did not open again")
+        again.tap()
+        let filled = app.textFields["contactShare.otherEmail"]
+        XCTAssertTrue(filled.waitForExistence(timeout: 20), "the other address was not remembered")
+        XCTAssertEqual(filled.value as? String, "tester.privat@example.com")
+        XCTAssertEqual(app.switches["contactShare.email"].value as? String, "0", "the email switch starts on")
+        let phone = app.switches["contactShare.phone"]
+        XCTAssertEqual(phone.value as? String, "0", "the phone switch starts on")
+        save(app, "share-next-time")
+        let filledNumber = app.textFields["contactShare.phoneNumber"]
+        turnOn(phone, in: app, shows: filledNumber)
+        XCTAssertEqual(filledNumber.value as? String, "0170 1234567", "the number was not remembered")
     }
 
     /// One's own profile offers no sharing.
@@ -161,6 +197,38 @@ final class ContactsUITests: XCTestCase {
         (element.value(forKey: "hasKeyboardFocus") as? Bool) ?? false
     }
 
+    /// Under load a tap can land before the screen takes it: tap again when nothing happened.
+    private func turnOn(_ toggle: XCUIElement, in app: XCUIApplication, shows field: XCUIElement) {
+        for _ in 0..<3 where !field.exists {
+            scroll(to: toggle, in: app)
+            tapSwitch(toggle)
+            _ = field.waitForExistence(timeout: 10)
+        }
+        XCTAssertTrue(field.exists, "\(toggle) shows no field")
+    }
+
+    /// Clears a field, which may be filled in from the last time, and types.
+    private func replace(_ field: XCUIElement, with text: String, in app: XCUIApplication) {
+        scroll(to: field, in: app)
+        for _ in 0..<3 where !hasFocus(field) {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() // the cursor at the end
+            sleep(1)
+        }
+        let old = field.value as? String ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+    }
+
+    /// The form's rows exist only near the visible part: down to the element, else back up.
+    private func scroll(to element: XCUIElement, in app: XCUIApplication) {
+        for (from, to) in [(0.5, 0.3), (0.3, 0.5)] {
+            for _ in 0..<4 where !(element.exists && element.isHittable) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)))
+            }
+        }
+        XCTAssertTrue(element.exists, "\(element) is not on the form")
+    }
+
     private func tapSwitch(_ toggle: XCUIElement) {
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no switch \(toggle)")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
@@ -196,6 +264,11 @@ final class ContactsUITests: XCTestCase {
         guard env["IPHONEBLOG_SHOTS"] == "1" else { return }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iphoneblog-shots")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? app.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("\(name).png"))
+        for (appearance, suffix) in [(XCUIDevice.Appearance.light, ""), (.dark, "-dark")] {
+            XCUIDevice.shared.appearance = appearance
+            sleep(1)
+            try? app.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("\(name)\(suffix).png"))
+        }
+        XCUIDevice.shared.appearance = .light
     }
 }
