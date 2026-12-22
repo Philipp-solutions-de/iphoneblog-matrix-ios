@@ -47,13 +47,22 @@ final class OneRoomListTests: XCTestCase {
     // MARK: The badge
 
     /// The room bar's pill. The hub's tiles and the Foyer's rows draw design C3's marks (ios#460).
-    func testThePillShowsACountOnlyWithUnreadMessages() {
+    func testThePillShowsUnreadMessagesAndMentions() {
         let look = RoomBadge.Look.pill
         XCTAssertFalse(RoomBadge.shows(count: 0, mention: false, look: look))
-        XCTAssertFalse(RoomBadge.shows(count: 0, mention: true, look: look))
+        // A mention in a thread leaves the room's count at 0: "@" alone (hub#148).
+        XCTAssertTrue(RoomBadge.shows(count: 0, mention: true, look: look))
+        XCTAssertEqual(RoomBadge.text(count: 0, mention: true, look: look), "@")
         XCTAssertTrue(RoomBadge.shows(count: 1, mention: false, look: look))
         XCTAssertEqual(RoomBadge.text(count: 3, mention: false, look: look), "3")
         XCTAssertEqual(RoomBadge.text(count: 3, mention: true, look: look), "@3")
         XCTAssertEqual(RoomBadge.text(count: 100, mention: true, look: look), "@99+")
+    }
+
+    func testThePillSpeaksItsNews() {
+        XCTAssertEqual(RoomBadge.spoken(name: "a", count: 0, mention: false), "a")
+        XCTAssertEqual(RoomBadge.spoken(name: "a", count: 2, mention: false), "a, 2 ungelesen")
+        XCTAssertEqual(RoomBadge.spoken(name: "a", count: 2, mention: true), "a, 2 ungelesen, Erwähnung")
+        XCTAssertEqual(RoomBadge.spoken(name: "a", count: 0, mention: true), "a, Erwähnung")
     }
 }
