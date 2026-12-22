@@ -1,6 +1,22 @@
 --- a/ElementX/Sources/Screens/Timeline/TimelineTableViewController.swift
 +++ b/ElementX/Sources/Screens/Timeline/TimelineTableViewController.swift
-@@ -197,6 +197,8 @@
+@@ -174,6 +174,15 @@
+     private let scrollDirectionPublisher = PassthroughSubject<ScrollDirection, Never>()
+     /// Whether or not the view has been shown on screen yet.
+     private var hasAppearedOnce = false
++    
++    /// iPhoneBlog: a jump to one message, which stands in the middle and lights up (hub#164).
++    private lazy var jump = ChatJump(tableView: tableView) { [weak self] eventID in
++        guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
++        return dataSource?.indexPath(for: key)
++    } bars: { [weak self] in
++        guard let self else { return (0, 0) }
++        return (max(topOverlayInset, view.safeAreaInsets.top), max(tableView.contentInset.top, view.safeAreaInsets.bottom))
++    }
+     
+     init(coordinator: TimelineViewRepresentable.Coordinator,
+          isScrolledToBottom: Binding<Bool>,
+@@ -197,6 +206,8 @@
          tableView.allowsSelection = false
          tableView.keyboardDismissMode = .onDrag
          tableView.backgroundColor = .compound.bgCanvasDefault
@@ -9,10 +25,12 @@
          
          // The tableview is flipped to display the newest items at the bottom.
          tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
-@@ -264,6 +266,56 @@
+@@ -262,8 +273,58 @@
+         tableView.contentOffset.y = -1
+         hasAppearedOnce = true
          paginatePublisher.send()
-     }
-     
++    }
++    
 +    /// iPhoneBlog: a bar floating over the top of the timeline (`chatTimelineTopInset`). The table
 +    /// is flipped, so the visual top is its bottom inset. Not through the safe area: the flipped
 +    /// table would put that at the visual bottom, and its self-sizing cells there grow by it.
@@ -40,8 +58,8 @@
 +            guard composerTop != oldValue else { return }
 +            applyBottomInset()
 +        }
-+    }
-+    
+     }
+     
 +    override func viewDidLayoutSubviews() {
 +        super.viewDidLayoutSubviews()
 +        applyBottomInset()
@@ -66,7 +84,7 @@
      override func viewWillLayoutSubviews() {
          super.viewWillLayoutSubviews()
          
-@@ -307,8 +359,9 @@
+@@ -307,8 +368,9 @@
                  }
                  
                  cell.contentConfiguration = UIHostingConfiguration { [coordinator, hideTimelineMedia] in
@@ -77,7 +95,7 @@
                          .frame(maxWidth: .infinity, alignment: .leading)
                          .environmentObject(coordinator.context) // Attempted fix at a crash in TimelineItemContextMenu
                          .environment(\.timelineContext, coordinator.context)
-@@ -386,6 +439,10 @@
+@@ -386,6 +448,10 @@
          // Re-evaluate after the snapshot has been applied so the new layout is reflected.
          DispatchQueue.main.async { [weak self] in
              self?.updateReadMarkerVisibility()
@@ -88,26 +106,55 @@
              
              // Make sure we paginate with the final timeline geometry
              self?.paginatePublisher.send(())
-@@ -432,7 +489,11 @@
-                 // Scrolling to the middle created a small bump in the timeline
-                 // Using top, which is bottom in the reversed timeline helps with rendering
-                 // in full long messages and images
+@@ -397,6 +463,7 @@
+         guard !timelineItemsIDs.isEmpty else {
+             return
+         }
++        jump.cancel()
+         tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
+         scrollDirectionPublisher.send(.bottom)
+     }
+@@ -409,6 +476,7 @@
+               tableView.numberOfRows(inSection: 1) > 0 else {
+             return
+         }
++        jump.cancel()
+         tableView.scrollToRow(at: IndexPath(item: tableView.numberOfRows(inSection: 1) - 1, section: 1), at: .bottom, animated: animated)
+         scrollDirectionPublisher.send(.top)
+     }
+@@ -419,6 +487,7 @@
+     private func scrollToItem(uniqueID: TimelineItemIdentifier.UniqueID, animated: Bool) {
+         DispatchQueue.main.async { [weak self] in
+             guard let self, let indexPath = dataSource?.indexPath(for: uniqueID) else { return }
++            jump.cancel()
+             tableView.scrollToRow(at: indexPath, at: .middle, animated: animated)
+         }
+     }
+@@ -429,10 +498,16 @@
+             guard let self else { return }
+             if let kvPair = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID }),
+                let indexPath = dataSource?.indexPath(for: kvPair.key) {
+-                // Scrolling to the middle created a small bump in the timeline
+-                // Using top, which is bottom in the reversed timeline helps with rendering
+-                // in full long messages and images
 -                tableView.scrollToRow(at: indexPath, at: .top, animated: animated)
-+                // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart).
-+                let isStart = ChatReadStart.shared.didOpen(eventID)
-+                let position: UITableView.ScrollPosition = isStart ? .bottom : .top
-+                tableView.scrollToRow(at: indexPath, at: position, animated: animated)
-+                if isStart { settleStart(eventID: eventID) }
++                // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart), any
++                // other to the middle (ChatJump, which also avoids the bump the middle gave here).
++                if ChatReadStart.shared.didOpen(eventID) {
++                    jump.cancel()
++                    tableView.scrollToRow(at: indexPath, at: .bottom, animated: animated)
++                    settleStart(eventID: eventID)
++                    if ChatReadStart.shared.startLightsUp(eventID) { ChatJumpLight.shared.land(on: eventID) }
++                } else {
++                    jump.go(to: eventID, animated: animated)
++                }
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -441,7 +502,27 @@
-                     }
-                 }
-             }
-+        }
-+    }
-+    
+@@ -444,6 +519,26 @@
+         }
+     }
+     
 +    /// iPhoneBlog: the start message's top edge right under the bar floating over the timeline.
 +    /// `scrollToRow` stops at the adjusted inset, and the flipped table adds the safe area at the
 +    /// screen's bottom (the tab bar) to it at the visual top: the message sat 83 pt, two or three
@@ -123,13 +170,15 @@
 +            let inset = tableView.adjustedContentInset
 +            let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
 +            tableView.contentOffset.y = min(max(tableView.contentOffset.y - delta, -inset.top), highest)
-         }
++        }
 +        settle()
 +        DispatchQueue.main.async { settle() }
-     }
-     
++    }
++    
      /// Checks whether or not pagination is needed in either direction and requests one if so.
-@@ -491,7 +572,10 @@
+     ///
+     /// **Note:** Prefer not to call this directly, instead using ``paginatePublisher`` to throttle requests.
+@@ -491,7 +586,10 @@
          // These are already in reverse order because the table view is flipped
          for indexPath in visibleIndexPaths {
              if let visibleItemUniqueID = dataSource?.itemIdentifier(for: indexPath),
@@ -141,7 +190,7 @@
                  coordinator.send(viewAction: .sendReadReceiptIfNeeded(visibleItemID))
                  return
              }
-@@ -509,7 +593,12 @@
+@@ -509,7 +607,12 @@
          DispatchQueue.main.async { [weak self] in
              guard let self else { return }
              
@@ -155,7 +204,7 @@
              
              // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
              if self.isScrolledToBottom != isScrolledToBottom {
-@@ -539,6 +628,17 @@
+@@ -539,12 +642,24 @@
          }
      }
      
@@ -173,11 +222,27 @@
      func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
          scrollToOldestItem(animated: true)
          return false
-@@ -564,6 +664,7 @@
+     }
+     
+     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
++        jump.cancel()
+         isDraggingScrollView = true
+         scrollViewIsScrolling = true
+     }
+@@ -564,6 +679,8 @@
      }
      
      func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
++        jump.scrollingEnded()
 +        scrollViewDidScroll(scrollView) // iPhoneBlog: settle "Zum Ende springen" where the jump ended
          sendLastVisibleItemReadReceipt()
      }
  }
+@@ -608,6 +725,7 @@
+                Calendar.current.isDate(timestamp, inSameDayAs: floatingDate),
+                let indexPath = dataSource?.indexPath(for: uniqueID) {
+                 // The table view is flipped, so .bottom aligns the cell to the visual top.
++                jump.cancel()
+                 tableView.scrollToRow(at: indexPath, at: .bottom, animated: true)
+                 return
+             }

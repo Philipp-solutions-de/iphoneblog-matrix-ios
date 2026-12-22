@@ -111,9 +111,11 @@ struct TimelineItemRowStylerView<Content: View>: View {
             .padding(.horizontal, style.metrics.page)
             .padding(.top, showsSender ? style.metrics.groupSpacing : style.metrics.messageSpacing)
             .padding(.bottom, 2)
-            // A message shown on request (a search hit) fades in and out once; the first unread
-            // message a room opens on (ChatReadStart) not at all. Element X's lasting green band read as a status (Thorsten).
-            .modifier(ChatFocusFlash(isOn: isFocussed && !(focussedEventID.map(ChatReadStart.shared.isQuiet) ?? false)))
+            // A message the reader jumped to lights up once (ChatJump). Element X's lasting green
+            // band read as a status.
+            .background {
+                if isFocussed, let eventID = timelineItem.id.eventID { ChatJumpFlash(eventID: eventID) }
+            }
 
             if isThreadRoot { threadRootFooter }
         }
@@ -241,7 +243,10 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 TimelineReplyView(placement: .timeline, timelineItemReplyDetails: replyDetails)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("row-quote")
-                    .onTapGesture { context.send(viewAction: .focusOnEventID(replyDetails.eventID)) }
+                    .onTapGesture {
+                        linkTappedAt = .now // a jump to the quoted message, not this one's thread too
+                        context.send(viewAction: .focusOnEventID(replyDetails.eventID))
+                    }
             }
             if isMedia {
                 content()
@@ -569,26 +574,6 @@ enum ChatTimeLabel {
         let label = formatter.string(from: date)
         cache[key] = label
         return label
-    }
-}
-
-/// A brief tint on a message the reader was sent to (a search hit, a link to a reply, the first
-/// new reply of a thread opened from "Für dich", issue 240): the soft teal, fading out over
-/// about a second and a half. Reduce Motion keeps it; a fade is no motion.
-struct ChatFocusFlash: ViewModifier {
-    let isOn: Bool
-    @State private var visible = false
-
-    func body(content: Content) -> some View {
-        content
-            .background(ChatKitStyle.current.colors.accentSoft.opacity(visible ? 1 : 0))
-            .onAppear { if isOn { flash() } }
-            .onChange(of: isOn) { _, on in if on { flash() } }
-    }
-
-    private func flash() {
-        visible = true
-        withAnimation(.easeOut(duration: 1.2).delay(0.3)) { visible = false }
     }
 }
 

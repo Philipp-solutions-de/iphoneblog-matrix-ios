@@ -115,6 +115,8 @@ protocol ChatScreenProviding: AnyObject {
     func focus(roomID: String, eventID: String)
     /// Opens the next screen of that thread on this reply (a link to a reply).
     func focus(roomID: String, threadRootEventID: String, eventID: String)
+    /// Opens the next screen of that thread with this reply, the first new one, at the top.
+    func focus(roomID: String, threadRootEventID: String, firstNew eventID: String)
     /// The first reply in a thread the reader has not read yet, or nil (issue 240). Ask before
     /// the thread opens: opening marks it seen.
     func firstNewReply(roomID: String, rootEventID: String) async -> String?
