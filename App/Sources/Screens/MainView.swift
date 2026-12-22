@@ -185,16 +185,16 @@ struct MainView: View {
             }
         }
         // What the Picture in Picture window's "back to the app" does, a button of the system's
-        // that the simulators do not offer everywhere (IPHONEBLOG_EXPOSE_RESTORE=1).
-        .overlay(alignment: .leading) {
-            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") {
-                Button("restore") {
+        // that the simulators do not offer everywhere: the UI test posts this notification
+        // (IPHONEBLOG_EXPOSE_RESTORE=1).
+        .onAppear {
+            guard TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") else { return }
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in
                     guard let episode = EpisodePlayers.shared.nowPlaying?.episode else { return }
-                    EpisodePlayers.shared.restore?(episode, router.tab)
+                    EpisodePlayers.shared.restore?(episode, .chat)
                 }
-                .frame(width: 44, height: 44).opacity(0.02)
-                .accessibilityIdentifier("debug.restore")
-            }
+            }, "de.iphoneblog.ui-test.restore" as CFString, nil, .deliverImmediately)
         }
         #endif
     }

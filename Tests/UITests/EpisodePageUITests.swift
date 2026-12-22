@@ -80,7 +80,8 @@ final class EpisodePageUITests: XCTestCase {
         XCTAssertTrue(hasFocus(composer), "the composer does not have the keyboard")
         save("keyboard-1-draft")
 
-        app.buttons["debug.restore"].firstMatch.tap()
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName("de.iphoneblog.ui-test.restore" as CFString), nil, nil, true)
         XCTAssertTrue(close.waitForExistence(timeout: 10), "the page did not come back")
         sleep(1) // the page slides up, the keyboard down
         save("keyboard-2-page")
@@ -123,8 +124,15 @@ final class EpisodePageUITests: XCTestCase {
         let buttons = app.buttons.matching(identifier: "player.playPause")
         let playing = buttons.matching(NSPredicate(format: "label == 'Pause'")).firstMatch
         let paused = buttons.matching(NSPredicate(format: "label == 'Abspielen'")).firstMatch
-        // The picture's left part, beside the middle's buttons; the title starts 12 pt under it.
-        let height = app.staticTexts["episode.title"].frame.minY
+        // The picture's left part, beside the middle's buttons; the title starts 12 pt under it,
+        // once the page has come up.
+        let title = app.staticTexts["episode.title"]
+        var height = title.frame.minY
+        _ = waitUntil(timeout: 10) {
+            let before = height
+            height = title.frame.minY
+            return height == before && height < app.frame.height
+        }
         let picture = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.2, dy: height * 0.55))
         // It plays as it opens; until then the button says "Abspielen", too.
         _ = playing.waitForExistence(timeout: 15)
