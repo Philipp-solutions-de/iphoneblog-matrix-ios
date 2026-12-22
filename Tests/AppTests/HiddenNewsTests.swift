@@ -12,8 +12,8 @@ final class HiddenNewsTests: XCTestCase {
     }
 
     /// `events` oldest first, as they were sent.
-    private func unread(_ events: [Event], receipts: Set<String>) -> Int {
-        HiddenNews.unread(newestFirst: events.reversed(), receipts: receipts, me: Self.me).count
+    private func unread(_ events: [Event], receipts: Set<String>) -> Int? {
+        HiddenNews.unread(newestFirst: events.reversed(), receipts: receipts, me: Self.me)?.count
     }
 
     // MARK: Cases 1a to 1c
@@ -42,12 +42,12 @@ final class HiddenNewsTests: XCTestCase {
         XCTAssertEqual(unread([event(1), event(2), event(3, .threadReply)], receipts: ["$1", "$3"]), 0)
     }
 
-    // MARK: In doubt no mark
+    // MARK: In doubt no answer
 
-    func testNoReceiptAmongTheEventsMarksNothing() {
+    func testNoReceiptAmongTheEventsDecidesNothing() {
         let events = [event(1), event(2), event(3, .about("$2"))]
-        XCTAssertEqual(unread(events, receipts: []), 0)
-        XCTAssertEqual(unread(events, receipts: ["$0"]), 0)
+        XCTAssertNil(unread(events, receipts: []))
+        XCTAssertNil(unread(events, receipts: ["$0"]))
     }
 
     // MARK: Own messages
@@ -109,14 +109,15 @@ final class HiddenNewsTests: XCTestCase {
 
     /// Only this account's receipts, and a thread's own receipt is none of the room's.
     func testReceiptsFromTheAnswer() {
-        XCTAssertEqual(HiddenNews.unread(fromAnswer: answer(thread: "$1"), me: Self.me).mapValues(\.count), ["!a:x": 1])
-        XCTAssertEqual(HiddenNews.unread(fromAnswer: answer(thread: nil), me: Self.me), [:])
-        XCTAssertEqual(HiddenNews.unread(fromAnswer: [:], me: Self.me), [:])
+        XCTAssertEqual(HiddenNews.checked(fromAnswer: answer(thread: "$1"), me: Self.me).mapValues(\.unread.count), ["!a:x": 1])
+        XCTAssertEqual(HiddenNews.checked(fromAnswer: answer(thread: nil), me: Self.me),
+                       ["!a:x": .init(unread: [], upTo: Date(timeIntervalSince1970: 1))])
+        XCTAssertEqual(HiddenNews.checked(fromAnswer: [:], me: Self.me), [:])
     }
 
     // MARK: Asking
 
-    func testARoomIsAskedOncePerNewestEventAndOnlyWithoutACount() {
+    func testARoomIsAskedOncePerNewestEventWhateverTheSDKCounts() {
         let quiet = RoomSummary(id: "!a:x", name: "a", isDirect: false)
         var counted = RoomSummary(id: "!b:x", name: "b", isDirect: false)
         counted.sdkUnread = 1
@@ -126,9 +127,8 @@ final class HiddenNewsTests: XCTestCase {
             HiddenNewsFinder.toAsk(rooms, newest: newest, asked: &asked)
         }
         let newest = ["!a:x": "$1", "!b:x": "$2", "!later:x": "$3"]
-        XCTAssertEqual(ask([quiet, counted, plain], newest), ["!a:x"])
+        XCTAssertEqual(ask([quiet, counted, plain], newest), ["!a:x", "!b:x"])
         XCTAssertEqual(ask([quiet, counted, plain], newest), [])
-        // Read since: its messages were counted, so nothing is hidden behind that event.
         counted.sdkUnread = 0
         XCTAssertEqual(ask([quiet, counted], newest), [])
         XCTAssertEqual(ask([quiet, counted], ["!a:x": "$4"]), ["!a:x"])
@@ -136,14 +136,99 @@ final class HiddenNewsTests: XCTestCase {
         XCTAssertEqual(ask([RoomSummary(id: "!later:x", name: "d", isDirect: false)], newest), ["!later:x"])
     }
 
+    /// The server's answers for `rooms`: "Alt" read, "Neu" behind a thread reply, which is read
+    /// too for `readRooms` (an unthreaded receipt on the reply).
+    private func answer(_ body: Data, readRooms: Set<String>) throws -> Data {
+        let asked = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let rooms = try XCTUnwrap(asked["room_subscriptions"] as? [String: Any]).keys
+        let timeline = [json("$1"), json("$2"), json("$3", content: relation("m.thread", "$2"))]
+        let receipts = rooms.map { ($0, ["content": [readRooms.contains($0) ? "$3" : "$1": ["m.read": [Self.me: ["ts": 1]]]]]) }
+        return try JSONSerialization.data(withJSONObject: [
+            "rooms": Dictionary(uniqueKeysWithValues: rooms.map { ($0, ["timeline": timeline]) }),
+            "extensions": ["receipts": ["rooms": Dictionary(uniqueKeysWithValues: receipts)]],
+        ] as [String: Any])
+    }
+
+    private func sync(_ rooms: [String]) -> [String: Any] {
+        let event = json("$3", content: relation("m.thread", "$2"))
+        return ["rooms": ["join": Dictionary(uniqueKeysWithValues: rooms.map { ($0, ["timeline": ["events": [event]]]) })]]
+    }
+
+    private func row(_ id: String, sdkUnread: Int, lastActivity: UInt64? = 1000) -> RoomSummary {
+        var row = RoomSummary(id: id, name: id, isDirect: false)
+        (row.sdkUnread, row.lastActivity) = (sdkUnread, lastActivity)
+        return row
+    }
+
+    private func settled(_ done: () -> Bool) async {
+        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    /// The SDK counts 1 in both rooms, having seen the messages arrive. One is read up to the
+    /// thread reply. And the other keeps its mark when the SDK's count falls to 0 unread.
+    func testTheServersAnswerCorrectsTheSDKsCount() async {
+        let rooms = RoomListModel()
+        let finder = HiddenNewsFinder(rooms: rooms, me: Self.me, send: { try self.answer($0, readRooms: ["!read:x"]) },
+                                      refresh: { _ in }, isUnread: { _, _ in true })
+        rooms.publish([row("!read:x", sdkUnread: 1), row("!new:x", sdkUnread: 1)])
+        XCTAssertEqual(rooms.rooms.map(\.unreadMessages), [1, 1])
+        finder.look(fromSync: sync(["!read:x", "!new:x"]))
+        await settled { rooms.checkedUnread.count == 2 }
+        XCTAssertEqual(rooms.rooms.map(\.unreadMessages), [0, 1])
+        rooms.publish([row("!read:x", sdkUnread: 1), row("!new:x", sdkUnread: 0)])
+        XCTAssertEqual(rooms.rooms.map(\.unreadMessages), [0, 1])
+    }
+
+    func testAFailedRequestIsAskedAgainWithTheNextCounts() async {
+        let rooms = RoomListModel()
+        var sent = 0
+        let finder = HiddenNewsFinder(rooms: rooms, me: Self.me, send: {
+            sent += 1
+            if sent == 1 { throw URLError(.timedOut) }
+            return try self.answer($0, readRooms: [])
+        }, refresh: { _ in }, isUnread: { _, _ in true })
+        rooms.publish([row("!a:x", sdkUnread: 0)])
+        finder.look(fromSync: sync(["!a:x"]))
+        await settled { sent == 1 }
+        try? await Task.sleep(for: .milliseconds(20))
+        rooms.publish([row("!a:x", sdkUnread: 0)])
+        XCTAssertEqual(sent, 1)
+        finder.look(fromSync: sync(["!a:x"]))
+        await settled { rooms.checkedUnread.count == 1 }
+        XCTAssertEqual(sent, 2)
+        XCTAssertEqual(rooms.rooms.map(\.unreadMessages), [1])
+    }
+
+    /// A message after the answer: the SDK's count at once, and the server's counts once more.
+    func testANewerMessageOvertakesTheAnswer() async {
+        let rooms = RoomListModel()
+        var recounts = 0
+        let finder = HiddenNewsFinder(rooms: rooms, me: Self.me, send: { try self.answer($0, readRooms: ["!a:x"]) },
+                                      refresh: { _ in }, isUnread: { _, _ in true }, recount: { recounts += 1 })
+        rooms.publish([row("!a:x", sdkUnread: 1)])
+        finder.look(fromSync: sync(["!a:x"]))
+        await settled { rooms.checkedUnread.count == 1 }
+        XCTAssertEqual(rooms.rooms.map(\.unreadMessages), [0])
+        XCTAssertEqual(recounts, 0)
+        for _ in 0..<2 { rooms.publish([row("!a:x", sdkUnread: 2, lastActivity: 2000)]) }
+        XCTAssertEqual(rooms.rooms.map(\.unreadMessages), [2])
+        XCTAssertEqual(recounts, 1)
+        // The newest event is a room message now: the answer goes.
+        finder.look(fromSync: ["rooms": ["join": ["!a:x": ["timeline": ["events": [json("$4")]]]]]])
+        XCTAssertEqual(rooms.checkedUnread, [:])
+    }
+
     // MARK: The rows
 
-    func testRowsTakeTheFoundMessagesUntilTheSDKCountsMore() {
-        var a = RoomSummary(id: "!a:x", name: "a", isDirect: false)
-        var b = RoomSummary(id: "!b:x", name: "b", isDirect: false)
-        a.sdkUnread = 3
-        b.hiddenUnread = 2
-        XCTAssertEqual(RoomListModel.withHiddenUnread([a, b], ["!a:x": 1]).map(\.unreadMessages), [3, 0])
-        XCTAssertEqual(RoomListModel.withHiddenUnread([a, b], ["!b:x": 1]).map(\.unreadMessages), [3, 1])
+    func testRowsGoByTheAnswerUntilSomethingNewerArrives() {
+        func unread(_ row: RoomSummary, _ answer: [String: RoomSummary.CheckedUnread]) -> Int {
+            RoomListModel.withCheckedUnread([row], answer)[0].unreadMessages
+        }
+        let read = ["!a:x": RoomSummary.CheckedUnread(count: 0, upTo: 1000)]
+        XCTAssertEqual(unread(row("!a:x", sdkUnread: 3), [:]), 3)
+        XCTAssertEqual(unread(row("!a:x", sdkUnread: 3), read), 0)
+        XCTAssertEqual(unread(row("!a:x", sdkUnread: 3, lastActivity: nil), read), 0)
+        XCTAssertEqual(unread(row("!a:x", sdkUnread: 3, lastActivity: 1001), read), 3)
+        XCTAssertEqual(unread(row("!a:x", sdkUnread: 0), ["!a:x": .init(count: 2, upTo: 1000)]), 2)
     }
 }

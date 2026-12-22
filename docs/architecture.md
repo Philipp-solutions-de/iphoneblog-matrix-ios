@@ -335,14 +335,18 @@ it). Lists follow its `revision`, so a badge drops the moment a receipt goes out
 timed reloads the mentions had (1 s and 3 s after every receipt). The marks are cached on disk per
 account and forgotten at sign-out.
 
-**Messages the SDK does not count** (`HiddenNews`, hub#148). The SDK's room list syncs only each
-room's newest event; when that is a reaction, an edit or a thread reply, it counts 0 unread,
-whatever came before. For those rooms (named by the answer the server's counts come from anyway)
-the app asks the server for the latest 100 events and this account's receipts, three rooms at a
-time, once per newest event, after the list is on screen. The newest receipt decides, on a thread
-reply too; without one among those events, or without an answer, there is no mark. The SDK's
-`enableAutomaticBackPagination` stays off: it passes over receipts on thread replies and marked
-rooms read to the end.
+**Messages the SDK does not count, or counts though they are read** (`HiddenNews`, hub#148). The
+SDK's room list syncs only each room's newest event; when that is a reaction, an edit or a thread
+reply, it counts 0 unread, whatever came before. When the app was open and saw the messages
+arrive, the SDK has a count for such a room, but passes over a receipt on a thread reply: a room
+read elsewhere kept its mark. So for every room whose newest event is no room message (named by
+the answer the server's counts come from anyway) the app asks the server for the latest 100 events
+and this account's receipts, three rooms at a time, once per newest event, after the list is on
+screen. The newest receipt decides, on a thread reply too, and the answer goes before the SDK's
+count until something newer arrives in the room. Without a receipt among those events, or without
+an answer, the SDK's count stands; a request that failed is sent again with the next counts. The
+SDK's `enableAutomaticBackPagination` stays off: it passes over receipts on thread replies and
+marked rooms read to the end.
 
 **A room read to its end also gets an unthreaded receipt.** The timelines send threaded
 receipts only ("main" and one per thread), but the Rust SDK counts a room's unread messages from
