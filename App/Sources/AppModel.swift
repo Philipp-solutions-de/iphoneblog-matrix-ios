@@ -281,13 +281,15 @@ final class AppModel: ObservableObject {
     // MARK: - Helpers
 
     /// What both sign-outs clear on this device, in this order (ios#403): the keychain's session
-    /// and the contact details of the last share, the warm start and the share sheet's rooms, a half-finished sign-in, every chat screen,
+    /// and the contact details of the last share, the warm start, the share sheet's rooms and the
+    /// app icon's, a half-finished sign-in, every chat screen,
     /// navigation, avatars, and then the state. The Matrix store and the server's side are the
     /// caller's: `signOut` does them first, `sessionLost` after.
     func forgetAccount(userID: String) {
         store.delete()
         contacts.forget(userID: userID)
         WarmStart.forget(for: userID)
+        RoomShortcuts.clear()
         pendingClient = nil
         for screens in ChatScreens.all { screens.reset() }
         router.reset()
