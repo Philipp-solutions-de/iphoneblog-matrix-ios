@@ -118,18 +118,33 @@ final class MediathekTests: XCTestCase {
         XCTAssertNil(preview.playing(in: [list[0]], now: list[2].id), "a video no longer in the list")
     }
 
-    /// While the row moves no video starts, one still in view goes on, one that leaves stops; the
-    /// next starts when the row rests (hub#155).
-    func testCarouselStartsNoVideoWhileItMoves() throws {
-        let list = [try episode("v527"), try episode("v526")]
+    /// While the row moves only the video it lands on starts, once wholly in view; one still in
+    /// view goes on, one that leaves stops, and under the finger none starts (hub#155).
+    func testCarouselStartsOnlyTheVideoItLandsOn() throws {
+        let list = [try episode("v527"), try episode("v526"), try episode("v525")]
         let preview = CarouselPreview()
         preview.shown = [list[0].id: 1]
-        preview.moving = true
+        preview.row = .held
         XCTAssertEqual(preview.playing(in: list, now: list[0].id), list[0].id, "still wholly in view")
+        XCTAssertNil(preview.playing(in: list, now: nil), "none starts under the finger")
+        preview.row = .gliding
+        preview.landing = list[2].id
         preview.shown = [list[0].id: CarouselPreview.whole(0.9), list[1].id: 1]
-        XCTAssertNil(preview.playing(in: list, now: list[0].id))
-        preview.moving = false
-        XCTAssertEqual(preview.playing(in: list, now: nil), list[1].id)
+        XCTAssertNil(preview.playing(in: list, now: list[0].id), "one that only passes")
+        preview.shown = [list[1].id: 0, list[2].id: CarouselPreview.whole(0.99)]
+        XCTAssertEqual(preview.playing(in: list, now: nil), list[2].id, "before the row rests")
+        preview.shown = [list[1].id: 1]
+        preview.row = .resting
+        XCTAssertEqual(preview.playing(in: list, now: nil), list[1].id, "at rest what is in view counts")
+    }
+
+    /// Where the row lands names the card that starts there, or the nearest one.
+    func testLandingCard() {
+        let starts: [(id: Episode.ID, x: CGFloat)] = [("kw49", 0), ("v527", 424), ("v526", 1167)]
+        XCTAssertEqual(CarouselPreview.card(at: 0, starts: starts), "kw49")
+        XCTAssertEqual(CarouselPreview.card(at: 424, starts: starts), "v527")
+        XCTAssertEqual(CarouselPreview.card(at: 1100, starts: starts), "v526")
+        XCTAssertNil(CarouselPreview.card(at: 0, starts: []))
     }
 
     /// The share changes nothing until a card is nearly wholly in view, so the frames of a swipe
