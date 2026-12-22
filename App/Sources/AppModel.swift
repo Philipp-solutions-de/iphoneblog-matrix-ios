@@ -16,6 +16,7 @@ final class AppModel: ObservableObject {
         didSet {
             // The Blog files need the account's Matrix token (Thorsten, 2026-11-30: signed out,
             // no blog). Read at each call, so a refreshed token counts.
+            if case .signedIn = state { router.signedIn = true } else { router.signedIn = false }
             if case .signedIn(let session) = state {
                 DiscussionStore.shared.token = { [weak session] in try? session?.client.session().accessToken }
                 DiscussionStore.shared.refresh = session.tokenRefresh
@@ -161,7 +162,7 @@ final class AppModel: ObservableObject {
             // Screenshots and UI tests against a test server sign in by themselves.
             let env = TestSwitches.environment
             if let user = env["IPHONEBLOG_DEV_USER"], let password = env["IPHONEBLOG_DEV_PASSWORD"] {
-                await signIn(username: user, password: password)
+                await signIn(username: user, password: password, atLaunch: true)
                 return
             }
             #endif
@@ -174,7 +175,7 @@ final class AppModel: ObservableObject {
                                                                   storeID: stored.storeID,
                                                                   sessionDelegate: KeychainSessionDelegate(store: store, storeID: stored.storeID))
             try await client.restoreSession(session: stored.sdkSession)
-            try await begin(client)
+            try await begin(client, atLaunch: true)
         } catch {
             log.error("restore failed: \(error.localizedDescription, privacy: .public)")
             state = .signedOut
@@ -221,15 +222,16 @@ final class AppModel: ObservableObject {
         state = .signedOut
     }
 
-    /// Username and password, for test servers only.
-    func signIn(username: String, password: String) async {
+    /// Username and password, for test servers only. `atLaunch`: a debug run signing in by itself
+    /// as it starts, which opens as a restored session would.
+    func signIn(username: String, password: String, atLaunch: Bool = false) async {
         state = .signingIn
         do {
             let (client, storeID) = try await freshClient()
             try await client.login(username: username, password: password,
                                    initialDeviceName: "\(Brand.appName) iOS", deviceId: nil)
             try persist(client, storeID: storeID)
-            try await begin(client)
+            try await begin(client, atLaunch: atLaunch)
         } catch {
             fail(error)
         }
@@ -329,7 +331,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func begin(_ client: Client) async throws {
+    /// `atLaunch`: the session the app starts with (a restore), not a sign-in while it runs.
+    private func begin(_ client: Client, atLaunch: Bool = false) async throws {
         let session = try ChatSession(client: client, router: router)
         // Only this session's own end counts: a session signed out before keeps its AuthGuard
         // and its thread-name loads for a moment, and their verdict on the revoked token must not
@@ -349,6 +352,10 @@ final class AppModel: ObservableObject {
         // Sync first: the screens and the conversation views read its room list service.
         try await session.start()
         requireFreshLogin = false
+        // A launch signed in opens on its own tab (#one, the iPad's Mediathek, or the last tab;
+        // ios#541) before the session shows, so a link that waited for it still wins. A sign-in
+        // later stays where the reader signed in.
+        if atLaunch { router.openSignedInLaunch() }
         state = .signedIn(session)
         router.showSignIn = false
         if !TestSwitches.isRunningTests {

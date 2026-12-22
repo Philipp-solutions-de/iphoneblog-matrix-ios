@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// The tab bar (preview 1): Blog, #one-Chat, @Mentions (signed in only), Ich.
-/// The app opens on Blog, readable without an account; sign-in is offered where writing starts.
+/// Signed out, the app opens on Blog, readable without an account; sign-in is offered where
+/// writing starts. Signed in, it opens #one (the iPad's wide layout: the Mediathek), then the tab
+/// the reader chose last (Router.openSignedInLaunch, ios#541).
 struct MainView: View {
     @ObservedObject private var connection = ConnectionStatus.shared
     /// Unread counts on the tabs in teal, not the system red: red is only for #one

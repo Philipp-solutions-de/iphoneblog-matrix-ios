@@ -20,6 +20,12 @@ without launching it, for a test that changes it first. Every `XCTestCase` has `
 `TEST_RUNNER_IPHONEBLOG_*`) and `attach(app, name)` for a screenshot; a class declares neither
 itself (the compiler refuses a second `env` or `attach`).
 
+A test starts on its `IPHONEBLOG_START_TAB`, without one on the Blog (the iPad's wide layout
+on the Mediathek), never on the tab a signed-in reader chose last: a debug run with any
+`IPHONEBLOG_` switch neither keeps nor reopens a tab (`Router.remembersTabByDefault`, ios#541).
+Only `StartTabUITests` turns it on, with `IPHONEBLOG_REMEMBER_TAB=fresh` (forget the kept tab
+first) and `=1`.
+
 So every test launches through `SharedApp.launch(app)`. When the app already runs with the
 same launch environment and arguments, apart from the start place, the test does not launch it
 again: `SharedApp` opens a start link, `de.iphoneblog.chat://iphoneblog-ui-test-start?tab=chat&room=…`, and
