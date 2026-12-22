@@ -28,7 +28,8 @@ player and Picture in Picture. Decided with Thorsten on 2026-12-09, after YouTub
   confirmed access (`EpisodePlayGate`). Video and podcast alike.
 - **A page lies above everything** (`Router.watching`, `VideoPageLayer`): above the tab it was
   opened from, the tab bar and the mini player. It never switches tabs and is never pushed on a
-  tab's stack.
+  tab's stack. A keyboard that is up goes as the page opens; a message being written stays a
+  draft (hub#171).
 - **A blog article's own video** that is no episode opens the same video page and player
   (Thorsten, 2026-12-17, ios#369: "Episodes' player", one code path). `BlogMedia` makes an
   `Episode` of it (`isArticleVideo`) from what the page reports: the file, the WebVTT captions,
@@ -58,7 +59,8 @@ player and Picture in Picture. Decided with Thorsten on 2026-12-09, after YouTub
 
 - **Video page** (`EpisodePage`): the video pinned at the top, black behind the status bar; under
   it title, description (five lines, "mehr" opens a sheet), comments, "Als Nächstes". Sheets
-  open right under the video, which plays on.
+  open right under the video, which plays on. Full screen works over an open sheet at once; the
+  sheet is there again afterwards (hub#170).
 - **Podcast page** (`AudioPageLayer` with `AudioEpisodePage`): cover, notes, transcript; the
   chevron and a top bar to swipe down.
 - **Comments**: the article's discussion thread, newest first; members write at the foot.
@@ -70,4 +72,5 @@ in full screen it closes full screen); autoplay, AirPlay, a small CC switch and 
 top right; restart, play or pause, next in the middle; the time bottom left, full screen bottom
 right; the red bar to drag, a thin red line while the controls are away. Gestures: double tap
 ±10 s (more taps add up), hold for 2×, swipe up for full screen, swipe down to minimize (full
-screen: to close it). Autoplay counts down five seconds at the end, then plays "Als Nächstes".
+screen: to close it). In an iPad window the chevron stands beside the window's own controls
+(`clearOfWindowControls`, hub#172). Autoplay counts down five seconds at the end, then plays "Als Nächstes".

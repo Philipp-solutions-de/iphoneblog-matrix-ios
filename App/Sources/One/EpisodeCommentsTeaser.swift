@@ -6,10 +6,13 @@ import SwiftUI
 struct EpisodeCommentsTeaser: View {
     let episode: Episode
     let router: Router
+    /// Whether the discussion's sheet is open; the page's, whose player asks (hub#170).
+    @Binding var sheet: Bool
+    /// The video in full screen, over the open sheet.
+    let fullScreen: FullScreenVideo
     @State private var newest: GuestAPI.Reply?
     @State private var count = 0
     @State private var loaded = false
-    @State private var sheet = false
 
     var body: some View {
         Button { sheet = true } label: {
@@ -52,6 +55,7 @@ struct EpisodeCommentsTeaser: View {
         .sheet(isPresented: $sheet) {
             EpisodeCommentsSheet(episode: episode, router: router) { sheet = false }
                 .underTheVideo()
+                .modifier(fullScreen)
         }
     }
 

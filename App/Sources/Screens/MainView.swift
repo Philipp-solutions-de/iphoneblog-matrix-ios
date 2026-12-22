@@ -184,6 +184,18 @@ struct MainView: View {
                     .accessibilityIdentifier("debug.badges")
             }
         }
+        // What the Picture in Picture window's "back to the app" does, a button of the system's
+        // that the simulators do not offer everywhere: the UI test posts this notification
+        // (IPHONEBLOG_EXPOSE_RESTORE=1).
+        .onAppear {
+            guard TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") else { return }
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in
+                    guard let episode = EpisodePlayers.shared.nowPlaying?.episode else { return }
+                    EpisodePlayers.shared.restore?(episode, .chat)
+                }
+            }, "de.iphoneblog.ui-test.restore" as CFString, nil, .deliverImmediately)
+        }
         #endif
     }
 
