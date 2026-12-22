@@ -137,3 +137,77 @@ struct CachedPoster: View {
         }
     }
 }
+
+/// The Mediathek carousel's full pictures: fetched once, decoded off the main thread and kept, so a
+/// card and its reflection share one and a card that comes back has it in its first frame. An
+/// `AsyncImage` in each fetched the picture again whenever the card came back and left the
+/// decoding to the main thread, in the middle of a swipe (hub#155).
+@MainActor
+final class HeroPosters {
+    static let shared = HeroPosters()
+    /// Longer than the widest card on an iPad at 2x (about 1,850 pixels); a smaller picture stays as it is.
+    nonisolated static let maxPixels = 2048
+
+    private let memory = NSCache<NSURL, UIImage>()
+    private var loading: [URL: Task<UIImage?, Never>] = [:]
+
+    private init() {
+        // About 3.5 MB a picture of 1250 x 703: the carousel's five several times over.
+        memory.totalCostLimit = 60 * 1024 * 1024
+    }
+
+    func cached(_ url: URL) -> UIImage? { memory.object(forKey: url as NSURL) }
+
+    func image(_ url: URL) async -> UIImage? {
+        if let image = cached(url) { return image }
+        if let task = loading[url] { return await task.value }
+        let task = Task<UIImage?, Never>.detached(priority: .userInitiated) {
+            guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+            return Self.decode(data)
+        }
+        loading[url] = task
+        let image = await task.value
+        loading[url] = nil
+        if let image {
+            memory.setObject(image, forKey: url as NSURL, cost: Int(image.size.width * image.size.height * 4))
+        }
+        return image
+    }
+
+    /// The picture, decoded now (not on first draw on the main thread).
+    nonisolated static func decode(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary)
+        else { return nil }
+        return UIImage(cgImage: image)
+    }
+}
+
+/// A full picture from `HeroPosters`: there in the first frame when it is in memory, else faded in
+/// over the small copy (`CachedPoster`) once loaded.
+struct HeroPoster: View {
+    let url: URL
+    @State private var image: UIImage?
+
+    init(url: URL) {
+        self.url = url
+        _image = State(initialValue: HeroPosters.shared.cached(url))
+    }
+
+    var body: some View {
+        // Over a clear base: on an empty Group the task never runs.
+        Color.clear.overlay {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+        }
+        .task(id: url) {
+            image = HeroPosters.shared.cached(url)
+            guard image == nil, let loaded = await HeroPosters.shared.image(url), !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+        }
+    }
+}

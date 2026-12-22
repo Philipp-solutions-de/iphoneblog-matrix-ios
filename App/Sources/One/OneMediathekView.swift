@@ -11,12 +11,6 @@ struct OneMediathekView: View {
     @ObservedObject var router: Router
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject private var progress = PlaybackProgress.shared
-    /// The carousel's front episode: the one that plays, muted.
-    @State private var front: Episode.ID?
-    /// How much of each carousel card is on screen, 0 to 1.
-    @State private var shown: [Episode.ID: CGFloat] = [:]
-    /// The front video's sound: off until the reader turns it on, and off again on the next card.
-    @State private var previewMuted = true
     @Environment(\.layoutMode) private var layout
 
     init(session: ChatSession, router: Router, episodes: EpisodesModel) {
@@ -41,7 +35,7 @@ struct OneMediathekView: View {
                     }
                     let shelves = shelves
                     if shelves.hero != nil {
-                        carousel(shelves.carousel, window: window.size)
+                        MediathekCarousel(list: shelves.carousel, window: window.size, router: router)
                         if episodes.notice != nil { notice.padding(.top, 16) }
                     } else {
                         notice.padding(.top, 16)
@@ -82,22 +76,56 @@ struct OneMediathekView: View {
         }
     }
 
-    /// The five newest episodes side by side, swiped by hand, never on a timer; the next one shows
-    /// at the edge. The front one plays muted (Thorsten, 2026-12-10).
+    /// Where the hero would stand: why there is none, or a quiet frame while the list loads.
+    @ViewBuilder
+    private var notice: some View {
+        if let text = episodes.notice {
+            EpisodesNotice(text: text, episodes: episodes, accent: Theme.coralText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.page)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("one.videos.notice")
+        } else {
+            RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
+                .frame(height: 300)
+                .padding(.horizontal, Theme.Space.page)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The five newest episodes side by side, swiped by hand, never on a timer; the next one shows
+/// at the edge. The front one plays muted (Thorsten, 2026-12-10).
+///
+/// A view of its own, and nothing in it changes from frame to frame: how far each card is on
+/// screen was state of the whole page, so every frame of a swipe built the page again, with both
+/// copies of every card and all the shelves, and the swipe stuttered (hub#155).
+private struct MediathekCarousel: View {
+    let list: [Episode]
+    let window: CGSize
+    let router: Router
+    @ObservedObject private var progress = PlaybackProgress.shared
+    /// The front card, for the scroll view: it stays in place when the window turns.
+    @State private var front: Episode.ID?
+    /// The card that plays, muted.
+    @State private var playing: Episode.ID?
+    @State private var preview = CarouselPreview()
+    /// The front video's sound: off until the reader turns it on, and off again on the next card.
+    @State private var previewMuted = true
     /// The reflection's height under the carousel.
     private static let reflection: CGFloat = 72
 
-    private func carousel(_ list: [Episode], window: CGSize) -> some View {
+    var body: some View {
         // The shelves' margin, so the cards line up with the rows below (Thorsten, 2026-12-10).
         let inset = Theme.Space.page
-        return ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 14) {
                 ForEach(list) { episode in
                     // Each card in its picture's shape: a video 16:9, a Kalenderwoche square.
                     let height = MediathekLayout.heroHeight(width: window.width, height: window.height)
                     let card = MediathekHero(episode: episode, entry: progress.entry(episode.videoID),
                                              height: height,
-                                             previewing: playing(list) == episode.id,
+                                             previewing: playing == episode.id,
                                              muted: $previewMuted) {
                         router.openEpisode(episode)
                     } play: {
@@ -119,11 +147,16 @@ struct OneMediathekView: View {
                             .accessibilityHidden(true)
                     }
                     .frame(width: height * (episode.isAudio ? 1 : 16 / 9))
+                    // Only a card (nearly) wholly in view matters, so the action runs as a card
+                    // arrives or leaves, not on every frame between.
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         let frame = proxy.frame(in: .scrollView)
                         guard let view = proxy.bounds(of: .scrollView), frame.width > 0 else { return 0 }
-                        return max(0, frame.intersection(view).width) / frame.width
-                    } action: { shown[episode.id] = $0 }
+                        return CarouselPreview.whole(max(0, frame.intersection(view).width) / frame.width)
+                    } action: {
+                        preview.shown[episode.id] = $0
+                        update()
+                    }
                 }
             }
             .scrollTargetLayout()
@@ -131,33 +164,41 @@ struct OneMediathekView: View {
         .contentMargins(.horizontal, inset, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollPosition(id: $front)
-        .onChange(of: playing(list)) { previewMuted = true }
+        .onScrollPhaseChange { _, phase in
+            preview.moving = phase != .idle
+            update()
+        }
+        .onChange(of: list) { update() }
+        .onChange(of: playing) { previewMuted = true }
         .padding(.top, 8)
         .accessibilityIdentifier("mediathek.carousel")
     }
 
-    /// The carousel video that plays: of the videos wholly on screen, the one with the most of it
-    /// showing; none while no video is wholly in view (Thorsten, 2026-12-10).
-    private func playing(_ list: [Episode]) -> Episode.ID? {
-        list.filter { !$0.isAudio && (shown[$0.id] ?? 0) > 0.98 }
-            .max { (shown[$0.id] ?? 0) < (shown[$1.id] ?? 0) }?.id
+    private func update() {
+        let next = preview.playing(in: list, now: playing)
+        if next != playing { playing = next }
     }
+}
 
-    /// Where the hero would stand: why there is none, or a quiet frame while the list loads.
-    @ViewBuilder
-    private var notice: some View {
-        if let text = episodes.notice {
-            EpisodesNotice(text: text, episodes: episodes, accent: Theme.coralText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Theme.Space.page)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("one.videos.notice")
-        } else {
-            RoundedRectangle(cornerRadius: Theme.Size.corner).fill(Theme.surface)
-                .frame(height: 300)
-                .padding(.horizontal, Theme.Space.page)
-                .accessibilityHidden(true)
-        }
+/// Which card of the Mediathek's carousel plays: of the videos wholly on screen, the one with the
+/// most of it showing; none while no video is wholly in view (Thorsten, 2026-12-10). A plain
+/// class, so following the scroll redraws nothing (as `CoverFlowScroll`).
+@MainActor
+final class CarouselPreview {
+    /// How much of each card is on screen, 0 to 1; 0 for one not wholly in view (`whole`).
+    var shown: [Episode.ID: CGFloat] = [:]
+    /// The row moves, under the finger or on its own.
+    var moving = false
+
+    /// The share of a card on screen, 0 unless it counts as wholly in view.
+    nonisolated static func whole(_ share: CGFloat) -> CGFloat { share > 0.98 ? share : 0 }
+
+    /// The card that plays next. While the row moves a video that leaves stops, but none starts:
+    /// a player set up for every card that passes held up the swipe (hub#155).
+    func playing(in list: [Episode], now current: Episode.ID?) -> Episode.ID? {
+        let candidates = list.filter { !$0.isAudio && (shown[$0.id] ?? 0) > 0 }
+        if moving { return candidates.contains { $0.id == current } ? current : nil }
+        return candidates.max { (shown[$0.id] ?? 0) < (shown[$1.id] ?? 0) }?.id
     }
 }
 
@@ -186,9 +227,7 @@ private struct MediathekHero: View {
                     // The small cached copy at once, the full picture over it once loaded: the
                     // hero is three times the cover flow's card.
                     CachedPoster(url: poster)
-                    AsyncImage(url: poster, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                        if let image = phase.image { image.resizable().scaledToFill() }
-                    }
+                    HeroPoster(url: poster)
                 }
             }
             .overlay {
