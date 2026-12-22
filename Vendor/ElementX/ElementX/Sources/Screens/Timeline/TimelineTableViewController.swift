@@ -21,6 +21,7 @@ class TimelineItemCell: UITableViewCell {
     
     override func prepareForReuse() {
         item = nil
+        contentView.alpha = 1 // iPhoneBlog: hidden as the loading row (updateFirstPageSign)
     }
 }
 
@@ -109,6 +110,8 @@ class TimelineTableViewController: UIViewController {
         didSet {
             // Paginate again if the threshold hasn't been satisfied.
             paginatePublisher.send(())
+            hasPaginationState = true // iPhoneBlog
+            updateFirstPageSign()
         }
     }
     
@@ -213,6 +216,15 @@ class TimelineTableViewController: UIViewController {
         tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
         view.addSubview(tableView)
         
+        // iPhoneBlog: the first messages' loading sign (updateFirstPageSign).
+        firstPageSign.hidesWhenStopped = true
+        firstPageSign.accessibilityIdentifier = "room.loading"
+        view.addSubview(firstPageSign)
+        tableView.publisher(for: \.contentSize)
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.updateFirstPageSign() }
+            .store(in: &cancellables)
+        
         // Prevents XCUITest from invoking the diffable dataSource's cellProvider
         // for each possible cell, causing layout issues
         tableView.accessibilityElementsHidden = ProcessInfo.shouldDisableTimelineAccessibility
@@ -307,6 +319,47 @@ class TimelineTableViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         applyBottomInset()
+        updateFirstPageSign()
+    }
+    
+    /// iPhoneBlog: a room's loading sign while its first messages load, in the middle of the part
+    /// still empty instead of right above the composer (`ChatFirstPage`, hub#151).
+    private let firstPageSign = UIActivityIndicatorView(style: .medium)
+    /// The state before the first items is `.initial`, which reads as "the end is reached".
+    private var hasPaginationState = false
+    
+    private func updateFirstPageSign() {
+        let isRoom = switch coordinator.context.viewState.timelineKind {
+        case .live, .detached: true
+        default: false
+        }
+        // The loading row, if there is one: always the oldest.
+        var rowHeight: CGFloat = 0
+        if case .paginationIndicator = timelineItemsDictionary.values.first?.type,
+           let id = timelineItemsDictionary.keys.first, let indexPath = dataSource?.indexPath(for: id),
+           indexPath.section < tableView.numberOfSections, indexPath.row < tableView.numberOfRows(inSection: indexPath.section) {
+            rowHeight = tableView.rectForRow(at: indexPath).height
+        }
+        let endReached = paginationState.backward == .endReached && (hasPaginationState || !timelineItemsDictionary.isEmpty)
+        let center = !isRoom ? nil
+            : ChatFirstPage.signCenter(top: max(topOverlayInset, view.safeAreaInsets.top),
+                                       bottom: view.bounds.height - max(tableView.contentInset.top, view.safeAreaInsets.bottom),
+                                       contentHeight: tableView.contentSize.height - rowHeight,
+                                       endReached: endReached)
+        if let center {
+            firstPageSign.color = view.tintColor
+            firstPageSign.center = CGPoint(x: view.bounds.midX, y: center)
+            firstPageSign.startAnimating()
+        } else {
+            firstPageSign.stopAnimating()
+        }
+        for case let cell as TimelineItemCell in tableView.visibleCells { hideLoadingRowIfNeeded(cell) }
+    }
+    
+    /// iPhoneBlog: one loading sign at a time: the row shows none while `firstPageSign` does.
+    private func hideLoadingRowIfNeeded(_ cell: TimelineItemCell) {
+        guard case .paginationIndicator = cell.item?.type else { return }
+        cell.contentView.alpha = firstPageSign.isAnimating ? 0 : 1
     }
     
     /// iPhoneBlog: the inset arrives after the first layout (the composer is measured later). A
@@ -382,6 +435,7 @@ class TimelineTableViewController: UIViewController {
                 
                 // Flipping the cell can create some issues with cell resizing, so flip the content View
                 cell.contentView.transform = CGAffineTransform(scaleX: 1, y: -1)
+                self.hideLoadingRowIfNeeded(cell) // iPhoneBlog
                 return cell
             }
         }

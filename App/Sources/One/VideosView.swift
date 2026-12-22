@@ -78,7 +78,7 @@ struct VideosView: View {
                              saved: filter != .saved && saved.list.isSaved(episode.postID))
                 }
                 .buttonStyle(.plain)
-                .waitsForPlaybackConfirmation()
+                .opensEpisodePage()
                 .listRowInsets(EdgeInsets(top: 8, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
                 .listRowBackground(Theme.background)
                 .accessibilityIdentifier("videos.row")

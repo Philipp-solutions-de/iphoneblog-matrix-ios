@@ -509,7 +509,9 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var episodes: [Episode] = []
     @Published private(set) var total = 0
     @Published private(set) var error: EpisodesError?
-    @Published private(set) var hasLoaded = false
+    @Published private(set) var hasLoaded = false {
+        willSet { if newValue != hasLoaded { EpisodePlayGate.shared.objectWillChange.send() } }
+    }
     /// WordPress's own words for a refusal ("No route was found matching the URL and request
     /// method."): for the log only, never on screen (#316: the notice is ours, in German).
     private(set) var serverMessage: String?
@@ -521,6 +523,13 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var playbackConfirmed = false {
         willSet { if newValue != playbackConfirmed { EpisodePlayGate.shared.objectWillChange.send() } }
     }
+    /// Nothing kept on this device and no answer yet: the only wait the hub shows, in the place
+    /// where the videos will stand. A kept page shows at once and refreshes quietly (hub#151).
+    var waitsForFirstPage: Bool { episodes.isEmpty && !hasLoaded }
+    /// Whether a card or a row opens its episode's page: at once from the kept page, since only
+    /// playing needs the server's confirmation and the page's play button waits for it. Once a
+    /// load was refused or failed, not before a later one confirms.
+    var opensPages: Bool { playbackConfirmed || !hasLoaded }
     /// When the last `load()` started, for `loadOnForeground`.
     private var lastLoad: Date?
     /// Loads under way.

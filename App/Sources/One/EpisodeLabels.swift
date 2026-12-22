@@ -54,3 +54,22 @@ struct EpisodesNotice: View {
         }
     }
 }
+
+/// On an episode's page opened before the website answered, when that answer was an error or the
+/// network is gone: the hub's notice with its retry, so the play button does not just go dim
+/// (hub#151). A refusal closes the page instead (`EpisodesModel.onRefusal`). Gone once playback
+/// is confirmed, and then the page starts by itself (`playsOnceConfirmed`).
+struct EpisodePageNotice: View {
+    @ObservedObject private var gate = EpisodePlayGate.shared
+
+    var body: some View {
+        if let episodes = EpisodesModel.current, !gate.confirmed, let notice = episodes.notice {
+            EpisodesNotice(text: notice, episodes: episodes)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.vertical, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("episode.notice")
+        }
+    }
+}

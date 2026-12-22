@@ -35,7 +35,7 @@ struct EpisodeShelf: View {
                             ShelfCard(episode: episode, entry: progress.entry(episode.videoID), width: width)
                         }
                         .buttonStyle(.plain)
-                        .waitsForPlaybackConfirmation()
+                        .opensEpisodePage()
                         .accessibilityIdentifier("\(id).episode")
                     }
                 }
