@@ -66,7 +66,7 @@
  "ReceiptsUITests/testHiddenEventsAfterTheLastMessageAreReadToo": 22.6,
  "ReceiptsUITests/testOpeningAThreadSendsNoReceiptTheServerRefuses": 15.6,
  "ReceiptsUITests/testOthersReceiptsShowNoAvatars": 18.3,
- "ReceiptsUITests/testRoomReadToTheEndMovesTheUnthreadedReceipt": 12.9,
+ "ReceiptsUITests/testRoomReadToTheEndMovesTheRoomsReceipt": 12.9,
  "ReportUITests/testReportAMessageReachesTheServer": 24.7,
  "RichMessagesUITests/testCaptionIsNotClippedByThePicturesCorner": 13.2,
  "RichMessagesUITests/testCaptionMentionReachesThePerson": 61.2,

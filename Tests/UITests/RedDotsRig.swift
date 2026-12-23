@@ -32,6 +32,8 @@ struct RedDotsRig {
             try tester.invite(member.userID, to: place)
             try member.join(place)
         }
+        // The start line, as another client left it: the member has used the chat before (C53).
+        try member.setAccountData("de.iphoneblog.read_base", ["ts": Int(Date().timeIntervalSince1970 * 1000)])
         self.member = member
         self.anna = anna
         self.room = room

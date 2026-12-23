@@ -32,7 +32,7 @@ alle Test grün sind. Ich will identisches Verhalten, Features und Optik."
 | Older history loads on scroll up without jumping | testScrollUpLoadsHistoryInPlace | none |
 | Opens at the first unread message (the read receipt, ios#416) | testReadPositionRestored | ReadPosition.testRoomOpensAtTheFirstUnreadMessage |
 | "Neu" divider at m.fully_read | testNeuDivider | ReadPosition.testFullyReadFollowsTheReader, FourTabs.testNeuDividerWithoutJumpPill |
-| Receipts reach the server; badge clears | testReadingClearsTheBadge | Receipts.testRoomReadToTheEndMovesTheUnthreadedReceipt |
+| Receipts reach the server; badge clears | testReadingClearsTheBadge | Receipts.testRoomReadToTheEndMovesTheRoomsReceipt |
 | Hidden events after the last message read too | testHiddenEventsAreReadToo | Receipts.testHiddenEventsAfterTheLastMessageAreReadToo |
 
 ### B Rows (group `Rows`)

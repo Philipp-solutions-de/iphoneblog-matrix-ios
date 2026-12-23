@@ -31,7 +31,7 @@ final class ReceiptsUITests: XCTestCase {
         add(shot)
     }
 
-    func testRoomReadToTheEndMovesTheUnthreadedReceipt() throws {
+    func testRoomReadToTheEndMovesTheRoomsReceipt() throws {
         let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
         defer { me.signOut(); other.signOut() }
         let stamp = Int(Date().timeIntervalSince1970)
@@ -45,9 +45,9 @@ final class ReceiptsUITests: XCTestCase {
 
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "room did not open")
-        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: room, thread: nil)) == last },
-                      "the unthreaded receipt did not move to the newest message")
-        XCTAssertEqual(try storedReceipt(me.userID, in: room, thread: "main"), last, "the main receipt is not on the newest message")
+        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: room, thread: "main")) == last },
+                      "the room's receipt did not move to the newest message")
+        XCTAssertEqual(try storedReceipt(me.userID, in: room, thread: nil), before, "reading the room read its threads too (C12)")
     }
 
     /// Philip's #bugs (2026-11-18): a room rule "notify" counts every event, and a reaction's
@@ -74,8 +74,8 @@ final class ReceiptsUITests: XCTestCase {
 
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "room did not open")
-        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: room, thread: nil)) == redaction },
-                      "the unthreaded receipt is not on the redaction after the last message")
+        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: room, thread: "main")) == redaction },
+                      "the room's receipt is not on the redaction after the last message")
         XCTAssertTrue(waitFor(30) { (try? me.notificationCount(in: room)) == 0 },
                       "the server still counts the room: \((try? me.notificationCount(in: room)) ?? -1), main receipt \((try? self.storedReceipt(me.userID, in: room, thread: "main")) ?? "none"), last \(last), redaction \(redaction)")
     }
