@@ -20,6 +20,14 @@ public enum ReadThread: Hashable, Sendable {
     /// A thread root, or the room's timeline for nil.
     public init(root: String?) { self = root.map(ReadThread.thread) ?? .main }
 
+    public init(_ scope: ChatNews.Scope) {
+        self = switch scope {
+        case .main: .main
+        case .thread(let root): .thread(root)
+        case .unthreaded: .unthreaded
+        }
+    }
+
     var name: String {
         switch self {
         case .main: "main"
@@ -137,6 +145,12 @@ public final class ReadState: ObservableObject {
             .compactMap { thread in mark(roomID, thread).map { (key: Self.key(roomID, thread), date: $0) } }
             .max { $0.date < $1.date }
         return newest.flatMap { events[$0.key] }
+    }
+
+    /// One receipt alone, for the marks (ChatNewsStore): how far it reads, and its event where known.
+    public func readUpTo(roomID: String, scope: ChatNews.Scope) -> (date: Date, event: String?)? {
+        let thread = ReadThread(scope)
+        return mark(roomID, thread).map { ($0, events[Self.key(roomID, thread)]) }
     }
 
     private func mark(_ roomID: String, _ thread: ReadThread) -> Date? {
