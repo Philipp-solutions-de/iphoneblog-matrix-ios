@@ -357,6 +357,28 @@ final class RedDotsUITests: XCTestCase {
                       "the server does not have the room and its thread read")
     }
 
+    /// The room was read to its end, so its own receipt stands where the one for everything goes.
+    /// The server hands a client that starts later only one of the two (`isRead` is such a client).
+    func testC38AThreadUnderARoomReadToItsEndIsReadForEveryClient() throws {
+        let rig = try RedDotsRig(self, room: "Beides")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        let last = try rig.anna.send("Letzte \(rig.stamp)", in: rig.room)
+        try rig.member.readReceipt(last, in: rig.room, thread: "main")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(last) && rig.isNew(reply, root: root) }, "the start is not as meant")
+        let app = rig.launch()
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(room.waitForExistence(timeout: 120), "the room is not listed")
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) }, "the thread's news does not mark the room")
+        room.press(forDuration: 1.2)
+        let action = app.buttons["Als gelesen markieren"]
+        XCTAssertTrue(action.waitForExistence(timeout: 10), "a room with news cannot be marked read")
+        action.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "marked read, and the mark stays: \(room.label)")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(reply, root: root) }, "a client that starts now has the thread as new")
+        XCTAssertTrue(rig.isRead(last), "a client that starts now has the room as new")
+    }
+
     func testC39AllesGelesenReadsEveryThread() throws {
         let rig = try RedDotsRig(self, room: "Alles")
         var replies: [(root: String, reply: String)] = []
