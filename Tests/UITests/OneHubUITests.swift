@@ -607,7 +607,11 @@ final class OneHubUITests: XCTestCase {
     func testEpisodePagePlaysWithCaptionsAndKeepsProgress() throws {
         // The long sample (3:20): on a slow CI Mac the 40 s one ended before the test paused it, so
         // the row read "Gesehen" and the player offered the next episode (#505).
-        var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "long"])
+        // The controls stay once shown (BrandVideoPlayer.scheduleHide). They hide after 3 s else, and
+        // on CI 3.7 to 3.9 s passed between the tap that brings them back and the tap on CC, which
+        // then only brought them back again: "no caption over the picture" (2026-12-23, #505).
+        var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "long",
+                              "IPHONEBLOG_KEEP_VIDEO_CONTROLS": "1"])
         let first = app.buttons.matching(identifier: "one.episode").firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 120))
         first.tap()
