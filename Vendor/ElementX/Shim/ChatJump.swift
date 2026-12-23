@@ -73,8 +73,7 @@ public final class ChatJump {
 
     // MARK: Keeping the reader's place
 
-    /// The timelines on screen whose reader has scrolled or came to a message. One without a jump
-    /// of its own yet stands at its newest message, which stays by itself (the table is flipped).
+    /// Every open timeline: each one makes its jump when it opens.
     private static let timelines = NSHashTable<ChatJump>.weakObjects()
 
     static var isScrolling: Bool {

@@ -219,14 +219,14 @@ final class ChatThreadRoots: ObservableObject {
         for number in 1...Self.pageLimit {
             guard let page = await page(roomID, from: from, change: { [now, known, top] list, page in
                 list.take(page, known: known)
-                let met = page.next == nil || (page.reaches.map { $0 < newest } ?? true)
+                let met = page.next == nil || (page.reaches.map { $0 <= newest } ?? true)
                 if met || number == Self.pageLimit {
                     list.refreshed = now()
                     list.top = top ?? page.newest ?? newest
                 }
                 if !met, number == Self.pageLimit { list.covered = page.reaches ?? .distantFuture; list.next = page.next }
             }) else { return false }
-            guard let next = page.next, let reaches = page.reaches, reaches >= newest else { break }
+            guard let next = page.next, let reaches = page.reaches, reaches > newest else { break }
             known.formUnion(page.threads.keys)
             top = top ?? page.newest
             from = next
