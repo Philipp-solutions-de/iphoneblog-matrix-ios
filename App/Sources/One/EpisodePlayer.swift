@@ -405,20 +405,74 @@ extension View {
 
 /// The app is portrait; a video in full screen may turn (spec: "full screen rotates to
 /// landscape"). AppDelegate asks this.
+///
+/// Full screen turns a landscape video to landscape by itself, as the YouTube app does, with the
+/// orientation lock on too (Thorsten, 2026-12-23, hub#184); a portrait video stays upright, and
+/// the iPad turns with the device only. iOS turns only once the app's and the view controllers'
+/// orientations allow it: they are asked again first (`setNeedsUpdateOfSupportedInterfaceOrientations`),
+/// before that the request went unheard and full screen stayed upright.
 enum OrientationGate {
     @MainActor static var allowLandscape = false
 
-    /// Back to portrait when full screen ends (BrandVideoPlayer's full-screen copy closing).
+    /// Whether full screen turns by itself: an iPhone, and a video not taller than wide (one
+    /// whose size is not known yet counts as wide: nearly every #one video is).
+    nonisolated static func turns(videoSize: CGSize, onPad: Bool) -> Bool {
+        !onPad && !(videoSize.height > videoSize.width)
+    }
+
+    /// The side to turn to: the one the phone is held in, else with the top of the picture to
+    /// the left (`landscapeRight`). A device turned to the right shows the interface's left side up.
+    nonisolated static func landscape(heldAs device: UIDeviceOrientation) -> UIInterfaceOrientationMask {
+        device == .landscapeRight ? .landscapeLeft : .landscapeRight
+    }
+
+    /// Full screen opens: landscape allowed for a video that turns, and turned to at once.
+    @MainActor static func beginFullScreen(videoSize: CGSize) {
+        guard turns(videoSize: videoSize, onPad: LayoutMode.onPad) else { return }
+        allowLandscape = true
+        turn(to: landscape(heldAs: UIDevice.current.orientation))
+    }
+
+    /// Full screen closes: upright first, and `close` once the turn is done, so the page does
+    /// not show half turned under the closing video. At once when nothing has to turn.
+    @MainActor static func leaveFullScreen(_ close: @escaping @MainActor () -> Void) {
+        let wide = !LayoutMode.onPad && scenes.contains { $0.effectiveGeometry.interfaceOrientation.isLandscape }
+        allowLandscape = false
+        guard wide else { return close() }
+        turn(to: .portrait)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { close() }
+    }
+
+    /// Back to portrait when full screen has ended (BrandVideoPlayer's full-screen copy closing,
+    /// however it closed).
     @MainActor static func endFullScreen() {
         allowLandscape = false
-        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
-            scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        }
+        guard !LayoutMode.onPad else { return }
+        turn(to: .portrait)
     }
+
     @MainActor static var mask: UIInterfaceOrientationMask {
         if LayoutMode.onPad { return .all }
         return allowLandscape ? .allButUpsideDown : .portrait
+    }
+
+    @MainActor private static var scenes: [UIWindowScene] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    }
+
+    @MainActor private static func turn(to orientations: UIInterfaceOrientationMask) {
+        for scene in scenes {
+            for window in scene.windows {
+                var controller = window.rootViewController
+                while let current = controller {
+                    current.setNeedsUpdateOfSupportedInterfaceOrientations()
+                    controller = current.presentedViewController
+                }
+            }
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in
+                print("[orientation] no turn to \(orientations.rawValue): \(error.localizedDescription)")
+            }
+        }
     }
 }
 
