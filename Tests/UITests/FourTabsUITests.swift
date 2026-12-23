@@ -27,6 +27,57 @@ final class FourTabsUITests: XCTestCase {
         XCTAssertTrue(again.textViews["Nachricht an #Raum 2"].waitForExistence(timeout: 120), "the tab did not open the last room read")
     }
 
+    /// More rooms than fit: a swipe that starts on a pill scrolls the bar and opens nothing, a tap
+    /// opens, and a hold with a drag along the scrolled row opens the room under the finger (the
+    /// lens). The hold once kept the bar from scrolling at all (ios#509).
+    func testRoomBarScrollsAndItsLensPicksARoom() throws {
+        let me = try TestServer.signIn(1)
+        addTeardownBlock { me.signOut() }
+        let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
+        let stamp = Int(Date().timeIntervalSince1970)
+        let names = (1...6).map { "Leiste \($0) \(stamp)" }
+        for (n, name) in names.enumerated() {
+            let id = try me.createRoom(name)
+            // "zz": behind the rooms other tests leave, so the last pill ends the row.
+            try me.addChild(id, toSpace: space, order: "zz\(stamp)\(n)")
+            addTeardownBlock { try? me.removeChild(id, fromSpace: space) }
+        }
+        let app = launch(tab: "chat", room: room)
+        func pill(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label BEGINSWITH %@", name)).firstMatch
+        }
+        func isOpen(_ name: String) -> Bool { app.textViews["Nachricht an #\(name)"].waitForExistence(timeout: 30) }
+        XCTAssertTrue(pill(names[5]).waitForExistence(timeout: 120), "the new rooms are not in the bar")
+        XCTAssertTrue(isOpen("Allgemein"), "the room did not open")
+        let bar = app.descendants(matching: .any)["one.roomBar"].firstMatch
+        XCTAssertFalse(bar.frame.contains(pill(names[5]).frame), "every room fits: the bar has nothing to scroll")
+
+        // Swipes from pill to pill, by a finger that does not rest first.
+        var swipes = 0
+        while swipes < 6, !bar.frame.contains(pill(names[5]).frame) {
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+                .press(forDuration: 0.01, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+            swipes += 1
+        }
+        XCTAssertTrue(bar.frame.contains(pill(names[5]).frame), "the room bar does not scroll")
+        XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].exists && pill("Allgemein").isSelected, "the swipe opened a room or left it")
+        save(app, "room-bar-scrolled")
+
+        let from = pill(names[5]), to = pill(names[3])
+        XCTAssertTrue(bar.frame.contains(to.frame), "the drag's end is out of sight")
+        from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(isOpen(names[3]), "the lens did not open the room under the finger")
+        XCTAssertTrue(pill(names[3]).isSelected, "the lens's room is not marked")
+        save(app, "room-bar-lens")
+
+        let next = pill(names[4])
+        XCTAssertTrue(bar.frame.contains(next.frame), "the next pill is out of sight")
+        next.tap()
+        XCTAssertTrue(isOpen(names[4]), "a tap no longer opens a room")
+    }
+
     /// The open room has nothing new, another one has: no "Weiter" bar over the room (Thorsten,
     /// 2026-11-20); the room bar counts the news, and a tap on it opens that room.
     func testRoomBarLeadsToTheNextRoomWithNews() throws {

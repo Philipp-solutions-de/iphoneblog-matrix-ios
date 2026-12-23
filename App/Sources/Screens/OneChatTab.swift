@@ -432,9 +432,6 @@ private struct RoomBar: View {
     @State private var taps = 0
     /// Lens: where the finger is along the row while it holds and drags; nil otherwise.
     @State private var lensX: CGFloat?
-    /// True while the lens is held. Resets on release and also when the scroll view cancels the
-    /// drag, where `onEnded` never comes; the room under the lens is picked on that reset.
-    @GestureState private var lensHeld = false
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The back button at the row's left goes back to the hub (the screen this one was pushed on).
@@ -567,6 +564,9 @@ private struct RoomBar: View {
                 pills
             }
         }
+        // Beside the window's controls in a small iPad window, which lay over the chevron. On the
+        // whole row, so the pills give the room: on the button alone it slid under the first pill.
+        .clearOfWindowControls()
         // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
         .padding(.top, 15)
         // "Double glass" as in Mail's top area
@@ -608,8 +608,7 @@ private struct RoomBar: View {
                                 }
                         }
                     }
-                    .simultaneousGesture(lensGesture, including: lensOn ? .all : .subviews)
-                    .onChange(of: lensHeld) { _, held in if !held { releaseLens(proxy) } }
+                    .gesture(LensHold(isOn: lensOn) { moveLens($0, to: $1, proxy) })
                 }
                 // Outside the glass container, which draws its glass over what it holds: the teal
                 // under the row, the open pill's label on top of it; the lens over everything.
@@ -703,18 +702,16 @@ private struct RoomBar: View {
         .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
-    /// Lens: hold, then drag along the row; on release the pill under the finger opens.
-    private var lensGesture: some Gesture {
-        LongPressGesture(minimumDuration: 0.25)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .updating($lensHeld) { value, held, _ in
-                if case .second(true, _) = value { held = true }
-            }
-            .onChanged { value in
-                guard case let .second(true, drag?) = value else { return }
-                let x = drag.location.x
-                withAnimation(lensX == nil ? .spring(duration: 0.25, bounce: 0.3) : .interactiveSpring) { lensX = x }
-            }
+    /// Lens: hold, then drag along the row; on release the pill under the finger opens. When the
+    /// system takes the touch away (a call, the app switcher), the lens goes and no room opens.
+    private func moveLens(_ state: UIGestureRecognizer.State, to x: CGFloat, _ proxy: ScrollViewProxy) {
+        switch state {
+        case .began: withAnimation(.spring(duration: 0.25, bounce: 0.3)) { lensX = x }
+        case .changed: withAnimation(.interactiveSpring) { lensX = x }
+        case .ended: releaseLens(proxy)
+        case .cancelled, .failed: withAnimation(Self.glide) { lensX = nil }
+        default: break
+        }
     }
 
     /// The lens lets go: it settles on the glide spring while the room under it opens, the teal
@@ -774,6 +771,50 @@ private struct RoomBar: View {
         // The open pill is the screen's heading now that the title above it is gone.
         .accessibilityAddTraits(selected ? [.isSelected, .isButton, .isHeader] : .isButton)
         .accessibilityIdentifier("one-room")
+    }
+}
+
+/// The room bar's hold, which brings up the lens. UIKit's long press, not SwiftUI's: a
+/// `LongPressGesture` followed by a `DragGesture` on the row kept the scroll view from ever
+/// scrolling, so rooms past the edge could not be reached (ios#509). This one gives up once the
+/// finger moves before the hold is over, and the row scrolls; after the hold it has the finger alone.
+private struct LensHold: UIGestureRecognizerRepresentable {
+    let isOn: Bool
+    /// The hold's state, and where the finger is along the row, also when the row is scrolled.
+    let handle: (UIGestureRecognizer.State, CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let press = UILongPressGestureRecognizer()
+        press.delegate = context.coordinator
+        press.minimumPressDuration = 0.25
+        press.isEnabled = isOn
+        return press
+    }
+
+    func updateUIGestureRecognizer(_ press: UILongPressGestureRecognizer, context: Context) {
+        // Only on a change: setting it ends a hold under way.
+        if press.isEnabled != isOn { press.isEnabled = isOn }
+    }
+
+    func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
+        handle(press.state, context.converter.localLocation.x)
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Beside the pill's own button, which has the touch as well: without this the hold never
+        /// begins. Never beside the scrolling.
+        func gestureRecognizer(_ press: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other is UIPanGestureRecognizer)
+        }
+
+        /// The row scrolls only once the hold has given up, so a drag after the hold moves the lens.
+        func gestureRecognizer(_ press: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
     }
 }
 

@@ -31,7 +31,7 @@ struct AccountDeletionView: View {
     var body: some View {
         Group {
             if showPage {
-                DeletionWebView(url: Self.deletionURL(blogBase: blogBase), blogHost: blogBase.host()) {
+                AccountWebView(url: Self.deletionURL(blogBase: blogBase), blogHost: blogBase.host(), isDone: Self.isDeletedPage) {
                     onDeleted()
                     dismiss()
                 }
@@ -79,15 +79,16 @@ struct AccountDeletionView: View {
     }
 }
 
-/// The deletion page in a web view that shares the Blog tab's cookies (the default data store), so
-/// a member signed in there is signed in here. It stays on the blog like the Blog tab
-/// (BlogURLPolicy) and reports the confirmation page.
-private struct DeletionWebView: UIViewRepresentable {
+/// One of the website's account pages (`BlogLinks.accountPagePaths`) in a web view that shares the
+/// Blog tab's cookies (the default data store), so a member signed in there is signed in here. It
+/// stays on the blog like the Blog tab (BlogURLPolicy) and reports the page that says it is done.
+struct AccountWebView: UIViewRepresentable {
     let url: URL
     let blogHost: String?
-    let deleted: () -> Void
+    var isDone: (URL) -> Bool = { _ in false }
+    var done: () -> Void = { }
 
-    func makeCoordinator() -> Coordinator { Coordinator(blogHost: blogHost, deleted: deleted) }
+    func makeCoordinator() -> Coordinator { Coordinator(blogHost: blogHost, isDone: isDone, done: done) }
 
     func makeUIView(context: Context) -> WKWebView {
         let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
@@ -100,12 +101,14 @@ private struct DeletionWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         let blogHost: String?
-        let deleted: () -> Void
+        let isDone: (URL) -> Bool
+        let done: () -> Void
         private var reported = false
 
-        init(blogHost: String?, deleted: @escaping () -> Void) {
+        init(blogHost: String?, isDone: @escaping (URL) -> Bool, done: @escaping () -> Void) {
             self.blogHost = blogHost
-            self.deleted = deleted
+            self.isDone = isDone
+            self.done = done
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -121,10 +124,10 @@ private struct DeletionWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard !reported, let url = webView.url, AccountDeletionView.isDeletedPage(url) else { return }
+            guard !reported, let url = webView.url, isDone(url) else { return }
             reported = true
             // Let the person read "Dein Konto ist gelöscht" for a moment before the app signs out.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [deleted] in deleted() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [done] in done() }
         }
     }
 }

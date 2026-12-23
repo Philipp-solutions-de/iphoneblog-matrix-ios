@@ -15,8 +15,11 @@ final class OneMarksUITests: XCTestCase {
         addTeardownBlock { [me, anna].forEach { $0.signOut() } }
         let stamp = Int(Date().timeIntervalSince1970)
         let name = "Fadenmarke \(stamp)"
-        let room = try me.createRoom(name)
-        try me.addChild(room, toSpace: try me.resolve("#one:localhost"), order: "z\(stamp)")
+        let room = try me.createRoom(name), space = try me.resolve("#one:localhost")
+        // "c": right after Allgemein and Raum 2. Behind the rooms other tests leave ("z0" to "z7"),
+        // the tile stood below the screen, where the hub's lazy grid does not build it.
+        try me.addChild(room, toSpace: space, order: "c\(stamp)")
+        addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
         try anna.join(room)
         let root = try anna.send("Fadenstart", in: room)
         try me.readReceipt(root, in: room, thread: "main")
@@ -30,9 +33,19 @@ final class OneMarksUITests: XCTestCase {
         app.buttons["one.room.Allgemein"].firstMatch.tap()
         let pill = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label == %@", name + ", Erwähnung")).firstMatch
         XCTAssertTrue(pill.waitForExistence(timeout: 30), "the room's closed pill shows no mention")
-        // One look when the pill is on screen already: each one takes seconds.
-        var swipes = 0
-        while swipes < 6, !pill.isHittable { app.descendants(matching: .any)["one.roomBar"].firstMatch.swipeLeft(); swipes += 1 }
+        // Rooms other tests left behind can push the pill off the screen. Its frame says so;
+        // `isHittable` fails the test there instead of answering false (DiscussionUITests, onScreen).
+        let bar = app.descendants(matching: .any)["one.roomBar"].firstMatch
+        // By the distance that is missing and held at the end: a flick goes past the pill.
+        var drags = 0
+        while drags < 6, !bar.frame.contains(pill.frame) {
+            let way = max(-220, min(220, bar.frame.midX - pill.frame.midX))
+            let start = bar.coordinate(withNormalizedOffset: CGVector(dx: way < 0 ? 0.8 : 0.3, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: way, dy: 0)),
+                        withVelocity: .default, thenHoldForDuration: 0.2)
+            drags += 1
+        }
+        XCTAssertTrue(bar.frame.contains(pill.frame), "the room bar does not scroll to the pill")
         attach(app, "thread-mention-closed-pill")
         pill.tap()
         XCTAssertTrue(app.textViews["Nachricht an #\(name)"].waitForExistence(timeout: 30), "the pill does not open its room")
