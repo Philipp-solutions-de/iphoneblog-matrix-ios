@@ -270,6 +270,9 @@ public nonisolated struct ChatNews: Sendable {
 
     // MARK: How far it is read
 
+    /// The room's own timeline (`root` nil) or a thread is read up to here, as far as is known.
+    public func readDate(root: String?, in room: Room) -> Date { line(root: root, posts: posts(root, in: room), in: room).date }
+
     /// Everything up to `date` is read. `isCertain` false: something that reads further may exist
     /// and is not known, so what comes after `date` is unknown, not new.
     private struct Line {
