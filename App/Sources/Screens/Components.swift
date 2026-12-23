@@ -166,9 +166,7 @@ struct SafariView: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
-        let controller = SFSafariViewController(url: url)
-        controller.preferredControlTintColor = UIColor(Theme.teal)
-        return controller
+        LinkOpener.safariView(url)
     }
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) { }

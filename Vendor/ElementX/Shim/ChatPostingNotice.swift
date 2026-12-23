@@ -73,7 +73,7 @@ public final class ChatPostingNotice {
 
     private func present() {
         let view = PostingNoticeView(privacyURL: privacyURL) { [weak self] ok in self?.answer(ok) }
-        let controller = UIHostingController(rootView: view)
+        let controller = UIHostingController(rootView: view.environment(\.openURL, ChatKitLinks.openURLAction))
         controller.modalPresentationStyle = .pageSheet
         controller.sheetPresentationController?.detents = [.medium()]
         controller.isModalInPresentation = true

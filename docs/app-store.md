@@ -14,7 +14,7 @@ are. Apple's texts quoted here were read on 2026-11-16.
 | Account deletion (5.1.1(v)) | Ich → Konto → Konto löschen → the website's `/konto/loeschen/` | `AccountDeletionView.swift`, iphoneblog-wordpress |
 | Privacy manifest | `PrivacyInfo.xcprivacy` in the app, the notification extension and ChatKit | below |
 | Push permission | Asked on the first visit to #one-Chat, after one sentence; not at sign-in | `PushPrimer.swift` |
-| Web view | Its main frame stays on iphoneblog.de; anything else opens in Safari | `BlogURLPolicy.swift` |
+| Web view | Its main frame stays on iphoneblog.de; other sites open in `SFSafariViewController` or Safari, as the reader chose (hub#190); the app sees neither the page nor what is typed there | `BlogURLPolicy.swift`, `LinkOpener.swift` |
 | Store texts, review notes | `fastlane/metadata/` (deliver's layout) | below |
 
 ## Privacy manifests

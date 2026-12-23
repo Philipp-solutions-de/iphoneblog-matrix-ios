@@ -337,6 +337,15 @@ enum ChatKitError: Error {
 public enum ChatKitLinks {
     /// (room ID, canonical alias, event ID). The link names no thread: the opener finds it.
     public static var message: ((String, String?, String) -> URL?)?
+    /// Opens a link that is none of the app's own screens where the reader's setting says
+    /// (App/Sources/Navigation/LinkOpener.swift); false for a chat link or a person's.
+    @MainActor public static var openOutside: (@MainActor (URL) -> Bool)?
+
+    /// For our views in a hosting controller of their own, which do not inherit the app's
+    /// `openURL`: a picture's caption, the notice before the first post (hub#190).
+    @MainActor static var openURLAction: OpenURLAction {
+        OpenURLAction { url in openOutside?(url) == true ? .handled : .systemAction }
+    }
 }
 
 /// What the reader has seen, for the timelines: the account's `didSee` and `isOnScreen`, nil
