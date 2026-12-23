@@ -170,4 +170,27 @@ final class ChatThreadSeenTests: XCTestCase {
         ChatThreadActivity.shared.opened(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
         XCTAssertEqual(cleared().count, 1)
     }
+
+    /// C2, C10: once the server has answered, the row's mark is the rule's, whoever's thread it is,
+    /// and "Gelesen" is offered for it.
+    func testTheRulesAnswerMarksOthersThreadsToo() {
+        let theirs = entry(latestIsOwn: false, isMine: false)
+        XCTAssertEqual(ChatThreadSeen.mark(theirs), .none, "nothing known yet: only yours")
+        defer { ChatNewsStore.shared.forget() }
+        func reply(mention: Bool) -> [String: Any] {
+            ["event_id": "$reply", "type": "m.room.message", "sender": "@b:test", "origin_server_ts": 5_000,
+             "content": ["msgtype": "m.text", "body": "Antwort", "m.mentions": mention ? ["user_ids": ["@me:test"]] : [:],
+                         "m.relates_to": ["rel_type": "m.thread", "event_id": theirs.rootEventID]]]
+        }
+        for (mention, mark) in [(false, ChatNews.Mark.dot), (true, .mentions(1))] {
+            var feed = ChatNewsFeed(userID: "@me:test")
+            feed.setReadBase(Date(timeIntervalSince1970: 1))
+            let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
+                                         "origin_server_ts": 0, "content": ["membership": "join"]]
+            _ = feed.sync(["rooms": [theirs.roomID: ["initial": true, "timeline": [reply(mention: mention)], "required_state": [member]]]])
+            ChatNewsStore.shared.show(feed, rooms: [theirs.roomID])
+            XCTAssertEqual(ChatThreadSeen.mark(theirs), mark)
+            XCTAssertTrue(ChatThreadSeen.offersMarkRead(theirs))
+        }
+    }
 }

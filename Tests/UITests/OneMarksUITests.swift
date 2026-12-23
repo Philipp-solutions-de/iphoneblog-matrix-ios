@@ -98,7 +98,7 @@ final class OneMarksUITests: XCTestCase {
         let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' AND identifier ENDSWITH %@", " \(stamp)"))
         /// The kinds with a mark. One query for all rooms: each look at the hub takes seconds.
         func marked() -> [String] {
-            tiles.allElementsBoundByIndex.filter { $0.label.contains(" ungelesen") }
+            tiles.allElementsBoundByIndex.filter { $0.label.hasSuffix(", neu") }
                 .map { $0.identifier.dropFirst("one.room.".count).split(separator: " ").first.map(String.init) ?? "" }.sorted()
         }
         var seen: [String] = []

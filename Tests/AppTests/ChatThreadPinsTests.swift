@@ -119,6 +119,14 @@ final class ChatThreadSectionsTests: XCTestCase {
         XCTAssertEqual(result[.hidden], ["h"])
     }
 
+    /// C17: a thread with news stands above threads with a newer reply that is read.
+    func testThreadsWithNewsStandOnTopOfNeueste() {
+        let result = ChatThreadSections.split(["read", "new", "newest", "older"], pinRank: { _ in nil }, isHidden: { _ in false },
+                                              isNew: { ["new", "older"].contains($0) },
+                                              lastActivity: { Date(timeIntervalSince1970: ["read": 3, "new": 2, "newest": 4, "older": 1][$0] ?? 0) })
+        XCTAssertEqual(result[.recent], ["new", "older", "newest", "read"])
+    }
+
     /// A thread the web still has pinned but is hidden here shows only under Ausgeblendet.
     func testHiddenWinsOverPinned() {
         let result = split([Item(id: "both", pin: 0, hidden: true, minute: 1)])

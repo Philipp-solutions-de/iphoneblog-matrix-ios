@@ -718,12 +718,12 @@ enum ChatKitStrings {
     /// The buttons of a message's right swipe (hub#145).
     static let quote = "Zitieren"
     static let openThread = "Thread öffnen"
-    static let unread = "ungelesen"
     /// The Threads list's swipe actions (asked for on 2026-12-05).
     static let pin = "Anpinnen"
     static let unpin = "Lösen"
     static let markRead = "Als gelesen markieren"
     static let markUnread = "Als ungelesen markieren"
+    static let markAllRead = "Alles gelesen"
     static let markReadShort = "Gelesen"
     static let pinned = "angepinnt"
     /// Hiding a thread from the Threads list, and back (Thorsten, 2026-12-06).

@@ -472,13 +472,17 @@ struct ChatThreadSummary: View {
 
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var names = ChatKitThreadNames.shared
+    @ObservedObject private var news = ChatNewsStore.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
     @Environment(\.chatKitWide) private var wide
 
     private var thread: ChatThreadActivity.Thread? { activity.thread(roomID: roomID, rootEventID: rootEventID) }
     /// The server's count once fetched; the timeline's summary and the thread list can be off.
     private var count: Int { ChatThreadCount.replies(server: thread?.serverReplies, timeline: numberOfReplies, repliers: thread?.repliers.count ?? 0) }
-    private var isUnread: Bool { activity.isUnread(roomID: roomID, rootEventID: rootEventID) }
+    private var mark: ChatNews.Mark {
+        news.mark(roomID: roomID, root: rootEventID)
+            ?? (activity.isUnread(roomID: roomID, rootEventID: rootEventID) ? .dot : .none)
+    }
     private var repliers: [TimelineItemSender] {
         let known = thread?.repliers ?? []
         return Array((known.isEmpty ? (latestSender.map { [$0] } ?? []) : known).prefix(3))
@@ -511,7 +515,7 @@ struct ChatThreadSummary: View {
         // name one line, since the start post above is the content.
         Button(action: action) {
             ChatThreadCard(density: .inline, time: thread?.lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
-                           count: count, countText: countText, isUnread: isUnread) {
+                           count: count, countText: countText, mark: mark) {
                 ForEach(repliers, id: \.id) { sender in
                     ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
                         .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
@@ -545,11 +549,11 @@ struct ChatThreadSummary: View {
         count == 0 && latestSender == nil && thread?.serverReplies == nil ? ChatKitStrings.repliesUnknown : ChatKitStrings.replies(count)
     }
 
-    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, ungelesen, Letzte Antwort vor 5 Min."
+    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, neu, Letzte Antwort vor 5 Min."
     private var accessibilityText: String {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
                      countText]
-        if isUnread { parts.append(ChatKitStrings.unread) }
+        if let spoken = mark.spoken { parts.append(spoken) }
         if let last = thread?.lastReply { parts.append(ChatKitStrings.lastReply(last)) }
         return parts.joined(separator: ", ")
     }

@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 
 /// The tab bar (preview 1): Blog, #one-Chat, @Mentions (signed in only), Ich.
@@ -74,7 +75,7 @@ struct MainView: View {
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge)"))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.threadsMark)", redFirst: router.threadsMark != .none))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
@@ -227,9 +228,12 @@ struct MainView: View {
                 Tab(Self.roomForBadge("Foyer", wide: true), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
-                Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: Router.Tab.threads) {
+                Tab(Self.roomForBadge("Threads", wide: router.threadsMark != .none), systemImage: "bubble.left.and.text.bubble.right",
+                    value: Router.Tab.threads) {
                     LazyTab(.threads, router: router) { ThreadsTab(router: router, session: session) }
                 }
+                .badge(Self.badge(router.threadsMark))
+                .accessibilityLabel(NewsMark.spoken("Threads", router.threadsMark))
             } else {
                 Tab("one", systemImage: "number", value: Router.Tab.chat) {
                     LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
@@ -289,6 +293,16 @@ struct MainView: View {
     /// The iPad too (Thorsten, 2026-12-10): there the search role draws a loupe at the bar's end,
     /// as Apple's own iPad apps do, instead of the word "Suche" that overflowed the top bar.
     private static var searchAsRole: Bool { true }
+
+    /// The Threads tab's mark: the mentions' number, or an empty badge as the dot, both red
+    /// (TabBadgeTint).
+    static func badge(_ mark: ChatNews.Mark) -> Text? {
+        switch mark {
+        case .none: nil
+        case .dot: Text(verbatim: " ")
+        case .mentions(let count): Text(verbatim: NewsMark.count(count))
+        }
+    }
 
     /// The iPad's top tab bar pins a badge to its label's corner, where it touches the next tab;
     /// it has no setting for the room. An en space after the title gives the pill that room

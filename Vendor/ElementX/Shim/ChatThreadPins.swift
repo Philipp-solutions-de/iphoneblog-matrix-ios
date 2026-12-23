@@ -227,7 +227,7 @@ public final class ChatThreadPins: ThreadAccountListStore<PinnedThreads> {
 public final class ChatThreadHidden: ThreadAccountListStore<HiddenThreads> {
     public static let shared = ChatThreadHidden()
 
-    func isHidden(roomID: String, rootEventID: String) -> Bool {
+    public func isHidden(roomID: String, rootEventID: String) -> Bool {
         list.isHidden(roomID: roomID, rootEventID: rootEventID)
     }
 

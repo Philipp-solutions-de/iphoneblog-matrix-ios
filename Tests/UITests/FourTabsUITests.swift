@@ -89,7 +89,7 @@ final class FourTabsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         sleep(3) // read up to here
         try other.send("Weitertest \(Int(Date().timeIntervalSince1970))", in: room2)
-        let news = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label BEGINSWITH 'Raum 2,' AND label CONTAINS 'ungelesen'")).firstMatch
+        let news = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label == 'Raum 2, neu'")).firstMatch
         XCTAssertTrue(news.waitForExistence(timeout: 30), "the room bar shows no news for Raum 2")
         XCTAssertFalse(app.buttons["one.next"].exists, "the Weiter bar is back")
         save(app, "room-bar-news")

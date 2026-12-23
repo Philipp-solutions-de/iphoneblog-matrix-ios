@@ -286,8 +286,7 @@ struct ChatThreadEntry: Identifiable, Equatable {
     let latestIsOwn: Bool
     /// The newest message in the thread, root or reply.
     let lastActivity: Date
-    /// You wrote in it (its start post or a reply). The Threads list also shows every named
-    /// thread; "Für dich" and the unread count only yours (Thorsten, 2026-12-04).
+    /// You wrote in it (its start post or a reply): "Meine", and what "Für dich" may show.
     var isMine = true
     /// The newest reply's event, for "Gelesen" (a threaded read receipt on it).
     var latestEventID: String?
@@ -328,6 +327,7 @@ final class ChatThreadsListModel: ObservableObject {
     private var pinsSearched: [String: Set<String>] = [:]
     private var reloadingForPins: Set<String> = []
     private var hiddenWatch: AnyCancellable?
+    private var newsWatch: AnyCancellable?
 
     /// A room's canonical alias, for its readable link ("Link teilen").
     func canonicalAlias(of roomID: String) -> String? {
@@ -350,6 +350,10 @@ final class ChatThreadsListModel: ObservableObject {
         // A thread named later joins the list.
         namesWatch = ChatKitThreadNames.shared.$names.dropFirst().removeDuplicates()
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
+        // A thread with news far down a room's list is loaded, so its dot can be found (C17).
+        newsWatch = ChatNewsStore.shared.$rooms.map { $0.mapValues { $0.threads.map(\.root) } }.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.pagePinned() }
         // A thread marked "ungelesen" here or on the web counts in the Threads row.
         marksWatch = ChatThreadMarks.shared.$marked.dropFirst().removeDuplicates()
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
@@ -359,29 +363,26 @@ final class ChatThreadsListModel: ObservableObject {
         for entry in services.values { entry.handle.cancel() }
     }
 
-    /// Loads the threads of every joined room and keeps them live. Safe to call again.
-    /// "Gelesen" from a swipe or Für dich: a threaded read receipt on the newest reply, so the web
-    /// and the other devices see it read too, and read here at once (ChatReads.sending).
-    func markRead(_ entry: ChatThreadEntry) async {
-        let activity = ChatThreadActivity.shared
-        activity.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
-        let undo = ChatReads.sending(roomID: entry.roomID, root: entry.rootEventID, upTo: entry.lastActivity)
-        objectWillChange.send()
-        // Through the SDK, which renews an expired token; the hand-built request before sent the
-        // token as it was and ignored the answer, so "Gelesen" could fail without a word (ios#379).
-        let eventID = entry.latestEventID ?? entry.rootEventID
-        do {
-            guard let room = try client.getRoom(roomId: entry.roomID) else { throw ThreadReceiptFailed() }
-            try await room.sendSingleReceipt(receiptType: .read, thread: .thread(threadRootEventId: entry.rootEventID),
-                                             eventId: eventID)
-        } catch {
-            undo("Das ließ sich gerade nicht als gelesen markieren.")
-            objectWillChange.send()
+    /// "Gelesen" from a swipe or Für dich: the thread's own read receipt on its newest reply, so the
+    /// web and the other devices see it read too, and read here at once. The app sends it
+    /// (ReadSender), which also takes an "ungelesen" away and says when it fails.
+    func markRead(_ entry: ChatThreadEntry) {
+        if ChatNewsStore.shared.mark(roomID: entry.roomID, root: entry.rootEventID) == nil {
+            ChatThreadActivity.shared.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
         }
+        ChatKitAccount.host?.markRead(.thread(entry.rootEventID), roomID: entry.roomID,
+                                      newest: entry.latestEventID.map { ($0, entry.lastActivity) })
+        objectWillChange.send()
     }
 
-    private struct ThreadReceiptFailed: Error {}
+    /// "Alles gelesen" for "Threads" (C39): one receipt per thread with news. Plain messages in the
+    /// rooms stay new.
+    func markAllRead() {
+        for roomID in ChatNewsStore.shared.rooms.keys { ChatKitAccount.host?.markRead(.threads, roomID: roomID, newest: nil) }
+        for entry in entries where ChatNewsStore.shared.rooms[entry.roomID] == nil && ChatThreadSeen.mark(entry) != .none { markRead(entry) }
+    }
 
+    /// Loads the threads of every joined room and keeps them live. Safe to call again.
     func start() async {
         Task { await ChatThreadPins.shared.load() }
         Task { await ChatThreadHidden.shared.load() }
@@ -494,12 +495,12 @@ final class ChatThreadsListModel: ObservableObject {
         reload(roomID: roomID)
     }
 
-    /// The room's pinned roots its thread list does not hold yet.
+    /// The room's pinned roots its thread list does not hold yet, and those with news.
     private func missingPins(roomID: String) -> [String] {
         let pins = ChatThreadPins.shared
-        guard pins.canPin(roomID: roomID) else { return [] }
         let loaded = Set((services[roomID]?.service.items() ?? []).map(\.rootEvent.eventId))
-        return pins.list.pins.filter { $0.roomID == roomID && !loaded.contains($0.rootEventID) }.map(\.rootEventID)
+        let pinned = pins.canPin(roomID: roomID) ? pins.list.pins.filter { $0.roomID == roomID }.map(\.rootEventID) : []
+        return (pinned + ChatNewsStore.shared.threadsWithNews(roomID: roomID)).filter { !loaded.contains($0) }
     }
 
     private func rebuild() {
@@ -520,12 +521,10 @@ final class ChatThreadsListModel: ObservableObject {
                     lastReply: item.latestEvent.map { Self.date($0.timestamp) },
                     latestIsOwn: item.latestEvent?.isOwn ?? false,
                     repliers: item.latestEvent.map { [Self.sender($0)] } ?? [])
-                // Yours if you started it, wrote the latest reply, or the server says you wrote in it;
-                // a named thread belongs in the list either way (Thorsten, 2026-12-04), and so
-                // does a pinned one (asked for on 2026-12-05).
+                // Yours if you started it, wrote the latest reply, or the server says you wrote in it.
+                // The list holds every thread (hub docs/read-state.md, 2026-12-23): one left out would
+                // mark its room with nothing to find.
                 let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
-                guard isMine || ChatKitThreadNames.shared.name(roomID: roomID, rootEventID: root.eventId) != nil
-                    || ChatThreadPins.shared.isPinned(roomID: roomID, rootEventID: root.eventId) else { continue }
                 guard listed.insert(ChatThreadActivity.key(roomID, root.eventId)).inserted else { continue }
                 let latest = item.latestEvent
                 let title = articleTitles[root.eventId].flatMap { $0.isEmpty ? nil : $0 }
@@ -747,20 +746,23 @@ public enum ChatThreadSeen {
         ChatThreadActivity.shared.reset()
     }
 
-    /// The left swipe offers "Gelesen" only where the row shows the thread unread (the row's
-    /// isUnread): your thread, with a newest reply that is not your own; else "Ausblenden".
-    /// Asked of a thread never opened here, the raw seen check says unread, so a read-looking row
-    /// offered "Gelesen" once its newest reply had loaded, and the first left swipe did not hide
-    /// it (ChatThreadSeenTests).
+    /// The left swipe and the menu offer "Gelesen" only where the row shows something new; else
+    /// "Ausblenden". Asked of a thread never opened here, the raw seen check says unread, so a
+    /// read-looking row offered "Gelesen" once its newest reply had loaded, and the first left
+    /// swipe did not hide it (ChatThreadSeenTests).
     static func offersMarkRead(_ entry: ChatThreadEntry) -> Bool {
-        isMarked(entry) || (entry.latestEventID != nil && entry.isMine && isUnread(entry))
+        isMarked(entry) || (entry.latestEventID != nil && mark(entry) != .none)
     }
 
-    /// The row shows the thread unread: yours with a newer reply from someone else, or any
-    /// thread marked "ungelesen" (ChatThreadMarks), here or on the web.
-    static func showsUnread(_ entry: ChatThreadEntry) -> Bool {
-        isMarked(entry) || (entry.isMine && isUnread(entry))
+    /// The row's mark: the rule's answer (ChatNews), whether you wrote in the thread or not. Until
+    /// the server has answered for the room: your thread with a newer reply from someone else, or
+    /// one marked "ungelesen".
+    static func mark(_ entry: ChatThreadEntry) -> ChatNews.Mark {
+        ChatNewsStore.shared.mark(roomID: entry.roomID, root: entry.rootEventID)
+            ?? (isMarked(entry) || (entry.isMine && isUnread(entry)) ? .dot : .none)
     }
+
+    static func showsUnread(_ entry: ChatThreadEntry) -> Bool { mark(entry) != .none }
 
     private static func isMarked(_ entry: ChatThreadEntry) -> Bool {
         ChatThreadMarks.shared.isMarked(roomID: entry.roomID, rootEventID: entry.rootEventID)
@@ -800,7 +802,8 @@ nonisolated enum ChatThreadSections {
         return mineOnly ? .noOwnThreads : .noThreads
     }
 
-    static func split<T>(_ items: [T], pinRank: (T) -> Int?, isHidden: (T) -> Bool,
+    /// `isNew`: threads with something new stand above the others in "Neueste" (C17).
+    static func split<T>(_ items: [T], pinRank: (T) -> Int?, isHidden: (T) -> Bool, isNew: (T) -> Bool = { _ in false },
                          lastActivity: (T) -> Date) -> [Kind: [T]] {
         var pinned: [(Int, T)] = []
         var recent: [T] = []
@@ -811,7 +814,8 @@ nonisolated enum ChatThreadSections {
             else { recent.append(item) }
         }
         return [.pinned: pinned.sorted { $0.0 < $1.0 }.map(\.1),
-                .recent: recent.sorted { lastActivity($0) > lastActivity($1) },
+                .recent: recent.map { (isNew: isNew($0), last: lastActivity($0), item: $0) }
+                    .sorted { $0.isNew == $1.isNew ? $0.last > $1.last : $0.isNew }.map(\.item),
                 .hidden: hidden.sorted { lastActivity($0) > lastActivity($1) }]
     }
 }
@@ -876,6 +880,7 @@ struct ChatThreadsListView: View {
     @ObservedObject private var marks = ChatThreadMarks.shared
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
     @ObservedObject private var follows = ChatThreadFollows.shared
+    @ObservedObject private var news = ChatNewsStore.shared
     @Environment(\.chatKitWide) private var wide
     /// Threads the reader may name (asked as their rows appear), the one being named, its draft.
     @State private var renamable: Set<String> = []
@@ -936,6 +941,7 @@ struct ChatThreadsListView: View {
         let sections = ChatThreadSections.split(shown,
                                                 pinRank: { pins.rank(roomID: $0.roomID, rootEventID: $0.rootEventID) },
                                                 isHidden: isHiddenEntry,
+                                                isNew: ChatThreadSeen.showsUnread,
                                                 lastActivity: \.lastActivity)
         ScrollView {
             Picker("Threads", selection: $mineOnly) {
@@ -947,6 +953,15 @@ struct ChatThreadsListView: View {
             .padding(.top, 4)
             .padding(.bottom, 10)
             .accessibilityIdentifier("threads.filter")
+            if model.entries.contains(where: ChatThreadSeen.showsUnread) {
+                Button(ChatKitStrings.markAllRead) { model.markAllRead() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(style.colors.accent)
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .trailing)
+                    .padding(.horizontal, style.metrics.page)
+                    .accessibilityIdentifier("threads.markAllRead")
+            }
             LazyVStack(alignment: .leading, spacing: compact ? 8 : 10) {
                 section(.pinned, title: ChatKitStrings.sectionPinned, items: sections[.pinned] ?? [], open: $pinnedOpen,
                         first: true)
@@ -1028,6 +1043,10 @@ struct ChatThreadsListView: View {
                     // "einfach höher, sodass man es leichter tappen kann").
                     HStack(spacing: 6) {
                         sectionTitle(title, count: items.count)
+                        // Folded, a pinned thread's news still shows where it is.
+                        if !open.wrappedValue, kind == .pinned, items.contains(where: ChatThreadSeen.showsUnread) {
+                            NewsMark(mark: .dot, dot: 9).accessibilityLabel("neu")
+                        }
                         Image(systemName: "chevron.right")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(style.colors.ink2)
@@ -1086,7 +1105,7 @@ struct ChatThreadsListView: View {
             ChatThreadActivity.shared.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
             open(entry)
         } label: {
-            ChatThreadRow(entry: entry, isUnread: ChatThreadSeen.showsUnread(entry), compact: compact,
+            ChatThreadRow(entry: entry, mark: ChatThreadSeen.mark(entry), compact: compact,
                           mediaProvider: mediaProvider)
                 // The thread open beside the list (iPad): a teal ground and rim, as the Foyer marks
                 // its open room (Thorsten, 2026-12-10).
@@ -1116,7 +1135,7 @@ struct ChatThreadsListView: View {
         } swipedRight: {
             Task { await togglePin(entry) }
         } swipedLeft: {
-            if canMarkRead(entry) { Task { await model.markRead(entry) } }
+            if canMarkRead(entry) { model.markRead(entry) }
             else { Task { await toggleHidden(entry) } }
         }
         .contextMenu {
@@ -1127,7 +1146,7 @@ struct ChatThreadsListView: View {
                         Label(pinTitle(entry), systemImage: pinSymbol(entry))
                     }
                 case .markRead:
-                    Button { Task { await model.markRead(entry) } } label: {
+                    Button { model.markRead(entry) } label: {
                         Label(ChatKitStrings.markRead, systemImage: "checkmark.circle")
                     }
                 case .markUnread:
@@ -1186,7 +1205,7 @@ struct ChatThreadsListView: View {
             Task { await togglePin(entry) }
         }
         .accessibilityAction(named: Text(ChatKitStrings.markRead)) {
-            Task { await model.markRead(entry) }
+            model.markRead(entry)
         }
         .accessibilityAction(named: Text(ChatKitStrings.markUnread)) {
             marks.mark(roomID: entry.roomID, rootEventID: entry.rootEventID)
@@ -1261,14 +1280,13 @@ struct ChatThreadsEntryRow: View {
 /// metadata are enough (Thorsten, 2026-12-06).
 struct ChatThreadRow: View {
     let entry: ChatThreadEntry
-    let isUnread: Bool
+    let mark: ChatNews.Mark
     var compact = false
     let mediaProvider: MediaProviderProtocol?
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
     @ObservedObject private var pins = ChatThreadPins.shared
     @ObservedObject private var hidden = ChatThreadHidden.shared
-    @ObservedObject private var marks = ChatThreadMarks.shared
     private var isPinned: Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     private var isHidden: Bool { hidden.isHidden(roomID: entry.roomID, rootEventID: entry.rootEventID) }
 
@@ -1298,17 +1316,15 @@ struct ChatThreadRow: View {
                        root: AnyView(entry.root.pillText(font: .system(size: 15))
                            .textRenderer(ChatPreviewPill.Renderer(mine: style.colors.highlightSoft, others: style.colors.accentSoft))),
                        count: replies,
-                       newCount: newCount ?? 0,
-                       // Marked "ungelesen" (ChatThreadMarks): unread though no reply is new.
-                       isUnread: (newCount.map { $0 > 0 } ?? isUnread)
-                           || marks.isMarked(roomID: entry.roomID, rootEventID: entry.rootEventID)) {
+                       mark: mark,
+                       newCount: newCount ?? 0) {
             ForEach(repliers, id: \.id) { sender in
                 ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
                     .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isUnread ? [.isButton, .updatesFrequently] : .isButton)
+        .accessibilityAddTraits(mark != .none ? [.isButton, .updatesFrequently] : .isButton)
         .accessibilityValue(isHidden ? ChatKitStrings.hidden : isPinned ? ChatKitStrings.pinned : "")
         .accessibilityIdentifier(name == nil ? "thread.unnamed" : "thread.name")
         .onAppear { activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies) }
@@ -1321,7 +1337,8 @@ struct ChatThreadRow: View {
     /// New replies since you last read it (opened here, "Gelesen", a receipt from another device,
     /// or your own reply); nil until the thread's replies are fetched, then the "neu" tag stands alone.
     private var newCount: Int? {
-        activity.newReplies(roomID: entry.roomID, rootEventID: entry.rootEventID, followed: entry.isMine)
+        ChatNewsStore.shared.newCount(roomID: entry.roomID, root: entry.rootEventID)
+            ?? activity.newReplies(roomID: entry.roomID, rootEventID: entry.rootEventID, followed: entry.isMine)
     }
 }
 

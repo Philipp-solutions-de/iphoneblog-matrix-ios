@@ -95,12 +95,12 @@ final class OneHubUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["episode.progress"].waitForExistence(timeout: 30), "no progress bar (\(name))")
             sleep(2)
             check(app, "one-\(name)-top")
-            // The one tab has no badge (ios#413): the room's tile carries its new messages. A tile
-            // with a mention says "N Erwähnung(en)" in place of "N ungelesen" (FoyerTab's label),
+            // The one tab has no badge (ios#413): the room's tile carries its mark. A tile
+            // with a mention says "N Erwähnung(en)" in place of "neu" (ios#551, C52),
             // and the test server's seed mentions the tester in Allgemein (homeserver.sh): the
             // mention is still there when this test runs first or alone, and gone once an earlier
-            // test has opened the room. So either label, each with a count of 1 or more.
-            let tile = app.buttons.matching(NSPredicate(format: "identifier == 'one.room.Allgemein' AND label MATCHES '#Allgemein, [1-9][0-9]* (ungelesen|Erwähnung|Erwähnungen)'")).firstMatch
+            // test has opened the room. So either label.
+            let tile = app.buttons.matching(NSPredicate(format: "identifier == 'one.room.Allgemein' AND label MATCHES '#Allgemein, (neu|[1-9][0-9]* (Erwähnung|Erwähnungen))'")).firstMatch
             XCTAssertTrue(reveal(tile, in: app, timeout: 60), "the Allgemein tile shows no new messages (\(name))")
             sleep(2)
             check(app, "one-\(name)")
@@ -156,22 +156,22 @@ final class OneHubUITests: XCTestCase {
         }
     }
 
-    /// A room tile's menu marks the room "ungelesen" (#415): a dot on the tile, "als ungelesen
-    /// markiert" for VoiceOver. Opening the room takes the mark away again.
+    /// A room tile's menu marks the room "ungelesen" (#415): a dot on the tile, "neu"
+    /// for VoiceOver (C40, C52). Opening the room takes the mark away again.
     func testRoomTileMarksUnreadAndOpeningClearsIt() throws {
         let app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
         let tile = app.buttons["one.room.Allgemein"]
         XCTAssertTrue(tile.waitForExistence(timeout: 120), "no Allgemein tile")
         // Read first: a tile with unread messages offers no mark.
-        if tile.label.contains("ungelesen") {
+        if tile.label != "#Allgemein" {
             tile.tap()
             XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
             sleep(2)
             app.tabBars.buttons["one"].tap()
             XCTAssertTrue(tile.waitForExistence(timeout: 10))
         }
-        let marked = NSPredicate(format: "label CONTAINS 'als ungelesen markiert'")
-        expectation(for: NSPredicate(format: "NOT label CONTAINS 'ungelesen'"), evaluatedWith: tile)
+        let marked = NSPredicate(format: "label == '#Allgemein, neu'")
+        expectation(for: NSPredicate(format: "label == '#Allgemein'"), evaluatedWith: tile)
         waitForExpectations(timeout: 30)
 
         tile.press(forDuration: 1.2)
@@ -187,7 +187,7 @@ final class OneHubUITests: XCTestCase {
         sleep(2)
         app.tabBars.buttons["one"].tap()
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
-        expectation(for: NSPredicate(format: "NOT label CONTAINS 'ungelesen'"), evaluatedWith: tile)
+        expectation(for: NSPredicate(format: "label == '#Allgemein'"), evaluatedWith: tile)
         waitForExpectations(timeout: 30)
     }
 
@@ -323,7 +323,7 @@ final class OneHubUITests: XCTestCase {
         XCTAssertLessThan(red, 40, "\(name): \(red) red pixels inside #one, within \(box.integral) pt; masked: \(pictures.map(\.integral))")
     }
 
-    /// A room tile counts a new message as unread and opens Chat on that room; the Threads tile
+    /// A room tile marks a new message and opens Chat on that room; the Threads tile
     /// opens the Threads list. The tiles show no message line (Thorsten, 2026-12-02).
     func testRoomsAndThreadsRows() throws {
         let other = try TestServer.signIn(2)
@@ -336,8 +336,8 @@ final class OneHubUITests: XCTestCase {
         let row = app.buttons["one.room.Allgemein"]
         XCTAssertTrue(reveal(row, in: app, timeout: 120), "no Allgemein tile")
         let deadline = Date().addingTimeInterval(30)
-        while !row.label.contains("ungelesen"), Date() < deadline { sleep(1) }
-        XCTAssertTrue(row.label.contains("ungelesen"), "the tile does not count the new message: \(row.label)")
+        while row.label == "#Allgemein", Date() < deadline { sleep(1) }
+        XCTAssertTrue(row.label.contains("neu") || row.label.contains("Erwähnung"), "the tile does not mark the new message: \(row.label)")
         row.tap()
         XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "the row does not open Allgemein")
         app.tabBars.buttons["one"].tap() // a room has no navigation bar (2026-12-07)

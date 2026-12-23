@@ -30,10 +30,12 @@ struct ChatThreadCard<Avatars: View>: View {
     let count: Int
     /// In place of "n Antworten": "Antworten" while the count is not known yet (#188).
     var countText: String?
-    /// Replies new since you last read the thread: "N neu" in a list, a dot inline. Zero with
-    /// `isUnread` (count not known yet): "neu" alone.
+    /// What is new in it (ios#551): the red dot inline, "N neu" in a list, the red pill with their
+    /// number for mentions.
+    var mark: ChatNews.Mark = .none
+    /// For the list's "N neu"; zero (not known yet, or only marked "ungelesen"): "neu" alone.
     var newCount = 0
-    var isUnread = false
+    private var isUnread: Bool { mark != .none }
     @ViewBuilder var avatars: () -> Avatars
 
     private var style: ChatKitStyle { ChatKitStyle.current }
@@ -131,15 +133,18 @@ struct ChatThreadCard<Avatars: View>: View {
                 .foregroundStyle(style.colors.accent)
                 .lineLimit(1)
                 .layoutPriority(1)
-            if density == .inline {
-                if isUnread { Circle().fill(style.colors.accent).frame(width: 7, height: 7) }
-            } else if newCount > 0 || isUnread {
+            if case .mentions = mark {
+                NewsMark(mark: mark, font: 11).accessibilityElement(children: .ignore)
+                    .accessibilityLabel(mark.spoken ?? "").accessibilityIdentifier("thread.new")
+            } else if density == .inline {
+                NewsMark(mark: mark, dot: 8)
+            } else if isUnread {
                 Text(newCount > 0 ? "\(newCount) neu" : "neu")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 1)
-                    .background(style.colors.accentBright, in: Capsule())
+                    .background(style.colors.news, in: Capsule())
                     .lineLimit(1)
                     .accessibilityIdentifier("thread.new")
             }

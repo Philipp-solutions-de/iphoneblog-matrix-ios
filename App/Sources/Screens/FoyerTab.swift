@@ -18,6 +18,11 @@ struct FoyerTab: View {
         roomList = session.rooms
     }
 
+    @ObservedObject private var news = ChatNewsStore.shared
+    private func mark(_ room: ChatSession.OneRoom) -> ChatNews.Mark {
+        RoomSummary.mark(room.id, roomList.rooms.first { $0.id == room.id }, news: news)
+    }
+
     /// The rooms the Foyer lists, in #one's order (`OneRoomList`).
     private var rooms: [ChatSession.OneRoom] { OneRoomList.rooms(session.oneRooms, in: .foyer) }
 
@@ -41,11 +46,17 @@ struct FoyerTab: View {
                     let item = Router.FoyerItem.room(room.id)
                     let chosen = router.places.foyerSelection == item
                     Button { selection.wrappedValue = item } label: {
-                        FoyerRoomRow(room: room, summary: roomList.rooms.first { $0.id == room.id },
+                        FoyerRoomRow(room: room, mark: mark(room),
                                      iconOnly: railOnly, chosen: chosen)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        if !room.locked {
+                            RoomMarkMenu(mark: mark(room), anyNews: rooms.contains { mark($0) != .none },
+                                         setMark: { session.markRoom(room.id, unread: $0) }, readAll: { session.markAllRoomsRead() })
+                        }
+                    }
                     // The rail: the same inset on both sides, so the icon sits in the middle of its pill
                     // (Thorsten, 2026-12-10).
                     .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: 0, trailing: railOnly ? 8 : 14))
@@ -163,10 +174,10 @@ struct FoyerTab: View {
     }
 }
 
-/// A room in the Foyer's sidebar: Philip's icon, the name, and its unread count ("@" for a mention).
+/// A room in the Foyer's sidebar: Philip's icon, the name, and its mark.
 private struct FoyerRoomRow: View {
     let room: ChatSession.OneRoom
-    let summary: RoomSummary?
+    let mark: ChatNews.Mark
     var iconOnly = false
     var chosen = false
 
@@ -178,13 +189,6 @@ private struct FoyerRoomRow: View {
     /// Philip's symbol, the same in every view (OneRoomIcon).
     private var icon: Image { OneRoomIcon.image(OneRoomIcon.symbol(forRoom: name)) }
 
-    private var unread: Bool { Self.isNew(summary) }
-    private var mentions: Int { summary?.unreadMentions ?? 0 }
-
-    static func isNew(_ summary: RoomSummary?) -> Bool {
-        (summary?.unreadMessages ?? 0) > 0 || (summary?.unreadMentions ?? 0) > 0 || summary?.isMarkedUnread == true
-    }
-
     /// The row's ground: teal for the open room.
     static func ground(chosen: Bool) -> some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -193,29 +197,8 @@ private struct FoyerRoomRow: View {
             .padding(.vertical, 2)
     }
 
-    /// A mention's red bubble with the count only (ios#460, design C3); white with red on the
-    /// open room.
-    private func mentionBubble(_ size: CGFloat) -> some View {
-        Text(OneRooms.count(mentions))
-            .font(.system(size: size, weight: .bold).monospacedDigit())
-            .foregroundStyle(chosen ? Theme.oneRed : .white)
-            .padding(.horizontal, 6)
-            .frame(minWidth: size + 8, minHeight: size + 8)
-            .background(chosen ? Color.white : Theme.oneRed, in: Capsule())
-    }
-
-    /// Something new without a mention: the red dot, white on the open room.
-    private var dot: some View {
-        Circle().fill(chosen ? Color.white : Theme.oneRed).frame(width: 10, height: 10)
-    }
-
-    private var label: String {
-        let name = Self.hashName(self.name)
-        if mentions > 0 { return name + (mentions == 1 ? ", 1 Erwähnung" : ", \(mentions) Erwähnungen") }
-        let count = summary?.unreadMessages ?? 0
-        if count > 0 { return name + ", \(count) ungelesen" }
-        return unread ? name + ", neu" : name
-    }
+    private func sign(_ size: CGFloat) -> some View { NewsMark(mark: mark, font: size, dot: 10, onTeal: chosen) }
+    private var label: String { NewsMark.spoken(Self.hashName(name), mark) }
 
     var body: some View {
         if iconOnly {
@@ -226,11 +209,7 @@ private struct FoyerRoomRow: View {
                 .padding(.vertical, 6)
                 .overlay(alignment: .topTrailing) {
                     // The dot on the centre a one-digit bubble has (C3, 2026-12-18).
-                    if mentions > 0 {
-                        mentionBubble(10).offset(x: 4, y: -4)
-                    } else if unread {
-                        dot
-                    }
+                    if case .mentions = mark { sign(10).offset(x: 4, y: -4) } else { sign(10) }
                 }
                 .accessibilityLabel(label)
                 .accessibilityIdentifier("foyer.room.\(name)")
@@ -248,14 +227,7 @@ private struct FoyerRoomRow: View {
                     .fontWeight(.bold)
                     .foregroundStyle(chosen ? .white : Theme.ink)
                 Spacer()
-                Group {
-                    if mentions > 0 {
-                        mentionBubble(12)
-                    } else if unread {
-                        dot
-                    }
-                }
-                .frame(width: 28)
+                sign(12).frame(width: 28)
             }
         } icon: {
             icon.font(.system(size: 16))
@@ -275,14 +247,9 @@ private struct FoyerRoomRow: View {
 /// the design page. Laid out as the List does (insets 22/14, Mail's hairline from the name on),
 /// since ImageRenderer draws no List. Rendered by OneMarksGalleryTests.
 struct FoyerMarksGallery: View {
-    private static let rooms: [(ChatSession.OneRoom, RoomSummary)] = [
-        ("allgemein", 0, 0), ("software", 12, 0), ("entertainment", 4, 1), ("market", 9, 3), ("bugs", 0, 0), ("releases", 2, 0),
-    ].map { name, unread, mentions in
-        var summary = RoomSummary(id: name, name: name, isDirect: false)
-        summary.sdkUnread = unread
-        summary.sdkMentions = mentions
-        return (ChatSession.OneRoom(id: name, name: name, topic: nil, locked: false), summary)
-    }
+    private static let rooms: [(ChatSession.OneRoom, ChatNews.Mark)] = [
+        ("allgemein", .none), ("software", .dot), ("entertainment", .mentions(1)), ("market", .mentions(3)), ("bugs", .none), ("releases", .dot),
+    ].map { (name: String, mark: ChatNews.Mark) in (ChatSession.OneRoom(id: name, name: name, topic: nil, locked: false), mark) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -299,7 +266,7 @@ struct FoyerMarksGallery: View {
             VStack(spacing: 0) {
                 ForEach(Array(Self.rooms.enumerated()), id: \.offset) { index, pair in
                     let chosen = index == 0
-                    FoyerRoomRow(room: pair.0, summary: pair.1, iconOnly: rail, chosen: chosen)
+                    FoyerRoomRow(room: pair.0, mark: pair.1, iconOnly: rail, chosen: chosen)
                         .padding(.leading, rail ? 8 : 22).padding(.trailing, rail ? 8 : 14)
                         .frame(minHeight: 44)
                         .background(

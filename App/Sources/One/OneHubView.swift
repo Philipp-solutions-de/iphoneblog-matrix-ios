@@ -1,6 +1,7 @@
 import AVFoundation
 import AudioToolbox
 import OSLog
+import IBChatKit
 import SwiftUI
 import UIKit
 
@@ -1147,24 +1148,23 @@ extension OneRooms {
         var items: [Item] = []
         if videos {
             items.append(.init(id: "videos", name: VideosNames.tile, threads: true, wide: wide,
-                               badge: 0, mentions: 0, accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
+                               accessibilityID: "one.videos.all") { [router] in router.places.chatPath.append(.videos) })
         }
         // Every named thread is listed.
         let rooms = Set(session.oneRooms.map(\.id))
         let threads = forYou.threads.filter { rooms.contains($0.roomID) }
         let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
-        if !threads.isEmpty || named {
+        let news = router.threadsMark
+        if !threads.isEmpty || named || news != .none {
             items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
-                               // As the Threads list and Für dich: a thread marked "ungelesen" counts (hub#54).
-                               badge: threads.filter(forYou.isUnread).count, mentions: 0,
+                               mark: news,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
         for room in OneRoomList.rooms(session.oneRooms, in: .tiles) {
-            let found = roomList.rooms.first { $0.id == room.id }
             items.append(.init(id: room.id, name: room.name, threads: false,
-                               badge: found?.unreadMessages ?? 0, mentions: found?.unreadMentions ?? 0,
-                               marked: forYou.markedRooms.contains(room.id),
-                               setMark: { [forYou] marked in Task { await forYou.setRoomMark(room.id, marked: marked) } },
+                               mark: RoomSummary.mark(room.id, roomList.rooms.first { $0.id == room.id }),
+                               setMark: room.locked ? nil : { [session] in session.markRoom(room.id, unread: $0) },
+                               readAll: { [session] in session.markAllRoomsRead() },
                                accessibilityID: "one.room.\(room.name)") { [router] in router.openChat(roomID: room.id) })
         }
         return items
@@ -1178,18 +1178,12 @@ struct OneRooms: View {
         let threads: Bool
         /// Full width at half height, above the rooms (videos, Threads).
         var wide = false
-        /// New messages (a room) or threads with new replies (Threads).
-        let badge: Int
-        /// Unread mentions of you in it.
-        let mentions: Int
-        /// Marked "ungelesen" (m.marked_unread): Neu, the dot (#415).
-        var marked = false
-        /// A room's menu: "Als ungelesen markieren" / "Als gelesen markieren". Nil: no menu.
-        var setMark: ((Bool) -> Void)? = nil
+        var mark: ChatNews.Mark = .none
+        /// A room's menu (RoomMarkMenu). Nil: no menu.
+        var setMark: ((_ unread: Bool) -> Void)? = nil
+        var readAll: () -> Void = {}
         let accessibilityID: String
         let open: () -> Void
-
-        var mention: Bool { mentions > 0 }
     }
 
     let items: [Item]
@@ -1208,7 +1202,12 @@ struct OneRooms: View {
                 ForEach(items.filter { !$0.wide }) { item in
                     Button(action: item.open) { tile(item) }
                         .buttonStyle(.plain)
-                        .contextMenu { markMenu(item) }
+                        .contextMenu {
+                            if let setMark = item.setMark {
+                                RoomMarkMenu(mark: item.mark, anyNews: items.contains { $0.setMark != nil && $0.mark != .none },
+                                             setMark: setMark, readAll: item.readAll)
+                            }
+                        }
                         .accessibilityIdentifier(item.accessibilityID)
                 }
             }
@@ -1229,7 +1228,7 @@ struct OneRooms: View {
                 .foregroundStyle(nameColor(item))
                 .lineLimit(1)
             Spacer(minLength: 0)
-            mark(item)
+            NewsMark(mark: item.mark).frame(minWidth: 22, minHeight: 22)
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.ink3)
@@ -1241,19 +1240,7 @@ struct OneRooms: View {
         .background(background(item), in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText(item, name: item.name))
-    }
-
-    /// "Als ungelesen markieren" on a room with nothing new; "Als gelesen markieren" on a marked
-    /// one (it clears the mark only). A room with unread messages gets no entry: opening it reads them.
-    @ViewBuilder private func markMenu(_ item: Item) -> some View {
-        if let setMark = item.setMark {
-            if item.marked {
-                Button { setMark(false) } label: { Label("Als gelesen markieren", systemImage: "envelope.open") }
-            } else if item.badge == 0 {
-                Button { setMark(true) } label: { Label("Als ungelesen markieren", systemImage: "envelope.badge") }
-            }
-        }
+        .accessibilityLabel(NewsMark.spoken(item.name, item.mark))
     }
 
     private func tile(_ item: Item) -> some View {
@@ -1266,7 +1253,7 @@ struct OneRooms: View {
                     .frame(height: 26)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
-                mark(item)
+                NewsMark(mark: item.mark).frame(minWidth: 22, minHeight: 22)
             }
             Spacer(minLength: 8)
             (item.threads ? Text(item.name) : Text("#" + item.name))
@@ -1280,49 +1267,16 @@ struct OneRooms: View {
         .background(background(item), in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText(item, name: item.threads ? item.name : "#" + item.name))
+        .accessibilityLabel(NewsMark.spoken(item.threads ? item.name : "#" + item.name, item.mark))
     }
 
-    // MARK: Marks (ios#460, design C3)
-
-    /// A room marked "ungelesen" is new too (#415): the dot.
-    private func isNew(_ item: Item) -> Bool { item.badge > 0 || item.mention || item.marked }
-
-    /// The top right of a tile (design C3, 2026-12-18): a mention's red bubble with the count of
-    /// mentions only; else, with something new, the red dot; nothing when read.
-    @ViewBuilder private func mark(_ item: Item) -> some View {
-        if item.mention {
-            Text(Self.count(item.mentions))
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 7)
-                .frame(minWidth: 22, minHeight: 22)
-                .background(Theme.oneRed, in: Capsule())
-        } else if isNew(item) {
-            Circle().fill(Theme.oneRed)
-                .frame(width: 11, height: 11)
-                .frame(minWidth: 22, minHeight: 22)
-        }
-    }
+    // MARK: Looks (ios#460, design C3)
 
     /// C3: the same ground, grey icon and bold ink name for read and new; red only for the marks.
     private func background(_ item: Item) -> Color { Theme.surface }
     private func iconColor(_ item: Item) -> Color { Theme.ink2 }
     private func nameColor(_ item: Item) -> Color { Theme.ink }
     private func nameWeight(_ item: Item) -> Font.Weight { .bold }
-
-    private func accessibilityText(_ item: Item, name: String) -> String {
-        if item.mention {
-            return name + (item.mentions == 1 ? ", 1 Erwähnung" : ", \(item.mentions) Erwähnungen")
-        }
-        if item.badge > 0 {
-            return name + (item.threads ? ", \(item.badge) mit neuen Antworten" : ", \(item.badge) ungelesen")
-        }
-        if item.marked { return name + ", als ungelesen markiert" }
-        return name
-    }
-
-    static func count(_ number: Int) -> String { number > 99 ? "99+" : "\(number)" }
 
     /// Philip's icons per room; a plain number sign for a room he named none for.
     static func symbol(_ item: Item) -> String {

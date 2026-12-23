@@ -303,9 +303,9 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-list-named-and-unnamed")
     }
 
-    /// Chat › Threads lists every named thread, also one you never wrote in; an unnamed thread
-    /// of others stays out (Thorsten, 2026-12-04, "Gleiche Logik in App und Web").
-    func testThreadsListShowsEveryNamedThread() throws {
+    /// Chat › Threads lists every thread, also one you never wrote in, named or not: one left out
+    /// would mark its room with nothing to find (ios#551, C2, C17).
+    func testThreadsListShowsEveryThread() throws {
         let anna = try TestServer.signIn(2)
         addTeardownBlock { anna.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -322,9 +322,9 @@ final class ThreadsUITests: XCTestCase {
         threads.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Annas Thema \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "a named thread of others is not in Threads")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fremd ohne Namen \(stamp)")).firstMatch.exists,
-                       "an unnamed thread of others is in Threads")
-        attach(app, "threads-every-named")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fremd ohne Namen \(stamp)")).firstMatch.waitForExistence(timeout: 20),
+                      "an unnamed thread of others is not in Threads")
+        attach(app, "threads-every-thread")
     }
 
     /// "Meine" of a member who has not written in a thread says what belongs there, and lets the
