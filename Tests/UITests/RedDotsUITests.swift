@@ -105,6 +105,8 @@ final class RedDotsUITests: XCTestCase {
         let read = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app), "the last read post is not on screen")
         let new = try XCTUnwrap(RedDotsRig.frame(text(21, rig), app))
         XCTAssertLessThan(read.minY, new.minY)
+        // Below the bar, not under it: the row alone is about 40 points high, the bar ends at 116.
+        XCTAssertGreaterThan(read.minY, RedDotsRig.isPad ? 60 : 100, "the last read post hides under the bar")
         XCTAssertFalse(RedDotsRig.isOnScreen(text(18, rig), app), "more than the last read post stands above the news")
     }
 
@@ -122,6 +124,22 @@ final class RedDotsUITests: XCTestCase {
         // Loaded with the first pages, a screen or two below what shows.
         XCTAssertFalse(RedDotsRig.isOnScreen(text(36, rig), app))
         assertStays(for: 5, "posts nobody saw are read") { rig.isNew(ids[35]) }
+    }
+
+    /// A thread loads backwards from its end, so its newest replies are on screen while the first
+    /// new one, several pages back, is still on its way. That reads none of them.
+    func testC22AThreadsFarBackNewsIsReachedWithoutReadingItsEnd() throws {
+        let rig = try RedDotsRig(self, room: "Tief")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        var ids: [String] = []
+        for n in 1...160 { ids.append(try rig.anna.send(text(n, rig), in: rig.room, thread: root)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: root)
+
+        let app = rig.launch(extra: ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)"])
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 120), "the thread did not open")
+        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "it does not reach the first new reply")
+        attach(app, "dots-far-back-thread")
+        assertStays(for: 5, "replies nobody saw are read") { rig.isNew(ids[159], root: root) && rig.isNew(ids[35], root: root) }
     }
 
     /// The read position cannot be asked for: the room opens at its end, reads nothing by itself,
