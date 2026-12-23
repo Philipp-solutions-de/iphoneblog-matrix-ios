@@ -101,7 +101,7 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertEqual(visit.look(rows: rows(newest: 92), visible: screen, newest: "$100").reads, "$92", "the reader moves on from here")
     }
 
-    func testAGapWhileAtTheEndStaysAtTheEnd() {
+    func testAGapWithNothingNewWhileAtTheEndStaysAtTheEnd() {
         var visit = ChatVisitRule()
         _ = visit.look(rows: rows(newest: 20), visible: screen, newest: "$20")
         visit.timeline(holds: ids(81...100), isSwapping: false)
