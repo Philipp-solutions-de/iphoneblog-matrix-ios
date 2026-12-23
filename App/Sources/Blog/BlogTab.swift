@@ -1,4 +1,3 @@
-import Combine
 import OSLog
 import SwiftUI
 import WebKit
@@ -37,10 +36,7 @@ struct BlogTab: View {
             BlogMedia.openEpisode = { [weak router] episode in router?.openEpisode(episode) }
             openRequestedPage()
         }
-        // Unread articles: a dot on their cards (ios#414); the tab looks for new ones.
-        .onReceive(session?.articleReads.$unreadKeys.eraseToAnyPublisher() ?? Just([]).eraseToAnyPublisher()) { keys in
-            web.showUnread(keys)
-        }
+        // What is read (ios#414): the tab looks for new articles. Their cards show no mark (hub#183).
         .onAppear { session?.articleReads.reload() }
         // A post from the search: shown here, on the blog the tab shows (www's address on beta
         // becomes beta's).
@@ -182,7 +178,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         super.init()
         // The page's audio and video go through the app's players (BlogMedia.swift).
         BlogMedia.install(in: webView.configuration) { [weak self] in self?.webView }
-        // Cards scrolled past read their articles; unread ones get a dot (ArticleSeen, ios#414).
+        // Cards scrolled past read their articles (ArticleSeen, ios#414).
         ArticleSeen.install(in: webView.configuration)
         // The page says when it stands (ios#534).
         BlogReveal.install(in: webView.configuration) { [weak self] in self?.reveal() }
@@ -357,7 +353,6 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if !failed {
             Task { await webLoginIfNeeded() }
             Task { await attachFooterIfArticle() }
-            ArticleSeen.showUnread(unreadKeys, in: webView)
             ArticleReads.current?.reload()
         }
     }
@@ -396,15 +391,6 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         guard let picture = cover else { return }
         cover = nil
         UIView.animate(withDuration: BlogReveal.fade, animations: { picture.alpha = 0 }, completion: { _ in picture.removeFromSuperview() })
-    }
-
-    /// The unread articles' path keys: dots on their cards, now and on every page loaded later.
-    private var unreadKeys: Set<String> = []
-
-    func showUnread(_ keys: Set<String>) {
-        guard keys != unreadKeys else { return }
-        unreadKeys = keys
-        ArticleSeen.showUnread(keys, in: webView)
     }
 
     // MARK: WordPress session for members

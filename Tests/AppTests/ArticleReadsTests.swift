@@ -112,7 +112,7 @@ final class ArticleReadsTests: XCTestCase {
 
     func testAQuietPostBetweenTwoUnreadOnes() {
         let window = [article("$c", ts: 4_000), article("$q", ts: 3_000, quiet: true), article("$a", ts: 2_000)]
-        XCTAssertEqual(Rules.unread(window, read: []).map(\.id), ["$c", "$a"], "no dot, both others keep theirs")
+        XCTAssertEqual(Rules.unread(window, read: []).map(\.id), ["$c", "$a"], "the quiet one is not unread, both others are")
         XCTAssertNil(Rules.newUpTo(newestFirst: window, read: []), "up_to waits for the older one")
         XCTAssertEqual(Rules.newUpTo(newestFirst: window, read: ["$a"])?.id, "$q")
         XCTAssertEqual(Rules.pruned(["$a"], newestFirst: window, target: "$q"), [])
@@ -159,11 +159,11 @@ final class ArticleReadsTests: XCTestCase {
 
     private var times: [String: Int64] { ["$a": 1_500, "$b": 2_000, "$c": 3_000, "$d": 4_000] }
 
-    /// The newest card read gets the receipt, though older ones are unread: their dots stay,
+    /// The newest card read gets the receipt, though older ones are unread: they stay so,
     /// the receipt clears their notifications (Thorsten, 2026-12-15).
     func testReceiptGoesOnTheNewestArticleRead() {
         XCTAssertEqual(Rules.receiptTarget(read: ["$b", "$d"], times: times, current: 1_500), "$d")
-        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: ["$d"]), "the dots of a, b, c stay")
+        XCTAssertNil(Rules.newUpTo(newestFirst: window, read: ["$d"]), "a, b, c stay unread")
     }
 
     func testReceiptNeverMovesBack() {
