@@ -73,7 +73,8 @@ enum BlogPlayerBar {
       function title(media) {
         var t = media.getAttribute('title') || media.getAttribute('aria-label');
         if (t) return t;
-        var h = document.querySelector('h1');
+        // BlogMedia's script defines it; without that one the bar still stands, with the page's.
+        var h = window.__ipbHeadline ? window.__ipbHeadline(media) : document.querySelector('h1');
         return h ? h.textContent.trim() : 'Anhören';
       }
       function show(bar, playing, time, duration) {
