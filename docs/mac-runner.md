@@ -23,8 +23,14 @@ only) and hands `runs-on` to "Build" and the four "Tests" shards. Its tests,
 Pro has a free instance for it, and otherwise to `[self-hosted, macOS]`, the runner's default
 labels, which every instance on both Macs carries and no other runner of this repository does:
 the first instance that is free takes it. "Pick a runner" decides for "Build"; after the build,
-the job "Send the shards" (`pick-runner.sh shards`) asks again for the four shards. With both
-Macs idle two shards run at once, one on each Mac, and the other two follow. While Game Mode is on, the Studio's runner is offline (The Mac Studio and
+the job "Send the shards" (`pick-runner.sh shards`) asks again for the shards. **A shard
+needs the Mac's one simulator slot, not only a free instance** (Simulator slots, below): the first
+goes to the MacBook Pro while none of its instances is busy, the next to the Mac Studio (label
+`mac-studio`) while that is free, the rest to `[self-hosted, macOS]`. With both Macs idle two
+shards run at once, one on each Mac, and the other two follow. Before 2026-12-23 a shard also went
+to the MacBook Pro's second instance and waited there for the first one's tests, up to 33 minutes,
+with the Mac Studio idle. A shard sent to the Mac Studio stays there: when Game Mode takes the
+runner away under it, it waits for the Studio, or the run is started again. While Game Mode is on, the Studio's runner is offline (The Mac Studio and
 Game Mode, below), and a job for `[self-hosted, macOS]` waits for the MacBook Pro.
 
 A run's "Build" and its shards may land on different Macs; the products then travel as the
