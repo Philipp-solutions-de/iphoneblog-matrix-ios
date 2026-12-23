@@ -102,6 +102,12 @@ final class ElementXChatScreens: ChatScreenProviding {
             .onDisappear { ChatHeaderRoots.shared.hide(rootEventID) })
     }
 
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool,
+                          onWriting: @escaping @MainActor (Bool) -> Void) -> AnyView {
+        AnyView(discussionScreen(roomID: roomID, rootEventID: rootEventID, host: host, startPostInHeader: startPostInHeader)
+            .environment(\.chatWriting, onWriting))
+    }
+
     func focus(roomID: String, eventID: String) {
         session?.focus(roomID: roomID, eventID: eventID)
     }

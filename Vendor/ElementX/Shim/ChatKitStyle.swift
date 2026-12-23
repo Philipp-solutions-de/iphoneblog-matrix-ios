@@ -202,4 +202,7 @@ public extension EnvironmentValues {
     /// Called once a room or thread screen has loaded and shows its timeline instead of the
     /// spinner: the #one room bar keeps the last room up until then.
     @Entry var chatScreenReady: (@MainActor () -> Void)? = nil
+    /// Told whether someone writes in the thread: its message field has the keyboard, or holds a
+    /// text or photos (the video page waits with the next video, hub#187).
+    @Entry var chatWriting: (@MainActor (Bool) -> Void)? = nil
 }
