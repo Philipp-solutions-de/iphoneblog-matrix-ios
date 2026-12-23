@@ -23,7 +23,15 @@ final class ThreadMarks: ObservableObject {
     /// `roomID|rootEventID` of every flagged thread in the rooms watched.
     @Published private(set) var marked: Set<String> = []
 
-    private weak var session: ChatSession?
+    /// What the flags need of the signed-in account; a test gives its own.
+    struct Account {
+        let userID: String
+        let api: @MainActor (_ method: String, _ path: String, _ body: Data?) async throws -> Data
+        /// Tells the reader that something failed.
+        let notice: @MainActor (String) -> Void
+    }
+
+    private var account: Account?
     /// Each room's content as last read or written, so a write keeps keys we do not know.
     private var contents: [String: [String: Any]] = [:]
     /// The rooms whose flags matter: where "Für dich" and the Threads list have threads.
@@ -38,12 +46,17 @@ final class ThreadMarks: ObservableObject {
     func isMarked(roomID: String, root: String) -> Bool { marked.contains(Self.key(roomID, root)) }
 
     func attach(to session: ChatSession) {
-        self.session = session
+        attach(Account(userID: session.userID, api: { [weak session] method, path, body in
+            guard let session else { throw URLError(.cancelled) }
+            return try await session.api(method, path, body: body)
+        }, notice: { [weak session] in session?.router.notice = $0 }))
         // The views flag, clear and re-read through the session (ChatHost.markThread, ios#401).
         $marked.removeDuplicates()
             .sink { marked in for screens in ChatScreens.all { screens.setThreadMarks(marked) } }
             .store(in: &watches)
     }
+
+    func attach(_ account: Account) { self.account = account }
 
     // MARK: Rules (the web's markunread.ts)
 
@@ -102,9 +115,9 @@ final class ThreadMarks: ObservableObject {
 
     /// The room's content; empty when the event does not exist, nil when the call failed.
     private func fetch(_ roomID: String) async -> [String: Any]? {
-        guard let session, let path = Self.path(userID: session.userID, roomID: roomID) else { return nil }
+        guard let account, let path = Self.path(userID: account.userID, roomID: roomID) else { return nil }
         do {
-            let data = try await session.api("GET", path)
+            let data = try await account.api("GET", path, nil)
             return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         } catch {
             return MatrixREST.status(of: error) == 404 ? [:] : nil
@@ -130,13 +143,13 @@ final class ThreadMarks: ObservableObject {
     /// state comes back; a failed "ungelesen" is said.
     func set(roomID: String, root: String, marked flag: Bool) async {
         let key = Self.key(roomID, root)
-        guard marked.contains(key) != flag, let session, let path = Self.path(userID: session.userID, roomID: roomID) else { return }
+        guard marked.contains(key) != flag, let account, let path = Self.path(userID: account.userID, roomID: roomID) else { return }
         rooms.insert(roomID)
         if flag { marked.insert(key) } else { marked.remove(key) }
         let failed = { [weak self] in
             guard let self else { return }
             publish()
-            if flag { session.router.notice = "Das ließ sich gerade nicht als ungelesen markieren." }
+            if flag { account.notice("Das ließ sich gerade nicht als ungelesen markieren.") }
         }
         guard let base = await fetch(roomID) else {
             log.error("thread mark: reading the flags failed")
@@ -145,7 +158,7 @@ final class ThreadMarks: ObservableObject {
         let content = Self.setting(base, root: root, marked: flag)
         do {
             let body = try JSONSerialization.data(withJSONObject: content)
-            _ = try await session.api("PUT", path, body: body)
+            _ = try await account.api("PUT", path, body)
             contents[roomID] = content
             publish()
         } catch {
