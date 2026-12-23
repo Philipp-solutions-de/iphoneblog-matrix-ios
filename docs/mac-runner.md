@@ -68,6 +68,12 @@ once (Thorsten, 2026-12-03). The **full suite**, four shards, runs on:
 | a pull request with the label `full-tests` | its next push (a re-run reads the labels the run started with) |
 | by hand | Actions → Build → Run workflow, `tests` full or smoke |
 
+**A red nightly or weekly run** opens one issue labelled `build-failure`, or comments on the open
+one. A cancelled one counts too, unless a newer run on the same branch replaced it. Only the next
+green nightly or weekly run closes the issue; one closed earlier, by hand, opens again at the next
+red run. With the secret `PROJECTS_TOKEN` (a token that may write the iPhoneblog board) the issue
+also goes on the board; without it that step skips.
+
 **Named UI tests, by hand on a branch.** The smoke run does not hold a new test, and the full suite
 costs an hour. The choice `only` runs the unit tests, the sign-in test and exactly the UI tests in
 `names`, classes or `Class/test`, separated by spaces or commas, on one simulator:
