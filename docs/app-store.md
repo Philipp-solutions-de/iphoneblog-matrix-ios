@@ -77,6 +77,10 @@ App Store Connect → App Information → Age Rating. Apple's questionnaire (tie
   method that visibly spreads content to many users"; #one's rooms are a group chat and "Für dich"
   lists only one's own mentions and threads (yes would give 13+ and a Social Media label).
   Advertising, Parental Controls, Age Assurance: **no**.
+- **Open point, Unrestricted Web Access (hub#190):** links to other sites can now open in
+  `SFSafariViewController` inside the app, and Apple's text for this question also names an embedded
+  browser. Thorsten has not decided yet whether the answer changes. **Until he has, no version goes
+  to App Review from `main`.** The beta app may have it.
 - **Content** (mature themes, medical or wellness, sexuality or nudity, violence, chance-based
   activities including contests and loot boxes): **none** everywhere; no location sharing (the
   SDK's live location is not offered in the composer).
