@@ -143,15 +143,19 @@ final class ReceiptsUITests: XCTestCase {
     /// A message without replies, opened as a thread: the first post is no part of a thread yet, so
     /// the server refuses a receipt that names one (400). The post belongs to the room (ios#551).
     func testAMessageWithoutRepliesOpenedAsAThreadSendsNoReceiptTheServerRefuses() throws {
-        let other = try TestServer.signIn(2)
-        defer { other.signOut() }
+        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
+        defer { me.signOut(); other.signOut() }
         let log = try XCTUnwrap(env["IPHONEBLOG_TEST_SYNAPSE_LOG"], "no IPHONEBLOG_TEST_SYNAPSE_LOG")
+        // The room is read up to the post before, so the first post is the next to read.
+        try me.readReceipt(try other.send("Quittung davor \(Int(Date().timeIntervalSince1970))", in: room), in: room, thread: "main")
         let root = try other.send("Quittung ohne Antwort \(Int(Date().timeIntervalSince1970))", in: room)
         let offset = (try? FileManager.default.attributesOfItem(atPath: log)[.size] as? Int) ?? 0
 
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "thread did not open")
-        sleep(8)
+        // It is read, so a receipt went out: silence alone would prove nothing.
+        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: self.room, thread: "main")) == root }, "the first post seen is not read")
+        sleep(3)
         let refused = try refusedReceipts(log, from: offset)
         XCTAssertTrue(refused.isEmpty, "the server refused receipts:\n" + refused.joined(separator: "\n"))
     }
