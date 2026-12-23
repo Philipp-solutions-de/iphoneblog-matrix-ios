@@ -43,6 +43,11 @@ final class ReadSender {
     /// The receipts go out one after the other; here all of it is read before the first one leaves.
     func read(_ reading: ChatNews.Reading, roomID: String, date: Date? = nil, newest: (eventID: String, date: Date)? = nil,
               isPrivate: Bool = false) async {
+        await during { await carryOut(reading, roomID: roomID, date: date, newest: newest, isPrivate: isPrivate) }
+    }
+
+    private func carryOut(_ reading: ChatNews.Reading, roomID: String, date: Date?, newest: (eventID: String, date: Date)?,
+                          isPrivate: Bool) async {
         let changes = store.changes(for: reading, roomID: roomID, date: date, newest: newest)
         // Written down first: the app can end any moment, and what it showed as read must reach the
         // server all the same.

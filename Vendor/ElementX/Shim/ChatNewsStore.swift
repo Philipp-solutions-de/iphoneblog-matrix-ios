@@ -169,7 +169,8 @@ public final class ChatNewsStore: ObservableObject {
     /// ahead of the answers too.
     public func changes(for reading: ChatNews.Reading, roomID: String, date: Date? = nil,
                         newest: (eventID: String, date: Date)? = nil) -> ChatNews.Changes {
-        let room = rooms[roomID] ?? .init(id: roomID, joined: nil)
+        // Before the first answer the marks set on this device or read by it still count.
+        let room = rooms[roomID] ?? withOwnState(.init(id: roomID, joined: nil))
         var changes = news.changes(for: reading, in: room)
         if case .thread(let root) = reading, let newest,
            newest.date > room.threads.first(where: { $0.root == root })?.replies.last?.date ?? .distantPast {

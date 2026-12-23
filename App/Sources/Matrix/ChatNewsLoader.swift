@@ -32,9 +32,10 @@ final class ChatNewsLoader {
     /// Rooms loaded far enough to say what is new.
     private var answered: Set<String> = []
     private var isRunning = false, again = false, stopped = false
+    private var hasFailed = false
 
     /// Something could not be asked: worth another try later.
-    var isIncomplete: Bool { !open.isEmpty || position == nil }
+    var isIncomplete: Bool { !open.isEmpty || position == nil || hasFailed }
 
     init(userID: String, store: ChatNewsStore, api: @escaping API, status: @escaping (Error) -> Int?,
          clock: @escaping () -> Date = Date.init,
@@ -63,7 +64,9 @@ final class ChatNewsLoader {
     func stop() { stopped = true }
 
     private func load() async {
-        guard let answer = await sync(), !stopped else { return }
+        let answer = await sync()
+        hasFailed = answer == nil
+        guard let answer, !stopped else { return }
         for need in feed.sync(answer) where !open.contains(need) { open.append(need) }
         handOverFlags(answer)
         await settleStartLine()
@@ -143,6 +146,9 @@ final class ChatNewsLoader {
 
     private func handOverFlags(_ answer: [String: Any]) {
         let data = (answer["extensions"] as? [String: Any])?["account_data"] as? [String: Any]
+        for item in data?["global"] as? [[String: Any]] ?? [] where item["type"] as? String == "de.iphoneblog.read_hint" {
+            hintAnswered?(item["content"] as? [String: Any] ?? [:])
+        }
         for (room, items) in data?["rooms"] as? [String: [[String: Any]]] ?? [:] {
             for item in items where item["type"] as? String == "de.iphoneblog.marked_unread_threads" {
                 threadFlags(room, item["content"] as? [String: Any] ?? [:])

@@ -21,6 +21,12 @@ final class ReadHint {
     private let pause: Duration
     private let clock: () -> Date
 
+    private var actions = 0, hasNews = false
+    /// The last hint written here, the last one an answer brought, the last one in the store.
+    private var own: Int?, brought: Int?, seen: Int?
+    private var inFront = false
+    private var looking: Task<Void, Never>?
+
     init(every pause: Duration = .seconds(3), clock: @escaping () -> Date = Date.init, stored: @escaping @MainActor () async -> Int?,
          write: @escaping @MainActor (Int) async throws -> Void, changed: @escaping @MainActor () -> Void) {
         self.pause = pause
@@ -34,18 +40,44 @@ final class ReadHint {
 
     /// Everything one action of the reader does; actions that overlap count as one.
     func action(_ work: @MainActor () async -> Void) async {
+        actions += 1
         await work()
+        actions -= 1
+        guard actions == 0, hasNews else { return }
+        hasNews = false
+        // Different is what the others look for; their clocks and this one need not agree.
+        let ts = max(Int(clock().timeIntervalSince1970 * 1000), (own ?? 0) + 1)
+        own = ts
+        // Not worth a word or another try: the mark itself is written, and the others find it with
+        // their next request.
+        try? await write(ts)
     }
 
     /// A thread's mark was set or cleared on the server.
-    func markWritten() { }
+    func markWritten() { hasNews = true }
 
     // MARK: Written elsewhere
 
     /// The marks' own request brought this hint, and with it every mark set before it.
-    func answered(_ ts: Int) { }
+    func answered(_ ts: Int) { brought = ts }
 
-    func setInFront(_ inFront: Bool) { }
+    func setInFront(_ inFront: Bool) {
+        self.inFront = inFront
+        guard inFront, looking == nil else { return }
+        looking = Task { [weak self] in
+            // What is there at the first look is old: the app has just started or come back, and
+            // asks the server anyway.
+            var isFirst = true
+            while let self, self.inFront {
+                let ts = await stored()
+                if ts != seen, ts != own, ts != brought, !isFirst { changed() }
+                seen = ts
+                isFirst = false
+                try? await Task.sleep(for: pause)
+            }
+            self?.looking = nil
+        }
+    }
 
     nonisolated static func ts(_ content: [String: Any]?) -> Int? { (content?["ts"] as? NSNumber)?.intValue }
 }

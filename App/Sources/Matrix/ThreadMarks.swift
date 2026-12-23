@@ -155,8 +155,16 @@ final class ThreadMarks: ObservableObject {
     /// newest content (the web may have flagged another thread meanwhile). On failure the old
     /// state comes back; a failed "ungelesen" is said.
     func set(roomID: String, root: String, marked flag: Bool) async {
+        guard let hint else { _ = await write(roomID: roomID, root: root, marked: flag); return }
+        await hint.action {
+            if await write(roomID: roomID, root: root, marked: flag) { hint.markWritten() }
+        }
+    }
+
+    /// True when the server has it.
+    private func write(roomID: String, root: String, marked flag: Bool) async -> Bool {
         let key = Self.key(roomID, root)
-        guard marked.contains(key) != flag, let account, let path = Self.path(userID: account.userID, roomID: roomID) else { return }
+        guard marked.contains(key) != flag, let account, let path = Self.path(userID: account.userID, roomID: roomID) else { return false }
         writing += 1
         defer { writing -= 1 }
         rooms.insert(roomID)
@@ -169,7 +177,8 @@ final class ThreadMarks: ObservableObject {
         }
         guard let base = await fetch(roomID) else {
             log.error("thread mark: reading the flags failed")
-            return failed()
+            failed()
+            return false
         }
         let content = Self.setting(base, root: root, marked: flag)
         do {
@@ -177,10 +186,12 @@ final class ThreadMarks: ObservableObject {
             _ = try await account.api("PUT", path, body)
             contents[roomID] = content
             publish()
+            return true
         } catch {
             log.error("thread mark: writing the flags failed")
             contents[roomID] = base
             failed()
+            return false
         }
     }
 }

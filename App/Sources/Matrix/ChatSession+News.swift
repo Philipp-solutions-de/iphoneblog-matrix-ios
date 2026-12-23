@@ -16,6 +16,8 @@ final class SessionNews {
     let sender: ReadSender
     private let loader: ChatNewsLoader
     private let elsewhere: ReadElsewhereSource
+    private let hint: ReadHint
+    private let told = PassthroughSubject<Void, Never>()
     private var watches = Set<AnyCancellable>()
     private var inFront = true, isStarted = false
     private var retry: Task<Void, Never>?
@@ -36,7 +38,24 @@ final class SessionNews {
             guard let session else { throw CancellationError() }
             return try await session.api(method, path, body: body)
         }, status: MatrixREST.status, threadFlags: { [weak session] in session?.threadMarks.take(roomID: $0, content: $1) })
+        let told = told
+        let path = "/_matrix/client/v3/user/\(MatrixREST.segment(session.userID))/account_data/\(ReadHint.eventType)"
+        hint = ReadHint(stored: { [weak session] in
+            guard let json = try? await session?.client.accountData(eventType: ReadHint.eventType) else { return nil }
+            return ReadHint.ts(try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        }, write: { [weak session] ts in
+            guard let session else { throw CancellationError() }
+            _ = try await session.api("PUT", path, body: JSONSerialization.data(withJSONObject: ["ts": ts]))
+        }, changed: { told.send() })
         elsewhere = StoreLook(places: { store.placesWithNews }, look: { await ReadState.shared.refresh(roomID: $0.roomID, root: $0.root) })
+    }
+
+    /// A mark set or cleared here tells the other devices; one of theirs asks the server (C43).
+    private func watchMarks() {
+        session.threadMarks.hint = hint
+        sender.during = { [hint] in await hint.action($0) }
+        loader.hintAnswered = { [hint] in if let ts = ReadHint.ts($0) { hint.answered(ts) } }
+        told.sink { [weak self] in self?.update() }.store(in: &watches)
     }
 
     /// This device's own state goes on top of the server's, and every change of it shows at once.
@@ -50,6 +69,7 @@ final class SessionNews {
             },
             isHidden: { ChatThreadHidden.shared.isHidden(roomID: $0, rootEventID: $1) })
         guard watches.isEmpty else { return }
+        watchMarks()
         // @Published tells before the new value is in place; the next turn has it.
         Publishers.MergeMany(ReadState.shared.$revision.map { _ in () }.eraseToAnyPublisher(),
                              session.threadMarks.$marked.map { _ in () }.eraseToAnyPublisher(),
@@ -89,6 +109,7 @@ final class SessionNews {
     func start() {
         isStarted = true
         elsewhere.setInFront(inFront)
+        hint.setInFront(inFront)
         update()
     }
 
@@ -97,6 +118,7 @@ final class SessionNews {
         if !inFront { retry?.cancel() }
         guard isStarted else { return }
         elsewhere.setInFront(inFront)
+        hint.setInFront(inFront)
         update()
     }
 
@@ -106,6 +128,7 @@ final class SessionNews {
         retry?.cancel()
         loader.stop()
         elsewhere.setInFront(false)
+        hint.setInFront(false)
     }
 
     /// Asks again when an answer is missing: after 5 s, then ever later up to 5 minutes. Nothing of
