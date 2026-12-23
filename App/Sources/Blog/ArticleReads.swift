@@ -6,8 +6,8 @@ import UIKit
 /// Which blog articles this account has read (ios#414, rules of hub#102 as decided 2026-12-15).
 /// An article is read once its card was on screen in the Blog list and then left it upwards, or
 /// once it was opened (its page from the list, a link or the search, or its discussion from a
-/// push or a mention). Opening the Blog tab alone reads nothing. An unread article has a dot
-/// ("Neu") on its card; no tab counts them.
+/// push or a mention). Opening the Blog tab alone reads nothing. What is unread stays in this
+/// model: no card shows it and no tab counts it (hub#183, hub#102).
 ///
 /// Each article is an event on the Blog room's main timeline (the article bot's root, with the
 /// `de.iphoneblog.article` field). What is read lives on the server, the same for the app and the
@@ -26,21 +26,21 @@ import UIKit
 ///   `articlereads.ts`): the bot posts an older article's thread start without the room mention,
 ///   mostly when someone first opens its discussion, and that is no new article. The "Neue
 ///   Artikel" push asks the same (`NotificationPrefs.articleRule`). Nothing new is stored; a
-///   client without the rule only keeps its dot on a quiet post until `up_to` passes it.
+///   client without the rule only keeps a quiet post unread until `up_to` passes it.
 ///
 /// Reading an article also sends the main read receipt in the Blog room on it, if it is newer
 /// than the current receipt; so does `up_to`. That clears its notification and those of older
 /// articles (#374; receipts cover everything older, accepted by Thorsten). The receipt runs ahead
-/// of what was read, so it is never used for the dots.
+/// of what was read, so it never says what is unread.
 @MainActor
 final class ArticleReads: ObservableObject {
     static let eventType = "de.iphoneblog.read_articles"
     /// The session's model while one is signed in; the Blog web views report to it.
     private(set) static weak var current: ArticleReads?
 
-    /// Path keys (DiscussionStore.key) of the unread articles: the dots on the cards.
+    /// Path keys (DiscussionStore.key) of the unread articles. No view shows them (hub#183).
     @Published private(set) var unreadKeys: Set<String> = []
-    /// How many articles are unread. No tab shows it (hub#102: the dots only).
+    /// How many articles are unread. No tab shows it (hub#102).
     @Published private(set) var unreadCount = 0
 
     struct Article: Equatable {
@@ -123,7 +123,7 @@ final class ArticleReads: ObservableObject {
         return !NotificationPrefs.sameJSON(mentions["room"], true)
     }
 
-    /// The articles with a dot: after `up_to`, not read and not quiet.
+    /// The unread articles: after `up_to`, not read and not quiet.
     nonisolated static func unread(_ window: [Article], read: Set<String>) -> [Article] {
         window.filter { !$0.quiet && !read.contains($0.id) }
     }
