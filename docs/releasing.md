@@ -30,9 +30,10 @@ IPHONEBLOG_APP=live scripts/configure.sh  # the live app
 `scripts/configure.sh` reads `brand.env` (what both share: `APP_VERSION`, the colours), then the
 profile, and writes `App/Generated/Brand.swift`, `App/Generated/brand.env` (the merged values, which
 `scripts/build.sh` and the other scripts read) and the Xcode project. Run it again after switching.
-`Brand.app` tells the code which app it is in. fastlane reads the same variable; the workflows run
-by hand (Apple setup, signing check, TestFlight status and testers) ask which app, and the App Store
-listing is always the live app's.
+`Brand.app` tells the code which app it is in; code only one app may contain sits in `#if BETA_APP`
+or `#if LIVE_APP` (a compile condition of the app and the share extension). fastlane reads the same
+variable; the workflows run by hand (Apple setup, signing check, TestFlight status and testers) ask
+which app, and the App Store listing is always the live app's.
 
 ## The flow
 

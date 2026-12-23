@@ -335,40 +335,29 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(Router.tab(named: "two"), .blog, "no tab two to start in")
     }
 
-    /// Only http/https reach SafariView; mailto/tel go to the system; unsafe schemes are dropped.
+    /// Web, mail and phone links reach LinkOpener; unsafe schemes are dropped.
     func testOpenExternalFiltersSchemes() {
         let router = Router()
-        var openedBySystem: [URL] = []
-        let system: (URL) -> Void = { openedBySystem.append($0) }
+        var opened: [URL] = []
 
-        router.openExternal(URL(string: "javascript:alert(1)")!, openSystem: system)
-        router.openExternal(URL(string: "file:///etc/hosts")!, openSystem: system)
-        XCTAssertNil(router.presentedURL)
-        XCTAssertTrue(openedBySystem.isEmpty)
+        router.openExternal(URL(string: "javascript:alert(1)")!, open: { opened.append($0) })
+        router.openExternal(URL(string: "file:///etc/hosts")!, open: { opened.append($0) })
+        XCTAssertTrue(opened.isEmpty)
 
-        let mail = URL(string: "mailto:test@example.org")!
-        router.openExternal(mail, openSystem: system)
-        XCTAssertNil(router.presentedURL)
-        XCTAssertEqual(openedBySystem, [mail])
-
-        let web = URL(string: "https://www.iphoneblog.de/")!
-        router.openExternal(web, openSystem: system)
-        XCTAssertEqual(router.presentedURL, web)
+        let links = ["mailto:test@example.org", "tel:+4900000", "https://www.iphoneblog.de/"].map { URL(string: $0)! }
+        for link in links { router.openExternal(link, open: { opened.append($0) }) }
+        XCTAssertEqual(opened, links)
     }
 
-    /// App Review 3.1.3(f): a chat link, profile link or search hit to a way of buying #one opens
-    /// nothing, neither the Safari sheet nor the system browser.
+    /// App Review 3.1.3(f): the sheet never shows a way of buying #one. Taps on such a link:
+    /// LinkOpenerTests.
     func testAPurchaseLinkOpensNothing() {
         let router = Router()
-        var openedBySystem: [URL] = []
         for link in ["https://buy.stripe.com/00wcN5cFp6SC5Uw7Ut8IU04", "https://www.iphoneblog.de/one/",
                      "https://www.iphoneblog.de/konto/"] {
-            router.openExternal(URL(string: link)!, openSystem: { openedBySystem.append($0) })
-            XCTAssertNil(router.presentedURL, link)
             router.presentedURL = URL(string: link)!
             XCTAssertNil(router.presentedURL, "set directly: \(link)")
         }
-        XCTAssertTrue(openedBySystem.isEmpty)
         let rules = URL(string: "https://www.iphoneblog.de/regeln/")!
         router.presentedURL = rules
         XCTAssertEqual(router.presentedURL, rules)
