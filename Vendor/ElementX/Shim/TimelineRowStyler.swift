@@ -111,10 +111,10 @@ struct TimelineItemRowStylerView<Content: View>: View {
             .padding(.horizontal, style.metrics.page)
             .padding(.top, showsSender ? style.metrics.groupSpacing : style.metrics.messageSpacing)
             .padding(.bottom, 2)
-            // A message the reader jumped to lights up once (ChatJump). Element X's lasting green
-            // band read as a status.
+            // A message the reader jumped to, and each new one, lights up once (ChatJump, ChatVisit).
+            // Element X's lasting green band read as a status.
             .background {
-                if isFocussed, let eventID = timelineItem.id.eventID { ChatJumpFlash(eventID: eventID) }
+                if let eventID = timelineItem.id.eventID { ChatJumpFlash(eventID: eventID) }
             }
 
             if isThreadRoot { threadRootFooter }

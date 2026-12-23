@@ -55,7 +55,7 @@ struct ForYouView: View {
         let screens = ChatScreens.provider(for: .forYou)
         switch route {
         case .thread(let thread):
-            ResolvedThreadScreen(thread: thread, screens: screens, session: session, router: router, atFirstNew: true,
+            ResolvedThreadScreen(thread: thread, screens: screens, session: session, router: router, atMention: true,
                                  onCard: router.wide)
                 // The thread is #one's: the #one red, as in the chat tab.
                 .environment(\.oneTint, true)
@@ -264,7 +264,7 @@ private struct ForYouRoomScreen: View {
             .task {
                 guard let eventID, !focused else { return }
                 focused = true
-                screens.focus(roomID: roomID, eventID: eventID)
+                screens.focus(roomID: roomID, eventID: eventID, isNews: true)
             }
     }
 }

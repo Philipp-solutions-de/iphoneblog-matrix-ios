@@ -147,6 +147,23 @@ public final class ChatNewsStore: ObservableObject {
         rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
     }
 
+    /// Read up to here, as far as is known.
+    public func readDate(roomID: String, root: String?) -> Date? { rooms[roomID].map { news.readDate(root: root, in: $0) } }
+
+    /// Whether a post on screen is new. It can be there before its answer is, so what the row
+    /// shows decides; nil where nothing is known about the room.
+    public func isNew(_ post: ChatNews.Post, roomID: String) -> Bool? {
+        guard let room = rooms[roomID] else { return nil }
+        let known = post.root.map { root in room.threads.first { $0.root == root }?.replies ?? [] } ?? room.posts
+        return news.state(of: known.first { $0.id == post.id } ?? post, in: room) == .new
+    }
+
+    /// The oldest new reply that mentions me: the post Für dich lists the thread for (C27).
+    public func newMention(roomID: String, root: String) -> String? {
+        guard let room = rooms[roomID], let thread = room.threads.first(where: { $0.root == root }) else { return nil }
+        return thread.replies.first { $0.mentionsMe && news.state(of: $0, in: room) == .new }?.id
+    }
+
     /// What a reading writes. `date`: the time of the post seen, which may be on screen before its
     /// answer is here. `newest`: a thread's latest reply as the caller's list has it, which can be
     /// ahead of the answers too.

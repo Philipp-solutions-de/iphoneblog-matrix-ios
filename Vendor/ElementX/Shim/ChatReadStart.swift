@@ -25,10 +25,9 @@ public final class ChatReadStart: @unchecked Sendable {
     private let lock = NSLock()
     /// Messages a screen is about to open on, without the "Lädt" toast.
     private var opening: Set<String> = []
-    /// Of these, the first unread messages. Only they go to the top and show no light ("what does
-    /// the green mean?"); a reply a link named is a jump like any other (ChatJump).
+    /// Of these, the first unread messages. Only they go to the top; a reply a link named is a
+    /// jump like any other (ChatJump).
     private var unread: Set<String> = []
-    private var lit: Set<String> = []
     /// The first unread message the table went to last. It asks twice when the timeline changes
     /// while it opens, and the second time is no jump either.
     private var lastStart: (eventID: String, date: Date)?
@@ -48,6 +47,16 @@ public final class ChatReadStart: @unchecked Sendable {
     }()
 
     // MARK: Choosing the start
+
+    /// Where a room or a thread opens.
+    public enum Start: Equatable, Sendable {
+        /// The first new post: the last read one stands above it (C19).
+        case at(String)
+        /// Nothing new (C20).
+        case end
+        /// It could not be found out: at the end, where nothing is read by itself (C23).
+        case notFound
+    }
 
     /// One event after the receipt, as the server's /context gives it.
     public struct Event: Equatable, Sendable {
@@ -90,29 +99,35 @@ public final class ChatReadStart: @unchecked Sendable {
         return first
     }
 
-    /// The first unread message of a room, asked of the server, or nil (nothing unread, no
-    /// receipt, or no answer within `timeout`: the room then opens at the end).
-    ///
-    /// The room waits for the answer behind its spinner and cannot move to it later: opening at
-    /// the end sends a receipt for the newest message, which reads everything. Two round trips
-    /// (the receipts, then /context) took more than 2 s on a slow network or a slow Mac, and the
-    /// room opened at the end (ios#535); 5 s gives them room, a fast network answers as before.
+    /// Where a room opens: what the marks know (ChatNewsStore), else the server is asked. The room
+    /// waits for the answer behind its spinner. Two round trips (the receipts, then /context) took
+    /// more than 2 s on a slow network or a slow Mac (ios#535); 5 s gives them room, a fast network
+    /// answers as before.
     @MainActor
-    public static func room(client: Client, roomID: String, ownUserID: String, timeout: Duration = .seconds(5)) async -> String? {
-        guard isOn else { return nil }
+    public static func room(client: Client, roomID: String, ownUserID: String, timeout: Duration = .seconds(5)) async -> Start {
+        guard isOn else { return .end }
+        await ChatReads.refresh(roomID: roomID, root: nil)
+        let known = ChatNewsStore.shared.opening(roomID: roomID, root: nil)
+        // The first new post stays the first, whatever came after it. "Nothing new" can be old:
+        // the app was away, and the end would then read what came meanwhile.
+        if case .firstNew(let eventID) = known { return .at(eventID) }
         let lookup = Task { await lookUp(client: client, roomID: roomID, ownUserID: ownUserID) }
         let deadline = Task { try? await Task.sleep(for: timeout); lookup.cancel() }
         let result = await lookup.value
         deadline.cancel()
-        return result
+        return start(asked: result, known: known)
+    }
+
+    /// The server's answer counts; without one, what is known of the room.
+    public static func start(asked: Start, known: ChatNews.Opening?) -> Start {
+        asked == .notFound && known == .end ? .end : asked
     }
 
     @MainActor
-    private static func lookUp(client: Client, roomID: String, ownUserID: String) async -> String? {
-        await ChatReads.refresh(roomID: roomID, root: nil)
-        guard !Task.isCancelled, let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else { return nil }
-        guard let after = await eventsAfter(client: client, roomID: roomID, eventID: eventID) else { return nil }
-        return firstUnread(after: after, ownUserID: ownUserID)
+    private static func lookUp(client: Client, roomID: String, ownUserID: String) async -> Start {
+        guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil),
+              let after = await eventsAfter(client: client, roomID: roomID, eventID: eventID) else { return .notFound }
+        return firstUnread(after: after, ownUserID: ownUserID).map(Start.at) ?? .end
     }
 
     /// The messages after the receipt's event (about 50; a room further behind opens on the
@@ -154,13 +169,11 @@ public final class ChatReadStart: @unchecked Sendable {
     // MARK: Opening
 
     /// The start message of a screen about to open: put at the top, without the "Lädt" toast.
-    /// It lights up only in a thread opened from "Für dich", which names it as new.
-    public func start(_ eventID: String?, lightsUp: Bool = false) -> String? {
+    public func start(_ eventID: String?) -> String? {
         guard let eventID else { return nil }
         lock.lock()
         opening.insert(eventID)
         unread.insert(eventID)
-        if lightsUp { lit.insert(eventID) }
         lock.unlock()
         return eventID
     }
@@ -192,13 +205,6 @@ public final class ChatReadStart: @unchecked Sendable {
         }
         guard let lastStart, lastStart.eventID == eventID else { return false }
         return now.timeIntervalSince(lastStart.date) < 1
-    }
-
-    /// Whether the start message just put at the top lights up, once.
-    public func startLightsUp(_ eventID: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return lit.remove(eventID) != nil
     }
 
     // MARK: Seen this visit (the Neu divider, ChatRoomCoordinator.moveFullyRead)

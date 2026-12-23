@@ -565,7 +565,7 @@ final class Router: ObservableObject {
             showRoom(roomID, outside: outside)
         case .message(let roomID, let eventID):
             showRoom(roomID, outside: outside)
-            ChatScreens.provider(for: tab).focus(roomID: roomID, eventID: eventID)
+            ChatScreens.provider(for: tab).focus(roomID: roomID, eventID: eventID, isNews: outside)
         case .thread(let thread):
             showThread(thread, outside: outside)
         case .discussion(let root):

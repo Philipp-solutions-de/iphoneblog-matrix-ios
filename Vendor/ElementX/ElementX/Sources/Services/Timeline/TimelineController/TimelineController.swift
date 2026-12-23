@@ -633,10 +633,21 @@ class TimelineController: TimelineControllerProtocol {
     /// "The Neu divider"). Here it goes after the read-position event whenever that event is
     /// loaded and a message from someone else follows it, which is the SDK's own rule.
     private func insertReadMarkerIfMissing(into items: inout [RoomTimelineItemProtocol]) {
+        // Above the first new message as the screen opened, for the whole visit (ios#551).
+        let place: ChatNewsStore.Place
         switch timelineKind {
-        case .live, .detached: break
+        case .live, .detached: place = .init(roomID: roomProxy.id, root: nil)
+        case .thread(let root): place = .init(roomID: roomProxy.id, root: root)
         default: return
         }
+        if ChatVisits.shared.visits[place] != nil {
+            items.removeAll { $0 is ReadMarkerRoomTimelineItem }
+            if let line = ChatVisits.shared.line(in: place), let index = items.firstIndex(where: { $0.id.eventID == line }) {
+                items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index)
+            }
+            return
+        }
+        if case .thread = timelineKind { return }
         guard !items.contains(where: { $0 is ReadMarkerRoomTimelineItem }),
               // SDK 26.12: the timeline's marker, the closest visible event at or before m.fully_read.
               let fullyRead = activeTimeline.fullyReadEventID,

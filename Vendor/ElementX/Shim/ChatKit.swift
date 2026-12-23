@@ -96,6 +96,7 @@ public protocol ChatKitHost: AnyObject {
 public enum ChatKitAccount {
     /// Held for as long as the account is signed in; the app's adapter holds the app weakly.
     static var host: ChatKitHost?
+    @MainActor static weak var session: ChatKitSession?
 
     public static func start(host: ChatKitHost) { self.host = host }
     public static func end() { host = nil }
@@ -186,6 +187,7 @@ public final class ChatKitSession {
         emojiProvider = EmojiProvider(userSettings: settings)
         EmojiCodes.load(from: emojiProvider)
         timelineControllerFactory = TimelineControllerFactory(userSettings: settings)
+        ChatKitAccount.session = self
     }
 
     /// A channel or direct message: its timeline with threads, reactions, replies and the composer.
@@ -200,13 +202,19 @@ public final class ChatKitSession {
             if roomProxy.infoPublisher.value.isMarkedUnread {
                 Task { _ = await roomProxy.flagAsUnread(false) }
             }
-            let firstUnread = await ChatReadStart.room(client: clientProxy.client, roomID: roomID, ownUserID: clientProxy.userID)
+            let start = await ChatReadStart.room(client: clientProxy.client, roomID: roomID, ownUserID: clientProxy.userID)
             ChatOpenTrace.mark("first unread")
-            let coordinator = ChatRoomCoordinator(session: self, roomProxy: roomProxy, firstUnread: firstUnread,
+            let coordinator = ChatRoomCoordinator(session: self, roomProxy: roomProxy, start: start,
                                                   presenter: presenter, host: host)
             ChatOpenTrace.mark("coordinator")
             return coordinator
         })
+    }
+
+    /// Where a room or a thread opens, asked again ("Zum ersten Neuen").
+    func start(of place: ChatNewsStore.Place) async -> ChatReadStart.Start {
+        if let root = place.root { return await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root) }
+        return await ChatReadStart.room(client: clientProxy.client, roomID: place.roomID, ownUserID: clientProxy.userID)
     }
 
     /// One thread: the first message on top, its replies below, a composer that answers in it.
@@ -228,10 +236,11 @@ public final class ChatKitSession {
     }
 
     /// Shows a message in its room's timeline, in context (a search result's tap); with a thread
-    /// root, the reply in that thread's screen when it opens next (a link to a reply, or the
-    /// thread's first new reply, which goes to the top).
-    public func focus(roomID: String, eventID: String, threadRootEventID: String? = nil, isFirstNew: Bool = false) {
-        ChatFocusRequests.shared.pending = .init(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isFirstNew: isFirstNew)
+    /// root, the reply in that thread's screen when it opens next (a link to a reply).
+    /// `isNews`: from a notification or Für dich, so it reads up to there (C27); a search hit or a
+    /// link reads nothing (C26).
+    public func focus(roomID: String, eventID: String, threadRootEventID: String? = nil, isNews: Bool = false) {
+        ChatFocusRequests.shared.pending = .init(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isNews: isNews)
     }
 
     /// The "Threads" row for the top of a channel: your threads with news, counted.
@@ -266,12 +275,6 @@ public final class ChatKitSession {
                 }
             }
             .eraseToAnyPublisher()
-    }
-
-    /// The first reply in this thread the reader has not read yet ("Für dich", issue 240), or
-    /// nil. Ask before the thread opens: opening marks it seen.
-    public func firstNewReply(roomID: String, rootEventID: String) async -> String? {
-        await ChatThreadActivity.shared.firstNewReply(roomID: roomID, rootEventID: rootEventID)
     }
 
     /// Für dich shows: the receipts of threads that look unread are looked up again, so a thread

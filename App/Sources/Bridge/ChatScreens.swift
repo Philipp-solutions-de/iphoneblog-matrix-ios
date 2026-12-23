@@ -115,15 +115,11 @@ protocol ChatScreenProviding: AnyObject {
     /// The Threads tab: every thread you take part in across channels, newest activity first,
     /// unread marked. A tap calls `host.openThread(roomID:rootEventID:)`.
     func threadsScreen(host: ChatHost) -> AnyView
-    /// Scrolls a room's timeline to a message and highlights it (a search result).
-    func focus(roomID: String, eventID: String)
-    /// Opens the next screen of that thread on this reply (a link to a reply).
-    func focus(roomID: String, threadRootEventID: String, eventID: String)
-    /// Opens the next screen of that thread with this reply, the first new one, at the top.
-    func focus(roomID: String, threadRootEventID: String, firstNew eventID: String)
-    /// The first reply in a thread the reader has not read yet, or nil (issue 240). Ask before
-    /// the thread opens: opening marks it seen.
-    func firstNewReply(roomID: String, rootEventID: String) async -> String?
+    /// Scrolls a room's timeline to a message and highlights it. `isNews`: from a notification or
+    /// Für dich, so it is read up to there (ios#551, C27); a search hit or a link reads nothing (C26).
+    func focus(roomID: String, eventID: String, isNews: Bool)
+    /// Opens the next screen of that thread on this reply.
+    func focus(roomID: String, threadRootEventID: String, eventID: String, isNews: Bool)
     /// The "Threads" row at the top of #one-Chat, with the count of your threads that have news.
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView
     /// The threads you take part in, newest activity first ("Für dich").
@@ -176,7 +172,6 @@ protocol ChatScreenProviding: AnyObject {
 }
 
 extension ChatScreenProviding {
-    func firstNewReply(roomID: String, rootEventID: String) async -> String? { nil }
     func refreshThreadReads() {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
     func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {}

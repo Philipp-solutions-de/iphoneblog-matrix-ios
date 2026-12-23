@@ -211,8 +211,10 @@ final class ChatFocusRequests: ObservableObject {
         let roomID: String
         let eventID: String
         var threadRootEventID: String?
-        /// The thread's first new reply: where reading goes on, not a jump (ChatReadStart).
-        var isFirstNew = false
+        /// From a notification or Für dich: read up to there. Else a search hit or a link.
+        var isNews = false
+
+        var arrival: ChatNews.Arrival { isNews ? .notification : .search }
     }
     static let shared = ChatFocusRequests()
     @Published var pending: Request?
@@ -248,20 +250,24 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
     private let sheets: ChatSheets
     private var cancellables = Set<AnyCancellable>()
 
-    /// - Parameter firstUnread: the first message after this account's read receipt
-    ///   (ChatReadStart), on top when the room opens; nil opens it at the end.
-    init(session: ChatKitSession, roomProxy: JoinedRoomProxyProtocol, firstUnread: String?, presenter: ChatScreenPresenter,
+    private let opensAt: ChatReadStart.Start
+    private var placeWatch: Task<Void, Never>?
+
+    /// - Parameter start: where the room opens (ChatReadStart).
+    init(session: ChatKitSession, roomProxy: JoinedRoomProxyProtocol, start: ChatReadStart.Start, presenter: ChatScreenPresenter,
          host: ChatKitHost) {
         self.session = session
         self.roomProxy = roomProxy
         self.host = host
 
         let itemFactory = session.timelineItemFactory()
-        // The first unread message (ChatReadStart), unless a search result is about to show a
-        // message of its own.
+        opensAt = start
+        // The first new message, unless a search result or a notification is about to show one of
+        // its own.
         let pending = ChatFocusRequests.shared.pending
-        let readPosition = pending?.roomID == roomProxy.id && pending?.threadRootEventID == nil ? nil
-            : ChatReadStart.shared.start(firstUnread)
+        let request = pending?.roomID == roomProxy.id && pending?.threadRootEventID == nil ? pending : nil
+        ChatVisits.shared.open(.init(roomID: roomProxy.id, root: nil), start: start, request: request)
+        let readPosition = request == nil ? ChatReadStart.shared.start(start.eventID) : nil
         let timelineController = session.timelineControllerFactory.buildTimelineController(roomProxy: roomProxy,
                                                                                             initialFocussedEventID: readPosition,
                                                                                             timelineItemFactory: itemFactory,
@@ -308,12 +314,36 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] request in
                 ChatFocusRequests.shared.pending = nil
+                ChatVisits.shared.goes(.init(roomID: request.roomID, root: nil), to: request.eventID, as: request.arrival)
                 self?.timelineViewModel.context.send(viewAction: .focusOnEventID(request.eventID))
             }
             .store(in: &cancellables)
+
+        ChatVisits.shared.ways[.init(roomID: roomProxy.id, root: nil)] = { [weak self] eventID in
+            self?.timelineViewModel.context.send(viewAction: .focusOnEventID(eventID))
+        }
+        if case .at(let eventID) = opensAt { watchPlace(eventID) }
+    }
+
+    /// The first new message did not come (the network, or it is gone): the controller then shows
+    /// the live timeline, and the room stands at its end without having been read to it (C23).
+    private func watchPlace(_ eventID: String) {
+        placeWatch = Task { [weak self] in
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, !Task.isCancelled else { return }
+                let items = timelineController.timelineItems.compactMap { $0.id.eventID }
+                if items.contains(eventID) { return }
+                if !items.isEmpty, timelineController.timelineKind == .live {
+                    return ChatVisits.shared.gaveUp(.init(roomID: roomProxy.id, root: nil), on: eventID)
+                }
+            }
+        }
     }
 
     func stop() {
+        placeWatch?.cancel()
+        ChatVisits.shared.close(.init(roomID: roomProxy.id, root: nil))
         moveFullyRead()
         composerViewModel.stop()
         screenViewModel.stop()
@@ -476,9 +506,7 @@ private struct ChatRoomScreen: View {
             .overlay(alignment: .bottom) {
                 // Tweetbot's way (Thorsten, 2026-11-19): the room opens where the reader stopped;
                 // this goes to the newest. It replaces the "zur ersten springen" pill.
-                ChatJumpToEndButton(isHidden: !timelineContext.viewState.shouldShowScrollToBottomButton) {
-                    timelineContext.send(viewAction: .scrollToBottom)
-                }
+                ChatTimelineButtons(context: timelineContext)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Group {
@@ -508,6 +536,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
     private let sheets: ChatSheets
     private let roomID: String
     private let rootEventID: String
+    private let readPosition: String?
     private weak var host: ChatKitHost?
     private var cancellables = Set<AnyCancellable>()
 
@@ -516,11 +545,12 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         self.host = host
         roomID = roomProxy.id
         self.rootEventID = rootEventID
+        let place = ChatNewsStore.Place(roomID: roomProxy.id, root: rootEventID)
         let itemFactory = session.timelineItemFactory()
         // The first reply after this account's receipt (ChatReadStart), asked while the
         // timeline builds; not needed when a link names a reply.
         let linked = ChatFocusRequests.shared.pending.map { $0.roomID == roomProxy.id && $0.threadRootEventID == rootEventID } ?? false
-        async let firstNew = linked || !ChatReadStart.isOn ? nil : ChatThreadActivity.shared.firstNewReply(roomID: roomProxy.id, rootEventID: rootEventID)
+        async let lookup = linked || !ChatReadStart.isOn ? .end : ChatThreadActivity.shared.start(roomID: roomProxy.id, rootEventID: rootEventID)
         let result = await session.timelineControllerFactory.buildThreadTimelineController(threadRootEventID: rootEventID,
                                                                                             initialFocussedEventID: nil,
                                                                                             roomProxy: roomProxy,
@@ -536,11 +566,18 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         if let request = ChatFocusRequests.shared.pending, request.roomID == roomProxy.id,
            request.threadRootEventID == rootEventID {
             ChatFocusRequests.shared.pending = nil
-            readPosition = request.isFirstNew ? ChatReadStart.shared.start(request.eventID, lightsUp: true)
-                : ChatReadStart.shared.link(request.eventID)
+            readPosition = ChatReadStart.shared.link(request.eventID)
+            let known: ChatReadStart.Start = switch ChatNewsStore.shared.opening(roomID: roomProxy.id, root: rootEventID) {
+            case .firstNew(let eventID): .at(eventID)
+            default: .end
+            }
+            ChatVisits.shared.open(place, start: known, request: request)
         } else {
-            readPosition = ChatReadStart.shared.start(await firstNew)
+            let start = await lookup
+            readPosition = ChatReadStart.shared.start(start.eventID)
+            ChatVisits.shared.open(place, start: start)
         }
+        self.readPosition = readPosition
         let parameters = ThreadTimelineScreenCoordinatorParameters(userSession: session.userSession,
                                                                    roomProxy: roomProxy,
                                                                    focussedEventID: readPosition,
@@ -569,6 +606,15 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             .sink { [weak self] action in self?.handle(action) }
             .store(in: &cancellables)
         coordinator.start()
+        let place = ChatNewsStore.Place(roomID: roomID, root: rootEventID)
+        if let readPosition { ChatThreadPlace.load(readPosition, of: place, in: sheets.timelineController) }
+        // Not on a timeline of its own: that would be the room's, not the thread's.
+        ChatVisits.shared.ways[place] = { [weak self] eventID in
+            guard let self else { return }
+            ChatThreadPlace.load(eventID, of: place, in: sheets.timelineController) { [weak self] in
+                self?.coordinator.timelineContext.send(viewAction: .focusOnEventID(eventID))
+            }
+        }
         loadRoot()
         catchUp()
         if ChatReplyRequests.shared.take(rootEventID) {
@@ -621,7 +667,9 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             guard !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }) else { return }
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled,
-                  !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }) else { return }
+                  !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }),
+                  // Someone reading further up stays there.
+                  ChatVisits.shared.visits[.init(roomID: roomID, root: rootEventID)]?.rule.isAtEnd != false else { return }
             MXLog.info("Thread \(rootEventID): newest reply not in the view, loading it from the server")
             coordinator.timelineContext.send(viewAction: .focusOnEventID(newest))
         }
@@ -633,6 +681,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         rootLoad?.cancel()
         catchUpTask?.cancel()
         focusTask?.cancel()
+        ChatVisits.shared.close(.init(roomID: roomID, root: rootEventID))
         coordinator.stop()
     }
 
@@ -795,6 +844,8 @@ final class ChatTimelineContextBox {
 /// message, in the style of the pill it replaces.
 struct ChatJumpToEndButton: View {
     let isHidden: Bool
+    /// The new posts further down (C35).
+    var newCount = 0
     let action: () -> Void
 
     var body: some View {
@@ -807,12 +858,23 @@ struct ChatJumpToEndButton: View {
                     .foregroundStyle(Color.compound.iconPrimary)
                     .frame(width: 52, height: 52)
                     .modifier(JumpGlass())
+                    .overlay(alignment: .top) {
+                        if newCount > 0 {
+                            Text(newCount > 99 ? "99+" : "\(newCount)")
+                                .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .background(ChatKitStyle.current.colors.news, in: .capsule)
+                                .offset(y: -8)
+                        }
+                    }
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.trailing, 16)
-            .padding(.bottom, 12)
             .accessibilityLabel("Zum Ende springen")
+            .accessibilityValue(newCount == 0 ? "" : newCount == 1 ? "1 neue Nachricht" : "\(newCount) neue Nachrichten")
             .accessibilityIdentifier("room.jumpToEnd")
             .transition(.opacity)
         }

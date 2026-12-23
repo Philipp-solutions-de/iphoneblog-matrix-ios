@@ -81,15 +81,17 @@ final class ChatJumpTests: XCTestCase {
         XCTAssertFalse(start.didOpen("$unread", now: now.addingTimeInterval(30)))
     }
 
-    /// A thread opened from "Für dich" starts at its first new reply: at the top, lit up once.
-    func testTheFirstNewReplyFromFuerDichStandsAtTheTopAndLightsUp() {
-        let start = ChatReadStart()
-        XCTAssertEqual(start.start("$new", lightsUp: true), "$new")
-        XCTAssertTrue(start.didOpen("$new"))
-        XCTAssertTrue(start.startLightsUp("$new"))
-        XCTAssertFalse(start.startLightsUp("$new"), "it lights up twice")
-        XCTAssertEqual(start.start("$unread"), "$unread")
-        XCTAssertFalse(start.startLightsUp("$unread"), "a room's first unread message lights up")
+    /// New messages that come into view together light up together, each once (ios#551, C21).
+    func testSeveralNewMessagesLightUpTogether() {
+        let light = ChatJumpLight(), now = Date()
+        light.land(on: "$a", at: now)
+        light.land(on: "$b", at: now)
+        for id in ["$a", "$b"] {
+            let landing = light.landing(on: id)
+            XCTAssertTrue(ChatJumpLight.lights(landing, eventID: id, seen: nil, now: now), id)
+            XCTAssertFalse(ChatJumpLight.lights(landing, eventID: id, seen: landing?.number, now: now), "\(id) lights up twice")
+        }
+        XCTAssertNil(light.landing(on: "$c"))
     }
 
     func testAReplyALinkNamedIsAJump() {

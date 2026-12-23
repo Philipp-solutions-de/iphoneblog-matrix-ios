@@ -113,4 +113,32 @@ final class ChatNewsStoreTests: XCTestCase {
         let root = store.changes(for: .seen("$1", root: "$1"), roomID: "!b:x", date: Date(timeIntervalSince1970: 1))
         XCTAssertEqual(root.receipts, [], "a first post there: nobody knows what comes before it in the room")
     }
+
+    // C21: what lights up. The post can be on screen before the server's answer names it.
+    func testWhatIsNewOnScreen() {
+        let store = store([event(10), event(20), event(21, in: 10)])
+        read[.main] = 10
+        store.refresh()
+        func shown(_ n: Int, from sender: String? = nil, in root: String? = nil) -> ChatNews.Post {
+            .init(id: "$\(n)", sender: sender ?? anna, date: Date(timeIntervalSince1970: Double(n)), root: root)
+        }
+        XCTAssertEqual(store.isNew(shown(10), roomID: room), false)
+        XCTAssertEqual(store.isNew(shown(20), roomID: room), true)
+        XCTAssertEqual(store.isNew(shown(30), roomID: room), true, "just arrived, not in an answer yet")
+        XCTAssertEqual(store.isNew(shown(30, from: me), roomID: room), false)
+        XCTAssertEqual(store.isNew(shown(21, in: "$10"), roomID: room), true)
+        XCTAssertNil(store.isNew(shown(20), roomID: "!b:x"))
+        XCTAssertEqual(store.readDate(roomID: room, root: nil), Date(timeIntervalSince1970: 10))
+    }
+
+    // C27
+    func testTheMentionFuerDichListsAThreadFor() {
+        var mention = event(23, in: 10)
+        mention["content"] = (mention["content"] as? [String: Any] ?? [:]).merging(["m.mentions": ["user_ids": [me]]]) { $1 }
+        let store = store([event(10), event(21, in: 10), mention, event(24, in: 10)])
+        XCTAssertEqual(store.newMention(roomID: room, root: "$10"), "$23")
+        read[.thread("$10")] = 23
+        store.refresh()
+        XCTAssertNil(store.newMention(roomID: room, root: "$10"), "read: the thread opens at its first new reply")
+    }
 }

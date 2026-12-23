@@ -161,10 +161,13 @@ final class ChatThreadActivity: ObservableObject {
         return ChatThreadCount.newReplies(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: followed)
     }
 
-    /// The oldest reply of others since the reader last read the thread (issue 240): its replies
+    /// Where the thread opens: at the oldest new reply (issue 240). Its replies are
     /// fetched fresh, so one that came in since the row loaded counts, else the ones known. The
     /// fetch gets two seconds; the thread should not wait longer to open.
-    func firstNewReply(roomID: String, rootEventID: String) async -> String? {
+    func start(roomID: String, rootEventID: String) async -> ChatReadStart.Start {
+        await ChatReads.refresh(roomID: roomID, root: rootEventID)
+        let known = ChatNewsStore.shared.opening(roomID: roomID, root: rootEventID)
+        if case .firstNew(let eventID) = known { return .at(eventID) }
         let key = Self.key(roomID, rootEventID)
         var log = threads[key]?.replyLog
         if let fetchRepliers {
@@ -178,10 +181,10 @@ final class ChatThreadActivity: ObservableObject {
                 await ChatReads.refresh(roomID: roomID, root: rootEventID)
             }
         }
-        guard let log else { return nil }
-        let readUpTo = ChatReads.readUpTo(roomID: roomID, root: rootEventID)
-        // Opened from "Für dich": a thread you take part in, so one never read counts in full.
-        return ChatThreadCount.firstNew(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: true)
+        guard let log else { return known == .end ? .end : .notFound }
+        let readUpTo = ChatNewsStore.shared.readDate(roomID: roomID, root: rootEventID)
+            ?? ChatReads.readUpTo(roomID: roomID, root: rootEventID)
+        return ChatThreadCount.firstNew(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: true).map(ChatReadStart.Start.at) ?? .end
     }
 
     /// A thread was opened or marked read: an "ungelesen" flag goes (ChatThreadMarks), as on the

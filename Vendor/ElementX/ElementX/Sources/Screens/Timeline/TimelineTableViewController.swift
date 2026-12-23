@@ -187,6 +187,15 @@ class TimelineTableViewController: UIViewController {
         return (max(topOverlayInset, view.safeAreaInsets.top), max(tableView.contentInset.top, view.safeAreaInsets.bottom))
     }
     
+    /// iPhoneBlog: what of this timeline the reader has seen (ios#551).
+    private lazy var visit = ChatVisit(tableView: tableView, controller: self, coordinator: coordinator) { [weak self] indexPath in
+        guard let self, let id = dataSource?.itemIdentifier(for: indexPath) else { return nil }
+        return timelineItemsDictionary[id]
+    } bars: { [weak self] in
+        guard let self else { return (0, 0) }
+        return (max(topOverlayInset, view.safeAreaInsets.top), max(tableView.contentInset.top, view.safeAreaInsets.bottom))
+    }
+    
     init(coordinator: TimelineViewRepresentable.Coordinator,
          isScrolledToBottom: Binding<Bool>,
          isReadMarkerVisible: Binding<Bool>,
@@ -558,7 +567,6 @@ class TimelineTableViewController: UIViewController {
                     jump.cancel()
                     tableView.scrollToRow(at: indexPath, at: .bottom, animated: animated)
                     settleStart(eventID: eventID)
-                    if ChatReadStart.shared.startLightsUp(eventID) { ChatJumpLight.shared.land(on: eventID) }
                 } else {
                     jump.go(to: eventID, animated: animated)
                 }
@@ -573,7 +581,8 @@ class TimelineTableViewController: UIViewController {
         }
     }
     
-    /// iPhoneBlog: the start message's top edge right under the bar floating over the timeline.
+    /// iPhoneBlog: the last read message right under the bar floating over the timeline, the start
+    /// message below it (ios#551).
     /// `scrollToRow` stops at the adjusted inset, and the flipped table adds the safe area at the
     /// screen's bottom (the tab bar) to it at the visual top: the message sat 83 pt, two or three
     /// rows, below the bar. Again on the next run loop, once the rows below it are laid out.
@@ -583,7 +592,7 @@ class TimelineTableViewController: UIViewController {
                   let indexPath = dataSource?.indexPath(for: key) else { return }
             tableView.layoutIfNeeded()
             let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
-            let delta = row.minY - max(topOverlayInset, view.safeAreaInsets.top)
+            let delta = row.minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: indexPath)
             guard abs(delta) > 0.5 else { return }
             let inset = tableView.adjustedContentInset
             let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
@@ -631,23 +640,9 @@ class TimelineTableViewController: UIViewController {
         }
     }
     
+    /// iPhoneBlog: the visit looks once the list rests, and reads only what was seen (ChatVisit).
     private func sendLastVisibleItemReadReceipt() {
-        // Find the last visible timeline item and send a read receipt for it
-        guard let visibleIndexPaths = tableView.indexPathsForVisibleRows else {
-            return
-        }
-        
-        // These are already in reverse order because the table view is flipped
-        for indexPath in visibleIndexPaths {
-            if let visibleItemUniqueID = dataSource?.itemIdentifier(for: indexPath),
-               let visibleItemID = timelineItemsDictionary[visibleItemUniqueID]?.identifier,
-               // iphoneblog: the newest visible *event*. A virtual row at the end (a day line, a
-               // marker) has no event to receipt, and the receipt then went nowhere (ios#337).
-               visibleItemID.eventID != nil {
-                coordinator.send(viewAction: .sendReadReceiptIfNeeded(visibleItemID))
-                return
-            }
-        }
+        visit.look()
     }
 }
 
@@ -714,6 +709,7 @@ extension TimelineTableViewController: UITableViewDelegate {
     
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         jump.cancel()
+        visit.scrolled()
         isDraggingScrollView = true
         scrollViewIsScrolling = true
     }

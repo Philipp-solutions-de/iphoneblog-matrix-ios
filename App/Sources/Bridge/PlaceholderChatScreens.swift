@@ -19,10 +19,8 @@ final class PlaceholderChatScreens: ChatScreenProviding {
 }
 
 extension ChatScreenProviding {
-    func focus(roomID: String, eventID: String) {}
-
-    func focus(roomID: String, threadRootEventID: String, eventID: String) {}
-    func focus(roomID: String, threadRootEventID: String, firstNew eventID: String) {}
+    func focus(roomID: String, eventID: String, isNews: Bool) {}
+    func focus(roomID: String, threadRootEventID: String, eventID: String, isNews: Bool) {}
 
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView {
         AnyView(Button("Threads", action: open).padding())

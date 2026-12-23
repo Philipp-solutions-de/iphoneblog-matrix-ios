@@ -167,12 +167,19 @@ public final class ChatJumpLight {
     }
 
     public private(set) var landing: Landing?
+    /// Each lit message's last landing: several new ones light up together (C21).
+    private var landings: [String: Landing] = [:]
 
     public init() { }
 
     public func land(on eventID: String, at date: Date = .now) {
-        landing = Landing(eventID: eventID, number: (landing?.number ?? 0) + 1, date: date)
+        let new = Landing(eventID: eventID, number: (landing?.number ?? 0) + 1, date: date)
+        landing = new
+        landings = landings.filter { date.timeIntervalSince($0.value.date) < 1 }
+        landings[eventID] = new
     }
+
+    public func landing(on eventID: String) -> Landing? { landings[eventID] }
 
     /// Whether the row of this event lights up now: only for a jump that has just arrived. `seen`
     /// is the last landing the row lit up for.
@@ -183,10 +190,30 @@ public final class ChatJumpLight {
 }
 
 /// The light behind a message the reader jumped to: the soft teal, once, fading by itself.
-/// Reduce Motion keeps it; a fade is no motion.
+/// Reduce Motion keeps it; a fade is no motion. Every row has one, so there is nothing in it
+/// until it lights.
 struct ChatJumpFlash: View {
     let eventID: String
-    @State private var seen: Int?
+    @State private var lit: Int?
+
+    var body: some View {
+        Group {
+            if let lit { ChatJumpGlow().id(lit) } else { Color.clear }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear(perform: lightUp)
+        .onChange(of: ChatJumpLight.shared.landing(on: eventID)) { lightUp() }
+    }
+
+    private func lightUp() {
+        let landing = ChatJumpLight.shared.landing(on: eventID)
+        guard ChatJumpLight.lights(landing, eventID: eventID, seen: lit) else { return }
+        lit = landing?.number
+    }
+}
+
+private struct ChatJumpGlow: View {
     @State private var flashes = 0
 
     var body: some View {
@@ -200,16 +227,6 @@ struct ChatJumpFlash: View {
                     LinearKeyframe(0, duration: 1)
                 }
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear(perform: lightUp)
-            .onChange(of: ChatJumpLight.shared.landing) { lightUp() }
-    }
-
-    private func lightUp() {
-        let landing = ChatJumpLight.shared.landing
-        guard ChatJumpLight.lights(landing, eventID: eventID, seen: seen) else { return }
-        seen = landing?.number
-        flashes += 1
+            .onAppear { flashes += 1 }
     }
 }

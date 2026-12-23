@@ -680,7 +680,7 @@ final class ChatSession: ObservableObject, ChatHost {
         case .thread(let roomID, let root, let eventID):
             // The thread opens on the linked reply, not where the reader stopped.
             if !router.isOnScreen(roomID: roomID, threadRootEventID: root) {
-                ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID)
+                ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID, isNews: false)
             }
             router.open(.thread(.init(roomID: roomID, rootEventID: root)))
         case .discussion(let root):

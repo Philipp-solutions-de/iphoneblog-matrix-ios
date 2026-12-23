@@ -1,3 +1,4 @@
+import IBChatKit
 import OSLog
 import SwiftUI
 
@@ -14,8 +15,9 @@ struct ResolvedThreadScreen: View {
     let screens: ChatScreenProviding
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
-    /// Opened from "Für dich": at the first reply not read yet, briefly tinted (issue 240).
-    var atFirstNew = false
+    /// Opened from "Für dich": at the new mention it lists the thread for (ios#551, C27). Without
+    /// one, as from anywhere else: at the first reply not read yet.
+    var atMention = false
     /// Over a screen without a navigation bar (a #one room): the header is drawn in the page and
     /// the bar hidden. With the bar, the interactive pop to the bar-less room let UIKit move
     /// the back arrow and the menu on their own, lagging and jumping behind the page (#330).
@@ -84,7 +86,7 @@ struct ResolvedThreadScreen: View {
                     router.correctThread(roomID: thread.roomID, from: thread.rootEventID, to: root)
                     return
                 case .some:
-                    await focusFirstNew()
+                    focusMention()
                     checked = thread.rootEventID
                     return
                 case nil:
@@ -92,7 +94,7 @@ struct ResolvedThreadScreen: View {
                     if Task.isCancelled { return }
                 }
             }
-            await focusFirstNew()
+            focusMention()
             checked = thread.rootEventID
         }
     }
@@ -164,16 +166,9 @@ struct ResolvedThreadScreen: View {
         .accessibilityIdentifier("thread.pageHeader")
     }
 
-    /// The thread screen opens on the first new reply instead of the read position: Element X
-    /// puts it at the top without a scroll animation (it is the opening position, so Reduce
-    /// Motion has nothing to calm), tints it once and moves VoiceOver to it. Nothing new: the
-    /// thread opens as before. A thread whose new replies all fit at its end stays at the end;
-    /// the table cannot scroll further.
-    private func focusFirstNew() async {
-        guard atFirstNew, !Task.isCancelled,
-              let eventID = await screens.firstNewReply(roomID: thread.roomID, rootEventID: thread.rootEventID),
-              !Task.isCancelled else { return }
-        screens.focus(roomID: thread.roomID, threadRootEventID: thread.rootEventID, firstNew: eventID)
+    private func focusMention() {
+        guard atMention, let eventID = ChatNewsStore.shared.newMention(roomID: thread.roomID, root: thread.rootEventID) else { return }
+        screens.focus(roomID: thread.roomID, threadRootEventID: thread.rootEventID, eventID: eventID, isNews: true)
     }
 }
 
