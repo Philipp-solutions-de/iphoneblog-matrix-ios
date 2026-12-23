@@ -138,6 +138,21 @@ final class ChatThreadSectionsTests: XCTestCase {
         XCTAssertFalse(ChatThreadSections.isFoldable(.recent))
         XCTAssertTrue(ChatThreadSections.isFoldable(.hidden))
     }
+
+    /// An empty "Meine" explains itself (hub#188); before, only an empty "Alle" did.
+    func testAnEmptyMineSaysWhatBelongsThere() {
+        XCTAssertEqual(ChatThreadSections.hint(shown: [Item](), mineOnly: true), .noOwnThreads)
+        XCTAssertEqual(ChatThreadSections.hint(shown: [Item](), mineOnly: false), .noThreads)
+    }
+
+    /// A thread that is only pinned or only hidden has its section, so no hint lies over it.
+    func testAThreadInAnySectionKeepsTheHintAway() {
+        for item in [Item(id: "plain", minute: 1), Item(id: "pinned", pin: 0, minute: 1), Item(id: "hidden", hidden: true, minute: 1)] {
+            for mineOnly in [true, false] {
+                XCTAssertNil(ChatThreadSections.hint(shown: [item], mineOnly: mineOnly), "\(item.id), mineOnly \(mineOnly)")
+            }
+        }
+    }
 }
 
 /// A thread's long press menu in the Threads list, and the row identity that rebuilds it.

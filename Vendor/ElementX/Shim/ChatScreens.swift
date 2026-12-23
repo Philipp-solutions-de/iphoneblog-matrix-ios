@@ -755,6 +755,9 @@ enum ChatKitStrings {
     /// The Threads tab when it is empty.
     static let noThreadsTitle = "Noch keine Threads"
     static let noThreadsText = "Wenn du in einem Thread schreibst oder einen beginnst, steht er hier."
+    /// "Meine" when you have not written in a thread (hub#188, Thorsten 2026-12-23).
+    static let noOwnThreadsTitle = "Noch keine eigenen Threads"
+    static let noOwnThreadsText = "Hier stehen Threads, in denen du geschrieben hast."
 
 }
 
