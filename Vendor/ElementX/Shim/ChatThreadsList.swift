@@ -789,6 +789,17 @@ nonisolated enum ChatThreadSections {
     /// 2026-12-07: "Dann kann man das auch gleich sein lassen"), so it is always open.
     static func isFoldable(_ kind: Kind) -> Bool { kind != .recent }
 
+    /// What the list says when it has no thread to show.
+    enum Hint: Equatable { case noThreads, noOwnThreads }
+
+    /// "Meine" without a thread says what belongs there (hub#188, Thorsten 2026-12-23); "Alle" only
+    /// when there is no thread at all. `shown` is what the sections get, hidden and pinned threads
+    /// included, so a thread in any section, folded or not, keeps the hint away.
+    static func hint<T>(shown: [T], mineOnly: Bool) -> Hint? {
+        guard shown.isEmpty else { return nil }
+        return mineOnly ? .noOwnThreads : .noThreads
+    }
+
     static func split<T>(_ items: [T], pinRank: (T) -> Int?, isHidden: (T) -> Bool,
                          lastActivity: (T) -> Date) -> [Kind: [T]] {
         var pinned: [(Int, T)] = []
@@ -968,9 +979,19 @@ struct ChatThreadsListView: View {
         .overlay {
             if !model.hasLoaded {
                 ProgressView()
-            } else if model.entries.isEmpty {
-                ContentUnavailableView(ChatKitStrings.noThreadsTitle, systemImage: "bubble.left.and.text.bubble.right",
-                                       description: Text(ChatKitStrings.noThreadsText))
+            } else {
+                switch ChatThreadSections.hint(shown: shown, mineOnly: mineOnly) {
+                case .noThreads:
+                    ContentUnavailableView(ChatKitStrings.noThreadsTitle, systemImage: "bubble.left.and.text.bubble.right",
+                                           description: Text(ChatKitStrings.noThreadsText))
+                case .noOwnThreads:
+                    // It lies over the list, so it lets every tap through to "Alle | Meine".
+                    ContentUnavailableView(ChatKitStrings.noOwnThreadsTitle, systemImage: "bubble.left.and.text.bubble.right",
+                                           description: Text(ChatKitStrings.noOwnThreadsText))
+                        .allowsHitTesting(false)
+                case nil:
+                    EmptyView()
+                }
             }
         }
         .threadRenameAlert($rename,
