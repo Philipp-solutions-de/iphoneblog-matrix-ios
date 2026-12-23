@@ -23,17 +23,19 @@ final class ThreadCardsUITests: XCTestCase {
 
     /// Each "Zeile n" in the tree and its top edge, from one look at the screen.
     private func lines(_ app: XCUIApplication, _ stamp: Int) throws -> [String: CGFloat] {
-        var found: [String: CGFloat] = [:]
+        var found: [String: CGRect] = [:]
         func walk(_ node: XCUIElementSnapshot) {
             let text = node.label + " " + (node.value as? String ?? "")
-            // The text itself, not a container that names several.
-            if node.children.isEmpty, let range = text.range(of: "Zeile [0-9]+ \(stamp)", options: .regularExpression) {
-                found[String(text[range])] = node.frame.minY
+            // The smallest element that names it: the text, not the row or the list around it.
+            if text.components(separatedBy: "Zeile ").count == 2, node.frame.height > 0,
+               let range = text.range(of: "Zeile [0-9]+ \(stamp)", options: .regularExpression),
+               node.frame.height < found[String(text[range])]?.height ?? .infinity {
+                found[String(text[range])] = node.frame
             }
             node.children.forEach(walk)
         }
         walk(try app.snapshot())
-        return found
+        return found.mapValues(\.minY)
     }
 
     func testThreadCardsStayWhenTheAppIsOpenedAgain() throws {
