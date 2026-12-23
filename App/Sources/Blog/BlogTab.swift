@@ -368,7 +368,11 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if phase != .ready { phase = .ready }
         if webView.alpha < 1 {
             webView.accessibilityElementsHidden = false
-            UIView.animate(withDuration: BlogReveal.fade) { self.webView.alpha = 1 }
+            // UIKit drops touches on a view it animates: without the option a tap on the page that
+            // just appeared did nothing.
+            UIView.animate(withDuration: BlogReveal.fade, delay: 0, options: .allowUserInteraction) {
+                self.webView.alpha = 1
+            }
         }
         uncover()
     }
