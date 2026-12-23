@@ -4,9 +4,6 @@
 // **What is new and what is read** (ios#551): one rule for posts, threads, rooms and "Threads",
 // the same as the web chat's. Pure: values in, answers out, no SDK, no clock, no storage. The case
 // numbers in the tests (ChatNewsTests, C1 to C55) are the shared case table's.
-//
-// STUB: the interface only. Every answer below is a fixed one, so the tests compile and fail on
-// the result. Nothing in the app asks this type yet.
 
 import Foundation
 
@@ -129,7 +126,14 @@ public nonisolated struct ChatNews: Sendable {
         case mentions(Int)
 
         /// What VoiceOver reads after the name; nil without a mark (C52).
-        public var spoken: String? { nil }
+        public var spoken: String? {
+            switch self {
+            case .none: nil
+            case .dot: "neu"
+            case .mentions(1): "1 Erwähnung"
+            case .mentions(let count): "\(count) Erwähnungen"
+            }
+        }
     }
 
     /// Where a room or a thread opens.
@@ -200,55 +204,247 @@ public nonisolated struct ChatNews: Sendable {
 
     // MARK: Asking
 
-    public func state(of post: Post, in room: Room) -> State { .unknown }
+    /// The clients look for threads with news back to this long before the start line; a thread
+    /// with nothing newer counts as read.
+    public static let lookBack: TimeInterval = 30 * 86_400
 
-    public func mark(of thread: Thread, in room: Room) -> Mark { .none }
+    public func state(of post: Post, in room: Room) -> State {
+        let thread = post.root.flatMap { root in room.threads.first { $0.root == root } }
+        return state(of: post, line: line(root: post.root, posts: thread?.replies ?? room.posts, in: room))
+    }
 
-    public func mark(of room: Room) -> Mark { .none }
+    public func mark(of thread: Thread, in room: Room) -> Mark {
+        guard room.isMember else { return .none }
+        return Self.mark(newPosts(of: thread, in: room), marked: thread.isMarkedUnread)
+    }
+
+    public func mark(of room: Room) -> Mark {
+        guard room.isMember else { return .none }
+        let threads = room.threads.filter { !$0.isHidden }
+        return Self.mark(newPosts(root: nil, room.posts, in: room) + threads.flatMap { newPosts(of: $0, in: room) },
+                         marked: room.isMarkedUnread || threads.contains(where: \.isMarkedUnread))
+    }
 
     /// The mark on "Threads".
-    public func threadsMark(_ rooms: [Room]) -> Mark { .none }
+    public func threadsMark(_ rooms: [Room]) -> Mark {
+        var posts: [Post] = [], marked = false
+        for room in rooms where room.isMember && !room.isMuted {
+            for thread in room.threads where !thread.isHidden {
+                posts += newPosts(of: thread, in: room)
+                marked = marked || thread.isMarkedUnread
+            }
+        }
+        return Self.mark(posts, marked: marked)
+    }
 
     /// The room's threads with news, the newest reply first: "1 Thread mit Neuem".
-    public func threadsWithNews(in room: Room) -> [String] { [] }
+    public func threadsWithNews(in room: Room) -> [String] {
+        room.threads.filter { !$0.isHidden && mark(of: $0, in: room) != .none }
+            .sorted { Self.lastReply($0) > Self.lastReply($1) }
+            .map(\.root)
+    }
 
-    /// The roots of every thread in the order "Threads" lists them.
-    public func threadOrder(_ rooms: [Room]) -> [String] { [] }
+    /// The roots of every thread in the order "Threads" lists them: those with news on top, so
+    /// every dot can be found, then by the newest reply.
+    public func threadOrder(_ rooms: [Room]) -> [String] {
+        rooms.filter(\.isMember)
+            .flatMap { room in room.threads.map { (root: $0.root, isNew: mark(of: $0, in: room) != .none, last: Self.lastReply($0)) } }
+            .sorted { $0.isNew == $1.isNew ? $0.last > $1.last : $0.isNew }
+            .map(\.root)
+    }
 
     /// The number on "Zum Ende springen".
-    public func newCount(in room: Room, root: String? = nil) -> Int { 0 }
+    public func newCount(in room: Room, root: String? = nil) -> Int {
+        newPosts(root: root, posts(root, in: room), in: room).count
+    }
 
-    public func opening(_ room: Room, root: String? = nil, loaded: Loaded = .toReadPosition) -> Opening { .end }
+    public func opening(_ room: Room, root: String? = nil, loaded: Loaded = .toReadPosition) -> Opening {
+        let posts = posts(root, in: room), line = line(root: root, posts: posts, in: room)
+        guard let first = posts.first(where: { state(of: $0, line: line) != .read }) else { return .end }
+        switch loaded {
+        case .notYet: return .loading
+        case .failed: return .endReadingNothing
+        case .toReadPosition: return state(of: first, line: line) == .new ? .firstNew(first.id) : .endReadingNothing
+        }
+    }
+
+    // MARK: How far it is read
+
+    /// Everything up to `date` is read. `isCertain` false: something that reads further may exist
+    /// and is not known, so what comes after `date` is unknown, not new.
+    private struct Line {
+        var date = Date.distantPast
+        var isCertain = true
+
+        mutating func reach(_ other: Date?) {
+            guard let other else { isCertain = false; return }
+            date = max(date, other)
+        }
+    }
+
+    private func line(root: String?, posts: [Post], in room: Room) -> Line {
+        let own = root.map(Scope.thread) ?? .main
+        var line = Line()
+        line.reach(room.joined)
+        for receipt in room.receipts where receipt.scope == own || receipt.scope == .unthreaded { line.reach(receipt.time) }
+        if let mine = posts.filter({ $0.sender == account.userID && $0.kind == .message }).map(\.date).max() { line.reach(mine) }
+        if root != nil, let base = account.readBase {
+            if !room.receipts.contains(where: { $0.scope == own }) { line.reach(base) }
+            if let last = posts.map(\.date).max(), last <= base - Self.lookBack { line.reach(last) }
+        }
+        return line
+    }
+
+    /// A post that is new to someone who has not seen it.
+    private func canBeNew(_ post: Post) -> Bool {
+        post.kind == .message && !post.isImported && !post.isDeleted && post.sender != account.userID && !account.ignored.contains(post.sender)
+    }
+
+    private func state(of post: Post, line: Line) -> State {
+        guard canBeNew(post), post.date > line.date else { return .read }
+        return line.isCertain ? .new : .unknown
+    }
+
+    private func posts(_ root: String?, in room: Room) -> [Post] {
+        guard let root else { return room.posts }
+        return room.threads.first { $0.root == root }?.replies ?? []
+    }
+
+    private func newPosts(root: String?, _ posts: [Post], in room: Room) -> [Post] {
+        let line = line(root: root, posts: posts, in: room)
+        return posts.filter { state(of: $0, line: line) == .new }
+    }
+
+    private func newPosts(of thread: Thread, in room: Room) -> [Post] { newPosts(root: thread.root, thread.replies, in: room) }
+
+    private static func mark(_ new: [Post], marked: Bool) -> Mark {
+        let mentions = new.count(where: \.mentionsMe)
+        if mentions > 0 { return .mentions(mentions) }
+        return new.isEmpty && !marked ? .none : .dot
+    }
+
+    private static func lastReply(_ thread: Thread) -> Date { thread.replies.map(\.date).max() ?? .distantPast }
 
     // MARK: Reading
 
-    /// STUB: as the app sends today, whatever thread the post is in.
     public func changes(for reading: Reading, in room: Room) -> Changes {
-        guard case .seen(let id, let root) = reading else { return Changes() }
-        let scope = root.map(Scope.thread) ?? .unthreaded
-        return Changes(receipts: [Receipt(scope, eventID: id, time: nil)])
+        switch reading {
+        case .seen(let id, let root):
+            // A thread's first post belongs to the room.
+            if let root, root != id { return seen(id, root: root, in: room) }
+            guard root != nil else { return seen(id, root: nil, in: room) }
+            // Seen inside its thread it says nothing about the posts before it in the room, and a
+            // receipt reads those too.
+            let isNext = newPosts(root: nil, room.posts, in: room).first?.id == id
+            return Changes(receipts: isNext ? seen(id, root: nil, in: room).receipts : [])
+
+        case .thread(let root):
+            var changes = Changes()
+            changes.receipts = [receipt(.thread(root), on: posts(root, in: room).last, in: room)].compactMap(\.self)
+            if room.threads.contains(where: { $0.root == root && $0.isMarkedUnread }) { changes.clearsThreadMarks = [root] }
+            return changes
+
+        case .room:
+            var changes = Changes(clearsRoomMark: room.isMarkedUnread,
+                                  clearsThreadMarks: Set(room.threads.filter(\.isMarkedUnread).map(\.root)))
+            guard let newest = (room.posts + room.threads.flatMap(\.replies)).max(by: { $0.date < $1.date }),
+                  let all = receipt(.unthreaded, on: newest, in: room) else { return changes }
+            changes.receipts = [all]
+            // A sync hands out one receipt per person and event: where one of mine is on that event
+            // already, a client can miss the unthreaded one. What is new then gets its own as well.
+            if room.receipts.contains(where: { $0.eventID == newest.id && $0.scope != .unthreaded }) {
+                changes.receipts += [ownReceipt(root: nil, room.posts, in: room)].compactMap(\.self)
+                changes.receipts += room.threads.compactMap { ownReceipt(root: $0.root, $0.replies, in: room) }
+            }
+            return changes
+
+        case .threads:
+            let threads = room.threads.filter { !$0.isHidden }
+            return Changes(receipts: threads.compactMap { ownReceipt(root: $0.root, $0.replies, in: room) },
+                           clearsThreadMarks: Set(threads.filter(\.isMarkedUnread).map(\.root)))
+        }
     }
 
-    public func applying(_ changes: Changes, to room: Room) -> Room { room }
+    /// The newest post seen, or the newest event behind it when nothing after it can be new: with
+    /// the receipt on that one the server's own counts fall to 0 too.
+    private func seen(_ id: String, root: String?, in room: Room) -> Changes {
+        var changes = Changes()
+        if let root {
+            if room.threads.contains(where: { $0.root == root && $0.isMarkedUnread }) { changes.clearsThreadMarks = [root] }
+        } else {
+            changes.clearsRoomMark = room.isMarkedUnread
+        }
+        let scope = root.map(Scope.thread) ?? .main, posts = posts(root, in: room)
+        guard let index = posts.firstIndex(where: { $0.id == id }) else {
+            changes.receipts = [Receipt(scope, eventID: id, time: nil)]
+            return changes
+        }
+        let rest = posts[index...].dropFirst()
+        let target = rest.contains(where: canBeNew) ? posts[index] : rest.last ?? posts[index]
+        changes.receipts = [receipt(scope, on: target, in: room)].compactMap(\.self)
+        return changes
+    }
+
+    /// Nil when a receipt covers the post already. Not only to save a request: a second receipt on
+    /// the same event can hide the first one from a client that starts later.
+    private func receipt(_ scope: Scope, on post: Post?, in room: Room) -> Receipt? {
+        guard let post else { return nil }
+        let isCovered = room.receipts.contains { ($0.scope == scope || $0.scope == .unthreaded) && $0.time.map { $0 >= post.date } == true }
+        return isCovered ? nil : Receipt(scope, eventID: post.id, time: post.date)
+    }
+
+    /// The room's or a thread's own receipt on its newest event, when something in it is not read.
+    private func ownReceipt(root: String?, _ posts: [Post], in room: Room) -> Receipt? {
+        let line = line(root: root, posts: posts, in: room)
+        guard posts.contains(where: { state(of: $0, line: line) != .read }) else { return nil }
+        return receipt(root.map(Scope.thread) ?? .main, on: posts.last, in: room)
+    }
+
+    public func applying(_ changes: Changes, to room: Room) -> Room {
+        var room = room
+        room.receipts += changes.receipts
+        if changes.clearsRoomMark { room.isMarkedUnread = false }
+        for index in room.threads.indices where changes.clearsThreadMarks.contains(room.threads[index].root) {
+            room.threads[index].isMarkedUnread = false
+        }
+        return room
+    }
 
     /// `refused`: the server answered and said no (a 400); false when it was not reached.
-    public static func afterFailure(of reading: Reading, refused: Bool) -> Failure { .putBack(notice: false) }
+    public static func afterFailure(of reading: Reading, refused: Bool) -> Failure {
+        // Asked for by hand: the reader is told. Seen in passing: no notice, and a receipt the
+        // server refuses would be refused again.
+        guard case .seen = reading else { return .putBack(notice: true) }
+        return refused ? .putBack(notice: false) : .sendLater
+    }
 
     // MARK: Seen
 
     /// A post is seen when its bottom edge is on screen, its timeline is in front, the app is
     /// active and the list is at rest. `bottom` and `screen` in the same coordinates, growing downwards.
-    public static func isSeen(bottom: CGFloat, screen: ClosedRange<CGFloat>, isInFront: Bool, isActive: Bool, isAtRest: Bool) -> Bool { false }
+    public static func isSeen(bottom: CGFloat, screen: ClosedRange<CGFloat>, isInFront: Bool, isActive: Bool, isAtRest: Bool) -> Bool {
+        isInFront && isActive && isAtRest && screen.contains(bottom)
+    }
 
     /// Whether what is seen now counts as read, or the reader only came past. `isAtEnd`: the newest
     /// post is on screen. `hasScrolled`: the reader has moved the list since arriving.
-    public static func reads(after arrival: Arrival, isAtEnd: Bool, hasScrolled: Bool) -> Bool { true }
+    public static func reads(after arrival: Arrival, isAtEnd: Bool, hasScrolled: Bool) -> Bool {
+        switch arrival {
+        case .readPosition, .notification: true
+        case .loading: false
+        case .fallback: isAtEnd && hasScrolled
+        case .search: isAtEnd
+        }
+    }
 
     // MARK: The start line
 
     /// The start line from the account data `de.iphoneblog.read_base`, and what to write: nil when
     /// the account data has one already.
-    public static func readBase(stored: [String: Any]?, now: Date) -> (base: Date, write: [String: Any]?) { (.distantPast, nil) }
+    public static func readBase(stored: [String: Any]?, now: Date) -> (base: Date, write: [String: Any]?) {
+        if let ts = stored?["ts"] as? NSNumber { return (Date(timeIntervalSince1970: ts.doubleValue / 1000), nil) }
+        return (now, ["ts": Int64((now.timeIntervalSince1970 * 1000).rounded())])
+    }
 }
 
 /// Reads the start line, and writes it when this is the first client to look (C53).
@@ -257,15 +453,27 @@ public nonisolated enum ChatReadBase {
     /// server time from the first sync; `clock`, the device's, only without one. Nil when the start
     /// line is not known: the server was not reached.
     public static func settle(newestEvent: Date?, clock: Date, load: () async throws -> [String: Any]?,
-                              save: ([String: Any]) async throws -> Void) async -> Date? { nil }
+                              save: ([String: Any]) async throws -> Void) async -> Date? {
+        do {
+            let line = ChatNews.readBase(stored: try await load(), now: newestEvent ?? clock)
+            if let write = line.write { try await save(write) }
+            return line.base
+        } catch {
+            return nil
+        }
+    }
 }
 
 /// Which posts light up: each new one once per visit (C21). A visit is one opening of a screen.
 public nonisolated struct ChatNewsFlash: Sendable {
+    private var lit: Set<String> = []
+
     public init() { }
 
     /// The posts of `seen` that light up now.
-    public mutating func lights(seen: [String], new: Set<String>) -> [String] { [] }
+    public mutating func lights(seen: [String], new: Set<String>) -> [String] {
+        seen.filter { new.contains($0) && lit.insert($0).inserted }
+    }
 }
 
 /// Receipts of what was read without a network, kept until the server has them (C45).
@@ -286,12 +494,48 @@ public nonisolated struct ChatReceiptQueue: Equatable, Sendable {
     public init() { }
 
     /// Reads back what `stored` wrote, after a restart.
-    public init(stored: Data) { }
+    public init(stored: Data) {
+        waiting = ((try? JSONDecoder().decode([Stored].self, from: stored)) ?? []).map(\.entry)
+    }
 
-    public var stored: Data { Data() }
+    public var stored: Data { (try? JSONEncoder().encode(waiting.map(Stored.init))) ?? Data() }
 
-    public mutating func add(_ entry: Entry) { }
+    public mutating func add(_ entry: Entry) {
+        guard let index = index(of: entry) else { return waiting.append(entry) }
+        if let old = waiting[index].receipt.time, let new = entry.receipt.time, new <= old { return }
+        waiting[index] = entry
+    }
 
     /// The server took it (or a further one of the same room and scope).
-    public mutating func sent(_ entry: Entry) { }
+    public mutating func sent(_ entry: Entry) {
+        guard let index = index(of: entry) else { return }
+        let old = waiting[index].receipt
+        guard old.eventID == entry.receipt.eventID || old.time.flatMap({ old in entry.receipt.time.map { $0 >= old } }) == true else { return }
+        waiting.remove(at: index)
+    }
+
+    private func index(of entry: Entry) -> Int? {
+        waiting.firstIndex { $0.roomID == entry.roomID && $0.receipt.scope == entry.receipt.scope }
+    }
+
+    /// `thread`: as Matrix writes it, "main" or a root; nil without a thread.
+    private nonisolated struct Stored: Codable {
+        let room: String, thread: String?, event: String, time: Date?
+
+        init(_ entry: Entry) {
+            room = entry.roomID
+            event = entry.receipt.eventID
+            time = entry.receipt.time
+            thread = switch entry.receipt.scope {
+            case .main: "main"
+            case .thread(let root): root
+            case .unthreaded: nil
+            }
+        }
+
+        var entry: Entry {
+            let scope: ChatNews.Scope = thread.map { $0 == "main" ? .main : .thread($0) } ?? .unthreaded
+            return Entry(roomID: room, receipt: .init(scope, eventID: event, time: time))
+        }
+    }
 }
