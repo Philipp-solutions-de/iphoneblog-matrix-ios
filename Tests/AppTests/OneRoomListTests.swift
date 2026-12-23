@@ -71,4 +71,21 @@ final class OneRoomListTests: XCTestCase {
         XCTAssertEqual(RoomSummary.fallback(room), .dot)
         XCTAssertEqual(RoomSummary.fallback(nil), .none)
     }
+
+    /// The marks' own request does not come through (ios#551): the room list's counts keep the dots alive.
+    @MainActor
+    func testWithoutAnAnswerTheRoomListsCountsMakeTheDot() {
+        let store = ChatNewsStore(around: .init())
+        var room = RoomSummary(id: "!a:x", name: "a", isDirect: false)
+        XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .none)
+        room.unreadMessages = 2
+        XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .dot)
+        room.unreadMentions = 1
+        XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .mentions(1))
+        var feed = ChatNewsFeed(userID: "@me:x")
+        feed.setReadBase(Date(timeIntervalSince1970: 0))
+        _ = feed.sync(["rooms": [room.id: ["timeline": [[String: Any]]()]]])
+        store.show(feed, rooms: [room.id])
+        XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .none, "its answer wins once it is there")
+    }
 }
