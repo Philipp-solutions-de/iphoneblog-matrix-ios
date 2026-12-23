@@ -117,15 +117,15 @@ final class EpisodePageUITests: XCTestCase {
         pause(app)
         let title = app.staticTexts["episode.title"].label
         let composer = try openComments(app)
+        // Before the keyboard: with it up, the comments cover the video, which plays on beneath.
+        tapPlayer(app, "player.playPause")
+        let paused = app.buttons.matching(NSPredicate(format: "identifier == 'player.playPause' AND label == 'Abspielen'")).firstMatch
+        XCTAssertTrue(paused.waitForNonExistence(timeout: 10), "the video does not play on")
         composer.tap()
         XCTAssertTrue(waitUntil(timeout: 5) { self.hasFocus(composer) }, "the text field does not take the keyboard")
         let draft = "Entwurf \(UUID().uuidString.prefix(6))"
         composer.typeText(draft)
         save("comment-1-typed")
-
-        tapPlayer(app, "player.playPause")
-        let paused = app.buttons.matching(NSPredicate(format: "identifier == 'player.playPause' AND label == 'Abspielen'")).firstMatch
-        XCTAssertTrue(paused.waitForNonExistence(timeout: 10), "the video does not play on")
         // The sample runs 40 s; then the countdown's five would pass.
         XCTAssertTrue(paused.waitForExistence(timeout: 90), "the video does not end")
         sleep(10)
@@ -159,7 +159,12 @@ final class EpisodePageUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 5) { self.hasFocus(composer) }, "the text field does not take the keyboard")
         let draft = "Entwurf \(UUID().uuidString.prefix(6))"
         composer.typeText(draft)
+        app.buttons["Schließen"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["episode.comments.sheet"].waitForNonExistence(timeout: 5), "the comments stayed")
+        composer = try openComments(app)
+        XCTAssertTrue(waitUntil(timeout: 10) { composer.value as? String == draft }, "the comment is gone after closing the comments")
 
+        // Without the keyboard the player is free above the comments.
         tapPlayer(app, "player.next")
         XCTAssertTrue(waitUntil(timeout: 10) { app.staticTexts["episode.title"].label != title }, "the next video did not open")
         pause(app)
