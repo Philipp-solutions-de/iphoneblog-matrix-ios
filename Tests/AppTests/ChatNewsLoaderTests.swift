@@ -231,6 +231,25 @@ final class ChatNewsLoaderTests: XCTestCase {
         XCTAssertEqual(server.log, [])
     }
 
+    /// C43: what the answer brought needs no second request, and one that failed is asked again.
+    func testTheAnswerHandsTheHintOverAndAFailedOneIsMissing() async {
+        var hints: [Int] = []
+        var answer = sync([], pos: "1", base: 1)
+        answer["extensions"] = ["account_data": ["global": [["type": "de.iphoneblog.read_base", "content": ["ts": 1000]],
+                                                            ["type": "de.iphoneblog.read_hint", "content": ["ts": 77]]]]]
+        server.answers["POST sync"] = [.success(answer), .failure(Server.Refusal(status: 502)), .success(sync([], pos: "2", initial: false))]
+        let loader = loader()
+        loader.hintAnswered = { hints.append($0["ts"] as? Int ?? 0) }
+        await loader.refresh()
+        XCTAssertEqual(hints, [77])
+        let open = loader.isIncomplete
+        await loader.refresh()
+        XCTAssertTrue(loader.isIncomplete, "a later request that fails leaves something out too")
+        await loader.refresh()
+        XCTAssertEqual(loader.isIncomplete, open)
+        XCTAssertEqual(hints, [77])
+    }
+
     // MARK: Read on another device
 
     func testItLooksOnlyWhereADotShowsAndOnlyInFront() async throws {

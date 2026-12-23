@@ -32,6 +32,8 @@ final class ThreadMarks: ObservableObject {
     }
 
     private var account: Account?
+    /// Tells the account's other devices (C43).
+    var hint: ReadHint?
     /// Each room's content as last read or written, so a write keeps keys we do not know.
     private var contents: [String: [String: Any]] = [:]
     /// The rooms whose flags matter: where "Für dich" and the Threads list have threads.

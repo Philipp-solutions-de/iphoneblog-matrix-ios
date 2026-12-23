@@ -23,6 +23,8 @@ final class ReadSender {
     private let clearRoomMark: @MainActor (String) async throws -> Void
     private let clearThreadMark: @MainActor (String, String) async -> Void
     private var isSendingWaiting = false
+    /// Wraps a whole reading, so that the marks it clears are told to other devices once (C43).
+    var during: @MainActor (_ work: @MainActor () async -> Void) async -> Void = { await $0() }
 
     init(userID: String, store: ChatNewsStore, state: ReadState, defaults: UserDefaults = .standard, send: @escaping Send,
          isRefused: @escaping (Error) -> Bool, clearRoomMark: @escaping @MainActor (_ roomID: String) async throws -> Void,

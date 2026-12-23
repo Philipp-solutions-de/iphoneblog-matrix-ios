@@ -22,6 +22,8 @@ final class ChatNewsLoader {
     private let status: (Error) -> Int?
     private let clock: () -> Date
     private let threadFlags: (_ roomID: String, _ content: [String: Any]) -> Void
+    /// An answer brought the account's hint (ReadHint).
+    var hintAnswered: ((_ content: [String: Any]) -> Void)?
 
     private var feed: ChatNewsFeed
     private var position: String?

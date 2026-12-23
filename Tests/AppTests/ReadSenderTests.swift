@@ -133,6 +133,21 @@ final class ReadSenderTests: XCTestCase {
         XCTAssertEqual(notices.count, 1, "the flag did not go: said")
     }
 
+    /// C43: one reading, one hint, however many marks it clears.
+    func testAReadingIsOneActionForTheOtherDevices() async {
+        var log: [String] = []
+        marked = ["$10"]
+        store.refresh()
+        let sender = sender()
+        sender.during = { [unowned self] work in
+            log.append("begin \(cleared.count)")
+            await work()
+            log.append("end \(cleared.count)")
+        }
+        await sender.read(.room, roomID: room)
+        XCTAssertEqual(log, ["begin 0", "end 1"])
+    }
+
     func testAnotherAccountsReceiptsAreNotSent() async {
         answer = Offline()
         await sender().read(.seen("$20", root: nil), roomID: room)

@@ -141,4 +141,23 @@ final class ChatNewsStoreTests: XCTestCase {
         store.refresh()
         XCTAssertNil(store.newMention(roomID: room, root: "$10"), "read: the thread opens at its first new reply")
     }
+
+    /// A thread too old to be loaded can still carry a mark: every way of reading takes it away.
+    /// So does one before the room's first answer is here.
+    func testAMarkOnAThreadThatIsNotLoadedIsClearedToo() {
+        var feed = ChatNewsFeed(userID: "@me:x")
+        feed.setReadBase(Date(timeIntervalSince1970: 0))
+        _ = feed.sync(["rooms": ["!old:x": ["timeline": [[String: Any]]()]]])
+        for isAnswered in [true, false] {
+            let store = ChatNewsStore(around: .init(isRoomMarked: { _ in true }, markedThreads: { _ in ["$old"] }))
+            if isAnswered {
+                store.show(feed, rooms: ["!old:x"])
+                XCTAssertEqual(store.mark(roomID: "!old:x", root: "$old"), .dot)
+            }
+            for reading in [ChatNews.Reading.room, .threads, .thread("$old"), .seen("$reply", root: "$old")] {
+                XCTAssertEqual(store.changes(for: reading, roomID: "!old:x").clearsThreadMarks, ["$old"], "\(reading), answered: \(isAnswered)")
+            }
+            XCTAssertTrue(store.changes(for: .room, roomID: "!old:x").clearsRoomMark, "answered: \(isAnswered)")
+        }
+    }
 }

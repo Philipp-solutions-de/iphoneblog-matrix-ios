@@ -84,12 +84,33 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
         XCTAssertTrue(threadRead, "the thread read on the other device is still marked here")
         print("thread read elsewhere: seen after \(sent.duration(to: clock.now))")
 
+        // The room's own mark is Matrix's, and the SDK reports it: no hint.
+        sent = clock.now
+        let roomMark = "/user/\(web.path)/rooms/\(Device.encode(room.id))/account_data/m.marked_unread"
+        _ = try await web.call("PUT", roomMark, ["unread": true])
+        let roomMarked = await waitFor(15) { has(marks.mark(roomID: room.id)) }
+        XCTAssertTrue(roomMarked, "the room marked unread on the other device has no mark here")
+        print("room marked unread elsewhere: seen after \(sent.duration(to: clock.now)), \(roomMarked)")
+        _ = try await web.call("PUT", roomMark, ["unread": false])
+        let roomCleared = await waitFor(15) { !has(marks.mark(roomID: room.id)) }
+        XCTAssertTrue(roomCleared, "the room's mark cleared on the other device stays here")
+
+        // A thread's mark is ours: whoever writes it writes the hint after it.
         sent = clock.now
         let flags = "/user/\(web.path)/rooms/\(Device.encode(room.id))/account_data/de.iphoneblog.marked_unread_threads"
         _ = try await web.call("PUT", flags, ["roots": [room.message]])
-        let marked = await waitFor(60) { has(marks.mark(roomID: room.id, root: room.message)) }
-        XCTAssertTrue(marked, "marked unread on the other device, no mark here after a minute")
+        let hintPath = "/user/\(web.path)/account_data/\(ReadHint.eventType)"
+        _ = try await web.call("PUT", hintPath, ["ts": Int(Date().timeIntervalSince1970 * 1000)])
+        let marked = await waitFor(15) { has(marks.mark(roomID: room.id, root: room.message)) }
+        XCTAssertTrue(marked, "marked unread on the other device, no mark here")
         print("marked unread elsewhere: seen after \(sent.duration(to: clock.now)), \(marked)")
+
+        // The other way round: opening the marked thread here clears the mark, and says so.
+        let before = try await web.call("GET", hintPath, [:])["ts"] as? Int
+        await session.news.sender.read(.seen(room.reply, root: room.message), roomID: room.id)
+        let left = try await web.call("GET", flags, [:])["roots"] as? [String], after = try await web.call("GET", hintPath, [:])["ts"] as? Int
+        XCTAssertEqual(left, [], "the mark is still on the server")
+        XCTAssertNotEqual(before, after, "the mark was cleared without a hint")
 
         await model.signOut()
         store.delete()
