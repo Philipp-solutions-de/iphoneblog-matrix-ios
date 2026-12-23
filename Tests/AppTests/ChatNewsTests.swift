@@ -383,6 +383,27 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual(news.mark(of: done.threads[0], in: done), .none)
     }
 
+    /// A sync hands out one receipt per person and event. Where one of mine stands on the newest
+    /// event already, the unthreaded one can get lost to a client that starts later, so what is
+    /// new gets its own receipt as well.
+    func testC38OwnReceiptsGoAlongWhereOneOfMineIsOnTheNewestEvent() {
+        let readToTheEnd = makeRoom("!a:x", [post(1), post(3)], threads: [thread(1, [post(2, in: 1)])], read: [read(.main, 3)])
+        XCTAssertEqual(news.changes(for: .room, in: readToTheEnd).receipts, [read(.unthreaded, 3), read(.thread("$1"), 2)])
+        let threadRead = makeRoom("!a:x", [post(1), post(2), post(3)],
+                                  threads: [thread(1, [post(5, in: 1)]), thread(2, [post(4, in: 2)])], read: [read(.main, 1), read(.thread("$1"), 5)])
+        XCTAssertEqual(news.changes(for: .room, in: threadRead).receipts, [read(.unthreaded, 5), read(.main, 3), read(.thread("$2"), 4)])
+        XCTAssertEqual(news.mark(of: after(.room, threadRead)), .none)
+    }
+
+    /// The other way round: opening the room after that must not lay a main receipt over the
+    /// unthreaded one.
+    func testC38OpeningARoomThatIsReadSendsNothing() {
+        let room = makeRoom("!a:x", [post(1), post(3)], threads: [thread(1, [post(2, in: 1)])], read: [read(.main, 1)])
+        XCTAssertEqual(news.changes(for: .seen("$3", root: nil), in: room).receipts, [read(.main, 3)])
+        XCTAssertEqual(news.changes(for: .seen("$3", root: nil), in: after(.room, room)).receipts, [])
+        XCTAssertEqual(news.changes(for: .seen("$2", root: "$1"), in: after(.room, room)).receipts, [])
+    }
+
     func testC39AllesGelesenReadsEverythingBelow() {
         let rooms = [roomWithThreadNews,
                      makeRoom("!b:x", [post(1), post(9)], threads: [thread(1, [post(4, in: 1)], marked: true)], read: [read(.main, 1)])]
@@ -482,6 +503,21 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual([post(50, in: 1), post(101, in: 1)].map { started.state(of: $0, in: room) }, [.read, .new])
         XCTAssertEqual(started.state(of: post(70, in: 2), in: room), .new, "opened before: its own receipt decides")
         XCTAssertEqual(news.state(of: post(50, in: 1), in: room), .new, "without the start line")
+    }
+
+    /// The clients look back to 30 days before the start line and no further, so a thread with
+    /// nothing newer counts as read, whatever its own receipt says.
+    func testC53AThreadQuietSince30DaysBeforeTheStartLineIsRead() {
+        let day = 86_400
+        let started = ChatNews(account: .init(userID: me, readBase: at(Double(100 * day))))
+        let room = makeRoom("!a:x", [post(1), post(2)],
+                        threads: [thread(1, [post(10 * day, in: 1), post(69 * day, in: 1)]),
+                                  thread(2, [post(11 * day, in: 2), post(69 * day + 1, in: 2), post(71 * day, in: 2)])],
+                        read: [read(.main, 2), read(.thread("$1"), 10 * day), read(.thread("$2"), 11 * day)])
+        XCTAssertEqual(started.mark(of: room.threads[0], in: room), .none)
+        XCTAssertEqual(started.state(of: post(69 * day, in: 1), in: room), .read)
+        XCTAssertEqual(started.mark(of: room.threads[1], in: room), .dot)
+        XCTAssertEqual(started.threadsWithNews(in: room), ["$2"])
     }
 
     /// The first client writes the start line once; nobody changes it.
