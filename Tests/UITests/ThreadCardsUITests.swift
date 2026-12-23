@@ -93,14 +93,14 @@ final class ThreadCardsUITests: XCTestCase {
         app = open(["IPHONEBLOG_THREAD_LIST_LATE": "1"])
         for _ in 0..<2 { app.swipeDown(velocity: .slow); sleep(1) }
         let middle = app.windows.firstMatch.frame.height
-        let lines = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "\(stamp)"))
+        let lines = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH 'Zeile ' AND label ENDSWITH %@", "\(stamp)"))
         XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 10), "no message on screen")
         // The top line on screen, by its text: the rows are not in reading order in the tree.
-        let shown = lines.allElementsBoundByIndex.map { (text: $0.value as? String ?? "", y: $0.frame.minY) }
+        let shown = lines.allElementsBoundByIndex.map { (text: $0.label, y: $0.frame.minY) }
             .filter { $0.y > 180 && $0.y < middle - 200 }.sorted { $0.y < $1.y }
         let top = try XCTUnwrap(shown.first, "no message on screen"), before = cards(app).count
         attach(app, "late-cards-before")
-        let line = app.textViews.matching(NSPredicate(format: "value == %@", top.text)).firstMatch
+        let line = app.otherElements.matching(NSPredicate(format: "label == %@", top.text)).firstMatch
         XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app).count > before + 1 }, "the late cards did not come")
         sleep(2)
         attach(app, "late-cards-after")

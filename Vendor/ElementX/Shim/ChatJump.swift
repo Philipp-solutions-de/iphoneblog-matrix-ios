@@ -87,23 +87,26 @@ public final class ChatJump {
     }
 
     private func keepPlace() {
-        guard target == nil, let tableView, tableView.window != nil else { return }
+        guard target == nil, let tableView, tableView.window != nil,
+              let source = tableView.dataSource as? UITableViewDiffableDataSource<TimelineTableViewController.TimelineSection, TimelineItemIdentifier.UniqueID>
+        else { return }
         let offset = tableView.contentOffset.y
         // At the newest message, or as good as (TimelineTableViewController): that one stays.
         guard offset > -tableView.adjustedContentInset.top + 80 else { return }
         let top = offset + tableView.bounds.height - bars().top
         let rows = tableView.indexPathsForVisibleRows ?? []
         guard let row = rows.last(where: { tableView.rectForRow(at: $0).maxY <= top + 1 }) ?? rows.last,
-              let cell = tableView.cellForRow(at: row) else { return }
+              let item = source.itemIdentifier(for: row) else { return }
         let distance = tableView.rectForRow(at: row).maxY - offset
         sizeChanges = tableView.publisher(for: \.contentSize)
             .removeDuplicates()
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak tableView, weak cell] _ in
-                guard let tableView, let cell, !tableView.isTracking, !tableView.isDecelerating else { return }
+            .sink { [weak tableView, weak source] _ in
+                guard let tableView, !tableView.isTracking, !tableView.isDecelerating else { return }
                 tableView.layoutIfNeeded()
-                guard let row = tableView.indexPath(for: cell) else { return }
+                // By its item: all rows grow at once, and the row may be off the screen by now, its cell gone.
+                guard let row = source?.indexPath(for: item) else { return }
                 let goal = tableView.rectForRow(at: row).maxY - distance
                 if abs(goal - tableView.contentOffset.y) > 0.5 { tableView.contentOffset.y = goal }
             }

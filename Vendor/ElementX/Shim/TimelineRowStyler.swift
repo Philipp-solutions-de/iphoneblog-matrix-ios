@@ -78,9 +78,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
     @ObservedObject private var headerRoots = ChatHeaderRoots.shared
     @ObservedObject private var threadRoots = ChatThreadRoots.shared
 
-    /// The thread the server lists under this message (hub#198); a deleted message has none.
+    /// The thread the server lists under this message (hub#198).
     private var listedThread: ChatThreadRoots.Thread? {
-        guard !(timelineItem is RedactedRoomTimelineItem), let eventID = timelineItem.id.eventID else { return nil }
+        guard let eventID = timelineItem.id.eventID else { return nil }
         return threadRoots.thread(roomID: context.viewState.roomID, rootEventID: eventID)
     }
 
@@ -371,8 +371,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
         // the repliers from the server. Before, only .loaded showed one, and a thread whose
         // replies came hours later had no card at all in the channel (#bugs, 2026-12-06).
         // A message from the device's store often comes without its thread: the server's list says
-        // it then (ChatThreadRoots, hub#198).
-        if context.viewState.areThreadsEnabled, !context.viewState.timelineKind.isThread {
+        // it then (ChatThreadRoots, hub#198). A deleted message has no card, whoever knows a thread.
+        if !(timelineItem is RedactedRoomTimelineItem), context.viewState.areThreadsEnabled, !context.viewState.timelineKind.isThread {
             let summary = timelineItem.properties.threadSummary
             let listed = listedThread
             if summary != nil || listed != nil {
