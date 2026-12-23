@@ -340,6 +340,8 @@ public enum ChatKitLinks {
     /// Opens a link that is none of the app's own screens where the reader's setting says
     /// (App/Sources/Navigation/LinkOpener.swift); false for a chat link or a person's.
     @MainActor public static var openOutside: (@MainActor (URL) -> Bool)?
+    /// Whether the app opens this link nowhere (a way to buy #one, App Review 3.1.3(f)).
+    @MainActor public static var opensNothing: (@MainActor (URL) -> Bool)?
 
     /// For our views in a hosting controller of their own, which do not inherit the app's
     /// `openURL`: a picture's caption, the notice before the first post (hub#190).

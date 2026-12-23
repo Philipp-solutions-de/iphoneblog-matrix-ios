@@ -141,9 +141,11 @@ articles, descriptions and search. "Links öffnen" on Ich, kept on the device, p
 the app (`SFSafariViewController`, the default) or Safari. Whatever it says: a way to buy opens
 nothing, chat links and people open in the app, and mail, phone, App Store and Maps links go to iOS.
 With "In der App", an installed app that owns a link (YouTube) still gets it
-(`universalLinksOnly`), and a page of the blog opens in `BlogPageSheet`. Other people's sites never
-open in a web view of ours, so the app cannot see the page, what is typed there or its cookies;
-opened addresses are not logged or counted, and the clipboard is not read.
+(`universalLinksOnly`), and a page of the blog opens in `BlogPageSheet`. A video's card in the chat
+is the exception: it keeps LinkPresentation's own tap and plays in the card, unless it leads to a
+way to buy. Other people's sites never open in a web view of ours, so the app cannot see the page,
+what is typed there or its cookies; opened addresses are not logged or counted, and the clipboard is
+not read.
 
 **An article's video plays in its card** (Thorsten, 2026-11-20; the field in the WordPress repo's
 blog-card-video.md). The discussion's header shows the poster (the card's image without one)
