@@ -351,6 +351,15 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual(news.changes(for: .seen("$3", root: "$2"), in: answered).receipts, [read(.thread("$2"), 3)])
     }
 
+    /// A receipt reads what came before it as well: a first post seen in its thread must not read
+    /// the messages above it in the room.
+    func testTheFirstPostSeenInItsThreadReadsNothingElseInTheRoom() {
+        let room = makeRoom("!a:x", [post(1), post(2), post(3)], threads: [thread(3, [post(4, in: 3)])], read: [read(.main, 1)])
+        XCTAssertEqual(news.changes(for: .seen("$3", root: "$3"), in: room).receipts, [])
+        let next = makeRoom("!a:x", [post(1), post(3)], read: [read(.main, 1)])
+        XCTAssertEqual(news.changes(for: .seen("$3", root: "$3"), in: next).receipts, [read(.main, 3)])
+    }
+
     // MARK: Something arrives while I am there
 
     func testC35TheButtonCountsWhatIsNew() {
