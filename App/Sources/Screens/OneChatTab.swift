@@ -780,8 +780,11 @@ private struct LensHold: UIGestureRecognizerRepresentable {
     /// The hold's state, and where the finger is along the row, also when the row is scrolled.
     let handle: (UIGestureRecognizer.State, CGFloat) -> Void
 
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let press = UILongPressGestureRecognizer()
+        press.delegate = context.coordinator
         press.minimumPressDuration = 0.25
         press.isEnabled = isOn
         return press
@@ -794,6 +797,21 @@ private struct LensHold: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
         handle(press.state, context.converter.localLocation.x)
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Beside the pill's own button, which has the touch as well: without this the hold never
+        /// begins. Never beside the scrolling.
+        func gestureRecognizer(_ press: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other is UIPanGestureRecognizer)
+        }
+
+        /// The row scrolls only once the hold has given up, so a drag after the hold moves the lens.
+        func gestureRecognizer(_ press: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
     }
 }
 
