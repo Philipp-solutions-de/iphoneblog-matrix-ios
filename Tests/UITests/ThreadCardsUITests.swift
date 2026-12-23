@@ -63,4 +63,47 @@ final class ThreadCardsUITests: XCTestCase {
         XCTAssertTrue(card(app, "5 Antworten").waitForExistence(timeout: 15), "no card on the old message after the app was closed: \(cards(app))")
         attach(app, "thread-cards-old")
     }
+
+    /// The first start after an update: the device has the messages, the list of threads comes
+    /// later. The reader, a few screens up, keeps their place while the cards appear.
+    func testLateCardsDoNotMoveTheReader() throws {
+        let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
+        addTeardownBlock { me.signOut(); anna.signOut() }
+        let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
+        let stamp = Int.random(in: 10000...99999)
+        let room = try me.createRoom("Karten spät \(stamp)")
+        try me.addChild(room, toSpace: space, order: "zz\(stamp)")
+        addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
+        try anna.join(room)
+        for n in 1...30 {
+            let root = try anna.send("Zeile \(n) \(stamp)", in: room)
+            if n.isMultiple(of: 2) { try me.send("Antwort", in: room, thread: root) }
+        }
+        func open(_ more: [String: String] = [:]) -> XCUIApplication {
+            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room].merging(more) { $1 }, fresh: true)
+            XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the channel did not open")
+            return app
+        }
+        var app = open()
+        XCTAssertTrue(card(app, "1 Antwort").waitForExistence(timeout: 60), "no card at the first opening")
+        for _ in 0..<4 { app.swipeDown(); sleep(1) }
+        sleep(3) // the SDK writes its store
+        app.terminate()
+
+        app = open(["IPHONEBLOG_THREAD_LIST_LATE": "1"])
+        for _ in 0..<2 { app.swipeDown(velocity: .slow); sleep(1) }
+        let middle = app.windows.firstMatch.frame.height
+        let lines = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "\(stamp)"))
+        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 10), "no message on screen")
+        // The top line on screen, by its text: the rows are not in reading order in the tree.
+        let shown = lines.allElementsBoundByIndex.map { (text: $0.value as? String ?? "", y: $0.frame.minY) }
+            .filter { $0.y > 180 && $0.y < middle - 200 }.sorted { $0.y < $1.y }
+        let top = try XCTUnwrap(shown.first, "no message on screen"), before = cards(app).count
+        attach(app, "late-cards-before")
+        let line = app.textViews.matching(NSPredicate(format: "value == %@", top.text)).firstMatch
+        XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app).count > before + 1 }, "the late cards did not come")
+        sleep(2)
+        attach(app, "late-cards-after")
+        XCTAssertEqual(line.frame.minY, top.y, accuracy: 3, "the reader's message moved")
+    }
 }

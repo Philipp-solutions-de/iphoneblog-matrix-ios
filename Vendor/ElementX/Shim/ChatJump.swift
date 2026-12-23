@@ -40,6 +40,7 @@ public final class ChatJump {
         self.tableView = tableView
         self.indexPath = indexPath
         self.bars = bars
+        Self.timelines.add(self)
     }
 
     // MARK: The maths
@@ -68,6 +69,51 @@ public final class ChatJump {
     public nonisolated static func glideStart(from start: CGFloat, to goal: CGFloat, height: CGFloat) -> CGFloat {
         guard abs(goal - start) > height else { return start }
         return goal + (start < goal ? -height : height) / 2
+    }
+
+    // MARK: Keeping the reader's place
+
+    /// The timelines on screen whose reader has scrolled or came to a message. One without a jump
+    /// of its own yet stands at its newest message, which stays by itself (the table is flipped).
+    private static let timelines = NSHashTable<ChatJump>.weakObjects()
+
+    static var isScrolling: Bool {
+        timelines.allObjects.contains { $0.tableView.map { $0.isTracking || $0.isDecelerating } ?? false }
+    }
+
+    /// Many rows are about to grow at once: thread cards that came late (ChatThreadRoots). The top
+    /// message on screen stays where it is, instead of moving up by all that grows below it.
+    static func keepPlaces() {
+        for timeline in timelines.allObjects { timeline.keepPlace() }
+    }
+
+    private func keepPlace() {
+        guard target == nil, let tableView, tableView.window != nil else { return }
+        let offset = tableView.contentOffset.y
+        // At the newest message, or as good as (TimelineTableViewController): that one stays.
+        guard offset > -tableView.adjustedContentInset.top + 80 else { return }
+        let top = offset + tableView.bounds.height - bars().top
+        let rows = tableView.indexPathsForVisibleRows ?? []
+        guard let row = rows.last(where: { tableView.rectForRow(at: $0).maxY <= top + 1 }) ?? rows.last,
+              let cell = tableView.cellForRow(at: row) else { return }
+        let distance = tableView.rectForRow(at: row).maxY - offset
+        sizeChanges = tableView.publisher(for: \.contentSize)
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak tableView, weak cell] _ in
+                guard let tableView, let cell, !tableView.isTracking, !tableView.isDecelerating else { return }
+                tableView.layoutIfNeeded()
+                guard let row = tableView.indexPath(for: cell) else { return }
+                let goal = tableView.rectForRow(at: row).maxY - distance
+                if abs(goal - tableView.contentOffset.y) > 0.5 { tableView.contentOffset.y = goal }
+            }
+        holdEnd?.cancel()
+        holdEnd = Task { [weak self] in
+            try? await Task.sleep(for: Self.hold)
+            guard !Task.isCancelled else { return }
+            self?.cancel()
+        }
     }
 
     // MARK: Jumping

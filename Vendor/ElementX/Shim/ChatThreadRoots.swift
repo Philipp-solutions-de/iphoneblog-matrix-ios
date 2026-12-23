@@ -91,7 +91,8 @@ final class ChatThreadRoots: ObservableObject {
 
     private let folder: URL
     /// Before the first request, so the channel's own loading goes first; after a failed one.
-    private let delay: Duration, retry: Duration
+    private var delay: Duration
+    private let retry: Duration
     private let now: () -> Date
     /// Reads one page (room, token); nil when the server did not answer.
     private var fetch: ((String, String?) async -> Page?)?
@@ -103,6 +104,7 @@ final class ChatThreadRoots: ObservableObject {
     private var pages: [String: Int] = [:]
     private var lastRoom: String?
     private var foreground: AnyCancellable?
+    private var showing: Task<Void, Never>?
     private let disk = DispatchQueue(label: "thread-lists", qos: .utility)
 
     init(folder: URL, delay: Duration = .seconds(1), retry: Duration = .seconds(15), now: @escaping () -> Date = { .now }) {
@@ -239,9 +241,21 @@ final class ChatThreadRoots: ObservableObject {
         var list = list(roomID)
         let before = list.threads
         change(&list, page)
-        if before != list.threads { objectWillChange.send() }
         keep(list, roomID)
+        if before != list.threads { show() }
         return page
+    }
+
+    /// The rows draw their new cards. Not under a scrolling finger, and the message the reader
+    /// looks at stays in its place.
+    private func show() {
+        guard showing == nil else { return }
+        showing = Task {
+            for _ in 0..<50 where ChatJump.isScrolling { try? await Task.sleep(for: .milliseconds(100)) }
+            showing = nil
+            ChatJump.keepPlaces()
+            objectWillChange.send()
+        }
     }
 
     // MARK: On the device
@@ -336,6 +350,14 @@ nonisolated extension ChatThreadRoots.Page {
 extension ChatThreadRoots {
     /// Reads the lists with the account's client.
     func attach(client: Client, userID: String) {
+        #if DEBUG
+        // UI tests: no list from the last start, and the new one comes while the test looks.
+        if ProcessInfo.processInfo.environment["IPHONEBLOG_THREAD_LIST_LATE"] == "1" {
+            forget()
+            flush()
+            delay = .seconds(20)
+        }
+        #endif
         attach(userID: userID) { roomID, from in
             guard let session = try? client.session(),
                   let request = MatrixREST.request(homeserver: client.homeserver(), path: Page.path(roomID: roomID, from: from),
