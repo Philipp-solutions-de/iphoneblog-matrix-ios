@@ -178,6 +178,7 @@ public final class ChatKitSession {
         ChatPostingNotice.shared.client = client
         ChatReadStart.removeStoredPositions()
         clientProxy = try ChatClientProxy(client: client)
+        ChatThreadRoots.shared.attach(client: client, userID: clientProxy.userID)
         userSession = ChatUserSession(clientProxy: clientProxy, userSettings: settings)
         self.roomListService = roomListService
         emojiProvider = EmojiProvider(userSettings: settings)
@@ -371,8 +372,11 @@ public enum ChatKitContacts {
 /// than the repliers shown beside it, so "Noch keine Antworten" appears only for a thread with
 /// no replies and no repliers.
 public enum ChatThreadCount {
-    public static func replies(server: Int?, timeline: Int, repliers: Int) -> Int {
-        max(server ?? timeline, repliers)
+    /// `server`: just asked for this thread. Until then the larger of what the timeline has and
+    /// what the room's list of threads said (`listed`, ChatThreadRoots): the SDK counts only the
+    /// replies on the device, so an old thread with one new reply read "1 Antwort" (hub#198).
+    public static func replies(server: Int?, timeline: Int, listed: Int? = nil, repliers: Int) -> Int {
+        max(server ?? max(timeline, listed ?? 0), repliers)
     }
 
     /// Whether a message in the channel gets a thread card. The SDK can hold a thread summary
