@@ -218,7 +218,8 @@ service does not answer, the places stay on the device and go up later. A start 
 chips holds every #one room from the server, each with its unread count, "@" for a mention and
 99+ as the cap. A tap opens a room; a swipe scrolls the bar and never changes the room; a hold
 with a drag along the bar (the lens, not with Reduce Motion) opens the room under the finger. A
-teal dot at the bar's edge marks a room with news out of sight.
+teal dot at the bar's edge marks a room with news out of sight. In an iPad window the back button
+stands beside the window's own controls (`clearOfWindowControls`, as on the video page).
 The open room sits under the bar and shows no title of its own; the tab opens the last
 room read (`Router.currentRoomID`, forgotten on sign-out). The bar's counts and dots are the
 way to the next room with news; there is no "Weiter" bar over the room (Thorsten, 2026-11-20).

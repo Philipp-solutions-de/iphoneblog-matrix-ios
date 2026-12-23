@@ -564,6 +564,9 @@ private struct RoomBar: View {
                 pills
             }
         }
+        // Beside the window's controls in a small iPad window, which lay over the chevron. On the
+        // whole row, so the pills give the room: on the button alone it slid under the first pill.
+        .clearOfWindowControls()
         // A gap under the status bar (2026-12-07); inside the fade, which still runs up behind it.
         .padding(.top, 15)
         // "Double glass" as in Mail's top area
