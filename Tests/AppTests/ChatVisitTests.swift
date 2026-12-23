@@ -134,4 +134,91 @@ final class ChatVisitTests: XCTestCase {
         visit.timeline(holds: ids(5...40), isSwapping: false)
         XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40"), .init())
     }
+
+    // MARK: More came than fits (C34, C36)
+
+    /// The list stood at its end and stayed there while the app was away or a gap closed: the
+    /// newest post is on screen, and nobody saw those above it.
+    func testMoreThanFitsAtTheEndGoesToTheFirstNewPost() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        let back = visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41")
+        XCTAssertEqual(back, .init(goesTo: "$41"), "60 posts came, six are on screen")
+        XCTAssertEqual(visit.arrival, .readPosition)
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41"), .init(), "on its way")
+        visit.landed(on: "$41")
+        XCTAssertEqual(visit.look(rows: rows(newest: 46), visible: screen, newest: "$100", firstNew: "$41").reads, "$46")
+        // The reader goes to the end: that reads everything (C30).
+        visit.scrolled()
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$47").reads, "$100")
+    }
+
+    func testAfterAGapAtTheEndItGoesToTheFirstNewPostToo() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 20), visible: screen, newest: "$20")
+        visit.timeline(holds: ids(81...100), isSwapping: false)
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$21").goesTo, "$21")
+    }
+
+    func testNewsThatFitsAtTheEndIsReadWithoutAJump() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        XCTAssertEqual(visit.look(rows: rows(newest: 43), visible: screen, newest: "$43", firstNew: "$41"),
+                       .init(seen: ["$43", "$42", "$41", "$40", "$39", "$38"], reads: "$43"))
+    }
+
+    /// The reader's own post reads what stands before it, so nothing is new.
+    func testTheReadersOwnPostAsTheNewestIsNoReasonToGoBack() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: nil).reads, "$100")
+    }
+
+    /// Coming to the end by hand is not standing there; nor is a room that opened there for want
+    /// of a place, where the button leads to the news (C23).
+    func testOnlyAListThatStoodAtTheEndGoesBack() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        visit.scrolled()
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
+
+        var lost = ChatVisitRule(arrival: .fallback)
+        for _ in 0..<2 {
+            let look = lost.look(rows: rows(newest: 40), visible: screen, newest: "$40", firstNew: "$5")
+            XCTAssertNil(look.goesTo)
+            XCTAssertNil(look.reads)
+        }
+    }
+
+    // MARK: How long a room waits
+
+    /// A dead network: a request that never answers holds nothing up.
+    @MainActor
+    func testARequestThatNeverAnswersDoesNotHoldTheRoom() async {
+        func opens(known: String?, refresh: @escaping @MainActor () async -> Void, ask: @escaping @MainActor () async -> String) async -> String?? {
+            var start: String??
+            let isOpen = expectation(description: "open")
+            Task {
+                start = .some(await ChatOpeningWait.start(quick: .milliseconds(100), limit: .milliseconds(300), refresh: refresh,
+                                                          known: { known }, ask: ask))
+                isOpen.fulfill()
+            }
+            await fulfillment(of: [isOpen], timeout: 3)
+            return start
+        }
+        let never: @MainActor () async -> Void = { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
+        let atKnown = await opens(known: "$5", refresh: never, ask: { "$6" })
+        XCTAssertEqual(atKnown, .some("$5"), "the marks know the first new post")
+        let asked = await opens(known: nil, refresh: never, ask: { "$6" })
+        XCTAssertEqual(asked, .some("$6"))
+        let nothing = await opens(known: nil, refresh: { }, ask: { await never(); return "$6" })
+        XCTAssertEqual(nothing, .some(nil), "no answer: at the end, reading nothing")
+    }
+
+    /// Another screen can cover the room for longer than the first tries last.
+    func testACoveredListIsLookedAtAgainWhenItShows() {
+        XCTAssertEqual(ChatOpeningWait.pause(round: 0, isInWindow: false), .milliseconds(200))
+        XCTAssertEqual(ChatOpeningWait.pause(round: 5_000, isInWindow: true), .seconds(1), "still there, under something")
+        XCTAssertNil(ChatOpeningWait.pause(round: 150, isInWindow: false), "gone; its return starts a new look")
+    }
 }

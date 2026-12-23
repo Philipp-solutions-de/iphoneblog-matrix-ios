@@ -267,6 +267,26 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(away) }, "back in front, on screen, and not read")
     }
 
+    /// The room stood at its end, and more came meanwhile than fits: back in front it goes to the
+    /// first new post, and what nobody saw stays new.
+    func testC36MoreThanFitsWhileAwayIsNotReadAtOnce() throws {
+        let rig = try RedDotsRig(self, room: "Stapel")
+        try rig.anna.send(text(1, rig), in: rig.room)
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen(self.text(1, rig), app) }, "the room does not show its post")
+        sleep(3) // it stands at its end, read
+        XCUIDevice.shared.press(.home)
+        var ids: [String] = []
+        for n in 2...41 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        app.activate()
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isOnScreen(self.text(2, rig), app) }, "it does not go to the first new post")
+        XCTAssertTrue(app.descendants(matching: .any)["timeline.readMarker"].exists, "no \"Neu\" line above it")
+        attach(app, "dots-back-to-many")
+        assertStays(for: 5, "posts nobody saw are read") { rig.isNew(ids[39]) }
+        app.buttons["room.jumpToEnd"].tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[39]) }, "at the end, and not read")
+    }
+
     /// Read without a network: gone here at once, and on the server once the network is back,
     /// after a restart too.
     func testC45ReadOfflineArrivesAfterARestart() throws {

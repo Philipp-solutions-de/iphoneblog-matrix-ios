@@ -30,7 +30,8 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
             let id = try XCTUnwrap(made["room_id"] as? String)
             try await web.join(id)
             let message = try await writer.send("Im Raum", in: id)
-            rooms.append((id, message, try await writer.send("Im Thread", in: id, root: message)))
+            let reply = try await writer.send("Im Thread", in: id, root: message)
+            rooms.append((id: id, message: message, reply: reply))
         }
         let room = rooms[0]
 
@@ -49,6 +50,13 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
         // Idle: what the start brought has settled.
         try await Task.sleep(for: .seconds(5))
 
+        // The receipt itself, in the SDK's own store: not there before, there after the read.
+        func stored(_ thread: ReadThread, _ event: String) async -> Bool {
+            await ReadState.shared.receipts?(room.id, thread).contains(event) == true
+        }
+        let earlyMain = await stored(.main, room.message), earlyThread = await stored(.thread(room.message), room.reply)
+        XCTAssertFalse(earlyMain || earlyThread, "read before anybody read it")
+
         // One look over all these places, as the phone does it every few seconds.
         let places = marks.placesWithNews
         var spent = rusage(), before = rusage()
@@ -62,6 +70,8 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
         var sent = clock.now
         try await web.read(room.message, in: room.id, thread: "main")
         let roomRead = await waitFor(15) { marks.newCount(roomID: room.id, root: nil) == 0 }
+        let mainStored = await stored(.main, room.message)
+        XCTAssertTrue(mainStored, "the room's receipt is not in the SDK's store")
         XCTAssertTrue(roomRead, "the room read on the other device is still new here")
         print("room read elsewhere: seen after \(sent.duration(to: clock.now))")
         XCTAssertTrue(has(marks.mark(roomID: room.id, root: room.message)), "the room's receipt read its thread")
@@ -69,6 +79,8 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
         sent = clock.now
         try await web.read(room.reply, in: room.id, thread: room.message)
         let threadRead = await waitFor(15) { !has(marks.mark(roomID: room.id, root: room.message)) && !has(marks.mark(roomID: room.id)) }
+        let threadStored = await stored(.thread(room.message), room.reply)
+        XCTAssertTrue(threadStored, "the thread's receipt is not in the SDK's store")
         XCTAssertTrue(threadRead, "the thread read on the other device is still marked here")
         print("thread read elsewhere: seen after \(sent.duration(to: clock.now))")
 
@@ -105,10 +117,11 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
         var path: String { Self.encode(userID) }
 
         init(server: String, user: String, password: String) async throws {
-            self.server = server.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            let json = try await Self.request(self.server, "POST", "/login", [
+            let base = server.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let json = try await Self.request(base, "POST", "/login", [
                 "type": "m.login.password", "identifier": ["type": "m.id.user", "user": user], "password": password,
             ], token: nil)
+            self.server = base
             token = try XCTUnwrap(json["access_token"] as? String)
             userID = try XCTUnwrap(json["user_id"] as? String)
         }

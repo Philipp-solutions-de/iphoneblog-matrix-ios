@@ -29,10 +29,13 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         public var seen: [String] = []
         /// The post to read up to.
         public var reads: String?
+        /// The post to go to instead of reading: more came than fits on the screen.
+        public var goesTo: String?
 
-        public init(seen: [String] = [], reads: String? = nil) {
+        public init(seen: [String] = [], reads: String? = nil, goesTo: String? = nil) {
             self.seen = seen
             self.reads = reads
+            self.goesTo = goesTo
         }
     }
 
@@ -95,7 +98,8 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     ///   - rows: the posts with a row on screen, newest first.
     ///   - visible: what the bars leave of the screen.
     ///   - newest: the newest post there is; nil while the timeline does not reach the end.
-    public mutating func look(rows: [Row], visible: ClosedRange<CGFloat>, newest: String?) -> Look {
+    ///   - firstNew: the oldest new post there is, on screen or not.
+    public mutating func look(rows: [Row], visible: ClosedRange<CGFloat>, newest: String?, firstNew: String? = nil) -> Look {
         guard target == nil else { return Look() }
         let seen = rows.filter { visible.contains($0.bottom) }.map(\.id)
         let atEnd = newest != nil && seen.contains { $0 == newest }
@@ -108,6 +112,25 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         guard ChatNews.reads(after: arrival, isAtEnd: atEnd, hasScrolled: hasScrolled) else { return Look(seen: seen) }
         if atEnd { arrival = .readPosition }
         return Look(seen: seen, reads: seen.first)
+    }
+}
+
+/// How long a screen waits before it opens.
+public enum ChatOpeningWait {
+    /// Where it opens: what is known after a short look at the receipts, else what the server says.
+    /// Nil: no answer in time.
+    public static func start<Start: Sendable>(quick: Duration = .seconds(1), limit: Duration = .seconds(5),
+                                              refresh: @escaping @MainActor () async -> Void, known: @MainActor () -> Start?,
+                                              ask: @escaping @MainActor () async -> Start) async -> Start? {
+        await refresh()
+        if let known = known() { return known }
+        return await ask()
+    }
+
+    /// Until the next try to look at a list that is not in sight: nil once its screen is gone, whose
+    /// return starts a new look.
+    public static func pause(round: Int, isInWindow: Bool) -> Duration? {
+        round < 150 ? .milliseconds(200) : nil
     }
 }
 
