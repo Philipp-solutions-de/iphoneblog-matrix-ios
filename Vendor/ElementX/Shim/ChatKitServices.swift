@@ -22,7 +22,8 @@ final class ChatClientProxy: ClientProxyProtocol {
     init(client: Client) throws {
         self.client = client
         userID = try client.userId()
-        mediaLoader = MediaLoader(client: client)
+        // Small avatars as the server's square crop (AvatarThumb.swift, hub#151).
+        mediaLoader = AvatarThumbLoader(base: MediaLoader(client: client), client: client)
     }
 
     var homeserverReachabilityPublisher: CurrentValuePublisher<HomeserverReachability, Never> {
@@ -104,4 +105,39 @@ final class ChatUserSession: UserSessionProtocol, @unchecked Sendable {
 struct ChatOrientationManager: OrientationManagerProtocol {
     func setOrientation(_ orientation: UIInterfaceOrientationMask) { }
     func lockOrientation(_ orientation: UIInterfaceOrientationMask) { }
+}
+
+/// Element X's media loader, with avatars of at most 96 pixels as the server's square crop
+/// (AvatarThumb.swift, hub#151). An avatar is a square thumbnail of an address without a mime type:
+/// LoadableAvatarImage makes its source from the bare address, a message's picture carries its
+/// type. Anything else, and a crop that fails, loads through Element X's loader as before.
+nonisolated final class AvatarThumbLoader: MediaLoaderProtocol {
+    private let base: MediaLoaderProtocol
+    private let client: Client
+
+    init(base: MediaLoaderProtocol, client: Client) {
+        self.base = base
+        self.client = client
+    }
+
+    static func isAvatar(_ source: MediaSourceProxy, width: UInt, height: UInt) -> Bool {
+        source.mimeType == nil && AvatarThumb.serves(width: width, height: height)
+    }
+
+    func loadMediaContentForSource(_ source: MediaSourceProxy) async throws -> Data {
+        try await base.loadMediaContentForSource(source)
+    }
+
+    func loadMediaThumbnailForSource(_ source: MediaSourceProxy, width: UInt, height: UInt) async throws -> Data {
+        if Self.isAvatar(source, width: width, height: height), let url = source.url,
+           let data = await AvatarThumb.load(url.absoluteString, homeserver: client.homeserver(),
+                                            token: try? client.session().accessToken) {
+            return data
+        }
+        return try await base.loadMediaThumbnailForSource(source, width: width, height: height)
+    }
+
+    func loadMediaFileForSource(_ source: MediaSourceProxy, filename: String?) async throws -> MediaFileHandleProxy {
+        try await base.loadMediaFileForSource(source, filename: filename)
+    }
 }
