@@ -193,6 +193,12 @@ shows who holds which.
 `SIMULATOR_SLOTS` (`setup.sh --slots`, 1) counts slots under `~ci/.ci-simulator-slot` (slot n:
 `…-n`). Local runs there take no slot.
 
+**A quiet Mac.** The slots limit the simulators, not the load. Before its simulator boots, a test
+shard waits while the Mac's 1-minute load is 300 or more, for 15 minutes at most, and then starts
+with a warning on the run (`scripts/mac-runner/wait-for-quiet.sh`). The picker cannot do this:
+GitHub's API tells a runner's state, not its load. The wait holds the CI slot and does not stop
+local sessions, which have their own limits.
+
 **CI** takes its slot in the runner's hooks: `setup.sh` installs `simulator-slot.sh` as every
 instance's `/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh` (named in each
 instance's `.env`). Before a job with the id `test` (build.yml's shards) or `perf` the hook waits

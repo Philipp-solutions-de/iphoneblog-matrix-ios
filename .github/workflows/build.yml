@@ -419,6 +419,13 @@ jobs:
         timeout-minutes: 10
         run: scripts/test-homeserver.sh start
 
+      # The Mac Studio carries the local sessions' simulators as well: under their load the UI
+      # tests run into timeouts. Waits up to 15 minutes, then goes on with a warning.
+      - name: Wait for a quiet Mac (self-hosted Mac)
+        if: runner.environment == 'self-hosted'
+        timeout-minutes: 20
+        run: scripts/mac-runner/wait-for-quiet.sh
+
       # A simulator service that cannot launch apps fails here in about 2 minutes, with the
       # runner's name, instead of at the next step's limit (scripts/build.sh launch-check).
       - name: The simulator launches the app
