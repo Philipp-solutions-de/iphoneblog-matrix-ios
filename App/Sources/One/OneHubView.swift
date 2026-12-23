@@ -1155,7 +1155,11 @@ extension OneRooms {
         let threads = forYou.threads.filter { rooms.contains($0.roomID) }
         let named = forYou.threadNames.keys.contains { rooms.contains(String($0.split(separator: "|").first ?? "")) }
         let news = router.threadsMark
-        if !threads.isEmpty || named || news != .none {
+        // Read, a thread the reader never wrote in is listed all the same: the tile stays.
+        let hasThreads = ChatNewsStore.shared.rooms.values.contains { room in
+            rooms.contains(room.id) && room.threads.contains { !$0.replies.isEmpty }
+        }
+        if !threads.isEmpty || named || news != .none || hasThreads {
             items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
                                mark: news,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
