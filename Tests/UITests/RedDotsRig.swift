@@ -69,8 +69,11 @@ struct RedDotsRig {
 
     /// The iPhone's tiles lie under the cover flow, out of the tree until scrolled to.
     func showRooms(_ app: XCUIApplication) {
-        guard !Self.isPad, app.descendants(matching: .any)["one.coverflow"].firstMatch.waitForExistence(timeout: 120) else { return }
-        for _ in 0..<6 where !roomEntry(app).waitForExistence(timeout: 5) { app.swipeUp() }
+        guard !Self.isPad else { return }
+        // Without a video sign-in there is no cover flow, and the tiles are on screen at once.
+        let room = roomEntry(app), flow = app.descendants(matching: .any)["one.coverflow"].firstMatch
+        for _ in 0..<120 where !room.exists && !flow.exists { sleep(1) }
+        for _ in 0..<6 where !room.waitForExistence(timeout: 5) { app.swipeUp() }
     }
 
     static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }

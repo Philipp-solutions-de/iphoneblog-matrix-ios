@@ -119,7 +119,9 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "it does not open at the first new post")
         attach(app, "dots-far-back")
-        assertStays(for: 5, "posts nobody saw are read") { rig.isNew(ids[60]) }
+        // Loaded with the first pages, a screen or two below what shows.
+        XCTAssertFalse(RedDotsRig.isOnScreen(text(36, rig), app))
+        assertStays(for: 5, "posts nobody saw are read") { rig.isNew(ids[35]) }
     }
 
     /// The read position cannot be asked for: the room opens at its end, reads nothing by itself,
@@ -280,7 +282,8 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(room.waitForExistence(timeout: 60), "the room is not listed")
         room.tap()
         XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(4, rig), app) }, "it does not open at the first new post")
-        sleep(3) // the page after it loads
+        // The page after it loads; opening the room must not read it.
+        assertStays(for: 3, "opening the room read its newest post") { rig.isNew(ids[29]) }
         proxy.cut()
         for _ in 0..<10 where !RedDotsRig.isOnScreen(text(30, rig), app) { app.swipeUp() }
         XCTAssertTrue(RedDotsRig.isOnScreen(text(30, rig), app), "the last post does not show")
