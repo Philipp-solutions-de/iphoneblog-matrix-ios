@@ -78,9 +78,9 @@ final class OneRoomListTests: XCTestCase {
         let store = ChatNewsStore(around: .init())
         var room = RoomSummary(id: "!a:x", name: "a", isDirect: false)
         XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .none)
-        room.unreadMessages = 2
+        room.sdkUnread = 2
         XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .dot)
-        room.unreadMentions = 1
+        room.serverMentions = 1
         XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .mentions(1))
         var feed = ChatNewsFeed(userID: "@me:x")
         feed.setReadBase(Date(timeIntervalSince1970: 0))
