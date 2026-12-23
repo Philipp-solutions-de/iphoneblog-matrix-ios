@@ -9,8 +9,12 @@
 #
 # The MacBook Pro comes first: a job goes to the label `mbp` while the MacBook Pro has a free
 # instance for it, otherwise to `[self-hosted, macOS]`, which every instance on both Macs
-# carries: the first that is free takes it. So a run's shards spread over the MacBook Pro and
-# the Mac Studio. The Mac Studio's runners are offline while Game Mode is on (studio-switch.sh,
+# carries: the first that is free takes it. **A test shard needs the Mac's simulator slot, not
+# only a free instance**: each Mac has one for CI (docs/mac-runner.md, "Simulator slots"), so a
+# shard sent to the MacBook Pro's second instance beside a busy one waited there for up to 33
+# minutes while the Mac Studio was idle (2026-12-23). So one shard goes to the MacBook Pro while
+# none of its instances is busy, one to the Mac Studio while that is free, the rest to the first
+# free instance on either. The Mac Studio's runners are offline while Game Mode is on (studio-switch.sh,
 # Thorsten 2026-12-03); then a job for `[self-hosted, macOS]` waits for the MacBook Pro.
 # The TestFlight jobs go to the MacBook Pro while any of its instances is online, busy or not,
 # and to GitHub's Mac otherwise (Thorsten, 2026-12-04: his Mac, the Apple key may live there).
@@ -23,6 +27,7 @@
 #   MAC_RUNNER     the repository variable: "off" sends every job to GitHub
 #   FIRST          the Mac that comes first (default mbp); its label and name prefix
 #   MACS           every Mac's label and name prefix (default "mbp mac-studio")
+#   SECOND         shards only: the Mac that takes the next shard (default mac-studio)
 #   WHERE          shards only: what "Pick a runner" answered (mac or hosted)
 #   SHARDS         shards only: their numbers as a JSON list, or how many (default 4)
 #   STATUS_TOKEN   a token that may read the repository's runners (Administration: read)
@@ -32,7 +37,9 @@ set -euo pipefail
 hosted='"xcode-27"'
 mac='["self-hosted","macOS"]'
 first="${FIRST:-mbp}"
+second="${SECOND:-mac-studio}"
 first_on="[\"self-hosted\",\"$first\"]"
+second_on="[\"self-hosted\",\"$second\"]"
 read -r -a macs <<<"${MACS:-mbp mac-studio}"
 
 title() { # label → what the reason calls it
@@ -59,6 +66,10 @@ state_of() { # machine, json → "online, n free", "offline" or "missing"
 free_of() { # machine, json → number of online instances without a job
     jq -r --arg m "$1" "[$instances"'[] | select(.status == "online" and (.busy | not))] | length' <<<"$2"
 }
+slot_of() { # machine, json → 1 while its one simulator slot can be free: an instance is free, none busy
+    jq -r --arg m "$1" "[$instances"'[] | select(.status == "online")] |
+        if length > 0 and all(.busy | not) then 1 else 0 end' <<<"$2"
+}
 
 if [[ "${1:-}" == shards ]]; then
     # The shards' numbers: a JSON list ("[1]" on a smoke run, "[1, 2, 3, 4]" on a full one) or
@@ -84,10 +95,12 @@ if [[ "${1:-}" == shards ]]; then
         matrix $(for _ in $(seq 1 "$n"); do echo "$mac"; done)
         exit 0
     fi
-    free="$(free_of "$first" "$json")"
-    (( free <= n )) || free="$n"
-    echo "mac: $(title "$first") has $free free, so $free shard(s) there and $((n - free)) to the first free instance on either Mac" >&2
-    matrix $(for i in $(seq 1 "$n"); do if (( i <= free )); then echo "$first_on"; else echo "$mac"; fi; done)
+    here="$(slot_of "$first" "$json")" there="$(slot_of "$second" "$json")"
+    (( here + there <= n )) || there=$((n - here))
+    echo "mac: simulator slot free: $(title "$first") $here, $(title "$second") $there; $((n - here - there)) shard(s) to the first free instance on either Mac" >&2
+    matrix $(for i in $(seq 1 "$n"); do
+        if (( i <= here )); then echo "$first_on"; elif (( i <= here + there )); then echo "$second_on"; else echo "$mac"; fi
+    done)
     exit 0
 fi
 

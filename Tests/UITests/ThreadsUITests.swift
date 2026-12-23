@@ -375,6 +375,54 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertFalse(hint.exists, "the hint stayed over Alle")
     }
 
+    /// "Meine" of a member who has not written in a thread says what belongs there, and lets the
+    /// tap on "Alle" through (hub#188). A fresh account, since the others have threads of their own.
+    func testAnEmptyMineSaysWhatBelongsThere() throws {
+        let tester = try TestServer.signIn(1), anna = try TestServer.signIn(2), admin = try TestServer.signIn(0)
+        addTeardownBlock { tester.signOut(); anna.signOut(); admin.signOut() }
+        let name = "mine\(Int.random(in: 100_000..<999_999))"
+        let password = UUID().uuidString
+        try admin.createUser(name, password: password, displayName: "Mine Test")
+        let member = try TestServer.signIn(user: name, password: password)
+        addTeardownBlock { member.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        for place in [try tester.resolve(try XCTUnwrap(env["IPHONEBLOG_ONE_ALIAS"])), room] {
+            try tester.invite(member.userID, to: place)
+            try member.join(place)
+        }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try anna.send("Fremder Thread \(stamp)", in: room)
+        try anna.send("Annas Antwort", in: room, thread: root)
+        try anna.nameThread(root, "Annas Thema \(stamp)", in: room)
+
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
+            "IPHONEBLOG_DEV_USER": name, "IPHONEBLOG_DEV_PASSWORD": password,
+        ])
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
+        threads.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Annas Thema \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "a named thread of others is not in Alle")
+        let hint = element(app, containing: "Hier stehen Threads, in denen du geschrieben hast.")
+        XCTAssertFalse(hint.exists, "the hint for Meine lies over Alle")
+
+        app.buttons["Meine"].firstMatch.tap()
+        XCTAssertTrue(hint.waitForExistence(timeout: 10), "an empty Meine says nothing")
+        XCTAssertTrue(element(app, containing: "Noch keine eigenen Threads").exists, "the hint has no title")
+        XCTAssertFalse(row.exists, "a thread of others is in Meine")
+        for (appearance, shot) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
+            XCUIDevice.shared.appearance = appearance
+            sleep(2)
+            attach(app, "threads-mine-empty-\(shot)")
+        }
+        XCUIDevice.shared.appearance = .light
+
+        app.buttons["Alle"].firstMatch.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Alle does not come back from the empty Meine")
+        XCTAssertFalse(hint.exists, "the hint stayed over Alle")
+    }
+
     /// A thread row's swipe (ThreadRowSwipe): a swipe reveals the button, a tap on it acts. An
     /// XCUITest swipe may go past half the row and act at once; then there is no button to tap.
     private func swipeAction(_ row: XCUIElement, right: Bool, in app: XCUIApplication) {
