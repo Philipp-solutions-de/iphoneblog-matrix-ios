@@ -216,8 +216,10 @@ service does not answer, the places stay on the device and go up later. A start 
 
 **#one: a room bar, variant A.** Under the title "#one" (with the open room's topic) a bar of
 chips holds every #one room from the server, each with its unread count, "@" for a mention and
-99+ as the cap; tap only, no swipe; a teal dot at the bar's edge marks a room with news out of
-sight. The open room sits under the bar and shows no title of its own; the tab opens the last
+99+ as the cap. A tap opens a room; a swipe scrolls the bar and never changes the room; a hold
+with a drag along the bar (the lens, not with Reduce Motion) opens the room under the finger. A
+teal dot at the bar's edge marks a room with news out of sight.
+The open room sits under the bar and shows no title of its own; the tab opens the last
 room read (`Router.currentRoomID`, forgotten on sign-out). The bar's counts and dots are the
 way to the next room with news; there is no "Weiter" bar over the room (Thorsten, 2026-11-20).
 Above the first unread message a teal
