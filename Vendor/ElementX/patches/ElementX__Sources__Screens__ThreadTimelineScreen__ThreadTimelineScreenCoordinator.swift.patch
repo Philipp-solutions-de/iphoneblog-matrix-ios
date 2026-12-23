@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Screens/ThreadTimelineScreen/ThreadTimelineScreenCoordinator.swift
 +++ b/ElementX/Sources/Screens/ThreadTimelineScreen/ThreadTimelineScreenCoordinator.swift
-@@ -39,12 +39,21 @@
+@@ -39,12 +39,23 @@
      case presentRoomMemberDetails(userID: String)
      case presentMessageForwarding(forwardingPayload: MessageForwardingPayload)
      case presentResolveSendFailure(failure: TimelineItemSendFailure.VerifiedUser, sendHandle: SendHandleProxy)
@@ -14,6 +14,8 @@
 +    /// iphoneblog: the timeline's context, for sheets that draw pills (the caption's mentions).
 +    var timelineContext: TimelineViewModel.Context { timelineViewModel.context }
      private var composerViewModel: ComposerToolbarViewModelProtocol
++    /// iphoneblog: the text field's context, to tell the app that someone writes (hub#187).
++    var composerContext: ComposerToolbarViewModel.Context { composerViewModel.context }
 +    /// iphoneblog: the thread's photos waiting above the text field (#233), set by the screen.
 +    var attachments: ChatAttachmentTray? {
 +        get { (composerViewModel as? ComposerToolbarViewModel)?.attachments }
@@ -22,7 +24,7 @@
      private let userSettings: UserSettings
      
      private var cancellables = Set<AnyCancellable>()
-@@ -120,6 +129,8 @@
+@@ -120,6 +131,8 @@
                      viewModel.displayMediaPreview(mediaPreviewViewModel)
                  case .displayLocationPicker:
                      actionsSubject.send(.presentLocationPicker)
@@ -31,7 +33,7 @@
                  case .displayLocation(let location):
                      actionsSubject.send(.presentLocationViewer(location))
                  case .displayLiveLocation(let sender, let initialLiveLocationShare):
-@@ -174,6 +185,11 @@
+@@ -174,6 +187,11 @@
                                              composerToolbar: composerToolbar))
      }
      
