@@ -387,7 +387,7 @@ final class Router: ObservableObject {
 
     /// Opens an untrusted external URL safely: web, mail and phone links go to `LinkOpener`,
     /// other schemes nowhere.
-    func openExternal(_ url: URL, open: (URL) -> Void = { LinkOpener.open($0) }) {
+    func openExternal(_ url: URL, open: @MainActor (URL) -> Void = { LinkOpener.open($0) }) {
         switch url.scheme?.lowercased() {
         case "http", "https", "mailto", "tel":
             open(url)
