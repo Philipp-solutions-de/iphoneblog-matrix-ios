@@ -15,8 +15,9 @@ final class OneMarksUITests: XCTestCase {
         addTeardownBlock { [me, anna].forEach { $0.signOut() } }
         let stamp = Int(Date().timeIntervalSince1970)
         let name = "Fadenmarke \(stamp)"
-        let room = try me.createRoom(name)
-        try me.addChild(room, toSpace: try me.resolve("#one:localhost"), order: "z\(stamp)")
+        let room = try me.createRoom(name), space = try me.resolve("#one:localhost")
+        try me.addChild(room, toSpace: space, order: "z\(stamp)")
+        addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
         try anna.join(room)
         let root = try anna.send("Fadenstart", in: room)
         try me.readReceipt(root, in: room, thread: "main")
@@ -30,9 +31,12 @@ final class OneMarksUITests: XCTestCase {
         app.buttons["one.room.Allgemein"].firstMatch.tap()
         let pill = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label == %@", name + ", Erwähnung")).firstMatch
         XCTAssertTrue(pill.waitForExistence(timeout: 30), "the room's closed pill shows no mention")
-        // One look when the pill is on screen already: each one takes seconds.
+        // Rooms other tests left behind can push the pill off the screen. Its frame says so;
+        // `isHittable` fails the test there instead of answering false (DiscussionUITests, onScreen).
+        let bar = app.descendants(matching: .any)["one.roomBar"].firstMatch
         var swipes = 0
-        while swipes < 6, !pill.isHittable { app.descendants(matching: .any)["one.roomBar"].firstMatch.swipeLeft(); swipes += 1 }
+        while swipes < 6, !bar.frame.contains(pill.frame) { bar.swipeLeft(); swipes += 1 }
+        XCTAssertTrue(bar.frame.contains(pill.frame), "the room bar does not scroll to the pill")
         attach(app, "thread-mention-closed-pill")
         pill.tap()
         XCTAssertTrue(app.textViews["Nachricht an #\(name)"].waitForExistence(timeout: 30), "the pill does not open its room")
