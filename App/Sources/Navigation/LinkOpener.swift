@@ -1,8 +1,14 @@
+#if BETA_APP
 import SafariServices
+#endif
 import SwiftUI
 import UIKit
 
 /// "Links öffnen" on Ich (hub#190): where a link to another site opens, kept on this device.
+///
+/// **Only the beta app has the choice** (Thorsten, 2026-12-23): an app that shows any website inside
+/// itself is rated 16+ in the App Store, and the live app stays at 13+. The browser is compiled in
+/// with `BETA_APP` alone (scripts/configure.sh), so the live app holds none and opens Safari.
 enum LinkBrowser: String, CaseIterable, Identifiable {
     /// Safari's view inside the app, the default. It has its own button to Safari.
     case inApp
@@ -10,6 +16,15 @@ enum LinkBrowser: String, CaseIterable, Identifiable {
     case safari
 
     static let key = "linkBrowser"
+
+    /// Whether this app has a browser of its own, and so the setting.
+    static var isOffered: Bool {
+        #if BETA_APP
+        true
+        #else
+        false
+        #endif
+    }
 
     var id: String { rawValue }
 
@@ -20,9 +35,11 @@ enum LinkBrowser: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The stored choice; in the app when none is stored or the value is unknown.
-    static func stored(in defaults: UserDefaults = .standard) -> LinkBrowser {
-        defaults.string(forKey: key).flatMap(LinkBrowser.init(rawValue:)) ?? .inApp
+    /// The stored choice; in the app when none is stored or the value is unknown. Safari where the
+    /// setting is not offered, whatever is stored.
+    static func stored(in defaults: UserDefaults = .standard, offered: Bool = isOffered) -> LinkBrowser {
+        guard offered else { return .safari }
+        return defaults.string(forKey: key).flatMap(LinkBrowser.init(rawValue:)) ?? .inApp
     }
 }
 
@@ -63,6 +80,12 @@ enum LinkOpener {
         return BlogPageSheet.shows(url) ? .blogPage : .inApp
     }
 
+    /// A page the app itself wants to show (`Router.presentedURL`: the account, a chat link while
+    /// signed out) that leaves the app instead: any but the blog's own where there is no browser.
+    static func leavesTheApp(_ url: URL, offered: Bool = LinkBrowser.isOffered) -> Bool {
+        !offered && ["http", "https"].contains(url.scheme?.lowercased() ?? "") && !BlogPageSheet.shows(url)
+    }
+
     /// What opening does on the device; the tests put their own in.
     struct Actions {
         var system: @MainActor (URL) -> Void
@@ -72,11 +95,17 @@ enum LinkOpener {
         var blogPage: @MainActor (URL) -> Void
         var inApp: @MainActor (URL) -> Void
 
+        #if BETA_APP
+        private static let browser: @MainActor (URL) -> Void = { present(safariView($0)) }
+        #else
+        private static let browser: @MainActor (URL) -> Void = { UIApplication.shared.open($0) } // never reached
+        #endif
+
         static let device = Actions(
             system: { UIApplication.shared.open($0) },
             installedApp: { await UIApplication.shared.open($0, options: [.universalLinksOnly: true]) },
             blogPage: { url in present(UIHostingController(rootView: BlogPageSheet(url: url))) },
-            inApp: { url in present(safariView(url)) })
+            inApp: browser)
     }
 
     static func open(_ url: URL) {
@@ -93,12 +122,14 @@ enum LinkOpener {
         }
     }
 
+    #if BETA_APP
     /// Safari's view, the only in-app browser for other people's sites.
     static func safariView(_ url: URL) -> SFSafariViewController {
         let controller = SFSafariViewController(url: url)
         controller.preferredControlTintColor = UIColor(Theme.teal)
         return controller
     }
+    #endif
 
     // MARK: Presenting
 
@@ -123,7 +154,10 @@ enum LinkOpener {
     /// On top of whatever shows: a link may sit in a sheet (a video's description, the comments,
     /// Lizenzen), where a sheet of the main view could not appear.
     private static func present(_ controller: UIViewController) {
-        guard let top = topViewController(), !(top is SFSafariViewController) else { return }
+        guard let top = topViewController() else { return }
+        #if BETA_APP
+        if top is SFSafariViewController { return }
+        #endif
         top.present(controller, animated: true)
         pages.add(controller)
     }
@@ -138,6 +172,7 @@ enum LinkOpener {
     }
 }
 
+#if BETA_APP
 /// The row on Ich, under Darstellung.
 struct LinkBrowserRow: View {
     @AppStorage(LinkBrowser.key) private var browser = LinkBrowser.inApp
@@ -147,3 +182,4 @@ struct LinkBrowserRow: View {
                        selection: $browser, label: \.label)
     }
 }
+#endif

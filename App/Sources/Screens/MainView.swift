@@ -122,12 +122,16 @@ struct MainView: View {
             return .handled
         })
         .sheet(item: $router.presentedURL) { url in
-            // The blog's own pages in a web view the app steers (no way to buy, 3.1.3(f)); the rest in Safari's.
+            // The blog's own pages in a web view the app steers (no way to buy, 3.1.3(f)); the rest in
+            // Safari's, which only the beta app has: in the live app they leave it (Router.presentedURL).
             if BlogPageSheet.shows(url) {
                 BlogPageSheet(url: url)
-            } else if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            }
+            #if BETA_APP
+            if !BlogPageSheet.shows(url), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 SafariView(url: url).ignoresSafeArea()
             }
+            #endif
         }
         // A person: from a tap on a name, an avatar or a mention; a long press shares at once.
         .sheet(item: $router.profile) { person in

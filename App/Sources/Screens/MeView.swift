@@ -63,7 +63,9 @@ struct MeView: View {
                 .padding(.top, 22)
                 SettingsGroup {
                     AppearanceRow()
+                    #if BETA_APP
                     LinkBrowserRow()
+                    #endif
                 }
                 .padding(.top, 12)
                 SettingsGroup {

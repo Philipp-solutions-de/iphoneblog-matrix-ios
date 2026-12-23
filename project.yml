@@ -203,12 +203,14 @@ targets:
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
         CODE_SIGN_STYLE: Automatic
+        # BETA_APP or LIVE_APP (scripts/configure.sh).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ${APP_CONDITION}
       configs:
         Debug:
           INFOPLIST_FILE: App/Info-Debug.plist
         Perf:
           INFOPLIST_FILE: App/Info-Debug.plist
-          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG ${APP_CONDITION}
         # The #one episode fixture and the sample video are for debug runs and UI tests only.
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: "episodes-fixture.json sample-video.mp4 sample-captions.de.vtt"
@@ -304,6 +306,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: ShareExtension
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ${APP_CONDITION}
         PRODUCT_BUNDLE_IDENTIFIER: ${BUNDLE_ID}.share
         TARGETED_DEVICE_FAMILY: ${DEVICE_FAMILY}
         CODE_SIGN_STYLE: Automatic

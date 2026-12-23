@@ -137,8 +137,11 @@ back swipe was let go (Philip, 2026-11-20).
 
 **Links to other sites (hub#190).** `LinkOpener` (`App/Sources/Navigation/`) is the one place that
 opens a link which is no screen of the app: from messages, preview cards, captions, comments,
-articles, descriptions and search. "Links öffnen" on Ich, kept on the device, picks Safari's view in
-the app (`SFSafariViewController`, the default) or Safari. Whatever it says: a way to buy opens
+articles, descriptions and search. **In the live app they open in Safari, always**: a browser inside
+the app would make it 16+ in the App Store (Thorsten, 2026-12-23: 13+ stays; docs/app-store.md), so
+`SFSafariViewController` and the setting are compiled in with `BETA_APP` only. In the beta app
+"Links öffnen" on Ich, kept on the device, picks Safari's view in the app
+(`SFSafariViewController`, the default) or Safari. Whatever it says: a way to buy opens
 nothing, chat links and people open in the app, and mail, phone, App Store and Maps links go to iOS.
 With "In der App", an installed app that owns a link (YouTube) still gets it
 (`universalLinksOnly`), and a page of the blog opens in `BlogPageSheet`. A video's card in the chat

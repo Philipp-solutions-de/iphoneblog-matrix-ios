@@ -14,7 +14,7 @@ are. Apple's texts quoted here were read on 2026-11-16.
 | Account deletion (5.1.1(v)) | Ich → Konto → Konto löschen → the website's `/konto/loeschen/` | `AccountDeletionView.swift`, iphoneblog-wordpress |
 | Privacy manifest | `PrivacyInfo.xcprivacy` in the app, the notification extension and ChatKit | below |
 | Push permission | Asked on the first visit to #one-Chat, after one sentence; not at sign-in | `PushPrimer.swift` |
-| Web view | Its main frame stays on iphoneblog.de; other sites open in `SFSafariViewController` or Safari, as the reader chose (hub#190) | `BlogURLPolicy.swift`, `LinkOpener.swift` |
+| Web view | Its main frame stays on iphoneblog.de; other sites open in Safari. The live app has no browser of its own; only the beta app can show other sites in `SFSafariViewController` (hub#190) | `BlogURLPolicy.swift`, `LinkOpener.swift` |
 | Store texts, review notes | `fastlane/metadata/` (deliver's layout) | below |
 
 ## Privacy manifests
@@ -72,15 +72,22 @@ App Store Connect → App Information → Age Rating. Apple's questionnaire (tie
 18+) has a list of in-app controls and capabilities, then content questions by frequency.
 
 - **Capabilities**: User-Generated Content and Messaging and Chat: **yes** (both alone give 4+).
-  Unrestricted Web Access: **no**, because `BlogURLPolicy` keeps the web view on iphoneblog.de
-  (yes would give 16+). Social Media: **no**: Apple means "a social feed or similar discovery
-  method that visibly spreads content to many users"; #one's rooms are a group chat and "Für dich"
-  lists only one's own mentions and threads (yes would give 13+ and a Social Media label).
+  Unrestricted Web Access: **no**, because the live app shows no other website inside itself (yes
+  would give 16+): `BlogURLPolicy` keeps the web views on iphoneblog.de, and links to other sites
+  open in Safari. The in-app browser (hub#190) is compiled into the beta app only (`BETA_APP`),
+  because Apple's text for this question names an embedded browser too. Asked
+  whether the App Store rating should be 16+ instead of 13+, Thorsten said on 2026-12-23: "Nein,
+  bei 13 bleiben".
+  Social Media: **no**: Apple means "a social feed or similar discovery method that visibly spreads
+  content to many users"; #one's rooms are a group chat and "Für dich" lists only one's own mentions
+  and threads (yes would give 13+ and a Social Media label).
   Advertising, Parental Controls, Age Assurance: **no**.
-- **Open point, Unrestricted Web Access (hub#190):** links to other sites can now open in
-  `SFSafariViewController` inside the app, and Apple's text for this question also names an embedded
-  browser. Thorsten has not decided yet whether the answer changes. **Until he has, no version goes
-  to App Review from `main`.** The beta app may have it.
+  What the live app's web views can reach, checked in the code on 2026-12-23: the Blog tab, a post
+  from the search and `BlogPageSheet` (rules, Datenschutz, Impressum) send every tap, redirect,
+  script and new window off the blog to Safari. An article's embedded player stays in its frame.
+  The account page opens in Safari, and its share extension's rules page follows no link. Not a
+  page to browse, but shown inside the app: iOS's own preview while a link in those views is
+  pressed long.
 - **Content** (mature themes, medical or wellness, sexuality or nudity, violence, chance-based
   activities including contests and loot boxes): **none** everywhere; no location sharing (the
   SDK's live location is not offered in the composer).

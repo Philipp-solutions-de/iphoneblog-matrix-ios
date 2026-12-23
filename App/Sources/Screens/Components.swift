@@ -1,4 +1,6 @@
+#if BETA_APP
 import SafariServices
+#endif
 import SwiftUI
 
 /// Initials on a colour that stays the same for the same name, in the avatar squircle.
@@ -161,7 +163,8 @@ extension URL: @retroactive Identifiable {
     public var id: String { absoluteString }
 }
 
-/// In-app Safari for the account, privacy and #one pages.
+#if BETA_APP
+/// In-app Safari for the account page and the web chat (the beta app only, hub#190).
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
 
@@ -171,6 +174,7 @@ struct SafariView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) { }
 }
+#endif
 
 extension Bundle {
     var buildNumber: String {

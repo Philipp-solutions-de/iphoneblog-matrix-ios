@@ -63,14 +63,55 @@ final class LinkOpenerTests: XCTestCase {
         let suite = "LinkOpenerTests"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(LinkBrowser.stored(in: defaults), .inApp)
+        XCTAssertEqual(LinkBrowser.stored(in: defaults, offered: true), .inApp)
         for choice in LinkBrowser.allCases {
             defaults.set(choice.rawValue, forKey: LinkBrowser.key)
-            XCTAssertEqual(LinkBrowser.stored(in: defaults), choice)
+            XCTAssertEqual(LinkBrowser.stored(in: defaults, offered: true), choice)
         }
         defaults.set("netscape", forKey: LinkBrowser.key)
-        XCTAssertEqual(LinkBrowser.stored(in: defaults), .inApp)
+        XCTAssertEqual(LinkBrowser.stored(in: defaults, offered: true), .inApp)
         XCTAssertEqual(LinkBrowser.allCases.map(\.label), ["In der App", "In Safari"])
+    }
+
+    // MARK: The live app has no browser (Thorsten, 2026-12-23)
+
+    /// The beta app offers the setting, the live app does not: the compile condition and the
+    /// profile name the same app.
+    func testOnlyTheBetaAppOffersTheBrowser() {
+        XCTAssertEqual(LinkBrowser.isOffered, Brand.app == "beta")
+        if !LinkBrowser.isOffered { XCTAssertEqual(LinkBrowser.stored(), .safari) }
+    }
+
+    /// Where it is not offered, no stored value brings it back, and every page goes to Safari.
+    func testWithoutTheSettingEveryPageOpensInSafari() async throws {
+        let suite = "LinkOpenerTests.live"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for value in [nil, "inApp", "safari", "netscape"] {
+            defaults.set(value, forKey: LinkBrowser.key)
+            let browser = LinkBrowser.stored(in: defaults, offered: false)
+            XCTAssertEqual(browser, .safari, value ?? "nothing stored")
+            for link in ["https://www.apple.com/de/", "http://example.org/", "https://youtu.be/abc",
+                         "https://www.iphoneblog.de/2026/11/14/kw46/"] {
+                let done = await opened(link, browser, appOwnsIt: false)
+                XCTAssertEqual(done, ["system"], link)
+            }
+            let purchase = await opened("https://www.iphoneblog.de/one/", browser, appOwnsIt: false)
+            XCTAssertEqual(purchase, [])
+        }
+    }
+
+    /// The pages the app shows by itself: the blog's stay in the steered sheet in both apps; the
+    /// account page and the web chat leave the live app.
+    func testOnlyTheBlogsPagesStayInAnAppWithoutTheBrowser() {
+        for link in ["https://www.iphoneblog.de/regeln/", "https://www.iphoneblog.de/datenschutz/", "https://www.iphoneblog.de/impressum/"] {
+            XCTAssertFalse(LinkOpener.leavesTheApp(URL(string: link)!, offered: false), link)
+        }
+        for link in ["https://auth.example.org/account/", "https://chat.example.org/r/a"] {
+            XCTAssertTrue(LinkOpener.leavesTheApp(URL(string: link)!, offered: false), link)
+            XCTAssertFalse(LinkOpener.leavesTheApp(URL(string: link)!, offered: true), link)
+        }
+        XCTAssertFalse(LinkOpener.leavesTheApp(URL(string: "mailto:test@example.org")!, offered: false))
     }
 
     /// What `LinkOpener.open` did with the link.

@@ -377,11 +377,18 @@ final class Router: ObservableObject {
     /// it: an article's discussion on top of the stack is on screen too (isOnScreen).
     var articleRoots: [URL: String] = [:]
 
-    /// The page in the in-app Safari sheet. Never a way to buy #one (App Review 3.1.3(f),
+    /// The page in a sheet: the blog's own, and in the beta app any other in Safari's view (the live
+    /// app opens that one in Safari, hub#190). Never a way to buy #one (App Review 3.1.3(f),
     /// `BlogLinks.isPurchase`): a chat link, a profile's link or a search hit there opens nothing.
     @Published var presentedURL: URL? {
         didSet {
-            if let url = presentedURL, BlogLinks.isPurchase(url, blogHost: nil) { presentedURL = nil }
+            guard let url = presentedURL else { return }
+            if BlogLinks.isPurchase(url, blogHost: nil) {
+                presentedURL = nil
+            } else if LinkOpener.leavesTheApp(url) {
+                presentedURL = nil
+                LinkOpener.open(url)
+            }
         }
     }
 
