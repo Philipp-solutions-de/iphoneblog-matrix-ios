@@ -76,7 +76,8 @@ final class ChatNewsStoreTests: XCTestCase {
         XCTAssertEqual(store.mark(roomID: room), .dot)
         roomMarked = false; read = [:]; muted = true
         store.refresh()
-        XCTAssertEqual(store.mark(roomID: room), ChatNews.Mark.none, "set to Aus")
+        XCTAssertEqual(store.mark(roomID: room), .dot, "set to Aus: its own dot stays (C18)")
+        XCTAssertEqual(store.threadsMark(in: [room]), ChatNews.Mark.none, "but it does not count for Threads")
         XCTAssertEqual(store.threadsMark(in: ["!b:x"]), nil)
     }
 

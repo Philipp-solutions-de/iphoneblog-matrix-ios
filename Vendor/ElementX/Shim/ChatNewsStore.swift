@@ -47,19 +47,115 @@ public final class ChatNewsStore: ObservableObject {
         }
     }
 
-    public var around: Around
+    public var around: Around { didSet { refresh() } }
     /// The rooms as they stand, this device's state included.
     @Published public private(set) var rooms: [String: ChatNews.Room] = [:]
 
+    private var feed: ChatNewsFeed?
+    private var answered: Set<String> = []
+    private var news = ChatNews(account: .init(userID: ""))
+    private var marks: [Place: ChatNews.Mark] = [:]
+
     public init(around: Around) { self.around = around }
 
-    public func show(_ feed: ChatNewsFeed, rooms: Set<String>) { }
-    public func refresh() { }
-    public func forget() { }
-    public func mark(roomID: String) -> ChatNews.Mark? { nil }
-    public func mark(roomID: String, root: String) -> ChatNews.Mark? { nil }
-    public func newCount(roomID: String, root: String?) -> Int? { nil }
-    public func threadsMark(in roomIDs: Set<String>) -> ChatNews.Mark? { nil }
-    public var placesWithNews: [Place] { [] }
-    public func changes(for reading: ChatNews.Reading, roomID: String, date: Date? = nil) -> ChatNews.Changes { .init() }
+    // MARK: What came in
+
+    /// The server's side after an answer. `rooms`: those loaded far enough to say what is new; for
+    /// the others there is no answer yet.
+    public func show(_ feed: ChatNewsFeed, rooms: Set<String>) {
+        self.feed = feed
+        answered = rooms
+        refresh()
+    }
+
+    /// This device's state moved: a receipt, a flag, a setting.
+    public func refresh() {
+        guard let feed else { return }
+        news = ChatNews(account: feed.account)
+        let current = feed.rooms.filter { answered.contains($0.key) }.mapValues(withOwnState)
+        guard current != rooms else { return }
+        marks = [:]
+        for (id, room) in current {
+            marks[.init(roomID: id, root: nil)] = news.mark(of: room)
+            for thread in room.threads { marks[.init(roomID: id, root: thread.root)] = news.mark(of: thread, in: room) }
+        }
+        rooms = current
+    }
+
+    /// Sign-out.
+    public func forget() {
+        feed = nil
+        answered = []
+        marks = [:]
+        around = .init()
+        rooms = [:]
+    }
+
+    private func withOwnState(_ room: ChatNews.Room) -> ChatNews.Room {
+        var room = room
+        func read(_ scope: ChatNews.Scope) {
+            guard let own = around.readUpTo(room.id, scope) else { return }
+            room.receipts.append(.init(scope, eventID: own.event ?? "", time: own.date))
+        }
+        read(.main)
+        read(.unthreaded)
+        room.isMuted = around.isMuted(room.id)
+        room.isMarkedUnread = around.isRoomMarked(room.id)
+        let marked = around.markedThreads(room.id)
+        for root in marked where !room.threads.contains(where: { $0.root == root }) { room.threads.append(.init(root: root, replies: [])) }
+        for index in room.threads.indices {
+            let thread = room.threads[index]
+            room.threads[index].isMarkedUnread = marked.contains(thread.root)
+            // A receipt only ever takes something away: where nothing is new there is none to look up.
+            if news.mark(of: thread, in: room) != .none { read(.thread(thread.root)) }
+            room.threads[index].isHidden = around.isHidden(room.id, thread.root)
+        }
+        return room
+    }
+
+    // MARK: Asking. Nil: not known yet; the caller's own count stands.
+
+    public func mark(roomID: String) -> ChatNews.Mark? { marks[.init(roomID: roomID, root: nil)] }
+
+    /// A thread nobody answered in and nobody marked has nothing new.
+    public func mark(roomID: String, root: String) -> ChatNews.Mark? {
+        rooms[roomID] == nil ? nil : marks[.init(roomID: roomID, root: root)] ?? ChatNews.Mark.none
+    }
+
+    /// The new posts of the room itself (`root` nil) or of a thread.
+    public func newCount(roomID: String, root: String?) -> Int? { rooms[roomID].map { news.newCount(in: $0, root: root) } }
+
+    /// The threads with something new, newest first; "ungelesen" ones too.
+    public func threadsWithNews(roomID: String) -> [String] { rooms[roomID].map(news.threadsWithNews) ?? [] }
+
+    /// "Threads" over these rooms.
+    public func threadsMark(in roomIDs: Set<String>) -> ChatNews.Mark? {
+        let known = rooms.values.filter { roomIDs.contains($0.id) }
+        return known.isEmpty ? nil : news.threadsMark(known)
+    }
+
+    /// Where reading on another device could take a dot away. A flag alone is not among them: no
+    /// receipt clears it.
+    public var placesWithNews: [Place] {
+        rooms.values.flatMap { room in
+            ([nil] + room.threads.map(\.root)).filter { news.newCount(in: room, root: $0) > 0 }.map { Place(roomID: room.id, root: $0) }
+        }
+    }
+
+    /// Where the room or thread opens.
+    public func opening(roomID: String, root: String?, loaded: ChatNews.Loaded = .toReadPosition) -> ChatNews.Opening? {
+        rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
+    }
+
+    /// What a reading writes. `date`: the time of the post seen, which may be on screen before its
+    /// answer is here.
+    public func changes(for reading: ChatNews.Reading, roomID: String, date: Date? = nil) -> ChatNews.Changes {
+        var changes = news.changes(for: reading, in: rooms[roomID] ?? .init(id: roomID, joined: nil))
+        if case .seen(let id, _) = reading {
+            for index in changes.receipts.indices where changes.receipts[index].eventID == id && changes.receipts[index].time == nil {
+                changes.receipts[index].time = date
+            }
+        }
+        return changes
+    }
 }
