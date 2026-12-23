@@ -102,6 +102,8 @@ final class ThreadMarks: ObservableObject {
     }
 
     private var again = false
+    /// Flags being written now.
+    private var writing = 0
 
     /// One room after the other: the call's status tells a missing event (404, no flags) from a
     /// failure (the flags stay as they were).
@@ -124,6 +126,15 @@ final class ThreadMarks: ObservableObject {
         }
     }
 
+    /// A room's content as the marks' own request brought it (SessionNews). One that was on its way
+    /// while a flag is being written may be the state from before; the write's own answer counts.
+    func take(roomID: String, content: [String: Any]) {
+        guard writing == 0 else { return }
+        contents[roomID] = content
+        rooms.insert(roomID)
+        publish()
+    }
+
     private func publish() {
         var all = Set<String>()
         for (roomID, content) in contents {
@@ -144,12 +155,15 @@ final class ThreadMarks: ObservableObject {
     func set(roomID: String, root: String, marked flag: Bool) async {
         let key = Self.key(roomID, root)
         guard marked.contains(key) != flag, let account, let path = Self.path(userID: account.userID, roomID: roomID) else { return }
+        writing += 1
+        defer { writing -= 1 }
         rooms.insert(roomID)
         if flag { marked.insert(key) } else { marked.remove(key) }
         let failed = { [weak self] in
             guard let self else { return }
             publish()
-            if flag { account.notice("Das ließ sich gerade nicht als ungelesen markieren.") }
+            account.notice(flag ? "Das ließ sich gerade nicht als ungelesen markieren."
+                                : "Das ließ sich gerade nicht als gelesen markieren.")
         }
         guard let base = await fetch(roomID) else {
             log.error("thread mark: reading the flags failed")

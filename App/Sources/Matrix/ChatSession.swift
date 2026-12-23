@@ -83,6 +83,9 @@ final class ChatSession: ObservableObject, ChatHost {
         return try await api("POST", HiddenNews.path, body: body)
     }, recount: { [weak self] in self?.refreshServerCounts() })
 
+    /// New and read: the marks' data and the one sender of receipts (ChatSession+News, ios#551).
+    private(set) lazy var news = SessionNews(session: self)
+
     private var syncService: SyncService?
     private var stateHandle: TaskHandle?
     private var pushToken: Data?
@@ -158,6 +161,7 @@ final class ChatSession: ObservableObject, ChatHost {
         threadMarks.attach(to: self)
         forYou.attach(to: self)
         notificationPrefs.attach(to: self)
+        news.attach()
         // Pushes read elsewhere leave the lock screen (ios#417).
         readPushes.attach(roomsChanged: rooms.$rooms.map { _ in () }.eraseToAnyPublisher())
         // The #one rooms, the bots, the name and the picture load beside the screens, not before
@@ -169,6 +173,8 @@ final class ChatSession: ObservableObject, ChatHost {
             await loadOneRooms()
             saveWarmStart()
             StartTrace.fresh()
+            // The marks' own request, once everything the first screen shows is there.
+            news.start()
         }
         Task { [weak self] in
             guard let self else { return }
@@ -235,6 +241,7 @@ final class ChatSession: ObservableObject, ChatHost {
         inForeground = false
         restartTask?.cancel()
         restartTask = nil
+        news.setInFront(false)
         await syncService?.stop()
     }
 
@@ -247,6 +254,7 @@ final class ChatSession: ObservableObject, ChatHost {
         mentions.reload()
         // The web may have marked a thread "ungelesen" meanwhile.
         threadMarks.reload()
+        news.setInFront(true)
     }
 
     /// Finds the Blog room (joining it if needed, it is open to everyone) and the #one room,
@@ -597,6 +605,7 @@ final class ChatSession: ObservableObject, ChatHost {
 
     func stop() async {
         stopped = true
+        news.stop()
         readPushes.detach()
         articleReads.stop()
         SavedVideos.shared.detach(from: self)
@@ -700,12 +709,6 @@ final class ChatSession: ObservableObject, ChatHost {
 
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
         router.isOnScreen(roomID: roomID, threadRootEventID: threadRootEventID)
-    }
-
-    func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
-        if threadRootEventID == nil {
-            Task { await catchUpUnthreadedReceipt(roomID: roomID, eventID: eventID, isPrivate: isPrivate) }
-        }
     }
 
     // MARK: The app icon's badge (ChatSession+Badge)

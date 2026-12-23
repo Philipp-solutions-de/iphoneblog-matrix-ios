@@ -1,4 +1,5 @@
 import Foundation
+import IBChatKit
 import SwiftUI
 import UIKit
 
@@ -430,6 +431,8 @@ final class Router: ObservableObject {
     /// none; its tiles show what is new. ChatSession keeps it current; MainView observes only the
     /// router, so it lives here.
     @Published var forYouBadge = 0
+    /// The mark on "Threads", the hub's tile and the iPad's tab. SessionNews keeps it current.
+    @Published var threadsMark = ChatNews.Mark.none
     /// What the app last wrote on its icon: the same number (ios#413), for the UI tests.
     @Published var iconBadge = 0
     /// A #one member: only members see #one-Chat and @Mentions (Thorsten, 2026-11-16). Set by
@@ -814,6 +817,7 @@ final class Router: ObservableObject {
         blogRoomID = nil
         showMe = false
         forYouBadge = 0
+        threadsMark = .none
         iconBadge = 0
         isMember = false
         moderation = nil

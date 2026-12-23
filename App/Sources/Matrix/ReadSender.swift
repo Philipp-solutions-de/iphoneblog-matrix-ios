@@ -37,10 +37,11 @@ final class ReadSender {
         self.clearThreadMark = clearThreadMark
     }
 
-    /// `date`: the time of the post seen. The receipts go out one after the other; here all of it
-    /// is read before the first one leaves.
-    func read(_ reading: ChatNews.Reading, roomID: String, date: Date? = nil, isPrivate: Bool = false) async {
-        let changes = store.changes(for: reading, roomID: roomID, date: date)
+    /// `date`: the time of the post seen; `newest`: a thread's latest reply where a list shows it.
+    /// The receipts go out one after the other; here all of it is read before the first one leaves.
+    func read(_ reading: ChatNews.Reading, roomID: String, date: Date? = nil, newest: (eventID: String, date: Date)? = nil,
+              isPrivate: Bool = false) async {
+        let changes = store.changes(for: reading, roomID: roomID, date: date, newest: newest)
         // Written down first: the app can end any moment, and what it showed as read must reach the
         // server all the same.
         let entries = changes.receipts.map { ChatReceiptQueue.Entry(roomID: roomID, receipt: $0, isPrivate: isPrivate) }

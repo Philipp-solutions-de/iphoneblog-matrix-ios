@@ -191,6 +191,9 @@ public final class ReadState: ObservableObject {
         times[eventID] = date
     }
 
+    /// An event's server time where known, without asking.
+    func knownDate(eventID: String) -> Date? { times[eventID] }
+
     /// An event's server time: known, or asked once (a delivered push's event, ReadPushes).
     public func eventDate(roomID: String, eventID: String) async -> Date? {
         await time(of: eventID, roomID: roomID)

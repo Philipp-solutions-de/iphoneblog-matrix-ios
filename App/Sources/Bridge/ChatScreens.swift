@@ -7,6 +7,7 @@
 //
 
 import Combine
+import IBChatKit
 import MatrixRustSDK
 import SwiftUI
 
@@ -76,8 +77,11 @@ protocol ChatHost: AnyObject {
     /// first: the thread view shows "Account wurde gelöscht" at each one's time.
     func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone]
     /// A timeline showed the reader up to `eventID` (in a thread when `threadRootEventID` is set)
-    /// and sent its read receipt, private when `isPrivate`.
+    /// and the app sends the receipt (ReadSender), private when `isPrivate`.
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
+    /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
+    /// `newest`: the thread's latest reply as the list shows it.
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)
     /// Whether this room's timeline (or this thread) is the screen on top right now.
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool
     /// Fetches a thread's name (ThreadNames, at most once a minute per thread); it comes back

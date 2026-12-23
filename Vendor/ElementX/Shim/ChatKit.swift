@@ -44,10 +44,13 @@ public protocol ChatKitHost: AnyObject {
     /// A long press on a sender's name or avatar: "Kontaktdaten an <Name> senden" with this person
     /// (the app shows nothing for the reader's own name).
     func shareContact(userID: String)
-    /// A timeline sent its read receipt: the room, the thread root (nil for the room's own
-    /// timeline), the newest visible event, and whether the receipt was private. The receipt is
-    /// already in `ChatKitReadState` (ios#412); the app sends the unthreaded receipt after it.
+    /// The reader saw a timeline up to here: the room, the thread root (nil for the room's own
+    /// timeline), the newest event seen, and whether its receipt is private. The app sends the
+    /// receipt (ios#551) and shows it read at once (`ChatKitReadState`).
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
+    /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
+    /// `newest`: the thread's latest reply as the list shows it.
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)
     /// Whether this timeline (room, thread root or nil) is the screen the reader sees now: a
     /// timeline kept alive behind another tab or screen sends no read receipt.
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool
@@ -284,7 +287,7 @@ public final class ChatKitSession {
         let model = threadsModel
         let keys = Set(threads.map { ChatThreadActivity.key($0.roomID, $0.rootEventID) })
         let entries = model.entries.filter { keys.contains($0.id) }
-        Task { for entry in entries { await model.markRead(entry) } }
+        entries.forEach(model.markRead)
     }
 
     /// The room from the room list service. Right after a sign-in, sliding sync may not have

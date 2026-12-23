@@ -160,6 +160,9 @@ final class ChatHostSpy: ChatHost {
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
         calls.append("didSee \(roomID) \(threadRootEventID ?? "-") \(eventID) \(isPrivate ? "private" : "public")")
     }
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
+        calls.append("markRead \(reading) \(roomID) \(newest?.eventID ?? "-")")
+    }
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool { threadRootEventID != nil }
     func loadThreadName(roomID: String, rootEventID: String) { calls.append("loadThreadName \(roomID) \(rootEventID)") }
     func mayRenameThread(roomID: String, rootEventID: String) async -> Bool { true }

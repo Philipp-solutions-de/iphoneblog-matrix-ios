@@ -148,9 +148,16 @@ public final class ChatNewsStore: ObservableObject {
     }
 
     /// What a reading writes. `date`: the time of the post seen, which may be on screen before its
-    /// answer is here.
-    public func changes(for reading: ChatNews.Reading, roomID: String, date: Date? = nil) -> ChatNews.Changes {
-        var changes = news.changes(for: reading, in: rooms[roomID] ?? .init(id: roomID, joined: nil))
+    /// answer is here. `newest`: a thread's latest reply as the caller's list has it, which can be
+    /// ahead of the answers too.
+    public func changes(for reading: ChatNews.Reading, roomID: String, date: Date? = nil,
+                        newest: (eventID: String, date: Date)? = nil) -> ChatNews.Changes {
+        let room = rooms[roomID] ?? .init(id: roomID, joined: nil)
+        var changes = news.changes(for: reading, in: room)
+        if case .thread(let root) = reading, let newest,
+           newest.date > room.threads.first(where: { $0.root == root })?.replies.last?.date ?? .distantPast {
+            changes.receipts = [.init(.thread(root), eventID: newest.eventID, time: newest.date)]
+        }
         if case .seen(let id, _) = reading {
             for index in changes.receipts.indices where changes.receipts[index].eventID == id && changes.receipts[index].time == nil {
                 changes.receipts[index].time = date

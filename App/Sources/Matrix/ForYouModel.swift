@@ -237,9 +237,8 @@ final class ForYouModel: ObservableObject {
         }
     }
 
-    /// A #one room tile's menu (#415): sets or clears the room's m.marked_unread, nothing else.
-    /// "Als gelesen markieren" sends no receipt from the tile, since a receipt on the room's last
-    /// event could read a thread's mention as well.
+    /// Sets or clears the room's m.marked_unread, nothing else. A room as read is more than that:
+    /// ChatSession.markRoom.
     func setRoomMark(_ roomID: String, marked: Bool) async {
         guard let session else { return }
         do {

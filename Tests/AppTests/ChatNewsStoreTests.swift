@@ -92,6 +92,17 @@ final class ChatNewsStoreTests: XCTestCase {
         XCTAssertEqual(store.placesWithNews, [.init(roomID: room, root: "$10")])
     }
 
+    /// "Threads" can list a reply before its answer is here, or a room not answered for.
+    func testAThreadIsMarkedReadUpToItsNewestReplyKnownAnywhere() {
+        let store = store([event(10), event(21, in: 10)])
+        let ahead = store.changes(for: .thread("$10"), roomID: room, newest: ("$30", Date(timeIntervalSince1970: 30)))
+        XCTAssertEqual(ahead.receipts, [.init(.thread("$10"), eventID: "$30", time: Date(timeIntervalSince1970: 30))])
+        let behind = store.changes(for: .thread("$10"), roomID: room, newest: ("$20", Date(timeIntervalSince1970: 20)))
+        XCTAssertEqual(behind.receipts.map(\.eventID), ["$21"])
+        let elsewhere = store.changes(for: .thread("$1"), roomID: "!b:x", newest: ("$2", Date(timeIntervalSince1970: 2)))
+        XCTAssertEqual(elsewhere.receipts.map(\.eventID), ["$2"])
+    }
+
     /// A post can be on screen before its answer is here.
     func testReadingAPostNotLoadedYetTakesTheTimeGiven() {
         let store = store([event(10)])

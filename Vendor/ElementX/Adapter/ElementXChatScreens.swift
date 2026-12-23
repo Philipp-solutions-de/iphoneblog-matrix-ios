@@ -53,6 +53,8 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatImported.reset()
         // The last account's read state, on disk and in memory (ios#378, ios#412).
         ReadState.shared.forgetAll()
+        ReadSender.forgetAll()
+        ChatNewsStore.shared.forget()
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
@@ -205,6 +207,9 @@ final class HostAdapter: ChatKitHost {
     func shareContact(userID: String) { host?.shareContact(userID: userID) }
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
         host?.didSee(roomID: roomID, threadRootEventID: threadRootEventID, eventID: eventID, isPrivate: isPrivate)
+    }
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
+        host?.markRead(reading, roomID: roomID, newest: newest)
     }
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
         host?.isOnScreen(roomID: roomID, threadRootEventID: threadRootEventID) ?? false

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MatrixRustSDK
 
@@ -63,6 +64,8 @@ final class RoomListModel: ObservableObject {
     }
     /// After every update from the SDK, changed rows or not.
     var onUpdate: (() -> Void)?
+    /// The same for the marks (SessionNews).
+    let updates = PassthroughSubject<Void, Never>()
     var channels: [RoomSummary] { rooms.filter { !$0.isDirect && !hidden.contains($0.id) && channelIDs.contains($0.id) } }
     var withMentions: [RoomSummary] { rooms.filter { $0.unreadMentions > 0 && !hidden.contains($0.id) } }
 
@@ -164,6 +167,7 @@ final class RoomListModel: ObservableObject {
         if summaries != rooms { rooms = summaries }
         hasLoaded = true
         onUpdate?()
+        updates.send()
     }
 }
 
