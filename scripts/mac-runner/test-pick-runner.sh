@@ -29,9 +29,11 @@ runners mbp-only.json    mbp:online:false
 runners both-off.json    mbp:offline:false mac-studio:offline:false
 runners both-busy.json   mbp:online:true mac-studio:online:true
 runners studio-busy.json mbp:offline:false mac-studio:online:true
+runners studio-off.json  mbp:online:false mbp-2:online:false mac-studio:offline:false
+runners busy-off.json    mbp:online:false mbp-2:online:true mac-studio:offline:false
 runners prefix.json      mbpx:online:false mac-studio-old:online:false
 fails=0
-mbp='["self-hosted","mbp"]' any='["self-hosted","macOS"]' gh='"xcode-27"'
+mbp='["self-hosted","mbp"]' studio='["self-hosted","mac-studio"]' any='["self-hosted","macOS"]' gh='"xcode-27"'
 testflight() { # expected testflight runs-on, description, env...
     local on="$1" what="$2"; shift 2
     local out
@@ -100,13 +102,17 @@ testflight "$gh"  "no status token"             EVENT_NAME=push
 testflight "$gh"  "API error"                   EVENT_NAME=push STATUS_TOKEN=bad RUNNERS_JSON=
 testflight "$gh"  "both Macs offline"           EVENT_NAME=push RUNNERS_JSON="$tmp/both-off.json"
 shards "[$gh,$gh,$gh,$gh]"     "hosted run"               WHERE=hosted RUNNERS_JSON="$tmp/both-idle.json"
-shards "[$mbp,$mbp,$any,$any]" "MBP two free"             WHERE=mac RUNNERS_JSON="$tmp/both-idle.json"
-shards "[$mbp,$any,$any,$any]" "MBP one free"             WHERE=mac RUNNERS_JSON="$tmp/mbp-busy.json"
-shards "[$any,$any,$any,$any]" "MBP full"                 WHERE=mac RUNNERS_JSON="$tmp/mbp-full.json"
-shards "[$any,$any,$any,$any]" "MBP offline"              WHERE=mac RUNNERS_JSON="$tmp/mbp-off.json"
-shards "[$any,$any,$any,$any]" "API error"                WHERE=mac STATUS_TOKEN=bad RUNNERS_JSON=
-shards "[$mbp,$mbp,$any,$any]" "full run as a list"       WHERE=mac SHARDS="[1, 2, 3, 4]" RUNNERS_JSON="$tmp/both-idle.json"
-SHARD_NUMBERS="[1]" shards "[$mbp]"  "smoke, MBP free"        WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-busy.json"
-SHARD_NUMBERS="[1]" shards "[$any]"  "smoke, MBP full"        WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-full.json"
+shards "[$mbp,$studio,$any,$any]"  "both Macs idle"           WHERE=mac RUNNERS_JSON="$tmp/both-idle.json"
+shards "[$studio,$any,$any,$any]"  "MBP one busy: its slot is taken" WHERE=mac RUNNERS_JSON="$tmp/mbp-busy.json"
+shards "[$studio,$any,$any,$any]"  "MBP full, Studio idle"    WHERE=mac RUNNERS_JSON="$tmp/mbp-full.json"
+shards "[$studio,$any,$any,$any]"  "MBP offline, Studio idle" WHERE=mac RUNNERS_JSON="$tmp/mbp-off.json"
+shards "[$mbp,$any,$any,$any]"     "MBP idle, no Studio"      WHERE=mac RUNNERS_JSON="$tmp/mbp-only.json"
+shards "[$mbp,$any,$any,$any]"     "MBP idle, Studio offline (Game Mode)" WHERE=mac RUNNERS_JSON="$tmp/studio-off.json"
+shards "[$any,$any,$any,$any]"     "both Macs busy"           WHERE=mac RUNNERS_JSON="$tmp/both-busy.json"
+shards "[$any,$any,$any,$any]"     "API error"                WHERE=mac STATUS_TOKEN=bad RUNNERS_JSON=
+shards "[$mbp,$studio,$any,$any]"  "full run as a list"       WHERE=mac SHARDS="[1, 2, 3, 4]" RUNNERS_JSON="$tmp/both-idle.json"
+SHARD_NUMBERS="[1]" shards "[$mbp]"    "smoke, both idle"         WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/both-idle.json"
+SHARD_NUMBERS="[1]" shards "[$studio]" "smoke, MBP one busy"      WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-busy.json"
+SHARD_NUMBERS="[1]" shards "[$any]"    "smoke, MBP one busy, Studio offline" WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/busy-off.json"
 SHARD_NUMBERS="[1]" shards "[$gh]"   "smoke, hosted"          WHERE=hosted SHARDS="[1]" RUNNERS_JSON="$tmp/both-idle.json"
 (( fails == 0 )) || { echo "$fails failed"; exit 1; }

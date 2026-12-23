@@ -302,8 +302,8 @@ jobs:
 
   shards:
     name: Send the shards
-    # Once the build is done: as many shards to the MacBook Pro as it has free instances, the
-    # rest to the first free instance on either Mac; all to GitHub on a hosted run
+    # Once the build is done: one shard to each Mac whose simulator slot is free, the MacBook Pro
+    # first, the rest to the first free instance on either Mac; all to GitHub on a hosted run
     # (docs/mac-runner.md, "Which runner"). One shard on a smoke run, four on a full run.
     needs: [pick, build]
     runs-on: ubuntu-latest
