@@ -15,8 +15,8 @@ upstream could take is one we would rather not carry.
 - **No** means it is our product: our design, our German wording, features upstream does not
   have, or cuts that only make sense in our smaller copy.
 
-Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 76 patches, as of
-hub#97 (short IDs in the last places). When you add, change or drop a patch, change its row here in the same pull request.
+Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 78 patches, as of
+hub#147 (emoji by their code). When you add, change or drop a patch, change its row here in the same pull request.
 
 ## Summary
 
@@ -24,7 +24,7 @@ hub#97 (short IDs in the last places). When you add, change or drop a patch, cha
 |---|---|
 | yes | 5 |
 | maybe | 0 |
-| no | 71 |
+| no | 73 |
 
 ## Text, links and mentions
 
@@ -45,12 +45,14 @@ hub#97 (short IDs in the last places). When you add, change or drop a patch, cha
 
 | Patch | What it changes | Why | Upstream |
 |---|---|---|---|
-| `Screens/RoomScreen/ComposerToolbar/CompletionSuggestionService.swift` | The @ list in an article discussion offers only the people there and the team; authors imported from Slack can't be mentioned, with a hint above the list | Mentions stay inside a discussion (#245, #450); imported authors have no account to reach (#285, #362) | No: our rooms |
-| `Screens/RoomScreen/ComposerToolbar/CompletionSuggestionServiceProtocol.swift` | Suggestions without a display name show the short ID | Short IDs (#445) | No: our ID rule |
+| `Screens/RoomScreen/ComposerToolbar/CompletionSuggestionService.swift` | The @ list in an article discussion offers only the people there and the team; authors imported from Slack can't be mentioned, with a hint above the list; an emoji's code opens the same list, at once | Mentions stay inside a discussion (#245, #450); imported authors have no account to reach (#285, #362); emoji by code (hub#147) | No: our rooms |
+| `Screens/RoomScreen/ComposerToolbar/CompletionSuggestionServiceProtocol.swift` | Suggestions without a display name show the short ID; a kind of suggestion for an emoji | Short IDs (#445); emoji by code (hub#147) | No: our ID rule |
 | `Screens/RoomScreen/ComposerToolbar/ComposerToolbarModels.swift` | State for photos waiting above the field, the GIF library entry, text-only rooms and the mention hints | Photos and text go in one post (#233); GIFs from the chat (#78); article discussions take text only (#196); hints (#285, #362, #450) | No: our features |
-| `Screens/RoomScreen/ComposerToolbar/ComposerToolbarViewModel.swift` | Waiting photos send with the text as their caption; a question before a mail address or phone number goes to a whole room; mentions outside a discussion or of imported authors go as plain text; a space after a picked mention; text-only rooms refuse pasted files | #233, #245, #285, #301, #196, #167 | Yes: the space after a mention picked in the plain text composer (upstream's rich text editor adds one already); the rest is ours. Kept local (decision 21.12., see #410); drafts exist |
+| `Screens/RoomScreen/ComposerToolbar/ComposerToolbarViewModel.swift` | Waiting photos send with the text as their caption; a question before a mail address or phone number goes to a whole room; mentions outside a discussion or of imported authors go as plain text; a space after a picked mention; text-only rooms refuse pasted files; a picked emoji takes the place of its code | #233, #245, #285, #301, #196, #167; hub#147 | Yes: the space after a mention picked in the plain text composer (upstream's rich text editor adds one already); the rest is ours. Kept local (decision 21.12., see #410); drafts exist |
 | `Screens/RoomScreen/ComposerToolbar/View/ComposerToolbar.swift` | One capsule field with + and send inside, on every width; no voice-message button; photos wait above the field; hint lines; no + menu in text-only rooms | Our composer design (#345); no voice messages; #233, #196, #285, #362 | No: our design |
+| `Screens/RoomScreen/ComposerToolbar/View/MentionSuggestionItemView.swift` | An emoji's row: the emoji in the avatar's place, its code beside it | Emoji by code (hub#147) | No: our feature |
 | `Screens/RoomScreen/ComposerToolbar/View/MessageComposer.swift` | Room inside the field for the + and send; 54 pt tall with round ends | Our composer design (#345) | No: our design |
+| `Screens/RoomScreen/ComposerToolbar/View/MessageComposerTextField.swift` | The text view tells `Shim/EmojiCodes.swift` what is typed: a whole code becomes its emoji at the closing colon, autocorrection leaves a code alone | Emoji by code (hub#147) | No: our feature |
 | `Screens/RoomScreen/ComposerToolbar/View/RoomAttachmentPicker.swift` | The + menu offers formatting, photos, camera, files and "GIFs aus dem Chat"; no polls; a plain + inside the field | We hide polls; GIFs from the chat (#78); our composer (#345) | No: our menu |
 | `Screens/MediaUploadPreviewScreen/MediaUploadPreviewScreenCoordinator.swift` | The upload preview gets @ suggestions and the room's timeline context for drawing pills | A caption's mention reached nobody (#39) | No: a feature, not a fix; upstream would build it with its own rich composer |
 | `Screens/MediaUploadPreviewScreen/MediaUploadPreviewScreenModels.swift` | State for caption mentions and for tags of a GIF new to the library | #39, #78 | No: tied to our GIF library |
