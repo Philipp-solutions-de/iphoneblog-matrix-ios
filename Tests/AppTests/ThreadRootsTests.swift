@@ -167,8 +167,8 @@ final class ThreadRootsTests: XCTestCase {
         XCTAssertEqual(count(roots, "$b"), 5)
     }
 
-    /// A deleted thread leaves the server's list; its card goes, the others stay.
-    func testADeletedThreadGoes() async {
+    /// A thread whose replies are all deleted leaves the server's list; its card goes, the others stay.
+    func testAThreadWithoutRepliesLeftGoes() async {
         pageSize = 2
         server = [("$a", thread(3, 5)), ("$b", thread(2, 6)), ("$c", thread(1, 7)), ("$d", thread(1, 8))]
         let roots = start()
@@ -231,7 +231,8 @@ final class ThreadRootsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 
-    /// The server's answer: count, newest reply and its writer; a deleted first message has no card.
+    /// The server's answer: count, newest reply and its writer. A deleted first message keeps its
+    /// thread while replies are left (they are others'); without a reply there is none.
     func testReadsTheServersAnswer() throws {
         let page = try XCTUnwrap(Roots.Page(Data("""
         {"chunk": [
@@ -239,10 +240,12 @@ final class ThreadRootsTests: XCTestCase {
             "latest_event": {"sender": "@bea:test", "origin_server_ts": 9000}, "current_user_participated": false}}}},
           {"event_id": "$gone", "origin_server_ts": 500, "content": {}, "unsigned": {"redacted_because": {"type": "m.room.redaction"},
             "m.relations": {"m.thread": {"count": 2, "latest_event": {"sender": "@bea:test", "origin_server_ts": 8000}}}}},
+          {"event_id": "$empty", "origin_server_ts": 450, "unsigned": {"m.relations": {"m.thread": {"count": 0}}}},
           {"event_id": "$plain", "origin_server_ts": 400, "unsigned": {}}
         ], "next_batch": "t1"}
         """.utf8)))
-        XCTAssertEqual(page.threads, ["$a": .init(count: 24, last: Date(timeIntervalSince1970: 9), repliers: ["@bea:test"])])
+        XCTAssertEqual(page.threads, ["$a": .init(count: 24, last: Date(timeIntervalSince1970: 9), repliers: ["@bea:test"]),
+                                      "$gone": .init(count: 2, last: Date(timeIntervalSince1970: 8), repliers: ["@bea:test"])])
         XCTAssertEqual(page.next, "t1")
         XCTAssertNil(Roots.Page(Data("<html>".utf8)))
         XCTAssertEqual(Roots.Page.path(roomID: "!r:test", from: "a b"), "/_matrix/client/v1/rooms/%21r%3Atest/threads?limit=100&from=a%20b")

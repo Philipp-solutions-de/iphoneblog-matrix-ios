@@ -7,11 +7,33 @@ final class ThreadCardsUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     private func cards(_ app: XCUIApplication) -> [String] {
-        app.buttons.matching(identifier: "thread-row").allElementsBoundByIndex.map(\.label)
+        // From one look at the screen: a query's elements can be gone before they are read.
+        var found: [String] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.identifier == "thread-row" { found.append(node.label) }
+            node.children.forEach(walk)
+        }
+        if let screen = try? app.snapshot() { walk(screen) }
+        return found
     }
 
     private func card(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS %@", text)).firstMatch
+    }
+
+    /// Each "Zeile n" in the tree and its top edge, from one look at the screen.
+    private func lines(_ app: XCUIApplication, _ stamp: Int) throws -> [String: CGFloat] {
+        var found: [String: CGFloat] = [:]
+        func walk(_ node: XCUIElementSnapshot) {
+            let text = node.label + " " + (node.value as? String ?? "")
+            // The text itself, not a container that names several.
+            if node.children.isEmpty, let range = text.range(of: "Zeile [0-9]+ \(stamp)", options: .regularExpression) {
+                found[String(text[range])] = node.frame.minY
+            }
+            node.children.forEach(walk)
+        }
+        walk(try app.snapshot())
+        return found
     }
 
     func testThreadCardsStayWhenTheAppIsOpenedAgain() throws {
@@ -28,11 +50,14 @@ final class ThreadCardsUITests: XCTestCase {
             for n in 0..<replies { try (n.isMultiple(of: 2) ? me : anna).send("Antwort \(n)", in: room, thread: root) }
             return root
         }
-        // The old one lies a few screens up; the deleted one and the last message have no card.
+        // The old one lies a few screens up. A deleted first message keeps its card for the
+        // replies left; a thread whose replies are all deleted and the last message have none.
         _ = try post("Alt \(stamp)", replies: 5)
         for n in 1...30 { try anna.send("Dazwischen \(n)", in: room) }
-        let deleted = try post("Gelöscht \(stamp)", replies: 4)
+        let deleted = try post("Gelöscht \(stamp)", replies: 2)
         _ = try anna.redact(deleted, in: room)
+        let emptied = try anna.send("Leer \(stamp)", in: room)
+        _ = try me.redact(me.send("Antwort weg", in: room, thread: emptied), in: room)
         let root = try post("Neu \(stamp)", replies: 3)
         try anna.send("Ohne Thread \(stamp)", in: room)
 
@@ -43,6 +68,8 @@ final class ThreadCardsUITests: XCTestCase {
         }
         var app = open()
         XCTAssertTrue(card(app, "3 Antworten").waitForExistence(timeout: 60), "no card at the first opening")
+        XCTAssertTrue(card(app, "2 Antworten").waitForExistence(timeout: 10), "no card under the deleted message at the first opening")
+        attach(app, "thread-cards-first")
         // To the old message and back, so the device holds the whole channel.
         for _ in 0..<12 where !card(app, "5 Antworten").exists { app.swipeDown(); sleep(1) }
         XCTAssertTrue(card(app, "5 Antworten").exists, "no card on the old message at the first opening")
@@ -51,8 +78,8 @@ final class ThreadCardsUITests: XCTestCase {
 
         app = open()
         XCTAssertTrue(card(app, "3 Antworten").waitForExistence(timeout: 30), "the card is gone after the app was closed: \(cards(app))")
-        XCTAssertFalse(card(app, "4 Antworten").exists, "a card under a deleted message")
-        XCTAssertEqual(cards(app).filter { !$0.contains("5 Antworten") }.count, 1, "cards: \(cards(app))")
+        XCTAssertTrue(card(app, "2 Antworten").waitForExistence(timeout: 10), "the deleted message lost its card: \(cards(app))")
+        XCTAssertEqual(cards(app).filter { !$0.contains("5 Antworten") }.count, 2, "a card without replies: \(cards(app))")
         attach(app, "thread-cards-again")
 
         // A new reply: the card counts it.
@@ -75,7 +102,7 @@ final class ThreadCardsUITests: XCTestCase {
         try me.addChild(room, toSpace: space, order: "zz\(stamp)")
         addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
         try anna.join(room)
-        for n in 1...30 {
+        for n in 1...44 {
             let root = try anna.send("Zeile \(n) \(stamp)", in: room)
             if n.isMultiple(of: 2) { try me.send("Antwort", in: room, thread: root) }
         }
@@ -86,24 +113,19 @@ final class ThreadCardsUITests: XCTestCase {
         }
         var app = open()
         XCTAssertTrue(card(app, "1 Antwort").waitForExistence(timeout: 60), "no card at the first opening")
-        for _ in 0..<4 { app.swipeDown(); sleep(1) }
+        for _ in 0..<6 { app.swipeDown(); sleep(1) }
         sleep(3) // the SDK writes its store
         app.terminate()
 
         app = open(["IPHONEBLOG_THREAD_LIST_LATE": "1"])
         for _ in 0..<2 { app.swipeDown(velocity: .slow); sleep(1) }
-        let middle = app.windows.firstMatch.frame.height
-        let lines = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH 'Zeile ' AND label ENDSWITH %@", "\(stamp)"))
-        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 10), "no message on screen")
-        // The top line on screen, by its text: the rows are not in reading order in the tree.
-        let shown = lines.allElementsBoundByIndex.map { (text: $0.label, y: $0.frame.minY) }
-            .filter { $0.y > 180 && $0.y < middle - 200 }.sorted { $0.y < $1.y }
-        let top = try XCTUnwrap(shown.first, "no message on screen"), before = cards(app).count
+        let shown = try lines(app, stamp).filter { $0.value > 180 && $0.value < 650 }
+        let top = try XCTUnwrap(shown.min { $0.value < $1.value }, "no message on screen"), before = cards(app).count
         attach(app, "late-cards-before")
-        let line = app.otherElements.matching(NSPredicate(format: "label == %@", top.text)).firstMatch
         XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app).count > before + 1 }, "the late cards did not come")
         sleep(2)
         attach(app, "late-cards-after")
-        XCTAssertEqual(line.frame.minY, top.y, accuracy: 3, "the reader's message moved")
+        let after = try XCTUnwrap(lines(app, stamp)[top.key], "the reader's message left the screen")
+        XCTAssertEqual(after, top.value, accuracy: 3, "the reader's message moved: \(top.key)")
     }
 }

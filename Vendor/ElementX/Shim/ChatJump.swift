@@ -108,7 +108,14 @@ public final class ChatJump {
                 // By its item: all rows grow at once, and the row may be off the screen by now, its cell gone.
                 guard let row = source?.indexPath(for: item) else { return }
                 let goal = tableView.rectForRow(at: row).maxY - distance
-                if abs(goal - tableView.contentOffset.y) > 0.5 { tableView.contentOffset.y = goal }
+                guard abs(goal - tableView.contentOffset.y) > 0.5 else { return }
+                tableView.contentOffset.y = goal
+                // The table lets the rows grow in an animation from where they were; with the
+                // offset already at its goal, everything would drop and slide back up.
+                tableView.layer.removeAllAnimations()
+                for cell in tableView.visibleCells {
+                    for view in [cell, cell.contentView] + cell.contentView.subviews { view.layer.removeAllAnimations() }
+                }
             }
         holdEnd?.cancel()
         holdEnd = Task { [weak self] in

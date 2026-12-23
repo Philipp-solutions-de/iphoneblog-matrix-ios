@@ -34,7 +34,7 @@ final class ChatThreadRoots: ObservableObject {
 
     /// One page of the server's list.
     nonisolated struct Page: Equatable, Sendable {
-        /// By root, without the threads whose first message was deleted.
+        /// By root. One whose first message was deleted is still in it: the replies are others'.
         var threads: [String: Thread]
         /// Every thread that has news newer than this is on this page or an earlier one. Nil: the
         /// page is empty.
@@ -61,7 +61,7 @@ final class ChatThreadRoots: ObservableObject {
         var top: Date?
 
         /// A page read from the server. A thread the server should have named by now but did not
-        /// (its replies are deleted, or its first message) goes. `known`: the threads the pages
+        /// (its replies are deleted) goes. `known`: the threads the pages
         /// before it named, when only the news were read.
         mutating func take(_ page: Page, known: Set<String>? = nil) {
             for (root, thread) in page.threads {
@@ -306,7 +306,7 @@ nonisolated extension ChatThreadRoots.Page {
             guard let bundled = event.unsigned?.relations?.thread, let time = bundled.latest?.time ?? event.time else { continue }
             let last = Date(timeIntervalSince1970: time / 1000)
             times.append(last)
-            guard bundled.count > 0, !event.isDeleted else { continue }
+            guard bundled.count > 0 else { continue }
             threads[event.id] = .init(count: bundled.count, last: last, repliers: [bundled.latest?.sender].compactMap(\.self))
         }
         // Not the last one's time alone: one reply with a wrong date would claim too much.
@@ -329,17 +329,14 @@ nonisolated extension ChatThreadRoots.Page {
                 let thread: Bundled?
                 enum CodingKeys: String, CodingKey { case thread = "m.thread" }
             }
-            struct Redaction: Decodable {}
             struct Unsigned: Decodable {
                 let relations: Relations?
-                let redaction: Redaction?
-                enum CodingKeys: String, CodingKey { case relations = "m.relations", redaction = "redacted_because" }
+                enum CodingKeys: String, CodingKey { case relations = "m.relations" }
             }
             let id: String
             let time: Double?
             let unsigned: Unsigned?
             enum CodingKeys: String, CodingKey { case id = "event_id", time = "origin_server_ts", unsigned }
-            var isDeleted: Bool { unsigned?.redaction != nil }
         }
         let chunk: [Event]
         let next: String?

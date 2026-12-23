@@ -27,6 +27,8 @@ final class KeepPlaceTests: XCTestCase {
     private typealias Item = TimelineItemIdentifier.UniqueID
     private var source: UITableViewDiffableDataSource<Section, Item>!
     private let model = Model()
+    /// The furthest the top row was drawn from its place while the rows grew.
+    private var furthest: CGFloat = 0
 
     override func setUp() async throws {
         try await super.setUp()
@@ -76,7 +78,16 @@ final class KeepPlaceTests: XCTestCase {
         model.grown = true
         if keeping { ChatJump.keepPlaces() }
         model.objectWillChange.send()
-        try await Task.sleep(for: .seconds(1))
+        // Also on the way there: what is drawn, frame by frame.
+        furthest = 0
+        for _ in 0..<60 {
+            if let row = source.indexPath(for: top.key), let cell = table.cellForRow(at: row),
+               let shown = cell.layer.presentation(), let screen = table.layer.presentation() {
+                let y = screen.bounds.minY + screen.bounds.height - shown.frame.maxY
+                furthest = max(furthest, abs(y - top.value))
+            }
+            try await Task.sleep(for: .milliseconds(16))
+        }
         withExtendedLifetime(jump) {}
         XCTAssertTrue(table.visibleCells.contains { $0.frame.height > 80 }, "no row grew")
         return tops()[top.key].map { $0 - top.value }
@@ -85,6 +96,7 @@ final class KeepPlaceTests: XCTestCase {
     func testTheTopMessageStays() async throws {
         let moved = try await growth(from: 1200, keeping: true)
         XCTAssertEqual(try XCTUnwrap(moved, "the top row has left the screen"), 0, accuracy: 1)
+        XCTAssertLessThan(furthest, 2, "the top row jumped on the way")
     }
 
     /// The test's own check: without the hold, the rows that grow push it away.
