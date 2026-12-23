@@ -139,7 +139,7 @@ public final class ChatReadStart: @unchecked Sendable {
             case .firstNew(let eventID): return .at(eventID)
             case .end: return .end
             case .endReadingNothing: return .notFound
-            case nil: try? await Task.sleep(for: .milliseconds(100))
+            case .loading, nil: try? await Task.sleep(for: .milliseconds(100))
             }
         }
         return .notFound

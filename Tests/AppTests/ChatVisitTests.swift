@@ -203,7 +203,7 @@ final class ChatVisitTests: XCTestCase {
     /// A dead network: a request that never answers holds nothing up.
     @MainActor
     func testARequestThatNeverAnswersDoesNotHoldTheRoom() async {
-        func opens(known: String?, refresh: @escaping @MainActor () async -> Void, ask: @escaping @MainActor () async -> String) async -> String?? {
+        func opens(known: String?, refresh: @escaping @MainActor @Sendable () async -> Void, ask: @escaping @MainActor @Sendable () async -> String) async -> String?? {
             var start: String??
             let isOpen = expectation(description: "open")
             Task {
@@ -214,7 +214,7 @@ final class ChatVisitTests: XCTestCase {
             await fulfillment(of: [isOpen], timeout: 3)
             return start
         }
-        let never: @MainActor () async -> Void = { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
+        let never: @MainActor @Sendable () async -> Void = { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
         let atKnown = await opens(known: "$5", refresh: never, ask: { "$6" })
         XCTAssertEqual(atKnown, .some("$5"), "the marks know the first new post")
         let asked = await opens(known: nil, refresh: never, ask: { "$6" })
