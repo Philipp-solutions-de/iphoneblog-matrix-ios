@@ -51,7 +51,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     
     private var currentUserProxy: RoomMemberProxyProtocol?
     
-    private var paginateBackwardsTask: Task<Void, Never>?
+    /// iphoneblog: one page back at a time; a request during a page is made up after it (hub#142).
+    private let backPaging = PagingGate()
     private var paginateForwardsTask: Task<Void, Never>?
     @CancellableTask private var particleEffectTask: Task<Void, Never>?
     
@@ -680,22 +681,17 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     }
     
     private func paginateBackwards() {
-        guard paginateBackwardsTask == nil else {
-            return
-        }
-        
-        paginateBackwardsTask = Task { [weak self] in
-            guard let self else {
-                return
-            }
+        backPaging.request { [weak self] in
+            guard let self else { return false }
             
             switch await timelineController.paginateBackwards(requestSize: Constants.backPaginationEventLimit) {
             case .failure:
                 displayErrorToast(L10n.errorFailedLoadingMessages)
-            default:
-                break
+                return false
+            case .success:
+                // iphoneblog: at the start of the room there is nothing to make up.
+                return timelineController.paginationState.backward != .endReached
             }
-            paginateBackwardsTask = nil
         }
     }
     
