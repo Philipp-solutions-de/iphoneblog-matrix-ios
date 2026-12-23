@@ -4,7 +4,8 @@
     scripts/blog-fixture-server.py <port> [root-event-id]
 
 /blog/          a long app-view page: twelve articles, each with its "Diskussion" link, and
-                "Ältere Artikel" at its end; ?slow=<s> adds a picture that takes s seconds
+                "Ältere Artikel" at its end; ?slow=<s> adds a picture that takes s seconds;
+                ?wait=<s> the page itself comes s seconds late (20 at most)
 /slow-picture   that picture (?s=<seconds>, 20 at most); ?slowfont=<s> a font that takes s seconds
 /slow-font      that font (it never comes: 404 after the wait)
 /api/links.json the threads that exist (articles 2 and 6 have one)
@@ -304,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/blog"):
             calls["blog_loads"] += 1
             query = urllib.parse.parse_qs(parsed.query)
+            # wait=<s>: the page itself comes s seconds late, the app shows its spinner (ios#540).
+            time.sleep(min(float(query.get("wait", ["0"])[0]), 20))
             slow, slow_font = float(query.get("slow", ["0"])[0]), float(query.get("slowfont", ["0"])[0])
             return self.send(200, page(slow, slow_font), "text/html; charset=utf-8")
         if path == "/slow-font":

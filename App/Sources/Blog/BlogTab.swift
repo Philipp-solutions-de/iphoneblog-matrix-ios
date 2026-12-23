@@ -368,13 +368,28 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if phase != .ready { phase = .ready }
         if webView.alpha < 1 {
             webView.accessibilityElementsHidden = false
-            // UIKit drops touches on a view it animates: without the option a tap on the page that
-            // just appeared did nothing.
-            UIView.animate(withDuration: BlogReveal.fade, delay: 0, options: .allowUserInteraction) {
-                self.webView.alpha = 1
+            if UIAccessibility.isReduceMotionEnabled {
+                webView.alpha = 1
+            } else {
+                // UIKit drops touches on a view it animates: without the option a tap on the page
+                // that just appeared did nothing.
+                UIView.animate(withDuration: BlogReveal.fade, delay: 0, options: .allowUserInteraction) {
+                    self.webView.alpha = 1
+                }
             }
+            moveVoiceOverIntoPage()
         }
         uncover()
+    }
+
+    /// VoiceOver stood on the spinner, which is gone: it goes to the page (ios#540). One turn
+    /// later, when SwiftUI has taken the spinner away; not for a page no one looks at.
+    private func moveVoiceOverIntoPage() {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        Task { @MainActor [weak self] in
+            guard let self, webView.window != nil else { return }
+            UIAccessibility.post(notification: .screenChanged, argument: webView)
+        }
     }
 
     /// Covers the page with a picture of itself while a load the reader did not start runs.
