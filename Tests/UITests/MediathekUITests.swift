@@ -259,7 +259,7 @@ final class MediathekUITests: XCTestCase {
         let root = try me.send("Karte Menü \(stamp)", in: room)
         try me.send("Antwort \(stamp)", in: room, thread: root)
         let ruleID = "de.iphoneblog.thread.\(room).\(root)"
-        let app = try launch([:])
+        let app = try launch(["IPHONEBLOG_APPEARANCE": env["IPHONEBLOG_APPEARANCE"] ?? ""])
         try openTab("Threads", in: app)
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Karte Menü \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
@@ -273,6 +273,8 @@ final class MediathekUITests: XCTestCase {
             menu.tap()
             let toggle = app.descendants(matching: .any)["thread.notify"].firstMatch
             XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no notification switch in the menu")
+            XCTAssertEqual(toggle.label, on ? "Mitteilungen einschalten" : "Mitteilungen ausschalten")
+            save(app, "thread-menu-\(on ? "off" : "on")")
             toggle.tap()
             // A failed request proves neither: it is asked again.
             let rule = NSPredicate { _, _ in (try? me.pushRules("underride")).map { ($0[ruleID] != nil) == on } ?? false }
@@ -286,6 +288,35 @@ final class MediathekUITests: XCTestCase {
     private func checkMenuIsClearOfTheEdge(_ menu: XCUIElement, in app: XCUIApplication) {
         XCTAssertGreaterThanOrEqual(min(menu.frame.width, menu.frame.height), 43.5, "the menu's tap area is \(menu.frame)")
         XCTAssertLessThanOrEqual(menu.frame.maxX, app.windows.firstMatch.frame.maxX - 16 - 10, "the menu sits on the card's edge: \(menu.frame)")
+    }
+
+    /// The Threads list's long press says what a tap does to a thread's notifications, follows a
+    /// switch on another device, and switches them itself (hub#197).
+    func testTheLongPressShowsAThreadsNotifications() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let me = try TestServer.signIn(1)
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try me.send("Wohin im Urlaub? \(stamp)", in: room)
+        try me.send("Ans Meer", in: room, thread: root)
+        addTeardownBlock { try? me.followThread(root, in: room, false); me.signOut() }
+        let app = try launch(["IPHONEBLOG_APPEARANCE": env["IPHONEBLOG_APPEARANCE"] ?? ""])
+        try openTab("Threads", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Wohin im Urlaub? \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
+        for on in [false, true, false] {
+            try me.followThread(root, in: room, on)
+            XCTAssertTrue(app.threadNotifyEntry(on: on) { row.press(forDuration: 1.0) }, "the long press does not show that another device switched \(on ? "on" : "off")")
+            save(app, "threads-list-menu-\(on ? "on" : "off")")
+            app.closeMenu()
+        }
+        for on in [true, false] {
+            XCTAssertTrue(app.threadNotifyEntry(on: !on) { row.press(forDuration: 1.0) }, "the long press does not show the thread's state")
+            app.buttons[on ? "Mitteilungen einschalten" : "Mitteilungen ausschalten"].tap()
+            let rule = NSPredicate { _, _ in (try? me.pushRules("underride")).map { ($0["de.iphoneblog.thread.\(room).\(root)"] != nil) == on } ?? false }
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: rule, evaluatedWith: nil)], timeout: 20), .completed,
+                           on ? "the long press wrote no rule" : "the long press left the rule")
+        }
     }
 
     /// On the iPad the Threads list's menu names a thread too, with the same alert as the thread

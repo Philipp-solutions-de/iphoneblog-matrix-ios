@@ -493,9 +493,12 @@ on Ich are server push rules for the same reason: "Neue Artikel" is an override 
 under articles do not ring.
 
 **Notifications for one thread** (ios#418, the web's chat-web#128). A thread is not a
-notification by default; a mention in it still is. "Mitteilungen für diesen Thread" in the
-thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu writes an account push rule, so every device
-and the web follow it:
+notification by default; a mention in it still is. An entry in the
+thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu
+writes an account push rule, so every device and the web follow it. It says what a tap does
+("Mitteilungen einschalten", "Mitteilungen ausschalten"; `ThreadNotifyButton`, hub#197) and is
+greyed out until the rules are read; the SDK's word that the rules changed, on another device too,
+has the app read them again:
 
     kind        underride
     rule_id     de.iphoneblog.thread.<room ID>.<root event ID>

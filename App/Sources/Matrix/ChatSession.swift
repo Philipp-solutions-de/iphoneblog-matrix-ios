@@ -247,6 +247,8 @@ final class ChatSession: ObservableObject, ChatHost {
         mentions.reload()
         // The web may have marked a thread "ungelesen" meanwhile.
         threadMarks.reload()
+        // Another device may have switched a thread's notifications (hub#197).
+        Task { await notificationPrefs.readThreads() }
     }
 
     /// Finds the Blog room (joining it if needed, it is open to everyone) and the #one room,

@@ -56,7 +56,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
-        ChatThreadFollows.shared.followed = []
+        ChatThreadFollows.shared.followed = nil
         // Deleted accounts and erased thread replies (Konto löschen) of the last account.
         ChatKitDeletedAccounts.ids = []
         ChatKitOwnProfile.set(userID: nil, displayName: nil)

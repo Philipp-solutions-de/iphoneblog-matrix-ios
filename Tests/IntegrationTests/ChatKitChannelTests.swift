@@ -68,6 +68,6 @@ final class ChatKitChannelTests: XCTestCase {
         XCTAssertNil(ChatThreadMarks.shared.refresh)
         XCTAssertNil(ChatThreadFollows.shared.set)
         XCTAssertEqual(ChatThreadMarks.shared.marked, [])
-        XCTAssertEqual(ChatThreadFollows.shared.followed, [])
+        XCTAssertNil(ChatThreadFollows.shared.followed)
     }
 }
