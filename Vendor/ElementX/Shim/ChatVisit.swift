@@ -43,6 +43,9 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     private var isSwapped = false
     private var hasScrolled = false
     public private(set) var isAtEnd = false
+    /// The list stands where it opened: nobody moved it.
+    public var isWhereItOpened: Bool { target == nil && !isSwapped && !hasScrolled }
+
     /// The posts on screen at the last look.
     private var lastSeen: Set<String> = []
 
@@ -124,7 +127,19 @@ public final class ChatVisits: ObservableObject {
         var asked = ContinuousClock.now
     }
 
-    @Published public private(set) var visits: [ChatNewsStore.Place: Visit] = [:]
+    /// The table changes these while SwiftUI updates it, so the views hear of it a turn later.
+    public private(set) var visits: [ChatNewsStore.Place: Visit] = [:] {
+        didSet {
+            guard !isTelling, visits != oldValue else { return }
+            isTelling = true
+            DispatchQueue.main.async { [self] in
+                isTelling = false
+                objectWillChange.send()
+            }
+        }
+    }
+
+    private var isTelling = false
     /// How an open screen goes to one of its posts.
     var ways: [ChatNewsStore.Place: @MainActor (String) -> Void] = [:]
 
@@ -163,7 +178,7 @@ public final class ChatVisits: ObservableObject {
         visits[place] = visit
     }
 
-    /// Changes the rule; published only when something changed.
+    /// Changes the rule.
     func change<T>(_ place: ChatNewsStore.Place, _ change: (inout ChatVisitRule) -> T) -> T? {
         guard var rule = visits[place]?.rule else { return nil }
         let old = rule, result = change(&rule)
@@ -203,6 +218,7 @@ final class ChatVisit {
     private var flash = ChatNewsFlash()
     /// The message the last timeline had been put at: no landing in the next one.
     private var oldFocus: String?
+    private var growth: AnyCancellable?
 
     /// How long the list must stand still before what it shows counts as seen.
     private static let rest = Duration.milliseconds(200)
@@ -217,6 +233,21 @@ final class ChatVisit {
         self.coordinator = coordinator
         self.item = item
         self.bars = bars
+        // Told before the rows follow: a thread's card that appears now makes its row taller.
+        growth = ChatNewsStore.shared.objectWillChange.sink { [weak self] in self?.holdStart() }
+    }
+
+    /// The first new message stays where the room opened on it until the reader moves the list.
+    private func holdStart() {
+        guard let place, let visit = ChatVisits.shared.visits[place], visit.rule.isWhereItOpened, let first = visit.firstNew,
+              let delta = controller?.startDelta(eventID: first), abs(delta) < 1 else { return }
+        Task { [weak self] in
+            for _ in 0..<3 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let self, ChatVisits.shared.visits[place]?.rule.isWhereItOpened == true else { return }
+                controller?.settleStart(eventID: first)
+            }
+        }
     }
 
     /// Media and pinned timelines are no visit: they read nothing.
@@ -377,7 +408,8 @@ enum ChatThreadPlace {
 // MARK: - The buttons over the composer
 
 /// "Zum Ende springen" with the number of new posts; "Zum ersten Neuen" where the first new post
-/// could not be found (C23); at the room's end the way to its threads with news (C12).
+/// could not be found (C23); at the room's end the way to its threads with news (C12). These two
+/// stand at the top: at the end, the newest message is right above the composer.
 struct ChatTimelineButtons: View {
     @ObservedObject var context: TimelineViewModel.Context
     @ObservedObject private var visits = ChatVisits.shared
@@ -388,7 +420,7 @@ struct ChatTimelineButtons: View {
         if let place {
             let isAtEnd = !context.viewState.shouldShowScrollToBottomButton
             let count = news.newCount(roomID: place.roomID, root: place.root) ?? 0
-            ZStack(alignment: .bottom) {
+            VStack {
                 if visits.visits[place]?.rule.arrival == .fallback,
                    news.opening(roomID: place.roomID, root: place.root) != .end {
                     pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew") { goToFirstNew(place) }
@@ -400,8 +432,10 @@ struct ChatTimelineButtons: View {
                         ChatKitAccount.host?.openThread(roomID: place.roomID, rootEventID: first)
                     }
                 }
+                Spacer(minLength: 0)
                 ChatJumpToEndButton(isHidden: isAtEnd, newCount: count) { context.send(viewAction: .scrollToBottom) }
             }
+            .padding(.top, 52) // under the floating date
             .padding(.bottom, 12)
         }
     }

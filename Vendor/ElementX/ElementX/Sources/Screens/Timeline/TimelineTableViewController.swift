@@ -586,14 +586,11 @@ class TimelineTableViewController: UIViewController {
     /// `scrollToRow` stops at the adjusted inset, and the flipped table adds the safe area at the
     /// screen's bottom (the tab bar) to it at the visual top: the message sat 83 pt, two or three
     /// rows, below the bar. Again on the next run loop, once the rows below it are laid out.
-    private func settleStart(eventID: String) {
+    func settleStart(eventID: String) {
         let settle = { [weak self] in
-            guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
-                  let indexPath = dataSource?.indexPath(for: key) else { return }
+            guard let self else { return }
             tableView.layoutIfNeeded()
-            let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
-            let delta = row.minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: indexPath)
-            guard abs(delta) > 0.5 else { return }
+            guard let delta = startDelta(eventID: eventID), abs(delta) > 0.5 else { return }
             let inset = tableView.adjustedContentInset
             let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
             tableView.contentOffset.y = min(max(tableView.contentOffset.y - delta, -inset.top), highest)
@@ -602,6 +599,14 @@ class TimelineTableViewController: UIViewController {
         DispatchQueue.main.async { settle() }
     }
     
+    /// How far below its place the start message stands.
+    func startDelta(eventID: String) -> CGFloat? {
+        guard let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
+              let indexPath = dataSource?.indexPath(for: key) else { return nil }
+        let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
+        return row.minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: indexPath)
+    }
+
     /// Checks whether or not pagination is needed in either direction and requests one if so.
     ///
     /// **Note:** Prefer not to call this directly, instead using ``paginatePublisher`` to throttle requests.
