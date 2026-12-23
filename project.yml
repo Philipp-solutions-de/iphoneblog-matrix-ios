@@ -211,7 +211,7 @@ targets:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
         # The #one episode fixture and the sample video are for debug runs and UI tests only.
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: "episodes-fixture.json sample-video.mp4 sample-captions.de.vtt"
+          EXCLUDED_SOURCE_FILE_NAMES: "episodes-fixture.json sample-video.mp4 sample-video-portrait.mp4 sample-captions.de.vtt"
 
   NotificationExtension:
     type: app-extension

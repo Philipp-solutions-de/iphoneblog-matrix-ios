@@ -75,3 +75,6 @@ right; the red bar to drag, a thin red line while the controls are away. Gesture
 ±10 s (more taps add up), hold for 2×, swipe up for full screen, swipe down to minimize (full
 screen: to close it). In an iPad window the chevron stands beside the window's own controls
 (`clearOfWindowControls`, hub#172). Autoplay counts down five seconds at the end, then plays "Als Nächstes".
+Not while a comment is being written (the field in the comments has the keyboard or holds
+something): the video stops at its end, and nothing starts by itself after sending or closing the
+comments (hub#187). A text not sent stays with its video's thread (Element X's draft store).

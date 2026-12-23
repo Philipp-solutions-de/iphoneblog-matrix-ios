@@ -163,6 +163,10 @@ protocol ChatScreenProviding: AnyObject {
     /// (the article), so the thread leaves it out; only the article's discussion. Every other
     /// thread keeps its start post (#147 hid it in all of them, phlp 2026-12-04).
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView
+    /// The same, telling `onWriting` whether someone writes: the message field has the keyboard or
+    /// holds something (the video page's comments, hub#187).
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool,
+                          onWriting: @escaping @MainActor (Bool) -> Void) -> AnyView
     /// The account signed out: drop what `start` set up (timelines, caches).
     func reset()
 }
@@ -191,6 +195,11 @@ extension ChatScreenProviding {
 
     func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool) -> AnyView {
         threadScreen(roomID: roomID, rootEventID: rootEventID, host: host)
+    }
+
+    func discussionScreen(roomID: String, rootEventID: String, host: ChatHost, startPostInHeader: Bool,
+                          onWriting: @escaping @MainActor (Bool) -> Void) -> AnyView {
+        discussionScreen(roomID: roomID, rootEventID: rootEventID, host: host, startPostInHeader: startPostInHeader)
     }
 }
 

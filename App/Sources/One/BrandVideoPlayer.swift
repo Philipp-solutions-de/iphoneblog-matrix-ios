@@ -312,32 +312,35 @@ struct BrandVideoPlayer: View {
 
     // MARK: Full screen
 
+    /// The double arrow or a swipe up: full screen, a landscape video turned to landscape on an
+    /// iPhone however it is held, the orientation lock on too (hub#184).
     private func openFullScreen() {
         presentFullScreen()
-        let orientation = UIDevice.current.orientation
-        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            let mask: UIInterfaceOrientationMask = orientation == .landscapeRight ? .landscapeLeft : .landscapeRight
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
-        }
     }
 
     /// From the page, or from its sheet while one is open: iOS holds a page's second presentation
     /// back until the first one closes, so the video grew only once the sheet was gone (hub#170).
     private func presentFullScreen() {
-        OrientationGate.allowLandscape = true
         if let overSheet { overSheet.wrappedValue = true } else { presentFull = true }
+        OrientationGate.beginFullScreen(videoSize: videoSize)
     }
+
+    /// The picture's size, zero until the video has loaded.
+    private var videoSize: CGSize { model.player.currentItem?.presentationSize ?? .zero }
 
     /// Turned to landscape on the page: full screen; back to portrait: closed (not for the
     /// full-screen copy itself, and not for a podcast, which has no picture).
     private func orientationChanged() {
         guard !fullScreen, model.episode?.isAudio != true, model.started else { return }
         let orientation = UIDevice.current.orientation
-        if orientation.isLandscape, !isFull {
+        // An upright video stays on the page when the phone turns: its full screen is upright (hub#184).
+        if orientation.isLandscape, !isFull, OrientationGate.turns(videoSize: videoSize, onPad: false) {
             presentFullScreen()
         } else if orientation == .portrait, isFull {
-            presentFull = false
-            overSheet?.wrappedValue = false
+            OrientationGate.leaveFullScreen {
+                presentFull = false
+                overSheet?.wrappedValue = false
+            }
         }
     }
 }
@@ -352,7 +355,8 @@ struct FullScreenVideo: ViewModifier {
 
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $isPresented, onDismiss: { OrientationGate.endFullScreen() }) {
-            BrandVideoPlayer(model: model, fullScreen: true, close: { isPresented = false }, autoplayControl: autoplayControl,
+            BrandVideoPlayer(model: model, fullScreen: true, close: { OrientationGate.leaveFullScreen { isPresented = false } },
+                             autoplayControl: autoplayControl,
                              next: next)
                 .ignoresSafeArea()
                 .statusBarHidden()

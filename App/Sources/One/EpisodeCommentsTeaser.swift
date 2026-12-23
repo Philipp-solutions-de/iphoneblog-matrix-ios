@@ -8,6 +8,8 @@ struct EpisodeCommentsTeaser: View {
     let router: Router
     /// Whether the discussion's sheet is open; the page's, whose player asks (hub#170).
     @Binding var sheet: Bool
+    /// Whether a comment is being written in the sheet; the page's too (hub#187).
+    @Binding var writing: Bool
     /// The video in full screen, over the open sheet.
     let fullScreen: FullScreenVideo
     @State private var newest: GuestAPI.Reply?
@@ -51,9 +53,13 @@ struct EpisodeCommentsTeaser: View {
         .accessibilityIdentifier("episode.comments")
         .task(id: episode.link) { await load() }
         // After the sheet closes, with what was written in it.
-        .onChange(of: sheet) { if !sheet { Task { await load() } } }
+        .onChange(of: sheet) {
+            guard !sheet else { return }
+            writing = false
+            Task { await load() }
+        }
         .sheet(isPresented: $sheet) {
-            EpisodeCommentsSheet(episode: episode, router: router) { sheet = false }
+            EpisodeCommentsSheet(episode: episode, router: router, writing: $writing) { sheet = false }
                 .underTheVideo()
                 .modifier(fullScreen)
         }

@@ -434,10 +434,13 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate, @unchecke
 /// The bundled fixture (one-tab-design/episodes-fixture.json), for UI tests and while the
 /// route is not on the live site (IPHONEBLOG_EPISODES_FIXTURE=1, debug builds). With
 /// IPHONEBLOG_EPISODES_LOCAL_VIDEO=1 every file and caption points at the bundled sample, so
-/// a test can play. With IPHONEBLOG_EPISODES_TALL_POSTER=1 the first episode's poster is a
+/// a test can play; with IPHONEBLOG_EPISODES_LOCAL_VIDEO=portrait at an upright copy of it
+/// (hub#184: a portrait video stays upright in full screen). With IPHONEBLOG_EPISODES_TALL_POSTER=1 the first episode's poster is a
 /// portrait picture, not 16:9 (Thorsten, 2026-11-30: such a poster made the page too wide).
 struct FixtureEpisodesSource: EpisodesSource {
     var localVideo = false
+    /// The upright copy of the sample (IPHONEBLOG_EPISODES_LOCAL_VIDEO=portrait).
+    var portraitVideo = false
     var tallPoster = false
     /// A "Kalenderwochen" podcast in front (kind "audio", a wide poster drawn here, the sample
     /// video's file as its sound), for the app half before the route has one (2026-12-04).
@@ -462,7 +465,7 @@ struct FixtureEpisodesSource: EpisodesSource {
     func page(before: String?) async throws -> EpisodesPage {
         guard let url = Bundle.main.url(forResource: "episodes-fixture", withExtension: "json") else { throw EpisodesError.unavailable }
         var text = try String(contentsOf: url, encoding: .utf8)
-        if localVideo, let video = Bundle.main.url(forResource: "sample-video", withExtension: "mp4"),
+        if localVideo, let video = Bundle.main.url(forResource: portraitVideo ? "sample-video-portrait" : "sample-video", withExtension: "mp4"),
            let captions = Bundle.main.url(forResource: "sample-captions.de", withExtension: "vtt") {
             let page = try JSONDecoder().decode(EpisodesPage.self, from: Data(text.utf8))
             for episode in page.episodes {
@@ -570,7 +573,8 @@ final class EpisodesModel: ObservableObject {
         #if DEBUG
         let env = TestSwitches.environment
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {
-            let fixture = FixtureEpisodesSource(localVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "1",
+            let fixture = FixtureEpisodesSource(localVideo: ["1", "portrait"].contains(env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] ?? ""),
+                                                portraitVideo: env["IPHONEBLOG_EPISODES_LOCAL_VIDEO"] == "portrait",
                                                 tallPoster: env["IPHONEBLOG_EPISODES_TALL_POSTER"] == "1",
                                                 podcast: env["IPHONEBLOG_EPISODES_PODCAST"] == "1",
                                                 trending: env["IPHONEBLOG_EPISODES_TRENDING"])

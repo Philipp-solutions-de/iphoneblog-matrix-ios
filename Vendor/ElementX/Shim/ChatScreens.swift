@@ -638,6 +638,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
 
     func toPresentable() -> AnyView {
         AnyView(coordinator.toPresentable()
+            .modifier(ChatWritingReport(context: coordinator.composerContext))
             .environment(\.chatComposerPlaceholder, ChatKitStrings.replyPlaceholder)
             .environment(\.chatAttachmentTray, sheets.attachments))
     }
@@ -755,6 +756,9 @@ enum ChatKitStrings {
     /// The Threads tab when it is empty.
     static let noThreadsTitle = "Noch keine Threads"
     static let noThreadsText = "Wenn du in einem Thread schreibst oder einen beginnst, steht er hier."
+    /// "Meine" when you have not written in a thread (hub#188, Thorsten 2026-12-23).
+    static let noOwnThreadsTitle = "Noch keine eigenen Threads"
+    static let noOwnThreadsText = "Hier stehen Threads, in denen du geschrieben hast."
 
 }
 
@@ -763,6 +767,22 @@ extension EnvironmentValues {
     @Entry var chatComposerPlaceholder: String?
     /// Whether the composer says the room is not end-to-end encrypted: in direct messages only.
     @Entry var chatShowsEncryptionNote = false
+}
+
+/// Tells the app whether someone writes in this screen's composer (`chatWriting`).
+private struct ChatWritingReport: ViewModifier {
+    @ObservedObject var context: ComposerToolbarViewModel.Context
+    @Environment(\.chatWriting) private var report
+
+    /// The field has the keyboard, or holds a text or waiting photos.
+    private var writing: Bool {
+        context.composerFocused || !context.plainComposerText.string.isEmpty
+            || !context.viewState.composerEmpty || context.viewState.hasAttachments
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: writing, initial: true) { report?(writing) }
+    }
 }
 
 /// Holds a screen's timeline context for its sheets, which are made before the timeline.
