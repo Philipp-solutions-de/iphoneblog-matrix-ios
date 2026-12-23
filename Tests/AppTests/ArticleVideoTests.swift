@@ -27,6 +27,17 @@ final class ArticleVideoTests: XCTestCase {
         XCTAssertNil(video.notesHTML)
     }
 
+    /// Opened from the front page's list, its comments are its own article's, not the list's.
+    func testAVideoFromTheListBelongsToItsOwnArticle() throws {
+        let list = try XCTUnwrap(URL(string: "https://www.iphoneblog.de/?app=1"))
+        let own = "https://www.iphoneblog.de/2026/12/17/folge/?app=1"
+        let video = try XCTUnwrap(BlogMedia.articleVideo(["video": true, "article": own], src: "https://cdn.example/a/clip.mp4", article: list))
+        XCTAssertEqual(video.link?.absoluteString, own)
+        // On the article's own page the headline is no link: the page's address stays.
+        let single = try XCTUnwrap(BlogMedia.articleVideo(["video": true, "article": ""], src: "https://cdn.example/a/clip.mp4", article: article))
+        XCTAssertEqual(single.link, article)
+    }
+
     /// Its place stays on the device: the #one progress service never sees its key.
     func testItsPlaceIsNotSynced() throws {
         let video = try XCTUnwrap(BlogMedia.articleVideo(["video": true], src: "https://cdn.example/a/clip.mp4", article: article))
