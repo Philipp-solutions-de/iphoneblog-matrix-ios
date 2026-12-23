@@ -16,7 +16,9 @@ final class OneMarksUITests: XCTestCase {
         let stamp = Int(Date().timeIntervalSince1970)
         let name = "Fadenmarke \(stamp)"
         let room = try me.createRoom(name), space = try me.resolve("#one:localhost")
-        try me.addChild(room, toSpace: space, order: "z\(stamp)")
+        // "zz": the last pill, so a swipe to the row's end shows it. With "z" it stood among the rooms
+        // other tests leave ("z0" to "z7"), and one swipe went past it.
+        try me.addChild(room, toSpace: space, order: "zz\(stamp)")
         addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
         try anna.join(room)
         let root = try anna.send("Fadenstart", in: room)
