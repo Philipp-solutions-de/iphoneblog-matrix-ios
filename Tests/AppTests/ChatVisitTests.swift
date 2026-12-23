@@ -167,6 +167,14 @@ final class ChatVisitTests: XCTestCase {
                        .init(seen: ["$43", "$42", "$41", "$40", "$39", "$38"], reads: "$43"))
     }
 
+    /// The marks hear of a reading a moment later: until then they still name what was just read.
+    func testReachingTheEndIsNotUndoneByMarksThatLagBehind() {
+        var visit = ChatVisitRule()
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
+        XCTAssertEqual(visit.readAtEnd, "$100")
+    }
+
     /// The reader's own post reads what stands before it, so nothing is new.
     func testTheReadersOwnPostAsTheNewestIsNoReasonToGoBack() {
         var visit = ChatVisitRule()

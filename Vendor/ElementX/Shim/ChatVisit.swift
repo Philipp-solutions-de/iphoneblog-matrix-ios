@@ -45,10 +45,15 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// The timeline was swapped and the list has no place in it yet.
     private var isSwapped = false
     private var hasScrolled = false
+    /// The reader moved the list since the last look.
+    private var hasMoved = false
     public private(set) var isAtEnd = false
     /// The list stands where it opened: nobody moved it.
     public var isWhereItOpened: Bool { target == nil && !isSwapped && !hasScrolled }
 
+    /// The newest post when the list last stood at its end and was read there: what is new since
+    /// then comes after it. The marks take a moment to hear of the reading.
+    public private(set) var readAtEnd: String?
     /// The posts on screen at the last look.
     private var lastSeen: Set<String> = []
 
@@ -62,6 +67,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         self.arrival = arrival
         target = post
         hasScrolled = false
+        isAtEnd = false
     }
 
     /// The list stands at this post.
@@ -84,6 +90,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// towards its place.
     public mutating func scrolled() {
         hasScrolled = true
+        hasMoved = true
         if target == nil { isSwapped = false }
     }
 
@@ -107,10 +114,20 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             guard atEnd else { return Look() }
             isSwapped = false
         }
+        // The list stood at its end and followed it: what lies above the screen came unseen.
+        let followed = isAtEnd && !hasMoved
         lastSeen = Set(seen)
         isAtEnd = atEnd
+        hasMoved = false
         guard ChatNews.reads(after: arrival, isAtEnd: atEnd, hasScrolled: hasScrolled) else { return Look(seen: seen) }
-        if atEnd { arrival = .readPosition }
+        if atEnd, followed, newest != readAtEnd, let firstNew, !seen.contains(firstNew) {
+            goes(to: firstNew, as: .readPosition)
+            return Look(goesTo: firstNew)
+        }
+        if atEnd {
+            arrival = .readPosition
+            readAtEnd = newest
+        }
         return Look(seen: seen, reads: seen.first)
     }
 }
@@ -122,15 +139,41 @@ public enum ChatOpeningWait {
     public static func start<Start: Sendable>(quick: Duration = .seconds(1), limit: Duration = .seconds(5),
                                               refresh: @escaping @MainActor () async -> Void, known: @MainActor () -> Start?,
                                               ask: @escaping @MainActor () async -> Start) async -> Start? {
-        await refresh()
+        // The marks can know a first new post that another device has read meanwhile.
+        _ = await answer(within: quick, refresh)
         if let known = known() { return known }
-        return await ask()
+        return await answer(within: limit - quick, ask)
+    }
+
+    /// The answer, or nil when it takes longer, whether or not the work notices that it is cancelled.
+    public static func answer<Answer: Sendable>(within limit: Duration, _ work: @escaping @MainActor () async -> Answer) async -> Answer? {
+        let first = First<Answer>()
+        return await withCheckedContinuation { continuation in
+            first.continuation = continuation
+            let working = Task { first.resume(await work()) }
+            Task {
+                try? await Task.sleep(for: limit)
+                working.cancel()
+                first.resume(nil)
+            }
+        }
+    }
+
+    /// The first of the two to come.
+    private final class First<Answer: Sendable> {
+        var continuation: CheckedContinuation<Answer?, Never>?
+
+        func resume(_ answer: Answer?) {
+            continuation?.resume(returning: answer)
+            continuation = nil
+        }
     }
 
     /// Until the next try to look at a list that is not in sight: nil once its screen is gone, whose
     /// return starts a new look.
-    public static func pause(round: Int, isInWindow: Bool) -> Duration? {
-        round < 150 ? .milliseconds(200) : nil
+    public nonisolated static func pause(round: Int, isInWindow: Bool) -> Duration? {
+        if round < 150 { return .milliseconds(200) }
+        return isInWindow ? .seconds(1) : nil
     }
 }
 
@@ -163,6 +206,8 @@ public final class ChatVisits: ObservableObject {
     }
 
     private var isTelling = false
+    /// The "Neu" line belongs somewhere else now: the timeline places it again.
+    let lineMoved = PassthroughSubject<ChatNewsStore.Place, Never>()
     /// How an open screen goes to one of its posts.
     var ways: [ChatNewsStore.Place: @MainActor (String) -> Void] = [:]
 
@@ -187,8 +232,10 @@ public final class ChatVisits: ObservableObject {
         visit.rule.goes(to: eventID, as: arrival)
         visit.lost = nil
         visit.asked = .now
-        if arrival == .readPosition { visit.firstNew = eventID }
+        let isMoving = arrival == .readPosition && visit.firstNew != eventID
+        if isMoving { visit.firstNew = eventID }
         visits[place] = visit
+        if isMoving { DispatchQueue.main.async { [self] in lineMoved.send(place) } }
     }
 
     /// Still loading towards it: it is not lost yet.
@@ -243,8 +290,6 @@ final class ChatVisit {
     private var oldFocus: String?
     private var growth: AnyCancellable?
 
-    /// How long the list must stand still before what it shows counts as seen.
-    private static let rest = Duration.milliseconds(200)
     /// Without a sign of loading, a post asked for is lost after this.
     private static let patience = Duration.seconds(20)
 
@@ -311,9 +356,10 @@ final class ChatVisit {
 
     private func waitAndLook() async {
         // The screen may still slide in, and a place may still load.
-        for _ in 0..<150 {
-            guard let before = tableView?.contentOffset.y else { return }
-            try? await Task.sleep(for: Self.rest)
+        for round in 0... {
+            guard let before = tableView?.contentOffset.y,
+                  let pause = ChatOpeningWait.pause(round: round, isInWindow: tableView?.window != nil) else { return }
+            try? await Task.sleep(for: pause)
             guard let tableView, let controller, let place, let visit = ChatVisits.shared.visits[place] else { return }
             guard tableView.contentOffset.y == before, !tableView.isTracking, !tableView.isDecelerating else { continue }
             guard UIApplication.shared.applicationState == .active else { return } // looked at again when it is
@@ -350,14 +396,45 @@ final class ChatVisit {
         // A row ends a few points under its text.
         let visible = covered.top...max(covered.top, controller.view.bounds.height - covered.bottom + 6)
         let newest = controller.isLive ? controller.timelineItemsDictionary.values.last { $0.identifier.eventID != nil }?.identifier.eventID : nil
+        let firstNew = ChatVisits.shared.visits[place]?.rule.isAtEnd == true && newest != nil ? firstNew(controller, place) : nil
         guard let look = ChatVisits.shared.change(place, {
-            $0.look(rows: shown.map { .init(id: $0.id, bottom: $0.bottom) }, visible: visible, newest: newest)
+            $0.look(rows: shown.map { .init(id: $0.id, bottom: $0.bottom) }, visible: visible, newest: newest, firstNew: firstNew)
         }) else { return }
+        if let first = look.goesTo { return go(to: first, place) }
 
         let new = Set(shown.filter { look.seen.contains($0.id) && isNew($0.item, place) }.map(\.id))
         for eventID in flash.lights(seen: look.seen, new: new) { ChatJumpLight.shared.land(on: eventID) }
         if let row = shown.first(where: { $0.id == look.reads }) {
             coordinator.send(viewAction: .sendReadReceiptIfNeeded(row.item.identifier))
+        }
+    }
+
+    /// The first new post, on screen or not. The marks can be a moment behind the list, and the list
+    /// can have a gap: a post of the reader's own, and the one last read at the end, stand after
+    /// everything read. With neither loaded the marks know better than the posts that are.
+    private func firstNew(_ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) -> String? {
+        let items = Array(controller.timelineItemsDictionary.values)
+        let readAtEnd = ChatVisits.shared.visits[place]?.rule.readAtEnd
+        let read = items.lastIndex { item in
+            item.identifier.eventID.map { $0 == readAtEnd || item.type.post?.isOutgoing == true } == true
+        }
+        if read == nil, case .firstNew(let eventID) = ChatNewsStore.shared.opening(roomID: place.roomID, root: place.root) { return eventID }
+        return items[(read.map { $0 + 1 } ?? 0)...].first { isNew($0, place) }?.identifier.eventID
+    }
+
+    /// More came than fits while the list stood at its end: to the first of it.
+    private func go(to first: String, _ place: ChatNewsStore.Place) {
+        ChatVisits.shared.isLoading(place)
+        Task {
+            var eventID = first
+            // Behind a gap the first new post may not be loaded; where the marks do not know it
+            // yet, the server is asked. Nothing is read meanwhile.
+            if ChatNewsStore.shared.opening(roomID: place.roomID, root: place.root) != .firstNew(first),
+               case .at(let asked) = await ChatKitAccount.session?.start(of: place) { eventID = asked }
+            guard ChatVisits.shared.visits[place]?.rule.target == first else { return } // the reader went elsewhere
+            _ = ChatReadStart.shared.start(eventID)
+            ChatVisits.shared.goes(place, to: eventID, as: .readPosition)
+            ChatVisits.shared.ways[place]?(eventID)
         }
     }
 

@@ -106,16 +106,15 @@ public final class ChatReadStart: @unchecked Sendable {
     @MainActor
     public static func room(client: Client, roomID: String, ownUserID: String, timeout: Duration = .seconds(5)) async -> Start {
         guard isOn else { return .end }
-        await ChatReads.refresh(roomID: roomID, root: nil)
-        let known = ChatNewsStore.shared.opening(roomID: roomID, root: nil)
-        // The first new post stays the first, whatever came after it. "Nothing new" can be old:
-        // the app was away, and the end would then read what came meanwhile.
-        if case .firstNew(let eventID) = known { return .at(eventID) }
-        let lookup = Task { await lookUp(client: client, roomID: roomID, ownUserID: ownUserID) }
-        let deadline = Task { try? await Task.sleep(for: timeout); lookup.cancel() }
-        let result = await lookup.value
-        deadline.cancel()
-        return start(asked: result, known: known)
+        let asked = await ChatOpeningWait.start(limit: timeout, refresh: {
+            await ChatReads.refresh(roomID: roomID, root: nil)
+        }, known: { () -> Start? in
+            // The first new post stays the first, whatever came after it. "Nothing new" can be old:
+            // the app was away, and the end would then read what came meanwhile.
+            guard case .firstNew(let eventID) = ChatNewsStore.shared.opening(roomID: roomID, root: nil) else { return nil }
+            return .at(eventID)
+        }, ask: { await lookUp(client: client, roomID: roomID, ownUserID: ownUserID) })
+        return start(asked: asked ?? .notFound, known: ChatNewsStore.shared.opening(roomID: roomID, root: nil))
     }
 
     /// The server's answer counts; without one, what is known of the room.
@@ -125,6 +124,7 @@ public final class ChatReadStart: @unchecked Sendable {
 
     @MainActor
     private static func lookUp(client: Client, roomID: String, ownUserID: String) async -> Start {
+        await ChatReads.refresh(roomID: roomID, root: nil)
         guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else { return await known(roomID: roomID) }
         guard let after = await eventsAfter(client: client, roomID: roomID, eventID: eventID) else { return .notFound }
         return firstUnread(after: after, ownUserID: ownUserID).map(Start.at) ?? .end

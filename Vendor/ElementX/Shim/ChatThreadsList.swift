@@ -165,20 +165,16 @@ final class ChatThreadActivity: ObservableObject {
     /// fetched fresh, so one that came in since the row loaded counts, else the ones known. The
     /// fetch gets two seconds; the thread should not wait longer to open.
     func start(roomID: String, rootEventID: String) async -> ChatReadStart.Start {
-        await ChatReads.refresh(roomID: roomID, root: rootEventID)
+        _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
         let known = ChatNewsStore.shared.opening(roomID: roomID, root: rootEventID)
         if case .firstNew(let eventID) = known { return .at(eventID) }
         let key = Self.key(roomID, rootEventID)
         var log = threads[key]?.replyLog
         if let fetchRepliers {
-            let fetch = Task { await fetchRepliers(roomID, rootEventID) }
-            let deadline = Task { try? await Task.sleep(for: .seconds(2)); fetch.cancel() }
-            let result = await fetch.value
-            deadline.cancel()
-            if let result {
+            if let answer = await ChatOpeningWait.answer(within: .seconds(2), { await fetchRepliers(roomID, rootEventID) }), let result = answer {
                 log = result.log
                 store(result, key: key)
-                await ChatReads.refresh(roomID: roomID, root: rootEventID)
+                _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
             }
         }
         guard let log else { return known == .end ? .end : .notFound }

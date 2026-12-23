@@ -568,6 +568,10 @@ class TimelineController: TimelineControllerProtocol {
             // unread message opened at the end (ReadPositionUITests).
             guard let self, !self.isSwitchingTimelines else { return nil }
             return (self.activeTimelineItemProvider.itemProxies, self.activeTimelineItemProvider.paginationState)
+        }, ChatVisits.shared.lineMoved.compactMap { [weak self] place in
+            // iphoneblog: an open room went to its first new message (ios#551).
+            guard let self, !self.isSwitchingTimelines, place == self.visitPlace else { return nil }
+            return (self.activeTimelineItemProvider.itemProxies, self.activeTimelineItemProvider.paginationState)
         })
         
         erasedRepliesCancellable = nil
@@ -627,6 +631,15 @@ class TimelineController: TimelineControllerProtocol {
         callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
     }
 
+    /// iphoneblog: this timeline as a visit (ChatVisits); media and pinned timelines are none.
+    private var visitPlace: ChatNewsStore.Place? {
+        switch timelineKind {
+        case .live, .detached: .init(roomID: roomProxy.id, root: nil)
+        case .thread(let root): .init(roomID: roomProxy.id, root: root)
+        default: nil
+        }
+    }
+
     /// iphoneblog: the Neu divider when the SDK placed none. The SDK draws its read marker only
     /// when `m.fully_read` came with the room's first events; with more unread than that first
     /// batch, or a room the app had cached before opening, it drew nothing (architecture.md,
@@ -634,12 +647,7 @@ class TimelineController: TimelineControllerProtocol {
     /// loaded and a message from someone else follows it, which is the SDK's own rule.
     private func insertReadMarkerIfMissing(into items: inout [RoomTimelineItemProtocol]) {
         // Above the first new message as the screen opened, for the whole visit (ios#551).
-        let place: ChatNewsStore.Place
-        switch timelineKind {
-        case .live, .detached: place = .init(roomID: roomProxy.id, root: nil)
-        case .thread(let root): place = .init(roomID: roomProxy.id, root: root)
-        default: return
-        }
+        guard let place = visitPlace else { return }
         if ChatVisits.shared.visits[place] != nil {
             items.removeAll { $0 is ReadMarkerRoomTimelineItem }
             if let line = ChatVisits.shared.line(in: place), let index = items.firstIndex(where: { $0.id.eventID == line }) {
