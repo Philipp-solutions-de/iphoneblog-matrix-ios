@@ -277,8 +277,10 @@ final class Router: ObservableObject {
     }
     @Published var videoRequest: VideoRequest?
 
-    /// An episode's page, over the screen it is opened from.
+    /// An episode's page, over the screen it is opened from. A keyboard up there goes first: the
+    /// page is a layer of the same window, and the keyboard would cover it (hub#171).
     func openEpisode(_ episode: Episode) {
+        hideKeyboard()
         videoRequest = nil
         watching = episode
     }

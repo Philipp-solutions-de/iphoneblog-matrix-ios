@@ -34,6 +34,39 @@ final class OnePlaybackConfirmationTests: XCTestCase {
         XCTAssertNil(model.notice, "a notice while the route has not answered")
     }
 
+    /// The kept page is usable at once and shows no wait: only playing needs the server's
+    /// confirmation. It stood dimmed and dead, with a spinner under it, on every launch until the
+    /// website answered (hub#151).
+    func testTheKeptPageOpensPagesBeforeTheRouteAnswers() throws {
+        XCTAssertFalse(model.waitsForFirstPage, "a wait shows over the kept page")
+        XCTAssertTrue(EpisodePlayGate.shared.opensPages, "the kept page's cards are dead until the route answers")
+        XCTAssertTrue(EpisodePlayGate.shared.answerPending)
+        XCTAssertFalse(EpisodePlayGate.shared.confirmed, "opening a page confirmed playing")
+        let episode = try XCTUnwrap(model.episodes.first)
+        XCTAssertFalse(EpisodePlayer(episode: episode, progress: try progress()).mayStart, "an unconfirmed episode may start")
+    }
+
+    /// Nothing kept: the hub shows its wait until the first answer.
+    func testWithoutAKeptPageTheHubWaits() async {
+        source.cleared = true
+        let first = EpisodesModel(source: source)
+        XCTAssertTrue(first.waitsForFirstPage)
+        await first.load()
+        XCTAssertFalse(first.waitsForFirstPage)
+        XCTAssertTrue(first.opensPages)
+    }
+
+    /// After a load that failed the cards wait for a later one that confirms, as before.
+    func testAFailedLoadClosesThePagesUntilConfirmed() async {
+        source.route = FailingEpisodesSource(error: .offline)
+        await model.load()
+        XCTAssertFalse(EpisodePlayGate.shared.opensPages)
+        XCTAssertFalse(EpisodePlayGate.shared.answerPending, "a spinner although the route has failed")
+        source.route = FixtureEpisodesSource()
+        await model.load()
+        XCTAssertTrue(EpisodePlayGate.shared.opensPages)
+    }
+
     func testConfirmedAfterTheRouteAnswered() async {
         await model.load()
         XCTAssertTrue(model.playbackConfirmed)

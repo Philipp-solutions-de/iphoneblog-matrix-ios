@@ -77,6 +77,12 @@ final class ChatSession: ObservableObject, ChatHost {
     var apiFailures = 0
     var refreshing: Task<Void, Never>?
 
+    /// New messages the SDK does not count: behind a reaction, an edit or a thread reply (hub#148).
+    private(set) lazy var hiddenNews = HiddenNewsFinder(rooms: rooms, me: userID, send: { [weak self] body in
+        guard let self else { throw CancellationError() }
+        return try await api("POST", HiddenNews.path, body: body)
+    }, recount: { [weak self] in self?.refreshServerCounts() })
+
     private var syncService: SyncService?
     private var stateHandle: TaskHandle?
     private var pushToken: Data?
@@ -110,6 +116,8 @@ final class ChatSession: ObservableObject, ChatHost {
     func start() async throws {
         StartTrace.mark("session start")
         if syncService == nil {
+            // Asks for nothing yet: "Gespeichert" is read when a list or a player shows it.
+            SavedVideos.shared.attach(to: self)
             // The send queue reports how far an upload is; the message row shows it as a bar.
             client.enableSendQueueUploadProgress(enable: true)
             // Offline mode: on a network error or a server that is down, the SDK waits and
@@ -556,6 +564,8 @@ final class ChatSession: ObservableObject, ChatHost {
                      rooms: ShareTargets.rooms(from: oneRooms.map { ($0.id, $0.name, $0.locked) },
                                                joined: isOneMember ? rooms.channelIDs : [],
                                                textOnly: Set([blogRoomID].compactMap { $0 }))).save()
+        // The app icon's menu: the same rooms as the room bar.
+        RoomShortcuts.update(oneRooms)
     }
 
     /// Resolves an alias of this account's own server. Another server's alias would send the
@@ -589,6 +599,7 @@ final class ChatSession: ObservableObject, ChatHost {
         stopped = true
         readPushes.detach()
         articleReads.stop()
+        SavedVideos.shared.detach(from: self)
         authGuard.cancel()
         restartTask?.cancel()
         await syncService?.stop()

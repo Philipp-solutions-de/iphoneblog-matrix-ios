@@ -13,7 +13,8 @@ final class ThreadNameUITests: XCTestCase {
             "IPHONEBLOG_DEV_USER": env["IPHONEBLOG_TEST_USER\(user)"] ?? "",
             "IPHONEBLOG_DEV_PASSWORD": env["IPHONEBLOG_TEST_PASSWORD\(user)"] ?? "",
             "IPHONEBLOG_START_THREAD": "\(room)|\(root)",
-        ])
+            "IPHONEBLOG_APPEARANCE": env["IPHONEBLOG_APPEARANCE"] ?? "",
+        ], arguments: env["IPHONEBLOG_TEXT_SIZE"].map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         SharedApp.quiet(app)
         app.launch()
         return app
@@ -233,5 +234,52 @@ final class ThreadNameUITests: XCTestCase {
         let start = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Startpost \(stamp)")).firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 10), "the thread does not show its start post")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "start-post"; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    /// A rename leaves a line in the thread, between the messages it happened between (hub#143).
+    /// The title the thread started with leaves none, a member's name that does not count neither,
+    /// and one's own rename shows at the end at once. Pictures in dark and with
+    /// large text: TEST_RUNNER_IPHONEBLOG_APPEARANCE=dark, TEST_RUNNER_IPHONEBLOG_TEXT_SIZE=UICTContentSizeCategoryAccessibilityL.
+    func testARenameLeavesALineInTheThread() throws {
+        let me = try TestServer.signIn(1), member = try TestServer.signIn(3)
+        defer { me.signOut(); member.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int.random(in: 100_000...999_999)
+        let root = try me.send("Linie Start \(stamp)", in: room)
+        try me.nameThread(root, "Anfang \(stamp)", in: room)
+        try me.send("Davor \(stamp)", in: room, thread: root)
+        try me.nameThread(root, "Neu \(stamp)", in: room)
+        try member.nameThread(root, "Falsch \(stamp)", in: room)
+        sleep(1) // the timeline knows a message's time only to the second
+        try me.send("Danach \(stamp)", in: room, thread: root)
+
+        let app = launch(thread: root, in: room)
+        // The iPad's thread cards have no header, and so no menu to rename in.
+        let onPad = UIDevice.current.userInterfaceIdiom == .pad
+        if !onPad { XCTAssertTrue(waitForHeader(app, containing: "Neu \(stamp)", timeout: 120), "the thread did not open with its name") }
+        let lines = app.staticTexts.matching(identifier: "timeline.threadRenamed")
+        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: onPad ? 120 : 20), "no line for the new name")
+        XCTAssertEqual(lines.count, 1, "a line for the first title or for a name that does not count")
+        XCTAssertTrue(lines.firstMatch.label.hasSuffix(" hat den Thread umbenannt in „Neu \(stamp)“"), lines.firstMatch.label)
+        func message(_ text: String) -> XCUIElement {
+            app.otherElements.matching(NSPredicate(format: "label == %@", "\(text) \(stamp)")).firstMatch
+        }
+        XCTAssertTrue(message("Danach").waitForExistence(timeout: 10), "the reply after it is missing")
+        XCTAssertGreaterThan(lines.firstMatch.frame.minY, message("Davor").frame.minY, "the line stands above the reply before it")
+        XCTAssertLessThan(lines.firstMatch.frame.minY, message("Danach").frame.minY, "the line stands below the reply after it")
+
+        let first = XCTAttachment(screenshot: app.screenshot()); first.name = "rename-line"; first.lifetime = .keepAlways; add(first)
+        guard !onPad else { return }
+
+        let menu = app.buttons["thread.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 30), "the creator has no thread menu")
+        menu.tap()
+        let remove = app.buttons["thread.rename.remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10), "no Namen entfernen in the thread menu")
+        remove.tap()
+        let removed = lines.matching(NSPredicate(format: "label ENDSWITH 'hat den Namen des Threads entfernt'")).firstMatch
+        XCTAssertTrue(removed.waitForExistence(timeout: 20), "no line for my own change")
+        XCTAssertGreaterThan(removed.frame.minY, message("Danach").frame.minY, "my change does not stand at the end")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "rename-lines"; shot.lifetime = .keepAlways; add(shot)
     }
 }

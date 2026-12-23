@@ -61,6 +61,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitDeletedAccounts.ids = []
         ChatKitOwnProfile.set(userID: nil, displayName: nil)
         ChatErasedReplies.shared.reset()
+        ChatThreadRenames.shared.reset()
     }
 
     func roomScreen(roomID: String, host: ChatHost) -> AnyView {
@@ -109,6 +110,10 @@ final class ElementXChatScreens: ChatScreenProviding {
         session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID)
     }
 
+    func focus(roomID: String, threadRootEventID: String, firstNew eventID: String) {
+        session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isFirstNew: true)
+    }
+
     func firstNewReply(roomID: String, rootEventID: String) async -> String? {
         await session?.firstNewReply(roomID: roomID, rootEventID: rootEventID)
     }
@@ -137,6 +142,9 @@ final class ElementXChatScreens: ChatScreenProviding {
     func setDeletedAccounts(_ ids: Set<String>) { ChatKitDeletedAccounts.ids = ids }
     func setOwnProfile(userID: String, displayName: String?) { ChatKitOwnProfile.set(userID: userID, displayName: displayName) }
     func setThreadNames(_ names: [String: String]) { ChatKitThreadNames.shared.names = names }
+    func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {
+        ChatThreadRenames.shared.set(lines.mapValues { $0.map { ChatThreadRename(eventID: $0.eventID, date: $0.date, text: $0.text) } })
+    }
     func setPinnableRooms(_ roomIDs: Set<String>) {
         if ChatThreadPins.shared.pinnableRooms != roomIDs { ChatThreadPins.shared.pinnableRooms = roomIDs }
     }

@@ -67,6 +67,9 @@ final class ForYouModel: ObservableObject {
                 for screens in ChatScreens.all { screens.setThreadNames($0) }
             }
             .store(in: &watches)
+        session.threadNames.$lines
+            .sink { for screens in ChatScreens.all { screens.setThreadRenames($0) } }
+            .store(in: &watches)
         session.threadMarks.$marked
             .sink { [weak self] in self?.markedThreads = $0 }
             .store(in: &watches)

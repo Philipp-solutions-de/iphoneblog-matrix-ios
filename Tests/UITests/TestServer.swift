@@ -355,6 +355,12 @@ struct TestServer {
                           method: "PUT", token: token, body: ["via": [String(userID.split(separator: ":").last ?? "localhost")], "order": order])
     }
 
+    /// Takes a room out of a space again: a child event without `via` counts for nothing.
+    func removeChild(_ room: String, fromSpace space: String) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(space))/state/m.space.child/\(Self.encode(room))",
+                          method: "PUT", token: token, body: [:])
+    }
+
     /// A room's ID by alias ("#one:localhost").
     func resolve(_ alias: String) throws -> String {
         let result = try Self.call(base, "/_matrix/client/v3/directory/room/\(Self.encode(alias))", method: "GET", token: token, body: nil)

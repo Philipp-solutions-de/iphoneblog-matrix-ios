@@ -21,6 +21,7 @@ class TimelineItemCell: UITableViewCell {
     
     override func prepareForReuse() {
         item = nil
+        contentView.alpha = 1 // iPhoneBlog: hidden as the loading row (updateFirstPageSign)
     }
 }
 
@@ -109,6 +110,8 @@ class TimelineTableViewController: UIViewController {
         didSet {
             // Paginate again if the threshold hasn't been satisfied.
             paginatePublisher.send(())
+            hasPaginationState = true // iPhoneBlog
+            updateFirstPageSign()
         }
     }
     
@@ -175,6 +178,15 @@ class TimelineTableViewController: UIViewController {
     /// Whether or not the view has been shown on screen yet.
     private var hasAppearedOnce = false
     
+    /// iPhoneBlog: a jump to one message, which stands in the middle and lights up (hub#164).
+    private lazy var jump = ChatJump(tableView: tableView) { [weak self] eventID in
+        guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
+        return dataSource?.indexPath(for: key)
+    } bars: { [weak self] in
+        guard let self else { return (0, 0) }
+        return (max(topOverlayInset, view.safeAreaInsets.top), max(tableView.contentInset.top, view.safeAreaInsets.bottom))
+    }
+    
     init(coordinator: TimelineViewRepresentable.Coordinator,
          isScrolledToBottom: Binding<Bool>,
          isReadMarkerVisible: Binding<Bool>,
@@ -203,6 +215,15 @@ class TimelineTableViewController: UIViewController {
         // The tableview is flipped to display the newest items at the bottom.
         tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
         view.addSubview(tableView)
+        
+        // iPhoneBlog: the first messages' loading sign (updateFirstPageSign).
+        firstPageSign.hidesWhenStopped = true
+        firstPageSign.accessibilityIdentifier = "room.loading"
+        view.addSubview(firstPageSign)
+        tableView.publisher(for: \.contentSize)
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.updateFirstPageSign() }
+            .store(in: &cancellables)
         
         // Prevents XCUITest from invoking the diffable dataSource's cellProvider
         // for each possible cell, causing layout issues
@@ -298,6 +319,47 @@ class TimelineTableViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         applyBottomInset()
+        updateFirstPageSign()
+    }
+    
+    /// iPhoneBlog: a room's loading sign while its first messages load, in the middle of the part
+    /// still empty instead of right above the composer (`ChatFirstPage`, hub#151).
+    private let firstPageSign = UIActivityIndicatorView(style: .medium)
+    /// The state before the first items is `.initial`, which reads as "the end is reached".
+    private var hasPaginationState = false
+    
+    private func updateFirstPageSign() {
+        let isRoom = switch coordinator.context.viewState.timelineKind {
+        case .live, .detached: true
+        default: false
+        }
+        // The loading row, if there is one: always the oldest.
+        var rowHeight: CGFloat = 0
+        if case .paginationIndicator = timelineItemsDictionary.values.first?.type,
+           let id = timelineItemsDictionary.keys.first, let indexPath = dataSource?.indexPath(for: id),
+           indexPath.section < tableView.numberOfSections, indexPath.row < tableView.numberOfRows(inSection: indexPath.section) {
+            rowHeight = tableView.rectForRow(at: indexPath).height
+        }
+        let endReached = paginationState.backward == .endReached && (hasPaginationState || !timelineItemsDictionary.isEmpty)
+        let center = !isRoom ? nil
+            : ChatFirstPage.signCenter(top: max(topOverlayInset, view.safeAreaInsets.top),
+                                       bottom: view.bounds.height - max(tableView.contentInset.top, view.safeAreaInsets.bottom),
+                                       contentHeight: tableView.contentSize.height - rowHeight,
+                                       endReached: endReached)
+        if let center {
+            firstPageSign.color = view.tintColor
+            firstPageSign.center = CGPoint(x: view.bounds.midX, y: center)
+            firstPageSign.startAnimating()
+        } else {
+            firstPageSign.stopAnimating()
+        }
+        for case let cell as TimelineItemCell in tableView.visibleCells { hideLoadingRowIfNeeded(cell) }
+    }
+    
+    /// iPhoneBlog: one loading sign at a time: the row shows none while `firstPageSign` does.
+    private func hideLoadingRowIfNeeded(_ cell: TimelineItemCell) {
+        guard case .paginationIndicator = cell.item?.type else { return }
+        cell.contentView.alpha = firstPageSign.isAnimating ? 0 : 1
     }
     
     /// iPhoneBlog: the inset arrives after the first layout (the composer is measured later). A
@@ -373,6 +435,7 @@ class TimelineTableViewController: UIViewController {
                 
                 // Flipping the cell can create some issues with cell resizing, so flip the content View
                 cell.contentView.transform = CGAffineTransform(scaleX: 1, y: -1)
+                self.hideLoadingRowIfNeeded(cell) // iPhoneBlog
                 return cell
             }
         }
@@ -454,6 +517,7 @@ class TimelineTableViewController: UIViewController {
         guard !timelineItemsIDs.isEmpty else {
             return
         }
+        jump.cancel()
         tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
         scrollDirectionPublisher.send(.bottom)
     }
@@ -466,6 +530,7 @@ class TimelineTableViewController: UIViewController {
               tableView.numberOfRows(inSection: 1) > 0 else {
             return
         }
+        jump.cancel()
         tableView.scrollToRow(at: IndexPath(item: tableView.numberOfRows(inSection: 1) - 1, section: 1), at: .bottom, animated: animated)
         scrollDirectionPublisher.send(.top)
     }
@@ -476,6 +541,7 @@ class TimelineTableViewController: UIViewController {
     private func scrollToItem(uniqueID: TimelineItemIdentifier.UniqueID, animated: Bool) {
         DispatchQueue.main.async { [weak self] in
             guard let self, let indexPath = dataSource?.indexPath(for: uniqueID) else { return }
+            jump.cancel()
             tableView.scrollToRow(at: indexPath, at: .middle, animated: animated)
         }
     }
@@ -486,14 +552,16 @@ class TimelineTableViewController: UIViewController {
             guard let self else { return }
             if let kvPair = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID }),
                let indexPath = dataSource?.indexPath(for: kvPair.key) {
-                // Scrolling to the middle created a small bump in the timeline
-                // Using top, which is bottom in the reversed timeline helps with rendering
-                // in full long messages and images
-                // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart).
-                let isStart = ChatReadStart.shared.didOpen(eventID)
-                let position: UITableView.ScrollPosition = isStart ? .bottom : .top
-                tableView.scrollToRow(at: indexPath, at: position, animated: animated)
-                if isStart { settleStart(eventID: eventID) }
+                // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart), any
+                // other to the middle (ChatJump, which also avoids the bump the middle gave here).
+                if ChatReadStart.shared.didOpen(eventID) {
+                    jump.cancel()
+                    tableView.scrollToRow(at: indexPath, at: .bottom, animated: animated)
+                    settleStart(eventID: eventID)
+                    if ChatReadStart.shared.startLightsUp(eventID) { ChatJumpLight.shared.land(on: eventID) }
+                } else {
+                    jump.go(to: eventID, animated: animated)
+                }
                 coordinator.send(viewAction: .scrolledToFocussedItem)
                 // Ensure VoiceOver focus happens after the scroll animation (if any)
                 DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
@@ -645,6 +713,7 @@ extension TimelineTableViewController: UITableViewDelegate {
     }
     
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        jump.cancel()
         isDraggingScrollView = true
         scrollViewIsScrolling = true
     }
@@ -664,6 +733,7 @@ extension TimelineTableViewController: UITableViewDelegate {
     }
     
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        jump.scrollingEnded()
         scrollViewDidScroll(scrollView) // iPhoneBlog: settle "Zum Ende springen" where the jump ended
         sendLastVisibleItemReadReceipt()
     }
@@ -709,6 +779,7 @@ extension TimelineTableViewController {
                Calendar.current.isDate(timestamp, inSameDayAs: floatingDate),
                let indexPath = dataSource?.indexPath(for: uniqueID) {
                 // The table view is flipped, so .bottom aligns the cell to the visual top.
+                jump.cancel()
                 tableView.scrollToRow(at: indexPath, at: .bottom, animated: true)
                 return
             }

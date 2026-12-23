@@ -115,6 +115,8 @@ protocol ChatScreenProviding: AnyObject {
     func focus(roomID: String, eventID: String)
     /// Opens the next screen of that thread on this reply (a link to a reply).
     func focus(roomID: String, threadRootEventID: String, eventID: String)
+    /// Opens the next screen of that thread with this reply, the first new one, at the top.
+    func focus(roomID: String, threadRootEventID: String, firstNew eventID: String)
     /// The first reply in a thread the reader has not read yet, or nil (issue 240). Ask before
     /// the thread opens: opening marks it seen.
     func firstNewReply(roomID: String, rootEventID: String) async -> String?
@@ -138,6 +140,9 @@ protocol ChatScreenProviding: AnyObject {
     /// Thread names by `roomID|rootEventID` (ThreadNames): the title of the thread in the
     /// Threads list. A thread without a name has no key.
     func setThreadNames(_ names: [String: String])
+    /// The lines of the renamed threads by `roomID|rootEventID`, oldest first: each stands in its
+    /// thread where the name changed (hub#143).
+    func setThreadRenames(_ lines: [String: [ThreadNames.Line]])
     /// #one's rooms: only their threads can be pinned in the Threads list (pinned threads).
     func setPinnableRooms(_ roomIDs: Set<String>)
     /// Threads marked "ungelesen" (ThreadMarks), by `roomID|rootEventID`: they show unread.
@@ -166,6 +171,7 @@ extension ChatScreenProviding {
     func firstNewReply(roomID: String, rootEventID: String) async -> String? { nil }
     func refreshThreadReads() {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
+    func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {}
     func setThreadMarks(_ marked: Set<String>) {}
     func setFollowedThreads(_ followed: Set<String>) {}
 

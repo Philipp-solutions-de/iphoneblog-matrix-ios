@@ -22,7 +22,7 @@ struct VideoPageLayer: View {
                     .transition(.move(edge: .bottom))
             }
             if let episode = router.watching, episode.isAudio {
-                AudioPageLayer(episode: episode, player: EpisodePlayers.shared.player(for: episode)) {
+                AudioPageLayer(episode: episode, player: EpisodePlayers.shared.player(for: episode), router: router) {
                     router.minimizePage()
                 }
                 .id(episode.videoID)
@@ -58,6 +58,7 @@ struct PageCloseButton: View {
         }
         .buttonStyle(.plain)
         .padding(.leading, 8)
+        .clearOfWindowControls()
         .accessibilityLabel("Schließen")
         .accessibilityIdentifier("episode.close")
     }
@@ -69,6 +70,7 @@ struct PageCloseButton: View {
 private struct AudioPageLayer: View {
     let episode: Episode
     @ObservedObject var player: EpisodePlayer
+    let router: Router
     let close: () -> Void
     @State private var pull: CGFloat = 0
     @State private var edge: CGFloat = 0
@@ -82,6 +84,8 @@ private struct AudioPageLayer: View {
                 HStack {
                     PageCloseButton(action: close)
                     Spacer()
+                    SaveVideoButton(episode: episode, router: router)
+                        .padding(.trailing, 8)
                 }
             }
             .frame(height: 44)
@@ -112,6 +116,9 @@ private struct EpisodePage: View {
     @ObservedObject private var progress = PlaybackProgress.shared
 
     @State private var notesOpen = false
+    @State private var commentsOpen = false
+    /// The video in full screen over the open description or comments (hub#170).
+    @State private var fullOverSheet = false
     /// Closes the page (Router.minimizePage).
     let collapse: () -> Void
     /// How far the video has been pulled down. From the first point the page around it goes and
@@ -180,14 +187,25 @@ private struct EpisodePage: View {
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(episode.title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("episode.title")
-                    .padding(.horizontal, Theme.Space.page)
-                    .padding(.top, 12)
+                if !episode.isArticleVideo, !player.started { EpisodePageNotice() }
+                HStack(alignment: .top, spacing: 8) {
+                    Text(episode.title)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("episode.title")
+                    Spacer(minLength: 0)
+                    // An article's video is no #one episode: the list keeps episodes only.
+                    if !episode.isArticleVideo {
+                        // 44 pt to tap, level with the title's first line, its edge at the page's.
+                        SaveVideoButton(episode: episode, router: router)
+                            .padding(.vertical, -10)
+                            .padding(.trailing, -12)
+                    }
+                }
+                .padding(.horizontal, Theme.Space.page)
+                .padding(.top, 12)
 
                 // An article's video has no number, date or notes: the box held only its length,
                 // a block nobody wanted under the video (ios#466).
@@ -196,7 +214,7 @@ private struct EpisodePage: View {
                         .padding(.top, 12)
                 }
 
-                EpisodeCommentsTeaser(episode: episode, router: router)
+                EpisodeCommentsTeaser(episode: episode, router: router, sheet: $commentsOpen, fullScreen: sheetFullScreen)
                     .padding(.top, 12)
 
                 // An article's video is no #one episode: nothing follows it (ios#369).
@@ -214,13 +232,13 @@ private struct EpisodePage: View {
             // Only once it plays: a UIKit view under the poster would take its tap.
             if player.started {
                 BrandVideoPlayer(model: player, autoplayControl: !episode.isArticleVideo,
-                                 minimize: { minimize() },
-                                 next: nextEpisode.map { next in { router.openEpisodeInPlace(next) } })
+                                 minimize: { minimize() }, next: playNext,
+                                 overSheet: notesOpen || commentsOpen ? $fullOverSheet : nil)
             } else {
                 Button { player.play() } label: {
                     EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
                         .overlay {
-                            Image(systemName: "play.fill")
+                            PlayMark(symbol: "play.fill", waits: !episode.isArticleVideo)
                                 .font(.system(size: 26, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 64, height: 64)
@@ -276,6 +294,16 @@ private struct EpisodePage: View {
     private var nextEpisode: Episode? {
         if episode.isArticleVideo { return nil }
         return UpNext.pick(after: episode, in: EpisodesModel.current?.episodes ?? []) { progress.entry($0.videoID)?.finished == true }.first
+    }
+
+    /// The player's next button.
+    private var playNext: (() -> Void)? {
+        nextEpisode.map { next in { router.openEpisodeInPlace(next) } }
+    }
+
+    /// What the page's sheets present when the video goes to full screen over them.
+    private var sheetFullScreen: FullScreenVideo {
+        FullScreenVideo(isPresented: $fullOverSheet, model: player, autoplayControl: !episode.isArticleVideo, next: playNext)
     }
 
     /// The meta line and the first lines of the show notes in one box; "…mehr" opens them whole
@@ -335,6 +363,7 @@ private struct EpisodePage: View {
                 }
             }
             .underTheVideo()
+            .modifier(sheetFullScreen)
         }
     }
 

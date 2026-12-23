@@ -23,11 +23,15 @@ public final class ChatReadStart: @unchecked Sendable {
     public static let shared = ChatReadStart()
 
     private let lock = NSLock()
-    /// Start messages being opened: the table puts these at the top of the screen, not the bottom
-    /// where Element X puts a permalink.
+    /// Messages a screen is about to open on, without the "Lädt" toast.
     private var opening: Set<String> = []
-    /// Start messages show no highlight ("what does the green mean?"); a search hit does.
-    private var quiet: Set<String> = []
+    /// Of these, the first unread messages. Only they go to the top and show no light ("what does
+    /// the green mean?"); a reply a link named is a jump like any other (ChatJump).
+    private var unread: Set<String> = []
+    private var lit: Set<String> = []
+    /// The first unread message the table went to last. It asks twice when the timeline changes
+    /// while it opens, and the second time is no jump either.
+    private var lastStart: (eventID: String, date: Date)?
     /// Per room, the main-timeline events the reader's receipts named since the room opened.
     private var seen: [String: [String]] = [:]
 
@@ -149,31 +153,25 @@ public final class ChatReadStart: @unchecked Sendable {
 
     // MARK: Opening
 
-    /// The start message of a screen about to open: put at the top, without the "Lädt" toast or
-    /// a highlight.
-    func start(_ eventID: String?) -> String? {
+    /// The start message of a screen about to open: put at the top, without the "Lädt" toast.
+    /// It lights up only in a thread opened from "Für dich", which names it as new.
+    public func start(_ eventID: String?, lightsUp: Bool = false) -> String? {
         guard let eventID else { return nil }
         lock.lock()
         opening.insert(eventID)
-        quiet.insert(eventID)
+        unread.insert(eventID)
+        if lightsUp { lit.insert(eventID) }
         lock.unlock()
         return eventID
     }
 
     /// A reply a link named, opened like a start message (no "Lädt" toast; the newest message if
-    /// the event is gone) but highlighted.
-    func link(_ eventID: String) -> String {
+    /// the event is gone) but in the middle and lit up (ChatJump).
+    public func link(_ eventID: String) -> String {
         lock.lock()
         opening.insert(eventID)
         lock.unlock()
         return eventID
-    }
-
-    /// Whether this focused event is a start message, which gets no highlight.
-    func isQuiet(_ eventID: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return quiet.contains(eventID)
     }
 
     func isOpening(_ eventID: String) -> Bool {
@@ -182,11 +180,25 @@ public final class ChatReadStart: @unchecked Sendable {
         return opening.contains(eventID)
     }
 
-    /// The table scrolled to a start message; from now on the event is an ordinary one.
-    func didOpen(_ eventID: String) -> Bool {
+    /// The table goes to this message. True for the first unread message a screen opens on; from
+    /// now on the event is an ordinary one, and going to it again is a jump.
+    public func didOpen(_ eventID: String, now: Date = .now) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return opening.remove(eventID) != nil
+        opening.remove(eventID)
+        if unread.remove(eventID) != nil {
+            lastStart = (eventID, now)
+            return true
+        }
+        guard let lastStart, lastStart.eventID == eventID else { return false }
+        return now.timeIntervalSince(lastStart.date) < 1
+    }
+
+    /// Whether the start message just put at the top lights up, once.
+    public func startLightsUp(_ eventID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return lit.remove(eventID) != nil
     }
 
     // MARK: Seen this visit (the Neu divider, ChatRoomCoordinator.moveFullyRead)

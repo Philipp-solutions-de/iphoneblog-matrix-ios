@@ -509,7 +509,9 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var episodes: [Episode] = []
     @Published private(set) var total = 0
     @Published private(set) var error: EpisodesError?
-    @Published private(set) var hasLoaded = false
+    @Published private(set) var hasLoaded = false {
+        willSet { if newValue != hasLoaded { EpisodePlayGate.shared.objectWillChange.send() } }
+    }
     /// WordPress's own words for a refusal ("No route was found matching the URL and request
     /// method."): for the log only, never on screen (#316: the notice is ours, in German).
     private(set) var serverMessage: String?
@@ -521,12 +523,23 @@ final class EpisodesModel: ObservableObject {
     @Published private(set) var playbackConfirmed = false {
         willSet { if newValue != playbackConfirmed { EpisodePlayGate.shared.objectWillChange.send() } }
     }
+    /// Nothing kept on this device and no answer yet: the only wait the hub shows, in the place
+    /// where the videos will stand. A kept page shows at once and refreshes quietly (hub#151).
+    var waitsForFirstPage: Bool { episodes.isEmpty && !hasLoaded }
+    /// Whether a card or a row opens its episode's page: at once from the kept page, since only
+    /// playing needs the server's confirmation and the page's play button waits for it. Once a
+    /// load was refused or failed, not before a later one confirms.
+    var opensPages: Bool { playbackConfirmed || !hasLoaded }
     /// When the last `load()` started, for `loadOnForeground`.
     private var lastLoad: Date?
     /// Loads under way.
     private var loads = 0
     private var next: String?
     private var loadingMore = false
+    /// Saved episodes from behind the loaded pages, by post ID (`locate`).
+    @Published private var further: [Int: Episode] = [:]
+    /// Saved ones the route no longer lists: not asked for again.
+    private var gone: Set<Int> = []
     let source: EpisodesSource
     /// The list the #one tab loaded, for the Blog tab: an episode the article page starts plays
     /// in the app's player.
@@ -652,6 +665,8 @@ final class EpisodesModel: ObservableObject {
         // The list by plays too (#264): Videos sorted by plays shows nothing either.
         popular = []
         popularNext = nil
+        further = [:]
+        gone = []
         trending = nil
         source.clearCache()
         EpisodePlayers.shared.stopAll()
@@ -760,6 +775,38 @@ final class EpisodesModel: ObservableObject {
         let known = Set(episodes.map(\.id))
         episodes += page.episodes.filter { !known.contains($0.id) }
         self.next = page.next
+    }
+
+    // MARK: Saved episodes (hub#153)
+
+    func episode(postID: Int) -> Episode? { episodes.first { $0.postID == postID } ?? further[postID] }
+
+    /// Finds the saved episodes behind the loaded pages. A request looks for the newest missing one
+    /// and brings the page after it, so several close together take one, and all of them no more
+    /// than the whole list has pages. One the route does not list is left out. False when a request
+    /// failed.
+    func locate(_ saved: [(postID: Int, published: String?)]) async -> Bool {
+        var want = saved.compactMap { entry in
+            entry.published.flatMap { !gone.contains(entry.postID) && episode(postID: entry.postID) == nil ? (id: entry.postID, at: $0) : nil }
+        }.sorted { $0.at > $1.at }
+        while let newest = want.first {
+            guard let before = Self.aSecondAfter(newest.at), let page = try? await source.page(before: before) else { return false }
+            guard !Task.isCancelled else { return false }
+            for found in page.episodes { further[found.postID] = found }
+            // The times sort as text. What the page passed without holding it is gone.
+            let reached = page.next == nil ? "" : page.episodes.last?.published ?? ""
+            for entry in want where entry.at > reached || entry.id == newest.id {
+                if episode(postID: entry.id) == nil { gone.insert(entry.id) }
+            }
+            want.removeAll { episode(postID: $0.id) != nil || gone.contains($0.id) }
+        }
+        return true
+    }
+
+    /// `before` leaves out the time it names: a second later the page starts with the post itself.
+    static func aSecondAfter(_ published: String) -> String? {
+        guard let date = try? Date(published, strategy: .iso8601) else { return nil }
+        return date.addingTimeInterval(1).formatted(.iso8601)
     }
 }
 

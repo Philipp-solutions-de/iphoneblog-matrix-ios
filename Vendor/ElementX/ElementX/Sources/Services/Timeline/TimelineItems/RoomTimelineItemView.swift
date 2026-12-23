@@ -40,7 +40,7 @@ struct RoomTimelineItemView: View {
         case .text(let item):
             TextRoomTimelineView(timelineItem: item, linkMetadata: linkMetadataForItem(item))
         case .separator(let item):
-            SeparatorRoomTimelineView(timelineItem: item)
+            ChatSeparatorRow(timelineItem: item) // iphoneblog: also a renamed thread's line (hub#143)
         case .image(let item):
             ImageRoomTimelineView(timelineItem: item)
         case .video(let item):

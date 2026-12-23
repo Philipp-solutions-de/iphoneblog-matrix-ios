@@ -63,6 +63,69 @@ final class MessageMenuUITests: XCTestCase {
         XCTAssertTrue(text.waitForNonExistence(timeout: 10), "\"Fertig\" did not close the sheet")
     }
 
+    /// Behind 👍 👀 🙌 the menu shows the emoji this person reacts with most, as many as fit, then
+    /// the button for all emoji, on screen and none under 44 pt (hub#154). Another text size:
+    /// TEST_RUNNER_IPHONEBLOG_TEXT_SIZE=AccessibilityXXXL.
+    func testTheMenuOffersTheMostUsedReactions() throws {
+        let size = env["IPHONEBLOG_TEXT_SIZE"] ?? "L"
+        let me = try TestServer.signIn(1)
+        addTeardownBlock { me.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let room = try me.createRoom("Emojis \(stamp)")
+        // The app opens rooms of the #one space only.
+        try me.addChild(room, toSpace: try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost"), order: "z\(stamp)")
+        let body = "Welches Emoji passt? \(stamp)"
+        _ = try me.react("🔥", to: try me.send(body, in: room), in: room)
+        // What the app has counted, handed over as its stored setting (data as a property list).
+        let used = ["👍🏽", "👍", "😂", "🔥", "🎉", "🚀", "😍", "🤔", "👏", "💯", "😮", "🥳", "✅", "🍎", "☕️", "🌈"]
+        let counts = used.enumerated().map { ["count": used.count - $0.offset, "key": $0.element] as [String: Any] }
+        let hex = try JSONSerialization.data(withJSONObject: counts).map { String(format: "%02x", $0) }.joined()
+
+        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room],
+                                 arguments: TestApp.german + ["-chatkit.frequentlyUsedSystemEmojis", "<\(hex)>",
+                                                              "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"],
+                                 fresh: true)
+        if app.windows.firstMatch.frame.width > 700 {
+            // The iPad's Foyer shows its first room while the new one is not in the list yet.
+            let entry = app.descendants(matching: .any)["foyer.room.Emojis \(stamp)"].firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 60), "the new room is not in the Foyer")
+            entry.tap()
+        }
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", body)).firstMatch.waitForExistence(timeout: 60), "no message")
+        let header = app.buttons["row-react"].firstMatch
+        XCTAssertTrue(header.waitUntilHittable(timeout: 15), "no message header")
+        // Message text reports no frame: the long press goes on the line below its header.
+        let composer = app.textViews["room-message_composer"].firstMatch.frame
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: composer.minX + 60, dy: header.frame.maxY + 16)).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["add-reaction"].firstMatch.waitUntilHittable(timeout: 15), "no button for all emoji")
+
+        // The whole row from one snapshot: a query per button took longer than the rest.
+        var row: [XCUIElementSnapshot] = []
+        func collect(_ element: XCUIElementSnapshot) {
+            if ["quick-reaction", "most-used-reaction", "add-reaction"].contains(element.identifier) { row.append(element) }
+            element.children.forEach(collect)
+        }
+        collect(try app.snapshot())
+        row.sort { $0.frame.minX < $1.frame.minX }
+        attach(app, "most-used-\(size)")
+
+        let more = row.filter { $0.identifier == "most-used-reaction" }
+        let frames = row.map(\.frame)
+        XCTAssertEqual(row.prefix(3).map(\.label), ["Mit 👍 reagieren", "Mit 👀 reagieren", "Mit 🙌 reagieren"])
+        XCTAssertEqual(row.last?.identifier, "add-reaction", "the button for all emoji is not the last one")
+        XCTAssertEqual(row.count, more.count + 4)
+        XCTAssertTrue(frames.allSatisfy { $0.width >= 44 && $0.height >= 44 }, "a target under 44 pt: \(frames)")
+        for (left, right) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThanOrEqual(left.maxX, right.minX + 0.5, "two reactions overlap: \(frames)")
+        }
+        XCTAssertLessThanOrEqual(frames.last?.maxX ?? .infinity, app.windows.firstMatch.frame.maxX, "the button for all emoji is off the screen")
+        guard size == "L" else { return }
+        XCTAssertGreaterThanOrEqual(more.count, 3, "free space left in the row")
+        XCTAssertEqual(more.prefix(2).map(\.label), ["Mit 😂 reagieren", "Reaktion mit 🔥 entfernen"])
+        XCTAssertEqual(more.map(\.isSelected), more.indices.map { $0 == 1 }, "not only the given reaction is selected")
+    }
+
     /// "Link kopieren" copies a readable link on the brand's chat host, not matrix.to; opened (as iOS
     /// hands over a universal link), a room message's link opens the room, a thread reply's link
     /// its thread.

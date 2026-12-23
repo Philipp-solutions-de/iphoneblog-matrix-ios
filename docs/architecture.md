@@ -171,7 +171,10 @@ discussion read it too. Opening the Blog tab reads nothing. What is read is room
 the Blog room, `de.iphoneblog.read_articles`: `{ "up_to": <event ID>, "read": [<event IDs>] }`.
 An article at or before `up_to`, or listed in `read`, is read; `up_to` moves to the newest article
 below which all are read and the IDs at or before it leave `read`. The first client sets `up_to`
-to the newest article, so older ones start read. Unread articles get a dot ("Neu") on their card;
+to the newest article, so older ones start read. A quiet post, one whose `m.mentions` does not
+name the room, counts as read and `up_to` passes it (hub#166): the bot posts an older article that
+way when someone first opens its discussion. A post without `m.mentions` counts as announced.
+Unread articles get a dot ("Neu") on their card;
 no tab counts them. Reading an article also sends the Blog room's main receipt on it if it is
 newer, which clears its notification and the older ones' (#374). The receipt runs ahead of what
 was read and is never used for the dots (`ArticleReads.swift`).
@@ -182,7 +185,10 @@ smaller and turned, each mirrored below; flat with Reduce Motion). Since 2026-12
 the route's whole first page (30), 3:2 cards with "Folge N", title, date and length laid over
 the poster, a flick brakes harder than a plain scroll, and the last card, "Alle Videos", opens
 the list as "Alle" does. The list and the posters are kept on disk (`PosterCache.swift`, the
-first page in Caches), so the hub shows them before the route answers. Under it, with no
+first page in Caches), so the hub shows them before the route answers: a kept page stands at full
+strength, opens its episodes' pages and refreshes without a sign; only playing waits for the
+route's answer, with a spinner in the page's play button. With nothing kept, the spinner stands in
+the empty card. Under it, with no
 heading, the rooms as tiles two side by side: Philip's icon, "#name" and the unread count, no
 message line; Threads first when there are any (`OneRooms` in `OneHubView.swift`). An episode
 opens its page, Threads the list, a room the Chat screen below on that room. Without episodes
@@ -285,6 +291,19 @@ back and leaving is not remembered, since a receipt never moves back. Until ios#
 was the message at the top of the screen, kept on the device only (`ChatReadPositions`, removed
 with its UserDefaults keys).
 
+**A jump to one message** (hub#164: a search hit, a quote, a link, a notification, a mention)
+puts it in the middle of what the reader sees, one taller than that from its top edge, and
+lights it up once when the table has arrived (Shim `ChatJump`). The first unread message a room
+or thread opens on is no jump and goes to the top. Element X puts a message at the bottom edge,
+because the middle gave a small bump: rows on the way get their real heights only when they
+appear. The table therefore goes there in one step first, which measures the rows, then glides
+over measured rows only, and for 1.5 s keeps the message in the middle while heights around it
+still change. With Reduce Motion there is no glide; the light, a fade, stays.
+
+While the room's first messages load, the loading sign stands in the middle of the part still empty
+(Shim `ChatFirstPage`); once they fill half the room, it is the row above the oldest message. As that
+row alone it sat right above the composer in an empty room, where nobody saw it (hub#151).
+
 **The Neu divider.** A room shows "Neu" above the first message after the reader's
 `m.fully_read`, which moves only when the reader leaves the room (Shim `ChatScreens`,
 `moveFullyRead`). The SDK draws its read marker only when that event came with the room's first
@@ -315,6 +334,19 @@ a receipt that failed, which puts the mark back (`failed`; with a notice when th
 it). Lists follow its `revision`, so a badge drops the moment a receipt goes out, without the
 timed reloads the mentions had (1 s and 3 s after every receipt). The marks are cached on disk per
 account and forgotten at sign-out.
+
+**Messages the SDK does not count, or counts though they are read** (`HiddenNews`, hub#148). The
+SDK's room list syncs only each room's newest event; when that is a reaction, an edit or a thread
+reply, it counts 0 unread, whatever came before. When the app was open and saw the messages
+arrive, the SDK has a count for such a room, but passes over a receipt on a thread reply: a room
+read elsewhere kept its mark. So for every room whose newest event is no room message (named by
+the answer the server's counts come from anyway) the app asks the server for the latest 100 events
+and this account's receipts, three rooms at a time, once per newest event, after the list is on
+screen. The newest receipt decides, on a thread reply too, and the answer goes before the SDK's
+count until something newer arrives in the room. Without a receipt among those events, or without
+an answer, the SDK's count stands; a request that failed is sent again with the next counts. The
+SDK's `enableAutomaticBackPagination` stays off: it passes over receipts on thread replies and
+marked rooms read to the end.
 
 **A room read to its end also gets an unthreaded receipt.** The timelines send threaded
 receipts only ("main" and one per thread), but the Rust SDK counts a room's unread messages from
@@ -451,7 +483,7 @@ under articles do not ring.
 
 **Notifications for one thread** (ios#418, the web's chat-web#128). A thread is not a
 notification by default; a mention in it still is. "Mitteilungen für diesen Thread" in the
-thread's menu and in the Threads list's row menu writes an account push rule, so every device
+thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu writes an account push rule, so every device
 and the web follow it:
 
     kind        underride
@@ -466,6 +498,33 @@ own overrides, so on Synapse it took the highlight off a mention in the thread; 
 mention keeps its highlight, and reactions, edits and notices stay quiet. A room set to "Aus"
 (an override) silences its followed threads too. The app reads the followed threads back from
 the rules' conditions (`NotificationPrefs.followedThreads`), so a rule the web wrote counts.
+
+**Saved videos** ("Gespeichert", hub#153). #one videos and Wochenrückblicke kept for later, a
+bookmark and no download, in the account's global account data. The app alone reads and writes
+it; the web chat has no videos area (Thorsten, 2026-12-22) and leaves it alone.
+
+    type     de.iphoneblog.saved_videos
+    content  { "version": 1,
+               "videos": { "<post ID>": { "saved": true, "ts": 1766400000000,
+                                          "published": "2026-10-15T13:31:08Z" } } }
+
+- `ts`: when it was saved or removed, whole milliseconds since 1970; a change takes the clock, but
+  at least the old `ts` + 1. `published`: the post's time as the episode route writes it; it finds
+  an episode behind the loaded pages.
+- Two lists are one, video by video: the higher `ts` wins; the same `ts`: removed wins. So a
+  removed video stays as `"saved": false`.
+- A change reads the server's list, merges and writes; other keys of the content stay. Matrix
+  cannot refuse a write over a newer one, so a client keeps its own changes while it runs and
+  writes again when the synced list lacks one and has nothing newer for that video.
+- At most 300 saved and 100 removed ones; the oldest go. A 301st is refused with a message.
+- A higher `version`, or a content that is not this list, shows as empty and is never written over.
+  An entry without a boolean `saved` or a whole `ts` is left out.
+- Order: `ts`, newest first; the same: the higher post ID first.
+- One behind the loaded pages is asked for with `?before=<published + 1 s>`. One the route does not
+  list (deleted, or not for this member) is left out and stays stored.
+
+The app reads the list from the SDK's store when Videos or a player shows, never at the start
+(`SavedVideos.swift`, `EpisodesModel.locate`).
 
 **The app in the share sheet** (Thorsten, 2026-11-26: "Die app soll unter 'share' auftauchen.
 Mit raumauswahl"; content at 22:02: "Webseiten, Bilder, text, links", no videos). A share
