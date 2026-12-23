@@ -62,3 +62,6 @@ EpisodePageUITests/testTheWayBackToThePageClosesTheKeyboardAndKeepsTheDraft
 
 # A renamed thread shows its line in the wide layout, too (hub#143)
 ThreadNameUITests/testARenameLeavesALineInTheThread
+
+# A thread's news marks the Foyer's row and the Threads tab, and goes when it is read (ios#551)
+RedDotsUITests/testC02AndC11AReplyMarksRoomAndThreadsUntilItIsRead
