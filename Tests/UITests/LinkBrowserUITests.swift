@@ -102,7 +102,8 @@ final class LinkBrowserUITests: XCTestCase {
         let names = ["Fertig", "Schließen", "Done", "Close"]
         let buttons = app.buttons.matching(NSPredicate(format: "label IN %@", names)).allElementsBoundByIndex
         if let button = buttons.last(where: \.isHittable) {
-            button.tap()
+            // Its middle: `tap()` took the corner of the round button's frame and missed it.
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         } else {
             XCTFail("no button closes the page: \(app.buttons.allElementsBoundByIndex.map(\.label))")
         }
