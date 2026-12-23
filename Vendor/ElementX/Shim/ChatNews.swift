@@ -484,10 +484,12 @@ public nonisolated struct ChatReceiptQueue: Equatable, Sendable {
     public nonisolated struct Entry: Equatable, Sendable {
         public let roomID: String
         public let receipt: ChatNews.Receipt
+        public let isPrivate: Bool
 
-        public init(roomID: String, receipt: ChatNews.Receipt) {
+        public init(roomID: String, receipt: ChatNews.Receipt, isPrivate: Bool = false) {
             self.roomID = roomID
             self.receipt = receipt
+            self.isPrivate = isPrivate
         }
     }
 
@@ -523,12 +525,13 @@ public nonisolated struct ChatReceiptQueue: Equatable, Sendable {
 
     /// `thread`: as Matrix writes it, "main" or a root; nil without a thread.
     private nonisolated struct Stored: Codable {
-        let room: String, thread: String?, event: String, time: Date?
+        let room: String, thread: String?, event: String, time: Date?, isPrivate: Bool?
 
         init(_ entry: Entry) {
             room = entry.roomID
             event = entry.receipt.eventID
             time = entry.receipt.time
+            isPrivate = entry.isPrivate
             thread = switch entry.receipt.scope {
             case .main: "main"
             case .thread(let root): root
@@ -538,7 +541,7 @@ public nonisolated struct ChatReceiptQueue: Equatable, Sendable {
 
         var entry: Entry {
             let scope: ChatNews.Scope = thread.map { $0 == "main" ? .main : .thread($0) } ?? .unthreaded
-            return Entry(roomID: room, receipt: .init(scope, eventID: event, time: time))
+            return Entry(roomID: room, receipt: .init(scope, eventID: event, time: time), isPrivate: isPrivate ?? false)
         }
     }
 }

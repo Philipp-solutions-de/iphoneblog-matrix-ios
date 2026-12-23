@@ -14,12 +14,103 @@ import IBChatKit
 final class ReadSender {
     typealias Send = @MainActor (_ roomID: String, _ receipt: ChatNews.Receipt, _ isPrivate: Bool) async throws -> Void
 
+    private let store: ChatNewsStore
+    private let state: ReadState
+    private let defaults: UserDefaults
+    private let key: String
+    private let send: Send
+    private let isRefused: (Error) -> Bool
+    private let clearRoomMark: @MainActor (String) async throws -> Void
+    private let clearThreadMark: @MainActor (String, String) async -> Void
+    private var isSendingWaiting = false
+
     init(userID: String, store: ChatNewsStore, state: ReadState, defaults: UserDefaults = .standard, send: @escaping Send,
          isRefused: @escaping (Error) -> Bool, clearRoomMark: @escaping @MainActor (_ roomID: String) async throws -> Void,
-         clearThreadMark: @escaping @MainActor (_ roomID: String, _ root: String) async -> Void) { }
+         clearThreadMark: @escaping @MainActor (_ roomID: String, _ root: String) async -> Void) {
+        self.store = store
+        self.state = state
+        self.defaults = defaults
+        key = Self.prefix + userID
+        self.send = send
+        self.isRefused = isRefused
+        self.clearRoomMark = clearRoomMark
+        self.clearThreadMark = clearThreadMark
+    }
 
-    func read(_ reading: ChatNews.Reading, roomID: String, date: Date? = nil, isPrivate: Bool = false) async { }
-    func sendWaiting() async { }
-    static func stored(for userID: String, in defaults: UserDefaults) -> ChatReceiptQueue { ChatReceiptQueue() }
-    static func forgetAll(in defaults: UserDefaults = .standard) { }
+    /// `date`: the time of the post seen. The receipts go out one after the other; here all of it
+    /// is read before the first one leaves.
+    func read(_ reading: ChatNews.Reading, roomID: String, date: Date? = nil, isPrivate: Bool = false) async {
+        let changes = store.changes(for: reading, roomID: roomID, date: date)
+        // Written down first: the app can end any moment, and what it showed as read must reach the
+        // server all the same.
+        let entries = changes.receipts.map { ChatReceiptQueue.Entry(roomID: roomID, receipt: $0, isPrivate: isPrivate) }
+        let undo = entries.map { entry in
+            entry.receipt.time.map { state.sending(roomID: roomID, thread: ReadThread(entry.receipt.scope), upTo: $0) }
+        }
+        queue { for entry in entries { $0.add(entry) } }
+        store.refresh()
+
+        var notice = false
+        for (entry, undo) in zip(entries, undo) {
+            do {
+                try await send(roomID, entry.receipt, isPrivate)
+                queue { $0.sent(entry) }
+            } catch {
+                switch ChatNews.afterFailure(of: reading, refused: isRefused(error)) {
+                case .sendLater: break
+                case .putBack(let tell):
+                    queue { $0.sent(entry) }
+                    undo?(nil)
+                    notice = notice || tell
+                }
+            }
+        }
+        if changes.clearsRoomMark {
+            do { try await clearRoomMark(roomID) } catch { notice = true }
+        }
+        for root in changes.clearsThreadMarks.sorted() { await clearThreadMark(roomID, root) }
+        if notice { state.failureNotice?("Das ließ sich gerade nicht als gelesen markieren.") }
+        store.refresh()
+    }
+
+    /// The network is back, or the app has started: what could not go out goes now, until the first
+    /// that cannot. One the server refuses is dropped, and the server's own answer counts again.
+    func sendWaiting() async {
+        guard !isSendingWaiting else { return }
+        isSendingWaiting = true
+        defer { isSendingWaiting = false }
+        for entry in Self.stored(key, in: defaults).waiting {
+            do {
+                try await send(entry.roomID, entry.receipt, entry.isPrivate)
+            } catch {
+                guard isRefused(error) else { return }
+                state.forget(roomID: entry.roomID, thread: ReadThread(entry.receipt.scope))
+                store.refresh()
+            }
+            queue { $0.sent(entry) }
+        }
+    }
+
+    // MARK: On disk, per account
+
+    private static let prefix = "chatkit.receiptQueue."
+
+    static func stored(for userID: String, in defaults: UserDefaults) -> ChatReceiptQueue { stored(prefix + userID, in: defaults) }
+
+    private static func stored(_ key: String, in defaults: UserDefaults) -> ChatReceiptQueue {
+        defaults.data(forKey: key).map(ChatReceiptQueue.init(stored:)) ?? ChatReceiptQueue()
+    }
+
+    private func queue(_ change: (inout ChatReceiptQueue) -> Void) {
+        let before = Self.stored(key, in: defaults)
+        var queue = before
+        change(&queue)
+        guard queue != before else { return }
+        defaults.set(queue.waiting.isEmpty ? nil : queue.stored, forKey: key)
+    }
+
+    /// Sign-out.
+    static func forgetAll(in defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) { defaults.removeObject(forKey: key) }
+    }
 }

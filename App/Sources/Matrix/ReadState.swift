@@ -249,6 +249,12 @@ public final class ReadState: ObservableObject {
         }
     }
 
+    /// A receipt from an earlier run that the server refused: what it had set goes, and the sync's
+    /// own answer is asked again.
+    func forget(roomID: String, thread: ReadThread) {
+        failed(Pending(key: Self.key(roomID, thread), previous: nil, roomID: roomID, thread: thread))
+    }
+
     // MARK: Storage
 
     /// Moves a mark forward; `event` is the receipt's, when known. The sync's answer for a mark
