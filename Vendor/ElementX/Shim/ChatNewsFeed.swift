@@ -71,7 +71,8 @@ public nonisolated struct ChatNewsFeed {
         let events = json["chunk"] as? [[String: Any]] ?? []
         for event in events.reversed() { add(event, to: id) }
         resolveTimes(id)
-        guard let end = json["end"] as? String, let oldest = events.compactMap(Self.date).min(), oldest > stop(id) else {
+        // A page may hold no post and still not be the last one: only a missing `end` ends the room.
+        guard let end = json["end"] as? String, events.compactMap(Self.date).min().map({ $0 > stop(id) }) ?? true else {
             gapStart[id] = nil
             return []
         }
@@ -91,12 +92,12 @@ public nonisolated struct ChatNewsFeed {
             last = date
             if let room = rooms[id], date > news.readDate(root: root, in: room) { needs.append(.replies(room: id, root: root, from: nil)) }
         }
-        guard let next = json["next_batch"] as? String, let last, let room = rooms[id] else { return needs }
+        guard let next = json["next_batch"] as? String, let room = rooms[id] else { return needs }
         // Nothing older can be new: read by one receipt for all, before my join, or quiet for long.
         let all = room.receipts.filter { $0.scope == .unthreaded }.compactMap(\.time)
         let quiet = account.readBase.map { $0 - ChatNews.lookBack }
         let line = (all + [room.joined, quiet].compactMap(\.self)).max() ?? .distantPast
-        if last > line { needs.append(.threads(room: id, from: next)) }
+        if last.map({ $0 > line }) ?? true { needs.append(.threads(room: id, from: next)) }
         return needs
     }
 
@@ -105,8 +106,8 @@ public nonisolated struct ChatNewsFeed {
         let events = json["chunk"] as? [[String: Any]] ?? []
         for event in events.reversed() { add(event, to: id, root: root) }
         resolveTimes(id)
-        guard let room = rooms[id], let next = json["next_batch"] as? String, let oldest = events.compactMap(Self.date).min(),
-              oldest > news.readDate(root: root, in: room) else { return [] }
+        guard let room = rooms[id], let next = json["next_batch"] as? String,
+              events.compactMap(Self.date).min().map({ $0 > news.readDate(root: root, in: room) }) ?? true else { return [] }
         return [.replies(room: id, root: root, from: next)]
     }
 
@@ -347,7 +348,9 @@ public nonisolated struct ChatNewsFeed {
         return (content["formatted_body"] as? String)?.contains("matrix.to/#/\(account.userID)") == true
     }
 
-    private static let messageTypes: Set<String> = [
+    /// What can be a post. Older pages ask for these alone: a big room has hundreds of joins,
+    /// invitations and power levels between two posts.
+    public static let messageTypes: Set<String> = [
         "m.room.message", "m.room.encrypted", "m.sticker", "m.poll.start", "org.matrix.msc3381.poll.start",
     ]
 }

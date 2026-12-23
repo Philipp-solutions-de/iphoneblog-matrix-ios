@@ -100,6 +100,8 @@ final class ChatNewsLoader {
         }
     }
 
+    private static let postsOnly = query(#"{"types":["# + ChatNewsFeed.messageTypes.sorted().map { "\"\($0)\"" }.joined(separator: ",") + "]}")
+
     /// What more it needs; nil when the server could not be asked.
     private func fetch(_ need: ChatNewsFeed.Need) async -> [ChatNewsFeed.Need]? {
         let room = "/rooms/" + Self.segment(need.room)
@@ -107,7 +109,7 @@ final class ChatNewsLoader {
         do {
             switch need {
             case .older(let id, let token):
-                return feed.older(try await call("GET", "/_matrix/client/v3\(room)/messages?dir=b&limit=50" + from(token)), room: id)
+                return feed.older(try await call("GET", "/_matrix/client/v3\(room)/messages?dir=b&limit=50&filter=\(Self.postsOnly)" + from(token)), room: id)
             case .threads(let id, let token):
                 return feed.threads(try await call("GET", "/_matrix/client/v1\(room)/threads?include=all&limit=50" + from(token)), room: id)
             case .replies(let id, let root, let token):

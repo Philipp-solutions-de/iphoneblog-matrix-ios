@@ -20,6 +20,8 @@ final class ChatNewsLoaderTests: XCTestCase {
         var paths: [String] = []
         var gate: CheckedContinuation<Void, Never>?
         var holds = false
+        /// A room with a long history, for "messages": paged and filtered as the server does it.
+        var timeline: Timeline?
 
         static func name(_ method: String, _ path: String) -> String {
             if path.contains("simplified_msc3575") { return "POST sync" }
@@ -37,10 +39,30 @@ final class ChatNewsLoaderTests: XCTestCase {
             paths.append(path)
             if let body, let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] { bodies.append(json) }
             if holds { await withCheckedContinuation { gate = $0 } }
+            if name == "messages", let timeline { return try JSONSerialization.data(withJSONObject: timeline.page(path)) }
             guard var list = answers[name], !list.isEmpty else { throw Refusal(status: 404) }
             let answer = list.count > 1 ? list.removeFirst() : list[0]
             answers[name] = list
             return try JSONSerialization.data(withJSONObject: try answer.get())
+        }
+    }
+
+    /// Oldest first; a page's token is the number of events before it.
+    private struct Timeline {
+        let events: [[String: Any]]
+
+        func page(_ path: String) -> [String: Any] {
+            let query = URLComponents(string: path)?.queryItems ?? []
+            func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+            var end = value("from").flatMap(Int.init) ?? events.count
+            let filter = value("filter").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+            let types = filter?["types"] as? [String]
+            var chunk: [[String: Any]] = []
+            while end > 0, chunk.count < value("limit").flatMap(Int.init) ?? 10 {
+                end -= 1
+                if types?.contains(events[end]["type"] as? String ?? "") != false { chunk.append(events[end]) }
+            }
+            return end == 0 ? ["chunk": chunk] : ["chunk": chunk, "end": "\(end)"]
         }
     }
 
@@ -101,6 +123,35 @@ final class ChatNewsLoaderTests: XCTestCase {
         let extensions = server.bodies.first?["extensions"] as? [String: Any]
         XCTAssertEqual(Set(extensions?.keys.map { $0 } ?? []), ["receipts", "account_data"], "nothing that would take a message from the SDK's own sync")
         XCTAssertNotEqual(server.bodies.first?["conn_id"] as? String, "room-list")
+    }
+
+    /// The big rooms hold a few posts among hundreds of joins, invitations and power levels.
+    func testOneNewPostBeforeManyJoinsIsFound() async {
+        func join(_ n: Int) -> [String: Any] {
+            ["event_id": "$\(n)", "sender": "@p\(n):x", "type": "m.room.member", "state_key": "@p\(n):x", "origin_server_ts": n * 1000,
+             "content": ["membership": "join"]]
+        }
+        let all = [event(10), event(11)] + (12...1211).map(join)
+        server.timeline = .init(events: all)
+        var first = sync(Array(all.suffix(20)), pos: "1", receipt: (10, "main"), base: 5)
+        var rooms = first["rooms"] as? [String: [String: Any]] ?? [:]
+        rooms[room]?["limited"] = true
+        rooms[room]?["prev_batch"] = "\(all.count - 20)"
+        first["rooms"] = rooms
+        server.answers = ["POST sync": [.success(first)], "threads": [.success(threads([]))], "event": [.success(event(10))]]
+        await loader().refresh()
+        XCTAssertEqual(store.mark(roomID: room), .dot)
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 1)
+        XCTAssertLessThanOrEqual(server.log.count { $0 == "messages" }, 2, "posts are asked for, not every join")
+    }
+
+    func testAPageWithoutAPostIsNotTheEnd() async {
+        var first = sync([event(40)], pos: "1", receipt: (10, "main"), base: 5)
+        first["rooms"] = [room: (first["rooms"] as? [String: [String: Any]] ?? [:])[room]!.merging(["limited": true, "prev_batch": "a"]) { $1 }]
+        server.answers = ["POST sync": [.success(first)], "threads": [.success(threads([]))], "event": [.success(event(10))],
+                          "messages": [.success(["chunk": [[String: Any]](), "end": "b"]), .success(["chunk": [event(20), event(10)]])]]
+        await loader().refresh()
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 2)
     }
 
     func testLaterItAsksOnlyForWhatCameSince() async {
