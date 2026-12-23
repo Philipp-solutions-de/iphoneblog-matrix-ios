@@ -108,7 +108,122 @@ final class EpisodePageUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 5) { ["", empty].contains(composer.value as? String ?? "") }, "the draft stays")
     }
 
+    /// A comment being written when the video ends (hub#187): the next video does not start over
+    /// it, the text stays, and sending it posts it to this video; nothing starts afterwards.
+    func testAVideoEndingWhileACommentIsWrittenStaysWithIt() throws {
+        let threads = try episodeThreads()
+        let app = try launch(["IPHONEBLOG_KEEP_VIDEO_CONTROLS": "1", "IPHONEBLOG_BLOG_API": "\(fixture)/api"])
+        try openVideo(app)
+        pause(app)
+        let title = app.staticTexts["episode.title"].label
+        let composer = try openComments(app)
+        composer.tap()
+        XCTAssertTrue(waitUntil(timeout: 5) { self.hasFocus(composer) }, "the text field does not take the keyboard")
+        let draft = "Entwurf \(UUID().uuidString.prefix(6))"
+        composer.typeText(draft)
+        save("comment-1-typed")
+
+        tapPlayer(app, "player.playPause")
+        let paused = app.buttons.matching(NSPredicate(format: "identifier == 'player.playPause' AND label == 'Abspielen'")).firstMatch
+        XCTAssertTrue(paused.waitForNonExistence(timeout: 10), "the video does not play on")
+        // The sample runs 40 s; then the countdown's five would pass.
+        XCTAssertTrue(paused.waitForExistence(timeout: 90), "the video does not end")
+        sleep(10)
+        save("comment-2-after-the-end")
+        XCTAssertEqual(app.staticTexts["episode.title"].label, title, "the next video started over the comment being written")
+        XCTAssertFalse(app.buttons["upnext.play"].exists, "the countdown runs over the comment being written")
+        XCTAssertTrue(composer.exists, "the comments closed")
+        XCTAssertEqual(composer.value as? String, draft, "the comment is gone")
+
+        app.buttons["room-send_button"].firstMatch.tap()
+        let sent = try XCTUnwrap(threads.reader.message(in: threads.room, containing: draft), "the comment was not sent")
+        XCTAssertEqual((sent["m.relates_to"] as? [String: Any])?["event_id"] as? String, threads.first, "the comment went to another video")
+        app.buttons["Schließen"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["episode.comments.sheet"].waitForNonExistence(timeout: 5), "the comments stayed")
+        sleep(8)
+        save("comment-3-sent-and-closed")
+        XCTAssertEqual(app.staticTexts["episode.title"].label, title, "a video started after the comment")
+    }
+
+    /// The next video started by hand while a comment is being written (hub#187): the text waits
+    /// with the video it was written for, never under the one that plays now, and is sent there.
+    func testACommentBeingWrittenStaysWithItsVideo() throws {
+        let threads = try episodeThreads()
+        let app = try launch(["IPHONEBLOG_KEEP_VIDEO_CONTROLS": "1", "IPHONEBLOG_BLOG_API": "\(fixture)/api"])
+        try openVideo(app)
+        pause(app)
+        let title = app.staticTexts["episode.title"].label
+        var composer = try openComments(app)
+        let empty = composer.value as? String ?? ""
+        composer.tap()
+        XCTAssertTrue(waitUntil(timeout: 5) { self.hasFocus(composer) }, "the text field does not take the keyboard")
+        let draft = "Entwurf \(UUID().uuidString.prefix(6))"
+        composer.typeText(draft)
+
+        tapPlayer(app, "player.next")
+        XCTAssertTrue(waitUntil(timeout: 10) { app.staticTexts["episode.title"].label != title }, "the next video did not open")
+        pause(app)
+        composer = try openComments(app)
+        sleep(2) // a stored text would be in by now
+        save("comment-other-video")
+        XCTAssertEqual(composer.value as? String ?? "", empty, "the text shows under another video")
+        app.buttons["Schließen"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["episode.comments.sheet"].waitForNonExistence(timeout: 5), "the comments stayed")
+        app.buttons["player.minimize"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["episode.title"].waitForNonExistence(timeout: 5), "the page stayed")
+
+        try openVideo(app)
+        XCTAssertEqual(app.staticTexts["episode.title"].label, title)
+        pause(app)
+        composer = try openComments(app)
+        XCTAssertTrue(waitUntil(timeout: 10) { composer.value as? String == draft }, "the comment is gone")
+        save("comment-back-with-its-video")
+        app.buttons["room-send_button"].firstMatch.tap()
+        let sent = try XCTUnwrap(threads.reader.message(in: threads.room, containing: draft), "the comment was not sent")
+        XCTAssertEqual((sent["m.relates_to"] as? [String: Any])?["event_id"] as? String, threads.first, "the comment went to another video")
+    }
+
     // MARK: Helpers
+
+    private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
+
+    /// A new thread for the newest video and one for the others, on the test server and in the
+    /// blog fixture: no text of an earlier run waits in them.
+    private func episodeThreads() throws -> (reader: TestServer, room: String, first: String) {
+        let reader = try TestServer.signIn(2)
+        addTeardownBlock { reader.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
+        try reader.join(room)
+        let stamp = Int(Date().timeIntervalSince1970)
+        let first = try reader.send("Folge eins \(stamp)", in: room), other = try reader.send("Folge zwei \(stamp)", in: room)
+        for (path, root) in [("2026/11/17/gewusst-wie-fokus-modi", first), ("2026/11/10/gewusst-wie-kurzbefehle", other),
+                             ("2026/11/03/sonderfolge-apple-event", other)] {
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "\(fixture)/article-root")))
+            request.httpMethod = "POST"
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["url": "https://www.iphoneblog.de/\(path)/", "root": root])
+            let posted = expectation(description: "fixture")
+            URLSession.shared.dataTask(with: request) { _, _, _ in posted.fulfill() }.resume()
+            wait(for: [posted], timeout: 10)
+        }
+        return (reader, room, first)
+    }
+
+    /// Opens the page's comments; returns their text field.
+    private func openComments(_ app: XCUIApplication) throws -> XCUIElement {
+        app.buttons["episode.comments"].tap()
+        XCTAssertTrue(app.otherElements["episode.comments.sheet"].waitForExistence(timeout: 5), "the comments did not open")
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitUntilHittable(timeout: 60), "no text field in the comments")
+        sleep(1) // the sheet comes to rest under the video: a tap on its way misses the field
+        return composer
+    }
+
+    /// Taps a button of the player above an open sheet: at its place, as XCTest calls everything
+    /// beside an open sheet covered.
+    private func tapPlayer(_ app: XCUIApplication, _ identifier: String) {
+        let frame = app.buttons[identifier].firstMatch.frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+    }
 
     private func launch(_ extra: [String: String] = [:]) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], !server.isEmpty else { throw XCTSkip("no test homeserver configured") }

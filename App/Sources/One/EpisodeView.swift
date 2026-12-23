@@ -117,6 +117,8 @@ private struct EpisodePage: View {
 
     @State private var notesOpen = false
     @State private var commentsOpen = false
+    /// A comment is being written: the video stops at its end, no countdown to the next (hub#187).
+    @State private var writingComment = false
     /// The video in full screen over the open description or comments (hub#170).
     @State private var fullOverSheet = false
     /// Closes the page (Router.minimizePage).
@@ -128,7 +130,8 @@ private struct EpisodePage: View {
     private static let closeDistance: CGFloat = 120
     /// How far the page has been pulled right from the left edge (the system's back swipe).
     @State private var edgePull: CGFloat = 0
-    /// "Abbrechen" on the countdown: no autoplay for this ending.
+    /// No autoplay for this ending: "Abbrechen" on the countdown, or a comment was being written
+    /// (hub#187), also once it is sent or the comments are closed.
     @State private var countdownCancelled = false
 
     var body: some View {
@@ -214,7 +217,8 @@ private struct EpisodePage: View {
                         .padding(.top, 12)
                 }
 
-                EpisodeCommentsTeaser(episode: episode, router: router, sheet: $commentsOpen, fullScreen: sheetFullScreen)
+                EpisodeCommentsTeaser(episode: episode, router: router, sheet: $commentsOpen, writing: $writingComment,
+                                      fullScreen: sheetFullScreen)
                     .padding(.top, 12)
 
                 // An article's video is no #one episode: nothing follows it (ios#369).
@@ -254,7 +258,7 @@ private struct EpisodePage: View {
         .aspectRatio(16 / 9, contentMode: .fit)
         .background(.black)
         .overlay {
-            if player.ended, !countdownCancelled, AutoplaySetting.isOn, let next = nextEpisode {
+            if player.ended, !countdownCancelled, !writingComment, AutoplaySetting.isOn, let next = nextEpisode {
                 UpNextCountdown(next: next) {
                     router.openEpisodeInPlace(next)
                 } cancel: {
@@ -262,7 +266,9 @@ private struct EpisodePage: View {
                 }
             }
         }
-        .onChange(of: player.ended) { _, ended in if !ended { countdownCancelled = false } }
+        .onChange(of: player.ended) { _, ended in countdownCancelled = ended && writingComment }
+        // Writing starts while the countdown runs: it stops for good, as with "Abbrechen".
+        .onChange(of: writingComment) { _, writing in if writing, player.ended { countdownCancelled = true } }
         // A video page plays as it opens, from where the reader left off, as YouTube's (Thorsten,
         // 2026-12-09): once the server has confirmed access (EpisodePlayGate).
         .playsOnceConfirmed(player, id: episode.videoID)
