@@ -22,6 +22,12 @@ public nonisolated struct ChatNewsFeed {
         case time(room: String, event: String)
         /// My member event before this one: a new name or picture is a new event too.
         case joined(room: String, event: String)
+
+        public var room: String {
+            switch self {
+            case .older(let room, _), .threads(let room, _), .replies(let room, _, _), .time(let room, _), .joined(let room, _): room
+            }
+        }
     }
 
     public private(set) var account: ChatNews.Account

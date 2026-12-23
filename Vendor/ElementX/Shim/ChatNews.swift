@@ -455,7 +455,7 @@ public nonisolated enum ChatReadBase {
     /// `load`: the account data, nil when the server has none. `newestEvent`: the newest event's
     /// server time from the first sync; `clock`, the device's, only without one. Nil when the start
     /// line is not known: the server was not reached.
-    public static func settle(newestEvent: Date?, clock: Date, load: () async throws -> [String: Any]?,
+    public nonisolated(nonsending) static func settle(newestEvent: Date?, clock: Date, load: () async throws -> [String: Any]?,
                               save: ([String: Any]) async throws -> Void) async -> Date? {
         do {
             let line = ChatNews.readBase(stored: try await load(), now: newestEvent ?? clock)

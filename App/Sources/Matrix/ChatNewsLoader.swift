@@ -16,12 +16,144 @@ import IBChatKit
 final class ChatNewsLoader {
     typealias API = @MainActor (_ method: String, _ path: String, _ body: Data?) async throws -> Data
 
+    private let userID: String
+    private let store: ChatNewsStore
+    private let api: API
+    private let status: (Error) -> Int?
+    private let clock: () -> Date
+    private let threadFlags: (_ roomID: String, _ content: [String: Any]) -> Void
+
+    private var feed: ChatNewsFeed
+    private var position: String?
+    /// What the answers left open, in order; what failed waits here for the next time.
+    private var open: [ChatNewsFeed.Need] = []
+    /// Rooms loaded far enough to say what is new.
+    private var answered: Set<String> = []
+    private var isRunning = false, again = false, stopped = false
+
+    /// Something could not be asked: worth another try later.
+    var isIncomplete: Bool { !open.isEmpty || position == nil }
+
     init(userID: String, store: ChatNewsStore, api: @escaping API, status: @escaping (Error) -> Int?,
          clock: @escaping () -> Date = Date.init,
-         threadFlags: @escaping (_ roomID: String, _ content: [String: Any]) -> Void) { }
+         threadFlags: @escaping (_ roomID: String, _ content: [String: Any]) -> Void) {
+        self.userID = userID
+        self.store = store
+        self.api = api
+        self.status = status
+        self.clock = clock
+        self.threadFlags = threadFlags
+        feed = ChatNewsFeed(userID: userID)
+    }
 
-    func refresh() async { }
-    func stop() { }
+    /// Asks for what came since. Asked meanwhile, it goes once more afterwards, never twice at a time.
+    func refresh() async {
+        guard !stopped else { return }
+        if isRunning { again = true; return }
+        isRunning = true
+        repeat {
+            again = false
+            await load()
+        } while again && !stopped
+        isRunning = false
+    }
+
+    func stop() { stopped = true }
+
+    private func load() async {
+        guard let answer = await sync(), !stopped else { return }
+        for need in feed.sync(answer) where !open.contains(need) { open.append(need) }
+        handOverFlags(answer)
+        await settleStartLine()
+        guard feed.account.readBase != nil else { return }
+        while !open.isEmpty, !stopped {
+            guard let more = await fetch(open[0]) else { break }
+            open.removeFirst()
+            for need in more where !open.contains(need) { open.append(need) }
+        }
+        guard !stopped else { return }
+        answered.formUnion(Set(feed.rooms.keys).subtracting(open.map(\.room)))
+        store.show(feed, rooms: answered)
+    }
+
+    // MARK: Asking
+
+    /// Its own connection to the server, apart from the SDK's, with neither of the parts that hand
+    /// a message out only once (to_device, e2ee).
+    private static let path = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=0&set_presence=offline"
+
+    private func sync() async -> [String: Any]? {
+        let body: [String: Any] = [
+            "conn_id": "news",
+            "lists": ["all": ["ranges": [[0, 199]], "timeline_limit": 20, "required_state": [["m.room.member", "$ME"]]]],
+            "extensions": ["receipts": ["enabled": true], "account_data": ["enabled": true]],
+        ]
+        do {
+            let answer = try await call("POST", Self.path + (position.map { "&pos=" + Self.query($0) } ?? ""), body)
+            position = answer["pos"] as? String
+            return answer
+        } catch {
+            // The server forgot the position: from the start, once. What is known stays.
+            guard position != nil, status(error) == 400 else { return nil }
+            position = nil
+            return await sync()
+        }
+    }
+
+    /// What more it needs; nil when the server could not be asked.
+    private func fetch(_ need: ChatNewsFeed.Need) async -> [ChatNewsFeed.Need]? {
+        let room = "/rooms/" + Self.segment(need.room)
+        func from(_ token: String?) -> String { token.map { "&from=" + Self.query($0) } ?? "" }
+        do {
+            switch need {
+            case .older(let id, let token):
+                return feed.older(try await call("GET", "/_matrix/client/v3\(room)/messages?dir=b&limit=50" + from(token)), room: id)
+            case .threads(let id, let token):
+                return feed.threads(try await call("GET", "/_matrix/client/v1\(room)/threads?include=all&limit=50" + from(token)), room: id)
+            case .replies(let id, let root, let token):
+                let path = "/_matrix/client/v1\(room)/relations/\(Self.segment(root))/m.thread?dir=b&limit=50" + from(token)
+                return feed.replies(try await call("GET", path), room: id, root: root)
+            case .time(_, let event):
+                let ts = try await call("GET", "/_matrix/client/v3\(room)/event/\(Self.segment(event))")["origin_server_ts"] as? NSNumber
+                feed.time(ts.map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }, of: event)
+                return []
+            case .joined(let id, let event):
+                return feed.joined(try await call("GET", "/_matrix/client/v3\(room)/event/\(Self.segment(event))"), room: id)
+            }
+        } catch {
+            // Refused for good, or gone: nothing more will come. Anything else is asked again.
+            guard let status = status(error), [400, 403, 404].contains(status) else { return nil }
+            if case .time(_, let event) = need { feed.time(nil, of: event) }
+            return []
+        }
+    }
+
+    private func settleStartLine() async {
+        guard feed.account.readBase == nil else { return }
+        let path = "/_matrix/client/v3/user/\(Self.segment(userID))/account_data/de.iphoneblog.read_base"
+        let base = await ChatReadBase.settle(newestEvent: feed.newestEvent, clock: clock(), load: {
+            do { return try await call("GET", path) } catch where status(error) == 404 { return nil }
+        }, save: { _ = try await call("PUT", path, $0) })
+        if let base { feed.setReadBase(base) }
+    }
+
+    private func handOverFlags(_ answer: [String: Any]) {
+        let data = (answer["extensions"] as? [String: Any])?["account_data"] as? [String: Any]
+        for (room, items) in data?["rooms"] as? [String: [[String: Any]]] ?? [:] {
+            for item in items where item["type"] as? String == "de.iphoneblog.marked_unread_threads" {
+                threadFlags(room, item["content"] as? [String: Any] ?? [:])
+            }
+        }
+    }
+
+    private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+        let data = try await api(method, path, body.map { try JSONSerialization.data(withJSONObject: $0) })
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    private static func segment(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? text }
+    private static func query(_ text: String) -> String { segment(text) }
 }
 
 /// **Read on another device**, behind one seam so that the way of noticing can change without the
@@ -36,9 +168,35 @@ protocol ReadElsewhereSource: AnyObject {
 /// while a dot shows and the app is in front, the store is looked at every few seconds. No request.
 @MainActor
 final class StoreLook: ReadElsewhereSource {
-    init(every pause: Duration = .seconds(3), places: @escaping @MainActor () -> [ChatNewsStore.Place],
-         look: @escaping @MainActor (ChatNewsStore.Place) async -> Void) { }
+    private let pause: Duration
+    private let places: @MainActor () -> [ChatNewsStore.Place]
+    private let look: @MainActor (ChatNewsStore.Place) async -> Void
+    private var inFront = false
+    private var looking: Task<Void, Never>?
 
-    func dotsChanged() { }
-    func setInFront(_ inFront: Bool) { }
+    init(every pause: Duration = .seconds(3), places: @escaping @MainActor () -> [ChatNewsStore.Place],
+         look: @escaping @MainActor (ChatNewsStore.Place) async -> Void) {
+        self.pause = pause
+        self.places = places
+        self.look = look
+    }
+
+    func dotsChanged() { start() }
+
+    /// Behind, no new look starts; one under way ends with its place.
+    func setInFront(_ inFront: Bool) {
+        self.inFront = inFront
+        if inFront { start() }
+    }
+
+    private func start() {
+        guard looking == nil, inFront, !places().isEmpty else { return }
+        looking = Task { [weak self] in
+            while let self, inFront, case let shown = places(), !shown.isEmpty {
+                for place in shown where inFront { await look(place) }
+                try? await Task.sleep(for: pause)
+            }
+            self?.looking = nil
+        }
+    }
 }
