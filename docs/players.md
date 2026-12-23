@@ -33,7 +33,8 @@ player and Picture in Picture. Decided with Thorsten on 2026-12-09, after YouTub
 - **A blog article's own video** that is no episode opens the same video page and player
   (Thorsten, 2026-12-17, ios#369: "Episodes' player", one code path). `BlogMedia` makes an
   `Episode` of it (`isArticleVideo`) from what the page reports: the file, the WebVTT captions,
-  the picture, the title (the figure's caption, else the article's). Its page has no number,
+  the picture, the title (the figure's caption, else its article's headline, also in the front
+  page's list of whole articles). Its page has no number,
   no show notes and no "Als Nächstes"; comments are the article's. It needs no `EpisodePlayGate`,
   and its place is kept on the device only (key `card-article-…`). Subtitles start off, as for
   every episode (`CaptionsSetting`). In the article it shows only its picture and a round play
