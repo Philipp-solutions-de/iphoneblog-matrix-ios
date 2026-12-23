@@ -251,6 +251,15 @@ public nonisolated struct ChatNews: Sendable {
     public static func readBase(stored: [String: Any]?, now: Date) -> (base: Date, write: [String: Any]?) { (.distantPast, nil) }
 }
 
+/// Reads the start line, and writes it when this is the first client to look (C53).
+public nonisolated enum ChatReadBase {
+    /// `load`: the account data, nil when the server has none. `newestEvent`: the newest event's
+    /// server time from the first sync; `clock`, the device's, only without one. Nil when the start
+    /// line is not known: the server was not reached.
+    public static func settle(newestEvent: Date?, clock: Date, load: () async throws -> [String: Any]?,
+                              save: ([String: Any]) async throws -> Void) async -> Date? { nil }
+}
+
 /// Which posts light up: each new one once per visit (C21). A visit is one opening of a screen.
 public nonisolated struct ChatNewsFlash: Sendable {
     public init() { }

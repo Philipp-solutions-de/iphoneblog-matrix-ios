@@ -505,6 +505,40 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual(news.state(of: post(50, in: 1), in: room), .new, "without the start line")
     }
 
+    /// The start line is the server's time: it is written once, so a device clock that runs ahead
+    /// would hide every thread's news on every device.
+    func testC53TheStartLineIsTheServersTimeNotTheDevices() async {
+        var saved: [Int64] = []
+        func settle(newest: Date?, stored: [String: Any]? = nil) async -> Date? {
+            await ChatReadBase.settle(newestEvent: newest, clock: at(9_000), load: { stored },
+                                      save: { saved.append(($0["ts"] as? NSNumber)?.int64Value ?? -1) })
+        }
+        let first = await settle(newest: at(500))
+        XCTAssertEqual(first, at(500))
+        XCTAssertEqual(saved, [500_000])
+        let empty = await settle(newest: nil)
+        XCTAssertEqual(empty, at(9_000), "no event at all: the device's clock")
+        XCTAssertEqual(saved, [500_000, 9_000_000])
+        let later = await settle(newest: at(700), stored: ["ts": 500_000])
+        XCTAssertEqual(later, at(500))
+        XCTAssertEqual(saved, [500_000, 9_000_000], "never changed")
+    }
+
+    /// "Could not ask" is not "there is none": writing then would move everyone's start line.
+    func testC53WithoutAnAnswerNoStartLineIsWritten() async {
+        var saves = 0
+        let unknown = await ChatReadBase.settle(newestEvent: at(500), clock: at(500), load: { throw URLError(.notConnectedToInternet) },
+                                                save: { _ in saves += 1 })
+        XCTAssertNil(unknown)
+        XCTAssertEqual(saves, 0)
+        let unsaved = await ChatReadBase.settle(newestEvent: at(500), clock: at(500), load: { nil },
+                                                save: { _ in throw URLError(.notConnectedToInternet) })
+        XCTAssertNil(unsaved, "not kept here alone: the next start tries again")
+        let known = await ChatReadBase.settle(newestEvent: at(500), clock: at(500), load: { ["ts": 400_000] }, save: { _ in saves += 1 })
+        XCTAssertEqual(known, at(400))
+        XCTAssertEqual(saves, 0)
+    }
+
     /// The clients look back to 30 days before the start line and no further, so a thread with
     /// nothing newer counts as read, whatever its own receipt says.
     func testC53AThreadQuietSince30DaysBeforeTheStartLineIsRead() {
