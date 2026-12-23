@@ -171,6 +171,10 @@ struct BrandVideoPlayer: View {
     private func scheduleHide() {
         hideTask?.cancel()
         guard showControls, isPlaying else { return }
+        #if DEBUG
+        // XCTest is slower than these 3 seconds: a UI test that pauses keeps the controls.
+        if TestSwitches.isOn("IPHONEBLOG_KEEP_VIDEO_CONTROLS") { return }
+        #endif
         hideTask = Task {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }

@@ -42,6 +42,10 @@ runs:
     # Mac can start while altool sends the app (docs/mac-runner.md, "Test shards").
     - name: Build and sign
       shell: bash
+      # The first try at reading the Xcode settings; each of the 3 retries gets twice as long. The
+      # default of 3 s is too short on a busy Mac (docs/mac-runner.md, "TestFlight").
+      env:
+        FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "30"
       run: scripts/mac-runner/one-build.sh bundle exec fastlane ios signed_build
     - name: Upload to TestFlight
       if: inputs.lane == 'testflight'

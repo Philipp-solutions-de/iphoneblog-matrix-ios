@@ -18,7 +18,7 @@ final class EpisodePageUITests: XCTestCase {
     /// The double arrow makes the video full screen at once while the description or the comments
     /// are open; it waited until they closed (hub#170). Leaving full screen shows them again.
     func testFullScreenOpensOverTheDescriptionAndTheComments() throws {
-        let app = try launch()
+        let app = try launch(["IPHONEBLOG_KEEP_VIDEO_CONTROLS": "1"])
         try openVideo(app)
         pause(app)
         let sheets = [("episode.description", app.navigationBars["Beschreibung"], "description"),
@@ -128,33 +128,22 @@ final class EpisodePageUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 20), "no episode page")
     }
 
-    /// Pauses the video: its controls then stay.
+    /// Pauses the video as soon as it plays. Its controls stay (IPHONEBLOG_KEEP_VIDEO_CONTROLS):
+    /// a look at a button that is gone takes XCTest longer than they show, and the sample runs out.
     private func pause(_ app: XCUIApplication) {
         let buttons = app.buttons.matching(identifier: "player.playPause")
         let playing = buttons.matching(NSPredicate(format: "label == 'Pause'")).firstMatch
         let paused = buttons.matching(NSPredicate(format: "label == 'Abspielen'")).firstMatch
-        // The picture's left part, beside the middle's buttons; the title starts 12 pt under it,
-        // once the page has come up.
-        let title = app.staticTexts["episode.title"]
-        var height = title.frame.minY
+        XCTAssertTrue(playing.waitUntilHittable(timeout: 20), "the video does not play")
+        // The page slides in: a tap on its way misses the button.
+        var top = playing.frame.minY
         _ = waitUntil(timeout: 10) {
-            let before = height
-            height = title.frame.minY
-            return height == before && height < app.frame.height
+            let before = top
+            top = playing.frame.minY
+            return top == before
         }
-        let picture = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.2, dy: height * 0.55))
-        // It plays as it opens; until then the button says "Abspielen", too.
-        _ = playing.waitForExistence(timeout: 15)
-        for _ in 0..<5 {
-            // By place: the controls may go between the look and the tap, which then brings them back.
-            if playing.exists { picture.withOffset(CGVector(dx: app.frame.width * 0.3, dy: 0)).tap() } else { picture.tap() }
-            guard paused.waitForExistence(timeout: 2) else { continue }
-            // It may have run out instead (a slow Mac): then the next one waits to start.
-            let cancel = app.buttons["Abbrechen"].firstMatch
-            if cancel.exists { cancel.tap() }
-            return
-        }
-        XCTFail("the video does not pause")
+        playing.tap()
+        XCTAssertTrue(paused.waitForExistence(timeout: 5), "the video does not pause")
     }
 
     private func hasFocus(_ element: XCUIElement) -> Bool {

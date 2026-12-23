@@ -266,6 +266,8 @@ may use; fastlane writes the key to the temp folder of the user `ci` and imports
 certificate into a keychain there, which the next upload replaces. fastlane needs Homebrew's
 Ruby (`setup.sh` installs it; macOS's 2.6 is too old for the locked Bundler), and its gems stay
 in `~ci/.bundle-ci`. The live app's release upload on a tag stays on GitHub's Mac.
+fastlane gives the first read of the Xcode settings 30 seconds (`FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT`
+in the action `testflight`): its own 3 seconds ran out on 2026-12-23.
 
 ### Signing
 
