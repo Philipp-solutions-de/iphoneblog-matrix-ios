@@ -9,3 +9,11 @@
                      .font(.compound.bodySMSemibold)
                      .foregroundStyle(.compound.textPrimary)
                  Text(mediaItem.timestamp.formatted(date: .abbreviated, time: .omitted))
+@@ -432,6 +432,7 @@
+     var body: some View {
+         if let mediaItem = currentItem.mediaItem, mediaItem.hasCaption {
+             CaptionScrollView(mediaItem: mediaItem)
++                .environment(\.openURL, ChatKitLinks.openURLAction) // iphoneblog: the app's link rules (hub#190)
+                 .transition(.move(edge: .bottom).combined(with: .opacity))
+         }
+     }

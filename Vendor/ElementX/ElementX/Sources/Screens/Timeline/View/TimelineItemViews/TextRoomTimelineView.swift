@@ -44,6 +44,7 @@ struct TextRoomTimelineView: View, TextBasedRoomTimelineViewProtocol {
                             let fetched = fetchedLinkMetadata[AnyHashable(timelineItem.id)][url]
                             let metadata = (fetched ?? linkMetadata[url])?.metadata ?? context?.viewState.linkMetadataProvider?.metadataItems[url]?.metadata
                             LinkPreviewView(url: url, metadata: metadata)
+                                .opensLinkPreview(url, metadata: metadata) // iphoneblog: the app's link rules (hub#190)
                         }
                     }
                     // Link previews report the full proposed width, which would otherwise stretch the bubble across the timeline.

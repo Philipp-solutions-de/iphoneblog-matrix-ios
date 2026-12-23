@@ -23,6 +23,12 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatOpenTrace.onFirstMessages = { Task { @MainActor in StartTrace.firstMessages() } }
         // "Link kopieren": the app's readable link (ChatLink), not matrix.to.
         ChatKitLinks.message = { roomID, alias, eventID in ChatLink.url(roomID: roomID, alias: alias, eventID: eventID) }
+        ChatKitLinks.opensNothing = { LinkOpener.route($0, browser: .stored()) == .nothing }
+        ChatKitLinks.openOutside = { url in
+            guard ChatLink.userID(url) == nil, ChatLink.parse(url) == nil else { return false }
+            LinkOpener.open(url)
+            return true
+        }
     }
 
     func start(host: ChatHost) async throws {

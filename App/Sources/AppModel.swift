@@ -96,6 +96,7 @@ final class AppModel: ObservableObject {
         if let user = ChatLink.userID(url) {
             switch state {
             case .signedIn(let session):
+                LinkOpener.close()
                 session.openUser(userID: user)
                 return true
             case .starting, .signingIn:

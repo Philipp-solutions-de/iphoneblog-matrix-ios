@@ -11,7 +11,7 @@
      
      init(timelineItem: TextRoomTimelineItem, linkMetadata: OrderedDictionary<URL, LinkMetadataProviderItem> = [:]) {
          self.timelineItem = timelineItem
-@@ -39,7 +41,8 @@
+@@ -39,8 +41,10 @@
                  if context?.viewState.linkPreviewsEnabled ?? false, !linkMetadata.keys.isEmpty {
                      VStack(spacing: 8) {
                          ForEach(linkMetadata.keys, id: \.absoluteString) { url in
@@ -19,9 +19,11 @@
 +                            let fetched = fetchedLinkMetadata[AnyHashable(timelineItem.id)][url]
 +                            let metadata = (fetched ?? linkMetadata[url])?.metadata ?? context?.viewState.linkMetadataProvider?.metadataItems[url]?.metadata
                              LinkPreviewView(url: url, metadata: metadata)
++                                .opensLinkPreview(url, metadata: metadata) // iphoneblog: the app's link rules (hub#190)
                          }
                      }
-@@ -49,7 +52,7 @@
+                     // Link previews report the full proposed width, which would otherwise stretch the bubble across the timeline.
+@@ -49,7 +53,7 @@
                  }
              }
          }
@@ -30,7 +32,7 @@
      }
      
      private func fetchLinkPreviews() async {
-@@ -71,8 +74,9 @@
+@@ -71,8 +75,9 @@
      
      @MainActor
      private func fetchLinkPreview(for url: URL) async {
