@@ -46,6 +46,14 @@ public final class ChatReadStart: @unchecked Sendable {
         return env["IPHONEBLOG_DEV_USER"] == nil || env["IPHONEBLOG_READ_START"] == "1"
     }()
 
+    /// How long a room waits for its read position before it opens at the end (C23). A test that is
+    /// about the position itself gives a busy machine longer; only test launches set DEV_USER.
+    public nonisolated static let patience: Duration = {
+        let env = ProcessInfo.processInfo.environment
+        guard env["IPHONEBLOG_DEV_USER"] != nil, let seconds = env["IPHONEBLOG_READ_START_WAIT"].flatMap(Int.init) else { return .seconds(5) }
+        return .seconds(seconds)
+    }()
+
     // MARK: Choosing the start
 
     /// Where a room or a thread opens.
@@ -104,7 +112,7 @@ public final class ChatReadStart: @unchecked Sendable {
     /// more than 2 s on a slow network or a slow Mac (ios#535); 5 s gives them room, a fast network
     /// answers as before.
     @MainActor
-    public static func room(client: Client, roomID: String, ownUserID: String, timeout: Duration = .seconds(5)) async -> Start {
+    public static func room(client: Client, roomID: String, ownUserID: String, timeout: Duration = patience) async -> Start {
         guard isOn else { return .end }
         let asked = await ChatOpeningWait.start(limit: timeout, refresh: {
             await ChatReads.refresh(roomID: roomID, root: nil)

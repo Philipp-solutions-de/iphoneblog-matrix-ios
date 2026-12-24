@@ -42,7 +42,7 @@
      init(coordinator: TimelineViewRepresentable.Coordinator,
           isScrolledToBottom: Binding<Bool>,
           isReadMarkerVisible: Binding<Bool>,
-@@ -197,11 +218,22 @@
+@@ -197,10 +218,21 @@
          tableView.allowsSelection = false
          tableView.keyboardDismissMode = .onDrag
          tableView.backgroundColor = .compound.bgCanvasDefault
@@ -52,7 +52,7 @@
          // The tableview is flipped to display the newest items at the bottom.
          tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
          view.addSubview(tableView)
-         
++        
 +        // iPhoneBlog: the first messages' loading sign (updateFirstPageSign).
 +        firstPageSign.hidesWhenStopped = true
 +        firstPageSign.accessibilityIdentifier = "room.loading"
@@ -61,11 +61,10 @@
 +            .removeDuplicates()
 +            .sink { [weak self] _ in self?.updateFirstPageSign() }
 +            .store(in: &cancellables)
-+        
+         
          // Prevents XCUITest from invoking the diffable dataSource's cellProvider
          // for each possible cell, causing layout issues
-         tableView.accessibilityElementsHidden = ProcessInfo.shouldDisableTimelineAccessibility
-@@ -262,6 +294,97 @@
+@@ -262,8 +294,99 @@
          tableView.contentOffset.y = -1
          hasAppearedOnce = true
          paginatePublisher.send()
@@ -98,8 +97,8 @@
 +            guard composerTop != oldValue else { return }
 +            applyBottomInset()
 +        }
-+    }
-+    
+     }
+     
 +    override func viewDidLayoutSubviews() {
 +        super.viewDidLayoutSubviews()
 +        applyBottomInset()
@@ -160,9 +159,11 @@
 +        tableView.contentInset.top = inset
 +        tableView.verticalScrollIndicatorInsets.top = inset
 +        if atNewest { tableView.contentOffset.y = inset > 0 ? -inset : -1 }
-     }
-     
++    }
++    
      override func viewWillLayoutSubviews() {
+         super.viewWillLayoutSubviews()
+         
 @@ -307,8 +430,9 @@
                  }
                  
@@ -193,31 +194,34 @@
              
              // Make sure we paginate with the final timeline geometry
              self?.paginatePublisher.send(())
-@@ -397,6 +526,7 @@
+@@ -397,6 +526,8 @@
          guard !timelineItemsIDs.isEmpty else {
              return
          }
 +        jump.cancel()
++        visit.leaves()
          tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
          scrollDirectionPublisher.send(.bottom)
      }
-@@ -409,6 +539,7 @@
+@@ -409,6 +540,8 @@
                tableView.numberOfRows(inSection: 1) > 0 else {
              return
          }
 +        jump.cancel()
++        visit.leaves()
          tableView.scrollToRow(at: IndexPath(item: tableView.numberOfRows(inSection: 1) - 1, section: 1), at: .bottom, animated: animated)
          scrollDirectionPublisher.send(.top)
      }
-@@ -419,6 +550,7 @@
+@@ -419,6 +552,8 @@
      private func scrollToItem(uniqueID: TimelineItemIdentifier.UniqueID, animated: Bool) {
          DispatchQueue.main.async { [weak self] in
              guard let self, let indexPath = dataSource?.indexPath(for: uniqueID) else { return }
 +            jump.cancel()
++            visit.leaves()
              tableView.scrollToRow(at: indexPath, at: .middle, animated: animated)
          }
      }
-@@ -429,10 +561,15 @@
+@@ -429,10 +564,17 @@
              guard let self else { return }
              if let kvPair = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID }),
                 let indexPath = dataSource?.indexPath(for: kvPair.key) {
@@ -231,16 +235,21 @@
 +                    jump.cancel()
 +                    tableView.scrollToRow(at: indexPath, at: .bottom, animated: animated)
 +                    settleStart(eventID: eventID)
++                    visit.starts(at: eventID)
 +                } else {
++                    visit.leaves()
 +                    jump.go(to: eventID, animated: animated)
 +                }
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -444,6 +581,41 @@
-         }
-     }
-     
+@@ -441,9 +583,35 @@
+                     }
+                 }
+             }
++        }
++    }
++    
 +    /// iPhoneBlog: the last read message right under the bar floating over the timeline, the start
 +    /// message below it (ios#551).
 +    /// `scrollToRow` stops at the adjusted inset, and the flipped table adds the safe area at the
@@ -250,36 +259,27 @@
 +        let settle = { [weak self] in
 +            guard let self else { return }
 +            tableView.layoutIfNeeded()
-+            defer { startMinY(eventID: eventID).map { visit.putStart(eventID, at: $0) } }
 +            guard let delta = startDelta(eventID: eventID), abs(delta) > 0.5 else { return }
 +            let inset = tableView.adjustedContentInset
 +            let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
 +            tableView.contentOffset.y = min(max(tableView.contentOffset.y - delta, -inset.top), highest)
-+        }
+         }
 +        settle()
 +        DispatchQueue.main.async { settle() }
-+    }
-+    
+     }
+     
 +    /// How far below its place the start message stands.
 +    private func startDelta(eventID: String) -> CGFloat? {
-+        guard let path = startPath(eventID: eventID), let minY = startMinY(eventID: eventID) else { return nil }
-+        return minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: path)
-+    }
-+
-+    /// Where the start message stands, from the top of the screen.
-+    func startMinY(eventID: String) -> CGFloat? {
-+        startPath(eventID: eventID).map { tableView.convert(tableView.rectForRow(at: $0), to: view).minY }
-+    }
-+
-+    private func startPath(eventID: String) -> IndexPath? {
-+        guard let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
-+        return dataSource?.indexPath(for: key)
++        guard let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
++              let indexPath = dataSource?.indexPath(for: key) else { return nil }
++        let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
++        return row.minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: indexPath)
 +    }
 +
      /// Checks whether or not pagination is needed in either direction and requests one if so.
      ///
      /// **Note:** Prefer not to call this directly, instead using ``paginatePublisher`` to throttle requests.
-@@ -482,20 +654,9 @@
+@@ -482,20 +650,9 @@
          }
      }
      
@@ -302,7 +302,7 @@
      }
  }
  
-@@ -509,7 +670,12 @@
+@@ -509,7 +666,12 @@
          DispatchQueue.main.async { [weak self] in
              guard let self else { return }
              
@@ -316,7 +316,7 @@
              
              // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
              if self.isScrolledToBottom != isScrolledToBottom {
-@@ -539,12 +705,25 @@
+@@ -539,12 +701,25 @@
          }
      }
      
@@ -342,7 +342,7 @@
          isDraggingScrollView = true
          scrollViewIsScrolling = true
      }
-@@ -564,6 +743,8 @@
+@@ -564,6 +739,8 @@
      }
      
      func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
@@ -351,11 +351,12 @@
          sendLastVisibleItemReadReceipt()
      }
  }
-@@ -608,6 +789,7 @@
+@@ -608,6 +785,8 @@
                 Calendar.current.isDate(timestamp, inSameDayAs: floatingDate),
                 let indexPath = dataSource?.indexPath(for: uniqueID) {
                  // The table view is flipped, so .bottom aligns the cell to the visual top.
 +                jump.cancel()
++                visit.leaves()
                  tableView.scrollToRow(at: indexPath, at: .bottom, animated: true)
                  return
              }

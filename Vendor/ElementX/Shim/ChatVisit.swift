@@ -45,11 +45,12 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// The timeline was swapped and the list has no place in it yet.
     private var isSwapped = false
     private var hasScrolled = false
+    private var hasLeft = false
     /// The reader moved the list since the last look.
     private var hasMoved = false
     public private(set) var isAtEnd = false
     /// The list stands where it opened: nobody moved it.
-    public var isWhereItOpened: Bool { target == nil && !isSwapped && !hasScrolled }
+    public var isWhereItOpened: Bool { target == nil && !isSwapped && !hasScrolled && !hasLeft }
 
     /// The newest post when the list last stood at its end and was read there: what is new since
     /// then comes after it. The marks take a moment to hear of the reading.
@@ -93,6 +94,12 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         hasMoved = true
         if target == nil { isSwapped = false }
     }
+
+    /// The list was put at the post it opens on.
+    public mutating func placed() { hasLeft = false }
+
+    /// The list goes somewhere else because the reader asked for it, without a finger on it.
+    public mutating func leaves() { hasLeft = true }
 
     /// The posts changed; to be told before the next look. After a swap (`isSwapping`), or a gap
     /// that took away everything on screen, the list has no place until it lands somewhere.
@@ -313,8 +320,8 @@ final class ChatVisit {
     /// The message the last timeline had been put at: no landing in the next one.
     private var oldFocus: String?
     private var growth: AnyCancellable?
-    /// Where the start message was put, from the top of the screen.
-    private var start: (eventID: String, minY: CGFloat)?
+    /// The first new message the list was put at.
+    private var start: String?
     private var catchUp = ChatCatchUp()
     private var leaving: AnyCancellable?
 
@@ -335,20 +342,34 @@ final class ChatVisit {
             .sink { [weak self] _ in self?.catchUp = ChatCatchUp() }
     }
 
-    func putStart(_ eventID: String, at minY: CGFloat) { start = (eventID, minY) }
+    /// The list was put at the first new message.
+    func starts(at eventID: String) {
+        start = eventID
+        guard let place else { return }
+        _ = ChatVisits.shared.change(place) { $0.placed() }
+    }
+
+    /// The list goes elsewhere, as the reader asked: nothing takes it back.
+    func leaves() {
+        guard let place else { return }
+        _ = ChatVisits.shared.change(place) { $0.leaves() }
+    }
 
     /// The first new message stays where the room opened on it until the reader moves the list. The
     /// last read message above it can come later than it: then there was no room left for that one.
     private func holdStart() {
-        guard let place, let visit = ChatVisits.shared.visits[place], visit.rule.isWhereItOpened, let first = visit.firstNew,
-              let start, start.eventID == first, let minY = controller?.startMinY(eventID: first), abs(minY - start.minY) < 1 else { return }
+        guard let place, let first = ChatVisits.shared.visits[place]?.firstNew, isAtStart(first, place) else { return }
         Task { [weak self] in
             for _ in 0..<3 {
                 try? await Task.sleep(for: .milliseconds(50))
-                guard let self, ChatVisits.shared.visits[place]?.rule.isWhereItOpened == true, tableView?.isTracking == false else { return }
+                guard let self, isAtStart(first, place) else { return }
                 controller?.settleStart(eventID: first)
             }
         }
+    }
+
+    private func isAtStart(_ first: String, _ place: ChatNewsStore.Place) -> Bool {
+        start == first && ChatVisits.shared.visits[place]?.rule.isWhereItOpened == true && tableView?.isTracking == false
     }
 
     /// Media and pinned timelines are no visit: they read nothing.

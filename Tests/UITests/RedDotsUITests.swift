@@ -117,7 +117,7 @@ final class RedDotsUITests: XCTestCase {
         for n in 1...160 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
         try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
 
-        let app = rig.launch(inRoom: true)
+        let app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_READ_START_WAIT": "40"])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "it does not open at the first new post")
         attach(app, "dots-far-back")

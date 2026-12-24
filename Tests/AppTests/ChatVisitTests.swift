@@ -135,6 +135,44 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40"), .init())
     }
 
+    // MARK: The place it opened at (C19)
+
+    /// However far the rows move while they are measured, the list still stands where it opened.
+    func testItStandsWhereItOpenedUntilTheReaderMoves() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
+        XCTAssertFalse(visit.isWhereItOpened, "on its way")
+        visit.leaves() // a list that has no place yet shows its end first
+        visit.placed()
+        visit.landed(on: "$5")
+        XCTAssertTrue(visit.isWhereItOpened)
+        visit.timeline(holds: ids(1...40), isSwapping: false)
+        _ = visit.look(rows: rows(newest: 11), visible: screen, newest: "$40")
+        XCTAssertTrue(visit.isWhereItOpened, "older posts came")
+        visit.scrolled()
+        XCTAssertFalse(visit.isWhereItOpened, "a finger moved it")
+    }
+
+    /// "Zum Ende springen", a tap on the status bar, a jump to another post.
+    func testAWayTheReaderAskedForIsNotTakenBack() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
+        visit.placed()
+        visit.landed(on: "$5")
+        visit.leaves()
+        XCTAssertFalse(visit.isWhereItOpened)
+
+        // Between the place and the first look, which only then calls it landed.
+        var early = ChatVisitRule(arrival: .readPosition, target: "$5")
+        early.placed()
+        early.leaves()
+        early.landed(on: "$5")
+        XCTAssertFalse(early.isWhereItOpened)
+
+        early.goes(to: "$9", as: .readPosition)
+        early.placed()
+        early.landed(on: "$9")
+        XCTAssertTrue(early.isWhereItOpened, "asked to go to the first new post again")
+    }
+
     // MARK: More came than fits (C34, C36)
 
     /// The list stood at its end and stayed there while the app was away or a gap closed: the
