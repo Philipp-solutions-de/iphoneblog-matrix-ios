@@ -527,6 +527,7 @@ class TimelineTableViewController: UIViewController {
             return
         }
         jump.cancel()
+        visit.leaves()
         tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
         scrollDirectionPublisher.send(.bottom)
     }
@@ -540,6 +541,7 @@ class TimelineTableViewController: UIViewController {
             return
         }
         jump.cancel()
+        visit.leaves()
         tableView.scrollToRow(at: IndexPath(item: tableView.numberOfRows(inSection: 1) - 1, section: 1), at: .bottom, animated: animated)
         scrollDirectionPublisher.send(.top)
     }
@@ -551,6 +553,7 @@ class TimelineTableViewController: UIViewController {
         DispatchQueue.main.async { [weak self] in
             guard let self, let indexPath = dataSource?.indexPath(for: uniqueID) else { return }
             jump.cancel()
+            visit.leaves()
             tableView.scrollToRow(at: indexPath, at: .middle, animated: animated)
         }
     }
@@ -567,7 +570,9 @@ class TimelineTableViewController: UIViewController {
                     jump.cancel()
                     tableView.scrollToRow(at: indexPath, at: .bottom, animated: animated)
                     settleStart(eventID: eventID)
+                    visit.starts(at: eventID)
                 } else {
+                    visit.leaves()
                     jump.go(to: eventID, animated: animated)
                 }
                 coordinator.send(viewAction: .scrolledToFocussedItem)
@@ -590,7 +595,6 @@ class TimelineTableViewController: UIViewController {
         let settle = { [weak self] in
             guard let self else { return }
             tableView.layoutIfNeeded()
-            defer { startMinY(eventID: eventID).map { visit.putStart(eventID, at: $0) } }
             guard let delta = startDelta(eventID: eventID), abs(delta) > 0.5 else { return }
             let inset = tableView.adjustedContentInset
             let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
@@ -602,18 +606,10 @@ class TimelineTableViewController: UIViewController {
     
     /// How far below its place the start message stands.
     private func startDelta(eventID: String) -> CGFloat? {
-        guard let path = startPath(eventID: eventID), let minY = startMinY(eventID: eventID) else { return nil }
-        return minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: path)
-    }
-
-    /// Where the start message stands, from the top of the screen.
-    func startMinY(eventID: String) -> CGFloat? {
-        startPath(eventID: eventID).map { tableView.convert(tableView.rectForRow(at: $0), to: view).minY }
-    }
-
-    private func startPath(eventID: String) -> IndexPath? {
-        guard let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
-        return dataSource?.indexPath(for: key)
+        guard let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
+              let indexPath = dataSource?.indexPath(for: key) else { return nil }
+        let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
+        return row.minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: indexPath)
     }
 
     /// Checks whether or not pagination is needed in either direction and requests one if so.
@@ -790,6 +786,7 @@ extension TimelineTableViewController {
                let indexPath = dataSource?.indexPath(for: uniqueID) {
                 // The table view is flipped, so .bottom aligns the cell to the visual top.
                 jump.cancel()
+                visit.leaves()
                 tableView.scrollToRow(at: indexPath, at: .bottom, animated: true)
                 return
             }
