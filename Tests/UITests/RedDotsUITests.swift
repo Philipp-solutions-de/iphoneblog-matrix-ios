@@ -299,8 +299,11 @@ final class RedDotsUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isOnScreen(self.text(2, rig), app) }, "it does not go to the first new post")
         XCTAssertTrue(app.descendants(matching: .any)["timeline.readMarker"].exists, "no \"Neu\" line above it")
-        attach(app, "dots-back-to-many")
         assertStays(for: 5, "posts nobody saw are read") { rig.isNew(ids[39]) }
+        // The posts come in parts, so the first new one also shows before the last of them is here.
+        attach(app, "dots-back-to-many")
+        XCTAssertTrue(RedDotsRig.isOnScreen(text(2, rig), app), "it does not stay at the first new post")
+        XCTAssertTrue(rig.isNew(ids[30]), "posts nobody saw are read")
         app.buttons["room.jumpToEnd"].tap()
         XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[39]) }, "at the end, and not read")
     }

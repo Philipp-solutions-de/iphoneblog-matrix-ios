@@ -590,6 +590,7 @@ class TimelineTableViewController: UIViewController {
         let settle = { [weak self] in
             guard let self else { return }
             tableView.layoutIfNeeded()
+            defer { startMinY(eventID: eventID).map { visit.putStart(eventID, at: $0) } }
             guard let delta = startDelta(eventID: eventID), abs(delta) > 0.5 else { return }
             let inset = tableView.adjustedContentInset
             let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
@@ -600,11 +601,19 @@ class TimelineTableViewController: UIViewController {
     }
     
     /// How far below its place the start message stands.
-    func startDelta(eventID: String) -> CGFloat? {
-        guard let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
-              let indexPath = dataSource?.indexPath(for: key) else { return nil }
-        let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
-        return row.minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: indexPath)
+    private func startDelta(eventID: String) -> CGFloat? {
+        guard let path = startPath(eventID: eventID), let minY = startMinY(eventID: eventID) else { return nil }
+        return minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: path)
+    }
+
+    /// Where the start message stands, from the top of the screen.
+    func startMinY(eventID: String) -> CGFloat? {
+        startPath(eventID: eventID).map { tableView.convert(tableView.rectForRow(at: $0), to: view).minY }
+    }
+
+    private func startPath(eventID: String) -> IndexPath? {
+        guard let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
+        return dataSource?.indexPath(for: key)
     }
 
     /// Checks whether or not pagination is needed in either direction and requests one if so.

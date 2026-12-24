@@ -313,6 +313,8 @@ final class ChatVisit {
     /// The message the last timeline had been put at: no landing in the next one.
     private var oldFocus: String?
     private var growth: AnyCancellable?
+    /// Where the start message was put, from the top of the screen.
+    private var start: (eventID: String, minY: CGFloat)?
     private var catchUp = ChatCatchUp()
     private var leaving: AnyCancellable?
 
@@ -333,14 +335,17 @@ final class ChatVisit {
             .sink { [weak self] _ in self?.catchUp = ChatCatchUp() }
     }
 
-    /// The first new message stays where the room opened on it until the reader moves the list.
+    func putStart(_ eventID: String, at minY: CGFloat) { start = (eventID, minY) }
+
+    /// The first new message stays where the room opened on it until the reader moves the list. The
+    /// last read message above it can come later than it: then there was no room left for that one.
     private func holdStart() {
         guard let place, let visit = ChatVisits.shared.visits[place], visit.rule.isWhereItOpened, let first = visit.firstNew,
-              let delta = controller?.startDelta(eventID: first), abs(delta) < 1 else { return }
+              let start, start.eventID == first, let minY = controller?.startMinY(eventID: first), abs(minY - start.minY) < 1 else { return }
         Task { [weak self] in
             for _ in 0..<3 {
                 try? await Task.sleep(for: .milliseconds(50))
-                guard let self, ChatVisits.shared.visits[place]?.rule.isWhereItOpened == true else { return }
+                guard let self, ChatVisits.shared.visits[place]?.rule.isWhereItOpened == true, tableView?.isTracking == false else { return }
                 controller?.settleStart(eventID: first)
             }
         }
@@ -371,6 +376,7 @@ final class ChatVisit {
             oldFocus = controller.focussedEvent.flatMap { $0.appearance == .hasAppeared ? $0.eventID : nil }
         }
         _ = ChatVisits.shared.change(place) { $0.timeline(holds: posts, isSwapping: controller.isSwitchingTimelines) }
+        holdStart()
         again = true
         guard looking == nil else { return }
         looking = Task { [weak self] in
@@ -420,6 +426,7 @@ final class ChatVisit {
         if visit.rule.target == eventID, visit.rule.arrival != .readPosition { _ = flash.lights(seen: [eventID], new: [eventID]) }
         oldFocus = eventID
         _ = ChatVisits.shared.change(place) { $0.landed(on: eventID) }
+        holdStart()
     }
 
     private func look(at tableView: UITableView, _ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) {

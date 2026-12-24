@@ -122,10 +122,15 @@ final class CrossClientReadUITests: XCTestCase {
         assertStays(for: 5, "marked with everything read") { RedDotsRig.isClear(entry) }
 
         let flags = "de.iphoneblog.marked_unread_threads"
-        try rig.member.setRoomAccountData(flags, in: rig.room, ["roots": [root]])
+        // As the web chat writes it: the room's entry, then the hint that one changed.
+        func mark(_ roots: [String]) throws {
+            try rig.member.setRoomAccountData(flags, in: rig.room, ["roots": roots])
+            try rig.member.setAccountData("de.iphoneblog.read_hint", ["ts": Int(Date().timeIntervalSince1970 * 1000)])
+        }
+        try mark([root])
         XCTAssertTrue(waitUntil(timeout: Self.seconds) { RedDotsRig.isMarked(entry) }, "marked unread on the web, no mark on the room here")
         XCTAssertTrue(waitUntil(timeout: Self.seconds) { RedDotsRig.isMarked(threads) }, "nor on \"Threads\"")
-        try rig.member.setRoomAccountData(flags, in: rig.room, ["roots": [String]()])
+        try mark([])
         XCTAssertTrue(waitUntil(timeout: Self.seconds) { RedDotsRig.isClear(entry) }, "unmarked on the web, still marked here")
     }
 

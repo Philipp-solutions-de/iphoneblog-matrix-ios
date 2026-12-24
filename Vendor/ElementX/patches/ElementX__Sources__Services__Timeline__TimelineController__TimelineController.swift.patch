@@ -11,24 +11,30 @@
      func sendReadReceipt(for itemID: TimelineItemIdentifier) async {
          let receiptType: MatrixRustSDK.ReceiptType = userSettings.account.sharePresence ? .read : .readPrivate
          
-@@ -136,7 +140,24 @@
+@@ -136,7 +140,30 @@
              return
          }
          
 -        _ = await activeTimeline.sendReadReceipt(for: eventID, type: receiptType)
-+        // iphoneblog: the room or thread reads as read up to this message at once, in @Mentions,
-+        // Für dich and the thread lists, before the sync brings the receipt back (the app's
-+        // ReadState, ios#412); a receipt that fails puts it back.
 +        var threadRootEventID: String?
 +        if case let .thread(rootEventID) = timelineKind { threadRootEventID = rootEventID }
++        // iphoneblog: the app sends it (ReadSender, ios#551): which receipt a post seen stands for
++        // is one rule for every client (ChatNews), it reads as read here at once, and one that
++        // finds no network goes out later.
++        if let seen = ChatKitReads.seen {
++            if let item = timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol {
++                ChatReads.noteEventTime(eventID, item.timestamp)
++            }
++            seen(roomProxy.id, threadRootEventID, eventID, receiptType == .readPrivate)
++            ChatReadStart.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
++            return
++        }
 +        var undo: ChatReadUndo?
 +        if let item = timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol {
 +            undo = ChatReads.sending(roomID: roomProxy.id, root: threadRootEventID, upTo: item.timestamp)
 +        }
 +        let result = await activeTimeline.sendReadReceipt(for: eventID, type: receiptType)
-+        // iphoneblog: tell the app what was seen (ChatKitReads).
 +        if case .success = result {
-+            ChatKitReads.seen?(roomProxy.id, threadRootEventID, eventID, receiptType == .readPrivate)
 +            ChatReadStart.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
 +        } else if let undo {
 +            // Sent by scrolling, not asked for: put back without a notice; the next one retries.
@@ -37,7 +43,7 @@
      }
      
      func processItemAppearance(_ itemID: TimelineItemIdentifier) async {
-@@ -340,6 +361,14 @@
+@@ -340,6 +367,14 @@
      
      // MARK: - Sending
      
@@ -52,7 +58,7 @@
      func sendMessage(_ message: String,
                       html: String?,
                       inReplyToEventID: String?,
-@@ -495,6 +524,9 @@
+@@ -495,6 +530,9 @@
      
      /// The cancellable used to update the timeline items.
      private var updateTimelineItemsCancellable: AnyCancellable?
@@ -62,7 +68,7 @@
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -503,6 +535,13 @@
+@@ -503,6 +541,13 @@
      private func configureActiveTimelineItemProvider() {
          updateTimelineItemsCancellable = nil
          
@@ -76,7 +82,7 @@
          isSwitchingTimelines = true
          
          // Inform the world that the initial items are loading from the store
-@@ -516,14 +555,92 @@
+@@ -516,15 +561,112 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -87,8 +93,12 @@
 +            // unread message opened at the end (ReadPositionUITests).
 +            guard let self, !self.isSwitchingTimelines else { return nil }
 +            return (self.activeTimelineItemProvider.itemProxies, self.activeTimelineItemProvider.paginationState)
++        }, ChatVisits.shared.lineMoved.compactMap { [weak self] place in
++            // iphoneblog: an open room went to its first new message (ios#551).
++            guard let self, !self.isSwitchingTimelines, place == self.visitPlace else { return nil }
++            return (self.activeTimelineItemProvider.itemProxies, self.activeTimelineItemProvider.paginationState)
          })
-+        
+         
 +        erasedRepliesCancellable = nil
 +        threadRenamesCancellable = nil
 +        if case .thread(let rootEventID) = activeTimelineItemProvider.kind {
@@ -108,7 +118,7 @@
 +                }
 +            ChatKitThreadNames.shared.load?(roomID, rootEventID)
 +        }
-         
++        
          updateTimelineItemsCancellable = Task { [weak self] in
 -            for await (items, paginationState) in timelineUpdates.values {
 +            // iphoneblog: with `values`, an update was lost when it came as the second one during a
@@ -117,8 +127,8 @@
                  await self?.updateTimelineItems(itemProxies: items, paginationState: paginationState)
              }
          }.asCancellable()
-+    }
-+    
+     }
+     
 +    /// iphoneblog: an article discussion whose start post the app shows in its own header
 +    /// (ChatHeaderRoots) and that has no replies yet (#320). Its timeline would hold only the
 +    /// hidden start post and that post's date divider, at the bottom above the composer; the
@@ -145,7 +155,16 @@
 +        insertErasedReplies(into: &items)
 +        timelineItems = items
 +        callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
-     }
++    }
++
++    /// iphoneblog: this timeline as a visit (ChatVisits); media and pinned timelines are none.
++    private var visitPlace: ChatNewsStore.Place? {
++        switch timelineKind {
++        case .live, .detached: .init(roomID: roomProxy.id, root: nil)
++        case .thread(let root): .init(roomID: roomProxy.id, root: root)
++        default: nil
++        }
++    }
 +
 +    /// iphoneblog: the Neu divider when the SDK placed none. The SDK draws its read marker only
 +    /// when `m.fully_read` came with the room's first events; with more unread than that first
@@ -153,10 +172,16 @@
 +    /// "The Neu divider"). Here it goes after the read-position event whenever that event is
 +    /// loaded and a message from someone else follows it, which is the SDK's own rule.
 +    private func insertReadMarkerIfMissing(into items: inout [RoomTimelineItemProtocol]) {
-+        switch timelineKind {
-+        case .live, .detached: break
-+        default: return
++        // Above the first new message as the screen opened, for the whole visit (ios#551).
++        guard let place = visitPlace else { return }
++        if ChatVisits.shared.visits[place] != nil {
++            items.removeAll { $0 is ReadMarkerRoomTimelineItem }
++            if let line = ChatVisits.shared.line(in: place), let index = items.firstIndex(where: { $0.id.eventID == line }) {
++                items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index)
++            }
++            return
 +        }
++        if case .thread = timelineKind { return }
 +        guard !items.contains(where: { $0 is ReadMarkerRoomTimelineItem }),
 +              // SDK 26.12: the timeline's marker, the closest visible event at or before m.fully_read.
 +              let fullyRead = activeTimeline.fullyReadEventID,
@@ -167,10 +192,11 @@
 +        guard later.contains(where: { ($0 as? EventBasedTimelineItemProtocol)?.isOutgoing == false }) else { return }
 +        items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index + 1)
 +    }
-     
++    
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
-@@ -570,6 +687,10 @@
+         isSwitchingTimelines = false
+@@ -570,6 +712,10 @@
              return newTimelineItems
          }.value
          
@@ -181,7 +207,7 @@
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
          case .paginating:
-@@ -602,6 +723,11 @@
+@@ -602,6 +748,11 @@
              let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
              
              if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {
