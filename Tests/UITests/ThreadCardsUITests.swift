@@ -123,14 +123,19 @@ final class ThreadCardsUITests: XCTestCase {
 
         app = open(["IPHONEBLOG_THREAD_LIST_LATE": "1"])
         for _ in 0..<2 { app.swipeDown(velocity: .slow); sleep(1) }
-        let shown = try lines(app, stamp).filter { $0.value > 180 && $0.value < 650 }
-        let top = try XCTUnwrap(shown.min { $0.value < $1.value }, "no message on screen")
+        // The app holds the first message below the bar; which of the top three that is depends on
+        // where the scrolling stopped. All that grew below them pushes them off without the hold.
+        let top = try lines(app, stamp).filter { $0.value > 100 && $0.value < 210 }
+        XCTAssertFalse(top.isEmpty, "no message at the top of the screen")
         XCTAssertEqual(cards(app, in: 180...650), [], "the list came before the test looked")
         attach(app, "late-cards-before")
         XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: 180...650).count > 1 }, "the late cards did not come")
         sleep(2)
         attach(app, "late-cards-after")
-        let after = try XCTUnwrap(lines(app, stamp)[top.key], "the reader's message left the screen")
-        XCTAssertEqual(after, top.value, accuracy: 3, "the reader's message moved: \(top.key)")
+        var after: [String: CGFloat] = [:]
+        XCTAssertTrue(waitUntil(timeout: 5) {
+            after = (try? self.lines(app, stamp)) ?? [:]
+            return top.contains { name, y in after[name].map { abs($0 - y) < 3 } ?? false }
+        }, "the reader's messages moved: \(top) are now at \(after)")
     }
 }

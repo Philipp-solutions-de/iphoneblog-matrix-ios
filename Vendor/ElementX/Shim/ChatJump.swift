@@ -82,34 +82,42 @@ public final class ChatJump {
 
     /// Many rows are about to grow at once: thread cards that came late (ChatThreadRoots). The top
     /// message on screen stays where it is, instead of moving up by all that grows below it.
-    static func keepPlaces() {
-        for timeline in timelines.allObjects { timeline.keepPlace() }
+    static func keepPlaces(while change: () -> Void) {
+        let kept = timelines.allObjects.compactMap { $0.keepPlace() }
+        change()
+        kept.forEach { $0(true) }
     }
 
-    private func keepPlace() {
+    /// Holds the top message for a moment. What it returns puts it back at once; with `true` the
+    /// rows on screen take their new height first, so nothing is drawn in between.
+    private func keepPlace() -> ((Bool) -> Void)? {
         guard target == nil, let tableView, tableView.window != nil,
               let source = tableView.dataSource as? UITableViewDiffableDataSource<TimelineTableViewController.TimelineSection, TimelineItemIdentifier.UniqueID>
-        else { return }
+        else { return nil }
         let offset = tableView.contentOffset.y
         // At the newest message, or as good as (TimelineTableViewController): that one stays.
-        guard offset > -tableView.adjustedContentInset.top + 80 else { return }
+        guard offset > -tableView.adjustedContentInset.top + 80 else { return nil }
         let top = offset + tableView.bounds.height - bars().top
         let rows = tableView.indexPathsForVisibleRows ?? []
         guard let row = rows.last(where: { tableView.rectForRow(at: $0).maxY <= top + 1 }) ?? rows.last,
-              let item = source.itemIdentifier(for: row) else { return }
+              let item = source.itemIdentifier(for: row) else { return nil }
         let distance = tableView.rectForRow(at: row).maxY - offset
-        sizeChanges = tableView.publisher(for: \.contentSize)
-            .removeDuplicates()
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak tableView, weak source] _ in
-                guard let tableView, !tableView.isTracking, !tableView.isDecelerating else { return }
+        let restore: (Bool) -> Void = { [weak tableView, weak source] growing in
+            guard let tableView, !tableView.isTracking, !tableView.isDecelerating else { return }
+            UIView.performWithoutAnimation {
+                if growing {
+                    for view in tableView.visibleCells.flatMap({ [$0, $0.contentView] + $0.contentView.subviews }) {
+                        view.setNeedsLayout()
+                        view.layoutIfNeeded()
+                    }
+                }
                 tableView.layoutIfNeeded()
                 // By its item: all rows grow at once, and the row may be off the screen by now, its cell gone.
                 guard let row = source?.indexPath(for: item) else { return }
                 let goal = tableView.rectForRow(at: row).maxY - distance
                 guard abs(goal - tableView.contentOffset.y) > 0.5 else { return }
                 tableView.contentOffset.y = goal
+                tableView.layoutIfNeeded()
                 // The table lets the rows grow in an animation from where they were; with the
                 // offset already at its goal, everything would drop and slide back up.
                 tableView.layer.removeAllAnimations()
@@ -117,12 +125,20 @@ public final class ChatJump {
                     for view in [cell, cell.contentView] + cell.contentView.subviews { view.layer.removeAllAnimations() }
                 }
             }
+        }
+        // Rows that grow a little later: names and faces that load, rows that come on screen.
+        sizeChanges = tableView.publisher(for: \.contentSize)
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { _ in restore(false) }
         holdEnd?.cancel()
         holdEnd = Task { [weak self] in
             try? await Task.sleep(for: Self.hold)
             guard !Task.isCancelled else { return }
             self?.cancel()
         }
+        return restore
     }
 
     // MARK: Jumping

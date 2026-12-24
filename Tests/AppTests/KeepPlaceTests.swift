@@ -27,7 +27,8 @@ final class KeepPlaceTests: XCTestCase {
     private typealias Item = TimelineItemIdentifier.UniqueID
     private var source: UITableViewDiffableDataSource<Section, Item>!
     private let model = Model()
-    /// The furthest the top row was drawn from its place while the rows grew.
+    /// The furthest any frame would have shown the top row from its place while the rows grew;
+    /// infinite when it was off the screen or on its way there in an animation.
     private var furthest: CGFloat = 0
 
     override func setUp() async throws {
@@ -76,18 +77,19 @@ final class KeepPlaceTests: XCTestCase {
         let jump = ChatJump(tableView: table) { _ in nil } bars: { (0, 0) }
         let before = tops(), top = try XCTUnwrap(before.filter { $0.value >= 0 }.min { $0.value < $1.value })
         model.grown = true
-        if keeping { ChatJump.keepPlaces() }
-        model.objectWillChange.send()
-        // Also on the way there: what is drawn, frame by frame.
+        // What each frame would show: the state after every commit of the run loop (Core
+        // Animation commits at order 2,000,000), so no frame is missed, at any refresh rate.
         furthest = 0
-        for _ in 0..<60 {
-            if let row = source.indexPath(for: top.key), let cell = table.cellForRow(at: row),
-               let shown = cell.layer.presentation(), let screen = table.layer.presentation() {
-                let y = screen.bounds.minY + screen.bounds.height - shown.frame.maxY
-                furthest = max(furthest, abs(y - top.value))
+        let watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true, 2_000_001) { [self] _, _ in
+            MainActor.assumeIsolated {
+                let moving = table.visibleCells.contains { !($0.layer.animationKeys() ?? []).isEmpty }
+                furthest = max(furthest, moving ? .infinity : tops()[top.key].map { abs($0 - top.value) } ?? .infinity)
             }
-            try await Task.sleep(for: .milliseconds(16))
         }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+        if keeping { ChatJump.keepPlaces { model.objectWillChange.send() } } else { model.objectWillChange.send() }
+        try await Task.sleep(for: .seconds(1))
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
         withExtendedLifetime(jump) {}
         XCTAssertTrue(table.visibleCells.contains { $0.frame.height > 80 }, "no row grew")
         return tops()[top.key].map { $0 - top.value }
@@ -103,6 +105,7 @@ final class KeepPlaceTests: XCTestCase {
     func testWithoutItTheTopMessageLeaves() async throws {
         let moved = try await growth(from: 1200, keeping: false)
         XCTAssertNil(moved)
+        XCTAssertEqual(furthest, .infinity, "the test sees no jump where there is one")
     }
 
     /// New messages come and older ones load in the same moment.
@@ -120,8 +123,9 @@ final class KeepPlaceTests: XCTestCase {
     }
 
     func testAtTheNewestMessageThatOneStays() async throws {
-        let moved = try await growth(from: 0, keeping: true)
+        let newest = -table.adjustedContentInset.top
+        let moved = try await growth(from: newest, keeping: true)
         XCTAssertNil(moved, "the rows above did not move up")
-        XCTAssertEqual(table.contentOffset.y, 0, accuracy: 1)
+        XCTAssertEqual(table.contentOffset.y, newest, accuracy: 1)
     }
 }
