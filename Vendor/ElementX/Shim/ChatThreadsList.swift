@@ -109,6 +109,13 @@ final class ChatThreadActivity: ObservableObject {
             merged[key]?.serverReplies = threads[key]?.serverReplies
             merged[key]?.replyLog = threads[key]?.replyLog
         }
+        // The list fills room by room: what the server said about a thread it does not hold yet stays,
+        // or the thread's card is back at the SDK's count and does not ask again.
+        for (key, thread) in threads where merged[key] == nil {
+            guard let replies = thread.serverReplies else { continue }
+            merged[key] = Thread(replies: replies, lastReply: nil, latestIsOwn: false, repliers: thread.repliers,
+                                 serverReplies: replies, replyLog: thread.replyLog)
+        }
         if merged != threads { threads = merged }
         if unreadInvolved != self.unreadInvolved { self.unreadInvolved = unreadInvolved }
     }

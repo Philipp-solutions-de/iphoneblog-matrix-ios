@@ -195,6 +195,26 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertEqual(activity.threads[key]?.serverReplies, 0)
     }
 
+    /// After a start the thread list fills room by room, and each step tells only the threads it has
+    /// so far. The server's answer for a card on screen stays through that: the card asks only once.
+    func testTheServersAnswerOutlivesAListThatStillFills() async throws {
+        let activity = ChatThreadActivity.shared
+        let before = activity.fetchRepliers
+        defer { activity.fetchRepliers = before }
+        let room = "!filling:test", root = "$\(UUID().uuidString)"
+        let key = ChatThreadActivity.key(room, root)
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 0, log: []) }
+        activity.loadRepliers(roomID: room, rootEventID: root, hint: 1)
+        for _ in 0..<50 where activity.threads[key]?.serverReplies == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(activity.threads[key]?.serverReplies, 0)
+        activity.update([:], unreadInvolved: 0)
+        XCTAssertEqual(activity.threads[key]?.serverReplies, 0, "the list knows nothing of it yet")
+        // Then its room comes, still with the reply that was deleted.
+        activity.update([key: .init(replies: 1, lastReply: .now, latestIsOwn: true, repliers: [TimelineItemSender(id: "@anna:test")])], unreadInvolved: 0)
+        let thread = try XCTUnwrap(activity.threads[key])
+        XCTAssertEqual(ChatThreadCount.replies(server: thread.serverReplies, timeline: 1, repliers: thread.repliers.count), 0)
+    }
+
     /// Replies whose senders the answer does not name: the ones known stay.
     func testRepliersStayWhileThereAreReplies() async throws {
         let activity = ChatThreadActivity.shared
