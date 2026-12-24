@@ -74,8 +74,15 @@ struct RedDotsRig {
         guard !Self.isPad else { return }
         // Without a video sign-in there is no cover flow, and the tiles are on screen at once.
         let room = roomEntry(app), flow = app.descendants(matching: .any)["one.coverflow"].firstMatch
-        for _ in 0..<120 where !room.exists && !flow.exists { sleep(1) }
-        for _ in 0..<6 where !room.waitForExistence(timeout: 5) { app.swipeUp() }
+        // `for … where` would go on asking after the answer: 120 looks, ten minutes on a slow Mac.
+        for _ in 0..<120 {
+            if room.exists || flow.exists { break }
+            sleep(1)
+        }
+        for _ in 0..<6 {
+            if room.waitForExistence(timeout: 5) { break }
+            app.swipeUp()
+        }
     }
 
     static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }

@@ -22,7 +22,12 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
         // The room under test first, then 30 newer ones, each with a message and a thread reply.
         var rooms: [(id: String, message: String, reply: String)] = []
         addTeardownBlock { [web, writer] in
-            for room in await web.joined { _ = try? await web.call("POST", "/rooms/\(Device.encode(room))/leave", [:]) }
+            // Read first: "Für dich" goes on listing the news of rooms the member has left, and the
+            // tests after this one would find their rows below these.
+            for room in await web.joined {
+                try? await web.readAll(room)
+                _ = try? await web.call("POST", "/rooms/\(Device.encode(room))/leave", [:])
+            }
             for device in [web, writer] { _ = try? await device.call("POST", "/logout", [:]) }
         }
         for n in 0...30 {
@@ -168,6 +173,13 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
 
         func read(_ event: String, in room: String, thread: String) async throws {
             _ = try await call("POST", "/rooms/\(Self.encode(room))/receipt/m.read/\(Self.encode(event))", ["thread_id": thread])
+        }
+
+        /// The room and all its threads: an unthreaded receipt on the newest event.
+        func readAll(_ room: String) async throws {
+            let page = try await call("GET", "/rooms/\(Self.encode(room))/messages?dir=b&limit=1", [:])
+            let newest = try XCTUnwrap((page["chunk"] as? [[String: Any]])?.first?["event_id"] as? String)
+            _ = try await call("POST", "/rooms/\(Self.encode(room))/receipt/m.read/\(Self.encode(newest))", [:])
         }
 
         private static func request(_ server: String, _ method: String, _ path: String, _ body: [String: Any], token: String?) async throws -> [String: Any] {

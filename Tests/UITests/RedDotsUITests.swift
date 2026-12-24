@@ -102,7 +102,11 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(21, rig), app) }, "the first new post is not on screen")
         attach(app, "dots-open-first-new")
-        let read = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app), "the last read post is not on screen")
+        // The room may still be settling at its place: red once in CI, a second after it opened.
+        let opened = Date()
+        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isOnScreen(self.text(20, rig), app) }, "the last read post is not on screen")
+        print("the last read post: on screen after \(Date().timeIntervalSince(opened)) s")
+        let read = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app), "the last read post is gone again")
         let new = try XCTUnwrap(RedDotsRig.frame(text(21, rig), app))
         XCTAssertLessThan(read.minY, new.minY)
         // Below the bar, not under it: the row alone is about 40 points high, the bar ends at 116.
@@ -132,6 +136,33 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertEqual(lit[ids[5]], 1, "seen again, and lit up again")
         XCTAssertTrue(lit.values.allSatisfy { $0 == 1 }, "a post lit up more than once: \(lit)")
         XCTAssertTrue(ids[...4].allSatisfy { lit[$0] == nil }, "a post read before lit up: \(lit)")
+    }
+
+    /// The light comes and goes under a finger that rests on the post: its menu opens all the same.
+    func testC21ALongPressDuringTheLightOpensTheMenu() throws {
+        let rig = try RedDotsRig(self, room: "Druck")
+        var last = ""
+        for n in 1...5 { last = try rig.anna.send(text(n, rig), in: rig.room) }
+        try rig.member.readReceipt(last, in: rig.room, thread: "main")
+
+        let app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_EXPOSE_LIGHTS": "1"])
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 120), "the room did not open")
+        sleep(3)
+        // The newest message sits just above the composer.
+        let place = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48))
+        // The light lasts two seconds; the press takes 1.2: at its start, in its middle, over its end.
+        for (n, wait) in [(6, 0.0), (7, 0.5), (8, 1.0)] {
+            let id = try rig.anna.send(text(n, rig), in: rig.room)
+            XCTAssertTrue(waitUntil(timeout: 30) { self.lights(app)[id] == 1 }, "post \(n) did not light up: \(lights(app))")
+            Thread.sleep(forTimeInterval: wait)
+            place.press(forDuration: 1.2)
+            XCTAssertTrue(app.buttons["Mit Zitat antworten"].waitForExistence(timeout: 10), "no menu for post \(n), pressed \(wait) s into its light")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            XCTAssertTrue(waitUntil(timeout: 10) { !app.buttons["Mit Zitat antworten"].exists }, "the menu stays")
+            XCTAssertEqual(lights(app)[id], 1, "the press lit post \(n) up again")
+        }
     }
 
     /// More news than the first pages hold: it still opens at the first, and reads none of the rest.
