@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The thread menu (…) beside the thread's header: "Mitteilungen für diesen Thread" for everyone
-/// (ios#418, a push rule in NotificationPrefs), and "Thread benennen", "Namen ändern",
+/// The thread menu (…) beside the thread's header: its notifications on or off for everyone
+/// (ios#418, a push rule in NotificationPrefs; ThreadNotifyButton), and "Thread benennen", "Namen ändern",
 /// "Namen entfernen" for those who may rename the thread (ThreadNames' rule). Naming opens the
 /// rename alert, the one way to rename a thread (#392, ThreadRename).
 struct ThreadNameMenu: View {
@@ -23,17 +23,11 @@ struct ThreadNameMenu: View {
 
     private var current: String? { names.name(roomID: thread.roomID, rootEventID: thread.rootEventID) }
 
-    private var following: Binding<Bool> {
-        Binding(get: { prefs.isFollowing(roomID: thread.roomID, rootEventID: thread.rootEventID) },
-                set: { prefs.setFollowing($0, roomID: thread.roomID, rootEventID: thread.rootEventID) })
-    }
-
     var body: some View {
         Menu {
-            Toggle(isOn: following) {
-                Label("Mitteilungen für diesen Thread", systemImage: "bell")
+            ThreadNotifyButton(isOn: prefs.isFollowing(roomID: thread.roomID, rootEventID: thread.rootEventID)) {
+                prefs.setFollowing($0, roomID: thread.roomID, rootEventID: thread.rootEventID)
             }
-            .accessibilityIdentifier("thread.notify")
             // A divider, not a Section: in a Section the buttons lost their identifiers.
             if mayRename {
                 Divider()
@@ -59,6 +53,8 @@ struct ThreadNameMenu: View {
                 .accessibilityLabel("Thread-Menü")
         }
         .accessibilityIdentifier("thread.menu")
+        // The rules may not have come at launch; a later change reports itself (NotificationPrefs).
+        .task(id: thread) { await prefs.readThreads() }
         .threadRenameAlert($rename,
                            current: { names.name(roomID: $0, rootEventID: $1) },
                            save: { try await names.rename(roomID: $0, rootEventID: $1, to: $2) })
