@@ -18,6 +18,7 @@ final class ThreadsUITests: XCTestCase {
             "IPHONEBLOG_START_TAB": "chat",
             "IPHONEBLOG_START_ROOM": inRoom ? env["IPHONEBLOG_TEST_CHANNEL_ROOM"] ?? "" : "",
             "IPHONEBLOG_START_HUB": hub ? "1" : "",
+            "IPHONEBLOG_APPEARANCE": env["IPHONEBLOG_APPEARANCE"] ?? "",
         ])
         if inRoom {
             XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
@@ -455,6 +456,36 @@ final class ThreadsUITests: XCTestCase {
         for _ in 0..<5 where !row.isHittable { app.swipeDown() }
         XCTAssertTrue(row.isHittable, "the pinned thread is not at the top of the list")
         swipeAction(row, right: true, in: app)
+    }
+
+    /// The Threads list's long press says what a tap does to a thread's notifications, follows a
+    /// switch on another device, and switches them itself (hub#197).
+    func testTheLongPressShowsAThreadsNotifications() throws {
+        let me = try TestServer.signIn(1)
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try me.send("Wohin im Urlaub? \(stamp)", in: room)
+        try me.send("Ans Meer", in: room, thread: root)
+        addTeardownBlock { try? me.followThread(root, in: room, false); me.signOut() }
+        let app = try openChannel(inRoom: false, hub: true)
+        let threads = app.buttons["one.threads"]
+        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
+        threads.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Wohin im Urlaub? \(stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
+        for on in [false, true, false] {
+            try me.followThread(root, in: room, on)
+            XCTAssertTrue(app.threadNotifyEntry(on: on) { row.press(forDuration: 1.0) }, "the long press does not show that another device switched \(on ? "on" : "off")")
+            attach(app, "threads-list-menu-\(on ? "on" : "off")")
+            app.closeMenu()
+        }
+        for on in [true, false] {
+            XCTAssertTrue(app.threadNotifyEntry(on: !on) { row.press(forDuration: 1.0) }, "the long press does not show the thread's state")
+            app.buttons[on ? "Mitteilungen einschalten" : "Mitteilungen ausschalten"].tap()
+            let rule = NSPredicate { _, _ in (try? me.pushRules("underride")).map { ($0["de.iphoneblog.thread.\(room).\(root)"] != nil) == on } ?? false }
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: rule, evaluatedWith: nil)], timeout: 20), .completed,
+                           on ? "the long press wrote no rule" : "the long press left the rule")
+        }
     }
 
     /// Pins live on the account (ios#461): a pin the web wrote shows here, also for a thread of

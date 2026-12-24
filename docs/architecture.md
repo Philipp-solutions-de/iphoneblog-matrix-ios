@@ -508,9 +508,12 @@ on Ich are server push rules for the same reason: "Neue Artikel" is an override 
 under articles do not ring.
 
 **Notifications for one thread** (ios#418, the web's chat-web#128). A thread is not a
-notification by default; a mention in it still is. "Mitteilungen für diesen Thread" in the
-thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu writes an account push rule, so every device
-and the web follow it:
+notification by default; a mention in it still is. An entry in the
+thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu
+writes an account push rule, so every device and the web follow it. It says what a tap does
+("Mitteilungen einschalten", "Mitteilungen ausschalten"; `ThreadNotifyButton`, hub#197) and is
+greyed out until the rules are read; the SDK's word that the rules changed, on another device too,
+has the app read them again:
 
     kind        underride
     rule_id     de.iphoneblog.thread.<room ID>.<root event ID>
@@ -608,8 +611,10 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
 
 - `scripts/sync-elementx.sh <tag>` copies the listed paths from an Element X release into
   `Vendor/ElementX/`, strips SwiftUI previews and mocks, and reapplies
-  `Vendor/ElementX/patches/*.patch` (43 small, named edits today, one per upstream file). A re-sync is a diff to
-  review, not a hand merge. We re-sync when a fix we need lands upstream, not on every release.
+  `Vendor/ElementX/patches/*.patch` (one per upstream file; [elementx-patches.md](elementx-patches.md)
+  lists each with its reason). A re-sync is a diff to review; patches that
+  no longer fit are merged by hand. We re-sync when a fix we need lands upstream, not on every
+  release.
   CI checks that the copy matches tag plus patches.
 - Where upstream code names a part we left out, a same-named file in `Shim/` stands in, so the
   upstream file needs no patch.

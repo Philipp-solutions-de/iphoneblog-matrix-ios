@@ -614,7 +614,13 @@ final class OneHubUITests: XCTestCase {
     /// The page: title, notes, the poster with play; playing shows the drawn captions; leaving
     /// and coming back after a relaunch reads "Weiter ab".
     func testEpisodePagePlaysWithCaptionsAndKeepsProgress() throws {
-        var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
+        // The long sample (3:20): on a slow CI Mac the 40 s one ended before the test paused it, so
+        // the row read "Gesehen" and the player offered the next episode (#505).
+        // The controls stay once shown (BrandVideoPlayer.scheduleHide). They hide after 3 s else, and
+        // on CI 3.7 to 3.9 s passed between the tap that brings them back and the tap on CC, which
+        // then only brought them back again: "no caption over the picture" (2026-12-23, #505).
+        var app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1", "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "long",
+                              "IPHONEBLOG_KEEP_VIDEO_CONTROLS": "1"])
         let first = app.buttons.matching(identifier: "one.episode").firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 120))
         first.tap()
@@ -706,7 +712,7 @@ final class OneHubUITests: XCTestCase {
         // jumps 10 s, and VoiceOver's swipe on the bar does the same.
         XCTAssertFalse(app.buttons["player.back"].exists || app.buttons["player.forward"].exists, "±10 s buttons in the video player")
         // Any cue of the fixture (App/Resources/Fixtures/sample-captions.de.vtt: 0–4 s, 4–9 s,
-        // 9–40 s): after the 4 s check above and the tap that brings CC back, playback can be in
+        // 9 s to the end): after the 4 s check above and the tap that brings CC back, playback can be in
         // the third cue already (v1.0.0-rc3, both tries). The check is that the file's captions
         // show, not which one.
         let cues = ["Gewusst wie", "Fokus-Modi", "Untertitel aus der Datei"]
@@ -723,19 +729,19 @@ final class OneHubUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: third, object: caption)], timeout: 40), .completed,
                        "playback did not reach 9 s: \(caption.label)")
         save(app, "episode-playing")
-        // Paused before it goes down: the fixture is 40 s long, and on a slow runner it played
-        // to its end in the mini player, so the row read "Gesehen" instead of "Weiter ab"
-        // (rc10's batch run). Paused, the player keeps its controls; play/pause reads "Abspielen".
-        for _ in 0..<3 where !(playPause.exists && playPause.label == "Abspielen") {
-            if playPause.exists, playPause.isHittable {
-                let frame = playPause.frame
-                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
-            } else {
-                app.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: picture.minX + picture.width * 0.08, dy: picture.midY)).tap()
+        // Paused before it goes down, so the row's place is the one it stopped at. Paused, the
+        // player keeps its controls; play/pause reads "Abspielen". The controls hide 3 s after a
+        // tap: the button's label and place come from one snapshot, as it could go away between
+        // two questions, and a tap that comes too late only brings the controls back (#505).
+        for _ in 0..<5 {
+            if !playPause.exists {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(pictureEdge).tap()
+                _ = playPause.waitForExistence(timeout: 2)
             }
-            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Abspielen"), object: playPause)],
-                               timeout: 2)
+            guard playPause.exists, let button = try? playPause.snapshot() else { continue }
+            if button.label == "Abspielen" { break }
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: button.frame.midX, dy: button.frame.midY)).tap()
+            if playPause.wait(for: \.label, toEqual: "Abspielen", timeout: 2) { break }
         }
         XCTAssertTrue(playPause.exists && playPause.label == "Abspielen", "the video did not pause")
         app.swipeDownTheVideo()
@@ -743,14 +749,15 @@ final class OneHubUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["miniplayer"].waitForExistence(timeout: 10), "no mini player after the swipe down")
         app.buttons["miniplayer.close"].tap()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
-        XCTAssertTrue(first.label.contains("Weiter ab 0:"), first.label)
+        // At 0:… or, on a slow Mac, past the first minute: what counts is that the place is kept.
+        let place = try XCTUnwrap(first.label.firstMatch(of: /Weiter ab \d:\d\d/)?.output, "no place kept: \(first.label)")
         app.terminate()
 
         // A relaunch keeps where it stopped.
-        app = try launch(["IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1"])
+        app = try launch(["IPHONEBLOG_EPISODES_LOCAL_VIDEO": "long"])
         let again = app.buttons.matching(identifier: "one.episode").firstMatch
         XCTAssertTrue(again.waitForExistence(timeout: 120))
-        XCTAssertTrue(again.label.contains("Weiter ab 0:"), "progress lost after relaunch: \(again.label)")
+        XCTAssertTrue(again.label.contains(place), "progress lost after relaunch: \(again.label)")
         again.tap()
         // The page plays on from there at once.
         XCTAssertTrue(app.staticTexts["episode.title"].waitForExistence(timeout: 10), "no episode page after relaunch")
