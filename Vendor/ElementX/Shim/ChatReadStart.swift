@@ -28,9 +28,10 @@ public final class ChatReadStart: @unchecked Sendable {
     /// Of these, the first unread messages. Only they go to the top; a reply a link named is a
     /// jump like any other (ChatJump).
     private var unread: Set<String> = []
-    /// The first unread message the table went to last. It asks twice when the timeline changes
-    /// while it opens, and the second time is no jump either.
-    private var lastStart: (eventID: String, date: Date)?
+    /// The first unread message a screen is opening on, until the table knows that it stands there
+    /// (settled). It asks again when the timeline changes in between, and that is no jump either.
+    /// No clock ends this: on a busy device the second ask came more than a second later (ios#551).
+    private var settling: String?
     /// Per room, the main-timeline events the reader's receipts named since the room opened.
     private var seen: [String: [String]] = [:]
 
@@ -214,6 +215,7 @@ public final class ChatReadStart: @unchecked Sendable {
         lock.lock()
         opening.insert(eventID)
         unread.insert(eventID)
+        settling = nil
         lock.unlock()
         return eventID
     }
@@ -223,6 +225,7 @@ public final class ChatReadStart: @unchecked Sendable {
     public func link(_ eventID: String) -> String {
         lock.lock()
         opening.insert(eventID)
+        settling = nil
         lock.unlock()
         return eventID
     }
@@ -233,18 +236,32 @@ public final class ChatReadStart: @unchecked Sendable {
         return opening.contains(eventID)
     }
 
-    /// The table goes to this message. True for the first unread message a screen opens on; from
-    /// now on the event is an ordinary one, and going to it again is a jump.
-    public func didOpen(_ eventID: String, now: Date = .now) -> Bool {
+    /// The table goes to this message. True for the first unread message a screen opens on; once
+    /// that is settled the event is an ordinary one, and going to it again is a jump.
+    public func didOpen(_ eventID: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         opening.remove(eventID)
         if unread.remove(eventID) != nil {
-            lastStart = (eventID, now)
+            settling = eventID
             return true
         }
-        guard let lastStart, lastStart.eventID == eventID else { return false }
-        return now.timeIntervalSince(lastStart.date) < 1
+        if settling != eventID { settling = nil }
+        return settling != nil
+    }
+
+    /// The opening is over: the table has been told that it stands there, or the reader's finger
+    /// is on the list.
+    public func settled(_ eventID: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if settling == eventID { settling = nil }
+    }
+
+    func isSettling(_ eventID: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return settling == eventID
     }
 
     // MARK: Seen this visit (the Neu divider, ChatRoomCoordinator.moveFullyRead)

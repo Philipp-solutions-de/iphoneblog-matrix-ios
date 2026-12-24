@@ -121,7 +121,12 @@ class TimelineTableViewController: UIViewController {
     /// The focussed event if navigating to an event permalink within the room.
     var focussedEvent: TimelineState.FocussedEvent? {
         didSet {
-            guard let focussedEvent, focussedEvent.appearance != .hasAppeared else { return }
+            guard let focussedEvent else { return }
+            guard focussedEvent.appearance != .hasAppeared else {
+                // iPhoneBlog: the room stands where it opened. After the asks still waiting in line.
+                DispatchQueue.main.async { ChatReadStart.shared.settled(focussedEvent.eventID) }
+                return
+            }
             scrollToItem(eventID: focussedEvent.eventID, animated: focussedEvent.appearance == .animated)
         }
     }
@@ -721,6 +726,10 @@ extension TimelineTableViewController: UITableViewDelegate {
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         jump.cancel()
         visit.scrolled()
+        // iPhoneBlog: a finger on the list ends the opening; a late change no longer moves it back.
+        if let focussedEvent, ChatReadStart.shared.isSettling(focussedEvent.eventID) {
+            self.focussedEvent?.appearance = .hasAppeared
+        }
         isDraggingScrollView = true
         scrollViewIsScrolling = true
     }

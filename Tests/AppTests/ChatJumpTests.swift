@@ -74,11 +74,41 @@ final class ChatJumpTests: XCTestCase {
 
     /// The first unread message keeps its place at the top; going to it later is a jump.
     func testTheFirstUnreadMessageIsNoJump() {
-        let start = ChatReadStart(), now = Date()
+        let start = ChatReadStart()
         XCTAssertEqual(start.start("$unread"), "$unread")
-        XCTAssertTrue(start.didOpen("$unread", now: now))
-        XCTAssertTrue(start.didOpen("$unread", now: now.addingTimeInterval(0.2)), "the table's second ask moved it")
-        XCTAssertFalse(start.didOpen("$unread", now: now.addingTimeInterval(30)))
+        XCTAssertTrue(start.didOpen("$unread"))
+        XCTAssertTrue(start.didOpen("$unread"), "the table's second ask moved it")
+        start.settled("$unread")
+        XCTAssertFalse(start.didOpen("$unread"))
+    }
+
+    /// The table asks again when the timeline changes while the room opens. On a busy device that
+    /// came more than a second later, counted as a jump, and the room stood with its first new
+    /// message in the middle for good (ios#551, C19).
+    func testTheOpeningEndsWhenTheRoomStandsNotAfterASecond() async throws {
+        let start = ChatReadStart()
+        _ = start.start("$unread")
+        XCTAssertTrue(start.didOpen("$unread"))
+        try await Task.sleep(for: .milliseconds(1200))
+        XCTAssertTrue(start.didOpen("$unread"), "a late second ask is still the opening")
+    }
+
+    /// Another message's landing ends nothing here.
+    func testOnlyItsOwnLandingEndsAnOpening() {
+        let start = ChatReadStart()
+        _ = start.start("$unread")
+        XCTAssertTrue(start.didOpen("$unread"))
+        start.settled("$other")
+        XCTAssertTrue(start.didOpen("$unread"))
+    }
+
+    /// Whoever asks for another message meanwhile ends it, and coming back is a jump.
+    func testAJumpElsewhereEndsAnOpening() {
+        let start = ChatReadStart()
+        _ = start.start("$unread")
+        XCTAssertTrue(start.didOpen("$unread"))
+        XCTAssertFalse(start.didOpen("$other"))
+        XCTAssertFalse(start.didOpen("$unread"))
     }
 
     /// New messages that come into view together light up together, each once (ios#551, C21).
