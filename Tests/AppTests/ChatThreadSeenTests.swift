@@ -171,6 +171,47 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertEqual(cleared().count, 1)
     }
 
+    /// A thread whose only reply was deleted: the thread list can have named that reply's sender
+    /// before the server says there is none. The sender goes too, or the card reads "1 Antwort"
+    /// for good (`ChatThreadCount.replies`: never fewer than the repliers beside it).
+    func testAThreadWithoutRepliesHasNoRepliers() async throws {
+        let activity = ChatThreadActivity.shared
+        let before = activity.fetchRepliers
+        defer { activity.fetchRepliers = before }
+        let room = "!emptied:test", root = "$\(UUID().uuidString)"
+        let key = ChatThreadActivity.key(room, root)
+        var threads = activity.threads
+        threads[key] = .init(replies: 1, lastReply: .now, latestIsOwn: true, repliers: [TimelineItemSender(id: "@anna:test")])
+        activity.update(threads, unreadInvolved: 0)
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 0, log: []) }
+        activity.loadRepliers(roomID: room, rootEventID: root, hint: 1)
+        for _ in 0..<50 where activity.threads[key]?.serverReplies == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let thread = try XCTUnwrap(activity.threads[key])
+        XCTAssertEqual(thread.serverReplies, 0)
+        XCTAssertEqual(ChatThreadCount.replies(server: thread.serverReplies, timeline: 1, repliers: thread.repliers.count), 0)
+        // The thread list names the deleted reply's sender again.
+        activity.update(threads, unreadInvolved: 0)
+        XCTAssertEqual(activity.threads[key]?.repliers, [])
+        XCTAssertEqual(activity.threads[key]?.serverReplies, 0)
+    }
+
+    /// Replies whose senders the answer does not name: the ones known stay.
+    func testRepliersStayWhileThereAreReplies() async throws {
+        let activity = ChatThreadActivity.shared
+        let before = activity.fetchRepliers
+        defer { activity.fetchRepliers = before }
+        let room = "!unnamed:test", root = "$\(UUID().uuidString)"
+        let key = ChatThreadActivity.key(room, root), anna = TimelineItemSender(id: "@anna:test")
+        var threads = activity.threads
+        threads[key] = .init(replies: 2, lastReply: .now, latestIsOwn: true, repliers: [anna])
+        activity.update(threads, unreadInvolved: 0)
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 2, log: []) }
+        activity.loadRepliers(roomID: room, rootEventID: root, hint: 2)
+        for _ in 0..<50 where activity.threads[key]?.serverReplies == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(activity.threads[key]?.serverReplies, 2)
+        XCTAssertEqual(activity.threads[key]?.repliers, [anna])
+    }
+
     /// C2, C10: once the server has answered, the row's mark is the rule's, whoever's thread it is,
     /// and "Gelesen" is offered for it.
     func testTheRulesAnswerMarksOthersThreadsToo() {

@@ -135,7 +135,8 @@ final class ChatThreadActivity: ObservableObject {
 
     private func store(_ result: Fetched, key: String) {
         var thread = threads[key] ?? Thread(replies: result.count, lastReply: nil, latestIsOwn: false)
-        if !result.senders.isEmpty { thread.repliers = result.senders }
+        // None left: the thread list may have named the deleted reply's sender.
+        if !result.senders.isEmpty || result.count == 0 { thread.repliers = result.senders }
         thread.serverReplies = result.count
         thread.replyLog = result.log
         threads[key] = thread
