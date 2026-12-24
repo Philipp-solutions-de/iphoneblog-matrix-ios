@@ -433,7 +433,12 @@ final class ThreadsUITests: XCTestCase {
         let hidden = try XCTUnwrap(me.accountData("de.iphoneblog.hidden_threads"), "nothing hidden in the account data")
         XCTAssertTrue((hidden["hidden"] as? [[String: Any]] ?? []).contains { $0["event_id"] as? String == older }, "\(hidden)")
         let section = app.descendants(matching: .any)["threads.section.hidden"]
-        XCTAssertTrue(section.waitForExistence(timeout: 5), "no section Ausgeblendet")
+        // At the end of the list, which draws only what is near the screen.
+        if !section.waitForExistence(timeout: 5) {
+            print("Ausgeblendet is not drawn yet; rows: \(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'thread.'")).allElementsBoundByIndex.map { "\($0.identifier) \(Int($0.frame.minY))" })")
+            for _ in 0..<8 where !section.exists { app.swipeUp() }
+        }
+        XCTAssertTrue(section.exists, "no section Ausgeblendet")
         if !row.exists { section.tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the hidden thread is not under Ausgeblendet")
         XCTAssertEqual(row.value as? String, "ausgeblendet")
@@ -443,6 +448,8 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(unhide.waitForExistence(timeout: 5), "no Einblenden in the long press menu")
         unhide.tap()
         let shown = NSPredicate(format: "value != %@", "ausgeblendet")
+        // Back among the newest, which can be above what shows.
+        for _ in 0..<8 where !row.exists { app.swipeDown() }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: shown, object: row)], timeout: 15), .completed,
                        "Einblenden did not show it again")
 
