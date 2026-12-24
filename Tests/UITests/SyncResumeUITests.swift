@@ -60,6 +60,26 @@ final class SyncResumeUITests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 15), "the sync did not run after a quick return")
     }
 
+    /// Out right after a post was on screen, when its read receipt can still be on its way
+    /// (hub#209, ios#551): the app lives on, the receipt arrives, and the chat goes on syncing.
+    func testLeavingRightAfterReadingARoom() throws {
+        let rig = try RedDotsRig(self, room: "Kurz gelesen")
+        let first = "Erster Beitrag \(rig.stamp)", second = "Zweiter Beitrag \(rig.stamp)", third = "Dritter Beitrag \(rig.stamp)"
+        try rig.anna.send(first, in: rig.room)
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen(first, app) }, "the room does not show its post")
+        let read = try rig.anna.send(second, in: rig.room)
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(second, app) }, "the new post does not show")
+        XCUIDevice.shared.press(.home)
+        sleep(12) // past the time BackgroundStop keeps, until the app is suspended
+        XCTAssertNotEqual(app.state, .notRunning, "the app ended in the background")
+        app.activate()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(read) }, "the post was on screen and is not read")
+        let last = try rig.anna.send(third, in: rig.room)
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(third, app) }, "the sync does not run after coming back")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(last) }, "the next post is not read")
+    }
+
     private func post(_ text: String, as user: String, password: String, server: String, room: String) throws {
         func call(_ path: String, method: String, token: String?, body: [String: Any]) throws -> [String: Any] {
             var request = URLRequest(url: try XCTUnwrap(URL(string: server + path)))
