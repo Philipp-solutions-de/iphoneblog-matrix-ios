@@ -18,6 +18,8 @@ import UIKit
 @MainActor
 public final class ChatJump {
     private weak var tableView: UITableView?
+    /// Whether thread cards can come late here. In a thread there are none, so nothing is held.
+    private let hasCards: Bool
     private let indexPath: @MainActor (String) -> IndexPath?
     private let bars: @MainActor () -> (top: CGFloat, bottom: CGFloat)
 
@@ -27,17 +29,21 @@ public final class ChatJump {
     private var hasLanded = false
     private var holdEnd: Task<Void, Never>?
     private var sizeChanges: AnyCancellable?
+    /// Takes the held message's present place as the one to keep (keepPlace).
+    private var takePlace: (() -> Void)?
 
     /// How long the message is kept in the middle while rows around it still change their height
     /// (a picture, a link preview, the keyboard going away).
     private static let hold = Duration.seconds(1.5)
 
     /// - Parameters:
+    ///   - hasCards: false for a thread, whose rows get no thread cards.
     ///   - indexPath: the row of an event, if the table has it.
     ///   - bars: what covers the timeline at the visual top and bottom (the room bar, the composer).
-    init(tableView: UITableView, indexPath: @escaping @MainActor (String) -> IndexPath?,
+    init(tableView: UITableView, hasCards: Bool = true, indexPath: @escaping @MainActor (String) -> IndexPath?,
          bars: @escaping @MainActor () -> (top: CGFloat, bottom: CGFloat)) {
         self.tableView = tableView
+        self.hasCards = hasCards
         self.indexPath = indexPath
         self.bars = bars
         Self.timelines.add(self)
@@ -88,10 +94,15 @@ public final class ChatJump {
         kept.forEach { $0() }
     }
 
+    /// The timeline itself has just put a message in its place (settleStart: a room opens on its
+    /// first unread message, in two steps). A hold keeps that from now on; it would undo the step
+    /// when a row below grows in the same turn.
+    func placed() { takePlace?() }
+
     /// Holds the top message for a moment. What it returns lets the rows on screen take their new
     /// height and puts the message back, before anything is drawn.
     private func keepPlace() -> (() -> Void)? {
-        guard target == nil, let tableView, tableView.window != nil,
+        guard hasCards, target == nil, let tableView, tableView.window != nil,
               let source = tableView.dataSource as? UITableViewDiffableDataSource<TimelineTableViewController.TimelineSection, TimelineItemIdentifier.UniqueID>
         else { return nil }
         let offset = tableView.contentOffset.y
@@ -113,6 +124,11 @@ public final class ChatJump {
             edge = now
             let goal = now - distance
             return abs(goal - tableView.contentOffset.y) > 0.5 ? goal : nil
+        }
+        takePlace = { [weak tableView, weak source] in
+            guard let tableView, let row = source?.indexPath(for: item) else { return }
+            edge = tableView.rectForRow(at: row).maxY
+            distance = edge - tableView.contentOffset.y
         }
         // Rows that grow later: some just off the screen, names and faces that load. Core Animation
         // lays out and commits at order 2,000,000 of each turn; right before it the table lays out
@@ -207,6 +223,7 @@ public final class ChatJump {
         holdEnd?.cancel()
         holdEnd = nil
         sizeChanges = nil
+        takePlace = nil
     }
 
     private func land() {
