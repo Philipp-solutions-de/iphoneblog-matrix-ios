@@ -23,13 +23,36 @@ final class SiteSearchUITests: XCTestCase {
         return app
     }
 
-    /// The search tab at the tab bar's end (iOS 26's search tab).
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// The search tab at the tab bar's end (iOS 26's search tab). On the iPad the loupe at the end
+    /// of the floating bar at the top: iPadOS 26 shows that bar's tabs as plain buttons, no TabBar.
     private func searchTab(_ app: XCUIApplication) -> XCUIElement {
-        app.tabBars.buttons.matching(NSPredicate(format: "label IN {'Suchen', 'Suche', 'Search'}")).firstMatch
+        let names = NSPredicate(format: "label IN {'Suchen', 'Suche', 'Search'}")
+        guard isPad else { return app.tabBars.buttons.matching(names).firstMatch }
+        return topTab(app, names)
+    }
+
+    /// A tab by name: in the tab bar on iPhone, in the bar at the top on the iPad, where a tab
+    /// with room for a badge has a space after its name ("Foyer ").
+    private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        guard isPad else { return app.tabBars.buttons[name] }
+        return topTab(app, NSPredicate(format: "label BEGINSWITH %@", name))
+    }
+
+    private func topTab(_ app: XCUIApplication, _ names: NSPredicate) -> XCUIElement {
+        let top = NSPredicate { element, _ in ((element as? XCUIElementAttributes)?.frame.minY ?? .infinity) < 100 }
+        return app.buttons.matching(names).matching(top).firstMatch
+    }
+
+    /// The search field: the system's on iPhone, the search tab's own below the bar on the iPad
+    /// (SiteSearchField).
+    private func searchField(_ app: XCUIApplication) -> XCUIElement {
+        isPad ? app.textFields.firstMatch : app.searchFields.firstMatch
     }
 
     private func search(_ app: XCUIApplication, _ text: String) {
-        let field = app.searchFields.firstMatch
+        let field = searchField(app)
         // On iPhone the open search is the bar itself (#237): no button to tap while it is open.
         // Open, the field rides on the keyboard (since #262 choosing the tab focuses it), so it
         // sits in the screen's lower half, not at its very bottom.
@@ -282,30 +305,34 @@ final class SiteSearchUITests: XCTestCase {
         post.tap()
         XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open over the search")
         swipeBack(app)
+        // On the iPad the edge swipe may land beside the page: its bar's back button then.
+        if isPad, !waitFor(3, { !self.postPage(app).exists }) { postPage(app).buttons.firstMatch.tap() }
         XCTAssertTrue(waitFor(5) { !self.postPage(app).exists }, "the back swipe did not close the post")
         XCTAssertTrue(post.waitForExistence(timeout: 5), "back from the post: the hits went")
-        XCTAssertEqual(app.searchFields.firstMatch.value as? String, "akku", "back from the post: the word went")
-        attach(app, "site-search-207-back-to-hits")
+        XCTAssertEqual(searchField(app).value as? String, "akku", "back from the post: the word went")
+        attach(app, isPad ? "site-search-207-back-to-hits-ipad" : "site-search-207-back-to-hits")
 
         // Another tab: the search's own back button (the keyboard hides the tab bar on iPhone).
-        let field = app.searchFields.firstMatch
+        let field = searchField(app)
         if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
         let back = app.buttons["site-search.back"]
         XCTAssertTrue(back.waitForExistence(timeout: 5), "no back button")
         back.tap()
-        let blog = app.tabBars.buttons["Blog"]
+        let blog = tab(app, "Blog")
         XCTAssertTrue(waitFor(5) { blog.isSelected }, "back did not return to the Blog tab")
 
         let searchesBefore = try searches().count
         searchTab(app).tap()
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
-        XCTAssertTrue(waitFor(5) { app.keyboards.firstMatch.exists }, "the keyboard is not up")
+        // Ready to type: the keyboard up, or on a simulator with a hardware keyboard the field focused.
+        XCTAssertTrue(waitFor(5) { app.keyboards.firstMatch.exists || (field.value(forKey: "hasKeyboardFocus") as? Bool) == true },
+                      "the field is not ready to type")
         let text = field.value as? String ?? ""
         XCTAssertTrue(text.isEmpty || text == field.placeholderValue, "the old word is still in the field: \(text)")
         XCTAssertFalse(hits(app).firstMatch.exists, "the old hits are still there")
         XCTAssertFalse(postPage(app).exists, "a post lies over the new search")
         XCTAssertEqual(try searches().count, searchesBefore, "the new search asked for something")
-        attach(app, "site-search-207-new-search")
+        attach(app, isPad ? "site-search-207-new-search-ipad" : "site-search-207-new-search")
     }
 
     /// Dark mode, few hits and many (screenshots for the design round).
