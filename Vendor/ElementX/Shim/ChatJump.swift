@@ -82,8 +82,9 @@ public final class ChatJump {
     /// Every open timeline: each one makes its jump when it opens.
     private static let timelines = NSHashTable<ChatJump>.weakObjects()
 
+    /// Under a finger, running out, or on its way somewhere ("Zum Ende springen").
     static var isScrolling: Bool {
-        timelines.allObjects.contains { $0.tableView.map { $0.isTracking || $0.isDecelerating } ?? false }
+        timelines.allObjects.contains { $0.tableView.map { $0.isTracking || $0.isDecelerating || $0.isScrollAnimating } ?? false }
     }
 
     /// Many rows are about to grow at once: thread cards that came late (ChatThreadRoots). The top
@@ -102,7 +103,8 @@ public final class ChatJump {
     /// Holds the top message for a moment. What it returns lets the rows on screen take their new
     /// height and puts the message back, before anything is drawn.
     private func keepPlace() -> (() -> Void)? {
-        guard hasCards, target == nil, let tableView, tableView.window != nil,
+        // Set back while it scrolls to its goal, the table would stop halfway.
+        guard hasCards, target == nil, let tableView, tableView.window != nil, !tableView.isScrollAnimating,
               let source = tableView.dataSource as? UITableViewDiffableDataSource<TimelineTableViewController.TimelineSection, TimelineItemIdentifier.UniqueID>
         else { return nil }
         let offset = tableView.contentOffset.y

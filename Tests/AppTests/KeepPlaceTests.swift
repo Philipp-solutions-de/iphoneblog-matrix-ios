@@ -207,6 +207,24 @@ final class KeepPlaceTests: XCTestCase {
         XCTAssertLessThan(furthest, 2, "the top row jumped on the way")
     }
 
+    /// "Zum Ende springen" is under way as the cards come (ios#551, C22): the list arrives, and the
+    /// hold does not stop it halfway.
+    func testAJumpToTheEndArrivesThoughRowsGrowOnTheWay() async throws {
+        table.layoutIfNeeded()
+        table.contentOffset.y = 1200
+        table.layoutIfNeeded()
+        jump = ChatJump(tableView: table) { _ in nil } bars: { (0, 0) }
+        jump.cancel()
+        table.scrollToRow(at: IndexPath(row: 0, section: 0), at: .top, animated: true)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertGreaterThan(table.contentOffset.y, 0, "still on its way")
+        XCTAssertTrue(ChatJump.isScrolling, "the cards wait for it (ChatThreadRoots)")
+        model.grown = true
+        ChatJump.keepPlaces { model.objectWillChange.send() }
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(table.contentOffset.y, -table.adjustedContentInset.top, accuracy: 1)
+    }
+
     func testAtTheNewestMessageThatOneStays() async throws {
         let newest = -table.adjustedContentInset.top
         XCTAssertEqual(newest, -62)
