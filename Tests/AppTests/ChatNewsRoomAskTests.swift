@@ -278,6 +278,56 @@ final class ChatNewsRoomAskTests: XCTestCase {
         XCTAssertTrue(loader.isIncomplete)
     }
 
+    // MARK: My own post is deleted
+
+    /// The server hands a deleted post out without its thread: seen for the first time like that, it
+    /// may have stood anywhere, and says nothing about how far I read.
+    func testMyOwnDeletedReplyReadsNothingInTheRoom() async {
+        away(10, read: 5)
+        server.add([Self.event(11, in: 3), Self.event(12, by: Self.me, in: 3), Self.deletion(13, of: 12)])
+        await loader().refresh()
+        XCTAssertEqual(mark, .dot)
+        XCTAssertEqual(number, 5)
+        XCTAssertEqual(opening, .firstNew("$6"))
+        XCTAssertEqual(store.mark(roomID: Self.room, root: "$3"), .dot)
+    }
+
+    func testMyOwnDeletedReplyFurtherUpReadsNothingInTheRoom() async {
+        away(100)
+        server.add([Self.event(101, by: Self.me, in: 3), Self.deletion(102, of: 101)] + (103...140).map { Self.event($0) })
+        let loader = loader()
+        await loader.refresh()
+        await loader.want(own)
+        XCTAssertEqual(number, 99 + 38)
+        XCTAssertEqual(opening, .firstNew("$2"))
+    }
+
+    /// In the room itself it keeps what it read only where it was seen there before.
+    func testMyOwnDeletedPostCountsWhereItWasSeen() async {
+        away(10, read: 5)
+        server.add([Self.event(11, by: Self.me)])
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertEqual(mark, ChatNews.Mark.none)
+        server.add([Self.deletion(12, of: 11)])
+        await loader.refresh()
+        XCTAssertEqual(mark, ChatNews.Mark.none)
+
+        away(10, read: 5, in: "!b:x")
+        server.add([Self.event(11, by: Self.me), Self.deletion(12, of: 11)], to: "!b:x")
+        await loader.refresh()
+        XCTAssertEqual(store.mark(roomID: "!b:x"), .dot, "nobody knows where it stood")
+        XCTAssertEqual(store.newCount(roomID: "!b:x", root: nil), 5)
+    }
+
+    /// A receipt of the room on a post of a thread is refused.
+    func testNoReceiptGoesOnADeletedPostWithoutAPlace() async {
+        away(10, read: 5)
+        server.add([Self.event(12, in: 3), Self.deletion(13, of: 12)])
+        await loader().refresh()
+        XCTAssertFalse(store.rooms[Self.room]?.posts.contains { $0.id == "$12" } ?? true)
+    }
+
     // MARK: No number, no place and no receipt from half the posts
 
     func testTheNumberAndThePlaceComeWhenTheRoomOpens() async {
