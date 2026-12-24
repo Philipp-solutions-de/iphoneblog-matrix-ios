@@ -471,6 +471,7 @@ final class ChatNewsThreadAskTests: XCTestCase {
     func testAGapNotFilledIsFilledWithTheNextOne() async {
         server.later = [answer([Self.event(2500)]), answer([Self.event(3000)], limited: true), answer([Self.event(4000)], limited: true)]
         let loader = loader()
+        await loader.want(.init(roomID: Self.room, root: nil)) // the room is open: every post is needed
         await loader.refresh()
         await loader.refresh()
         server.failures["messages"] = URLError(.timedOut)
@@ -490,6 +491,7 @@ final class ChatNewsThreadAskTests: XCTestCase {
         server.failures["messages"] = URLError(.timedOut)
         server.later = [answer([Self.event(3000)], limited: true)]
         let loader = loader()
+        await loader.want(.init(roomID: Self.room, root: nil))
         await loader.refresh()
         XCTAssertNil(newCountOfRoom)
         server.failures = [:]

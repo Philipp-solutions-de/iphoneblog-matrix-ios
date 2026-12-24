@@ -59,6 +59,15 @@ final class ReadStartTests: XCTestCase {
         XCTAssertEqual(ChatReadStart.start(asked: .end, known: nil), .end)
     }
 
+    /// More replies than one answer holds stand between the receipt and the first new post: "nothing
+    /// new" would open the room at its end and read it.
+    func testNothingFoundIsNotNothingNewWhileTheMarksAreLoading() {
+        XCTAssertNil(ChatReadStart.found(nil, known: .loading), "wait for them")
+        XCTAssertEqual(ChatReadStart.found(nil, known: .end), .end)
+        XCTAssertEqual(ChatReadStart.found(nil, known: nil), .end)
+        XCTAssertEqual(ChatReadStart.found("$1", known: .loading), .at("$1"))
+    }
+
     /// The device-only store's data goes once; other keys stay.
     func testStoredPositionsAreRemoved() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "ReadStartTests"))

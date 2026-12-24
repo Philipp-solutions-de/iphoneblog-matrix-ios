@@ -242,6 +242,7 @@ public final class ChatVisits: ObservableObject {
     /// How an open screen goes to one of its posts.
     var ways: [ChatNewsStore.Place: @MainActor (String) -> Void] = [:]
 
+    /// The number and the first new post need all that is new, so it is asked for.
     /// - Parameter request: the post a search hit, a link or a notification is about to show.
     func open(_ place: ChatNewsStore.Place, start: ChatReadStart.Start, request: ChatFocusRequests.Request? = nil) {
         var rule = switch start {
@@ -251,6 +252,7 @@ public final class ChatVisits: ObservableObject {
         }
         if let request { rule = ChatVisitRule(arrival: request.arrival, target: request.eventID) }
         visits[place] = Visit(rule: rule, firstNew: start.eventID)
+        ChatNewsStore.shared.complete(place)
     }
 
     func close(_ place: ChatNewsStore.Place) {
@@ -582,7 +584,7 @@ struct ChatTimelineButtons: View {
     var body: some View {
         if let place {
             let isAtEnd = !context.viewState.shouldShowScrollToBottomButton
-            let count = news.newCount(roomID: place.roomID, root: place.root) ?? 0
+            let count = news.newCount(roomID: place.roomID, root: place.root)
             VStack {
                 if visits.visits[place]?.rule.arrival == .fallback,
                    news.opening(roomID: place.roomID, root: place.root) != .end {
@@ -596,7 +598,7 @@ struct ChatTimelineButtons: View {
                     }
                 }
                 Spacer(minLength: 0)
-                ChatJumpToEndButton(isHidden: isAtEnd, newCount: count) { context.send(viewAction: .scrollToBottom) }
+                ChatJumpToEndButton(isHidden: isAtEnd, newCount: count ?? 0) { context.send(viewAction: .scrollToBottom) }
             }
             .padding(.top, 52) // under the floating date
             .padding(.bottom, 12)

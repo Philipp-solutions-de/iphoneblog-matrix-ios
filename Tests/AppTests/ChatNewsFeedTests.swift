@@ -173,11 +173,13 @@ final class ChatNewsFeedTests: XCTestCase {
 
     // MARK: How far back
 
+    /// When it opens; its newest post alone settles the dot (ChatNewsRoomAskTests).
     func testTheRoomIsLoadedBackToItsReadPosition() {
         var feed = ChatNewsFeed(userID: me)
         var needs = feed.sync(answer([event(50), event(51)], initial: true, limited: true, receipts: [(20, "main", 40)]))
-        XCTAssertTrue(needs.contains(.older(room: room, from: "before")), "\(needs)")
+        XCTAssertFalse(needs.contains(.older(room: room, from: "before")), "\(needs)")
         feed.time(at(20), of: "$20")
+        XCTAssertEqual(feed.want(room: room, root: nil), .older(room: room, from: "before"))
         needs = feed.older(["chunk": [event(49), event(30)], "end": "further"], room: room)
         XCTAssertEqual(needs, [.older(room: room, from: "further")])
         XCTAssertEqual(feed.older(["chunk": [event(21), event(19)], "end": "on"], room: room), [])
@@ -185,7 +187,7 @@ final class ChatNewsFeedTests: XCTestCase {
 
         var read = ChatNewsFeed(userID: me)
         needs = read.sync(answer([event(50), event(51)], initial: true, limited: true, receipts: [(50, "main", 60)]))
-        XCTAssertFalse(needs.contains(.older(room: room, from: "before")), "the read position is here")
+        XCTAssertNil(read.want(room: room, root: nil), "the read position is here")
         XCTAssertFalse(needs.isEmpty, "the threads")
     }
 
@@ -193,7 +195,7 @@ final class ChatNewsFeedTests: XCTestCase {
     func testC55AGapIsFilled() {
         var feed = started([event(1), event(2)], receipts: [(1, "main", 3)])
         let needs = feed.sync(answer([event(90), event(91)], limited: true))
-        XCTAssertTrue(needs.contains(.older(room: room, from: "before")), "\(needs)")
+        XCTAssertEqual(feed.want(room: room, root: nil), .older(room: room, from: "before"))
         XCTAssertTrue(needs.contains(.threads(room: room, from: nil)), "a reply may be in the gap: \(needs)")
         XCTAssertEqual(posts(feed), ["$1", "$2", "$90", "$91"])
         XCTAssertEqual(feed.older(["chunk": [event(60), event(2), event(1)], "end": "on"], room: room), [])

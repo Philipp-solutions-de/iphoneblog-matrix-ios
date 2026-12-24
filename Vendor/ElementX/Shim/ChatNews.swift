@@ -107,9 +107,12 @@ public nonisolated struct ChatNews: Sendable {
         /// Set to "Aus".
         public var isMuted: Bool
         public var isMember: Bool
+        /// The room's own posts are all here from this moment on; some before it may be missing. Nil:
+        /// none is. The newest settles the dot; not the number, nor where the room opens.
+        public var missingBefore: Date?
 
         public init(id: String, posts: [Post] = [], threads: [Thread] = [], receipts: [Receipt] = [], joined: Date?,
-                    isMarkedUnread: Bool = false, isMuted: Bool = false, isMember: Bool = true) {
+                    isMarkedUnread: Bool = false, isMuted: Bool = false, isMember: Bool = true, missingBefore: Date? = nil) {
             self.id = id
             self.posts = posts
             self.threads = threads
@@ -118,6 +121,7 @@ public nonisolated struct ChatNews: Sendable {
             self.isMarkedUnread = isMarkedUnread
             self.isMuted = isMuted
             self.isMember = isMember
+            self.missingBefore = missingBefore
         }
     }
 
@@ -229,7 +233,7 @@ public nonisolated struct ChatNews: Sendable {
         guard room.isMember else { return .none }
         let threads = room.threads.filter { !$0.isHidden }
         return Self.mark(newPosts(root: nil, room.posts, in: room) + threads.flatMap { newPosts(of: $0, in: room) },
-                         marked: room.isMarkedUnread || threads.contains { $0.isMarkedUnread || isUndecided($0, in: room) })
+                         marked: room.isMarkedUnread || isUndecided(room) || threads.contains { $0.isMarkedUnread || isUndecided($0, in: room) })
     }
 
     /// The mark on "Threads".
@@ -281,9 +285,11 @@ public nonisolated struct ChatNews: Sendable {
     /// The room's own timeline (`root` nil) or a thread is read up to here, as far as is known.
     public func readDate(root: String?, in room: Room) -> Date { line(root: root, posts: posts(root, in: room), in: room).date }
 
-    /// Not every new reply of the thread is here: no number, and no place to open at yet.
+    /// Not every new post of the room itself (`root` nil) or of the thread is here: no number, and
+    /// no place to open at yet.
     public func isMissing(_ root: String?, in room: Room) -> Bool {
-        guard let root, let thread = room.threads.first(where: { $0.root == root }), thread.isPartial else { return false }
+        guard let root else { return room.missingBefore.map { $0 > readDate(root: nil, in: room) } ?? false }
+        guard let thread = room.threads.first(where: { $0.root == root }), thread.isPartial else { return false }
         let read = readDate(root: root, in: room)
         return thread.replies.contains { $0.date > read }
     }
@@ -292,6 +298,14 @@ public nonisolated struct ChatNews: Sendable {
     /// it are not here yet: the dot stays until they are, not known is not read.
     private func isUndecided(_ thread: Thread, in room: Room) -> Bool {
         isMissing(thread.root, in: room) && newPosts(of: thread, in: room).isEmpty
+    }
+
+    /// The same for the room's own posts. A post by somebody else after the read position settled the
+    /// dot before; a gap alone makes none.
+    private func isUndecided(_ room: Room) -> Bool {
+        guard isMissing(nil, in: room), newPosts(root: nil, room.posts, in: room).isEmpty else { return false }
+        let read = readDate(root: nil, in: room)
+        return room.posts.contains { $0.kind == .message && !$0.isImported && $0.sender != account.userID && $0.date > read }
     }
 
     /// Everything up to `date` is read. Something that reads further, up to `unsure`, may exist and
@@ -358,8 +372,8 @@ public nonisolated struct ChatNews: Sendable {
             if let root, root != id { return seen(id, root: root, in: room) }
             guard root != nil else { return seen(id, root: nil, in: room) }
             // Seen inside its thread it says nothing about the posts before it in the room, and a
-            // receipt reads those too.
-            let isNext = newPosts(root: nil, room.posts, in: room).first?.id == id
+            // receipt reads those too. While some are missing, the first new one known proves nothing.
+            let isNext = !isMissing(nil, in: room) && newPosts(root: nil, room.posts, in: room).first?.id == id
             return Changes(receipts: isNext ? seen(id, root: nil, in: room).receipts : [])
 
         case .thread(let root):
@@ -403,8 +417,10 @@ public nonisolated struct ChatNews: Sendable {
             changes.receipts = [Receipt(scope, eventID: id, time: nil)]
             return changes
         }
+        // Behind the post something may be missing that is not read.
+        let isWhole = root == nil ? room.missingBefore.map { posts[index].date >= $0 } ?? true : !isMissing(root, in: room)
         let rest = posts[index...].dropFirst()
-        let target = rest.contains(where: canBeNew) ? posts[index] : rest.last ?? posts[index]
+        let target = !isWhole || rest.contains(where: canBeNew) ? posts[index] : rest.last ?? posts[index]
         changes.receipts = [receipt(scope, on: target, in: room)].compactMap(\.self)
         return changes
     }

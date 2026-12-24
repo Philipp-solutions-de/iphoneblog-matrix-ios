@@ -64,10 +64,10 @@ final class ChatNewsLoader {
         return true
     }
 
-    /// A thread is about to open: its replies come first.
+    /// A room or thread is about to open: its new posts come first.
     func want(_ place: ChatNewsStore.Place) async {
-        guard !stopped, let root = place.root, feed.want(room: place.roomID, root: root) else { return }
-        open.insert(.replies(room: place.roomID, root: root, from: nil), at: 0)
+        guard !stopped, let need = feed.want(room: place.roomID, root: place.root) else { return }
+        open.insert(need, at: 0)
         guard !isRunning else { return }
         isRunning = true
         await work()
@@ -90,16 +90,24 @@ final class ChatNewsLoader {
         await work()
     }
 
-    /// Asks for what is open, one after the other, then for what that leaves undecided.
+    /// Asks for what is open, one after the other, then for what that leaves undecided. The first
+    /// load shows each room once it is decided; later ones keep what is known until they are through.
     private func work() async {
+        let isFirst = answered.isEmpty
         while !stopped {
             if open.isEmpty { open = feed.missing() }
+            if isFirst, !decided.subtracting(answered).isEmpty { show() }
             guard let need = open.first, let more = await fetch(need) else { break }
             open.removeAll { $0 == need }
             for need in more where !open.contains(need) { open.append(need) }
         }
-        guard !stopped else { return }
-        answered.formUnion(Set(feed.rooms.keys).subtracting(open.map(\.room)).subtracting(feed.unanswered))
+        if !stopped { show() }
+    }
+
+    private var decided: Set<String> { Set(feed.rooms.keys).subtracting(open.map(\.room)).subtracting(feed.unanswered) }
+
+    private func show() {
+        answered.formUnion(decided)
         store.show(feed, rooms: answered)
     }
 

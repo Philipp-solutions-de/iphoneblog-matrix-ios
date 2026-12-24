@@ -54,7 +54,7 @@ public final class ChatNewsStore: ObservableObject {
     /// The app was away, or without a network, and has not been answered since.
     public var isBehind = false
 
-    /// Asked for a thread's replies when only its newest is known (ChatNewsLoader).
+    /// Asked for all new posts of a room or a thread when only the newest are known (ChatNewsLoader).
     public var wants: ((Place) -> Void)?
 
     private var feed: ChatNewsFeed?
@@ -131,7 +131,7 @@ public final class ChatNewsStore: ObservableObject {
     }
 
     /// The new posts of the room itself (`root` nil) or of a thread. Nil too where there is news but
-    /// not every reply is loaded.
+    /// not all of it is loaded.
     public func newCount(roomID: String, root: String?) -> Int? {
         guard let room = rooms[roomID] else { return nil }
         return news.isMissing(root, in: room) ? nil : news.newCount(in: room, root: root)
@@ -159,9 +159,10 @@ public final class ChatNewsStore: ObservableObject {
         rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
     }
 
-    /// The thread is about to open: its replies are needed now.
+    /// The room or thread is about to open: its new posts are needed now, or as soon as there is an
+    /// answer for the room.
     public func complete(_ place: Place) {
-        guard let room = rooms[place.roomID], news.isMissing(place.root, in: room) else { return }
+        if let room = rooms[place.roomID], !news.isMissing(place.root, in: room) { return }
         wants?(place)
     }
 

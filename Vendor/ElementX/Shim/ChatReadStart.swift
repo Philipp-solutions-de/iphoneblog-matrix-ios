@@ -135,7 +135,14 @@ public final class ChatReadStart: @unchecked Sendable {
         await ChatReads.refresh(roomID: roomID, root: nil)
         guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else { return await known(roomID: roomID, root: nil) }
         guard let after = await eventsAfter(client: client, roomID: roomID, eventID: eventID) else { return .notFound }
-        return firstUnread(after: after, ownUserID: ownUserID).map(Start.at) ?? .end
+        if let start = found(firstUnread(after: after, ownUserID: ownUserID), known: ChatNewsStore.shared.opening(roomID: roomID, root: nil)) { return start }
+        return await known(roomID: roomID, root: nil)
+    }
+
+    /// The events after the receipt can all be thread replies, with a new post behind them. Nil: the
+    /// marks know of one and are still to load where it is.
+    public static func found(_ firstUnread: String?, known: ChatNews.Opening?) -> Start? {
+        firstUnread.map(Start.at) ?? (known == .loading ? nil : .end)
     }
 
     /// Without a receipt (nothing read here yet, or only by writing) the marks alone can tell; just
