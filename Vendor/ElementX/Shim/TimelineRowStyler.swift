@@ -137,9 +137,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             .padding(.bottom, 2)
             // A message the reader jumped to, and each new one, lights up once (ChatJump, ChatVisit).
             // Element X's lasting green band read as a status.
-            .background {
-                if let eventID = timelineItem.id.eventID { ChatJumpFlash(eventID: eventID) }
-            }
+            .modifier(ChatJumpFlash(eventID: timelineItem.id.eventID))
 
             if isThreadRoot { threadRootFooter }
         }

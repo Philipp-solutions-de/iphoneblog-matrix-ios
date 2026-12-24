@@ -320,25 +320,35 @@ public final class ChatJumpLight {
 }
 
 /// The light behind a message the reader jumped to: the soft teal, once, fading by itself.
-/// Reduce Motion keeps it; a fade is no motion. Every row has one, so there is nothing in it
-/// until it lights.
-struct ChatJumpFlash: View {
-    let eventID: String
+/// Reduce Motion keeps it; a fade is no motion. Every row can light, so a dark one has nothing
+/// behind it, also after the light has faded: even a clear background made the elements in the
+/// row, a quote's for example, as wide as the row for VoiceOver (JumpUITests). The row itself stays
+/// the same view.
+struct ChatJumpFlash: ViewModifier {
+    let eventID: String?
+    /// The landing that is lighting up now, and the last one that did.
     @State private var lit: Int?
+    @State private var seen: Int?
 
-    var body: some View {
-        Group {
-            if let lit { ChatJumpGlow().id(lit) } else { Color.clear }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onAppear(perform: lightUp)
-        .onChange(of: ChatJumpLight.shared.landing(on: eventID)) { lightUp() }
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if let lit {
+                    ChatJumpGlow { self.lit = nil }
+                        .id(lit)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .onAppear(perform: lightUp)
+            .onChange(of: eventID.flatMap { ChatJumpLight.shared.landing(on: $0) }) { lightUp() }
     }
 
     private func lightUp() {
+        guard let eventID else { return }
         let landing = ChatJumpLight.shared.landing(on: eventID)
-        guard ChatJumpLight.lights(landing, eventID: eventID, seen: lit) else { return }
+        guard ChatJumpLight.lights(landing, eventID: eventID, seen: seen) else { return }
+        seen = landing?.number
         lit = landing?.number
         #if DEBUG
         ChatJumpLight.shared.didLight(eventID)
@@ -347,6 +357,7 @@ struct ChatJumpFlash: View {
 }
 
 private struct ChatJumpGlow: View {
+    let hasFaded: () -> Void
     @State private var flashes = 0
 
     var body: some View {
@@ -361,5 +372,10 @@ private struct ChatJumpGlow: View {
                 }
             }
             .onAppear { flashes += 1 }
+            .task {
+                // The keyframes above, and a moment more.
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { hasFaded() }
+            }
     }
 }
