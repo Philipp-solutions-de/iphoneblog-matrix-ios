@@ -42,8 +42,8 @@ public nonisolated struct ChatNewsFeed {
     /// Server times fetched for receipts (`time`), and what the receipts say themselves.
     private var times: [String: Date] = [:]
     private var sent: [String: Date] = [:]
-    /// Per room the last event known before a gap: loading stops there. A gap not filled when the
-    /// next one comes is part of it.
+    /// Per room the last event known before a gap: loading stops there. Before the first load that is
+    /// `distantPast`. A gap not filled when the next one comes is part of it.
     private var gapStart: [String: Date] = [:]
     /// The same, kept when loading stopped before it: what lies between is not known.
     private var gapLeft: [String: Date] = [:]
@@ -113,7 +113,7 @@ public nonisolated struct ChatNewsFeed {
     }
 
     private mutating func filled(_ id: String, to oldest: Date) -> [Need] {
-        if let start = gapStart[id], start > .distantPast, oldest > start { gapLeft[id] = start }
+        if let start = gapStart[id], oldest > start { gapLeft[id] = start }
         gapStart[id] = nil
         return []
     }
