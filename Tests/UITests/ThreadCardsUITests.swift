@@ -6,11 +6,13 @@ import XCTest
 final class ThreadCardsUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func cards(_ app: XCUIApplication) -> [String] {
+    /// The cards' labels, all or only those whose top edge lies in `area`: the table also names
+    /// cards that are far off the screen.
+    private func cards(_ app: XCUIApplication, in area: ClosedRange<CGFloat>? = nil) -> [String] {
         // From one look at the screen: a query's elements can be gone before they are read.
         var found: [String] = []
         func walk(_ node: XCUIElementSnapshot) {
-            if node.identifier == "thread-row" { found.append(node.label) }
+            if node.identifier == "thread-row", area?.contains(node.frame.minY) ?? true { found.append(node.label) }
             node.children.forEach(walk)
         }
         if let screen = try? app.snapshot() { walk(screen) }
@@ -122,9 +124,10 @@ final class ThreadCardsUITests: XCTestCase {
         app = open(["IPHONEBLOG_THREAD_LIST_LATE": "1"])
         for _ in 0..<2 { app.swipeDown(velocity: .slow); sleep(1) }
         let shown = try lines(app, stamp).filter { $0.value > 180 && $0.value < 650 }
-        let top = try XCTUnwrap(shown.min { $0.value < $1.value }, "no message on screen"), before = cards(app).count
+        let top = try XCTUnwrap(shown.min { $0.value < $1.value }, "no message on screen")
+        XCTAssertEqual(cards(app, in: 180...650), [], "the list came before the test looked")
         attach(app, "late-cards-before")
-        XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app).count > before + 1 }, "the late cards did not come")
+        XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: 180...650).count > 1 }, "the late cards did not come")
         sleep(2)
         attach(app, "late-cards-after")
         let after = try XCTUnwrap(lines(app, stamp)[top.key], "the reader's message left the screen")
