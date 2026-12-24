@@ -207,8 +207,8 @@ final class ChatNewsFeedTests: XCTestCase {
     func testThreadsComeWithTheirLatestReplyAndTheNewOnesWithMore() {
         var feed = started([event(1), event(70)], receipts: [(70, "main", 80), (60, "$2", 80)])
         feed.time(at(60), of: "$60")
-        let needs = feed.threads(threadsPage([(root: 1, latest: 65), (root: 2, latest: 60)]), room: room)
-        XCTAssertEqual(needs, [.replies(room: room, root: "$1", from: nil)], "$2 is read")
+        XCTAssertEqual(feed.threads(threadsPage([(root: 1, latest: 65), (root: 2, latest: 60)]), room: room), [])
+        XCTAssertEqual(feed.missing(), [.replies(room: room, root: "$1", from: nil)], "$2 is read")
         XCTAssertEqual(replies(feed, 2).map(\.id), ["$60"])
         XCTAssertEqual(feed.replies(["chunk": [event(65, in: 1), event(64, in: 1)], "next_batch": "n"], room: room, root: "$1"),
                        [.replies(room: room, root: "$1", from: "n")], "never opened: back to the join")

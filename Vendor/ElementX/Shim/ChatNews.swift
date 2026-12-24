@@ -65,11 +65,14 @@ public nonisolated struct ChatNews: Sendable {
         public var eventID: String
         /// How far it reads. Nil while that is not known: the answer is then `unknown`, not a guess.
         public var time: Date?
+        /// When it was sent, where `time` is not known: what was written later it does not reach.
+        public var sent: Date?
 
-        public init(_ scope: Scope, eventID: String, time: Date?) {
+        public init(_ scope: Scope, eventID: String, time: Date?, sent: Date? = nil) {
             self.scope = scope
             self.eventID = eventID
             self.time = time
+            self.sent = sent
         }
     }
 
@@ -79,12 +82,16 @@ public nonisolated struct ChatNews: Sendable {
         public var replies: [Post]
         public var isMarkedUnread: Bool
         public var isHidden: Bool
+        /// Replies may be missing among those not read: only the newest is known, from the list of
+        /// threads. It settles the dot; not the number, nor where the thread opens.
+        public var isPartial: Bool
 
-        public init(root: String, replies: [Post], isMarkedUnread: Bool = false, isHidden: Bool = false) {
+        public init(root: String, replies: [Post], isMarkedUnread: Bool = false, isHidden: Bool = false, isPartial: Bool = false) {
             self.root = root
             self.replies = replies
             self.isMarkedUnread = isMarkedUnread
             self.isHidden = isHidden
+            self.isPartial = isPartial
         }
     }
 
@@ -215,14 +222,14 @@ public nonisolated struct ChatNews: Sendable {
 
     public func mark(of thread: Thread, in room: Room) -> Mark {
         guard room.isMember else { return .none }
-        return Self.mark(newPosts(of: thread, in: room), marked: thread.isMarkedUnread)
+        return Self.mark(newPosts(of: thread, in: room), marked: thread.isMarkedUnread || isUndecided(thread, in: room))
     }
 
     public func mark(of room: Room) -> Mark {
         guard room.isMember else { return .none }
         let threads = room.threads.filter { !$0.isHidden }
         return Self.mark(newPosts(root: nil, room.posts, in: room) + threads.flatMap { newPosts(of: $0, in: room) },
-                         marked: room.isMarkedUnread || threads.contains(where: \.isMarkedUnread))
+                         marked: room.isMarkedUnread || threads.contains { $0.isMarkedUnread || isUndecided($0, in: room) })
     }
 
     /// The mark on "Threads".
@@ -231,7 +238,7 @@ public nonisolated struct ChatNews: Sendable {
         for room in rooms where room.isMember && !room.isMuted {
             for thread in room.threads where !thread.isHidden {
                 posts += newPosts(of: thread, in: room)
-                marked = marked || thread.isMarkedUnread
+                marked = marked || thread.isMarkedUnread || isUndecided(thread, in: room)
             }
         }
         return Self.mark(posts, marked: marked)
@@ -260,6 +267,7 @@ public nonisolated struct ChatNews: Sendable {
 
     public func opening(_ room: Room, root: String? = nil, loaded: Loaded = .toReadPosition) -> Opening {
         let posts = posts(root, in: room), line = line(root: root, posts: posts, in: room)
+        if loaded == .toReadPosition, isMissing(root, in: room) { return .loading }
         guard let first = posts.first(where: { state(of: $0, line: line) != .read }) else { return .end }
         switch loaded {
         case .notYet: return .loading
@@ -273,14 +281,27 @@ public nonisolated struct ChatNews: Sendable {
     /// The room's own timeline (`root` nil) or a thread is read up to here, as far as is known.
     public func readDate(root: String?, in room: Room) -> Date { line(root: root, posts: posts(root, in: room), in: room).date }
 
-    /// Everything up to `date` is read. `isCertain` false: something that reads further may exist
-    /// and is not known, so what comes after `date` is unknown, not new.
+    /// Not every new reply of the thread is here: no number, and no place to open at yet.
+    public func isMissing(_ root: String?, in room: Room) -> Bool {
+        guard let root, let thread = room.threads.first(where: { $0.root == root }), thread.isPartial else { return false }
+        let read = readDate(root: root, in: room)
+        return thread.replies.contains { $0.date > read }
+    }
+
+    /// What settled the dot is gone (the newest reply deleted, its author ignored) and those before
+    /// it are not here yet: the dot stays until they are, not known is not read.
+    private func isUndecided(_ thread: Thread, in room: Room) -> Bool {
+        isMissing(thread.root, in: room) && newPosts(of: thread, in: room).isEmpty
+    }
+
+    /// Everything up to `date` is read. Something that reads further, up to `unsure`, may exist and
+    /// is not known: what lies between is unknown, not new.
     private struct Line {
         var date = Date.distantPast
-        var isCertain = true
+        var unsure = Date.distantPast
 
-        mutating func reach(_ other: Date?) {
-            guard let other else { isCertain = false; return }
+        mutating func reach(_ other: Date?, sent: Date? = nil) {
+            guard let other else { unsure = max(unsure, sent ?? .distantFuture); return }
             date = max(date, other)
         }
     }
@@ -289,7 +310,7 @@ public nonisolated struct ChatNews: Sendable {
         let own = root.map(Scope.thread) ?? .main
         var line = Line()
         line.reach(room.joined)
-        for receipt in room.receipts where receipt.scope == own || receipt.scope == .unthreaded { line.reach(receipt.time) }
+        for receipt in room.receipts where receipt.scope == own || receipt.scope == .unthreaded { line.reach(receipt.time, sent: receipt.sent) }
         if let mine = posts.filter({ $0.sender == account.userID && $0.kind == .message }).map(\.date).max() { line.reach(mine) }
         if root != nil, let base = account.readBase {
             if !room.receipts.contains(where: { $0.scope == own }) { line.reach(base) }
@@ -305,7 +326,7 @@ public nonisolated struct ChatNews: Sendable {
 
     private func state(of post: Post, line: Line) -> State {
         guard canBeNew(post), post.date > line.date else { return .read }
-        return line.isCertain ? .new : .unknown
+        return post.date > line.unsure ? .new : .unknown
     }
 
     private func posts(_ root: String?, in room: Room) -> [Post] {

@@ -202,13 +202,14 @@ final class ChatNewsThreadAskTests: XCTestCase {
         away(60)
         server.receipts[1005] = (event: 2050, ts: 9000)
         server.failures["event"] = URLError(.timedOut)
-        await loader().refresh()
+        let loader = loader()
+        await loader.refresh()
         XCTAssertEqual(server.count("event"), 1)
         XCTAssertNil(mark(1005), "not reached: no answer")
         XCTAssertNil(store.mark(roomID: Self.room))
 
         server.failures["event"] = nil
-        await loader().refresh()
+        await loader.refresh()
         XCTAssertEqual(mark(1005), ChatNews.Mark.none, "404: the receipt's own time stands in")
         XCTAssertEqual(mark(1006), .dot)
     }

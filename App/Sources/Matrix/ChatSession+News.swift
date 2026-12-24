@@ -68,6 +68,7 @@ final class SessionNews {
                 Set((session?.threadMarks.marked ?? []).filter { $0.hasPrefix(id + "|") }.map { String($0.dropFirst(id.count + 1)) })
             },
             isHidden: { ChatThreadHidden.shared.isHidden(roomID: $0, rootEventID: $1) })
+        store.wants = { [weak loader] place in Task { await loader?.want(place) } }
         guard watches.isEmpty else { return }
         watchMarks()
         // @Published tells before the new value is in place; the next turn has it.

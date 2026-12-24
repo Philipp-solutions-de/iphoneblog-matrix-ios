@@ -598,6 +598,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         roomID = roomProxy.id
         self.rootEventID = rootEventID
         let place = ChatNewsStore.Place(roomID: roomProxy.id, root: rootEventID)
+        ChatNewsStore.shared.complete(place)
         let itemFactory = session.timelineItemFactory()
         // The first reply after this account's receipt (ChatReadStart), asked while the
         // timeline builds; not needed when a link names a reply.

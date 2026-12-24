@@ -135,6 +135,7 @@ public final class ChatReadStart: @unchecked Sendable {
     @MainActor
     static func known(roomID: String, root: String?) async -> Start {
         while !Task.isCancelled {
+            ChatNewsStore.shared.complete(.init(roomID: roomID, root: root)) // asks once
             switch ChatNewsStore.shared.opening(roomID: roomID, root: root) {
             case .firstNew(let eventID): return .at(eventID)
             case .end: return .end

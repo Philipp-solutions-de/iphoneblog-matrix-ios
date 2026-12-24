@@ -92,6 +92,7 @@ public final class ChatNewsStore: ObservableObject {
     public func forget() {
         feed = nil
         isBehind = false
+        wants = nil
         answered = []
         marks = [:]
         around = .init()
@@ -129,8 +130,12 @@ public final class ChatNewsStore: ObservableObject {
         rooms[roomID] == nil ? nil : marks[.init(roomID: roomID, root: root)] ?? ChatNews.Mark.none
     }
 
-    /// The new posts of the room itself (`root` nil) or of a thread.
-    public func newCount(roomID: String, root: String?) -> Int? { rooms[roomID].map { news.newCount(in: $0, root: root) } }
+    /// The new posts of the room itself (`root` nil) or of a thread. Nil too where there is news but
+    /// not every reply is loaded.
+    public func newCount(roomID: String, root: String?) -> Int? {
+        guard let room = rooms[roomID] else { return nil }
+        return news.isMissing(root, in: room) ? nil : news.newCount(in: room, root: root)
+    }
 
     /// The threads with something new, newest first; "ungelesen" ones too.
     public func threadsWithNews(roomID: String) -> [String] { rooms[roomID].map(news.threadsWithNews) ?? [] }
@@ -155,7 +160,10 @@ public final class ChatNewsStore: ObservableObject {
     }
 
     /// The thread is about to open: its replies are needed now.
-    public func complete(_ place: Place) { }
+    public func complete(_ place: Place) {
+        guard let room = rooms[place.roomID], news.isMissing(place.root, in: room) else { return }
+        wants?(place)
+    }
 
     public func newestPost(in place: Place) -> String? {
         guard let room = rooms[place.roomID] else { return nil }

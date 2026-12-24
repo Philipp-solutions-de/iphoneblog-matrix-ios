@@ -65,7 +65,15 @@ final class ChatNewsLoader {
     }
 
     /// A thread is about to open: its replies come first.
-    func want(_ place: ChatNewsStore.Place) async { }
+    func want(_ place: ChatNewsStore.Place) async {
+        guard !stopped, let root = place.root, feed.want(room: place.roomID, root: root) else { return }
+        open.insert(.replies(room: place.roomID, root: root, from: nil), at: 0)
+        guard !isRunning else { return }
+        isRunning = true
+        await work()
+        isRunning = false
+        if again { await refresh() }
+    }
 
     func stop() { stopped = true }
 
@@ -77,13 +85,19 @@ final class ChatNewsLoader {
         handOverFlags(answer)
         await settleStartLine()
         guard feed.account.readBase != nil else { return }
-        while !open.isEmpty, !stopped {
-            guard let more = await fetch(open[0]) else { break }
-            open.removeFirst()
+        await work()
+    }
+
+    /// Asks for what is open, one after the other, then for what that leaves undecided.
+    private func work() async {
+        while !stopped {
+            if open.isEmpty { open = feed.missing() }
+            guard let need = open.first, let more = await fetch(need) else { break }
+            open.removeAll { $0 == need }
             for need in more where !open.contains(need) { open.append(need) }
         }
         guard !stopped else { return }
-        answered.formUnion(Set(feed.rooms.keys).subtracting(open.map(\.room)))
+        answered.formUnion(Set(feed.rooms.keys).subtracting(open.map(\.room)).subtracting(feed.unanswered))
         store.show(feed, rooms: answered)
     }
 
@@ -125,7 +139,9 @@ final class ChatNewsLoader {
                 return feed.threads(try await call("GET", "/_matrix/client/v1\(room)/threads?include=all&limit=50" + from(token)), room: id)
             case .replies(let id, let root, let token):
                 let path = "/_matrix/client/v1\(room)/relations/\(Self.segment(root))/m.thread?dir=b&limit=50" + from(token)
-                return feed.replies(try await call("GET", path), room: id, root: root)
+                return feed.replies(try await call("GET", path), room: id, root: root, isFirst: token == nil)
+            case .mentions(let token):
+                return feed.mentions(try await call("GET", "/_matrix/client/v3/notifications?only=highlight&limit=50" + from(token)))
             case .time(_, let event):
                 let ts = try await call("GET", "/_matrix/client/v3\(room)/event/\(Self.segment(event))")["origin_server_ts"] as? NSNumber
                 feed.time(ts.map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }, of: event)
@@ -136,7 +152,7 @@ final class ChatNewsLoader {
         } catch {
             // Refused for good, or gone: nothing more will come. Anything else is asked again.
             guard let status = status(error), [400, 403, 404].contains(status) else { return nil }
-            if case .time(_, let event) = need { feed.time(nil, of: event) }
+            feed.refused(need)
             return []
         }
     }

@@ -22,9 +22,13 @@ public nonisolated struct ChatNewsFeed {
         case time(room: String, event: String)
         /// My member event before this one: a new name or picture is a new event too.
         case joined(room: String, event: String)
+        /// The mentions of me in every room, the newest first.
+        case mentions(from: String?)
 
+        /// Empty for what is about every room.
         public var room: String {
             switch self {
+            case .mentions: ""
             case .older(let room, _), .threads(let room, _), .replies(let room, _, _), .time(let room, _), .joined(let room, _): room
             }
         }
@@ -40,6 +44,21 @@ public nonisolated struct ChatNewsFeed {
     private var sent: [String: Date] = [:]
     /// Per room the last event known before a gap: loading stops there.
     private var gapStart: [String: Date] = [:]
+
+    // What the list of threads leaves open (`missing`).
+    private struct Topic: Hashable { let room: String, root: String }
+    private enum Mentions { case none, back(to: Date, next: String?), refused }
+    private var mentions = Mentions.none
+    /// Per thread its newest mention on the server's list.
+    private var mentioned: [Topic: Date] = [:]
+    private var highlights: ChatHighlightRules?
+    /// Threads somebody opened, and those whose newest reply here the server no longer names.
+    private var wanted: Set<Topic> = [], doubted: Set<Topic> = []
+    /// Receipts whose event's time the server does not tell.
+    private var timeless: Set<String> = []
+    /// Up to this many threads are loaded at once: no more requests than the list of mentions, and
+    /// their numbers are there.
+    private static let few = 3
 
     public init(userID: String) { account = .init(userID: userID) }
 
@@ -82,33 +101,155 @@ public nonisolated struct ChatNewsFeed {
     /// `/threads?include=all`.
     public mutating func threads(_ json: [String: Any], room id: String) -> [Need] {
         guard rooms[id] != nil else { return [] }
-        var needs: [Need] = [], last: Date?
+        var listed: [(root: String, latest: Date, isWhole: Bool)] = []
         for event in json["chunk"] as? [[String: Any]] ?? [] {
-            let relations = (event["unsigned"] as? [String: Any])?["m.relations"] as? [String: Any]
-            guard let root = event["event_id"] as? String,
-                  let latest = (relations?["m.thread"] as? [String: Any])?["latest_event"] as? [String: Any],
+            let about = ((event["unsigned"] as? [String: Any])?["m.relations"] as? [String: Any])?["m.thread"] as? [String: Any]
+            guard let root = event["event_id"] as? String, let latest = about?["latest_event"] as? [String: Any],
                   let date = Self.date(latest) else { continue }
+            // One reply is the whole thread, and so is what was complete when nothing came since.
+            let known = rooms[id]?.threads.first { $0.root == root }
+            let isKnown = known?.isPartial == false && known?.replies.contains { $0.id == latest["event_id"] as? String } == true
             add(latest, to: id, root: root)
-            last = date
-            if let room = rooms[id], date > news.readDate(root: root, in: room) { needs.append(.replies(room: id, root: root, from: nil)) }
+            listed.append((root, date, isKnown || about?["count"] as? Int == 1))
         }
-        guard let next = json["next_batch"] as? String, let room = rooms[id] else { return needs }
+        resolveTimes(id)
+        guard let room = rooms[id] else { return [] }
+        for (root, latest, isWhole) in listed {
+            guard let index = room.threads.firstIndex(where: { $0.root == root }) else { continue }
+            // A message here after the one the server calls the newest: it may be deleted.
+            let isAhead = room.threads[index].replies.contains { $0.date > latest && $0.kind == .message && !$0.isDeleted }
+            if isAhead { doubted.insert(.init(room: id, root: root)) }
+            let isUnread = latest > news.readDate(root: root, in: room)
+            rooms[id]?.threads[index].isPartial = isAhead || (!isWhole && isUnread)
+        }
+        guard let next = json["next_batch"] as? String else { return [] }
         // Nothing older can be new: read by one receipt for all, before my join, or quiet for long.
         let all = room.receipts.filter { $0.scope == .unthreaded }.compactMap(\.time)
         let quiet = account.readBase.map { $0 - ChatNews.lookBack }
         let line = (all + [room.joined, quiet].compactMap(\.self)).max() ?? .distantPast
-        if last.map({ $0 > line }) ?? true { needs.append(.threads(room: id, from: next)) }
-        return needs
+        return listed.last.map { $0.latest > line } ?? true ? [.threads(room: id, from: next)] : []
     }
 
-    /// `/relations/{root}/m.thread`, backwards.
-    public mutating func replies(_ json: [String: Any], room id: String, root: String) -> [Need] {
+    /// `/relations/{root}/m.thread`, backwards. `isFirst`: the page with the newest replies.
+    public mutating func replies(_ json: [String: Any], room id: String, root: String, isFirst: Bool = false) -> [Need] {
         let events = json["chunk"] as? [[String: Any]] ?? []
         for event in events.reversed() { add(event, to: id, root: root) }
         resolveTimes(id)
+        if isFirst { dropDeleted(events, isAll: json["next_batch"] == nil, room: id, root: root) }
         guard let room = rooms[id], let next = json["next_batch"] as? String,
-              events.compactMap(Self.date).min().map({ $0 > news.readDate(root: root, in: room) }) ?? true else { return [] }
+              events.compactMap(Self.date).min().map({ $0 > news.readDate(root: root, in: room) }) ?? true else {
+            isComplete(id, root)
+            return []
+        }
         return [.replies(room: id, root: root, from: next)]
+    }
+
+    private mutating func isComplete(_ id: String, _ root: String) {
+        doubted.remove(.init(room: id, root: root))
+        guard let index = rooms[id]?.threads.firstIndex(where: { $0.root == root }) else { return }
+        rooms[id]?.threads[index].isPartial = false
+    }
+
+    /// A message known here that the server's page should name and does not was deleted meanwhile.
+    /// It leaves out ignored people's too; those are never new.
+    private mutating func dropDeleted(_ events: [[String: Any]], isAll: Bool, room id: String, root: String) {
+        guard let index = rooms[id]?.threads.firstIndex(where: { $0.root == root }) else { return }
+        let ids = Set(events.compactMap { $0["event_id"] as? String })
+        guard let from = isAll ? .distantPast : events.compactMap(Self.date).min() else { return }
+        for (reply, post) in (rooms[id]?.threads[index].replies ?? []).enumerated()
+        where post.kind == .message && post.date > from && !ids.contains(post.id) && !account.ignored.contains(post.sender) {
+            rooms[id]?.threads[index].replies[reply].isDeleted = true
+        }
+    }
+
+    /// `/notifications?only=highlight`, the newest first.
+    public mutating func mentions(_ json: [String: Any]) -> [Need] {
+        let list = json["notifications"] as? [[String: Any]] ?? []
+        var last = Date.distantPast
+        for item in list {
+            if let ts = item["ts"] as? NSNumber { last = Date(timeIntervalSince1970: ts.doubleValue / 1000) }
+            guard let room = item["room_id"] as? String, let event = item["event"] as? [String: Any], let date = Self.date(event),
+                  let relation = (event["content"] as? [String: Any])?["m.relates_to"] as? [String: Any],
+                  relation["rel_type"] as? String == "m.thread", let root = relation["event_id"] as? String else { continue }
+            let place = Topic(room: room, root: root)
+            mentioned[place] = max(mentioned[place] ?? date, date)
+        }
+        let next = json["next_token"] as? String
+        mentions = .back(to: next == nil || list.isEmpty ? .distantPast : last, next: next)
+        return []
+    }
+
+    // MARK: What the list of threads leaves open
+
+    /// Somebody opens the thread: all of its new replies are needed. False when they are here, or
+    /// asked for already.
+    public mutating func want(room: String, root: String) -> Bool {
+        wanted.insert(.init(room: room, root: root)).inserted && rooms[room]?.threads.first { $0.root == root }?.isPartial == true
+    }
+
+    /// The server said no for good: nothing more will come.
+    public mutating func refused(_ need: Need) {
+        switch need {
+        case .replies(let room, let root, _): isComplete(room, root)
+        case .mentions: mentions = .refused
+        case .time(_, let event):
+            timeless.insert(event)
+            time(nil, of: event)
+        default: break
+        }
+    }
+
+    /// What is still needed once everything asked for is here, to say of each thread whether it has
+    /// news, and with a mention or not.
+    public func missing() -> [Need] {
+        var needs: [Need] = [], unsure: [Need] = []
+        for room in rooms.values where room.isMember {
+            for thread in room.threads {
+                switch open(thread, in: room) {
+                case .nothing: break
+                case .ask(let asked): needs += asked
+                case .mentions: unsure.append(.replies(room: room.id, root: thread.root, from: nil))
+                }
+            }
+        }
+        guard !unsure.isEmpty else { return needs }
+        switch mentions {
+        case .none where unsure.count > Self.few: return needs + [.mentions(from: nil)]
+        case .back(_, let next?): return needs + [.mentions(from: next)]
+        default: return needs + unsure
+        }
+    }
+
+    /// Rooms that cannot be answered for yet.
+    public var unanswered: Set<String> {
+        Set(rooms.values.filter { room in
+            room.isMember && room.threads.contains { if case .nothing = open($0, in: room) { false } else { true } }
+        }.map(\.id))
+    }
+
+    private enum Open { case nothing, ask([Need]), mentions }
+
+    private func open(_ thread: ChatNews.Thread, in room: ChatNews.Room) -> Open {
+        let read = news.readDate(root: thread.root, in: room), place = Topic(room: room.id, root: thread.root)
+        // Everything up to the newest reply is read, whatever is missing before it.
+        guard doubted.contains(place) || thread.replies.contains(where: { $0.date > read }) else { return .nothing }
+        let times = room.receipts.filter { $0.scope == .thread(thread.root) && $0.time == nil && !timeless.contains($0.eventID) }
+            .map { Need.time(room: room.id, event: $0.eventID) }
+        let all = Open.ask([.replies(room: room.id, root: thread.root, from: nil)])
+        if !thread.isPartial, times.isEmpty { return .nothing }
+        let states = thread.replies.map { news.state(of: $0, in: room) }
+        guard thread.isPartial else { return states.contains(.unknown) ? .ask(times) : .nothing }
+        if doubted.contains(place) { return all }
+        // The newest reply that is new for certain settles the dot; without one the others decide.
+        guard states.contains(.new) else { return states.contains(.unknown) && !times.isEmpty ? .ask(times) : all }
+        guard !wanted.contains(place), highlights?.reach(room: room.id, root: thread.root) == true else { return all }
+        switch mentions {
+        case .refused: return all
+        case .none: return .mentions
+        case .back(let date, _):
+            if let mention = mentioned[place], mention > read { return times.isEmpty ? all : .ask(times) }
+            return date > read ? .mentions : .nothing
+        }
     }
 
     /// An event's server time; nil when the server says there is no such event (not when it could
@@ -152,6 +293,8 @@ public nonisolated struct ChatNewsFeed {
             if oldest > stop(id) { needs.append(.older(room: id, from: from)) } else { gapStart[id] = nil }
         }
         needs.append(.threads(room: id, from: nil))
+        // Replies may be missing from now on, and mentions among them.
+        mentions = .none
         return needs
     }
 
@@ -201,8 +344,14 @@ public nonisolated struct ChatNewsFeed {
                 if let ts = mine["ts"] as? NSNumber { sent[eventID] = Date(timeIntervalSince1970: ts.doubleValue / 1000) }
                 guard rooms[id]?.receipts.contains(where: { $0.scope == scope && $0.eventID == eventID }) == false else { continue }
                 let time = time(of: eventID, room: id)
-                rooms[id]?.receipts.append(.init(scope, eventID: eventID, time: time))
-                if time == nil { needs.append(.time(room: id, event: eventID)) }
+                var receipt = ChatNews.Receipt(scope, eventID: eventID, time: time)
+                if case .thread = scope {
+                    // Mostly it does not matter when its event was: `missing` says where it does.
+                    if time == nil { receipt.sent = sent[eventID] }
+                } else if time == nil {
+                    needs.append(.time(room: id, event: eventID))
+                }
+                rooms[id]?.receipts.append(receipt)
             }
         }
         prune(id)
@@ -219,7 +368,9 @@ public nonisolated struct ChatNewsFeed {
         guard let room = rooms[id] else { return }
         for (index, receipt) in room.receipts.enumerated() where receipt.time == nil {
             let known = time(of: receipt.eventID, room: id)
+            guard let known else { continue }
             rooms[id]?.receipts[index].time = known
+            rooms[id]?.receipts[index].sent = nil
         }
         prune(id)
     }
@@ -236,6 +387,7 @@ public nonisolated struct ChatNewsFeed {
         let content = item["content"] as? [String: Any]
         switch item["type"] as? String {
         case "m.ignored_user_list": account.ignored = Set((content?["ignored_users"] as? [String: Any] ?? [:]).keys)
+        case "m.push_rules": highlights = (content?["global"] as? [String: Any]).map(ChatHighlightRules.init)
         case "de.iphoneblog.read_base": if let ts = content?["ts"] as? NSNumber { account.readBase = Date(timeIntervalSince1970: ts.doubleValue / 1000) }
         default: break
         }
@@ -358,8 +510,45 @@ public nonisolated struct ChatNewsFeed {
 /// **Which mentions the server lists** (`/notifications?only=highlight`), by the account's push
 /// rules: a rule of the user's own runs before the server's and can take the highlight away.
 public nonisolated struct ChatHighlightRules: Equatable, Sendable {
-    public init(_ rules: [String: Any]) { }
+    /// No mention at all is sure to be there.
+    private var isOff = false
+    private var rooms: Set<String> = []
+    private var roots: Set<String> = []
+
+    /// `rules`: the `global` part of `m.push_rules`.
+    public init(_ rules: [String: Any]) {
+        for rule in rules["override"] as? [[String: Any]] ?? [] {
+            let id = rule["rule_id"] as? String ?? "", isOn = rule["enabled"] as? Bool ?? true
+            if id.hasPrefix(".") {
+                if id == ".m.rule.master" ? isOn : id == ".m.rule.is_user_mention" && !isOn { isOff = true }
+            } else if isOn, !Self.highlights(rule) {
+                add(rule["conditions"] as? [[String: Any]] ?? [])
+            }
+        }
+    }
+
+    private static func highlights(_ rule: [String: Any]) -> Bool {
+        (rule["actions"] as? [Any] ?? []).contains { action in
+            guard let tweak = action as? [String: Any], tweak["set_tweak"] as? String == "highlight" else { return false }
+            return tweak["value"] as? Bool ?? true
+        }
+    }
+
+    private mutating func add(_ conditions: [[String: Any]]) {
+        func pattern(_ key: String) -> String? {
+            conditions.first { $0["kind"] as? String == "event_match" && $0["key"] as? String == key }?["pattern"] as? String
+        }
+        // "Neue Artikel": the article's own post, never a reply.
+        if conditions.contains(where: { ($0["key"] as? String)?.hasPrefix(#"content.de\.iphoneblog\.article"#) == true }) { return }
+        if let root = pattern(#"content.m\.relates_to.event_id"#), root.hasPrefix("$") {
+            roots.insert(root)
+        } else if let room = pattern("room_id"), room.hasPrefix("!") {
+            rooms.insert(room)
+        } else {
+            isOff = true
+        }
+    }
 
     /// Whether a mention in this thread is on that list.
-    public func reach(room: String, root: String) -> Bool { true }
+    public func reach(room: String, root: String) -> Bool { !isOff && !rooms.contains(room) && !roots.contains(root) }
 }
