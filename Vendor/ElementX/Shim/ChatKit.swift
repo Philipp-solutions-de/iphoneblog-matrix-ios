@@ -434,6 +434,13 @@ public enum ChatThreadCount {
             .min { $0.date < $1.date }?.eventID
     }
 
+    /// Where a thread opens by the newest replies fetched, `total` of them in all.
+    public nonisolated enum Start: Equatable { case at(String), end, unknown }
+
+    public static func start(_ replies: [Reply], total: Int, ownUserID: String, readUpTo: Date?) -> Start {
+        firstNew(replies, ownUserID: ownUserID, readUpTo: readUpTo, followed: true).map(Start.at) ?? .end
+    }
+
     private static func new(_ replies: [Reply], ownUserID: String, readUpTo: Date?, followed: Bool) -> [Reply] {
         let lastOwn = replies.filter { $0.senderID == ownUserID }.map(\.date).max()
         let since = [readUpTo, lastOwn].compactMap { $0 }.max()

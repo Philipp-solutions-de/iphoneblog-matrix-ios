@@ -229,4 +229,27 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertEqual(ChatOpeningWait.pause(round: 5_000, isInWindow: true), .seconds(1), "still there, under something")
         XCTAssertNil(ChatOpeningWait.pause(round: 150, isInWindow: false), "gone; its return starts a new look")
     }
+
+    // MARK: Coming back (C36)
+
+    func testWhatCameMeanwhileIsWaitedForBeforeAnythingIsSeen() {
+        var catchUp = ChatCatchUp()
+        let start = ContinuousClock.now
+        XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start), "in front all the time: the list may lack a post")
+        XCTAssertTrue(catchUp.isWaiting(isBehind: true, holdsNewest: true, now: start), "the marks do not know yet what came")
+        XCTAssertTrue(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(1)), "they do, the list has only a part")
+        XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: true, now: start + .seconds(2)))
+        XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(3)), "over until the next time")
+    }
+
+    func testWaitingForWhatCameEnds() {
+        var catchUp = ChatCatchUp()
+        let start = ContinuousClock.now
+        XCTAssertTrue(catchUp.isWaiting(isBehind: true, holdsNewest: false, now: start))
+        XCTAssertTrue(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(9)))
+        XCTAssertFalse(catchUp.isWaiting(isBehind: true, holdsNewest: false, now: start + .seconds(10)), "no network, or a post the list never shows")
+        XCTAssertFalse(catchUp.isWaiting(isBehind: true, holdsNewest: false, now: start + .seconds(11)), "said once per return")
+        XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: true, now: start + .seconds(12)))
+        XCTAssertTrue(catchUp.isWaiting(isBehind: true, holdsNewest: true, now: start + .seconds(60)), "away once more")
+    }
 }

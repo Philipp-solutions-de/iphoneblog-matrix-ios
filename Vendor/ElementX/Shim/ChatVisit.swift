@@ -177,6 +177,17 @@ public enum ChatOpeningWait {
     }
 }
 
+/// Back in front, or the network back: what came meanwhile arrives in small parts, and each part
+/// would fit on the screen. Nothing counts as seen until all of it is here.
+public nonisolated struct ChatCatchUp: Equatable, Sendable {
+    public init() { }
+
+    /// - Parameters:
+    ///   - isBehind: the marks have not been asked since.
+    ///   - holdsNewest: the list has the newest post the marks know.
+    public mutating func isWaiting(isBehind: Bool, holdsNewest: Bool, now: ContinuousClock.Instant = .now) -> Bool { false }
+}
+
 // MARK: - The table
 
 /// The open rooms' and threads' visits: how each was opened, and its "Neu" line.
