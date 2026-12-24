@@ -42,8 +42,11 @@ public nonisolated struct ChatNewsFeed {
     /// Server times fetched for receipts (`time`), and what the receipts say themselves.
     private var times: [String: Date] = [:]
     private var sent: [String: Date] = [:]
-    /// Per room the last event known before a gap: loading stops there.
+    /// Per room the last event known before a gap: loading stops there. A gap not filled when the
+    /// next one comes is part of it.
     private var gapStart: [String: Date] = [:]
+    /// The same, kept when loading stopped before it: what lies between is not known.
+    private var gapLeft: [String: Date] = [:]
 
     // What the list of threads leaves open (`missing`).
     private struct Topic: Hashable { let room: String, root: String }
@@ -52,8 +55,8 @@ public nonisolated struct ChatNewsFeed {
     /// Per thread its newest mention on the server's list.
     private var mentioned: [Topic: Date] = [:]
     private var highlights: ChatHighlightRules?
-    /// Threads somebody opened, and those whose newest reply here the server no longer names.
-    private var wanted: Set<Topic> = [], doubted: Set<Topic> = []
+    /// Threads somebody opened.
+    private var wanted: Set<Topic> = []
     /// Receipts whose event's time the server does not tell.
     private var timeless: Set<String> = []
     /// Up to this many threads are loaded at once: no more requests than the list of mentions, and
@@ -68,6 +71,18 @@ public nonisolated struct ChatNewsFeed {
     private var news: ChatNews { ChatNews(account: account) }
 
     // MARK: Answers
+
+    /// What was open before this answer and is asked anew because of it: begun before a gap, it
+    /// would seem to cover the gap too.
+    public static func replaces(_ new: [Need], _ old: Need) -> Bool {
+        new.contains { need in
+            guard case .threads(let room, nil) = need else { return false }
+            switch old {
+            case .older(room, _), .threads(room, _), .mentions: return true
+            default: return false
+            }
+        }
+    }
 
     /// An answer of simplified sliding sync.
     public mutating func sync(_ json: [String: Any]) -> [Need] {
@@ -91,11 +106,16 @@ public nonisolated struct ChatNewsFeed {
         for event in events.reversed() { add(event, to: id) }
         resolveTimes(id)
         // A page may hold no post and still not be the last one: only a missing `end` ends the room.
-        guard let end = json["end"] as? String, events.compactMap(Self.date).min().map({ $0 > stop(id) }) ?? true else {
-            gapStart[id] = nil
-            return []
-        }
+        let oldest = events.compactMap(Self.date).min()
+        guard let end = json["end"] as? String else { return filled(id, to: .distantPast) }
+        guard oldest.map({ $0 > stop(id) }) ?? true else { return filled(id, to: oldest ?? .distantPast) }
         return [.older(room: id, from: end)]
+    }
+
+    private mutating func filled(_ id: String, to oldest: Date) -> [Need] {
+        if let start = gapStart[id], start > .distantPast, oldest > start { gapLeft[id] = start }
+        gapStart[id] = nil
+        return []
     }
 
     /// `/threads?include=all`.
@@ -109,6 +129,7 @@ public nonisolated struct ChatNewsFeed {
             // One reply is the whole thread, and so is what was complete when nothing came since.
             let known = rooms[id]?.threads.first { $0.root == root }
             let isKnown = known?.isPartial == false && known?.replies.contains { $0.id == latest["event_id"] as? String } == true
+                && gapLeft[id].map { date <= $0 } ?? true
             add(latest, to: id, root: root)
             listed.append((root, date, isKnown || about?["count"] as? Int == 1))
         }
@@ -116,26 +137,24 @@ public nonisolated struct ChatNewsFeed {
         guard let room = rooms[id] else { return [] }
         for (root, latest, isWhole) in listed {
             guard let index = room.threads.firstIndex(where: { $0.root == root }) else { continue }
-            // A message here after the one the server calls the newest: it may be deleted.
-            let isAhead = room.threads[index].replies.contains { $0.date > latest && $0.kind == .message && !$0.isDeleted }
-            if isAhead { doubted.insert(.init(room: id, root: root)) }
             let isUnread = latest > news.readDate(root: root, in: room)
-            rooms[id]?.threads[index].isPartial = isAhead || (!isWhole && isUnread)
+            rooms[id]?.threads[index].isPartial = !isWhole && isUnread
         }
-        guard let next = json["next_batch"] as? String else { return [] }
+        guard let next = json["next_batch"] as? String else { gapLeft[id] = nil; return [] }
         // Nothing older can be new: read by one receipt for all, before my join, or quiet for long.
         let all = room.receipts.filter { $0.scope == .unthreaded }.compactMap(\.time)
         let quiet = account.readBase.map { $0 - ChatNews.lookBack }
         let line = (all + [room.joined, quiet].compactMap(\.self)).max() ?? .distantPast
-        return listed.last.map { $0.latest > line } ?? true ? [.threads(room: id, from: next)] : []
+        if listed.last.map({ $0.latest > line }) ?? true { return [.threads(room: id, from: next)] }
+        gapLeft[id] = nil
+        return []
     }
 
-    /// `/relations/{root}/m.thread`, backwards. `isFirst`: the page with the newest replies.
-    public mutating func replies(_ json: [String: Any], room id: String, root: String, isFirst: Bool = false) -> [Need] {
+    /// `/relations/{root}/m.thread`, backwards.
+    public mutating func replies(_ json: [String: Any], room id: String, root: String) -> [Need] {
         let events = json["chunk"] as? [[String: Any]] ?? []
         for event in events.reversed() { add(event, to: id, root: root) }
         resolveTimes(id)
-        if isFirst { dropDeleted(events, isAll: json["next_batch"] == nil, room: id, root: root) }
         guard let room = rooms[id], let next = json["next_batch"] as? String,
               events.compactMap(Self.date).min().map({ $0 > news.readDate(root: root, in: room) }) ?? true else {
             isComplete(id, root)
@@ -145,21 +164,8 @@ public nonisolated struct ChatNewsFeed {
     }
 
     private mutating func isComplete(_ id: String, _ root: String) {
-        doubted.remove(.init(room: id, root: root))
         guard let index = rooms[id]?.threads.firstIndex(where: { $0.root == root }) else { return }
         rooms[id]?.threads[index].isPartial = false
-    }
-
-    /// A message known here that the server's page should name and does not was deleted meanwhile.
-    /// It leaves out ignored people's too; those are never new.
-    private mutating func dropDeleted(_ events: [[String: Any]], isAll: Bool, room id: String, root: String) {
-        guard let index = rooms[id]?.threads.firstIndex(where: { $0.root == root }) else { return }
-        let ids = Set(events.compactMap { $0["event_id"] as? String })
-        guard let from = isAll ? .distantPast : events.compactMap(Self.date).min() else { return }
-        for (reply, post) in (rooms[id]?.threads[index].replies ?? []).enumerated()
-        where post.kind == .message && post.date > from && !ids.contains(post.id) && !account.ignored.contains(post.sender) {
-            rooms[id]?.threads[index].replies[reply].isDeleted = true
-        }
     }
 
     /// `/notifications?only=highlight`, the newest first.
@@ -232,14 +238,13 @@ public nonisolated struct ChatNewsFeed {
     private func open(_ thread: ChatNews.Thread, in room: ChatNews.Room) -> Open {
         let read = news.readDate(root: thread.root, in: room), place = Topic(room: room.id, root: thread.root)
         // Everything up to the newest reply is read, whatever is missing before it.
-        guard doubted.contains(place) || thread.replies.contains(where: { $0.date > read }) else { return .nothing }
+        guard thread.replies.contains(where: { $0.date > read }) else { return .nothing }
         let times = room.receipts.filter { $0.scope == .thread(thread.root) && $0.time == nil && !timeless.contains($0.eventID) }
             .map { Need.time(room: room.id, event: $0.eventID) }
         let all = Open.ask([.replies(room: room.id, root: thread.root, from: nil)])
         if !thread.isPartial, times.isEmpty { return .nothing }
         let states = thread.replies.map { news.state(of: $0, in: room) }
         guard thread.isPartial else { return states.contains(.unknown) ? .ask(times) : .nothing }
-        if doubted.contains(place) { return all }
         // The newest reply that is new for certain settles the dot; without one the others decide.
         guard states.contains(.new) else { return states.contains(.unknown) && !times.isEmpty ? .ask(times) : all }
         guard !wanted.contains(place), highlights?.reach(room: room.id, root: thread.root) == true else { return all }
@@ -287,10 +292,13 @@ public nonisolated struct ChatNewsFeed {
 
         let isLimited = answer["limited"] as? Bool == true, isInitial = answer["initial"] as? Bool == true
         guard isLimited || isInitial || known == nil else { return needs }
+        // One not filled yet, or only in part, begins where it began.
+        let before = [gapStart[id], gapLeft[id], known].compactMap(\.self).min()
         gapStart[id] = nil
+        gapLeft[id] = nil
         if isLimited, let from = answer["prev_batch"] as? String, let oldest = events.compactMap(Self.date).min() {
-            gapStart[id] = known
-            if oldest > stop(id) { needs.append(.older(room: id, from: from)) } else { gapStart[id] = nil }
+            gapStart[id] = known == nil ? .distantPast : before
+            if oldest > stop(id) { needs.append(.older(room: id, from: from)) } else { _ = filled(id, to: oldest) }
         }
         needs.append(.threads(room: id, from: nil))
         // Replies may be missing from now on, and mentions among them.
@@ -301,6 +309,8 @@ public nonisolated struct ChatNewsFeed {
     /// The room's own timeline is needed back to here.
     private func stop(_ id: String) -> Date {
         guard let room = rooms[id] else { return .distantFuture }
+        // News in a thread here may have been deleted in the gap: that is written in the gap only.
+        if let start = gapStart[id], start > .distantPast, room.threads.contains(where: { news.mark(of: $0, in: room) != .none }) { return start }
         return max(news.readDate(root: nil, in: room), gapStart[id] ?? .distantPast)
     }
 

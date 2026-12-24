@@ -81,7 +81,9 @@ final class ChatNewsLoader {
         let answer = await sync()
         hasFailed = answer == nil
         guard let answer, !stopped else { return }
-        for need in feed.sync(answer) where !open.contains(need) { open.append(need) }
+        let needs = feed.sync(answer)
+        open.removeAll { ChatNewsFeed.replaces(needs, $0) }
+        for need in needs where !open.contains(need) { open.append(need) }
         handOverFlags(answer)
         await settleStartLine()
         guard feed.account.readBase != nil else { return }
@@ -125,7 +127,8 @@ final class ChatNewsLoader {
         }
     }
 
-    private static let postsOnly = query(#"{"types":["# + ChatNewsFeed.messageTypes.sorted().map { "\"\($0)\"" }.joined(separator: ",") + "]}")
+    /// Deletions too: one in a gap takes away a post known before it.
+    private static let postsOnly = query(#"{"types":["# + (ChatNewsFeed.messageTypes.sorted() + ["m.room.redaction"]).map { "\"\($0)\"" }.joined(separator: ",") + "]}")
 
     /// What more it needs; nil when the server could not be asked.
     private func fetch(_ need: ChatNewsFeed.Need) async -> [ChatNewsFeed.Need]? {
@@ -139,7 +142,7 @@ final class ChatNewsLoader {
                 return feed.threads(try await call("GET", "/_matrix/client/v1\(room)/threads?include=all&limit=50" + from(token)), room: id)
             case .replies(let id, let root, let token):
                 let path = "/_matrix/client/v1\(room)/relations/\(Self.segment(root))/m.thread?dir=b&limit=50" + from(token)
-                return feed.replies(try await call("GET", path), room: id, root: root, isFirst: token == nil)
+                return feed.replies(try await call("GET", path), room: id, root: root)
             case .mentions(let token):
                 return feed.mentions(try await call("GET", "/_matrix/client/v3/notifications?only=highlight&limit=50" + from(token)))
             case .time(_, let event):
