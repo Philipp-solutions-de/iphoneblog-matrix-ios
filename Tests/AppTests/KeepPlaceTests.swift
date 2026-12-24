@@ -8,7 +8,11 @@ import XCTest
 /// top message on screen in its place. A real table, flipped as the timeline's is.
 @MainActor
 final class KeepPlaceTests: XCTestCase {
-    private final class Model: ObservableObject { var grown = false }
+    private final class Model: ObservableObject {
+        var grown = false
+        /// The one row that grows once more, a moment later.
+        var late: Int?
+    }
 
     private struct Row: View {
         @ObservedObject var model: Model
@@ -17,6 +21,7 @@ final class KeepPlaceTests: XCTestCase {
             VStack(spacing: 0) {
                 Text("\(number)").frame(height: 40)
                 if model.grown, number.isMultiple(of: 2) { Color.red.frame(height: 50) }
+                if model.late == number { Color.blue.frame(height: 30) }
             }
         }
     }
@@ -27,6 +32,8 @@ final class KeepPlaceTests: XCTestCase {
     private typealias Item = TimelineItemIdentifier.UniqueID
     private var source: UITableViewDiffableDataSource<Section, Item>!
     private let model = Model()
+    /// Which row on screen grows later, counted from the bottom.
+    private var late: Int?
     /// The furthest any frame would have shown the top row from its place while the rows grew;
     /// infinite when it was off the screen or on its way there in an animation.
     private var furthest: CGFloat = 0
@@ -88,7 +95,12 @@ final class KeepPlaceTests: XCTestCase {
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
         if keeping { ChatJump.keepPlaces { model.objectWillChange.send() } } else { model.objectWillChange.send() }
-        try await Task.sleep(for: .seconds(1))
+        try await Task.sleep(for: .milliseconds(500))
+        if let late {
+            model.late = Int(try XCTUnwrap(source.itemIdentifier(for: IndexPath(row: XCTUnwrap(table.indexPathsForVisibleRows?.first).row + late, section: 0))).value)
+            model.objectWillChange.send()
+        }
+        try await Task.sleep(for: .milliseconds(500))
         CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
         withExtendedLifetime(jump) {}
         XCTAssertTrue(table.visibleCells.contains { $0.frame.height > 80 }, "no row grew")
@@ -98,6 +110,15 @@ final class KeepPlaceTests: XCTestCase {
     func testTheTopMessageStays() async throws {
         let moved = try await growth(from: 1200, keeping: true)
         XCTAssertEqual(try XCTUnwrap(moved, "the top row has left the screen"), 0, accuracy: 1)
+        XCTAssertLessThan(furthest, 2, "the top row jumped on the way")
+    }
+
+    /// A card's second line that comes later, below the top message: that one stays too.
+    func testTheTopMessageStaysWhenARowGrowsLater() async throws {
+        late = 2
+        let moved = try await growth(from: 1200, keeping: true)
+        XCTAssertEqual(try XCTUnwrap(moved, "the top row has left the screen"), 0, accuracy: 1)
+        XCTAssertTrue(table.visibleCells.contains { abs($0.frame.height - 70) < 1 || $0.frame.height > 110 }, "no row grew later")
         XCTAssertLessThan(furthest, 2, "the top row jumped on the way")
     }
 
@@ -120,6 +141,7 @@ final class KeepPlaceTests: XCTestCase {
         let moved = try await growth(from: 1200, keeping: true)
         try await added.value
         XCTAssertEqual(try XCTUnwrap(moved, "the top row has left the screen"), 0, accuracy: 1)
+        XCTAssertLessThan(furthest, 2, "the top row jumped on the way")
     }
 
     func testAtTheNewestMessageThatOneStays() async throws {

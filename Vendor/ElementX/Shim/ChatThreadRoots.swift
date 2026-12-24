@@ -344,11 +344,16 @@ nonisolated extension ChatThreadRoots.Page {
 }
 
 extension ChatThreadRoots {
+    #if DEBUG
+    /// UI tests: no card before the list is there, whatever the SDK knows (TimelineRowStyler).
+    static let comesLate = ProcessInfo.processInfo.environment["IPHONEBLOG_THREAD_LIST_LATE"] == "1"
+    #endif
+
     /// Reads the lists with the account's client.
     func attach(client: Client, userID: String) {
         #if DEBUG
         // UI tests: no list from the last start, and the new one comes while the test looks.
-        if ProcessInfo.processInfo.environment["IPHONEBLOG_THREAD_LIST_LATE"] == "1" {
+        if Self.comesLate {
             forget()
             flush()
             delay = .seconds(20)

@@ -79,6 +79,13 @@ struct TimelineItemRowStylerView<Content: View>: View {
     @ObservedObject private var threadRoots = ChatThreadRoots.shared
 
     /// The thread the server lists under this message (hub#198).
+    private var reportedThread: TimelineItemThreadSummary? {
+        #if DEBUG
+        if ChatThreadRoots.comesLate { return nil }
+        #endif
+        return timelineItem.properties.threadSummary
+    }
+
     private var listedThread: ChatThreadRoots.Thread? {
         guard let eventID = timelineItem.id.eventID else { return nil }
         return threadRoots.thread(roomID: context.viewState.roomID, rootEventID: eventID)
@@ -373,7 +380,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         // A message from the device's store often comes without its thread: the server's list says
         // it then (ChatThreadRoots, hub#198). A deleted message keeps its card while others' replies are left.
         if context.viewState.areThreadsEnabled, !context.viewState.timelineKind.isThread {
-            let summary = timelineItem.properties.threadSummary
+            let summary = reportedThread
             let listed = listedThread
             if summary != nil || listed != nil {
                 ChatThreadSummary(roomID: context.viewState.roomID,

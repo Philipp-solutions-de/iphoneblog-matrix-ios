@@ -85,12 +85,12 @@ public final class ChatJump {
     static func keepPlaces(while change: () -> Void) {
         let kept = timelines.allObjects.compactMap { $0.keepPlace() }
         change()
-        kept.forEach { $0(true) }
+        kept.forEach { $0() }
     }
 
-    /// Holds the top message for a moment. What it returns puts it back at once; with `true` the
-    /// rows on screen take their new height first, so nothing is drawn in between.
-    private func keepPlace() -> ((Bool) -> Void)? {
+    /// Holds the top message for a moment. What it returns lets the rows on screen take their new
+    /// height and puts the message back, before anything is drawn.
+    private func keepPlace() -> (() -> Void)? {
         guard target == nil, let tableView, tableView.window != nil,
               let source = tableView.dataSource as? UITableViewDiffableDataSource<TimelineTableViewController.TimelineSection, TimelineItemIdentifier.UniqueID>
         else { return nil }
@@ -102,43 +102,61 @@ public final class ChatJump {
         guard let row = rows.last(where: { tableView.rectForRow(at: $0).maxY <= top + 1 }) ?? rows.last,
               let item = source.itemIdentifier(for: row) else { return nil }
         let distance = tableView.rectForRow(at: row).maxY - offset
-        let restore: (Bool) -> Void = { [weak tableView, weak source] growing in
-            guard let tableView, !tableView.isTracking, !tableView.isDecelerating else { return }
-            UIView.performWithoutAnimation {
-                if growing {
-                    for view in tableView.visibleCells.flatMap({ [$0, $0.contentView] + $0.contentView.subviews }) {
-                        view.setNeedsLayout()
-                        view.layoutIfNeeded()
-                    }
-                }
-                tableView.layoutIfNeeded()
-                // By its item: all rows grow at once, and the row may be off the screen by now, its cell gone.
-                guard let row = source?.indexPath(for: item) else { return }
-                let goal = tableView.rectForRow(at: row).maxY - distance
-                guard abs(goal - tableView.contentOffset.y) > 0.5 else { return }
-                tableView.contentOffset.y = goal
-                tableView.layoutIfNeeded()
-                // The table lets the rows grow in an animation from where they were; with the
-                // offset already at its goal, everything would drop and slide back up.
-                tableView.layer.removeAllAnimations()
-                for cell in tableView.visibleCells {
-                    for view in [cell, cell.contentView] + cell.contentView.subviews { view.layer.removeAllAnimations() }
+        // By its item: all rows grow at once, and the row may be off the screen by now, its cell gone.
+        let place: () -> CGFloat? = { [weak tableView, weak source] in
+            guard let tableView, !tableView.isTracking, !tableView.isDecelerating,
+                  let row = source?.indexPath(for: item) else { return nil }
+            let goal = tableView.rectForRow(at: row).maxY - distance
+            return abs(goal - tableView.contentOffset.y) > 0.5 ? goal : nil
+        }
+        // Rows that grow later: some just off the screen, names and faces that load. Core Animation
+        // lays out and commits at order 2,000,000 of each turn; right before it the table lays out
+        // here, without its animation, and the message is put back, so no frame shows it elsewhere.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+                                                          true, 1_999_999) { [weak tableView] _, _ in
+            MainActor.assumeIsolated {
+                guard let tableView, !tableView.isTracking, !tableView.isDecelerating else { return }
+                UIView.performWithoutAnimation {
+                    tableView.layoutIfNeeded()
+                    guard let goal = place() else { return }
+                    tableView.contentOffset.y = goal
+                    tableView.layoutIfNeeded()
                 }
             }
         }
-        // Rows that grow a little later: names and faces that load, rows that come on screen.
-        sizeChanges = tableView.publisher(for: \.contentSize)
-            .removeDuplicates()
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { _ in restore(false) }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        sizeChanges = AnyCancellable { CFRunLoopObserverInvalidate(observer) }
         holdEnd?.cancel()
         holdEnd = Task { [weak self] in
             try? await Task.sleep(for: Self.hold)
             guard !Task.isCancelled else { return }
             self?.cancel()
         }
-        return restore
+        return { [weak tableView] in
+            guard let tableView else { return }
+            UIView.performWithoutAnimation {
+                // More than once: at its place the table has other rows on screen, which grow too.
+                for _ in 0..<4 {
+                    let size = tableView.contentSize
+                    let rows = tableView.indexPathsForVisibleRows ?? []
+                    for section in Set(rows.map(\.section)) {
+                        let shown = rows.filter { $0.section == section }.map(\.row)
+                        // Also the cells the table keeps ready beside the screen.
+                        let near = max(0, shown.min()! - 5)..<min(tableView.numberOfRows(inSection: section), shown.max()! + 6)
+                        for cell in near.compactMap({ tableView.cellForRow(at: IndexPath(row: $0, section: section)) }) {
+                            for view in [cell, cell.contentView] + cell.contentView.subviews {
+                                view.setNeedsLayout()
+                                view.layoutIfNeeded()
+                            }
+                        }
+                    }
+                    tableView.layoutIfNeeded()
+                    if let goal = place() { tableView.contentOffset.y = goal }
+                    tableView.layoutIfNeeded()
+                    if tableView.contentSize == size { return }
+                }
+            }
+        }
     }
 
     // MARK: Jumping
