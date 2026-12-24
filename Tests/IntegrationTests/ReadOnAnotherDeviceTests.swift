@@ -106,11 +106,11 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
         print("marked unread elsewhere: seen after \(sent.duration(to: clock.now)), \(marked)")
 
         // The other way round: opening the marked thread here clears the mark, and says so.
-        let before = try await web.call("GET", hintPath, [:])["ts"] as? Int
+        let hintBefore = try await web.call("GET", hintPath, [:])["ts"] as? Int
         await session.news.sender.read(.seen(room.reply, root: room.message), roomID: room.id)
         let left = try await web.call("GET", flags, [:])["roots"] as? [String], after = try await web.call("GET", hintPath, [:])["ts"] as? Int
         XCTAssertEqual(left, [], "the mark is still on the server")
-        XCTAssertNotEqual(before, after, "the mark was cleared without a hint")
+        XCTAssertNotEqual(hintBefore, after, "the mark was cleared without a hint")
 
         await model.signOut()
         store.delete()
