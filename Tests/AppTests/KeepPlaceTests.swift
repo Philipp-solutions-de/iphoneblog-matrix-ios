@@ -44,10 +44,10 @@ final class KeepPlaceTests: XCTestCase {
         try await super.setUp()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         window = UIWindow(windowScene: scene)
-        // Clear of the status bar: its inset came at any moment of a test.
-        window.frame = CGRect(x: 0, y: 100, width: 390, height: 700)
         let controller = UIViewController()
-        table = UITableView(frame: window.bounds)
+        // Clear of the status bar and the home bar: their insets came at any moment of a test,
+        // wherever the window stood.
+        table = UITableView(frame: CGRect(x: 0, y: 100, width: 390, height: 700))
         table.transform = CGAffineTransform(scaleX: 1, y: -1)
         // The composer, as the timeline has it (TimelineTableViewController.applyBottomInset).
         table.contentInset.top = 62
@@ -154,10 +154,11 @@ final class KeepPlaceTests: XCTestCase {
             table.contentOffset.y + table.bounds.height - table.rectForRow(at: try XCTUnwrap(source.indexPath(for: item))).maxY
         }
         let before = try top(), height = table.contentSize.height
-        table.contentOffset.y -= 200
+        // Further than the rows the table and the hold keep ready beside the screen.
+        table.contentOffset.y -= 600
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertNotEqual(table.contentSize.height, height, "no row got a new height, the test shows nothing")
-        XCTAssertEqual(try top() - before, -200, accuracy: 1)
+        XCTAssertEqual(try top() - before, -600, accuracy: 1)
     }
 
     /// The timeline puts its first unread message in its place (settleStart) and a row below grows
