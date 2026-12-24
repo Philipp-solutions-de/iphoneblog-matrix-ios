@@ -22,7 +22,7 @@
      private var hasAppearedOnce = false
      
 +    /// iPhoneBlog: a jump to one message, which stands in the middle and lights up (hub#164).
-+    private lazy var jump = ChatJump(tableView: tableView) { [weak self] eventID in
++    private lazy var jump = ChatJump(tableView: tableView, hasCards: !coordinator.context.viewState.timelineKind.isThread) { [weak self] eventID in
 +        guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
 +        return dataSource?.indexPath(for: key)
 +    } bars: { [weak self] in
@@ -64,7 +64,7 @@
          
          // Prevents XCUITest from invoking the diffable dataSource's cellProvider
          // for each possible cell, causing layout issues
-@@ -262,8 +294,99 @@
+@@ -262,6 +294,97 @@
          tableView.contentOffset.y = -1
          hasAppearedOnce = true
          paginatePublisher.send()
@@ -97,8 +97,8 @@
 +            guard composerTop != oldValue else { return }
 +            applyBottomInset()
 +        }
-     }
-     
++    }
++    
 +    override func viewDidLayoutSubviews() {
 +        super.viewDidLayoutSubviews()
 +        applyBottomInset()
@@ -159,11 +159,9 @@
 +        tableView.contentInset.top = inset
 +        tableView.verticalScrollIndicatorInsets.top = inset
 +        if atNewest { tableView.contentOffset.y = inset > 0 ? -inset : -1 }
-+    }
-+    
+     }
+     
      override func viewWillLayoutSubviews() {
-         super.viewWillLayoutSubviews()
-         
 @@ -307,8 +430,9 @@
                  }
                  
@@ -243,7 +241,7 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -441,9 +583,35 @@
+@@ -441,9 +583,36 @@
                      }
                  }
              }
@@ -263,6 +261,7 @@
 +            let inset = tableView.adjustedContentInset
 +            let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
 +            tableView.contentOffset.y = min(max(tableView.contentOffset.y - delta, -inset.top), highest)
++            jump.placed()
          }
 +        settle()
 +        DispatchQueue.main.async { settle() }
@@ -279,7 +278,7 @@
      /// Checks whether or not pagination is needed in either direction and requests one if so.
      ///
      /// **Note:** Prefer not to call this directly, instead using ``paginatePublisher`` to throttle requests.
-@@ -482,20 +650,9 @@
+@@ -482,20 +651,9 @@
          }
      }
      
@@ -302,7 +301,7 @@
      }
  }
  
-@@ -509,7 +666,12 @@
+@@ -509,7 +667,12 @@
          DispatchQueue.main.async { [weak self] in
              guard let self else { return }
              
@@ -316,7 +315,7 @@
              
              // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
              if self.isScrolledToBottom != isScrolledToBottom {
-@@ -539,12 +701,25 @@
+@@ -539,12 +702,25 @@
          }
      }
      
@@ -342,7 +341,7 @@
          isDraggingScrollView = true
          scrollViewIsScrolling = true
      }
-@@ -564,6 +739,8 @@
+@@ -564,6 +740,8 @@
      }
      
      func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
@@ -351,7 +350,7 @@
          sendLastVisibleItemReadReceipt()
      }
  }
-@@ -608,6 +785,8 @@
+@@ -608,6 +786,8 @@
                 Calendar.current.isDate(timestamp, inSameDayAs: floatingDate),
                 let indexPath = dataSource?.indexPath(for: uniqueID) {
                  // The table view is flipped, so .bottom aligns the cell to the visual top.
