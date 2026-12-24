@@ -11,7 +11,19 @@
          static let detachedTimelineSize: UInt16 = 100
          static let focusTimelineToastIndicatorID = "RoomScreenFocusTimelineToastIndicator"
          static let toastErrorID = "RoomScreenToastError"
-@@ -118,7 +122,9 @@
+@@ -47,8 +51,9 @@
+     
+     private var currentUserProxy: RoomMemberProxyProtocol?
+     
+-    private var paginateBackwardsTask: Task<Void, Never>?
+-    private var paginateForwardsTask: Task<Void, Never>?
++    // iphoneblog: instead of a task each (Shim/ChatPageRequest).
++    private let backwardsRequest = ChatPageRequest()
++    private let forwardsRequest = ChatPageRequest()
+     @CancellableTask private var particleEffectTask: Task<Void, Never>?
+     
+     private let reactionEffectsStartDate = Date()
+@@ -118,7 +123,9 @@
                     mediaProvider: userSession.mediaProvider,
                     contentScannerService: userSession.contentScannerService)
          
@@ -22,7 +34,7 @@
              // The timeline controller will start loading a detached timeline.
              showFocusLoadingIndicator()
          }
-@@ -147,6 +153,7 @@
+@@ -147,6 +154,7 @@
          }
          
          state.timelineState.paginationState = timelineController.paginationState
@@ -30,7 +42,7 @@
          buildTimelineViews(timelineItems: timelineController.timelineItems)
          
          updateRoomInfo(roomProxy.infoPublisher.value)
-@@ -225,6 +232,8 @@
+@@ -225,6 +233,8 @@
          case .displayThread(let itemID):
              actionsSubject.send(.displayThread(itemID: itemID))
          case .handlePasteOrDrop(let providers):
@@ -39,10 +51,12 @@
              timelineInteractionHandler.handlePasteOrDrop(providers)
          case .handlePollAction(let pollAction):
              handlePollAction(pollAction)
-@@ -315,9 +324,31 @@
-         await userSession.liveLocationService.stopLiveLocation(roomID: roomProxy.id)
-     }
+@@ -313,11 +323,33 @@
      
+     func stopLiveLocationSharing() async {
+         await userSession.liveLocationService.stopLiveLocation(roomID: roomProxy.id)
++    }
++    
 +    /// The long-press menu's actions for an item, as TimelineView's sheet makes them; nil when
 +    /// the menu would be empty (iphoneblog, #475).
 +    func menuActions(for item: EventBasedTimelineItemProtocol) -> TimelineItemMenuActions? {
@@ -57,8 +71,8 @@
 +                                       timelineKind: state.timelineKind,
 +                                       emojiProvider: state.emojiProvider)
 +            .makeActions()
-+    }
-+    
+     }
+     
      // MARK: - Private
      
      private func handleTappedOnSenderDetails(sender: TimelineItemSender) {
@@ -71,7 +85,7 @@
          let memberDetails: ManageRoomMemberDetails = if let memberProxy = roomProxy.membersPublisher.value.first(where: { $0.userID == sender.id }) {
              .memberDetails(roomMember: .init(withProxy: memberProxy))
          } else {
-@@ -391,6 +422,8 @@
+@@ -391,6 +423,8 @@
              actionsSubject.send(.displayLocationPicker)
          case .poll:
              actionsSubject.send(.displayNewPollForm)
@@ -80,7 +94,7 @@
          }
      }
      
-@@ -456,7 +489,6 @@
+@@ -456,7 +490,6 @@
      private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
          state.pinnedEventIDs = roomInfo.pinnedEventIDs
          state.isDM = roomInfo.isDM
@@ -88,7 +102,18 @@
          
          if let powerLevels = roomInfo.powerLevels {
              state.canCurrentUserSendMessage = powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted)
-@@ -498,6 +530,8 @@
+@@ -476,6 +509,10 @@
+                 
+                 switch callback {
+                 case .updatedTimelineItems(let updatedItems, let isSwitchingTimelines):
++                    if isSwitchingTimelines { // iphoneblog
++                        backwardsRequest.timelineChanged()
++                        forwardsRequest.timelineChanged()
++                    }
+                     buildTimelineViews(timelineItems: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
+                     reconcileSelection(with: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
+                     prepareIncomingReactionEffects(in: updatedItems)
+@@ -498,6 +535,8 @@
                      }
                  case .messageSentOrEdited:
                      actionsSubject.send(.composer(action: .clear))
@@ -97,7 +122,7 @@
                  }
              }
              .store(in: &cancellables)
-@@ -550,7 +584,9 @@
+@@ -550,7 +589,9 @@
                      if case .media(.mediaFilesScreen) = timelineController.timelineKind,
                         let item = actionMenuInfo.item as? EventBasedMessageTimelineItemProtocol {
                          actionsSubject.send(.displayMediaDetails(item: item))
@@ -108,7 +133,7 @@
                          self.state.bindings.actionMenuInfo = actionMenuInfo
                      }
                  case .showRedactConfirmation(let itemID):
-@@ -584,9 +620,9 @@
+@@ -584,9 +625,9 @@
      }
      
      private func setupUserSettingsSubscriptions() {
@@ -121,16 +146,68 @@
          
          userSettings.app.viewSourceEnabledPublisher
              .weakAssign(to: \.state.isViewSourceEnabled, on: self)
-@@ -653,7 +689,7 @@
-                 return
+@@ -644,38 +685,34 @@
+     }
+     
+     private func paginateBackwards() {
+-        guard paginateBackwardsTask == nil else {
+-            return
+-        }
+-        
+-        paginateBackwardsTask = Task { [weak self] in
++        backwardsRequest.ask { [weak self] in
+             guard let self else {
+-                return
++                return true
              }
              
 -            switch await timelineController.paginateBackwards(requestSize: Constants.paginationEventLimit) {
 +            switch await timelineController.paginateBackwards(requestSize: Constants.backPaginationEventLimit) {
              case .failure:
                  displayErrorToast(L10n.errorFailedLoadingMessages)
++                return false
              default:
-@@ -719,6 +755,11 @@
+-                break
++                return true
+             }
+-            paginateBackwardsTask = nil
++        } lookAgain: { [weak self] in
++            self?.state.timelineState.pageChecks += 1
+         }
+     }
+     
+     private func paginateForwards() {
+-        guard paginateForwardsTask == nil else {
+-            return
+-        }
+-        
+-        paginateForwardsTask = Task { [weak self] in
++        forwardsRequest.ask { [weak self] in
+             guard let self else {
+-                return
++                return true
+             }
+             
++            var succeeded = true
+             switch await timelineController.paginateForwards(requestSize: Constants.paginationEventLimit) {
+             case .failure:
+                 displayErrorToast(L10n.errorFailedLoadingMessages)
++                succeeded = false
+             default:
+                 break
+             }
+@@ -684,7 +721,9 @@
+                 focusLive()
+             }
+             
+-            paginateForwardsTask = nil
++            return succeeded
++        } lookAgain: { [weak self] in
++            self?.state.timelineState.pageChecks += 1
+         }
+     }
+     
+@@ -719,6 +758,11 @@
      
      private func sendReadReceiptIfNeeded(for lastVisibleItemID: TimelineItemIdentifier) async {
          guard appMediator.appState == .active else { return }
@@ -142,7 +219,7 @@
          
          await timelineController.sendReadReceipt(for: lastVisibleItemID)
      }
-@@ -899,6 +940,7 @@
+@@ -899,6 +943,7 @@
      // MARK: - Timeline Item Building
      
      private func buildTimelineViews(timelineItems: [RoomTimelineItemProtocol], isSwitchingTimelines: Bool = false) {
@@ -150,7 +227,7 @@
          var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
          
          timelineItems.filter { $0 is RedactedRoomTimelineItem }.forEach { timelineItem in
-@@ -947,6 +989,9 @@
+@@ -947,6 +992,9 @@
          if isSwitchingTimelines {
              state.timelineState.isSwitchingTimelines = true
          }
@@ -160,7 +237,7 @@
          
          updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
          
-@@ -998,7 +1043,8 @@
+@@ -998,7 +1046,8 @@
          let oldDictionary = state.timelineState.itemsDictionary
          guard !oldDictionary.isEmpty,
                !newTimelineItems.isEmpty,
@@ -170,7 +247,7 @@
              return
          }
          
-@@ -1067,12 +1113,17 @@
+@@ -1067,12 +1116,17 @@
          switch pillContext.data.type {
          case let .user(id):
              let isOwnMention = id == state.ownUserID

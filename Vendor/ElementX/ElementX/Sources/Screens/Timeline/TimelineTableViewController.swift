@@ -115,6 +115,11 @@ class TimelineTableViewController: UIViewController {
         }
     }
     
+    /// iphoneblog: see `TimelineState.pageChecks`.
+    var pageChecks = 0 {
+        didSet { paginatePublisher.send(()) }
+    }
+    
     /// Whether the table view is about to load items from a new timeline or not.
     var isSwitchingTimelines = false
     
