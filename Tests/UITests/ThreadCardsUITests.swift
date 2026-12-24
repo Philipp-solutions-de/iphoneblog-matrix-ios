@@ -24,6 +24,17 @@ final class ThreadCardsUITests: XCTestCase {
     }
 
     /// Each "Zeile n" in the tree and its top edge, from one look at the screen.
+    private func onScreen(_ app: XCUIApplication) -> [String] {
+        guard let screen = try? app.snapshot() else { return ["no snapshot"] }
+        var found: [String] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.children.isEmpty, !node.label.isEmpty { found.append(String(node.label.prefix(40))) }
+            node.children.forEach(walk)
+        }
+        walk(screen)
+        return found
+    }
+
     private func lines(_ app: XCUIApplication, _ stamp: Int) throws -> [String: CGFloat] {
         var found: [String: CGRect] = [:]
         func walk(_ node: XCUIElementSnapshot) {
@@ -137,11 +148,14 @@ final class ThreadCardsUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: 180...650).count > 1 }, "the late cards did not come")
         sleep(2)
         attach(app, "late-cards-after")
-        var after: [String: CGFloat] = [:]
-        XCTAssertTrue(waitUntil(timeout: 5) {
-            after = (try? self.lines(app, stamp)) ?? [:]
+        var after: [String: CGFloat] = [:], unread: Error?
+        let stayed = waitUntil(timeout: 5) {
+            do { after = try self.lines(app, stamp); unread = nil } catch { unread = error }
             return top.contains { name, y in after[name].map { abs($0 - y) < 3 } ?? false }
-        }, "the reader's messages moved: \(top) are now at \(after)")
+        }
+        // Not to be told as a move: the screen could not be read.
+        if let unread { XCTFail("the screen could not be read: \(unread)") }
+        XCTAssertTrue(stayed, "the reader's messages moved: \(top) are now at \(after); cards: \(cards(app)); on screen: \(onScreen(app))")
     }
 
     /// Card and dot belong together (hub#198, ios#551, C2): after a restart both are there, though

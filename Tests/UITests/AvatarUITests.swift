@@ -15,7 +15,8 @@ final class AvatarUITests: XCTestCase {
         }
         let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": "me",
-            "IPHONEBLOG_AVATAR_UPLOAD_DELAY": "2",
+            // Longer than a slow machine takes to its first look (CI: 2.8 s after the tap).
+            "IPHONEBLOG_AVATAR_UPLOAD_DELAY": "6",
         ])
         let choose = app.buttons["Bild wählen"]
         // A picture left by an earlier attempt goes first.
