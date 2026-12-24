@@ -48,8 +48,8 @@ public protocol ChatKitHost: AnyObject {
     /// timeline), the newest event seen, and whether its receipt is private. The app sends the
     /// receipt (ios#551) and shows it read at once (`ChatKitReadState`).
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
-    /// A room was opened: its "ungelesen" mark goes.
-    func didOpenRoom(roomID: String)
+    /// A room was opened: its "ungelesen" mark goes. `isMarkedUnread`: the room's own flag.
+    func didOpenRoom(roomID: String, isMarkedUnread: Bool)
     /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
     /// `newest`: the thread's latest reply as the list shows it.
     func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)
@@ -201,7 +201,7 @@ public final class ChatKitSession {
             ChatOpenTrace.mark("proxy")
             // Opening a room marked "ungelesen" takes its mark away, as the web does and as opening
             // a thread takes the thread's (#415).
-            ChatKitAccount.host?.didOpenRoom(roomID: roomID)
+            ChatKitAccount.host?.didOpenRoom(roomID: roomID, isMarkedUnread: roomProxy.infoPublisher.value.isMarkedUnread)
             let start = await ChatReadStart.room(client: clientProxy.client, roomID: roomID, ownUserID: clientProxy.userID)
             ChatOpenTrace.mark("first unread")
             let coordinator = ChatRoomCoordinator(session: self, roomProxy: roomProxy, start: start,

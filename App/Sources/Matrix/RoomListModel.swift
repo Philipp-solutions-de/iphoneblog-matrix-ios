@@ -182,7 +182,7 @@ final class RoomListModel: ObservableObject {
         // bubble away again until the next change (hub#148).
         var summaries = Self.withCheckedUnread(Self.withServerMentions(rows, serverMentions), checkedUnread)
         if let marks {
-            marks.sync(Set(rows.filter(\.isMarkedUnread).map(\.id)))
+            marks.sync(Dictionary(rows.map { ($0.id, $0.isMarkedUnread) }, uniquingKeysWith: { $1 }))
             summaries = Self.withMarks(summaries, marks.marked)
         }
         // Publish only a real change: every publish re-renders the tab bar and wakes @Mentions

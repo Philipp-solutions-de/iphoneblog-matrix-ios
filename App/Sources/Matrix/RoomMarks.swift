@@ -27,7 +27,8 @@ final class RoomMarks: ObservableObject {
     }
 
     private var own: [String: Own] = [:]
-    private var synced: Set<String> = []
+    /// What the room list said last of each room; one it has not named is not known.
+    private var synced: [String: Bool] = [:]
     private var count = 0
     private let patience: Duration
     private let send: Send
@@ -62,9 +63,17 @@ final class RoomMarks: ObservableObject {
         try await write.value
     }
 
-    /// What the room list says now.
-    func sync(_ rooms: Set<String>) {
-        synced = rooms
+    /// Opening a room takes its mark away. `isMarked`: the room's own flag, since a room from a push
+    /// or a link can open before the room list has said anything. A change made here knows better.
+    func open(_ roomID: String, isMarked: Bool) async {
+        guard current(own[roomID]) ?? (isMarked || self.isMarked(roomID)) else { return }
+        try? await set(roomID, marked: false)
+    }
+
+    /// What the room list says now of the rooms it holds. That can be a part of them (a first page,
+    /// a reset): it says nothing about the others.
+    func sync(_ rooms: [String: Bool]) {
+        synced.merge(rooms) { $1 }
         for roomID in Array(own.keys) { settle(roomID) }
         show()
     }
@@ -91,8 +100,8 @@ final class RoomMarks: ObservableObject {
     /// The sync has caught up with what the server took: from here on it speaks for the room again.
     private func settle(_ roomID: String) {
         guard var state = own[roomID] else { return }
-        if let taken = state.taken {
-            if synced.contains(roomID) != taken {
+        if let taken = state.taken, let told = synced[roomID] {
+            if told != taken {
                 state.awaitsOpposite = false
             } else if !state.awaitsOpposite {
                 state.taken = nil
@@ -101,10 +110,12 @@ final class RoomMarks: ObservableObject {
         own[roomID] = state.taken == nil && state.wanted == nil ? nil : state
     }
 
+    private func current(_ state: Own?) -> Bool? { state?.wanted?.marked ?? state?.taken }
+
     private func show() {
-        var rooms = synced
+        var rooms = Set(synced.filter(\.value).keys)
         for (roomID, state) in own {
-            guard let flag = state.wanted?.marked ?? state.taken else { continue }
+            guard let flag = current(state) else { continue }
             if flag { rooms.insert(roomID) } else { rooms.remove(roomID) }
         }
         if rooms != marked { marked = rooms }
