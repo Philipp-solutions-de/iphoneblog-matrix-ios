@@ -139,6 +139,11 @@ final class ChatThreadActivity: ObservableObject {
         thread.serverReplies = result.count
         thread.replyLog = result.log
         threads[key] = thread
+        // For the card after the app's next start, when the SDK no longer knows the thread (hub#198).
+        if let (roomID, rootEventID) = Self.split(key) {
+            ChatThreadRoots.shared.note(roomID: roomID, rootEventID: rootEventID, count: result.count,
+                                        last: result.log.map(\.date).max(), repliers: result.senders.map(\.id))
+        }
     }
 
     /// The web or another device may have read the thread since: the receipts the sync brought,
@@ -745,6 +750,7 @@ public enum ChatThreadSeen {
     /// ReadState forgets the receipts.
     public static func forgetAll() {
         ChatThreadActivity.shared.reset()
+        ChatThreadRoots.shared.forget()
     }
 
     /// The left swipe offers "Gelesen" only where the row shows the thread unread (the row's
