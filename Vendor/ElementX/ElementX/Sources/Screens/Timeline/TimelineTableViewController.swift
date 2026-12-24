@@ -567,6 +567,7 @@ class TimelineTableViewController: UIViewController {
     private func scrollToItem(eventID: String, animated: Bool) {
         DispatchQueue.main.async { [weak self] in // Fixes #2805
             guard let self else { return }
+            guard !visit.isLate(eventID) else { return } // iPhoneBlog: the reader went to the end meanwhile
             if let kvPair = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID }),
                let indexPath = dataSource?.indexPath(for: kvPair.key) {
                 // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart), any

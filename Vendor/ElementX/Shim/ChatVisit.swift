@@ -44,8 +44,10 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     public private(set) var target: String?
     /// The post it reached: a list that shows it after a swap stands in its place.
     private var place: String?
-    /// The timeline was swapped and the list has no place in it yet.
+    /// The timeline was swapped, or the reader asked for the end: the list has no place yet.
     private var isSwapped = false
+    /// The post the reader left for the end: its landing can still be told, and counts no more.
+    private var dropped: String?
     private var hasScrolled = false
     private var hasLeft = false
     /// The reader moved the list since the last look.
@@ -70,13 +72,14 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         self.arrival = arrival
         target = post
         place = nil
+        dropped = nil
         hasScrolled = false
         isAtEnd = false
     }
 
     /// The list stands at this post.
     public mutating func landed(on post: String) {
-        guard target == nil || target == post else { return }
+        guard target == nil || target == post, !isSwapped || post != dropped else { return }
         target = nil
         place = post
         isSwapped = false
@@ -108,7 +111,28 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     public mutating func scrolled() {
         hasScrolled = true
         hasMoved = true
-        if target == nil { isSwapped = false }
+        guard target == nil else { return }
+        isSwapped = false
+        dropped = nil
+    }
+
+    /// A finger moves the list, which showed these rows. With the post it was to go to among them it
+    /// had arrived, also when nobody told of that yet.
+    public mutating func scrolled(from rows: [Row], visible: ClosedRange<CGFloat>) {
+        stands(at: rows, visible: visible)
+        scrolled()
+    }
+
+    /// The reader asked for the end ("Zum Ende springen"): that is where the list goes now, also when
+    /// nobody told of its landing yet. Nothing is read until it is there.
+    public mutating func goesToEnd() {
+        dropped = target ?? place
+        target = nil
+        place = nil
+        isSwapped = true
+        isAtEnd = false
+        hasScrolled = true
+        hasLeft = true
     }
 
     /// The list was put at the post it opens on.
@@ -137,6 +161,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         if isSwapped {
             guard atEnd || place.map(seen.contains) == true else { return Look() }
             isSwapped = false
+            dropped = nil
         }
         // The list stood at its end and followed it: what lies above the screen came unseen.
         let followed = isAtEnd && !hasMoved
@@ -238,6 +263,8 @@ public final class ChatVisits: ObservableObject {
         public var firstNew: String?
         /// The post that could not be shown: the table no longer waits for it.
         var lost: String?
+        /// The post the reader left for the end while it still loaded: it no longer moves the list.
+        var late: String?
         var asked = ContinuousClock.now
     }
 
@@ -281,6 +308,7 @@ public final class ChatVisits: ObservableObject {
         guard var visit = visits[place] else { return }
         visit.rule.goes(to: eventID, as: arrival)
         visit.lost = nil
+        visit.late = nil
         visit.asked = .now
         let isMoving = arrival == .readPosition && visit.firstNew != eventID
         if isMoving { visit.firstNew = eventID }
@@ -288,8 +316,20 @@ public final class ChatVisits: ObservableObject {
         if isMoving { DispatchQueue.main.async { [self] in lineMoved.send(place) } }
     }
 
+    /// "Zum Ende springen".
+    func goesToEnd(_ place: ChatNewsStore.Place, isLoaded: (String) -> Bool) {
+        guard var visit = visits[place] else { return }
+        if let target = visit.rule.target, !isLoaded(target) { visit.late = target }
+        visit.rule.goesToEnd()
+        visits[place] = visit
+    }
+
     /// Still loading towards it: it is not lost yet.
     func isLoading(_ place: ChatNewsStore.Place) { visits[place]?.asked = .now }
+
+    func cameLate(_ place: ChatNewsStore.Place, _ eventID: String) {
+        if visits[place]?.late == eventID { visits[place]?.late = nil }
+    }
 
     func gaveUp(_ place: ChatNewsStore.Place, on eventID: String) {
         guard var visit = visits[place], visit.rule.target == eventID else { return }
@@ -404,8 +444,20 @@ final class ChatVisit {
     // MARK: What the table tells
 
     func scrolled() {
-        guard let place else { return }
-        _ = ChatVisits.shared.change(place) { $0.scrolled() }
+        guard let place, let tableView, let controller, let rule = ChatVisits.shared.visits[place]?.rule else { return }
+        let (rows, visible) = onScreen(tableView, controller)
+        _ = ChatVisits.shared.change(place) { $0.scrolled(from: rows.map(\.row), visible: visible) }
+        if let target = rule.target, ChatVisits.shared.visits[place]?.rule.target == nil { arrived(at: target, as: rule.arrival) }
+    }
+
+    /// The timeline around a post the reader has left for the end came only now: to the end again.
+    func isLate(_ eventID: String) -> Bool {
+        guard let place, ChatVisits.shared.visits[place]?.late == eventID else { return false }
+        coordinator.send(viewAction: .scrolledToFocussedItem)
+        coordinator.send(viewAction: .scrollToBottom)
+        // The table may have asked twice in this turn.
+        DispatchQueue.main.async { ChatVisits.shared.cameLate(place, eventID) }
+        return true
     }
 
     /// Something moved. A timeline just swapped loses its place here, at once; the look comes later.
@@ -469,11 +521,16 @@ final class ChatVisit {
 
     private func land(on eventID: String, place: ChatNewsStore.Place) {
         guard let visit = ChatVisits.shared.visits[place] else { return }
-        // A jump lights its message up itself (ChatJump).
-        if visit.rule.target == eventID, visit.rule.arrival != .readPosition { _ = flash.lights(seen: [eventID], new: [eventID]) }
+        if visit.rule.target == eventID { arrived(at: eventID, as: visit.rule.arrival) }
         oldFocus = eventID
         _ = ChatVisits.shared.change(place) { $0.landed(on: eventID) }
         holdStart()
+    }
+
+    private func arrived(at eventID: String, as arrival: ChatNews.Arrival) {
+        // A jump lights its message up itself (ChatJump).
+        if arrival != .readPosition { _ = flash.lights(seen: [eventID], new: [eventID]) }
+        oldFocus = eventID
     }
 
     /// The posts with a row on screen, newest first, and what the bars leave of it.
@@ -628,7 +685,10 @@ struct ChatTimelineButtons: View {
                     }
                 }
                 Spacer(minLength: 0)
-                ChatJumpToEndButton(isHidden: isAtEnd, newCount: count ?? 0) { context.send(viewAction: .scrollToBottom) }
+                ChatJumpToEndButton(isHidden: isAtEnd, newCount: count ?? 0) {
+                    visits.goesToEnd(place) { context.viewState.timelineState.hasLoadedItem(with: $0) }
+                    context.send(viewAction: .scrollToBottom)
+                }
             }
             .padding(.top, 52) // under the floating date
             .padding(.bottom, 12)

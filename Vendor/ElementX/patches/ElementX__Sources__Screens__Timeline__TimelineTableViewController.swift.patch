@@ -79,7 +79,7 @@
          // Prevents XCUITest from invoking the diffable dataSource's cellProvider
          // for each possible cell, causing layout issues
          tableView.accessibilityElementsHidden = ProcessInfo.shouldDisableTimelineAccessibility
-@@ -262,8 +299,99 @@
+@@ -262,6 +299,97 @@
          tableView.contentOffset.y = -1
          hasAppearedOnce = true
          paginatePublisher.send()
@@ -103,8 +103,8 @@
 +            guard bottomOverlayInset != oldValue else { return }
 +            applyBottomInset()
 +        }
-     }
-     
++    }
++    
 +    /// iPhoneBlog: the composer's top edge in window coordinates (`chatComposerTop`). The table
 +    /// clears all of it from there down: on the iPhone the tab bar under the composer as well.
 +    var composerTop: CGFloat? {
@@ -174,11 +174,9 @@
 +        tableView.contentInset.top = inset
 +        tableView.verticalScrollIndicatorInsets.top = inset
 +        if atNewest { tableView.contentOffset.y = inset > 0 ? -inset : -1 }
-+    }
-+    
+     }
+     
      override func viewWillLayoutSubviews() {
-         super.viewWillLayoutSubviews()
-         
 @@ -307,8 +435,9 @@
                  }
                  
@@ -236,8 +234,11 @@
              tableView.scrollToRow(at: indexPath, at: .middle, animated: animated)
          }
      }
-@@ -429,10 +569,17 @@
+@@ -427,12 +567,20 @@
+     private func scrollToItem(eventID: String, animated: Bool) {
+         DispatchQueue.main.async { [weak self] in // Fixes #2805
              guard let self else { return }
++            guard !visit.isLate(eventID) else { return } // iPhoneBlog: the reader went to the end meanwhile
              if let kvPair = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID }),
                 let indexPath = dataSource?.indexPath(for: kvPair.key) {
 -                // Scrolling to the middle created a small bump in the timeline
@@ -258,7 +259,7 @@
                  coordinator.send(viewAction: .scrolledToFocussedItem)
                  // Ensure VoiceOver focus happens after the scroll animation (if any)
                  DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0.0)) {
-@@ -441,9 +588,36 @@
+@@ -441,9 +589,36 @@
                      }
                  }
              }
@@ -295,7 +296,7 @@
      /// Checks whether or not pagination is needed in either direction and requests one if so.
      ///
      /// **Note:** Prefer not to call this directly, instead using ``paginatePublisher`` to throttle requests.
-@@ -482,20 +656,9 @@
+@@ -482,20 +657,9 @@
          }
      }
      
@@ -318,7 +319,7 @@
      }
  }
  
-@@ -509,7 +672,12 @@
+@@ -509,7 +673,12 @@
          DispatchQueue.main.async { [weak self] in
              guard let self else { return }
              
@@ -332,7 +333,7 @@
              
              // Only update the binding on changes to avoid needlessly recomputing the hierarchy when scrolling.
              if self.isScrolledToBottom != isScrolledToBottom {
-@@ -539,12 +707,29 @@
+@@ -539,12 +708,29 @@
          }
      }
      
@@ -362,7 +363,7 @@
          isDraggingScrollView = true
          scrollViewIsScrolling = true
      }
-@@ -564,6 +749,8 @@
+@@ -564,6 +750,8 @@
      }
      
      func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
@@ -371,7 +372,7 @@
          sendLastVisibleItemReadReceipt()
      }
  }
-@@ -608,6 +795,8 @@
+@@ -608,6 +796,8 @@
                 Calendar.current.isDate(timestamp, inSameDayAs: floatingDate),
                 let indexPath = dataSource?.indexPath(for: uniqueID) {
                  // The table view is flipped, so .bottom aligns the cell to the visual top.

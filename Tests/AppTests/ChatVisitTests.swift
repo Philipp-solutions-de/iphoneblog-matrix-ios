@@ -228,6 +228,71 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertTrue(early.isWhereItOpened, "asked to go to the first new post again")
     }
 
+    // MARK: The reader goes to the end before the landing was noted (C28, C30)
+
+    /// The room stood at its first new post and nobody had told of it yet when the reader tapped
+    /// "Zum Ende springen": the newest was on screen and stayed unread for 20 s.
+    func testTheEndTheReaderAskedForIsReadThoughNobodyToldOfTheLanding() {
+        for arrival in [ChatNews.Arrival.readPosition, .notification, .search] {
+            var visit = ChatVisitRule(arrival: arrival, target: "$5")
+            visit.goesToEnd()
+            XCTAssertNil(visit.target)
+            XCTAssertFalse(visit.isWhereItOpened)
+            XCTAssertEqual(visit.look(rows: rows(newest: 22), visible: screen, newest: "$40"), .init(), "on the way")
+            visit.timeline(holds: ids(1...40), isSwapping: true)
+            XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "\(arrival)")
+            XCTAssertEqual(visit.arrival, .readPosition, "nothing is lost: no way back to offer")
+        }
+    }
+
+    /// The word of the old landing can still come.
+    func testALateLandingDoesNotTakeTheEndBack() {
+        for isNoted in [false, true] {
+            var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
+            if isNoted { visit.landed(on: "$5") }
+            visit.goesToEnd()
+            visit.landed(on: "$5")
+            XCTAssertEqual(visit.look(rows: rows(newest: 22), visible: screen, newest: "$40"), .init(), "still on the way")
+            XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40")
+            // From there a tap on a quote of that same post is a jump like any other.
+            visit.timeline(holds: ids(1...20), isSwapping: true)
+            visit.landed(on: "$5")
+            XCTAssertEqual(visit.look(rows: rows(newest: 9), visible: screen, newest: nil).reads, "$9")
+        }
+    }
+
+    /// On the way the reader can still want something else.
+    func testOnTheWayToTheEndTheReaderCanStopOrGoElsewhere() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
+        visit.goesToEnd()
+        visit.scrolled()
+        XCTAssertEqual(visit.look(rows: rows(newest: 22), visible: screen, newest: "$40").reads, "$22", "a finger stopped it here")
+
+        visit.goesToEnd()
+        visit.goes(to: "$5", as: .readPosition)
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40"), .init(), "back to the first new post")
+        visit.landed(on: "$5")
+        XCTAssertEqual(visit.look(rows: rows(newest: 9), visible: screen, newest: "$40").reads, "$9")
+    }
+
+    /// The same with a finger: it starts where the post stands, so the list has arrived.
+    func testAFingerThatStartsAtThePlaceReadsTheEnd() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
+        visit.scrolled(from: rows(newest: 9), visible: screen)
+        XCTAssertNil(visit.target)
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40")
+    }
+
+    /// The list only passes its end while it loads: nobody asked for it (C22, C23).
+    func testTheEndPassedWhileLoadingIsNotRead() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
+        visit.leaves() // the list shows its end first
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40"), .init())
+        visit.scrolled(from: rows(newest: 40), visible: screen)
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40"), .init(), "a touch there is no way to the end")
+        XCTAssertEqual(visit.target, "$5")
+    }
+
     // MARK: More came than fits (C34, C36)
 
     /// The list stood at its end and stayed there while the app was away or a gap closed: the
