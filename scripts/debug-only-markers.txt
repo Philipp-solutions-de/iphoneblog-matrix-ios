@@ -26,5 +26,7 @@ IPHONEBLOG_CONTACT_SHARE_URL
 IPHONEBLOG_MATRIX_HTTP_PROXY
 # Router.swift: the UI test of the kept start tab (ios#541)
 IPHONEBLOG_REMEMBER_TAB
+# ChatThreadRoots.swift: the UI test of thread cards that come late (hub#198)
+IPHONEBLOG_THREAD_LIST_LATE
 # ChatScreens.swift (ChatKit): the UI test of the room spinner's label (ios#540)
 IPHONEBLOG_SLOW_CHAT_SCREEN

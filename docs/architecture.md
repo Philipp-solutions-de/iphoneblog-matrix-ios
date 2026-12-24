@@ -273,7 +273,16 @@ web's hover bar cut to a phone: on a sender's first message, the name line ends 
 button and a thread button (`row-thread`), in that order; the thread button opens the thread
 with the keyboard up (`ChatReplyRequests`), a tap on the message opens it to read. Für dich › Threads lists the threads you started or wrote in, newest first, with an unread dot
 for news. Counts come from the server's thread relations (`ChatThreadActivity`): the SDK's
-timeline summary and thread list counted 3 and 9 for a thread with 6 replies. Unread is what
+timeline summary and thread list counted 3 and 9 for a thread with 6 replies. A message whose
+thread the SDK does not report takes its card from the server's list of the channel's threads
+(`ChatThreadRoots`, hub#198): the SDK stores messages without the server's note about their
+thread, so after the app's next start most cards were gone. `GET /rooms/{room}/threads?limit=100`
+runs once the channel shows messages, one page and then older ones as far back as the reader
+scrolls (at most 20 pages per start), again after 5 minutes for the news and after a day in
+full; never per message. A page is about 1 KB per thread, a sixth of that compressed. The list
+is kept on the device per account (without a connection the count is the last known one) and
+forgotten at sign-out. Cards that come late leave the reader's top message where it is
+(`ChatJump.keepPlaces`). Unread is what
 this account's read receipts leave unread, on any device and on the web (`ReadState`,
 hub#54): opening a thread reads nothing by itself, the receipts its timeline sends for the
 replies on screen do. Never "opened on this device", which the web cannot see. The receipts
