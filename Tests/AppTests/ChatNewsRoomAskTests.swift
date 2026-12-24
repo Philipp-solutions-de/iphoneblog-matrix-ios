@@ -27,14 +27,15 @@ final class ChatNewsRoomAskTests: XCTestCase {
         /// Called before each answer.
         var watch: ((String) -> Void)?
         private var sent: [String: Int] = [:]
-        private var deleted: Set<String> = []
+        /// Per room the events deleted in it.
+        private var deleted: [String: Set<String>] = [:]
 
         func count(_ name: String) -> Int { log.count { $0.hasPrefix(name) } }
 
         func add(_ events: [[String: Any]], to room: String = ChatNewsRoomAskTests.room) {
             for event in events {
                 rooms[room, default: []].append(event)
-                if let target = (event["content"] as? [String: Any])?["redacts"] as? String { deleted.insert(target) }
+                if let target = (event["content"] as? [String: Any])?["redacts"] as? String { deleted[room, default: []].insert(target) }
             }
         }
 
@@ -45,9 +46,11 @@ final class ChatNewsRoomAskTests: XCTestCase {
             return relation?["rel_type"] as? String == "m.thread" ? relation?["event_id"] as? String : nil
         }
 
+        private func isDeleted(_ event: [String: Any], in room: String) -> Bool { deleted[room]?.contains(id(event)) == true }
+
         /// A deleted event comes without its content.
-        private func served(_ event: [String: Any]) -> [String: Any] {
-            deleted.contains(id(event)) ? event.merging(["content": [String: Any](), "unsigned": ["redacted_because": [String: Any]()]]) { $1 } : event
+        private func served(_ event: [String: Any], in room: String) -> [String: Any] {
+            isDeleted(event, in: room) ? event.merging(["content": [String: Any](), "unsigned": ["redacted_because": [String: Any]()]]) { $1 } : event
         }
 
         func api(_ method: String, _ path: String, _: Data?) async throws -> Data {
@@ -62,37 +65,37 @@ final class ChatNewsRoomAskTests: XCTestCase {
             let answer: [String: Any]
             switch name {
             case "sync": answer = sync()
-            case "messages": answer = page(events, before: from ?? events.count, filter: query.first { $0.name == "filter" }?.value ?? "")
+            case "messages": answer = page(events, in: id, before: from ?? events.count, filter: query.first { $0.name == "filter" }?.value ?? "")
             case "threads":
-                let replies = Dictionary(grouping: events.filter { root($0) != nil && !deleted.contains(self.id($0)) }) { root($0) ?? "" }
+                let replies = Dictionary(grouping: events.filter { root($0) != nil && !isDeleted($0, in: id) }) { root($0) ?? "" }
                 answer = ["chunk": replies.sorted { time($0.value[$0.value.count - 1]) > time($1.value[$1.value.count - 1]) }.map { root, replies in
                     ["event_id": root, "sender": ChatNewsRoomAskTests.anna, "type": "m.room.message", "origin_server_ts": 1, "content": [String: Any](),
                      "unsigned": ["m.relations": ["m.thread": ["count": replies.count, "latest_event": replies[replies.count - 1]]]]] as [String: Any]
                 }]
             case "replies":
                 let thread = path.components(separatedBy: "/relations/").last?.components(separatedBy: "/").first?.removingPercentEncoding
-                answer = ["chunk": events.filter { root($0) == thread && !deleted.contains(self.id($0)) }.reversed().map { $0 }]
+                answer = ["chunk": events.filter { root($0) == thread && !isDeleted($0, in: id) }.reversed().map { $0 }]
             case "highlights":
                 let all = rooms.filter { !muted.contains($0.key) }.flatMap { room, events in
                     events.filter { (($0["content"] as? [String: Any])?["m.mentions"] as? [String: Any])?["user_ids"] != nil }.map { (room, $0) }
                 }.sorted { time($0.1) > time($1.1) }
-                answer = ["notifications": all.map { ["room_id": $0.0, "ts": time($0.1), "event": served($0.1), "actions": ["notify"], "read": false] as [String: Any] }]
+                answer = ["notifications": all.map { ["room_id": $0.0, "ts": time($0.1), "event": served($0.1, in: $0.0), "actions": ["notify"], "read": false] as [String: Any] }]
             case "event":
                 let wanted = path.components(separatedBy: "/event/").last?.removingPercentEncoding
                 guard let event = events.first(where: { self.id($0) == wanted }) else { throw Refusal(status: 404) }
-                answer = served(event)
+                answer = served(event, in: id)
             default: throw Refusal(status: 404)
             }
             return try JSONSerialization.data(withJSONObject: answer)
         }
 
         /// The token is the number of events before the page.
-        private func page(_ events: [[String: Any]], before: Int, filter: String) -> [String: Any] {
+        private func page(_ events: [[String: Any]], in room: String, before: Int, filter: String) -> [String: Any] {
             let types = (try? JSONSerialization.jsonObject(with: Data(filter.utf8)) as? [String: Any])?["types"] as? [String] ?? []
             var end = before, chunk: [[String: Any]] = []
             while end > 0, chunk.count < 50 {
                 end -= 1
-                if types.contains(events[end]["type"] as? String ?? "") { chunk.append(served(events[end])) }
+                if types.contains(events[end]["type"] as? String ?? "") { chunk.append(served(events[end], in: room)) }
             }
             return end == 0 ? ["chunk": chunk] : ["chunk": chunk, "end": "\(end)"]
         }
@@ -101,7 +104,7 @@ final class ChatNewsRoomAskTests: XCTestCase {
             var answers: [String: Any] = [:]
             for (id, events) in rooms where sent[id] ?? 0 < events.count {
                 let start = max(sent[id] ?? 0, events.count - 20)
-                var value: [String: Any] = ["timeline": events[start...].map(served), "limited": start > sent[id] ?? 0, "prev_batch": "\(start)"]
+                var value: [String: Any] = ["timeline": events[start...].map { served($0, in: id) }, "limited": start > sent[id] ?? 0, "prev_batch": "\(start)"]
                 if sent[id] == nil {
                     value["initial"] = true
                     value["required_state"] = [["event_id": "$0", "sender": ChatNewsRoomAskTests.me, "type": "m.room.member",
@@ -318,6 +321,34 @@ final class ChatNewsRoomAskTests: XCTestCase {
         await loader.refresh()
         XCTAssertEqual(store.mark(roomID: "!b:x"), .dot, "nobody knows where it stood")
         XCTAssertEqual(store.newCount(roomID: "!b:x", root: nil), 5)
+    }
+
+    /// An edit of mine is no post of mine: not alive, not deleted later, not deleted before it came.
+    /// Nor is it where the room is known back to: the posts above it are still asked for.
+    func testMyOwnEditReadsNothing() async {
+        let edit = Self.event(101, by: Self.me, content: ["m.relates_to": ["rel_type": "m.replace", "event_id": "$2"]])
+        let start = [Self.event(1), Self.event(2, by: Self.me)] + (3...100).map { Self.event($0) } + [edit]
+        for (name, deletion) in [("alive", 0), ("later", 1), ("before", 2)] {
+            let id = "!\(name):x"
+            server.add(start + (deletion == 2 ? [Self.deletion(102, of: 101)] : []) + (103...140).map { Self.reaction($0, to: 100) }, to: id)
+        }
+        // The same with the edit and what it changed among the newest events.
+        server.add([Self.event(1), Self.event(2)] + [Self.event(3, by: Self.me), Self.event(4), Self.event(5, by: Self.me, content: ["m.relates_to": [
+            "rel_type": "m.replace", "event_id": "$3"]])], to: "!short:x")
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertEqual(store.newCount(roomID: "!short:x", root: nil), 1)
+        server.add([Self.deletion(141, of: 101)], to: "!later:x")
+        server.add([Self.deletion(6, of: 5)], to: "!short:x")
+        await loader.refresh()
+        XCTAssertEqual(store.mark(roomID: "!short:x"), .dot)
+        XCTAssertEqual(store.newCount(roomID: "!short:x", root: nil), 1)
+        for id in ["!alive:x", "!later:x", "!before:x"] {
+            XCTAssertEqual(store.mark(roomID: id), .dot, id)
+            await loader.want(.init(roomID: id, root: nil))
+            XCTAssertEqual(store.newCount(roomID: id, root: nil), 98, id)
+            XCTAssertEqual(store.opening(roomID: id, root: nil), .firstNew("$3"), id)
+        }
     }
 
     /// A receipt of the room on a post of a thread is refused.

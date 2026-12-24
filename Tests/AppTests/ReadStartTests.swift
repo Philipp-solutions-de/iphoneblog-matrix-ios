@@ -52,6 +52,7 @@ final class ReadStartTests: XCTestCase {
         let after = [Event(id: "$gone", sender: "@a:x", type: "m.room.message", isDeleted: true),
                      Event(id: "$1", sender: "@a:x", type: "m.room.message"),
                      Event(id: "$mine", sender: me, type: "m.room.message", isDeleted: true),
+                     Event(id: "$edit", sender: me, type: "m.room.message", relType: "m.replace"),
                      Event(id: "$2", sender: "@a:x", type: "m.room.message")]
         XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$1")
     }
