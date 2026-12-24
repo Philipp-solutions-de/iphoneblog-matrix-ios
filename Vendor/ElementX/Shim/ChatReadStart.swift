@@ -74,12 +74,15 @@ public final class ChatReadStart: @unchecked Sendable {
         /// `m.relates_to.rel_type`: a thread reply (`m.thread`) or an edit (`m.replace`) is not a
         /// message of the room's own timeline.
         public let relType: String?
+        /// Its content is gone, and with it the thread it was in.
+        public let isDeleted: Bool
 
-        public init(id: String, sender: String, type: String, relType: String? = nil) {
+        public init(id: String, sender: String, type: String, relType: String? = nil, isDeleted: Bool = false) {
             self.id = id
             self.sender = sender
             self.type = type
             self.relType = relType
+            self.isDeleted = isDeleted
         }
 
         static let messageTypes: Set<String> = ["m.room.message", "m.room.encrypted", "m.sticker",
@@ -87,7 +90,7 @@ public final class ChatReadStart: @unchecked Sendable {
 
         /// A message the room's timeline shows as a row of its own.
         var isMessage: Bool {
-            Self.messageTypes.contains(type) && relType != "m.thread" && relType != "m.replace"
+            !isDeleted && Self.messageTypes.contains(type) && relType != "m.thread" && relType != "m.replace"
         }
     }
 
@@ -176,7 +179,8 @@ public final class ChatReadStart: @unchecked Sendable {
               let body = try? JSONDecoder().decode(ContextResponse.self, from: answer.data) else { return nil }
         return (body.events_after ?? []).compactMap { raw -> Event? in
             guard let id = raw.event_id, let sender = raw.sender, let type = raw.type else { return nil }
-            return Event(id: id, sender: sender, type: type, relType: raw.content?.relates_to?.rel_type)
+            return Event(id: id, sender: sender, type: type, relType: raw.content?.relates_to?.rel_type,
+                         isDeleted: raw.unsigned?.redacted_because != nil)
         }
     }
 
@@ -192,6 +196,11 @@ public final class ChatReadStart: @unchecked Sendable {
             let sender: String?
             let type: String?
             let content: Content?
+            struct Unsigned: Decodable {
+                struct Redaction: Decodable {}
+                let redacted_because: Redaction?
+            }
+            let unsigned: Unsigned?
         }
         let events_after: [Raw]?
     }

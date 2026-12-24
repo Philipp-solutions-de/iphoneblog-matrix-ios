@@ -47,6 +47,15 @@ final class ReadStartTests: XCTestCase {
         XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$1")
     }
 
+    /// My own deleted one may have been a thread's: it reads nothing. Nobody's deleted one is new.
+    func testADeletedPostIsNoPlaceAndReadsNothing() {
+        let after = [Event(id: "$gone", sender: "@a:x", type: "m.room.message", isDeleted: true),
+                     Event(id: "$1", sender: "@a:x", type: "m.room.message"),
+                     Event(id: "$mine", sender: me, type: "m.room.message", isDeleted: true),
+                     Event(id: "$2", sender: "@a:x", type: "m.room.message")]
+        XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$1")
+    }
+
     // The newest receipt as the position: ReadState.readEvent (ios#446), ReadStateTests.
 
     /// The server could not be asked (ios#551, C23): only a room known to have nothing new opens at

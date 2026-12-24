@@ -101,9 +101,9 @@ final class ChatNewsFeedTests: XCTestCase {
             event(5, content: [:], more: ["unsigned": ["redacted_because": ["event_id": "$6"]]]),
         ])
         let all = feed.rooms[room]?.posts ?? []
-        XCTAssertEqual(all.map(\.isImported), [true, false, false, false, false])
-        XCTAssertEqual(all.map(\.mentionsMe), [false, true, false, true, false])
-        XCTAssertEqual(all.map(\.isDeleted), [false, false, false, false, true])
+        XCTAssertEqual(all.map(\.id), ["$1", "$2", "$3", "$4"], "deleted before it was seen: nobody knows where it stood")
+        XCTAssertEqual(all.map(\.isImported), [true, false, false, false])
+        XCTAssertEqual(all.map(\.mentionsMe), [false, true, false, true])
     }
 
     /// C8, live: the redaction comes after the post. A deleted reply no longer says which thread it was in.

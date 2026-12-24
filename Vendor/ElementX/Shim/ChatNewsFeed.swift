@@ -510,6 +510,9 @@ public nonisolated struct ChatNewsFeed {
         }
 
         let relation = content["m.relates_to"] as? [String: Any], target = relation?["event_id"] as? String
+        // Deleted before it was seen here, and the server no longer says where it stood: in the room
+        // it would read what is above it when it is mine, and a receipt on a thread's is refused.
+        if isDeleted, known == nil, relation == nil { return }
         var root = known, isAbout = false
         switch relation?["rel_type"] as? String {
         case "m.thread": root = target
