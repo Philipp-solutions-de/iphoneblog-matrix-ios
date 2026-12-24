@@ -13,6 +13,7 @@ final class CuttableProxy {
     private var open: [ObjectIdentifier: [NWConnection]] = [:]
     private var isCut = false
     private var refused: String?
+    private var refusedCount = 0
 
     struct Failed: Error { let why: String }
 
@@ -40,6 +41,8 @@ final class CuttableProxy {
     func cut() { queue.sync { isCut = true; closeAll() } }
     /// Requests whose text contains `part` break; the others pass.
     func refuse(_ part: String) { queue.sync { refused = part } }
+    /// How many requests `refuse` has broken.
+    var refusals: Int { queue.sync { refusedCount } }
     /// The network is back.
     func restore() { queue.sync { isCut = false; refused = nil } }
     func stop() { queue.sync { closeAll(); listener.cancel() } }
@@ -63,7 +66,7 @@ final class CuttableProxy {
     private func pass(from: NWConnection, to: NWConnection, id: ObjectIdentifier, isRequest: Bool) {
         from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isDone, error in
             guard let self else { return }
-            if isRequest, let refused, let data, data.range(of: Data(refused.utf8)) != nil { close(id); return }
+            if isRequest, let refused, let data, data.range(of: Data(refused.utf8)) != nil { refusedCount += 1; close(id); return }
             if let data, !data.isEmpty { to.send(content: data, completion: .contentProcessed { _ in }) }
             if isDone || error != nil { close(id); return }
             pass(from: from, to: to, id: id, isRequest: isRequest)

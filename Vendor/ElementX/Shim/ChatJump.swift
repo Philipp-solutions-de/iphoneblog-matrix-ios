@@ -170,6 +170,13 @@ public final class ChatJumpLight {
     /// Each lit message's last landing: several new ones light up together (C21).
     private var landings: [String: Landing] = [:]
 
+    #if DEBUG
+    /// UI tests: how often each message has lit up on screen, since the light itself is gone
+    /// before a test can look (MainView, C21).
+    public private(set) var lit: [String: Int] = [:]
+    func didLight(_ eventID: String) { lit[eventID, default: 0] += 1 }
+    #endif
+
     public init() { }
 
     public func land(on eventID: String, at date: Date = .now) {
@@ -210,6 +217,9 @@ struct ChatJumpFlash: View {
         let landing = ChatJumpLight.shared.landing(on: eventID)
         guard ChatJumpLight.lights(landing, eventID: eventID, seen: lit) else { return }
         lit = landing?.number
+        #if DEBUG
+        ChatJumpLight.shared.didLight(eventID)
+        #endif
     }
 }
 

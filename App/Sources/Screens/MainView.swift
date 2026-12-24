@@ -192,6 +192,15 @@ struct MainView: View {
                     .accessibilityIdentifier("debug.badges")
             }
         }
+        // Which messages have lit up, and how often: the light is gone before a test can look
+        // (IPHONEBLOG_EXPOSE_LIGHTS=1).
+        .overlay(alignment: .topLeading) {
+            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_LIGHTS") {
+                Text("lit " + ChatJumpLight.shared.lit.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " "))
+                    .font(.system(size: 1)).lineLimit(1).frame(maxWidth: 100).opacity(0.02)
+                    .accessibilityIdentifier("debug.lights")
+            }
+        }
         // What the Picture in Picture window's "back to the app" does, a button of the system's
         // that the simulators do not offer everywhere: the UI test posts this notification
         // (IPHONEBLOG_EXPOSE_RESTORE=1).

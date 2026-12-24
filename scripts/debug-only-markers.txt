@@ -14,6 +14,8 @@ beta test gate cookie set
 iphoneblog-ui-test-start
 # MainView.swift: the UI tests' way back from Picture in Picture (hub#171)
 IPHONEBLOG_EXPOSE_RESTORE
+# MainView.swift: which messages have lit up, for the UI test (ios#551)
+IPHONEBLOG_EXPOSE_LIGHTS
 # BrandVideoPlayer.swift: the controls stay for the UI tests (hub#170)
 IPHONEBLOG_KEEP_VIDEO_CONTROLS
 # Mediathek.swift: the UI tests' compact window on an iPad
