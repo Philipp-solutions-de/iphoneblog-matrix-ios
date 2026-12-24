@@ -23,7 +23,7 @@ final class ThreadCardsUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS %@", text)).firstMatch
     }
 
-    /// Each "Zeile n" in the tree and its top edge, from one look at the screen.
+    /// Every text on screen, for a failed test's message.
     private func onScreen(_ app: XCUIApplication) -> [String] {
         guard let screen = try? app.snapshot() else { return ["no snapshot"] }
         var found: [String] = []
@@ -35,6 +35,7 @@ final class ThreadCardsUITests: XCTestCase {
         return found
     }
 
+    /// Each "Zeile n" in the tree and its top edge, from one look at the screen.
     private func lines(_ app: XCUIApplication, _ stamp: Int) throws -> [String: CGFloat] {
         var found: [String: CGRect] = [:]
         func walk(_ node: XCUIElementSnapshot) {
