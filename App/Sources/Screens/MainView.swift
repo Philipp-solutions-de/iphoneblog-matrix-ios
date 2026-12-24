@@ -75,7 +75,7 @@ struct MainView: View {
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.threadsMark)", redFirst: router.threadsMark != .none))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.threadsMark)", threadsMarked: router.threadsMark != .none))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
@@ -241,7 +241,9 @@ struct MainView: View {
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
             if let session, router.wide {
-                Tab(Self.roomForBadge("Foyer", wide: true), systemImage: "sofa", value: Router.Tab.foyer) {
+                // Foyer has no badge: in portrait its room goes to Threads' mark when there is one,
+                // else "Für dich" had no place in the bar (ios#551).
+                Tab(Self.roomForBadge("Foyer", wide: router.threadsMark == .none), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
                 Tab(Self.roomForBadge("Threads", wide: router.threadsMark != .none), systemImage: "bubble.left.and.text.bubble.right",

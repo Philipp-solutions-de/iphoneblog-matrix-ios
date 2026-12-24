@@ -266,6 +266,12 @@ struct TestServer {
                           body: ["conditions": conditions, "actions": ["notify", ["set_tweak": "sound", "value": "default"]]])
     }
 
+    /// Only mentions in this room notify the member from now on.
+    func mentionsOnly(in room: String) throws {
+        let id = room.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? room
+        _ = try Self.call(base, "/_matrix/client/v3/pushrules/global/room/\(id)", method: "PUT", token: token, body: ["actions": []])
+    }
+
     /// Removes a push rule if it is there.
     func deleteRule(_ kind: String, _ ruleID: String) {
         let id = ruleID.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? ruleID

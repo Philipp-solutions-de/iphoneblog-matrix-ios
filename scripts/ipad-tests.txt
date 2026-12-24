@@ -67,3 +67,6 @@ ThreadNameUITests/testARenameLeavesALineInTheThread
 
 # A thread's news marks the Foyer's row and the Threads tab, and goes when it is read (ios#551)
 RedDotsUITests/testC02AndC11AReplyMarksRoomAndThreadsUntilItIsRead
+
+# The marks in the iPad's bar: every tab still fits, and each badge has its colour (ios#551)
+TabMarksUITests/testTheMarksFitInTheBarAndKeepTheirColours

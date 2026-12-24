@@ -1,0 +1,52 @@
+@testable import iphoneblog
+import UIKit
+import XCTest
+
+/// The iPad's bar draws its badges itself, and they are painted where they stand: Threads' mark
+/// red, Für dich's count teal (ios#551).
+@MainActor
+final class TabBadgePaintTests: XCTestCase {
+    private class FakeBarBadgeView: UIView { }
+    /// Named like the view TabBadgeTint itself puts behind the tabs: "Badge" is in its name, too.
+    private final class FakeHost<Content>: UIView { }
+    private struct BadgeTint { }
+
+    /// A tab as the bar draws it: its title, and the badge beside it.
+    private func tab(_ title: String, x: CGFloat, count: String = "", in bar: UIView) -> UIView {
+        let item = UIView(frame: CGRect(x: x, y: 0, width: 90, height: 40)), label = UILabel(), badge = FakeBarBadgeView(), number = UILabel()
+        label.text = title
+        number.text = count
+        badge.frame = CGRect(x: 72, y: 0, width: 18, height: 18)
+        badge.backgroundColor = .orange
+        badge.addSubview(number)
+        item.addSubview(label)
+        item.addSubview(badge)
+        bar.addSubview(item)
+        return badge
+    }
+
+    private func window() -> (UIView, host: UIView) {
+        let window = UIView(frame: CGRect(x: 0, y: 0, width: 800, height: 60))
+        let host = FakeHost<BadgeTint>(frame: window.bounds)
+        host.backgroundColor = .clear
+        window.addSubview(host)
+        return (window, host)
+    }
+
+    func testThreadsIsRedAndForYouTeal() {
+        let (window, host) = window()
+        let threads = tab("Threads\u{2002}", x: 400, count: "3", in: window), forYou = tab("Für dich\u{2002}", x: 500, count: "3", in: window)
+        TabBadgeTint.TintView.paintBadges(in: window, colour: .green, threads: .red)
+        XCTAssertEqual(threads.backgroundColor, .red)
+        XCTAssertEqual(forYou.backgroundColor, .green)
+        XCTAssertNotEqual(host.tintColor, .red, "its own view is no badge")
+    }
+
+    /// Alone it is the first badge, and still not Threads'.
+    func testForYouAloneIsTeal() {
+        let (window, _) = window()
+        let forYou = tab("Für dich\u{2002}", x: 500, count: "3", in: window)
+        TabBadgeTint.TintView.paintBadges(in: window, colour: .green, threads: .red)
+        XCTAssertEqual(forYou.backgroundColor, .green)
+    }
+}

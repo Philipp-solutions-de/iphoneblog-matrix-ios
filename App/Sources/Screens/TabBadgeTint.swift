@@ -9,19 +9,19 @@ struct TabBadgeTint: UIViewRepresentable {
     let isOne: Bool
     /// The counts shown: a change repaints, as the iPad's bar draws a new badge in its own red.
     var counts = ""
-    /// The iPad: Threads has a mark, chat news and so red (ios#551). It stands left of Für dich.
-    var redFirst = false
+    /// The iPad: Threads has a mark, chat news and so red (ios#551).
+    var threadsMarked = false
 
     func makeUIView(context: Context) -> TintView { TintView() }
 
     func updateUIView(_ view: TintView, context: Context) {
         view.isOne = isOne
-        view.redFirst = redFirst
+        view.threadsMarked = threadsMarked
         view.apply()
     }
 
     final class TintView: UIView {
-        var isOne = false, redFirst = false
+        var isOne = false, threadsMarked = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -65,7 +65,7 @@ struct TabBadgeTint: UIViewRepresentable {
                     for delay in [0.0, 0.3, 0.8, 1.6, 3.0] {
                         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak window] in
                             guard let self, let window else { return }
-                            Self.paintBadges(in: window, colour: colour, first: redFirst ? UIColor(Theme.oneRed) : colour)
+                            Self.paintBadges(in: window, colour: colour, threads: threadsMarked ? UIColor(Theme.oneRed) : colour)
                         }
                     }
                 }
@@ -77,14 +77,32 @@ struct TabBadgeTint: UIViewRepresentable {
             UIColor(title == Self.oneTitle ? Theme.oneAccent : Theme.badge)
         }
 
-        /// Every badge in the window: its fill in our colour, the leftmost one's in `first`.
-        static func paintBadges(in window: UIView, colour: UIColor, first: UIColor) {
-            let badges = badges(in: window).sorted { $0.convert($0.bounds, to: window).minX < $1.convert($1.bounds, to: window).minX }
-            for (index, badge) in badges.enumerated() { paintFill(of: badge, colour: index == 0 ? first : colour) }
+        /// Every badge in the window: its fill in our colour, the one on Threads in `threads`.
+        static func paintBadges(in window: UIView, colour: UIColor, threads: UIColor) {
+            for badge in badges(in: window) {
+                paintFill(of: badge, colour: title(beside: badge)?.hasPrefix("Threads") == true ? threads : colour)
+            }
+        }
+
+        /// The title of the tab a badge stands on: the nearest text around it that is not its own.
+        private static func title(beside badge: UIView) -> String? {
+            func text(in view: UIView) -> String? {
+                if view === badge { return nil }
+                if let text = (view as? UILabel)?.text, !text.isEmpty { return text }
+                return view.subviews.lazy.compactMap(text).first
+            }
+            var around = badge.superview
+            while let view = around {
+                if let title = text(in: view) { return title }
+                around = view.superview
+            }
+            return nil
         }
 
         private static func badges(in view: UIView) -> [UIView] {
-            if String(describing: type(of: view)).localizedCaseInsensitiveContains("badge") { return view.isHidden ? [] : [view] }
+            // SwiftUI's hosting views name what they hold, TabBadgeTint too ("…Host<…TabBadgeTint>").
+            let name = String(describing: type(of: view))
+            if name.localizedCaseInsensitiveContains("badge"), !name.contains("<") { return view.isHidden ? [] : [view] }
             return view.subviews.flatMap(badges)
         }
 
