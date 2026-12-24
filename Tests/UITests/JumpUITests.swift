@@ -57,6 +57,7 @@ final class JumpUITests: XCTestCase {
         try tapQuote(app, of: 12, stamp)
         XCTAssertNotNil(waitFor(app, 12, stamp), "the jump did not reach the long message")
         sleep(2)
+        XCTAssertFalse(app.buttons["thread.header"].exists, "the tap on the quote of the long message opened a thread, too")
         let long = try XCTUnwrap(waitFor(app, 12, stamp), "the long message went away again")
         attach(app, "jump-long")
         XCTAssertGreaterThan(long.row.height, long.visible.height, "the long message fits, the test proves nothing")

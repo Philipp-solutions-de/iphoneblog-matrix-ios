@@ -16,8 +16,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
     @Environment(\.focussedEventID) private var focussedEventID
     @ObservedObject private var uploads = ChatUploadProgress.shared
     @Environment(\.openURL) private var parentOpenURL
-    /// When a link or mention in this message was last tapped: that tap is not a thread tap.
-    @State private var linkTappedAt: Date?
+    /// A tap on a quote, a link or a mention in this message is not a thread tap.
+    @State private var taps = ChatRowTaps()
     /// Where the reaction button is, for its popover (Shim/QuickReactions.swift).
     @State private var reactButtonFrame = CGRect.zero
 
@@ -266,7 +266,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("row-quote")
                     .onTapGesture {
-                        linkTappedAt = .now // a jump to the quoted message, not this one's thread too
+                        taps.linkTapped() // a jump to the quoted message, not this one's thread too
                         context.send(viewAction: .focusOnEventID(replyDetails.eventID))
                     }
             }
@@ -307,7 +307,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         // alongside it; a link or mention it opened (through openURL, recorded here) wins.
         // Pictures and videos keep their own tap (the preview).
         .environment(\.openURL, OpenURLAction { url in
-            linkTappedAt = .now
+            taps.linkTapped()
             parentOpenURL(url)
             return .handled
         })
@@ -355,8 +355,10 @@ struct TimelineItemRowStylerView<Content: View>: View {
         guard !context.viewState.timelineKind.isThread, !isMessageSelectionActive,
               timelineItem.canBeRepliedTo else { return }
         // The text view reports a link on touch-up too; give it a moment to do so.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            if let linkTappedAt, Date.now.timeIntervalSince(linkTappedAt) < 0.6 { return }
+        let tapped = ContinuousClock.now
+        Task {
+            try? await Task.sleep(for: ChatRowTaps.wait)
+            guard taps.opensThread(tappedAt: tapped) else { return }
             context.send(viewAction: .displayThread(itemID: timelineItem.id))
         }
     }
