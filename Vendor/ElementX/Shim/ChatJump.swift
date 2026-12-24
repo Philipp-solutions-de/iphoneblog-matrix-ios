@@ -101,12 +101,17 @@ public final class ChatJump {
         let rows = tableView.indexPathsForVisibleRows ?? []
         guard let row = rows.last(where: { tableView.rectForRow(at: $0).maxY <= top + 1 }) ?? rows.last,
               let item = source.itemIdentifier(for: row) else { return nil }
-        let distance = tableView.rectForRow(at: row).maxY - offset
+        var edge = tableView.rectForRow(at: row).maxY
+        var distance = edge - offset
         // By its item: all rows grow at once, and the row may be off the screen by now, its cell gone.
         let place: () -> CGFloat? = { [weak tableView, weak source] in
             guard let tableView, !tableView.isTracking, !tableView.isDecelerating,
                   let row = source?.indexPath(for: item) else { return nil }
-            let goal = tableView.rectForRow(at: row).maxY - distance
+            let now = tableView.rectForRow(at: row).maxY
+            // Moved while nothing grew below it: the keyboard opened, or the field got a line. That stays.
+            if now == edge { distance = now - tableView.contentOffset.y }
+            edge = now
+            let goal = now - distance
             return abs(goal - tableView.contentOffset.y) > 0.5 ? goal : nil
         }
         // Rows that grow later: some just off the screen, names and faces that load. Core Animation

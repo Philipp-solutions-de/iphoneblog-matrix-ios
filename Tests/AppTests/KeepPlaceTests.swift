@@ -122,6 +122,17 @@ final class KeepPlaceTests: XCTestCase {
         XCTAssertLessThan(furthest, 2, "the top row jumped on the way")
     }
 
+    /// The keyboard opens in the same moment and the table moves with it: that is no row's doing.
+    func testAMoveOfTheTableStays() async throws {
+        let moved = Task {
+            try await Task.sleep(for: .milliseconds(700))
+            table.contentOffset.y += 200
+        }
+        let by = try await growth(from: 1200, keeping: true)
+        try await moved.value
+        XCTAssertEqual(try XCTUnwrap(by, "the top row has left the screen"), 200, accuracy: 1)
+    }
+
     /// The test's own check: without the hold, the rows that grow push it away.
     func testWithoutItTheTopMessageLeaves() async throws {
         let moved = try await growth(from: 1200, keeping: false)
