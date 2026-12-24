@@ -44,10 +44,13 @@ final class KeepPlaceTests: XCTestCase {
         try await super.setUp()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        // Clear of the status bar: its inset came at any moment of a test.
+        window.frame = CGRect(x: 0, y: 100, width: 390, height: 700)
         let controller = UIViewController()
         table = UITableView(frame: window.bounds)
         table.transform = CGAffineTransform(scaleX: 1, y: -1)
+        // The composer, as the timeline has it (TimelineTableViewController.applyBottomInset).
+        table.contentInset.top = 62
         table.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         controller.view.addSubview(table)
         window.rootViewController = controller
@@ -135,6 +138,28 @@ final class KeepPlaceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(by, "the top row has left the screen"), 200, accuracy: 1)
     }
 
+    /// The table moves to rows it has not measured yet: they get their real height in the same turn,
+    /// and the move stays all the same.
+    func testAMoveToRowsNotMeasuredYetStays() async throws {
+        table.layoutIfNeeded()
+        table.contentOffset.y = 1200
+        table.layoutIfNeeded()
+        jump = ChatJump(tableView: table) { _ in nil } bars: { (0, 0) }
+        model.grown = true
+        ChatJump.keepPlaces { model.objectWillChange.send() }
+        try await Task.sleep(for: .milliseconds(500))
+        let rows = try XCTUnwrap(table.indexPathsForVisibleRows)
+        let item = try XCTUnwrap(source.itemIdentifier(for: rows[rows.count / 2]))
+        func top() throws -> CGFloat {
+            table.contentOffset.y + table.bounds.height - table.rectForRow(at: try XCTUnwrap(source.indexPath(for: item))).maxY
+        }
+        let before = try top(), height = table.contentSize.height
+        table.contentOffset.y -= 200
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNotEqual(table.contentSize.height, height, "no row got a new height, the test shows nothing")
+        XCTAssertEqual(try top() - before, -200, accuracy: 1)
+    }
+
     /// The timeline puts its first unread message in its place (settleStart) and a row below grows
     /// in the same turn: the hold keeps the new place, it does not go back to the old one.
     func testAPlaceTheTimelineTakesStaysWhileARowGrows() async throws {
@@ -183,6 +208,7 @@ final class KeepPlaceTests: XCTestCase {
 
     func testAtTheNewestMessageThatOneStays() async throws {
         let newest = -table.adjustedContentInset.top
+        XCTAssertEqual(newest, -62)
         let moved = try await growth(from: newest, keeping: true)
         XCTAssertNil(moved, "the rows above did not move up")
         XCTAssertEqual(table.contentOffset.y, newest, accuracy: 1)

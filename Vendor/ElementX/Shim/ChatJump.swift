@@ -125,6 +125,12 @@ public final class ChatJump {
             let goal = now - distance
             return abs(goal - tableView.contentOffset.y) > 0.5 ? goal : nil
         }
+        // Before the table lays out: it has moved and no row has changed yet, so the move is its own.
+        // The rows that come on screen with it get their real height only in the layout.
+        let look: () -> Void = { [weak tableView, weak source] in
+            guard let tableView, let row = source?.indexPath(for: item), tableView.rectForRow(at: row).maxY == edge else { return }
+            distance = edge - tableView.contentOffset.y
+        }
         takePlace = { [weak tableView, weak source] in
             guard let tableView, let row = source?.indexPath(for: item) else { return }
             edge = tableView.rectForRow(at: row).maxY
@@ -138,9 +144,13 @@ public final class ChatJump {
             MainActor.assumeIsolated {
                 guard let tableView, !tableView.isTracking, !tableView.isDecelerating else { return }
                 UIView.performWithoutAnimation {
-                    tableView.layoutIfNeeded()
-                    guard let goal = place() else { return }
-                    tableView.contentOffset.y = goal
+                    look()
+                    // More than once: rows that come on screen as it goes back grow too.
+                    for _ in 0..<4 {
+                        tableView.layoutIfNeeded()
+                        guard let goal = place() else { return }
+                        tableView.contentOffset.y = goal
+                    }
                     tableView.layoutIfNeeded()
                 }
             }
