@@ -180,6 +180,45 @@ final class ChatNewsThreadAskTests: XCTestCase {
         XCTAssertEqual(opening(1002), .firstNew("$2020"))
     }
 
+    // MARK: A room not loaded back to its first event
+
+    /// The thread's newest reply is among the room's latest events, its other new ones are further
+    /// up than the room was read: the first load stops before them.
+    private func threadWithRepliesFurtherUp(mention: Bool) {
+        server.threads[1001] = [Self.event(2010, in: 1001, mentions: mention), Self.event(2011, in: 1001), Self.event(3000, in: 1001)]
+        server.start = [Self.event(2990, by: Self.me), Self.event(3000, in: 1001)]
+        server.gap = [Self.event(2011, in: 1001), Self.event(2010, in: 1001, mentions: mention)]
+    }
+
+    func testAtTheFirstLoadAThreadIsNotCompleteBecauseItsNewestReplyIsHere() async {
+        threadWithRepliesFurtherUp(mention: true)
+        await loader().refresh()
+        XCTAssertEqual(newCount(1001), 3)
+        XCTAssertEqual(mark(1001), .mentions(1))
+        XCTAssertEqual(opening(1001), .firstNew("$2010"))
+    }
+
+    /// The same where the room's own pages were read, and stopped at my own post.
+    func testAtTheFirstLoadAThreadIsNotCompleteWhereTheRoomsPagesStop() async {
+        threadWithRepliesFurtherUp(mention: true)
+        server.start = [Self.event(3000, in: 1001)]
+        server.gap = (0..<49).map { Self.event(2999 - $0) } + [Self.event(2900, by: Self.me)] + server.gap
+        await loader().refresh()
+        XCTAssertEqual(newCount(1001), 3)
+        XCTAssertEqual(mark(1001), .mentions(1))
+    }
+
+    func testAtTheFirstLoadTheRepliesFurtherUpKeepTheDotWhenTheNewestIsDeleted() async {
+        threadWithRepliesFurtherUp(mention: false)
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertEqual(mark(1001), .dot)
+        server.later = [answer([deletion(3001, of: 3000)])]
+        await loader.refresh()
+        XCTAssertEqual(mark(1001), .dot)
+        XCTAssertEqual(newCount(1001), 2)
+    }
+
     /// C4: my own post reads everything before it.
     func testMyOwnNewestReplyNeedsNoAsking() async {
         away(60)
