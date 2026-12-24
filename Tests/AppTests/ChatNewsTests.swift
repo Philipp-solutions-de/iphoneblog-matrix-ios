@@ -580,6 +580,8 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual(news.mark(of: room), .none)
         XCTAssertEqual(news.threadsMark([room]), .none)
         XCTAssertEqual(news.threadsWithNews(in: room), [])
+        // Nor does it count: while something does, the app keeps looking for what clears it (StoreLook).
+        XCTAssertEqual(news.newCount(in: room, root: room.threads[0].root), 0)
     }
 
     /// The receipt's event lies in or before the gap and is not loaded: its time decides, and where

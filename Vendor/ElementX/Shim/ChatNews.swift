@@ -266,7 +266,7 @@ public nonisolated struct ChatNews: Sendable {
 
     /// The number on "Zum Ende springen".
     public func newCount(in room: Room, root: String? = nil) -> Int {
-        newPosts(root: root, posts(root, in: room), in: room).count
+        room.isMember ? newPosts(root: root, posts(root, in: room), in: room).count : 0
     }
 
     public func opening(_ room: Room, root: String? = nil, loaded: Loaded = .toReadPosition) -> Opening {
