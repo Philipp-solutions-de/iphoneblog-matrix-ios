@@ -272,6 +272,42 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertTrue(waitFor(5) { app.tabBars.buttons["Blog"].isSelected }, "back did not return to the Blog tab")
     }
 
+    /// Back from a hit the hits are still there; the search button from another tab starts a new
+    /// search: an empty field with the keyboard up and no hits (hub#207, Thorsten 2026-12-24).
+    func testTheSearchButtonFromAnotherTabStartsEmpty() throws {
+        let app = launch()
+        search(app, "akku")
+        let post = hits(app, containing: "Beitrag 1 ").firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit")
+        post.tap()
+        XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open over the search")
+        swipeBack(app)
+        XCTAssertTrue(waitFor(5) { !self.postPage(app).exists }, "the back swipe did not close the post")
+        XCTAssertTrue(post.waitForExistence(timeout: 5), "back from the post: the hits went")
+        XCTAssertEqual(app.searchFields.firstMatch.value as? String, "akku", "back from the post: the word went")
+        attach(app, "site-search-207-back-to-hits")
+
+        // Another tab: the search's own back button (the keyboard hides the tab bar on iPhone).
+        let field = app.searchFields.firstMatch
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
+        let back = app.buttons["site-search.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "no back button")
+        back.tap()
+        let blog = app.tabBars.buttons["Blog"]
+        XCTAssertTrue(waitFor(5) { blog.isSelected }, "back did not return to the Blog tab")
+
+        let searchesBefore = try searches().count
+        searchTab(app).tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field")
+        XCTAssertTrue(waitFor(5) { app.keyboards.firstMatch.exists }, "the keyboard is not up")
+        let text = field.value as? String ?? ""
+        XCTAssertTrue(text.isEmpty || text == field.placeholderValue, "the old word is still in the field: \(text)")
+        XCTAssertFalse(hits(app).firstMatch.exists, "the old hits are still there")
+        XCTAssertFalse(postPage(app).exists, "a post lies over the new search")
+        XCTAssertEqual(try searches().count, searchesBefore, "the new search asked for something")
+        attach(app, "site-search-207-new-search")
+    }
+
     /// Dark mode, few hits and many (screenshots for the design round).
     func testDarkMode() throws {
         let app = launch(appearance: "dark")
