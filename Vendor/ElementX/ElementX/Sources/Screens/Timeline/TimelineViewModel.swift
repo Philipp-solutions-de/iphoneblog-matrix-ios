@@ -51,8 +51,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     
     private var currentUserProxy: RoomMemberProxyProtocol?
     
-    private var paginateBackwardsTask: Task<Void, Never>?
-    private var paginateForwardsTask: Task<Void, Never>?
+    // iphoneblog: instead of a task each (Shim/ChatPageRequest).
+    private let backwardsRequest = ChatPageRequest()
+    private let forwardsRequest = ChatPageRequest()
     @CancellableTask private var particleEffectTask: Task<Void, Never>?
     
     private let reactionEffectsStartDate = Date()
@@ -508,6 +509,10 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                 
                 switch callback {
                 case .updatedTimelineItems(let updatedItems, let isSwitchingTimelines):
+                    if isSwitchingTimelines { // iphoneblog
+                        backwardsRequest.timelineChanged()
+                        forwardsRequest.timelineChanged()
+                    }
                     buildTimelineViews(timelineItems: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                     reconcileSelection(with: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                     prepareIncomingReactionEffects(in: updatedItems)
@@ -680,38 +685,34 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     }
     
     private func paginateBackwards() {
-        guard paginateBackwardsTask == nil else {
-            return
-        }
-        
-        paginateBackwardsTask = Task { [weak self] in
+        backwardsRequest.ask { [weak self] in
             guard let self else {
-                return
+                return true
             }
             
             switch await timelineController.paginateBackwards(requestSize: Constants.backPaginationEventLimit) {
             case .failure:
                 displayErrorToast(L10n.errorFailedLoadingMessages)
+                return false
             default:
-                break
+                return true
             }
-            paginateBackwardsTask = nil
+        } lookAgain: { [weak self] in
+            self?.state.timelineState.pageChecks += 1
         }
     }
     
     private func paginateForwards() {
-        guard paginateForwardsTask == nil else {
-            return
-        }
-        
-        paginateForwardsTask = Task { [weak self] in
+        forwardsRequest.ask { [weak self] in
             guard let self else {
-                return
+                return true
             }
             
+            var succeeded = true
             switch await timelineController.paginateForwards(requestSize: Constants.paginationEventLimit) {
             case .failure:
                 displayErrorToast(L10n.errorFailedLoadingMessages)
+                succeeded = false
             default:
                 break
             }
@@ -720,7 +721,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                 focusLive()
             }
             
-            paginateForwardsTask = nil
+            return succeeded
+        } lookAgain: { [weak self] in
+            self?.state.timelineState.pageChecks += 1
         }
     }
     
