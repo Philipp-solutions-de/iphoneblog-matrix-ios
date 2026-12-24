@@ -438,9 +438,13 @@ final class NotificationPrefs: ObservableObject {
     @Published private(set) var mentions = true
     /// Each #one room's push mode; "Nur Erwähnungen" unless someone chose otherwise.
     @Published private(set) var roomModes: [String: ChannelMode] = [:]
-    /// `roomID|rootEventID` of every thread whose replies are all notifications (ios#418).
-    @Published private(set) var followedThreads: Set<String> = [] {
-        didSet { for screens in ChatScreens.all { screens.setFollowedThreads(followedThreads) } }
+    /// `roomID|rootEventID` of every thread whose replies are all notifications (ios#418). Nil
+    /// until the rules are read: the menus then grey the entry out (hub#197).
+    @Published private(set) var followedThreads: Set<String>? {
+        didSet {
+            guard let followedThreads else { return }
+            for screens in ChatScreens.all { screens.setFollowedThreads(followedThreads) }
+        }
     }
     @Published private(set) var hasLoaded = false
 
@@ -459,13 +463,25 @@ final class NotificationPrefs: ObservableObject {
     /// the choice counts over what is read.
     private var confirmed: [String: (mode: ChannelMode, at: Date)] = [:]
     /// The same for the thread switches, by `roomID|rootEventID`.
-    private var confirmedThreads: [String: (on: Bool, at: Date)] = [:]
+    private var confirmedThreads: [String: ThreadChoice] = [:]
+    /// Reads of the rules, numbered as they start: an answer that comes after a later read's is old.
+    private var readsStarted = 0
+    private var readTaken = 0
+    /// Kept for its delegate: it says when the account's rules change, on another device too.
+    private var settings: NotificationSettings?
 
     func attach(to session: ChatSession) {
         self.session = session
         // The views turn a thread's notifications on and off through the session
         // (ChatHost.followThread, ios#401).
-        Task { await load() }
+        Task {
+            let settings = await session.client.getNotificationSettings()
+            settings.setDelegate(delegate: PushRulesObserver { [weak self] in
+                Task { @MainActor in await self?.readThreads() }
+            })
+            self.settings = settings
+            await load()
+        }
     }
 
     func load() async {
@@ -506,8 +522,10 @@ final class NotificationPrefs: ObservableObject {
         }
         newArticles = (try? await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)")) != nil
         mentions = (try? await settings.isUserMentionEnabled()) ?? true
+        let number = nextRead()
         if let data = try? await session.api("GET", "/_matrix/client/v3/pushrules/"),
            let rules = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["global"] as? [String: Any] {
+            takeThreads(rules: rules, read: number)
             // The rooms the rows show (the #one list), and the channels the space gave: the
             // list and the space come from different calls, and a row whose room was not read
             // showed "Nur Erwähnungen" whatever its rule.
@@ -535,9 +553,6 @@ final class NotificationPrefs: ObservableObject {
             }
             confirmed = confirmed.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
             roomModes = Self.merge(read: read.modes, confirmed: confirmed.mapValues(\.mode))
-            confirmedThreads = confirmedThreads.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
-            followedThreads = Self.merge(followed: Self.followedThreads(rules: rules),
-                                         confirmed: confirmedThreads.mapValues(\.on))
         }
         hasLoaded = true
     }
@@ -649,7 +664,7 @@ final class NotificationPrefs: ObservableObject {
 
     // MARK: Per thread (ios#418)
     //
-    // "Mitteilungen für diesen Thread": every reply in the thread is a notification. The web
+    // A thread's notifications switched on: every reply in the thread is a notification. The web
     // writes the same rule (chat-web#128). An underride, not an override: a user's override runs
     // before the server's own, so it took the highlight off a mention in the thread (checked on
     // Synapse 1.165, 2026-12-15); after them, a mention keeps it, and reactions, edits and notices
@@ -705,15 +720,56 @@ final class NotificationPrefs: ObservableObject {
         return shown
     }
 
-    func isFollowing(roomID: String, rootEventID: String) -> Bool {
-        followedThreads.contains(Self.threadKey(roomID, rootEventID))
+    /// A thread's switch as chosen here. It counts over what is read (a read right after a change
+    /// can miss it) for a minute, and no longer than until a read shows it: from then on a change
+    /// on another device counts at once (hub#197).
+    struct ThreadChoice: Equatable {
+        var on: Bool
+        var at: Date
+        /// The server took it.
+        var taken = false
+    }
+
+    nonisolated static func pending(_ choices: [String: ThreadChoice], read: Set<String>, now: Date = .now) -> [String: ThreadChoice] {
+        choices.filter { key, choice in
+            now.timeIntervalSince(choice.at) < confirmedFor && !(choice.taken && read.contains(key) == choice.on)
+        }
+    }
+
+    private func nextRead() -> Int {
+        readsStarted += 1
+        return readsStarted
+    }
+
+    private func takeThreads(rules: [String: Any], read number: Int) {
+        guard number > readTaken else { return }
+        readTaken = number
+        let read = Self.followedThreads(rules: rules)
+        confirmedThreads = Self.pending(confirmedThreads, read: read)
+        followedThreads = Self.merge(followed: read, confirmed: confirmedThreads.mapValues(\.on))
+    }
+
+    /// Reads the thread switches alone, nothing written: a thread opens, the app comes to the
+    /// front, or the rules changed, here or on another device (hub#197).
+    func readThreads() async {
+        guard let session else { return }
+        let number = nextRead()
+        guard let data = try? await session.api("GET", "/_matrix/client/v3/pushrules/"),
+              let rules = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["global"] as? [String: Any] else { return }
+        takeThreads(rules: rules, read: number)
+    }
+
+    /// Nil while the rules are not read yet.
+    func isFollowing(roomID: String, rootEventID: String) -> Bool? {
+        followedThreads?.contains(Self.threadKey(roomID, rootEventID))
     }
 
     func setFollowing(_ on: Bool, roomID: String, rootEventID: String) {
-        guard let session else { return }
+        guard let session, var followed = followedThreads else { return }
         let key = Self.threadKey(roomID, rootEventID)
-        if on { followedThreads.insert(key) } else { followedThreads.remove(key) }
-        confirmedThreads[key] = (on, .now)
+        if on { followed.insert(key) } else { followed.remove(key) }
+        followedThreads = followed
+        confirmedThreads[key] = ThreadChoice(on: on, at: .now)
         let path = Self.rulePath("underride", Self.threadRuleID(roomID: roomID, rootEventID: rootEventID))
         Task {
             do {
@@ -723,7 +779,7 @@ final class NotificationPrefs: ObservableObject {
                 } else {
                     _ = try await session.api("DELETE", path)
                 }
-                confirmedThreads[key] = (on, .now)
+                confirmedThreads[key] = ThreadChoice(on: on, at: .now, taken: true)
             } catch {
                 log.error("thread rule failed: \(error.localizedDescription, privacy: .public)")
                 confirmedThreads[key] = nil
@@ -805,4 +861,11 @@ final class NotificationPrefs: ObservableObject {
         default: return false
         }
     }
+}
+
+/// The Matrix SDK's word that the account's push rules changed, on this device or another.
+private final class PushRulesObserver: NotificationSettingsDelegate {
+    private let onChange: @Sendable () -> Void
+    init(_ onChange: @escaping @Sendable () -> Void) { self.onChange = onChange }
+    func settingsDidChange() { onChange() }
 }

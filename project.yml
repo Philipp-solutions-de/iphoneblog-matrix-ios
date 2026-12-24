@@ -97,6 +97,8 @@ targets:
       - path: Vendor/ElementX/Shim/MatrixREST.swift
       # The one rename alert for a thread (ios#392), shared with ChatKit's Threads list.
       - path: Vendor/ElementX/Shim/ThreadRename.swift
+      # A thread's notifications in its menus (hub#197), shared with ChatKit's Threads list.
+      - path: Vendor/ElementX/Shim/ThreadNotifyButton.swift
       # Pictures sent together as one group (ios#480), shared with ChatKit's timeline.
       - path: Vendor/ElementX/Shim/PictureGroupRule.swift
       # Small avatars as the server's square crop (hub#151), shared with ChatKit's timeline.
@@ -203,15 +205,17 @@ targets:
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
         CODE_SIGN_STYLE: Automatic
+        # BETA_APP or LIVE_APP (scripts/configure.sh).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ${APP_CONDITION}
       configs:
         Debug:
           INFOPLIST_FILE: App/Info-Debug.plist
         Perf:
           INFOPLIST_FILE: App/Info-Debug.plist
-          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG ${APP_CONDITION}
         # The #one episode fixture and the sample video are for debug runs and UI tests only.
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: "episodes-fixture.json sample-video.mp4 sample-video-portrait.mp4 sample-captions.de.vtt"
+          EXCLUDED_SOURCE_FILE_NAMES: "episodes-fixture.json sample-video.mp4 sample-video-portrait.mp4 sample-video-long.mp4 sample-captions.de.vtt"
 
   NotificationExtension:
     type: app-extension
@@ -304,6 +308,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: ShareExtension
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ${APP_CONDITION}
         PRODUCT_BUNDLE_IDENTIFIER: ${BUNDLE_ID}.share
         TARGETED_DEVICE_FAMILY: ${DEVICE_FAMILY}
         CODE_SIGN_STYLE: Automatic

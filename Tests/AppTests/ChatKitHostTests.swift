@@ -128,7 +128,10 @@ final class ChatKitHostTests: XCTestCase {
         let before = ChatThreadFollows.shared.followed
         defer { ChatThreadFollows.shared.followed = before }
         ChatScreens.element.setFollowedThreads(["!one|$t"])
-        XCTAssertTrue(ChatThreadFollows.shared.isFollowed(roomID: "!one", rootEventID: "$t"))
+        XCTAssertEqual(ChatThreadFollows.shared.isOn(roomID: "!one", rootEventID: "$t"), true)
+        XCTAssertEqual(ChatThreadFollows.shared.isOn(roomID: "!one", rootEventID: "$other"), false)
+        ChatThreadFollows.shared.followed = nil
+        XCTAssertNil(ChatThreadFollows.shared.isOn(roomID: "!one", rootEventID: "$t"), "not read yet")
     }
 }
 

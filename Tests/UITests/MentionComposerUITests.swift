@@ -23,7 +23,9 @@ final class MentionComposerUITests: XCTestCase {
         composer.tap()
         let localpart = String(other.userID.dropFirst().prefix { $0 != ":" })
         composer.typeText("@\(localpart.prefix(3))")
-        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", localpart)).firstMatch
+        // "@name", as the list's rows say it: a message by the same person with a link is a button
+        // too, and a tap on it opens the link over the composer (nightly run of 2026-12-24).
+        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "@\(localpart)")).firstMatch
         XCTAssertTrue(suggestion.waitForExistence(timeout: 20), "no suggestion for @\(localpart)")
         suggestion.tap()
         let stamp = "Wir könnten \(Int(Date().timeIntervalSince1970))"

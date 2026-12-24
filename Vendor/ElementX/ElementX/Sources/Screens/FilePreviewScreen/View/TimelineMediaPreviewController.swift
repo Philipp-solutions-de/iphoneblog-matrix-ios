@@ -432,6 +432,7 @@ private struct CaptionView: View {
     var body: some View {
         if let mediaItem = currentItem.mediaItem, mediaItem.hasCaption {
             CaptionScrollView(mediaItem: mediaItem)
+                .environment(\.openURL, ChatKitLinks.openURLAction) // iphoneblog: the app's link rules (hub#190)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }

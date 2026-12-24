@@ -120,7 +120,7 @@ dark by the system. The Blog tab is a `WKWebView` on WordPress's app view (`?app
 drops banner, header, menu and footer), not native article cards: the blog renders articles,
 paywall included, exactly as the site does, and the app adds only the discussion. The web
 view routes taps only: a "Diskussion" link opens the native discussion, a link to the blog
-keeps `app=1`, any other site opens in Safari. Redirects and the page's own loads go where the
+keeps `app=1`, any other site opens as `LinkOpener` says (below). Redirects and the page's own loads go where the
 server sends them, so beta's staff gate (Authelia at `auth.phso.de`) signs in inside the view.
 One web view lives as long as the app (`AppModel.blogWeb`): a tab switch, a sign-in or a
 discussion never reloads the page the reader is on. It belongs to `AppModel`, not to the tab,
@@ -134,6 +134,21 @@ button would switch that swipe off (Thorsten's test of build 70). The Blog home 
 start screen keep a navigation bar too, with their own header in it (the logo; "#one" and the search):
 with the bar hidden on one side of a push, the back button rode with the page and jumped when a
 back swipe was let go (Philip, 2026-11-20).
+
+**Links to other sites (hub#190).** `LinkOpener` (`App/Sources/Navigation/`) is the one place that
+opens a link which is no screen of the app: from messages, preview cards, captions, comments,
+articles, descriptions and search. **In the live app they open in Safari, always**: a browser inside
+the app would make it 16+ in the App Store (Thorsten, 2026-12-23: 13+ stays; docs/app-store.md), so
+`SFSafariViewController` and the setting are compiled in with `BETA_APP` only. In the beta app
+"Links öffnen" on Ich, kept on the device, picks Safari's view in the app
+(`SFSafariViewController`, the default) or Safari. Whatever it says: a way to buy opens
+nothing, chat links and people open in the app, and mail, phone, App Store and Maps links go to iOS.
+With "In der App", an installed app that owns a link (YouTube) still gets it
+(`universalLinksOnly`), and a page of the blog opens in `BlogPageSheet`. A video's card in the chat
+is the exception: it keeps LinkPresentation's own tap and plays in the card, unless it leads to a
+way to buy. Other people's sites never open in a web view of ours, so the app cannot see the page,
+what is typed there or its cookies; opened addresses are not logged or counted, and the clipboard is
+not read.
 
 **An article's video plays in its card** (Thorsten, 2026-11-20; the field in the WordPress repo's
 blog-card-video.md). The discussion's header shows the poster (the card's image without one)
@@ -461,7 +476,7 @@ the sheet and opens the hit where it lives (`Router.target(for:chat:)`): a post 
 the Blog tab's web view (www's address moved to the blog the tab shows), a video passage on the
 episode's page playing from `t` (for #one members; others get the article at `?t=`), a chat
 message in its room scrolled to it or its thread, a discussion reply in the article's discussion,
-a link in Safari. The sheet keeps its query and hits for the next time it opens. Under a hit,
+a link as `LinkOpener` says. The sheet keeps its query and hits for the next time it opens. Under a hit,
 "und 3 weitere Antworten" (chat, discussion) or "und 1 weitere Stelle" (video) counts the other
 matches in its group (`more`). In Alle a post merged with its own video and discussion carries
 two teal lines, "Im Video ab 12:34" and "3 Antworten in der Diskussion"; each opens like a video
@@ -502,9 +517,12 @@ on Ich are server push rules for the same reason: "Neue Artikel" is an override 
 under articles do not ring.
 
 **Notifications for one thread** (ios#418, the web's chat-web#128). A thread is not a
-notification by default; a mention in it still is. "Mitteilungen für diesen Thread" in the
-thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu writes an account push rule, so every device
-and the web follow it:
+notification by default; a mention in it still is. An entry in the
+thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu
+writes an account push rule, so every device and the web follow it. It says what a tap does
+("Mitteilungen einschalten", "Mitteilungen ausschalten"; `ThreadNotifyButton`, hub#197) and is
+greyed out until the rules are read; the SDK's word that the rules changed, on another device too,
+has the app read them again:
 
     kind        underride
     rule_id     de.iphoneblog.thread.<room ID>.<root event ID>
@@ -602,8 +620,10 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
 
 - `scripts/sync-elementx.sh <tag>` copies the listed paths from an Element X release into
   `Vendor/ElementX/`, strips SwiftUI previews and mocks, and reapplies
-  `Vendor/ElementX/patches/*.patch` (43 small, named edits today, one per upstream file). A re-sync is a diff to
-  review, not a hand merge. We re-sync when a fix we need lands upstream, not on every release.
+  `Vendor/ElementX/patches/*.patch` (one per upstream file; [elementx-patches.md](elementx-patches.md)
+  lists each with its reason). A re-sync is a diff to review; patches that
+  no longer fit are merged by hand. We re-sync when a fix we need lands upstream, not on every
+  release.
   CI checks that the copy matches tag plus patches.
 - Where upstream code names a part we left out, a same-named file in `Shim/` stands in, so the
   upstream file needs no patch.

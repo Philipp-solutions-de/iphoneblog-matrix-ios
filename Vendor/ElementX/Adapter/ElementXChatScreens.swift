@@ -23,6 +23,12 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatOpenTrace.onFirstMessages = { Task { @MainActor in StartTrace.firstMessages() } }
         // "Link kopieren": the app's readable link (ChatLink), not matrix.to.
         ChatKitLinks.message = { roomID, alias, eventID in ChatLink.url(roomID: roomID, alias: alias, eventID: eventID) }
+        ChatKitLinks.opensNothing = { LinkOpener.route($0, browser: .stored()) == .nothing }
+        ChatKitLinks.openOutside = { url in
+            guard ChatLink.userID(url) == nil, ChatLink.parse(url) == nil else { return false }
+            LinkOpener.open(url)
+            return true
+        }
     }
 
     func start(host: ChatHost) async throws {
@@ -56,7 +62,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
-        ChatThreadFollows.shared.followed = []
+        ChatThreadFollows.shared.followed = nil
         // Deleted accounts and erased thread replies (Konto löschen) of the last account.
         ChatKitDeletedAccounts.ids = []
         ChatKitOwnProfile.set(userID: nil, displayName: nil)

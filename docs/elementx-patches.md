@@ -6,7 +6,7 @@ patch per upstream file in `Vendor/ElementX/patches/`, applied by `scripts/sync-
 rule "shim before patch", are in [Vendor/ElementX/UPSTREAM.md](../Vendor/ElementX/UPSTREAM.md).
 
 This page lists every patch: what it changes, why, and whether the change could go to Element X
-upstream. Each patch is a merge conflict waiting for the next Element X release, so a patch that
+upstream. What to watch when Element X is updated has its own section below. Each patch is a merge conflict waiting for the next Element X release, so a patch that
 upstream could take is one we would rather not carry.
 
 - **Upstream: yes** means a bug fix or a gain any Element X user has, small enough to offer as is.
@@ -25,6 +25,58 @@ hub#147 (emoji by their code). When you add, change or drop a patch, change its 
 | yes | 5 |
 | maybe | 0 |
 | no | 73 |
+
+## When Element X is updated
+
+Measured on 2026-12-24: our 78 patches (cut against release/26.11.0) tried on release/26.12.3, the
+newest release that day. It pins Matrix SDK 26.12.17; we use 26.12.11. "Fits" means only that
+the text applies: nothing was built or run.
+
+| Our patches | Count | What to do |
+|---|---|---|
+| Upstream did not change the file | 30 | nothing |
+| Upstream changed the file, the patch still fits | 25 | build, then check the behaviour in its row |
+| Partly upstream already, the rest fits (`TimelineControllerProtocol.swift`) | 1 | the sync stops here too: take out the part that is upstream |
+| Upstream now has the whole change | 4 | drop the patch |
+| At least one place no longer fits | 18 | merge by hand (26 places, below) |
+
+**Drop these four**, upstream made the same SDK change: `MediaLoader.swift`, `RoomInfoProxy.swift`,
+`RoomInfoProxyProtocol.swift`, `RoomPollsHistoryScreenViewModel.swift`.
+
+**Merge these by hand**, then check what the last column says:
+
+| Patch | Places that no longer fit | Check afterwards |
+|---|---|---|
+| `Other/HTMLParsing/AttributedStringBuilder.swift` | 1 of 6 | line breaks and paragraphs without an indent; an edit keeps a mention's name; a masked address is no link |
+| `Other/Pills/MessageText.swift` | 1 of 7 | a double tap selects nothing; scrolling back does not measure every text again |
+| `Screens/MediaUploadPreviewScreen/MediaUploadPreviewScreenViewModel.swift` | 3 of 6 | a mention in a caption reaches the person; a new GIF asks for tags |
+| `Screens/MediaUploadPreviewScreen/View/MediaUploadPreviewScreen.swift` | 3 of 5 | the text shows read only; drawing on a photo |
+| `Screens/RoomScreen/ComposerToolbar/CompletionSuggestionService.swift` | 1 of 8 | who the @ list offers in a discussion; the emoji list |
+| `Screens/RoomScreen/ComposerToolbar/ComposerToolbarModels.swift` | 1 of 4 | photos wait above the field; text-only rooms |
+| `Screens/RoomScreen/ComposerToolbar/ComposerToolbarViewModel.swift` | 1 of 18 | photos and text go in one post; the space after a mention |
+| `Screens/Timeline/TimelineInteractionHandler.swift` | 1 of 3 | "Link kopieren" gives our link; an edit keeps its mentions |
+| `Screens/Timeline/TimelineViewModel.swift` | 3 of 16 (2 more are upstream) | a room opens at the first unread message; no empty sheet on a deleted message |
+| `Screens/Timeline/View/ItemMenu/TimelineItemMenu.swift` | 1 of 3 | the quick reactions fit without scrolling |
+| `Screens/Timeline/View/ItemMenu/TimelineItemMenuAction.swift` | 1 of 5 | our menu entries are there |
+| `Screens/Timeline/View/TimelineItemViews/TextRoomTimelineView.swift` | 2 of 4 | a link preview stays with its message; a link opens by the app's rules, a video plays in its card |
+| `Screens/Timeline/View/TimelineView.swift` | 1 of 2 | the newest message is not under the composer or the bar |
+| `Services/Client/ClientProxyProtocol.swift` | 1 of 2 | cut to what the views use; `Shim/ChatClientProxy.swift` must match |
+| `Services/Room/JoinedRoomProxy.swift` | 1 of 8 | membership and name events stay hidden; the typing line shows names |
+| `Services/Timeline/TimelineController/TimelineController.swift` | 2 of 8 (1 more is upstream) | the "Neu" divider and the read position; a thread does not open blank |
+| `Services/Timeline/TimelineProxy.swift` | 1 of 16 (3 more are upstream) | a discussion shows all its replies; sending pictures and files |
+| `compound-ios/Package.swift` | 1 of 2 | the package builds without its snapshot tests |
+
+**Also watch:**
+
+- `paths.txt` names four files or folders that release/26.12.3 no longer has at that place, and the sync
+  stops at the first: `RoundedCornerShape.swift`, `Screens/EmojiPickerScreen` (with its models
+  file), `TextBasedRoomTimelineViewProtocol.swift` and `Consumable.swift`.
+- **The row reuse set (#520)** belongs together. If one of its patches is lost, a reused row can
+  show another message's content; no conflict warns of that.
+- **Short IDs:** a new or rewritten upstream view shows the full user ID again. Look for `userID`
+  in the changed views.
+- **The fully read marker** (section "SDK 26.12 adaptations"): check each patch against upstream's own
+  version first; part of them is there already.
 
 ## Text, links and mentions
 
@@ -84,12 +136,12 @@ hub#147 (emoji by their code). When you add, change or drop a patch, change its 
 | `Screens/Timeline/View/Threads/TimelineThreadSummaryView.swift` | The last replier without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/TimelineItemViews/ActiveCallTimelineItemView.swift` | A caller without a name shows the short ID | Short IDs (#463) | No: our ID rule |
 | `Screens/Timeline/View/TimelineItemViews/FormattedBodyText.swift` | No inset: the text starts where the sender's name starts; an opened `<details>` block stays with its message (`@RowState`) | Our row design; the inset belonged to bubbles (#40); a reused cell shows another message (#520) | No: our design, and the row reuse set (#520) |
-| `Screens/Timeline/View/TimelineItemViews/TextRoomTimelineView.swift` | Fetched link previews are kept per message, and fetched again for the next message a cell shows | A reused cell shows another message (#520) | No: part of the row reuse set (#520), 8 patches across the row views tested only with our row design: not small enough to offer as is |
+| `Screens/Timeline/View/TimelineItemViews/TextRoomTimelineView.swift` | Fetched link previews are kept per message, and fetched again for the next message a cell shows; a preview card opens through `openURL`, except a video's, which plays in the card | A reused cell shows another message (#520); LPLinkView opens its link past our rules (hub#190) | No: part of the row reuse set (#520), 8 patches across the row views tested only with our row design: not small enough to offer as is |
 | `Screens/Timeline/View/TimelineItemViews/CollapsibleRoomTimelineView.swift` | An opened group of events stays with its group (`@RowState`) | As above (#520) | No: part of the row reuse set (#520), 8 patches across the row views tested only with our row design: not small enough to offer as is |
 | `Screens/Timeline/View/TimelineItemViews/ImageRoomTimelineView.swift` | With a caption, the picture is rounded and the row is not clipped | The caption lost its first letter (#58) | No: upstream pads a captioned bubble, so its captions are not cut. The clipping comes from our styler, and the patch only sets our corner radius |
 | `Screens/Timeline/View/TimelineItemViews/VideoRoomTimelineView.swift` | As for pictures: rounded video, unclipped caption | As above (#58) | No: as for pictures |
 | `Screens/Timeline/View/TimelineItemViews/ReadMarkerRoomTimelineView.swift` | The web's "Neu" divider, a teal line above the first unread message | Our design (#33) | No: our design |
-| `Screens/FilePreviewScreen/View/TimelineMediaPreviewController.swift` | The full-screen picture's title names a sender without a name by the short ID | Short IDs (hub#97) | No: our ID rule |
+| `Screens/FilePreviewScreen/View/TimelineMediaPreviewController.swift` | The full-screen picture's title names a sender without a name by the short ID; links in its caption open by the app's rules | Short IDs (hub#97); own hosting controller, no inherited `openURL` (hub#190) | No: our ID rule |
 | `Screens/FilePreviewScreen/View/TimelineMediaPreviewDetailsView.swift` | The picture's details show the short ID under the sender's name | Short IDs (hub#97) | No: our ID rule |
 | `Screens/ManageRoomMemberSheet/ManageRoomMemberSheetViewModel.swift` | The notices while removing, banning or unbanning name people by the short ID | Short IDs (hub#97) | No: our ID rule |
 | `Other/SwiftUI/Views/AvatarHeaderView.swift` | The short ID as title or under the name, in the sheet for managing a member | Short IDs (hub#97) | No: our ID rule |
@@ -114,7 +166,7 @@ hub#147 (emoji by their code). When you add, change or drop a patch, change its 
 | `Services/Timeline/TimelineItemSender.swift` | A deleted account shows "Gelöschtes Konto" without a picture; an own row with no profile yet shows the account's own name | Account deletion (#184); the first comment showed a short ID while it was sent (#456, #511) | No: the missing own profile comes from how our rooms are set up; deleted accounts are ours |
 | `Services/Timeline/TimelineItemProxy.swift` | No SDK mocks import; each local echo reports its upload progress | Mocks are not copied; the upload progress bar (#23) | No: our cut and feature |
 | `Services/Timeline/TimelineController/TimelineController.swift` | Read state at once in the app's lists before the receipt comes back; GIFs sent by their mxc; the "Neu" divider placed when the read position arrives late; erased replies kept; the lines where a thread was renamed; the own name on a first comment; the fully read marker followed from the timeline, its first rebuild only after the first items; no update lost while the rows of an earlier one are built (`Shim/EveryValue.swift`) | Reading position and receipts (#296, #440, #455); #78; #184; #456; hub#143; SDK 26.12 moved the marker to the timeline (#462, #508); a thread could open blank (hub#142) | No: ours |
-| `Services/Timeline/TimelineProxy.swift` | Attachments go through `sendAttachment`; the fully read marker and its updates; a thread's "start reached" without its root is taken back; room-open timing marks; the posting notice before a send; caption mentions; deleted replies stay deleted | SDK 26.12 deprecates the five send calls and moved the marker (#508); the SDK said "start reached" from a cached chunk, so a discussion showed only its newest replies (#99); start-up timing (#60); #39; #149 | No: not for Element X; the false thread start is a matrix-rust-sdk bug to report there |
+| `Services/Timeline/TimelineProxy.swift` | Attachments go through `sendAttachment`; the fully read marker and its updates; a thread's "start reached" without its root is taken back; room-open timing marks; the posting notice before a send; caption mentions; deleted replies stay deleted; the app hears of a deleted message at once | SDK 26.12 deprecates the five send calls and moved the marker (#508); the SDK said "start reached" from a cached chunk, so a discussion showed only its newest replies (#99); start-up timing (#60); #39; #149; a Blog thread's public file holds a deleted reply for up to a minute (#476) | No: not for Element X; the false thread start is a matrix-rust-sdk bug to report there |
 
 ## Packages
 

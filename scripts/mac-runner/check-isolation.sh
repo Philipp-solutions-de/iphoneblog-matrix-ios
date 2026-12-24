@@ -30,8 +30,8 @@ expect_closed 192.168.3.5 445 "the NAS"
 curl -fsS -m 15 -o /dev/null https://api.github.com/zen && ok "the internet is reachable" || fail "no internet"
 python3 -m http.server 18080 --bind 127.0.0.1 >/dev/null 2>&1 &
 server=$!
-sleep 1
-curl -fsS -m 5 -o /dev/null http://127.0.0.1:18080/ && ok "loopback is reachable" || fail "no loopback"
+# Up to 20 s: on a busy Mac the server is not up after one second (2026-12-23, load over 60).
+curl -fsS -m 5 --retry 20 --retry-delay 1 --retry-connrefused --retry-max-time 20 -o /dev/null http://127.0.0.1:18080/ && ok "loopback is reachable" || fail "no loopback"
 kill "$server" 2>/dev/null
 
 # Not a failure: disks set to ignore ownership are a choice of Thorsten's (docs/mac-runner.md).
