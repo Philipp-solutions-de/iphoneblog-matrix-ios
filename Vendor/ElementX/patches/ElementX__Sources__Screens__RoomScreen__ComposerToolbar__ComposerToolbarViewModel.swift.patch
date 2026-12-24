@@ -200,7 +200,7 @@
      private func sendPlainComposerText() {
          let plainComposerContent = plainComposerContent
          actionsSubject.send(.sendMessage(plain: plainComposerContent.text, html: nil,
-@@ -542,6 +634,36 @@
+@@ -542,7 +634,42 @@
          }
      }
      
@@ -235,9 +235,15 @@
 +    }
 +
      private func handleSuggestion(_ suggestion: SuggestionItem) {
++        // iphoneblog: the text changed after the list was made (hub#208); the list looks again.
++        guard context.composerFormattingEnabled || suggestion.stillStands(in: state.bindings.plainComposerText.string) else {
++            completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: state.bindings.selectedRange)
++            return
++        }
          switch suggestion.suggestionType {
          case let .user(user):
-@@ -552,23 +674,27 @@
+             guard let url = try? URL(string: matrixToUserPermalink(userId: user.id)) else {
+@@ -552,23 +679,27 @@
              
              if context.composerFormattingEnabled {
                  wysiwygViewModel.setMention(url: url.absoluteString, name: user.id, mentionType: .user)
@@ -267,7 +273,7 @@
                  state.bindings.selectedRange = newSelectedRange
              }
          case let .room(room):
-@@ -579,14 +705,22 @@
+@@ -579,14 +710,22 @@
              
              if context.composerFormattingEnabled {
                  wysiwygViewModel.setMention(url: url.absoluteString, name: room.name, mentionType: .room)
@@ -291,7 +297,7 @@
          }
      }
      
-@@ -656,9 +790,12 @@
+@@ -656,9 +795,12 @@
          } else {
              let attributedString = NSMutableAttributedString(string: text)
              
@@ -305,7 +311,7 @@
              }
              
              let matches = MatrixEntityRegex.allUsersRegex.matches(in: attributedString.string)
-@@ -672,7 +809,7 @@
+@@ -672,7 +814,7 @@
          }
      }
      
@@ -314,7 +320,7 @@
          // Define the regex pattern
          let pattern = "\\[(.*?)\\]\\(https://matrix\\.to/#/(@.*?)\\)"
          
-@@ -697,7 +834,7 @@
+@@ -697,7 +839,7 @@
              let fullURLString = "https://matrix.to/#/\(userID)"
              
              if let url = URL(string: fullURLString) {
