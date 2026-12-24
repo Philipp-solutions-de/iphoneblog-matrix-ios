@@ -108,6 +108,61 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100").reads, "$100")
     }
 
+    /// The timeline around a post becomes the live one again once its end is reached, just after the
+    /// landing: the list still shows the post, so it stands where it was to go (C27).
+    func testATimelineSwappedAfterTheLandingReadsWhereThePostStillShows() {
+        var visit = ChatVisitRule(arrival: .notification, target: "$10")
+        visit.timeline(holds: ids(1...12), isSwapping: true)
+        visit.landed(on: "$10")
+        XCTAssertEqual(visit.look(rows: rows(newest: 11), visible: screen, newest: nil).reads, "$11")
+        visit.timeline(holds: ids(1...13), isSwapping: true)
+        XCTAssertEqual(visit.look(rows: rows(newest: 12), visible: screen, newest: nil).reads, "$12")
+    }
+
+    /// With that post out of sight the list may be anywhere.
+    func testATimelineSwappedAfterTheLandingReadsNothingWithoutThePost() {
+        var visit = ChatVisitRule(arrival: .notification, target: "$10")
+        visit.landed(on: "$10")
+        visit.timeline(holds: ids(1...40), isSwapping: true)
+        XCTAssertEqual(visit.look(rows: rows(newest: 30), visible: screen, newest: nil), .init())
+    }
+
+    /// The same swap can come before anyone has told of the landing. What the screen shows counts:
+    /// it had waited for a post in plain sight, and read nothing (C27).
+    func testAPostInSightIsReachedThoughNobodyToldOfTheLanding() {
+        var visit = ChatVisitRule(arrival: .notification, target: "$10")
+        visit.timeline(holds: ids(1...12), isSwapping: true)
+        visit.stands(at: rows(newest: 30), visible: screen)
+        XCTAssertEqual(visit.target, "$10", "it is not in sight yet")
+        visit.stands(at: rows(newest: 10, end: 750), visible: screen)
+        XCTAssertEqual(visit.target, "$10", "its end is under the composer")
+        visit.stands(at: rows(newest: 12), visible: screen)
+        XCTAssertNil(visit.target)
+        XCTAssertEqual(visit.look(rows: rows(newest: 12), visible: screen, newest: "$12").reads, "$12")
+    }
+
+    /// A timeline can be empty for a moment while it is built again. That is no gap: with the posts
+    /// back, the list stands where the reader had it.
+    func testATimelineEmptyForAMomentKeepsThePlace() {
+        var visit = ChatVisitRule()
+        visit.scrolled()
+        XCTAssertEqual(visit.look(rows: rows(newest: 20), visible: screen, newest: "$40").reads, "$20")
+        visit.timeline(holds: [], isSwapping: false)
+        XCTAssertEqual(visit.look(rows: [], visible: screen, newest: nil), .init())
+        visit.timeline(holds: ids(1...40), isSwapping: false)
+        XCTAssertEqual(visit.look(rows: rows(newest: 21), visible: screen, newest: "$40").reads, "$21")
+    }
+
+    /// Nor does that moment hide a gap: other posts came back than the ones on screen before.
+    func testAGapBehindAnEmptyMomentStillTakesThePlaceAway() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 20), visible: screen, newest: "$40")
+        visit.timeline(holds: [], isSwapping: false)
+        XCTAssertEqual(visit.look(rows: [], visible: screen, newest: "$40"), .init())
+        visit.timeline(holds: ids(81...100), isSwapping: false)
+        XCTAssertEqual(visit.look(rows: rows(newest: 90), visible: screen, newest: "$100"), .init())
+    }
+
     func testBackToTheLiveTimelineItsEndIsThePlace() {
         var visit = ChatVisitRule(arrival: .search, target: "$10")
         visit.landed(on: "$10")

@@ -42,6 +42,8 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     public private(set) var arrival: ChatNews.Arrival
     /// The post the screen is on its way to. Nothing is read until it stands there.
     public private(set) var target: String?
+    /// The post it reached: a list that shows it after a swap stands in its place.
+    private var place: String?
     /// The timeline was swapped and the list has no place in it yet.
     private var isSwapped = false
     private var hasScrolled = false
@@ -67,6 +69,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     public mutating func goes(to post: String, as arrival: ChatNews.Arrival) {
         self.arrival = arrival
         target = post
+        place = nil
         hasScrolled = false
         isAtEnd = false
     }
@@ -75,7 +78,20 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     public mutating func landed(on post: String) {
         guard target == nil || target == post else { return }
         target = nil
+        place = post
         isSwapped = false
+    }
+
+    /// The list rests here, and nobody told of a landing. The timeline around a post becomes the live
+    /// one as soon as its end is reached, and the word of the landing can get lost in that. The post
+    /// in sight is the landing.
+    public mutating func stands(at rows: [Row], visible: ClosedRange<CGFloat>) {
+        if let target, Self.seen(rows, visible).contains(target) { landed(on: target) }
+    }
+
+    /// Whose end shows, newest first.
+    private static func seen(_ rows: [Row], _ visible: ClosedRange<CGFloat>) -> [String] {
+        rows.filter { visible.contains($0.bottom) }.map(\.id)
     }
 
     /// The post cannot be found: the list stays at the end, where the reader did not go.
@@ -102,9 +118,10 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     public mutating func leaves() { hasLeft = true }
 
     /// The posts changed; to be told before the next look. After a swap (`isSwapping`), or a gap
-    /// that took away everything on screen, the list has no place until it lands somewhere.
+    /// that took away everything on screen, the list has no place until it lands somewhere. Without
+    /// any posts it is only being built again.
     public mutating func timeline(holds posts: Set<String>, isSwapping: Bool) {
-        let isGone = !lastSeen.isEmpty && !isAtEnd && lastSeen.isDisjoint(with: posts)
+        let isGone = !posts.isEmpty && !lastSeen.isEmpty && !isAtEnd && lastSeen.isDisjoint(with: posts)
         if isSwapping || isGone { isSwapped = true }
     }
 
@@ -114,11 +131,11 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     ///   - newest: the newest post there is; nil while the timeline does not reach the end.
     ///   - firstNew: the oldest new post there is, on screen or not.
     public mutating func look(rows: [Row], visible: ClosedRange<CGFloat>, newest: String?, firstNew: String? = nil) -> Look {
-        guard target == nil else { return Look() }
-        let seen = rows.filter { visible.contains($0.bottom) }.map(\.id)
+        guard target == nil, !rows.isEmpty else { return Look() }
+        let seen = Self.seen(rows, visible)
         let atEnd = newest != nil && seen.contains { $0 == newest }
         if isSwapped {
-            guard atEnd else { return Look() }
+            guard atEnd || place.map(seen.contains) == true else { return Look() }
             isSwapped = false
         }
         // The list stood at its end and followed it: what lies above the screen came unseen.
@@ -426,6 +443,13 @@ final class ChatVisit {
                 guard focus.appearance == .hasAppeared else { giveUpIfLost(place, visit); continue }
                 if focus.eventID != oldFocus || visit.rule.target == focus.eventID { land(on: focus.eventID, place: place) }
             }
+            // Back on the live timeline the focus is gone; the post can stand in plain sight.
+            if controller.focussedEvent == nil, controller.isLive, let target = visit.rule.target {
+                let (rows, visible) = onScreen(tableView, controller)
+                var rule = visit.rule
+                rule.stands(at: rows.map(\.row), visible: visible)
+                if rule.target == nil { land(on: target, place: place) } // which also counts its light
+            }
             guard ChatVisits.shared.visits[place]?.rule.target == nil else { giveUpIfLost(place, visit); continue }
             guard !catchUp.isWaiting(isBehind: ChatNewsStore.shared.isBehind, holdsNewest: holdsNewest(controller, place)) else { continue }
             return look(at: tableView, controller, place)
@@ -452,24 +476,30 @@ final class ChatVisit {
         holdStart()
     }
 
-    private func look(at tableView: UITableView, _ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) {
-        let shown = (tableView.indexPathsForVisibleRows ?? []).sorted().compactMap { path -> (item: RoomTimelineItemViewState, id: String, bottom: CGFloat)? in
+    /// The posts with a row on screen, newest first, and what the bars leave of it.
+    private func onScreen(_ tableView: UITableView, _ controller: TimelineTableViewController)
+        -> (rows: [(item: RoomTimelineItemViewState, row: ChatVisitRule.Row)], visible: ClosedRange<CGFloat>) {
+        let rows = (tableView.indexPathsForVisibleRows ?? []).sorted().compactMap { path -> (item: RoomTimelineItemViewState, row: ChatVisitRule.Row)? in
             guard let item = item(path), let id = item.identifier.eventID else { return nil }
-            return (item, id, tableView.convert(tableView.rectForRow(at: path), to: controller.view).maxY)
+            return (item, .init(id: id, bottom: tableView.convert(tableView.rectForRow(at: path), to: controller.view).maxY))
         }
         let covered = bars()
         // A row ends a few points under its text.
-        let visible = covered.top...max(covered.top, controller.view.bounds.height - covered.bottom + 6)
+        return (rows, covered.top...max(covered.top, controller.view.bounds.height - covered.bottom + 6))
+    }
+
+    private func look(at tableView: UITableView, _ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) {
+        let (shown, visible) = onScreen(tableView, controller)
         let newest = controller.isLive ? controller.timelineItemsDictionary.values.last { $0.identifier.eventID != nil }?.identifier.eventID : nil
         let firstNew = ChatVisits.shared.visits[place]?.rule.isAtEnd == true && newest != nil ? firstNew(controller, place) : nil
         guard let look = ChatVisits.shared.change(place, {
-            $0.look(rows: shown.map { .init(id: $0.id, bottom: $0.bottom) }, visible: visible, newest: newest, firstNew: firstNew)
+            $0.look(rows: shown.map(\.row), visible: visible, newest: newest, firstNew: firstNew)
         }) else { return }
         if let first = look.goesTo { return go(to: first, place) }
 
-        let new = Set(shown.filter { look.seen.contains($0.id) && isNew($0.item, place) }.map(\.id))
+        let new = Set(shown.filter { look.seen.contains($0.row.id) && isNew($0.item, place) }.map(\.row.id))
         for eventID in flash.lights(seen: look.seen, new: new) { ChatJumpLight.shared.land(on: eventID) }
-        if let row = shown.first(where: { $0.id == look.reads }) {
+        if let row = shown.first(where: { $0.row.id == look.reads }) {
             coordinator.send(viewAction: .sendReadReceiptIfNeeded(row.item.identifier))
         }
     }
