@@ -601,4 +601,14 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(hidden, 1)
         XCTAssertEqual(router.watching, episode)
     }
+
+    /// The mention a thread was opened for stays with it when its root was a reply (C27).
+    func testACorrectedThreadKeepsItsMention() {
+        var places = Router.Places()
+        places.forYouPath = [.thread(.init(roomID: "!a", rootEventID: "$reply", mention: "$m"))]
+        places.correctThread(roomID: "!a", from: "$reply", to: "$root")
+        guard case .thread(let thread)? = places.forYouPath.last else { return XCTFail("no thread") }
+        XCTAssertEqual(thread.rootEventID, "$root")
+        XCTAssertEqual(thread.mention, "$m")
+    }
 }

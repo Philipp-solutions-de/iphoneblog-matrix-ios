@@ -167,7 +167,8 @@ struct ResolvedThreadScreen: View {
     }
 
     private func focusMention() {
-        guard atMention, let eventID = ChatNewsStore.shared.newMention(roomID: thread.roomID, root: thread.rootEventID) else { return }
+        guard atMention, let eventID = ChatNewsStore.shared.newMention(roomID: thread.roomID, root: thread.rootEventID,
+                                                                       listed: thread.mention) else { return }
         screens.focus(roomID: thread.roomID, threadRootEventID: thread.rootEventID, eventID: eventID, isNews: true)
     }
 }

@@ -109,6 +109,8 @@ final class ForYouModel: ObservableObject {
         let unread: Int
         /// A thread's replies, for VoiceOver ("6 Antworten").
         let replies: Int?
+        /// The oldest unread mention of me in the thread: where it opens (C27).
+        var mention: String?
         /// What a tap opens: the thread, or the newest notification's place.
         let open: Open
 
@@ -119,7 +121,7 @@ final class ForYouModel: ObservableObject {
 
         static func == (a: Self, b: Self) -> Bool {
             a.id == b.id && a.topic == b.topic && a.unread == b.unread && a.date == b.date
-                && a.latest?.text == b.latest?.text && a.people == b.people
+                && a.latest?.text == b.latest?.text && a.people == b.people && a.mention == b.mention
         }
     }
 
@@ -200,7 +202,8 @@ final class ForYouModel: ObservableObject {
                             named: (root != nil && name != nil) || (Self.firstLine(thread?.rootText) == nil && title != nil),
                             place: place, reason: reason, people: people, withMe: thread != nil,
                             latest: newest.isArticle ? nil : (newest.senderName, newest.body),
-                            date: newest.date, unread: Self.count(notes), replies: thread?.replies, open: open)
+                            date: newest.date, unread: Self.count(notes), replies: thread?.replies,
+                            mention: root == nil ? nil : notes.last { $0.highlight && $0.unread }?.id, open: open)
     }
 
     /// A thread's start as a title: its first line, without surrounding blanks.

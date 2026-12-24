@@ -137,9 +137,11 @@ final class ChatNewsStoreTests: XCTestCase {
         mention["content"] = (mention["content"] as? [String: Any] ?? [:]).merging(["m.mentions": ["user_ids": [me]]]) { $1 }
         let store = store([event(10), event(21, in: 10), mention, event(24, in: 10)])
         XCTAssertEqual(store.newMention(roomID: room, root: "$10"), "$23")
+        XCTAssertEqual(store.newMention(roomID: room, root: "$10", listed: "$24"), "$23", "the thread is known: its marks decide")
         read[.thread("$10")] = 23
         store.refresh()
         XCTAssertNil(store.newMention(roomID: room, root: "$10"), "read: the thread opens at its first new reply")
+        XCTAssertNil(store.newMention(roomID: room, root: "$10", listed: "$23"), "read here, and the list does not know yet")
     }
 
     /// A thread too old to be loaded can still carry a mark: every way of reading takes it away.

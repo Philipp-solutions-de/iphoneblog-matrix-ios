@@ -29,6 +29,15 @@ final class Router: ObservableObject {
     struct ThreadRoute: Hashable {
         let roomID: String
         let rootEventID: String
+        /// Opened from Für dich: the mention it lists the thread for (C27). No part of which thread
+        /// it is: the same one opened again is no other screen.
+        var mention: String?
+
+        static func == (a: Self, b: Self) -> Bool { a.roomID == b.roomID && a.rootEventID == b.rootEventID }
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(roomID)
+            hasher.combine(rootEventID)
+        }
     }
 
     /// A discussion under an article: from the blog's "Diskussion" link (by the article's URL)
@@ -122,12 +131,12 @@ final class Router: ObservableObject {
 
         /// A thread opened on one of its replies, moved to its real root wherever it is open.
         mutating func correctThread(roomID: String, from wrong: String, to root: String) {
-            let right = ThreadRoute(roomID: roomID, rootEventID: root)
             func fix(_ thread: ThreadRoute?) -> ThreadRoute? {
-                thread?.roomID == roomID && thread?.rootEventID == wrong ? right : thread
+                guard let thread, thread.roomID == roomID, thread.rootEventID == wrong else { return thread }
+                return ThreadRoute(roomID: roomID, rootEventID: root, mention: thread.mention)
             }
             let chat = { (route: ChatRoute) -> ChatRoute in
-                if case .thread(let thread) = route, fix(thread) == right { return .thread(right) }
+                if case .thread(let thread) = route, let thread = fix(thread) { return .thread(thread) }
                 return route
             }
             chatPath = chatPath.map(chat)
@@ -136,7 +145,7 @@ final class Router: ObservableObject {
             threadsSelection = fix(threadsSelection)
             foyerThread = fix(foyerThread)
             forYouPath = forYouPath.map { route in
-                if case .thread(let thread) = route, fix(thread) == right { return .thread(right) }
+                if case .thread(let thread) = route, let thread = fix(thread) { return .thread(thread) }
                 return route
             }
         }

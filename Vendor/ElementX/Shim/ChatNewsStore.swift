@@ -184,8 +184,11 @@ public final class ChatNewsStore: ObservableObject {
     }
 
     /// The oldest new reply that mentions me: the post Für dich lists the thread for (C27).
-    public func newMention(roomID: String, root: String) -> String? {
-        guard let room = rooms[roomID], let thread = room.threads.first(where: { $0.root == root }) else { return nil }
+    /// `listed`: that post as Für dich's list has it. It counts while the thread's replies are not
+    /// all known, as right after the start; once they are, their marks decide.
+    public func newMention(roomID: String, root: String, listed: String? = nil) -> String? {
+        guard let room = rooms[roomID], let thread = room.threads.first(where: { $0.root == root }),
+              !thread.isPartial || listed == nil else { return listed }
         return thread.replies.first { $0.mentionsMe && news.state(of: $0, in: room) == .new }?.id
     }
 

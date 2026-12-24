@@ -240,7 +240,7 @@ struct ForYouView: View {
 
     private func open(_ conversation: ForYouModel.Conversation) {
         let place: Router.Place = switch conversation.open {
-        case .thread(let roomID, let root): .thread(.init(roomID: roomID, rootEventID: root))
+        case .thread(let roomID, let root): .thread(.init(roomID: roomID, rootEventID: root, mention: conversation.mention))
         case .mention(let mention): mention.chatPlace
         }
         router.open(place, from: .forYou)

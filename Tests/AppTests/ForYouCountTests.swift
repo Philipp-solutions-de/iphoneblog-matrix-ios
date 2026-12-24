@@ -35,6 +35,16 @@ final class ForYouCountTests: XCTestCase {
         XCTAssertEqual(rows.first?.unread, 3, "the row says what the badge says")
     }
 
+    /// C27: a tap opens the thread at the oldest mention not read yet, which the list knows
+    /// before the thread is loaded.
+    func testAThreadsRowNamesItsOldestUnreadMention() {
+        let notes = [note("$1", thread: "$t", at: 1, unread: false, highlight: true), note("$2", thread: "$t", at: 2),
+                     note("$3", thread: "$t", at: 3, highlight: true), note("$4", thread: "$t", at: 4, highlight: true)]
+        XCTAssertEqual(ForYouModel.conversations(notes, threads: [], names: [:], me: me).first?.mention, "$3")
+        XCTAssertNil(ForYouModel.conversations([notes[0], notes[1]], threads: [], names: [:], me: me).first?.mention,
+                     "nothing mentions me: the thread opens at its first new reply")
+    }
+
     func testListRowsAddUpToTheBadge() {
         let notes = [
             note("$m1", at: 10, highlight: true),                    // a mention in the room

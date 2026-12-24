@@ -279,6 +279,16 @@ final class ChatNewsThreadAskTests: XCTestCase {
         XCTAssertEqual(store.mark(roomID: Self.room), .mentions(1))
     }
 
+    /// C27, right after the start: Für dich lists the mention, and the thread is not known yet, or
+    /// only its newest reply.
+    func testAThreadNotLoadedYetOpensAtTheMentionFuerDichLists() async {
+        XCTAssertEqual(store.newMention(roomID: Self.room, root: "$1005", listed: "$2050"), "$2050", "nothing is known")
+        away(60)
+        await loader().refresh()
+        XCTAssertEqual(store.newMention(roomID: Self.room, root: "$1005", listed: "$2050"), "$2050", "only the newest reply is known")
+        XCTAssertNil(store.newMention(roomID: Self.room, root: "$1005", listed: nil))
+    }
+
     /// The list of mentions is read back as far as the oldest thread needs, and no further.
     func testTheListOfMentionsIsReadBackToWhereAThreadIsRead() async {
         away(60)
