@@ -255,6 +255,17 @@ struct TestServer {
         return Dictionary(rules.compactMap { rule in (rule["rule_id"] as? String).map { ($0, rule) } }) { first, _ in first }
     }
 
+    /// Switches a thread's notifications as another device or the web does (ios#418).
+    func followThread(_ root: String, in room: String, _ on: Bool) throws {
+        let ruleID = "de.iphoneblog.thread.\(room).\(root)"
+        guard on else { return deleteRule("underride", ruleID) }
+        let id = ruleID.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? ruleID
+        let conditions = [("room_id", room), ("content.m\\.relates_to.rel_type", "m.thread"), ("content.m\\.relates_to.event_id", root)]
+            .map { ["kind": "event_match", "key": $0.0, "pattern": $0.1] }
+        _ = try Self.call(base, "/_matrix/client/v3/pushrules/global/underride/\(id)", method: "PUT", token: token,
+                          body: ["conditions": conditions, "actions": ["notify", ["set_tweak": "sound", "value": "default"]]])
+    }
+
     /// Removes a push rule if it is there.
     func deleteRule(_ kind: String, _ ruleID: String) {
         let id = ruleID.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? ruleID

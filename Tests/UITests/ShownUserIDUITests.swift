@@ -118,7 +118,8 @@ final class ShownUserIDUITests: XCTestCase {
         composer.tap()
         let localpart = String(other.userID.dropFirst().prefix { $0 != ":" })
         composer.typeText("@\(localpart.prefix(3))")
-        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", localpart)).firstMatch
+        // "@name", as the list's rows say it, not a message by the same person (MentionComposerUITests).
+        let suggestion = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "@\(localpart)")).firstMatch
         XCTAssertTrue(suggestion.waitForExistence(timeout: 20), "no suggestion for @\(localpart)")
         XCTAssertFalse(suggestion.label.contains(other.userID), "the @ list still shows the full ID: \(suggestion.label)")
         shot(app, "Erwähnungsliste")

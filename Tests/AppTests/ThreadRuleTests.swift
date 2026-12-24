@@ -1,7 +1,7 @@
 import XCTest
 @testable import iphoneblog
 
-/// "Mitteilungen für diesen Thread" (ios#418): the push rule the app and the web write
+/// A thread's notifications (ios#418): the push rule the app and the web write
 /// (chat-web#128), and reading it back.
 final class ThreadRuleTests: XCTestCase {
     private let room = "!raum:iphoneblog.de"
@@ -59,6 +59,40 @@ final class ThreadRuleTests: XCTestCase {
         XCTAssertEqual(NotificationPrefs.followedThreads(rules: ["underride": [rule(id: "de.iphoneblog.alle.\(room)")]]), [])
         XCTAssertEqual(NotificationPrefs.followedThreads(rules: ["underride": [rule(relType: "m.annotation")]]), [])
         XCTAssertEqual(NotificationPrefs.followedThreads(rules: ["override": [rule()]]), [], "only underrides (ios#418)")
+    }
+
+    /// The entry says what a tap does, with the matching bell; not known yet, it is neutral and
+    /// greyed out (hub#197).
+    func testTheEntrySaysWhatATapDoes() {
+        XCTAssertEqual(ThreadNotifyButton.title(true), "Mitteilungen ausschalten")
+        XCTAssertEqual(ThreadNotifyButton.symbol(true), "bell.slash")
+        XCTAssertEqual(ThreadNotifyButton.title(false), "Mitteilungen einschalten")
+        XCTAssertEqual(ThreadNotifyButton.symbol(false), "bell")
+        XCTAssertEqual(ThreadNotifyButton.title(nil), "Mitteilungen für diesen Thread")
+        XCTAssertEqual(ThreadNotifyButton.symbol(nil), "bell")
+    }
+
+    @MainActor
+    func testTheStateIsUnknownUntilTheRulesAreRead() {
+        XCTAssertNil(NotificationPrefs().isFollowing(roomID: room, rootEventID: root))
+    }
+
+    /// A choice counts until a read shows it, then what another device chose counts at once; one
+    /// the server has not taken, or a read has missed, counts on, for a minute (hub#197).
+    func testAChoiceCountsUntilAReadShowsIt() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        func choice(_ on: Bool, taken: Bool = true, age: TimeInterval = 1) -> [String: NotificationPrefs.ThreadChoice] {
+            ["a|1": .init(on: on, at: now.addingTimeInterval(-age), taken: taken)]
+        }
+        func kept(_ choices: [String: NotificationPrefs.ThreadChoice], read: Set<String>) -> Bool {
+            !NotificationPrefs.pending(choices, read: read, now: now).isEmpty
+        }
+        XCTAssertFalse(kept(choice(true), read: ["a|1"]))
+        XCTAssertFalse(kept(choice(false), read: []))
+        XCTAssertTrue(kept(choice(true), read: []), "a read right after the change can miss it")
+        XCTAssertTrue(kept(choice(false), read: ["a|1"]))
+        XCTAssertTrue(kept(choice(true, taken: false), read: ["a|1"]), "the server has not answered yet")
+        XCTAssertFalse(kept(choice(true, age: 61), read: []))
     }
 
     func testAChoiceCountsOverAStaleRead() {
