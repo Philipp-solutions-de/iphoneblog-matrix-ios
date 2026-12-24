@@ -80,7 +80,7 @@ struct OneHubView: View {
 
                 // The rooms without a heading of their own (Thorsten, 2026-12-02: live has three
                 // rooms; "a layout that maybe even avoids the headline altogether").
-                OneRooms(items: roomItems)
+                OneRoomTiles(items: { roomItems })
                     // "Alle Videos und Folgen" is the first tile now (Thorsten, 2026-12-06).
                     .padding(.top, episodes.episodes.isEmpty ? 12 : 16)
             }
@@ -1173,6 +1173,15 @@ extension OneRooms {
         }
         return items
     }
+}
+
+/// The hub's tiles, drawn again on their own when the news move: a mark can come after the room list
+/// that caused it, and the cover flow above has nothing to do with it (ios#551).
+struct OneRoomTiles: View {
+    let items: () -> [OneRooms.Item]
+    @ObservedObject var news = ChatNewsStore.shared
+
+    var body: some View { OneRooms(items: items()) }
 }
 
 struct OneRooms: View {

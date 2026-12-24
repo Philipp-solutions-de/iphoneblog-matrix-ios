@@ -1112,7 +1112,8 @@ struct ChatThreadsListView: View {
             ChatThreadActivity.shared.opened(roomID: entry.roomID, rootEventID: entry.rootEventID)
             open(entry)
         } label: {
-            ChatThreadRow(entry: entry, mark: ChatThreadSeen.mark(entry), compact: compact,
+            ChatThreadRow(entry: entry, mark: ChatThreadSeen.mark(entry),
+                          known: news.newCount(roomID: entry.roomID, root: entry.rootEventID), compact: compact,
                           mediaProvider: mediaProvider)
                 // The thread open beside the list (iPad): a teal ground and rim, as the Foyer marks
                 // its open room (Thorsten, 2026-12-10).
@@ -1285,6 +1286,8 @@ struct ChatThreadsEntryRow: View {
 struct ChatThreadRow: View {
     let entry: ChatThreadEntry
     let mark: ChatNews.Mark
+    /// How many are new by the rule, from the list, which watches the news; nil: not known.
+    let known: Int?
     var compact = false
     let mediaProvider: MediaProviderProtocol?
     @ObservedObject private var activity = ChatThreadActivity.shared
@@ -1341,7 +1344,7 @@ struct ChatThreadRow: View {
     /// New replies since you last read it (opened here, "Gelesen", a receipt from another device,
     /// or your own reply); nil until the thread's replies are fetched, then the "neu" tag stands alone.
     private var newCount: Int? {
-        ChatNewsStore.shared.newCount(roomID: entry.roomID, root: entry.rootEventID)
+        known
             ?? activity.newReplies(roomID: entry.roomID, rootEventID: entry.rootEventID, followed: entry.isMine)
     }
 }
