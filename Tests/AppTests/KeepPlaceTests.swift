@@ -47,6 +47,10 @@ final class KeepPlaceTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         let controller = UIViewController()
         table = UITableView(frame: window.bounds)
+        // The status bar's inset comes with the first layout or after it, and moves a table at its
+        // newest message: a fixed one, there from the start.
+        table.contentInsetAdjustmentBehavior = .never
+        table.contentInset.top = 62
         table.transform = CGAffineTransform(scaleX: 1, y: -1)
         table.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         controller.view.addSubview(table)
