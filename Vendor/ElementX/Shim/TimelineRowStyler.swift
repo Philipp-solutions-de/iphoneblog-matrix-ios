@@ -141,6 +141,21 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
             if isThreadRoot { threadRootFooter }
         }
+        // Right: open the thread or quote (swipeActions); left: the message's menu with its
+        // reaction bar (Alex's request). The whole row moves, so the buttons start at the edge
+        // of the message column, as in Apple Mail (hub#210). MessageSwipe keeps the screen's left
+        // edge free for swipe-back.
+        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
+                      rightActions: { swipeActions },
+                      // The row has its space above the message already.
+                      roomAbove: 0) {
+            CompoundIcon(\.reactionAdd)
+                .foregroundColor(style.colors.ink2)
+                .accessibilityHidden(true)
+                .padding(.trailing, style.metrics.page)
+        } swipedLeft: {
+            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
+        }
         // An erased thread reply's row (ChatErasedReplies) is display only: no taps, no menu.
         .allowsHitTesting(!timelineItem.id.uniqueID.value.hasPrefix(ChatErasedReplies.prefix))
     }
@@ -314,19 +329,6 @@ struct TimelineItemRowStylerView<Content: View>: View {
         })
         .simultaneousGesture(TapGesture().onEnded { openThreadUnlessLink() }, including: isMedia ? .subviews : .all)
         .longPressWithFeedback(isEnabled: !isMessageSelectionActive) {
-            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
-        }
-        // Right: open the thread or quote (swipeActions); left: the message's menu with its
-        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
-        // swipe-back.
-        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
-                      rightActions: { swipeActions },
-                      // Up to the sender's name, not over it, or into the space above a follow-up message.
-                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
-            CompoundIcon(\.reactionAdd)
-                .foregroundColor(style.colors.ink2)
-                .accessibilityHidden(true)
-        } swipedLeft: {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
     }

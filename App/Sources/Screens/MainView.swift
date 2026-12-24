@@ -70,7 +70,12 @@ struct MainView: View {
         .onChange(of: router.tab) { old, new in
             router.minimizePage()
             if new == .search {
-                if old != .search { router.tabBeforeSearch = old }
+                if old != .search {
+                    router.tabBeforeSearch = old
+                    // From another tab the search starts anew: an empty field, no post over it (hub#207).
+                    model.siteSearch.startOver()
+                    router.places.searchPath = []
+                }
                 model.siteSearch.opened(from: searchRoom(before: old))
             }
         }

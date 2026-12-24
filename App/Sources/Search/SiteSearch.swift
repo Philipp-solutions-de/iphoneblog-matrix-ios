@@ -505,6 +505,14 @@ final class SiteSearchModel: ObservableObject {
         if onlyRoom { onlyRoom = false }
     }
 
+    /// The search button chosen from another tab: a new search, an empty field and no hits
+    /// (hub#207, Thorsten 2026-12-24, no "recent searches"). Going back from a hit stays on the
+    /// search tab and keeps them.
+    func startOver() {
+        query = ""
+        filter = .all
+    }
+
     /// What `room=` carries: the room, while the switch is on.
     var rooms: [String] {
         guard onlyRoom, let fromRoom else { return [] }
