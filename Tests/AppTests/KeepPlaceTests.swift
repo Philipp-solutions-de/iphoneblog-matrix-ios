@@ -32,6 +32,8 @@ final class KeepPlaceTests: XCTestCase {
     private typealias Item = TimelineItemIdentifier.UniqueID
     private var source: UITableViewDiffableDataSource<Section, Item>!
     private let model = Model()
+    private var jump: ChatJump!
+    private var hasCards = true
     /// Which row on screen grows later, counted from the bottom.
     private var late: Int?
     /// The furthest any frame would have shown the top row from its place while the rows grew;
@@ -63,6 +65,7 @@ final class KeepPlaceTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        jump = nil
         window.isHidden = true
         window = nil
         try await super.tearDown()
@@ -81,7 +84,7 @@ final class KeepPlaceTests: XCTestCase {
         table.contentOffset.y = offset
         table.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(300))
-        let jump = ChatJump(tableView: table) { _ in nil } bars: { (0, 0) }
+        jump = ChatJump(tableView: table, hasCards: hasCards) { _ in nil } bars: { (0, 0) }
         let before = tops(), top = try XCTUnwrap(before.filter { $0.value >= 0 }.min { $0.value < $1.value })
         model.grown = true
         // What each frame would show: the state after every commit of the run loop (Core
@@ -102,7 +105,6 @@ final class KeepPlaceTests: XCTestCase {
         }
         try await Task.sleep(for: .milliseconds(500))
         CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
-        withExtendedLifetime(jump) {}
         XCTAssertTrue(table.visibleCells.contains { $0.frame.height > 80 }, "no row grew")
         return tops()[top.key].map { $0 - top.value }
     }
@@ -131,6 +133,30 @@ final class KeepPlaceTests: XCTestCase {
         let by = try await growth(from: 1200, keeping: true)
         try await moved.value
         XCTAssertEqual(try XCTUnwrap(by, "the top row has left the screen"), 200, accuracy: 1)
+    }
+
+    /// The timeline puts its first unread message in its place (settleStart) and a row below grows
+    /// in the same turn: the hold keeps the new place, it does not go back to the old one.
+    func testAPlaceTheTimelineTakesStaysWhileARowGrows() async throws {
+        let moved = Task {
+            try await Task.sleep(for: .milliseconds(700))
+            let row = try XCTUnwrap(table.indexPathsForVisibleRows?.first).row + 6
+            model.late = Int(try XCTUnwrap(source.itemIdentifier(for: IndexPath(row: row, section: 0))).value)
+            model.objectWillChange.send()
+            table.contentOffset.y += 200
+            jump.placed()
+        }
+        let by = try await growth(from: 1200, keeping: true)
+        try await moved.value
+        XCTAssertTrue(table.visibleCells.contains { abs($0.frame.height - 70) < 1 || $0.frame.height > 110 }, "no row grew later")
+        XCTAssertEqual(try XCTUnwrap(by, "the top row has left the screen"), 200, accuracy: 1)
+    }
+
+    /// A thread's rows get no cards, so its timeline is left alone.
+    func testAThreadIsNotHeld() async throws {
+        hasCards = false
+        let moved = try await growth(from: 1200, keeping: true)
+        XCTAssertNil(moved)
     }
 
     /// The test's own check: without the hold, the rows that grow push it away.
