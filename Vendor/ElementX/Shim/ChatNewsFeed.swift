@@ -354,3 +354,12 @@ public nonisolated struct ChatNewsFeed {
         "m.room.message", "m.room.encrypted", "m.sticker", "m.poll.start", "org.matrix.msc3381.poll.start",
     ]
 }
+
+/// **Which mentions the server lists** (`/notifications?only=highlight`), by the account's push
+/// rules: a rule of the user's own runs before the server's and can take the highlight away.
+public nonisolated struct ChatHighlightRules: Equatable, Sendable {
+    public init(_ rules: [String: Any]) { }
+
+    /// Whether a mention in this thread is on that list.
+    public func reach(room: String, root: String) -> Bool { true }
+}

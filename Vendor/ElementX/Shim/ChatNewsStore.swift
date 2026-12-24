@@ -54,6 +54,9 @@ public final class ChatNewsStore: ObservableObject {
     /// The app was away, or without a network, and has not been answered since.
     public var isBehind = false
 
+    /// Asked for a thread's replies when only its newest is known (ChatNewsLoader).
+    public var wants: ((Place) -> Void)?
+
     private var feed: ChatNewsFeed?
     private var answered: Set<String> = []
     private var news = ChatNews(account: .init(userID: ""))
@@ -150,6 +153,9 @@ public final class ChatNewsStore: ObservableObject {
     public func opening(roomID: String, root: String?, loaded: ChatNews.Loaded = .toReadPosition) -> ChatNews.Opening? {
         rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
     }
+
+    /// The thread is about to open: its replies are needed now.
+    public func complete(_ place: Place) { }
 
     public func newestPost(in place: Place) -> String? {
         guard let room = rooms[place.roomID] else { return nil }

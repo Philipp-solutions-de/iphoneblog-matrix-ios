@@ -64,6 +64,9 @@ final class ChatNewsLoader {
         return true
     }
 
+    /// A thread is about to open: its replies come first.
+    func want(_ place: ChatNewsStore.Place) async { }
+
     func stop() { stopped = true }
 
     private func load() async {
