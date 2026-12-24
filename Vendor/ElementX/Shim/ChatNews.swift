@@ -258,10 +258,16 @@ public nonisolated struct ChatNews: Sendable {
     /// The roots of every thread in the order "Threads" lists them: those with news on top, so
     /// every dot can be found, then by the newest reply.
     public func threadOrder(_ rooms: [Room]) -> [String] {
-        rooms.filter(\.isMember)
-            .flatMap { room in room.threads.map { (root: $0.root, isNew: mark(of: $0, in: room) != .none, last: Self.lastReply($0)) } }
-            .sorted { $0.isNew == $1.isNew ? $0.last > $1.last : $0.isNew }
-            .map(\.root)
+        // Types written out: as one chain it took the compiler 4 s.
+        typealias Row = (root: String, isNew: Bool, last: Date)
+        var rows: [Row] = []
+        for room in rooms where room.isMember {
+            for thread in room.threads {
+                rows.append((root: thread.root, isNew: mark(of: thread, in: room) != .none, last: Self.lastReply(thread)))
+            }
+        }
+        rows.sort { (a: Row, b: Row) -> Bool in a.isNew == b.isNew ? a.last > b.last : a.isNew }
+        return rows.map(\.root)
     }
 
     /// The number on "Zum Ende springen".

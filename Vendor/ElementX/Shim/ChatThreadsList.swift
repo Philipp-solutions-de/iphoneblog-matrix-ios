@@ -841,9 +841,11 @@ nonisolated enum ChatThreadSections {
             else if let rank = pinRank(item) { pinned.append((rank, item)) }
             else { recent.append(item) }
         }
+        typealias Row = (isNew: Bool, last: Date, item: T)
+        let rows: [Row] = recent.map { (item: T) -> Row in (isNew: isNew(item), last: lastActivity(item), item: item) }
+        let newFirst: [Row] = rows.sorted { (a: Row, b: Row) -> Bool in a.isNew == b.isNew ? a.last > b.last : a.isNew }
         return [.pinned: pinned.sorted { $0.0 < $1.0 }.map(\.1),
-                .recent: recent.map { (isNew: isNew($0), last: lastActivity($0), item: $0) }
-                    .sorted { $0.isNew == $1.isNew ? $0.last > $1.last : $0.isNew }.map(\.item),
+                .recent: newFirst.map(\.item),
                 .hidden: hidden.sorted { lastActivity($0) > lastActivity($1) }]
     }
 }

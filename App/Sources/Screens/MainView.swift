@@ -183,36 +183,7 @@ struct MainView: View {
         }
         .animation(.default, value: router.notice)
         #if DEBUG
-        // UI tests read Für dich's badge and the number written on the icon here: iOS 26's tab bar does not expose them
-        // (IPHONEBLOG_EXPOSE_BADGES=1; debug builds only).
-        .overlay(alignment: .topLeading) {
-            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
-                Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
-                    .font(.system(size: 1)).opacity(0.02)
-                    .accessibilityIdentifier("debug.badges")
-            }
-        }
-        // Which messages have lit up, and how often: the light is gone before a test can look
-        // (IPHONEBLOG_EXPOSE_LIGHTS=1).
-        .overlay(alignment: .topLeading) {
-            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_LIGHTS") {
-                Text("lit " + ChatJumpLight.shared.lit.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " "))
-                    .font(.system(size: 1)).lineLimit(1).frame(maxWidth: 100).opacity(0.02)
-                    .accessibilityIdentifier("debug.lights")
-            }
-        }
-        // What the Picture in Picture window's "back to the app" does, a button of the system's
-        // that the simulators do not offer everywhere: the UI test posts this notification
-        // (IPHONEBLOG_EXPOSE_RESTORE=1).
-        .onAppear {
-            guard TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") else { return }
-            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-                Task { @MainActor in
-                    guard let episode = EpisodePlayers.shared.nowPlaying?.episode else { return }
-                    EpisodePlayers.shared.restore?(episode, .chat)
-                }
-            }, "de.iphoneblog.ui-test.restore" as CFString, nil, .deliverImmediately)
-        }
+        .modifier(ShownToUITests(router: router))
         #endif
     }
 
@@ -363,6 +334,55 @@ struct MainView: View {
 
     /// #one-Chat counts unread messages in the channel, for members.
 }
+
+#if DEBUG
+/// What UI tests read or ask for, since the screen does not offer it (debug builds only). A
+/// modifier of its own: in `body` the chain got too long for the compiler on a slow Mac.
+private struct ShownToUITests: ViewModifier {
+    @ObservedObject var router: Router
+
+    func body(content: Content) -> some View {
+        content
+            // Für dich's badge and the number written on the icon: iOS 26's tab bar does not
+            // expose them (IPHONEBLOG_EXPOSE_BADGES=1).
+            .overlay(alignment: .topLeading) {
+                if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
+                    Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
+                        .font(.system(size: 1)).opacity(0.02)
+                        .accessibilityIdentifier("debug.badges")
+                }
+            }
+            // Which messages have lit up, and how often: the light is gone before a test can look
+            // (IPHONEBLOG_EXPOSE_LIGHTS=1).
+            .overlay(alignment: .topLeading) {
+                if TestSwitches.isOn("IPHONEBLOG_EXPOSE_LIGHTS") {
+                    Text(Self.lights(ChatJumpLight.shared.lit))
+                        .font(.system(size: 1)).lineLimit(1).frame(maxWidth: 100).opacity(0.02)
+                        .accessibilityIdentifier("debug.lights")
+                }
+            }
+            // What the Picture in Picture window's "back to the app" does, a button of the system's
+            // that the simulators do not offer everywhere: the UI test posts this notification
+            // (IPHONEBLOG_EXPOSE_RESTORE=1).
+            .onAppear(perform: listenForRestore)
+    }
+
+    private static func lights(_ lit: [String: Int]) -> String {
+        let pairs: [String] = lit.map { (id: String, times: Int) -> String in "\(id)=\(times)" }
+        return "lit " + pairs.sorted().joined(separator: " ")
+    }
+
+    private func listenForRestore() {
+        guard TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") else { return }
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in
+                guard let episode = EpisodePlayers.shared.nowPlaying?.episode else { return }
+                EpisodePlayers.shared.restore?(episode, .chat)
+            }
+        }, "de.iphoneblog.ui-test.restore" as CFString, nil, .deliverImmediately)
+    }
+}
+#endif
 
 /// A tab's screens, built the first time the tab shows. At launch only the selected tab is
 /// built; the Blog's web view, Für dich and Ich cost about 0.4 s before #one could open a room
