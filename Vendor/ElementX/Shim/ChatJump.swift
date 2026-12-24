@@ -298,6 +298,9 @@ public final class ChatJumpLight {
     /// before a test can look (MainView, C21).
     public private(set) var lit: [String: Int] = [:]
     func didLight(_ eventID: String) { lit[eventID, default: 0] += 1 }
+    #else
+    /// The app can be built with DEBUG and this package without it (the Perf configuration).
+    public var lit: [String: Int] { [:] }
     #endif
 
     public init() { }
