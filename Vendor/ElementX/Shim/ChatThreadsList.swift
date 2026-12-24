@@ -48,6 +48,8 @@ final class ChatThreadActivity: ObservableObject {
     /// and the row read "Noch keine Antworten" under three repliers, Thorsten 2026-11-17).
     var fetchRepliers: ((String, String) async -> Fetched?)?
     private var fetched: [String: Int] = [:]
+    /// Counts the sign-outs: an answer still on its way at one is not the next account's.
+    private var signIn = 0
     private var markChecked: [String: Date] = [:]
     /// The newest reply each thread's receipt was looked up for, for the badge (#275).
     private var markAskedFor: [String: Date] = [:]
@@ -86,6 +88,7 @@ final class ChatThreadActivity: ObservableObject {
 
     /// Signed out: nothing of the last account's threads stays in memory (ios#378).
     func reset() {
+        signIn += 1
         ownUserID = ""
         threads = [:]
         unreadInvolved = 0
@@ -130,8 +133,11 @@ final class ChatThreadActivity: ObservableObject {
         }
         fetched[key] = hint
         markChecked[key] = .now
+        let asked = signIn
         Task {
-            guard let result = await fetchRepliers(roomID, rootEventID) else {
+            let answer = await fetchRepliers(roomID, rootEventID)
+            guard asked == signIn else { return }
+            guard let result = answer else {
                 fetched[key] = nil // try again when the row next appears
                 return
             }
@@ -184,7 +190,9 @@ final class ChatThreadActivity: ObservableObject {
         let key = Self.key(roomID, rootEventID)
         var log = threads[key]?.replyLog
         if let fetchRepliers {
-            if let answer = await ChatOpeningWait.answer(within: .seconds(2), { await fetchRepliers(roomID, rootEventID) }), let result = answer {
+            let asked = signIn
+            if let answer = await ChatOpeningWait.answer(within: .seconds(2), { await fetchRepliers(roomID, rootEventID) }), let result = answer,
+               asked == signIn {
                 log = result.log
                 store(result, key: key)
                 _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }

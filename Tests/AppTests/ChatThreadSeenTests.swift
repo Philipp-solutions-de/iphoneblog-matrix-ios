@@ -215,6 +215,28 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertEqual(ChatThreadCount.replies(server: thread.serverReplies, timeline: 1, repliers: thread.repliers.count), 0)
     }
 
+    /// An answer still on its way at a sign-out does not reach the next account.
+    func testAnAnswerFromBeforeASignOutIsDropped() async throws {
+        let activity = ChatThreadActivity.shared
+        let before = (activity.fetchRepliers, activity.ownUserID)
+        defer { activity.fetchRepliers = before.0; activity.ownUserID = before.1 }
+        let room = "!signout:test", root = "$\(UUID().uuidString)"
+        let asked = expectation(description: "asked"), answered = expectation(description: "answered")
+        var answer: CheckedContinuation<Void, Never>?
+        activity.fetchRepliers = { _, _ in
+            await withCheckedContinuation { answer = $0; asked.fulfill() }
+            answered.fulfill()
+            return .init(senders: [], count: 3, log: [])
+        }
+        activity.loadRepliers(roomID: room, rootEventID: root, hint: 1)
+        await fulfillment(of: [asked], timeout: 5)
+        activity.reset()
+        answer?.resume()
+        await fulfillment(of: [answered], timeout: 5)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(activity.thread(roomID: room, rootEventID: root))
+    }
+
     /// Replies whose senders the answer does not name: the ones known stay.
     func testRepliersStayWhileThereAreReplies() async throws {
         let activity = ChatThreadActivity.shared
