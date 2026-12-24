@@ -102,11 +102,20 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(21, rig), app) }, "the first new post is not on screen")
         attach(app, "dots-open-first-new")
-        // The room may still be settling at its place: red once in CI, a second after it opened.
+        // Where both posts stand at each look: red once in CI, a second after the room opened. A
+        // room that opens elsewhere and corrects itself late is a fault, not a slow test.
         let opened = Date()
-        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isOnScreen(self.text(20, rig), app) }, "the last read post is not on screen")
-        print("the last read post: on screen after \(Date().timeIntervalSince(opened)) s")
-        let read = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app), "the last read post is gone again")
+        var looks: [(at: TimeInterval, read: CGFloat?, new: CGFloat?)] = []
+        while Date().timeIntervalSince(opened) < 6 {
+            let at = Date().timeIntervalSince(opened)
+            looks.append((at, RedDotsRig.frame(text(20, rig), app)?.minY, RedDotsRig.frame(text(21, rig), app)?.minY))
+        }
+        let log = looks.map { "\(String(format: "%.1f", $0.at)) s: 20 at \($0.read.map { "\(Int($0))" } ?? "-"), 21 at \($0.new.map { "\(Int($0))" } ?? "-")" }
+        print("places: \(log)")
+        let last = try XCTUnwrap(looks.last)
+        let settled = looks.last { $0.read != last.read || $0.new != last.new }?.at ?? 0
+        XCTAssertLessThan(settled, 3, "the room settles late: \(log)")
+        let read = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app), "the last read post is not on screen: \(log)")
         let new = try XCTUnwrap(RedDotsRig.frame(text(21, rig), app))
         XCTAssertLessThan(read.minY, new.minY)
         // Below the bar, not under it: the row alone is about 40 points high, the bar ends at 116.

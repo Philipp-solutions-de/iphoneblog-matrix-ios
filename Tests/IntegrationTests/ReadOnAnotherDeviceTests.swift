@@ -28,6 +28,11 @@ final class ReadOnAnotherDeviceTests: XCTestCase {
                 try? await web.readAll(room)
                 _ = try? await web.call("POST", "/rooms/\(Device.encode(room))/leave", [:])
             }
+            let notes = try? await web.call("GET", "/notifications?limit=200", [:])["notifications"] as? [[String: Any]]
+            let left = await web.joined
+            let unread = (notes ?? []).filter { left.contains($0["room_id"] as? String ?? "") && $0["read"] as? Bool != true }
+            XCTAssertNotNil(notes, "the notifications could not be asked for")
+            XCTAssertEqual(unread.count, 0, "news left behind for the tests that follow")
             for device in [web, writer] { _ = try? await device.call("POST", "/logout", [:]) }
         }
         for n in 0...30 {
