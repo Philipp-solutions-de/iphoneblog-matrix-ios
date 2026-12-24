@@ -470,6 +470,19 @@ struct TestServer {
         try Self.call(base, "/_matrix/client/v3/joined_rooms", method: "GET", token: token, body: nil)["joined_rooms"] as? [String] ?? []
     }
 
+    /// The tester has read everything there is, in every room and thread. "Threads" lists threads
+    /// with something new first (ios#551, C17), so what earlier tests left unread would push a
+    /// test's own thread off the screen. For setUp; without a server it does nothing.
+    static func startWithAllRead() {
+        guard let me = try? signIn(1) else { return }
+        defer { me.signOut() }
+        for room in (try? me.joinedRooms()) ?? [] {
+            let page = try? call(me.base, "/_matrix/client/v3/rooms/\(encode(room))/messages?dir=b&limit=1", method: "GET", token: me.token, body: nil)
+            guard let newest = (page?["chunk"] as? [[String: Any]])?.first?["event_id"] as? String else { continue }
+            try? me.readReceipt(newest, in: room, thread: nil)
+        }
+    }
+
     static func encode(_ segment: String) -> String {
         segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) ?? segment
     }

@@ -6,6 +6,7 @@ import XCTest
 final class ThreadsUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
+        TestServer.startWithAllRead()
     }
 
     /// `hub`: start on #one's hub (its Threads row); otherwise a run in #one lands in Chat.
