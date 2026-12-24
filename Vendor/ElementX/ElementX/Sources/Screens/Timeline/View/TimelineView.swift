@@ -130,6 +130,9 @@ struct TimelineViewRepresentable: UIViewControllerRepresentable {
             if tableViewController.paginationState != context.viewState.timelineState.paginationState {
                 tableViewController.paginationState = context.viewState.timelineState.paginationState
             }
+            if tableViewController.pageChecks != context.viewState.timelineState.pageChecks { // iphoneblog
+                tableViewController.pageChecks = context.viewState.timelineState.pageChecks
+            }
             if tableViewController.isLive != context.viewState.timelineState.isLive {
                 tableViewController.isLive = context.viewState.timelineState.isLive
             }
