@@ -57,6 +57,9 @@ JumpUITests/testAQuoteLeadsToItsMessageInTheMiddle
 # The message menu's row with the most used emoji fits the iPad's sheet (hub#154)
 MessageMenuUITests/testTheMenuOffersTheMostUsedReactions
 
+# A right swipe's buttons start at the message column's edge, beside the sidebar (hub#210)
+SwipeUITests/testShortSwipeRightStartsTheButtonsAtTheEdge
+
 # The video page: full screen over an open description or comments, and the way back to the page
 # closes the keyboard and keeps the draft (hub#170, hub#171)
 EpisodePageUITests/testFullScreenOpensOverTheDescriptionAndTheComments
