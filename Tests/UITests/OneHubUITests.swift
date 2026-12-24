@@ -113,8 +113,15 @@ final class OneHubUITests: XCTestCase {
             sleep(1)
             check(app, "one-\(name)-swiped")
 
+            // The marks for something new are red in a room and in Threads too (ios#551), and other
+            // tests leave threads with news: all read first, so only the app's own colours are left.
             let room = app.buttons["one.room.Allgemein"]
             XCTAssertTrue(reveal(room, in: app, timeout: 30))
+            room.press(forDuration: 1.2)
+            let all = app.buttons["Alles gelesen"].firstMatch
+            XCTAssertTrue(all.waitForExistence(timeout: 10), "no Alles gelesen in the tile's menu (\(name))")
+            all.tap()
+            XCTAssertTrue(waitUntil(timeout: 30) { room.exists && room.label == "#Allgemein" }, "Alles gelesen left a mark: \(room.label)")
             room.tap()
             XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
             sleep(2)
@@ -159,19 +166,21 @@ final class OneHubUITests: XCTestCase {
     /// A room tile's menu marks the room "ungelesen" (#415): a dot on the tile, "neu"
     /// for VoiceOver (C40, C52). Opening the room takes the mark away again.
     func testRoomTileMarksUnreadAndOpeningClearsIt() throws {
+        // A room of its own, with nothing new in it: a tile with news offers no mark, and opening
+        // Allgemein does not take its mark away while threads of other tests have news (C12).
+        let me = try TestServer.signIn(1)
+        addTeardownBlock { me.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970), name = "Merken \(stamp)"
+        let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
+        let id = try me.createRoom(name)
+        try me.addChild(id, toSpace: space, order: "c\(stamp)")
+        addTeardownBlock { try? me.removeChild(id, fromSpace: space) }
+        try me.send("Hallo", in: id)
         let app = try launch(["IPHONEBLOG_PLAYBACK_RESET": "1"])
-        let tile = app.buttons["one.room.Allgemein"]
-        XCTAssertTrue(tile.waitForExistence(timeout: 120), "no Allgemein tile")
-        // Read first: a tile with unread messages offers no mark.
-        if tile.label != "#Allgemein" {
-            tile.tap()
-            XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
-            sleep(2)
-            app.tabBars.buttons["one"].tap()
-            XCTAssertTrue(tile.waitForExistence(timeout: 10))
-        }
-        let marked = NSPredicate(format: "label == '#Allgemein, neu'")
-        expectation(for: NSPredicate(format: "label == '#Allgemein'"), evaluatedWith: tile)
+        let tile = app.buttons["one.room.\(name)"]
+        XCTAssertTrue(reveal(tile, in: app, timeout: 120), "no tile for the room")
+        let marked = NSPredicate(format: "label == %@", "#\(name), neu")
+        expectation(for: NSPredicate(format: "label == %@", "#\(name)"), evaluatedWith: tile)
         waitForExpectations(timeout: 30)
 
         tile.press(forDuration: 1.2)
@@ -183,11 +192,11 @@ final class OneHubUITests: XCTestCase {
         save(app, "one-room-marked")
 
         tile.tap()
-        XCTAssertTrue(app.textViews["Nachricht an #Allgemein"].waitForExistence(timeout: 60), "no room")
+        XCTAssertTrue(app.textViews["Nachricht an #\(name)"].waitForExistence(timeout: 60), "no room")
         sleep(2)
         app.tabBars.buttons["one"].tap()
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
-        expectation(for: NSPredicate(format: "label == '#Allgemein'"), evaluatedWith: tile)
+        expectation(for: NSPredicate(format: "label == %@", "#\(name)"), evaluatedWith: tile)
         waitForExpectations(timeout: 30)
     }
 

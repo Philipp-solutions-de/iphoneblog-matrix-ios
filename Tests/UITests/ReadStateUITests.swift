@@ -84,7 +84,8 @@ final class ReadStateUITests: XCTestCase {
         defer { me.signOut(); other.signOut() }
         let stamp = Int(Date().timeIntervalSince1970)
         // As after "Alle als gelesen": an unthreaded receipt in the room, which made Synapse
-        // ignore every later "main" receipt (Thorsten's account; ChatSession.sendUnthreadedReceipt).
+        // ignore every later "main" receipt in its counts. The app's marks go by the receipts, and it
+        // sends the room's own alone (ios#551, C28).
         let earlier = try other.send("Vorher \(stamp)", in: room)
         try me.readReceipt(earlier, in: room, thread: nil)
         let mention = try other.send("Lesetest Raum \(stamp)", in: room, mention: me.userID)
@@ -124,7 +125,7 @@ final class ReadStateUITests: XCTestCase {
         XCTAssertTrue(threadRow.label.contains("ungelesen") && roomRow.label.contains("ungelesen"), "not unread to start with")
 
         // The web chat reads both: the thread's receipt; for the room, "main" and, against the
-        // Synapse bug (ChatSession.sendUnthreadedReceipt), unthreaded too.
+        // Synapse bug (above), unthreaded too.
         try me.readReceipt(inThread, in: room, thread: root)
         try me.readReceipt(inRoom, in: room, thread: "main")
         try me.readReceipt(inRoom, in: room, thread: nil)
