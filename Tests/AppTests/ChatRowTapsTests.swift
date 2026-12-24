@@ -48,4 +48,22 @@ final class ChatRowTapsTests: XCTestCase {
         taps.linkTapped(at: at(0))
         XCTAssertTrue(taps.opensThread(tappedAt: at(400)))
     }
+
+    /// The link's word comes first, and opening it keeps the app busy: the row hears of the same
+    /// touch only after that. Possible from the code, never seen on screen.
+    func testALinkWhoseOpeningBlocksTheAppIsStillOneTouch() {
+        var taps = ChatRowTaps()
+        taps.linkTapped(at: at(0))
+        taps.linkOpened(at: at(1000))
+        XCTAssertFalse(taps.opensThread(tappedAt: at(1002)))
+        XCTAssertTrue(taps.opensThread(tappedAt: at(1250)), "the next tap on the row is the reader's own")
+    }
+
+    /// The same with the row's word first, as measured for a quote.
+    func testARowToldOfBeforeALinkWhoseOpeningBlocksIsStillOneTouch() {
+        var taps = ChatRowTaps()
+        taps.linkTapped(at: at(1))
+        taps.linkOpened(at: at(1000))
+        XCTAssertFalse(taps.opensThread(tappedAt: at(0)))
+    }
 }

@@ -309,6 +309,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         .environment(\.openURL, OpenURLAction { url in
             taps.linkTapped()
             parentOpenURL(url)
+            taps.linkOpened()
             return .handled
         })
         .simultaneousGesture(TapGesture().onEnded { openThreadUnlessLink() }, including: isMedia ? .subviews : .all)
