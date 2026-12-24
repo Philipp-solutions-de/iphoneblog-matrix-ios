@@ -22,7 +22,8 @@ final class MentionHintUITests: XCTestCase {
         composer.typeText("@")
         let hint = app.descendants(matching: .any).matching(identifier: "imported-authors-mention-hint").firstMatch
         XCTAssertTrue(hint.waitForExistence(timeout: 20), "no hint under the ＠ list")
-        let people = ["Anna K.", "ben", "writer"].map { name in
+        // "Anna K., @…" is her row in the list, not one of her messages (MentionComposerUITests).
+        let people = ["Anna K., @", "ben", "writer"].map { name in
             app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", name)).firstMatch
         }
         for person in people { XCTAssertTrue(person.waitForExistence(timeout: 10), "\(person) missing from the ＠ list") }
