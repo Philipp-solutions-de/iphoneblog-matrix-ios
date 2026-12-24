@@ -617,8 +617,10 @@ App/Sources/...             our shell: sign-in, room list, settings, navigation,
 
 - `scripts/sync-elementx.sh <tag>` copies the listed paths from an Element X release into
   `Vendor/ElementX/`, strips SwiftUI previews and mocks, and reapplies
-  `Vendor/ElementX/patches/*.patch` (43 small, named edits today, one per upstream file). A re-sync is a diff to
-  review, not a hand merge. We re-sync when a fix we need lands upstream, not on every release.
+  `Vendor/ElementX/patches/*.patch` (one per upstream file; [elementx-patches.md](elementx-patches.md)
+  lists each with its reason). A re-sync is a diff to review; patches that
+  no longer fit are merged by hand. We re-sync when a fix we need lands upstream, not on every
+  release.
   CI checks that the copy matches tag plus patches.
 - Where upstream code names a part we left out, a same-named file in `Shim/` stands in, so the
   upstream file needs no patch.
