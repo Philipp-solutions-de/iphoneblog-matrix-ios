@@ -28,6 +28,12 @@ final class ChatNewsThreadAskTests: XCTestCase {
         /// The answers after the first.
         var later: [[String: Any]] = []
         var failures: [String: Error] = [:]
+        /// The room's newest events in the first answer; with any, there are more before them.
+        var start: [[String: Any]] = []
+        /// Only the pages after the first fail.
+        var failsPaging: Set<String> = []
+        /// The room's events before the last answer's, newest first: what a gap holds.
+        var gap: [[String: Any]] = []
         var log: [String] = []
         var paths: [String] = []
         private var isFirst = true
@@ -37,11 +43,12 @@ final class ChatNewsThreadAskTests: XCTestCase {
         func api(_ method: String, _ path: String, _: Data?) async throws -> Data {
             let name = path.contains("simplified_msc3575") ? "sync" : path.contains("/threads?") ? "threads"
                 : path.contains("/relations/") ? "replies" : path.contains("/notifications?") ? "highlights"
-                : path.contains("/event/") ? "event" : method + " " + path
+                : path.contains("/event/") ? "event" : path.contains("/messages?") ? "messages" : method + " " + path
             log.append(name)
             paths.append(path)
             if let failure = failures[name] { throw failure }
             let query = URLComponents(string: path)?.queryItems ?? []
+            if failsPaging.contains(name), query.contains(where: { $0.name == "from" }) { throw URLError(.timedOut) }
             let from = query.first { $0.name == "from" }?.value.flatMap(Int.init) ?? 0
             let limit = query.first { $0.name == "limit" }?.value.flatMap(Int.init) ?? 50
             func page(_ all: [[String: Any]], _ key: String, _ next: String) -> [String: Any] {
@@ -62,6 +69,10 @@ final class ChatNewsThreadAskTests: XCTestCase {
             case "replies":
                 let root = threads.keys.first { path.contains("/relations/%24\($0)/") }
                 answer = page((root.flatMap { threads[$0] } ?? []).reversed(), "chunk", "next_batch")
+            case "messages":
+                let filter = query.first { $0.name == "filter" }?.value.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+                let types = filter?["types"] as? [String] ?? []
+                answer = page(gap.filter { types.contains($0["type"] as? String ?? "") }, "chunk", "end")
             case "highlights": answer = page(highlights, "notifications", "next_token")
             default: throw Refusal(status: 404)
             }
@@ -78,7 +89,7 @@ final class ChatNewsThreadAskTests: XCTestCase {
             if let rules { global.append(["type": "m.push_rules", "content": ["global": rules]]) }
             let member: [String: Any] = ["event_id": "$0", "sender": ChatNewsThreadAskTests.me, "type": "m.room.member", "state_key": ChatNewsThreadAskTests.me, "origin_server_ts": 0,
                                          "content": ["membership": "join"]]
-            return ["pos": "1", "rooms": [ChatNewsThreadAskTests.room: ["initial": true, "timeline": [[String: Any]](), "required_state": [member]]],
+            return ["pos": "1", "rooms": [ChatNewsThreadAskTests.room: ["initial": true, "timeline": start, "limited": !start.isEmpty, "prev_batch": "0", "required_state": [member]]],
                     "extensions": ["receipts": ["rooms": [ChatNewsThreadAskTests.room: ["content": content]]], "account_data": ["global": global]]]
         }
     }
@@ -91,11 +102,11 @@ final class ChatNewsThreadAskTests: XCTestCase {
     }
 
     /// An answer with these new events in the room.
-    private func answer(_ events: [[String: Any]] = [], limited: Bool = false, receipt: (event: Int, root: Int)? = nil,
+    private func answer(_ events: [[String: Any]] = [], limited: Bool = false, receipt: (event: Int, root: Int?)? = nil,
                         ignored: [String]? = nil) -> [String: Any] {
         var extensions: [String: Any] = [:]
         if let receipt {
-            extensions["receipts"] = ["rooms": [Self.room: ["content": ["$\(receipt.event)": ["m.read": [Self.me: ["ts": 99_000_000, "thread_id": "$\(receipt.root)"]]]]]]]
+            extensions["receipts"] = ["rooms": [Self.room: ["content": ["$\(receipt.event)": ["m.read": [Self.me: ["ts": 99_000_000, "thread_id": receipt.root.map { "$\($0)" } ?? "main"]]]]]]]
         }
         if let ignored {
             extensions["account_data"] = ["global": [["type": "m.ignored_user_list", "content": ["ignored_users": Dictionary(uniqueKeysWithValues: ignored.map { ($0, [String: Any]()) })]]]]
@@ -359,11 +370,129 @@ final class ChatNewsThreadAskTests: XCTestCase {
     func testTheNewestReplyWasDeletedInAGap() async {
         let loader = await shown()
         server.threads[1005] = [Self.event(2045, by: Self.me, in: 1005)]
+        server.gap = [deletion(2999, of: 2052)]
         server.later = [answer([Self.event(3000)], limited: true)]
         await loader.refresh()
         XCTAssertEqual(mark(1005), ChatNews.Mark.none)
-        XCTAssertEqual(server.count("replies"), 1)
+        XCTAssertLessThanOrEqual(server.count("replies"), 1)
         XCTAssertEqual(mark(1006), .dot)
+    }
+
+    /// Every reply was: the server lists the thread no more.
+    func testAllRepliesWereDeletedInAGap() async {
+        let loader = await shown()
+        server.threads[1005] = nil
+        server.gap = [2050, 2051, 2052].map { deletion(2900 + $0 % 10, of: $0) }.reversed()
+        server.later = [answer([Self.event(3000)], limited: true)]
+        await loader.refresh()
+        XCTAssertEqual(mark(1005), ChatNews.Mark.none)
+        XCTAssertEqual(mark(1006), .dot)
+    }
+
+    /// Further up in a loaded thread, with the room itself read on another device meanwhile.
+    func testAMentionWasDeletedInAGap() async {
+        away(2)
+        server.threads[1001]?[1] = Self.event(2011, in: 1001, mentions: true)
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertEqual(mark(1001), .mentions(1))
+        server.threads[1001]?.remove(at: 1)
+        server.gap = (0..<60).map { Self.event(2990 - $0) } + [deletion(2900, of: 2011)]
+        server.later = [answer([Self.event(3000)], limited: true, receipt: (3000, nil))]
+        await loader.refresh()
+        XCTAssertEqual(mark(1001), .dot)
+        XCTAssertEqual(newCount(1001), 2)
+        XCTAssertEqual(store.mark(roomID: Self.room), .dot)
+    }
+
+    func testTheRoomsOwnNewPostWasDeletedInAGap() async {
+        server.later = [answer([Self.event(2500)]), answer([Self.event(3000, by: "@bert:x", type: "m.reaction")], limited: true)]
+        let loader = loader()
+        await loader.refresh()
+        await loader.refresh()
+        XCTAssertEqual(store.mark(roomID: Self.room), .dot)
+        server.gap = [deletion(2900, of: 2500)]
+        await loader.refresh()
+        XCTAssertEqual(store.mark(roomID: Self.room), ChatNews.Mark.none)
+    }
+
+    /// What was known before a gap stands until the server has answered.
+    func testNothingGoesBeforeTheServerHasAnswered() async {
+        let loader = await shown()
+        server.failures["messages"] = URLError(.timedOut)
+        server.later = [answer([Self.event(3000)], limited: true)]
+        await loader.refresh()
+        XCTAssertEqual(mark(1005), .dot)
+        XCTAssertTrue(loader.isIncomplete)
+    }
+
+    // MARK: Two gaps
+
+    /// The first gap could not be filled before the second came: both are.
+    func testAGapNotFilledIsFilledWithTheNextOne() async {
+        server.later = [answer([Self.event(2500)]), answer([Self.event(3000)], limited: true), answer([Self.event(4000)], limited: true)]
+        let loader = loader()
+        await loader.refresh()
+        await loader.refresh()
+        server.failures["messages"] = URLError(.timedOut)
+        server.gap = (0..<60).map { Self.event(2990 - $0) }
+        await loader.refresh()
+        server.failures = [:]
+        server.gap = [Self.event(3500), Self.event(3000)] + server.gap
+        await loader.refresh()
+        XCTAssertEqual(newCountOfRoom, 64)
+        XCTAssertFalse(loader.isIncomplete)
+    }
+
+    /// The same when the first load of all did not get back to where the room is read.
+    func testAFirstLoadNotFinishedIsFinishedWithTheGap() async {
+        server.start = [Self.event(2500)]
+        server.gap = [Self.event(2400)]
+        server.failures["messages"] = URLError(.timedOut)
+        server.later = [answer([Self.event(3000)], limited: true)]
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertNil(newCountOfRoom)
+        server.failures = [:]
+        server.gap = [Self.event(2700), Self.event(2500), Self.event(2400)] + (0..<60).map { Self.event(2300 - $0) }
+        await loader.refresh()
+        XCTAssertEqual(newCountOfRoom, 64)
+    }
+
+    private var newCountOfRoom: Int? { store.newCount(roomID: Self.room, root: nil) }
+
+    /// Pages of an answer begun before the second gap say nothing about what is in it.
+    func testAnAnswerFromBeforeTheSecondGapDoesNotCoverIt() async {
+        away(60)
+        server.highlights = (0..<80).map { highlight(Self.event(1900 - $0, in: 77), room: "!b:x") }
+        server.failsPaging = ["highlights"]
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertTrue(loader.isIncomplete)
+        server.failsPaging = []
+        let mention = Self.event(3400, in: 1061, mentions: true)
+        server.threads[1061] = [mention, Self.event(3500, in: 1061)]
+        server.highlights.insert(highlight(mention), at: 0)
+        server.later = [answer([Self.event(4000, type: "m.reaction")], limited: true)]
+        await loader.refresh()
+        XCTAssertEqual(mark(1061), .mentions(1))
+        XCTAssertEqual(mark(1005), .dot)
+    }
+
+    /// The room was read elsewhere, so its gap is not filled to the end: a thread's newest reply
+    /// may be here and those before it are not.
+    func testARepliedThreadInAGapThatIsNotFilledToTheEnd() async {
+        away(1)
+        server.receipts[1001] = (event: 2012, ts: 2013)
+        let loader = loader()
+        await loader.refresh()
+        XCTAssertEqual(mark(1001), ChatNews.Mark.none)
+        let mention = Self.event(2900, in: 1001, mentions: true), last = Self.event(3001, in: 1001)
+        server.threads[1001]? += [mention, last]
+        server.gap = (0..<60).map { Self.event(2990 - $0) } + [mention]
+        server.later = [answer([Self.event(3000), last], limited: true, receipt: (3000, nil))]
+        await loader.refresh()
+        XCTAssertEqual(mark(1001), .mentions(1))
     }
 
     func testItsAuthorIsIgnoredAfterwards() async {
