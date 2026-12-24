@@ -30,7 +30,7 @@ final class SessionNews {
             guard let session else { throw CancellationError() }
             try await session.send(receipt, roomID: roomID, isPrivate: isPrivate)
         }, isRefused: ChatSession.isRefusal, clearRoomMark: { [weak session] roomID in
-            try await session?.client.getRoom(roomId: roomID)?.setUnreadFlag(newValue: false)
+            try await session?.roomMarks.set(roomID, marked: false)
         }, clearThreadMark: { [weak session] roomID, root in
             await session?.threadMarks.set(roomID: roomID, root: root, marked: false)
         })

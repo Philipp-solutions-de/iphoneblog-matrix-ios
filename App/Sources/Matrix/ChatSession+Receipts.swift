@@ -61,6 +61,12 @@ extension ChatSession {
         if unread { Task { await forYou.setRoomMark(roomID, marked: true) } } else { markRead(.room, roomID: roomID, newest: nil) }
     }
 
+    /// Opening a room marked "ungelesen" takes the mark away, one the sync has not told of included.
+    func didOpenRoom(roomID: String) {
+        guard roomMarks.isMarked(roomID) else { return }
+        Task { try? await roomMarks.set(roomID, marked: false) }
+    }
+
     /// "Alles gelesen" for the rooms: each one with its threads.
     func markAllRoomsRead() {
         for room in oneRooms where !room.locked { markRead(.room, roomID: room.id, newest: nil) }

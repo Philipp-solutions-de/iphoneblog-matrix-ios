@@ -72,6 +72,26 @@ final class OneRoomListTests: XCTestCase {
         XCTAssertEqual(RoomSummary.fallback(nil), .none)
     }
 
+    /// Marked "ungelesen" here, the row says so before the sync does, and a sync that is behind
+    /// changes nothing (ios#551, C40). "Für dich", the tiles and the room bar go by the rows.
+    @MainActor
+    func testC40ARoomMarkedHereIsMarkedInItsRowAtOnce() async throws {
+        let list = RoomListModel(), marks = RoomMarks { _, _ in }
+        list.marks = marks
+        var row = RoomSummary(id: "!a:x", name: "a", isDirect: false)
+        list.publish([row])
+        try await marks.set(row.id, marked: true)
+        XCTAssertEqual(list.rooms.map(\.isMarkedUnread), [true], "at once")
+        row.lastActivity = 1
+        list.publish([row])
+        XCTAssertEqual(list.rooms.map(\.isMarkedUnread), [true], "over a late sync")
+        row.isMarkedUnread = true
+        list.publish([row])
+        row.isMarkedUnread = false
+        list.publish([row])
+        XCTAssertEqual(list.rooms.map(\.isMarkedUnread), [false], "read on another device")
+    }
+
     /// The marks' own request does not come through (ios#551): the room list's counts keep the dots alive.
     @MainActor
     func testWithoutAnAnswerTheRoomListsCountsMakeTheDot() {

@@ -37,6 +37,7 @@ final class ChatKitHostTests: XCTestCase {
         XCTAssertEqual(ChatKitReads.isOnScreen?("!one", "$t"), true)
         XCTAssertEqual(ChatKitReads.isOnScreen?("!one", nil), false)
         ChatKitReads.seen?("!one", "$t", "$e", true)
+        ChatKitAccount.host?.didOpenRoom(roomID: "!one")
         ChatKitContacts.share?("@anna:x")
 
         ChatKitThreadNames.shared.load?("!one", "$t")
@@ -51,6 +52,7 @@ final class ChatKitHostTests: XCTestCase {
             "tagGIF abc jubeln",
             "showMessage \(ChatTextOnly.hint)",
             "didSee !one $t $e private",
+            "didOpenRoom !one",
             "shareContact @anna:x",
             "loadThreadName !one $t",
             "renameThread !one $t Name",
@@ -163,6 +165,7 @@ final class ChatHostSpy: ChatHost {
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
         calls.append("didSee \(roomID) \(threadRootEventID ?? "-") \(eventID) \(isPrivate ? "private" : "public")")
     }
+    func didOpenRoom(roomID: String) { calls.append("didOpenRoom \(roomID)") }
     func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
         calls.append("markRead \(reading) \(roomID) \(newest?.eventID ?? "-")")
     }

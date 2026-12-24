@@ -26,6 +26,11 @@ final class ChatSession: ObservableObject, ChatHost {
     let threadMarks = ThreadMarks()
     /// Blog articles read here or on the web: the dots on the Blog list (ArticleReads, ios#414).
     let articleReads = ArticleReads()
+    /// Rooms marked "ungelesen" (RoomMarks).
+    private(set) lazy var roomMarks = RoomMarks { [weak self] roomID, marked in
+        guard let room = try self?.client.getRoom(roomId: roomID) else { throw URLError(.resourceUnavailable) }
+        try await room.setUnreadFlag(newValue: marked)
+    }
     let notificationPrefs = NotificationPrefs()
     let router: Router
     /// The Blog room and whether this person may use #one-Chat; set once sync runs.
@@ -95,6 +100,7 @@ final class ChatSession: ObservableObject, ChatHost {
         self.client = client
         self.router = router
         userID = try client.userId()
+        rooms.marks = roomMarks
         AvatarStore.shared.client = client
         foregroundWatch = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
                                                                  object: nil, queue: .main) { [weak self] _ in

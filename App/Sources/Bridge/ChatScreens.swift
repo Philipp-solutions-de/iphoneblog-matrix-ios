@@ -79,6 +79,8 @@ protocol ChatHost: AnyObject {
     /// A timeline showed the reader up to `eventID` (in a thread when `threadRootEventID` is set)
     /// and the app sends the receipt (ReadSender), private when `isPrivate`.
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
+    /// A room was opened: its "ungelesen" mark goes.
+    func didOpenRoom(roomID: String)
     /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
     /// `newest`: the thread's latest reply as the list shows it.
     func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)

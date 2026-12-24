@@ -46,6 +46,17 @@ final class RoomListModel: ObservableObject {
     var hidden: Set<String> = []
     /// The #one space's children: the channels #one-Chat shows.
     @Published var channelIDs: Set<String> = []
+    /// Rooms marked "ungelesen" (RoomMarks): told what the sync says, and each row shows its answer.
+    var marks: RoomMarks? {
+        didSet {
+            marksWatch = marks?.$marked.dropFirst().sink { [weak self] marked in
+                guard let self else { return }
+                let merged = Self.withMarks(rooms, marked)
+                if merged != rooms { rooms = merged }
+            }
+        }
+    }
+    private var marksWatch: AnyCancellable?
     /// Unread mentions per room from the server (MentionsModel), merged into each row.
     var serverMentions: [String: Int] = [:] {
         didSet {
@@ -113,6 +124,14 @@ final class RoomListModel: ObservableObject {
         }
     }
 
+    nonisolated static func withMarks(_ rooms: [RoomSummary], _ marked: Set<String>) -> [RoomSummary] {
+        rooms.map { room in
+            var room = room
+            room.isMarkedUnread = marked.contains(room.id)
+            return room
+        }
+    }
+
     private func apply(_ updates: [RoomListEntriesUpdate]) async {
         for update in updates {
             switch update {
@@ -161,7 +180,11 @@ final class RoomListModel: ObservableObject {
         // Both merged counts last, with no await before the rows go out: they can arrive while the
         // rooms above are read, and rows built with the older counts would take the mention's
         // bubble away again until the next change (hub#148).
-        let summaries = Self.withCheckedUnread(Self.withServerMentions(rows, serverMentions), checkedUnread)
+        var summaries = Self.withCheckedUnread(Self.withServerMentions(rows, serverMentions), checkedUnread)
+        if let marks {
+            marks.sync(Set(rows.filter(\.isMarkedUnread).map(\.id)))
+            summaries = Self.withMarks(summaries, marks.marked)
+        }
         // Publish only a real change: every publish re-renders the tab bar and wakes @Mentions
         // and the membership check (perf review, 2026-11-16).
         if summaries != rooms { rooms = summaries }

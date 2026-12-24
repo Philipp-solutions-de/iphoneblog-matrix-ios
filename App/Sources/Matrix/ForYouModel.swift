@@ -229,11 +229,7 @@ final class ForYouModel: ObservableObject {
         if let root = conversation.threadRoot {
             await session.threadMarks.set(roomID: conversation.roomID, root: root, marked: true)
         } else {
-            do {
-                try await session.client.getRoom(roomId: conversation.roomID)?.setUnreadFlag(newValue: true)
-            } catch {
-                session.router.notice = "Das ließ sich gerade nicht als ungelesen markieren."
-            }
+            await setRoomMark(conversation.roomID, marked: true)
         }
     }
 
@@ -242,7 +238,7 @@ final class ForYouModel: ObservableObject {
     func setRoomMark(_ roomID: String, marked: Bool) async {
         guard let session else { return }
         do {
-            try await session.client.getRoom(roomId: roomID)?.setUnreadFlag(newValue: marked)
+            try await session.roomMarks.set(roomID, marked: marked)
         } catch {
             session.router.notice = marked ? "Das ließ sich gerade nicht als ungelesen markieren."
                                            : "Das ließ sich gerade nicht als gelesen markieren."
@@ -262,7 +258,7 @@ final class ForYouModel: ObservableObject {
         if let root = conversation.threadRoot {
             await session.threadMarks.set(roomID: conversation.roomID, root: root, marked: false)
         } else {
-            try? await session.client.getRoom(roomId: conversation.roomID)?.setUnreadFlag(newValue: false)
+            try? await session.roomMarks.set(conversation.roomID, marked: false)
         }
     }
 

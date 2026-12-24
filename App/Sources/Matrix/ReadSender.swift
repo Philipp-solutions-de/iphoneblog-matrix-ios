@@ -57,6 +57,9 @@ final class ReadSender {
         }
         queue { for entry in entries { $0.add(entry) } }
         store.refresh()
+        // The marks go at once, not when the receipts are through.
+        let roomMark = changes.clearsRoomMark ? Task { try await clearRoomMark(roomID) } : nil
+        let threadMarks = Task { for root in changes.clearsThreadMarks.sorted() { await clearThreadMark(roomID, root) } }
 
         var notice = false
         for (entry, undo) in zip(entries, undo) {
@@ -73,10 +76,8 @@ final class ReadSender {
                 }
             }
         }
-        if changes.clearsRoomMark {
-            do { try await clearRoomMark(roomID) } catch { notice = true }
-        }
-        for root in changes.clearsThreadMarks.sorted() { await clearThreadMark(roomID, root) }
+        do { try await roomMark?.value } catch { notice = true }
+        await threadMarks.value
         if notice { state.failureNotice?("Das ließ sich gerade nicht als gelesen markieren.") }
         store.refresh()
     }

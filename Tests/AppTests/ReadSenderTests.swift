@@ -133,6 +133,21 @@ final class ReadSenderTests: XCTestCase {
         XCTAssertEqual(notices.count, 1, "the flag did not go: said")
     }
 
+    /// The dot of a marked room or thread goes at once, not when the receipts are through (C38).
+    func testC38TheFlagsDoNotWaitForTheReceipts() async {
+        roomMarked = true
+        marked = ["$10"]
+        store.refresh()
+        var before: [String]?
+        let sender = ReadSender(userID: me, store: store, state: state, defaults: defaults, send: { [unowned self] _, _, _ in
+            for _ in 0..<50 { await Task.yield() }
+            before = before ?? cleared
+        }, isRefused: { $0 is Refused }, clearRoomMark: { [unowned self] in cleared.append($0) },
+           clearThreadMark: { [unowned self] in cleared.append($1) })
+        await sender.read(.room, roomID: room)
+        XCTAssertEqual(before.map(Set.init), [room, "$10"])
+    }
+
     /// C43: one reading, one hint, however many marks it clears.
     func testAReadingIsOneActionForTheOtherDevices() async {
         var log: [String] = []
