@@ -148,6 +148,10 @@ final class RedDotsUITests: XCTestCase {
         // Loaded with the first pages, a screen or two below what shows.
         XCTAssertFalse(RedDotsRig.isOnScreen(text(36, rig), app))
         assertStays(for: 5, "posts nobody saw are read") { rig.isNew(ids[35]) }
+        // An open room asks for all of its new posts: the button to the end counts them.
+        let button = app.buttons["room.jumpToEnd"]
+        XCTAssertTrue(waitUntil(timeout: 30) { Int((button.value as? String ?? "").prefix { $0.isNumber }) ?? 0 > 100 },
+                      "the button does not count all that is new: \(button.value ?? "")")
     }
 
     /// A thread loads backwards from its end, so its newest replies are on screen while the first
