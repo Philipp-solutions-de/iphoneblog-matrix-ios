@@ -17,6 +17,14 @@ final class ForYouModel: ObservableObject {
     @Published private(set) var markedThreads: Set<String> = []
     /// Rooms marked "ungelesen" (m.marked_unread), for a room's own messages.
     @Published private(set) var markedRooms: Set<String> = []
+    /// The tab's number per timeline (ForYouBadge.perTimeline), nil before the server's counts. A
+    /// room the server does not name is one the member has left: it has no rows (ios#556).
+    @Published private(set) var counted: [ReadPushCounts.Timeline: Int]?
+
+    /// The badge's numbers came (ChatSession.showBadge).
+    func setCounted(_ counted: [ReadPushCounts.Timeline: Int]?) {
+        if self.counted != counted { self.counted = counted }
+    }
 
     private weak var session: ChatSession?
     private var watches = Set<AnyCancellable>()
@@ -127,22 +135,37 @@ final class ForYouModel: ObservableObject {
 
     /// The rows, newest first.
     func conversations(me: String) -> [Conversation] {
-        Self.conversations(mentionItems, threads: threads, names: threadNames, me: me)
+        Self.conversations(mentionItems, threads: threads, names: threadNames, me: me, counted: counted)
     }
 
-    /// Für dich's number: its unread notifications, in messages. The list's header, the tab
-    /// badge and the app icon all show this.
-    var count: Int { Self.count(mentionItems) }
+    /// The number above the list: its unread notifications, in messages, as the rows show them. A
+    /// room the member has left counts nothing, as on the tab and the app icon (ForYouBadge).
+    var count: Int { Self.count(mentionItems, counted: counted) }
 
     nonisolated static func count(_ notifications: [MentionsModel.Mention]) -> Int {
         notifications.filter(\.unread).count
     }
 
+    nonisolated static func count(_ notifications: [MentionsModel.Mention], counted: [ReadPushCounts.Timeline: Int]?) -> Int {
+        count(inJoinedRooms(notifications, counted))
+    }
+
+    /// Without the rooms the member has left: those the server's counts do not name (ios#556).
+    /// Before the first answer nothing is left out.
+    nonisolated private static func inJoinedRooms(_ notifications: [MentionsModel.Mention],
+                                                  _ counted: [ReadPushCounts.Timeline: Int]?) -> [MentionsModel.Mention] {
+        guard let joined = counted.map({ Set($0.keys.map(\.roomID)) }) else { return notifications }
+        return notifications.filter { joined.contains($0.roomID) }
+    }
+
     /// The rows for these notifications, newest first.
+    /// `counted`: the tab's number per timeline (ForYouBadge.perTimeline). With it a room the
+    /// server does not name, one the member has left, has no rows (ios#556).
     static func conversations(_ notifications: [MentionsModel.Mention], threads: [InvolvedThread],
-                              names: [String: String], me: String) -> [Conversation] {
+                              names: [String: String], me: String,
+                              counted: [ReadPushCounts.Timeline: Int]? = nil) -> [Conversation] {
         var grouped: [String: [MentionsModel.Mention]] = [:]
-        for note in notifications { grouped[key(note.roomID, note.conversationRoot), default: []].append(note) }
+        for note in inJoinedRooms(notifications, counted) { grouped[key(note.roomID, note.conversationRoot), default: []].append(note) }
         var threadsBy: [String: InvolvedThread] = [:]
         for thread in threads { threadsBy[key(thread.roomID, thread.rootEventID)] = thread }
         return grouped.compactMap { key, notes in

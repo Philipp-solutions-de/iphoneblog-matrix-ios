@@ -37,6 +37,13 @@ enum ForYouBadge {
     static func count(server: ReadPushCounts.Counts?, notifications: [MentionsModel.Mention],
                       hidden: [MentionsModel.Mention] = []) -> Int {
         guard let server else { return ForYouModel.count(notifications) }
+        return perTimeline(server: server, notifications: notifications, hidden: hidden).values.reduce(0, +)
+    }
+
+    /// The same number per timeline, each at least 0. Every room the server answered for has its
+    /// own timeline here, at 0 too, so a room without one is a room the account has left.
+    static func perTimeline(server: ReadPushCounts.Counts, notifications: [MentionsModel.Mention],
+                            hidden: [MentionsModel.Mention] = []) -> [ReadPushCounts.Timeline: Int] {
         var hiddenUnread: [ReadPushCounts.Timeline: Int] = [:]
         for note in hidden where note.unread {
             hiddenUnread[ReadPushCounts.Timeline(roomID: note.roomID, root: note.threadRoot), default: 0] += 1
@@ -58,6 +65,6 @@ enum ForYouBadge {
                 counts[timeline] = max((counts[timeline] ?? 0) - (hiddenUnread[timeline] ?? 0), listUnread[timeline] ?? 0)
             }
         }
-        return counts.values.reduce(0) { $0 + max($1, 0) }
+        return counts.mapValues { max($0, 0) }
     }
 }
