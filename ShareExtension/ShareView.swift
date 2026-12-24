@@ -1,6 +1,9 @@
+#if BETA_APP
 import SafariServices
+#endif
 import SwiftUI
 import UIKit
+import WebKit
 
 /// The share sheet: what goes out on top, a line to write something, the #one rooms to pick
 /// from, and "Senden". Everything here is #one, so the tint is the #one red (Theme.brandRed:
@@ -139,12 +142,23 @@ struct ShareView: View {
         .disabled(model.state == .sending)
         .sheet(isPresented: $rulesOpen) {
             if let url = URL(string: Brand.rulesURL) {
+                #if BETA_APP
                 RulesPage(url: url).ignoresSafeArea()
+                #else
+                NavigationStack {
+                    RulesPage(url: url.appending(queryItems: [URLQueryItem(name: "app", value: "1")]))
+                        .ignoresSafeArea(edges: .bottom)
+                        .navigationTitle("Regeln")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { rulesOpen = false } } }
+                }
+                #endif
             }
         }
     }
 }
 
+#if BETA_APP
 /// The rules page in Safari's view: an extension opens no app.
 private struct RulesPage: UIViewControllerRepresentable {
     let url: URL
@@ -153,3 +167,33 @@ private struct RulesPage: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
+#else
+/// The rules, this one page: an extension opens no app, and Safari's view would let a reader go
+/// from here to any site, which the live app must not offer (its 13+ rating, hub#190).
+private struct RulesPage: UIViewRepresentable {
+    let url: URL
+
+    func makeCoordinator() -> Coordinator { Coordinator(host: url.host()) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        view.navigationDelegate = context.coordinator
+        view.allowsLinkPreview = false
+        view.load(URLRequest(url: url))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        let host: String?
+
+        init(host: String?) { self.host = host }
+
+        /// The page and its redirects on its own host; no link is followed.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            action.navigationType == .other && action.request.url?.host() == host ? .allow : .cancel
+        }
+    }
+}
+#endif

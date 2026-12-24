@@ -74,6 +74,12 @@ once (Thorsten, 2026-12-03). The **full suite**, four shards, runs on:
 | a pull request with the label `full-tests` | its next push (a re-run reads the labels the run started with) |
 | by hand | Actions → Build → Run workflow, `tests` full or smoke |
 
+**A red nightly or weekly run** opens one issue labelled `build-failure`, or comments on the open
+one. A cancelled one counts too, unless a newer run on the same branch replaced it. Only the next
+green nightly or weekly run closes the issue; one closed earlier, by hand, opens again at the next
+red run. With the secret `PROJECTS_TOKEN` (a token that may write the iPhoneblog board) the issue
+also goes on the board; without it that step skips.
+
 **Named UI tests, by hand on a branch.** The smoke run does not hold a new test, and the full suite
 costs an hour. The choice `only` runs the unit tests, the sign-in test and exactly the UI tests in
 `names`, classes or `Class/test`, separated by spaces or commas, on one simulator:
@@ -186,6 +192,12 @@ shows who holds which.
 **The MacBook Pro: 1 slot, CI only.** It has no shared directory; its runner `.env`'s
 `SIMULATOR_SLOTS` (`setup.sh --slots`, 1) counts slots under `~ci/.ci-simulator-slot` (slot n:
 `…-n`). Local runs there take no slot.
+
+**A quiet Mac.** The slots limit the simulators, not the load. Before its simulator boots, a test
+shard waits while the Mac's 1-minute load is 300 or more, for 15 minutes at most, and then starts
+with a warning on the run (`scripts/mac-runner/wait-for-quiet.sh`). The picker cannot do this:
+GitHub's API tells a runner's state, not its load. The wait holds the CI slot and does not stop
+local sessions, which have their own limits.
 
 **CI** takes its slot in the runner's hooks: `setup.sh` installs `simulator-slot.sh` as every
 instance's `/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh` (named in each

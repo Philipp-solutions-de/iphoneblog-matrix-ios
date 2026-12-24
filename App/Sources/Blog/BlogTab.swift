@@ -4,7 +4,7 @@ import WebKit
 
 /// The Blog tab: the blog itself as WordPress's app view (`?app=1`: no banner, header, menu,
 /// footer; a "Diskussion" link under each article). A tap on that link opens the article's
-/// discussion natively, with Back. Links that leave the blog open in Safari.
+/// discussion natively, with Back. Links that leave the blog open as `LinkOpener` says.
 /// 2026-11-14_interfaces.md, "Blog app view (WordPress PR #274)".
 struct BlogTab: View {
     @ObservedObject var router: Router
@@ -13,6 +13,9 @@ struct BlogTab: View {
     /// One web view for the app's life (AppModel.blogWeb): switching tabs, signing in or
     /// opening a discussion never reloads the page the reader is on.
     @ObservedObject var web: BlogWebModel
+    /// Our link rules, for the comments under an article: they sit in a hosting controller of
+    /// their own, which does not inherit them (hub#190).
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack(path: $router.places.blogPath) {
@@ -31,7 +34,8 @@ struct BlogTab: View {
             web.openDiscussion = { [weak router] article in router?.places.blogPath.append(.article(article)) }
             web.commentsFooter = { [weak router] article, resized in
                 guard let router else { return nil }
-                return AnyView(ArticleComments(article: article, router: router, resized: resized))
+                return AnyView(ArticleComments(article: article, router: router, resized: resized)
+                    .environment(\.openURL, openURL))
             }
             BlogMedia.openEpisode = { [weak router] episode in router?.openEpisode(episode) }
             openRequestedPage()
@@ -111,7 +115,7 @@ extension Theme {
 
 /// A blog web view and its state, the Blog tab's and a search post's alike (BlogWebHost shows
 /// it, ios#397): the page keeps the app view, hands discussions to the app and sends everything
-/// else to Safari.
+/// else to `LinkOpener`.
 @MainActor
 final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     enum Phase: Equatable { case loading, ready, failed }
@@ -368,13 +372,28 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if phase != .ready { phase = .ready }
         if webView.alpha < 1 {
             webView.accessibilityElementsHidden = false
-            // UIKit drops touches on a view it animates: without the option a tap on the page that
-            // just appeared did nothing.
-            UIView.animate(withDuration: BlogReveal.fade, delay: 0, options: .allowUserInteraction) {
-                self.webView.alpha = 1
+            if UIAccessibility.isReduceMotionEnabled {
+                webView.alpha = 1
+            } else {
+                // UIKit drops touches on a view it animates: without the option a tap on the page
+                // that just appeared did nothing.
+                UIView.animate(withDuration: BlogReveal.fade, delay: 0, options: .allowUserInteraction) {
+                    self.webView.alpha = 1
+                }
             }
+            moveVoiceOverIntoPage()
         }
         uncover()
+    }
+
+    /// VoiceOver stood on the spinner, which is gone: it goes to the page (ios#540). One turn
+    /// later, when SwiftUI has taken the spinner away; not for a page no one looks at.
+    private func moveVoiceOverIntoPage() {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        Task { @MainActor [weak self] in
+            guard let self, webView.window != nil else { return }
+            UIAccessibility.post(notification: .screenChanged, argument: webView)
+        }
     }
 
     /// Covers the page with a picture of itself while a load the reader did not start runs.
@@ -490,15 +509,15 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
         // Taps are routed below. Everything else (redirects, a page's script, reloads, frames) may
-        // show only the blog in the main frame; anything off it opens in Safari, so the app does
-        // not count as unrestricted web access in the age rating (BlogURLPolicy).
+        // show only the blog in the main frame; anything off it leaves this web view
+        // (BlogURLPolicy, LinkOpener).
         guard action.navigationType == .linkActivated || url.scheme == "iphoneblog-chat" else {
             switch BlogURLPolicy.decide(url, mainFrame: action.targetFrame?.isMainFrame ?? true, blogHost: start.host()) {
             case .allow: return decisionHandler(.allow)
             case .cancel: return decisionHandler(.cancel)
             case .openOutside:
                 decisionHandler(.cancel)
-                UIApplication.shared.open(url)
+                LinkOpener.open(url)
                 return
             }
         }
@@ -515,7 +534,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             }
         case .external:
             decisionHandler(.cancel)
-            UIApplication.shared.open(url)
+            LinkOpener.open(url)
         case .ignore:
             decisionHandler(url.scheme == "iphoneblog-chat" ? .cancel : .allow)
         case .blocked:
@@ -573,7 +592,7 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             switch BlogLinks.classify(url, blogHost: start.host()) {
             case .discussion(let article): openDiscussion?(article)
             case .blog(let keeping): webView.load(URLRequest(url: keeping ?? url))
-            case .external: UIApplication.shared.open(url)
+            case .external: LinkOpener.open(url)
             case .ignore, .blocked: break
             }
         }
@@ -644,7 +663,7 @@ enum BlogLinks {
         case discussion(URL)
         /// A page of the blog; non-nil when app=1 must be added to keep the app view.
         case blog(keepingAppView: URL?)
-        /// Anywhere else: Safari.
+        /// Anywhere else: outside the web view (`LinkOpener`).
         case external
         /// about:blank, data: and the like, which the page loads for itself.
         case ignore

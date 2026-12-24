@@ -54,6 +54,27 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertLessThan(shown, 6, "the page waited \(shown) s for its slow font or picture")
     }
 
+    /// VoiceOver reads "Wird geladen …" on the spinner, not nothing (ios#540): in the Blog tab
+    /// while the page is on its way, and in a room while its screen loads.
+    func testSpinnersSayThatSomethingLoads() throws {
+        let app = try launch(tab: "blog", blog: "/blog/?app=1&wait=12", extra: ["IPHONEBLOG_SLOW_CHAT_SCREEN": "8"])
+        let page = app.descendants(matching: .any)["blog.loading"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 60), "no spinner while the blog page loads")
+        XCTAssertEqual(page.label, "Wird geladen …")
+        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Artikel 1"].waitForExistence(timeout: 60), "blog page not loaded")
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5), "the spinner stayed over the page")
+
+        oneTab(app).tap()
+        let room = app.buttons["one.room.Allgemein"].firstMatch
+        XCTAssertTrue(room.waitForExistence(timeout: 120), "no Allgemein tile")
+        room.tap()
+        let chat = app.descendants(matching: .any)["chat.loading"].firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 7), "no spinner while the room loads")
+        XCTAssertEqual(chat.label, "Wird geladen …")
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "the room did not open")
+        XCTAssertTrue(chat.waitForNonExistence(timeout: 5), "the spinner stayed over the room")
+    }
+
     /// Dark pixels in the screen's middle (no bars, no logo): the page's text.
     private static func textPixels(_ shot: XCUIScreenshot) -> Int {
         guard let image = shot.image.cgImage else { return 0 }

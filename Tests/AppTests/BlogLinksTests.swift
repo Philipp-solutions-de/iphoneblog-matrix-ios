@@ -26,7 +26,7 @@ final class BlogLinksTests: XCTestCase {
                        .blog(keepingAppView: URL(string: "https://www.iphoneblog.de/page/2/?app=1")!))
     }
 
-    func testOtherSitesOpenInSafari() {
+    func testOtherSitesLeaveTheWebView() {
         XCTAssertEqual(BlogLinks.classify(URL(string: "https://www.apple.com/de/")!, blogHost: beta), .external)
         XCTAssertEqual(BlogLinks.classify(URL(string: "mailto:a@example.org")!, blogHost: beta), .external)
         XCTAssertEqual(BlogLinks.classify(URL(string: "about:blank")!, blogHost: beta), .ignore)
@@ -152,8 +152,8 @@ final class PurchaseLinksTests: XCTestCase {
         XCTAssertFalse(BlogLinks.isPurchase(URL(string: "https://www.iphoneblog.de/konto/loeschen/?geloescht=1&app=1")!, blogHost: nil))
     }
 
-    /// Other sites still go to Safari: Stripe's own website, a look-alike host, a store link.
-    func testNonPurchaseOutsideLinksStillGoToSafari() {
+    /// Other sites still open outside the web view: Stripe's own website, a look-alike host, a store link.
+    func testNonPurchaseOutsideLinksStillOpen() {
         for link in ["https://stripe.com/de", "https://apps.apple.com/de/app/id123", "https://notpaypal.com/",
                      "https://example.org/one/", "https://example.org/konto/"] {
             XCTAssertEqual(BlogLinks.classify(URL(string: link)!, blogHost: beta), .external, link)

@@ -71,6 +71,7 @@ struct ChatScreenLoader: View {
     @StateObject private var holder = CoordinatorHolder()
     @State private var failure: String?
     @Environment(\.chatScreenReady) private var ready
+    @State private var place = ChatScreenPlace()
 
     var body: some View {
         Group {
@@ -81,13 +82,22 @@ struct ChatScreenLoader: View {
                                        description: Text(failure))
             } else {
                 ProgressView()
+                    .accessibilityLabel(L10n.commonLoading)
+                    .accessibilityIdentifier("chat.loading")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.compound.bgCanvasDefault)
             }
         }
+        .background { ChatScreenPlaceView(place: place).accessibilityHidden(true) }
         .task(id: id) {
             guard holder.coordinator == nil else { return }
             do {
+                #if DEBUG
+                // The UI test of the spinner's label (ios#540): the screen comes this many seconds late.
+                if let wait = ProcessInfo.processInfo.environment["IPHONEBLOG_SLOW_CHAT_SCREEN"].flatMap(Double.init) {
+                    try await Task.sleep(for: .seconds(wait))
+                }
+                #endif
                 let coordinator = try await make(presenter)
                 coordinator.start()
                 holder.coordinator = coordinator
@@ -96,6 +106,7 @@ struct ChatScreenLoader: View {
                     await coordinator.timelineShown()
                     ready?()
                 }
+                await place.moveVoiceOver()
             } catch {
                 MXLog.error("ChatKit could not open \(id): \(error)")
                 #if DEBUG
@@ -119,6 +130,47 @@ struct ChatScreenLoader: View {
                 .allowsHitTesting(presenter.userIndicatorController.activeIndicator?.type == .modal)
         }
     }
+}
+
+/// Where a chat screen sits in its window, to move VoiceOver into it: it stood on the spinner,
+/// which is gone (ios#540). On the iPad the room is one column of several, so "the first element
+/// on screen" would be the wrong one.
+@MainActor
+private final class ChatScreenPlace {
+    weak var view: UIView?
+
+    func moveVoiceOver() async {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        await Task.yield()   // SwiftUI takes the spinner away first
+        guard let view, let window = view.window else { return }
+        let area = view.convert(view.bounds, to: window)
+        UIAccessibility.post(notification: .screenChanged, argument: Self.messages(in: window, area: area))
+    }
+
+    /// The timeline's table in that area; nil lets VoiceOver choose.
+    private static func messages(in view: UIView, area: CGRect) -> UITableView? {
+        if let table = view as? UITableView, let window = table.window {
+            let frame = table.convert(table.bounds, to: window)
+            if area.contains(CGPoint(x: frame.midX, y: frame.midY)) { return table }
+        }
+        for child in view.subviews.reversed() where !child.isHidden {
+            if let table = messages(in: child, area: area) { return table }
+        }
+        return nil
+    }
+}
+
+private struct ChatScreenPlaceView: UIViewRepresentable {
+    let place: ChatScreenPlace
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        place.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { }
 }
 
 /// Keeps a screen's coordinator alive for as long as SwiftUI keeps the view's state, and stops it

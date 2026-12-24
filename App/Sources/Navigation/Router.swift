@@ -378,22 +378,27 @@ final class Router: ObservableObject {
     /// it: an article's discussion on top of the stack is on screen too (isOnScreen).
     var articleRoots: [URL: String] = [:]
 
-    /// The page in the in-app Safari sheet. Never a way to buy #one (App Review 3.1.3(f),
+    /// The page in a sheet: the blog's own, and in the beta app any other in Safari's view (the live
+    /// app opens that one in Safari, hub#190). Never a way to buy #one (App Review 3.1.3(f),
     /// `BlogLinks.isPurchase`): a chat link, a profile's link or a search hit there opens nothing.
     @Published var presentedURL: URL? {
         didSet {
-            if let url = presentedURL, BlogLinks.isPurchase(url, blogHost: nil) { presentedURL = nil }
+            guard let url = presentedURL else { return }
+            if BlogLinks.isPurchase(url, blogHost: nil) {
+                presentedURL = nil
+            } else if LinkOpener.leavesTheApp(url) {
+                presentedURL = nil
+                LinkOpener.open(url)
+            }
         }
     }
 
-    /// Opens an untrusted external URL safely: only HTTP/HTTPS reaches SFSafariViewController
-    /// (other schemes crash it with NSInvalidArgumentException); mailto/tel go to the system.
-    func openExternal(_ url: URL, openSystem: (URL) -> Void = { UIApplication.shared.open($0) }) {
+    /// Opens an untrusted external URL safely: web, mail and phone links go to `LinkOpener`,
+    /// other schemes nowhere.
+    func openExternal(_ url: URL, open: @MainActor (URL) -> Void = { LinkOpener.open($0) }) {
         switch url.scheme?.lowercased() {
-        case "http", "https":
-            presentedURL = url
-        case "mailto", "tel":
-            openSystem(url)
+        case "http", "https", "mailto", "tel":
+            open(url)
         default:
             break
         }
@@ -470,6 +475,7 @@ final class Router: ObservableObject {
     /// that shares a running app starts where a fresh launch would (docs/ui-tests.md).
     func applyStart(_ env: [String: String], atLaunch: Bool = false) {
         if !atLaunch {
+            LinkOpener.close()
             presentedURL = nil
             blogPageRequest = nil
             profile = nil
@@ -554,6 +560,7 @@ final class Router: ObservableObject {
     func open(_ place: Place, from origin: Origin = .screen) {
         // A push or a link wins over the launch's tab, even where it opens that same tab.
         launchPick = nil
+        LinkOpener.close()
         let outside = origin == .outside
         // From "Für dich" the place goes on top of it, so back returns to "Für dich" (2026-12-06:
         // back from a thread landed in the room; issue 214: from a discussion in the Blog tab).
@@ -664,7 +671,7 @@ final class Router: ObservableObject {
     /// The timeline the reader sees: the top of the visible tab's stack. Only it sends read
     /// receipts ("read up to here" must not reach messages nobody had on screen).
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
-        if presentedURL != nil || profile != nil || moderation != nil || showSignIn { return false }
+        if presentedURL != nil || LinkOpener.coversTheApp || profile != nil || moderation != nil || showSignIn { return false }
         switch tab {
         case .chat:
             switch places.chatPath.last {
