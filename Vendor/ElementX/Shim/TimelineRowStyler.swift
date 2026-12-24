@@ -76,27 +76,6 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     @ObservedObject private var headerRoots = ChatHeaderRoots.shared
-    @ObservedObject private var threadRoots = ChatThreadRoots.shared
-
-    /// The thread the server lists under this message (hub#198).
-    private var reportedThread: TimelineItemThreadSummary? {
-        #if DEBUG
-        if ChatThreadRoots.comesLate { return nil }
-        #endif
-        return timelineItem.properties.threadSummary
-    }
-
-    private var listedThread: ChatThreadRoots.Thread? {
-        guard let eventID = timelineItem.id.eventID else { return nil }
-        return threadRoots.thread(roomID: context.viewState.roomID, rootEventID: eventID)
-    }
-
-    /// Tells the list of threads how far back the channel shows messages. Only in the channel as
-    /// it runs on: a place jumped to comes from the server, with its threads.
-    private func askForThreads() {
-        guard context.viewState.timelineKind == .live, context.viewState.areThreadsEnabled, timelineItem.id.eventID != nil else { return }
-        threadRoots.needs(roomID: context.viewState.roomID, since: timelineItem.timestamp)
-    }
 
     /// The start post of a thread whose header the app draws (ChatHeaderRoots): not repeated,
     /// only its reply count under it.
@@ -115,9 +94,6 @@ struct TimelineItemRowStylerView<Content: View>: View {
             }
         } else {
             row
-                .onAppear(perform: askForThreads)
-                // A reused cell shows another message without appearing again (ios#520).
-                .onChange(of: timelineItem.id.eventID) { askForThreads() }
         }
     }
 
@@ -377,22 +353,15 @@ struct TimelineItemRowStylerView<Content: View>: View {
         // thread's newest reply (.notLoaded, .loading, .error): the card then takes the count and
         // the repliers from the server. Before, only .loaded showed one, and a thread whose
         // replies came hours later had no card at all in the channel (#bugs, 2026-12-06).
-        // A message from the device's store often comes without its thread: the server's list says
-        // it then (ChatThreadRoots, hub#198). A deleted message keeps its card while others' replies are left.
-        if context.viewState.areThreadsEnabled, !context.viewState.timelineKind.isThread {
-            let summary = reportedThread
-            let listed = listedThread
-            if summary != nil || listed != nil {
-                ChatThreadSummary(roomID: context.viewState.roomID,
-                                  rootEventID: timelineItem.id.eventID ?? "",
-                                  latestSender: summary?.latestSender,
-                                  numberOfReplies: summary?.numberOfReplies ?? 0,
-                                  isReported: summary != nil,
-                                  listed: listed,
-                                  listedRepliers: listed.map { $0.repliers.map(sender) } ?? [],
-                                  mediaProvider: context.mediaProvider) {
-                    context.send(viewAction: .displayThread(itemID: timelineItem.id))
-                }
+        if context.viewState.areThreadsEnabled,
+           !context.viewState.timelineKind.isThread,
+           let summary = timelineItem.properties.threadSummary {
+            ChatThreadSummary(roomID: context.viewState.roomID,
+                              rootEventID: timelineItem.id.eventID ?? "",
+                              latestSender: summary.latestSender,
+                              numberOfReplies: summary.numberOfReplies,
+                              mediaProvider: context.mediaProvider) {
+                context.send(viewAction: .displayThread(itemID: timelineItem.id))
             }
         }
 
@@ -402,13 +371,6 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .environmentObject(context)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
-    }
-
-    /// A member by ID, as the room knows them.
-    private func sender(_ userID: String) -> TimelineItemSender {
-        if ChatKitDeletedAccounts.isDeleted(userID) { return TimelineItemSender(id: userID, displayName: ChatKitDeletedAccounts.anonName) }
-        let member = context.viewState.members[userID]
-        return TimelineItemSender(id: userID, displayName: member?.displayName, avatarURL: member?.avatarURL)
     }
 
     private var threadRootFooter: some View {
@@ -505,12 +467,6 @@ struct ChatThreadSummary: View {
     let latestSender: TimelineItemSender?
     /// The timeline's count; 0 while the SDK has not loaded the thread.
     let numberOfReplies: Int
-    /// The SDK reports the thread. Else only the server's list does (`listed`), and the card asks
-    /// the server nothing: a channel can show many of them.
-    let isReported: Bool
-    /// The thread in the server's list (ChatThreadRoots), and its repliers.
-    let listed: ChatThreadRoots.Thread?
-    let listedRepliers: [TimelineItemSender]
     let mediaProvider: MediaProviderProtocol?
     let action: () -> Void
 
@@ -521,14 +477,11 @@ struct ChatThreadSummary: View {
 
     private var thread: ChatThreadActivity.Thread? { activity.thread(roomID: roomID, rootEventID: rootEventID) }
     /// The server's count once fetched; the timeline's summary and the thread list can be off.
-    private var count: Int { ChatThreadCount.replies(server: thread?.serverReplies, timeline: numberOfReplies, listed: listed?.count, repliers: thread?.repliers.count ?? 0) }
+    private var count: Int { ChatThreadCount.replies(server: thread?.serverReplies, timeline: numberOfReplies, repliers: thread?.repliers.count ?? 0) }
     private var isUnread: Bool { activity.isUnread(roomID: roomID, rootEventID: rootEventID) }
-    private var lastReply: Date? { thread?.lastReply ?? listed?.last }
     private var repliers: [TimelineItemSender] {
         let known = thread?.repliers ?? []
-        // The SDK's thread list knows only the last one; the server's list may know more.
-        if known.count > 1 || listedRepliers.isEmpty { return Array((known.isEmpty ? (latestSender.map { [$0] } ?? []) : known).prefix(3)) }
-        return listedRepliers
+        return Array((known.isEmpty ? (latestSender.map { [$0] } ?? []) : known).prefix(3))
     }
     /// The thread's name (ThreadNames, the same the thread screen and "Für dich" show).
     private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
@@ -537,7 +490,6 @@ struct ChatThreadSummary: View {
     private var hasThread: Bool {
         ChatThreadCount.hasThread(server: thread?.serverReplies, timeline: numberOfReplies,
                                   repliers: thread?.repliers.count ?? 0, latestReplyKnown: latestSender != nil)
-            && (isReported || thread?.serverReplies != 0)
     }
 
     var body: some View {
@@ -558,7 +510,7 @@ struct ChatThreadSummary: View {
         // The thread card (ChatThreadCard, design A2 2026-12-06): name and footer; without a
         // name one line, since the start post above is the content.
         Button(action: action) {
-            ChatThreadCard(density: .inline, time: lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
+            ChatThreadCard(density: .inline, time: thread?.lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
                            count: count, countText: countText, isUnread: isUnread) {
                 ForEach(repliers, id: \.id) { sender in
                     ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
@@ -572,18 +524,19 @@ struct ChatThreadSummary: View {
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("thread-row")
-        .onAppear(perform: load)
+        .onAppear {
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
+            names.load?(roomID, rootEventID)
+        }
         // A new reply, or a reused cell that shows another thread without appearing again (ios#520).
-        .onChange(of: numberOfReplies) { load() }
-        .onChange(of: rootEventID) { load() }
-        // The first reply since the app started: the SDK knows the thread from here on.
-        .onChange(of: isReported) { load() }
-    }
-
-    private func load() {
-        guard isReported else { return }
-        activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
-        names.load?(roomID, rootEventID)
+        .onChange(of: numberOfReplies) {
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
+            names.load?(roomID, rootEventID)
+        }
+        .onChange(of: rootEventID) {
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: numberOfReplies)
+            names.load?(roomID, rootEventID)
+        }
     }
 
     /// "4 Antworten"; while the SDK has not loaded the thread and the server has not answered
@@ -597,7 +550,7 @@ struct ChatThreadSummary: View {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
                      countText]
         if isUnread { parts.append(ChatKitStrings.unread) }
-        if let last = lastReply { parts.append(ChatKitStrings.lastReply(last)) }
+        if let last = thread?.lastReply { parts.append(ChatKitStrings.lastReply(last)) }
         return parts.joined(separator: ", ")
     }
 }

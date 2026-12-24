@@ -179,7 +179,7 @@ class TimelineTableViewController: UIViewController {
     private var hasAppearedOnce = false
     
     /// iPhoneBlog: a jump to one message, which stands in the middle and lights up (hub#164).
-    private lazy var jump = ChatJump(tableView: tableView, hasCards: !coordinator.context.viewState.timelineKind.isThread) { [weak self] eventID in
+    private lazy var jump = ChatJump(tableView: tableView) { [weak self] eventID in
         guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
         return dataSource?.indexPath(for: key)
     } bars: { [weak self] in
@@ -588,7 +588,6 @@ class TimelineTableViewController: UIViewController {
             let inset = tableView.adjustedContentInset
             let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
             tableView.contentOffset.y = min(max(tableView.contentOffset.y - delta, -inset.top), highest)
-            jump.placed()
         }
         settle()
         DispatchQueue.main.async { settle() }

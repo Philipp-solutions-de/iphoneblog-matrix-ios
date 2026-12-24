@@ -78,8 +78,6 @@ enum ChatPictureGroupLayout {
 
 /// Draws a row by its role in a group.
 struct ChatPictureGroupRow: View {
-    @Environment(\.timelineContext) private var context
-    @ObservedObject private var threadRoots = ChatThreadRoots.shared
     let role: ChatPictureGroupRole
     let type: RoomTimelineItemType
 
@@ -112,9 +110,6 @@ struct ChatPictureGroupRow: View {
     private func hasOwnParts(_ item: EventBasedTimelineItemProtocol) -> Bool {
         let properties = item.properties
         if !properties.reactions.isEmpty || properties.threadSummary != nil { return true }
-        // A thread only the server's list knows (hub#198).
-        if let context, let eventID = item.id.eventID,
-           threadRoots.thread(roomID: context.viewState.roomID, rootEventID: eventID) != nil { return true }
         guard item.isOutgoing else { return false }
         switch properties.deliveryStatus {
         case .sending?, .sendingFailed?: return true

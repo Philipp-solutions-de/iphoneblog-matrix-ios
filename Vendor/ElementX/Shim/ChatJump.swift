@@ -18,8 +18,6 @@ import UIKit
 @MainActor
 public final class ChatJump {
     private weak var tableView: UITableView?
-    /// Whether thread cards can come late here. In a thread there are none, so nothing is held.
-    private let hasCards: Bool
     private let indexPath: @MainActor (String) -> IndexPath?
     private let bars: @MainActor () -> (top: CGFloat, bottom: CGFloat)
 
@@ -29,24 +27,19 @@ public final class ChatJump {
     private var hasLanded = false
     private var holdEnd: Task<Void, Never>?
     private var sizeChanges: AnyCancellable?
-    /// Takes the held message's present place as the one to keep (keepPlace).
-    private var takePlace: (() -> Void)?
 
     /// How long the message is kept in the middle while rows around it still change their height
     /// (a picture, a link preview, the keyboard going away).
     private static let hold = Duration.seconds(1.5)
 
     /// - Parameters:
-    ///   - hasCards: false for a thread, whose rows get no thread cards.
     ///   - indexPath: the row of an event, if the table has it.
     ///   - bars: what covers the timeline at the visual top and bottom (the room bar, the composer).
-    init(tableView: UITableView, hasCards: Bool = true, indexPath: @escaping @MainActor (String) -> IndexPath?,
+    init(tableView: UITableView, indexPath: @escaping @MainActor (String) -> IndexPath?,
          bars: @escaping @MainActor () -> (top: CGFloat, bottom: CGFloat)) {
         self.tableView = tableView
-        self.hasCards = hasCards
         self.indexPath = indexPath
         self.bars = bars
-        Self.timelines.add(self)
     }
 
     // MARK: The maths
@@ -75,109 +68,6 @@ public final class ChatJump {
     public nonisolated static func glideStart(from start: CGFloat, to goal: CGFloat, height: CGFloat) -> CGFloat {
         guard abs(goal - start) > height else { return start }
         return goal + (start < goal ? -height : height) / 2
-    }
-
-    // MARK: Keeping the reader's place
-
-    /// Every open timeline: each one makes its jump when it opens.
-    private static let timelines = NSHashTable<ChatJump>.weakObjects()
-
-    static var isScrolling: Bool {
-        timelines.allObjects.contains { $0.tableView.map { $0.isTracking || $0.isDecelerating } ?? false }
-    }
-
-    /// Many rows are about to grow at once: thread cards that came late (ChatThreadRoots). The top
-    /// message on screen stays where it is, instead of moving up by all that grows below it.
-    static func keepPlaces(while change: () -> Void) {
-        let kept = timelines.allObjects.compactMap { $0.keepPlace() }
-        change()
-        kept.forEach { $0() }
-    }
-
-    /// The timeline itself has just put a message in its place (settleStart: a room opens on its
-    /// first unread message, in two steps). A hold keeps that from now on; it would undo the step
-    /// when a row below grows in the same turn.
-    func placed() { takePlace?() }
-
-    /// Holds the top message for a moment. What it returns lets the rows on screen take their new
-    /// height and puts the message back, before anything is drawn.
-    private func keepPlace() -> (() -> Void)? {
-        guard hasCards, target == nil, let tableView, tableView.window != nil,
-              let source = tableView.dataSource as? UITableViewDiffableDataSource<TimelineTableViewController.TimelineSection, TimelineItemIdentifier.UniqueID>
-        else { return nil }
-        let offset = tableView.contentOffset.y
-        // At the newest message, or as good as (TimelineTableViewController): that one stays.
-        guard offset > -tableView.adjustedContentInset.top + 80 else { return nil }
-        let top = offset + tableView.bounds.height - bars().top
-        let rows = tableView.indexPathsForVisibleRows ?? []
-        guard let row = rows.last(where: { tableView.rectForRow(at: $0).maxY <= top + 1 }) ?? rows.last,
-              let item = source.itemIdentifier(for: row) else { return nil }
-        var edge = tableView.rectForRow(at: row).maxY
-        var distance = edge - offset
-        // By its item: all rows grow at once, and the row may be off the screen by now, its cell gone.
-        let place: () -> CGFloat? = { [weak tableView, weak source] in
-            guard let tableView, !tableView.isTracking, !tableView.isDecelerating,
-                  let row = source?.indexPath(for: item) else { return nil }
-            let now = tableView.rectForRow(at: row).maxY
-            // Moved while nothing grew below it: the keyboard opened, or the field got a line. That stays.
-            if now == edge { distance = now - tableView.contentOffset.y }
-            edge = now
-            let goal = now - distance
-            return abs(goal - tableView.contentOffset.y) > 0.5 ? goal : nil
-        }
-        takePlace = { [weak tableView, weak source] in
-            guard let tableView, let row = source?.indexPath(for: item) else { return }
-            edge = tableView.rectForRow(at: row).maxY
-            distance = edge - tableView.contentOffset.y
-        }
-        // Rows that grow later: some just off the screen, names and faces that load. Core Animation
-        // lays out and commits at order 2,000,000 of each turn; right before it the table lays out
-        // here, without its animation, and the message is put back, so no frame shows it elsewhere.
-        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
-                                                          true, 1_999_999) { [weak tableView] _, _ in
-            MainActor.assumeIsolated {
-                guard let tableView, !tableView.isTracking, !tableView.isDecelerating else { return }
-                UIView.performWithoutAnimation {
-                    tableView.layoutIfNeeded()
-                    guard let goal = place() else { return }
-                    tableView.contentOffset.y = goal
-                    tableView.layoutIfNeeded()
-                }
-            }
-        }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        sizeChanges = AnyCancellable { CFRunLoopObserverInvalidate(observer) }
-        holdEnd?.cancel()
-        holdEnd = Task { [weak self] in
-            try? await Task.sleep(for: Self.hold)
-            guard !Task.isCancelled else { return }
-            self?.cancel()
-        }
-        return { [weak tableView] in
-            guard let tableView else { return }
-            UIView.performWithoutAnimation {
-                // More than once: at its place the table has other rows on screen, which grow too.
-                for _ in 0..<4 {
-                    let size = tableView.contentSize
-                    let rows = tableView.indexPathsForVisibleRows ?? []
-                    for section in Set(rows.map(\.section)) {
-                        let shown = rows.filter { $0.section == section }.map(\.row)
-                        // Also the cells the table keeps ready beside the screen.
-                        let near = max(0, shown.min()! - 5)..<min(tableView.numberOfRows(inSection: section), shown.max()! + 6)
-                        for cell in near.compactMap({ tableView.cellForRow(at: IndexPath(row: $0, section: section)) }) {
-                            for view in [cell, cell.contentView] + cell.contentView.subviews {
-                                view.setNeedsLayout()
-                                view.layoutIfNeeded()
-                            }
-                        }
-                    }
-                    tableView.layoutIfNeeded()
-                    if let goal = place() { tableView.contentOffset.y = goal }
-                    tableView.layoutIfNeeded()
-                    if tableView.contentSize == size { return }
-                }
-            }
-        }
     }
 
     // MARK: Jumping
@@ -223,7 +113,6 @@ public final class ChatJump {
         holdEnd?.cancel()
         holdEnd = nil
         sizeChanges = nil
-        takePlace = nil
     }
 
     private func land() {

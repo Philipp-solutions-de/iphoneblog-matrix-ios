@@ -28,5 +28,3 @@ IPHONEBLOG_MATRIX_HTTP_PROXY
 IPHONEBLOG_REMEMBER_TAB
 # ChatScreens.swift (ChatKit): the UI test of the room spinner's label (ios#540)
 IPHONEBLOG_SLOW_CHAT_SCREEN
-# ChatThreadRoots.swift: the UI test of thread cards that come late (hub#198)
-IPHONEBLOG_THREAD_LIST_LATE
