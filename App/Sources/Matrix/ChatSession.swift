@@ -248,7 +248,8 @@ final class ChatSession: ObservableObject, ChatHost {
         restartTask?.cancel()
         restartTask = nil
         news.setInFront(false)
-        await syncService?.stop()
+        await BackgroundStop.run(stop: { await syncService?.stop() }, isInFront: { inForeground && !stopped },
+                                 restart: { await syncService?.start() })
     }
 
     /// The app is in front again: sync at once, and look at what changed meanwhile.
