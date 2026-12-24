@@ -180,12 +180,25 @@ public enum ChatOpeningWait {
 /// Back in front, or the network back: what came meanwhile arrives in small parts, and each part
 /// would fit on the screen. Nothing counts as seen until all of it is here.
 public nonisolated struct ChatCatchUp: Equatable, Sendable {
+    private var since: ContinuousClock.Instant?
+    /// It took too long; no more waiting until the next time.
+    private var isOver = false
+
     public init() { }
 
     /// - Parameters:
     ///   - isBehind: the marks have not been asked since.
     ///   - holdsNewest: the list has the newest post the marks know.
-    public mutating func isWaiting(isBehind: Bool, holdsNewest: Bool, now: ContinuousClock.Instant = .now) -> Bool { false }
+    public mutating func isWaiting(isBehind: Bool, holdsNewest: Bool, now: ContinuousClock.Instant = .now) -> Bool {
+        if !isBehind, since == nil { isOver = false }
+        guard isBehind || since != nil, !isOver else { return false }
+        let start = since ?? now
+        since = start
+        if isBehind || !holdsNewest, start.duration(to: now) < .seconds(10) { return true }
+        isOver = isBehind
+        since = nil
+        return false
+    }
 }
 
 // MARK: - The table
@@ -300,6 +313,8 @@ final class ChatVisit {
     /// The message the last timeline had been put at: no landing in the next one.
     private var oldFocus: String?
     private var growth: AnyCancellable?
+    private var catchUp = ChatCatchUp()
+    private var leaving: AnyCancellable?
 
     /// Without a sign of loading, a post asked for is lost after this.
     private static let patience = Duration.seconds(20)
@@ -314,6 +329,8 @@ final class ChatVisit {
         self.bars = bars
         // Told before the rows follow: a thread's card that appears now makes its row taller.
         growth = ChatNewsStore.shared.objectWillChange.sink { [weak self] in self?.holdStart() }
+        leaving = NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in self?.catchUp = ChatCatchUp() }
     }
 
     /// The first new message stays where the room opened on it until the reader moves the list.
@@ -381,8 +398,15 @@ final class ChatVisit {
                 if focus.eventID != oldFocus || visit.rule.target == focus.eventID { land(on: focus.eventID, place: place) }
             }
             guard ChatVisits.shared.visits[place]?.rule.target == nil else { giveUpIfLost(place, visit); continue }
+            guard !catchUp.isWaiting(isBehind: ChatNewsStore.shared.isBehind, holdsNewest: holdsNewest(controller, place)) else { continue }
             return look(at: tableView, controller, place)
         }
+    }
+
+    /// The list has the newest post the marks know.
+    private func holdsNewest(_ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) -> Bool {
+        guard controller.isLive, let newest = ChatNewsStore.shared.newestPost(in: place) else { return true }
+        return controller.timelineItemsDictionary.values.contains { $0.identifier.eventID == newest }
     }
 
     private func giveUpIfLost(_ place: ChatNewsStore.Place, _ visit: ChatVisits.Visit) {

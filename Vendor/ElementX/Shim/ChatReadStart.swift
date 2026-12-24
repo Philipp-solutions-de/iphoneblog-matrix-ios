@@ -125,7 +125,7 @@ public final class ChatReadStart: @unchecked Sendable {
     @MainActor
     private static func lookUp(client: Client, roomID: String, ownUserID: String) async -> Start {
         await ChatReads.refresh(roomID: roomID, root: nil)
-        guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else { return await known(roomID: roomID) }
+        guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else { return await known(roomID: roomID, root: nil) }
         guard let after = await eventsAfter(client: client, roomID: roomID, eventID: eventID) else { return .notFound }
         return firstUnread(after: after, ownUserID: ownUserID).map(Start.at) ?? .end
     }
@@ -133,9 +133,9 @@ public final class ChatReadStart: @unchecked Sendable {
     /// Without a receipt (nothing read here yet, or only by writing) the marks alone can tell; just
     /// after a launch they are still on their way.
     @MainActor
-    private static func known(roomID: String) async -> Start {
+    static func known(roomID: String, root: String?) async -> Start {
         while !Task.isCancelled {
-            switch ChatNewsStore.shared.opening(roomID: roomID, root: nil) {
+            switch ChatNewsStore.shared.opening(roomID: roomID, root: root) {
             case .firstNew(let eventID): return .at(eventID)
             case .end: return .end
             case .endReadingNothing: return .notFound

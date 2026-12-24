@@ -51,6 +51,9 @@ public final class ChatNewsStore: ObservableObject {
     /// The rooms as they stand, this device's state included.
     @Published public private(set) var rooms: [String: ChatNews.Room] = [:]
 
+    /// The app was away, or without a network, and has not been answered since.
+    public var isBehind = false
+
     private var feed: ChatNewsFeed?
     private var answered: Set<String> = []
     private var news = ChatNews(account: .init(userID: ""))
@@ -85,6 +88,7 @@ public final class ChatNewsStore: ObservableObject {
     /// Sign-out.
     public func forget() {
         feed = nil
+        isBehind = false
         answered = []
         marks = [:]
         around = .init()
@@ -145,6 +149,12 @@ public final class ChatNewsStore: ObservableObject {
     /// Where the room or thread opens.
     public func opening(roomID: String, root: String?, loaded: ChatNews.Loaded = .toReadPosition) -> ChatNews.Opening? {
         rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
+    }
+
+    public func newestPost(in place: Place) -> String? {
+        guard let room = rooms[place.roomID] else { return nil }
+        let posts = place.root.map { root in room.threads.first { $0.root == root }?.replies ?? [] } ?? room.posts
+        return posts.max { $0.date < $1.date }?.id
     }
 
     /// Read up to here, as far as is known.

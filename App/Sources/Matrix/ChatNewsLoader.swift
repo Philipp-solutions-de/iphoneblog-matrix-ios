@@ -50,15 +50,18 @@ final class ChatNewsLoader {
     }
 
     /// Asks for what came since. Asked meanwhile, it goes once more afterwards, never twice at a time.
-    func refresh() async {
-        guard !stopped else { return }
-        if isRunning { again = true; return }
+    /// False when it left the asking to one already running.
+    @discardableResult
+    func refresh() async -> Bool {
+        guard !stopped else { return false }
+        if isRunning { again = true; return false }
         isRunning = true
         repeat {
             again = false
             await load()
         } while again && !stopped
         isRunning = false
+        return true
     }
 
     func stop() { stopped = true }

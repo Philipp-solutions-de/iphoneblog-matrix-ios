@@ -177,10 +177,17 @@ final class ChatThreadActivity: ObservableObject {
                 _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
             }
         }
-        guard let log else { return known == .end ? .end : .notFound }
+        guard let log, let total = threads[key].map({ $0.serverReplies ?? $0.replies }) else { return known == .end ? .end : .notFound }
         let readUpTo = ChatNewsStore.shared.readDate(roomID: roomID, root: rootEventID)
             ?? ChatReads.readUpTo(roomID: roomID, root: rootEventID)
-        return ChatThreadCount.firstNew(log, ownUserID: ownUserID, readUpTo: readUpTo, followed: true).map(ChatReadStart.Start.at) ?? .end
+        switch ChatThreadCount.start(log, total: total, ownUserID: ownUserID, readUpTo: readUpTo) {
+        case .at(let eventID): return .at(eventID)
+        case .end: return .end
+        case .unknown:
+            // The first new reply lies before those fetched. The marks page back to it; just after a
+            // launch they are still on their way.
+            return await ChatOpeningWait.answer(within: .seconds(4)) { await ChatReadStart.known(roomID: roomID, root: rootEventID) } ?? .notFound
+        }
     }
 
     /// A thread was opened or marked read: an "ungelesen" flag goes (ChatThreadMarks), as on the

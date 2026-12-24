@@ -93,7 +93,10 @@ final class SessionNews {
             .sink { [weak self] in self?.update() }
             .store(in: &watches)
         ConnectionStatus.shared.$cameBack.dropFirst().receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.update() }
+            .sink { [weak self] _ in
+                self?.store.isBehind = true
+                self?.update()
+            }
             .store(in: &watches)
     }
 
@@ -115,7 +118,10 @@ final class SessionNews {
 
     func setInFront(_ inFront: Bool) {
         self.inFront = inFront
-        if !inFront { retry?.cancel() }
+        if !inFront {
+            retry?.cancel()
+            store.isBehind = true
+        }
         guard isStarted else { return }
         elsewhere.setInFront(inFront)
         hint.setInFront(inFront)
@@ -138,7 +144,7 @@ final class SessionNews {
         retry?.cancel()
         Task {
             await sender.sendWaiting()
-            await loader.refresh()
+            if await loader.refresh() { store.isBehind = false }
             failures = loader.isIncomplete ? failures + 1 : 0
             guard failures > 0, inFront, isStarted else { return }
             retry?.cancel()
