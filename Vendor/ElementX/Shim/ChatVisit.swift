@@ -31,11 +31,14 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         public var reads: String?
         /// The post to go to instead of reading: more came than fits on the screen.
         public var goesTo: String?
+        /// The first new post, found only now that all that is new is on screen.
+        public var startsAt: String?
 
-        public init(seen: [String] = [], reads: String? = nil, goesTo: String? = nil) {
+        public init(seen: [String] = [], reads: String? = nil, goesTo: String? = nil, startsAt: String? = nil) {
             self.seen = seen
             self.reads = reads
             self.goesTo = goesTo
+            self.startsAt = startsAt
         }
     }
 
@@ -168,6 +171,12 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         lastSeen = Set(seen)
         isAtEnd = atEnd
         hasMoved = false
+        // The place was not found, and here is all that is new: seen like anywhere else (C31).
+        var startsAt: String?
+        if arrival == .fallback, !hasScrolled, atEnd, let firstNew, seen.contains(firstNew) {
+            arrival = .readPosition
+            startsAt = firstNew
+        }
         guard ChatNews.reads(after: arrival, isAtEnd: atEnd, hasScrolled: hasScrolled) else { return Look(seen: seen) }
         if atEnd, followed, newest != readAtEnd, let firstNew, !seen.contains(firstNew) {
             goes(to: firstNew, as: .readPosition)
@@ -177,7 +186,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             arrival = .readPosition
             readAtEnd = newest
         }
-        return Look(seen: seen, reads: seen.first)
+        return Look(seen: seen, reads: seen.first, startsAt: startsAt)
     }
 }
 
@@ -324,6 +333,13 @@ public final class ChatVisits: ObservableObject {
         visits[place] = visit
     }
 
+    /// The first new post was found after the room had opened without it: the "Neu" line goes there.
+    func starts(_ place: ChatNewsStore.Place, at eventID: String) {
+        guard visits[place] != nil, visits[place]?.firstNew != eventID else { return }
+        visits[place]?.firstNew = eventID
+        DispatchQueue.main.async { [self] in lineMoved.send(place) }
+    }
+
     /// Still loading towards it: it is not lost yet.
     func isLoading(_ place: ChatNewsStore.Place) { visits[place]?.asked = .now }
 
@@ -396,7 +412,10 @@ final class ChatVisit {
         self.item = item
         self.bars = bars
         // Told before the rows follow: a thread's card that appears now makes its row taller.
-        growth = ChatNewsStore.shared.objectWillChange.sink { [weak self] in self?.holdStart() }
+        growth = ChatNewsStore.shared.objectWillChange.sink { [weak self] in
+            self?.holdStart()
+            self?.lookForStart()
+        }
         leaving = NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
             .sink { [weak self] _ in self?.catchUp = ChatCatchUp() }
     }
@@ -425,6 +444,12 @@ final class ChatVisit {
                 controller?.settleStart(eventID: first)
             }
         }
+    }
+
+    /// The room opened without its place: the marks can learn the first new post while the list rests.
+    private func lookForStart() {
+        guard let place, ChatVisits.shared.visits[place]?.rule.arrival == .fallback else { return }
+        look()
     }
 
     private func isAtStart(_ first: String, _ place: ChatNewsStore.Place) -> Bool {
@@ -548,11 +573,17 @@ final class ChatVisit {
     private func look(at tableView: UITableView, _ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) {
         let (shown, visible) = onScreen(tableView, controller)
         let newest = controller.isLive ? controller.timelineItemsDictionary.values.last { $0.identifier.eventID != nil }?.identifier.eventID : nil
-        let firstNew = ChatVisits.shared.visits[place]?.rule.isAtEnd == true && newest != nil ? firstNew(controller, place) : nil
+        let rule = ChatVisits.shared.visits[place]?.rule
+        let firstNew = if rule?.arrival == .fallback {
+            knownFirstNew(place)
+        } else {
+            rule?.isAtEnd == true && newest != nil ? firstNew(controller, place) : nil
+        }
         guard let look = ChatVisits.shared.change(place, {
             $0.look(rows: shown.map(\.row), visible: visible, newest: newest, firstNew: firstNew)
         }) else { return }
         if let first = look.goesTo { return go(to: first, place) }
+        if let first = look.startsAt { ChatVisits.shared.starts(place, at: first) }
 
         let new = Set(shown.filter { look.seen.contains($0.row.id) && isNew($0.item, place) }.map(\.row.id))
         for eventID in flash.lights(seen: look.seen, new: new) { ChatJumpLight.shared.land(on: eventID) }
@@ -570,8 +601,13 @@ final class ChatVisit {
         let read = items.lastIndex { item in
             item.identifier.eventID.map { $0 == readAtEnd || item.type.post?.isOutgoing == true } == true
         }
-        if read == nil, case .firstNew(let eventID) = ChatNewsStore.shared.opening(roomID: place.roomID, root: place.root) { return eventID }
+        if read == nil, let eventID = knownFirstNew(place) { return eventID }
         return items[(read.map { $0 + 1 } ?? 0)...].first { isNew($0, place) }?.identifier.eventID
+    }
+
+    /// The first new post as the marks know it for certain; nil also while they do not.
+    private func knownFirstNew(_ place: ChatNewsStore.Place) -> String? {
+        if case .firstNew(let eventID) = ChatNewsStore.shared.opening(roomID: place.roomID, root: place.root) { eventID } else { nil }
     }
 
     /// More came than fits while the list stood at its end: to the first of it.

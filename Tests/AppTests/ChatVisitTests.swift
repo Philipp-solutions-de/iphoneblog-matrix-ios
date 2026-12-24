@@ -46,6 +46,27 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertEqual(visit.arrival, .readPosition, "the way to the first new post has nothing more to show")
     }
 
+    /// The place was not found in time, and then everything new stands on the screen: it is seen like
+    /// anywhere else (C31). It had lit up and stayed new until the reader moved the list.
+    func testWithoutAPlaceAnEndThatShowsAllThatIsNewIsRead() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "the marks do not know yet")
+        XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40", firstNew: "$30").reads, "it stands above the screen")
+        XCTAssertEqual(visit.arrival, .fallback)
+        let look = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40", firstNew: "$38")
+        XCTAssertEqual(look.reads, "$40")
+        XCTAssertEqual(look.startsAt, "$38", "the line goes above it")
+        XCTAssertEqual(visit.arrival, .readPosition, "no way to it to offer any more")
+        XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40", firstNew: "$38").startsAt, "once")
+    }
+
+    func testWithoutAPlaceTheFirstNewPostAloneIsNotTheEnd() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28").reads, "more is new below")
+        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: nil, firstNew: "$28").reads, "the end is not loaded")
+        XCTAssertEqual(visit.arrival, .fallback)
+    }
+
     // C26
     func testASearchHitReadsNothingUntilTheEnd() {
         var visit = ChatVisitRule()

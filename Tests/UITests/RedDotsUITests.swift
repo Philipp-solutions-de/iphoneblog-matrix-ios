@@ -233,6 +233,21 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "the button does not lead to the first new post")
     }
 
+    /// All that is new fits on the screen: it is read without a touch.
+    func testC31WhatFitsOnTheScreenIsReadAtOnce() throws {
+        let rig = try RedDotsRig(self, room: "Passt")
+        var ids: [String] = []
+        for n in 1...20 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[16], in: rig.room, thread: "main")
+
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(20, rig), app) }, "it does not show the newest")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[19]) }, "all that is new is on screen and stays new")
+        XCTAssertFalse(app.buttons["Zum ersten Neuen"].exists, "a way to news that is in sight")
+        XCTAssertTrue(app.descendants(matching: .any)["timeline.readMarker"].waitForExistence(timeout: 10), "no \"Neu\" line")
+    }
+
     /// From a link (a search hit opens the same way): the post in the middle, and nothing read,
     /// since a receipt on it would read everything before it. The end reads all.
     func testC26ALinkToAPostReadsNothingUntilTheEnd() throws {
