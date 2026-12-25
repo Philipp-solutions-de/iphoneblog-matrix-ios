@@ -13,6 +13,7 @@ final class MemberNoAnswerUITests: XCTestCase {
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
         watch(app, "slow sign-in", for: 90, until: { hub(app).exists })
         XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
+        XCTAssertTrue(hub(app).exists, "#one never opened for the member")
     }
 
     /// The sync and the questions about #one break for a while right after a sign-in, as on a
@@ -27,11 +28,17 @@ final class MemberNoAnswerUITests: XCTestCase {
         let broken = Date()
         var back = false
         watch(app, "broken sync", for: 60) {
-            if !back, Date().timeIntervalSince(broken) > 20 { proxy.restore(); back = true }
+            if !back, Date().timeIntervalSince(broken) > 20 {
+                XCTAssertGreaterThan(proxy.refusals, 0, "nothing was refused: the test checked nothing")
+                proxy.restore()
+                back = true
+            }
             return false
         }
         XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
         XCTAssertTrue(app.tabBars.buttons["Für dich"].isSelected, "the reader was moved off Für dich")
+        app.tabBars.buttons["one"].tap()
+        XCTAssertTrue(hub(app).waitForExistence(timeout: 30), "#one never opened for the member after the network came back")
     }
 
     /// The phone knows the member from the last run, and starts without a network.
