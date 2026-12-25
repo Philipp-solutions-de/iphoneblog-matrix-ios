@@ -53,6 +53,19 @@ final class UnansweredListUITests: XCTestCase {
         }, readsAll: true)
     }
 
+    /// Refused, a tug, then answered: the list stays, and "Zum ersten Neuen" shows. The reader scrolls up to
+    /// the first new reply by hand instead: from there on what shows is read, the rest stays new (hub#203, B22).
+    func testScrolledUpToTheFirstNewReplyWhatShowsIsRead() throws {
+        try open("up to the first by hand", count: 40, prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, proxy in
+            sleep(10)
+            app.drag(by: 40)
+            proxy.restore()
+            sleep(12)
+            // The missing ones may still be filled in above.
+            for _ in 1...15 where self.places(app, "Liste")[1] == nil { app.drag(by: 400) }
+        }, fromTheFirst: true)
+    }
+
     /// Up by hand, then "Zum Ende springen": the reader's own way to the end as well (C31).
     func testTheButtonToTheEndReadsAll() throws {
         try open("to the end by the button", prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
@@ -108,7 +121,7 @@ final class UnansweredListUITests: XCTestCase {
 
     /// `count`: 80 are more than a screen shows, and more than one page of the thread.
     private func open(_ what: String, staysOpen: Bool = false, count: Int = 80, after: Int = 30, prepare: (CuttableProxy) -> Void, shown: (CuttableProxy) -> Void,
-                      touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false) throws {
+                      touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false, fromTheFirst: Bool = false) throws {
         guard let base = env["IPHONEBLOG_TEST_HOMESERVER"], !base.isEmpty, let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
@@ -179,6 +192,14 @@ final class UnansweredListUITests: XCTestCase {
             if now != last { note("\(what): \(String(format: "%.1f", Date().timeIntervalSince(tapped))) s: on screen \(range(now))") }
             last = now
         }
+        if fromTheFirst {
+            last = self.places(app, label).keys.sorted()
+            XCTAssertEqual(last.first, 1, "\(what): the first new reply is not on screen: \(range(last))")
+            // The marks ask again ever later after the refusals: 5, 10, 20 s.
+            XCTAssertTrue(waitUntil(timeout: 60) { (try? me.receiptsCover(replies[0], in: room, thread: root)) == true },
+                          "\(what): the first new reply is on screen and stays new")
+            sleep(2)
+        }
         attach(app, "after 25 s")
         let button = app.buttons["Zum ersten Neuen"].exists
         note("\(what): Zum ersten Neuen \(button ? "is there" : "is not there")")
@@ -219,7 +240,18 @@ final class UnansweredListUITests: XCTestCase {
         note("\(what): read up to \(low) of \(count), of these without 200 ms of rest on screen: \(unseen.count); at the end on screen: \(range(last)); refused \(proxy.refusals)")
         if readsAll { return XCTAssertEqual(low, count, "\(what): the end did not read") }
         if low == 0 { XCTAssertTrue(button, "\(what): no way to the first new reply") }
+        if fromTheFirst {
+            XCTAssertFalse(button, "\(what): a way to a reply that is on screen")
+            XCTAssertLessThan(low, count, "\(what): replies below the screen are read")
+            // The test sees half a row more or less than the app.
+            XCTAssertEqual(low, last.last ?? 0, accuracy: 1, "\(what): on screen \(range(last))")
+        }
         XCTAssertTrue(unseen.isEmpty, "\(what): read up to Neu \(low), of these on screen for less than 200 ms of rest: \(named(unseen))")
+        if fromTheFirst, low < count {
+            app.closeThread()
+            sleep(3)
+            return XCTAssertFalse(try me.receiptsCover(replies[low], in: room, thread: root), "\(what): leaving read more")
+        }
         if low > 0 { return }
         app.closeThread()
         XCTAssertTrue(row.waitForExistence(timeout: 10))

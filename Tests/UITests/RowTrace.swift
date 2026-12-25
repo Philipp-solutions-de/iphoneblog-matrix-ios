@@ -5,6 +5,9 @@ import Foundation
 struct RowTrace {
     let path = FileManager.default.temporaryDirectory.appendingPathComponent("rows-\(UUID().uuidString).txt").path
 
+    /// Grows whenever a row moves.
+    var size: UInt64 { (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0 }
+
     /// How long each row rested in view, at its longest, in milliseconds: its middle between the bars, and
     /// not moving. A row that never was in view is not there.
     func longestRest(from top: CGFloat, to bottom: CGFloat, now: Date = .now) -> [String: Int] {

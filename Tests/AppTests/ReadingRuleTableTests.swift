@@ -109,6 +109,8 @@ final class ReadingRuleTableTests: XCTestCase {
         .init(row: "B10 the button to the end", list: .unknown(new: 60), reads: 160, steps: [.rest, .button, .rest]),
         .init(row: "B10 the button while replies are missing and no answer comes", list: .unknown(new: 60, loaded: 30, lacks: true), reads: 160,
               steps: [.noAnswer, .rest, .button, .rest]),
+        // B11 is tested here only. In the app a row that grows or a list that settles pushes the end away; a
+        // room test cannot bring that about at a set moment, and by a set distance.
         .init(row: "B11 the list moved 13 points by itself, then a short drag", list: .unknown(new: 60), reads: 0, steps: [.rest, .slips(13), .drag(-13)]),
         .init(row: "B11 moved 60 points by itself, then dragged back", list: .unknown(new: 60), reads: 0, steps: [.rest, .slips(60), .drag(-60)]),
         .init(row: "B11 the same after a rest, in two moves", list: .unknown(new: 60), reads: 0, steps: [.rest, .slips(60), .rest, .drag(-30), .drag(-30)]),
