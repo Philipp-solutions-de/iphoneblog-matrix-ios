@@ -1,3 +1,4 @@
+import IBChatKit
 import PhotosUI
 import SwiftUI
 
@@ -10,6 +11,7 @@ struct MeView: View {
     @ObservedObject var prefs: NotificationPrefs
     @ObservedObject var router: Router
     @ObservedObject private var push = PushCenter.shared
+    @ObservedObject private var steps = ChatSteps.shared
     @State private var confirmSignOut = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var avatarBusy = false
@@ -119,8 +121,8 @@ struct MeView: View {
         if push.authorization == .denied { return "In den iOS-Einstellungen aus" }
         guard prefs.hasLoaded else { return " " }
         let rooms = session.isOneMember ? session.oneRooms : []
-        return MeSummary.notifications(newArticles: prefs.newArticles, mentions: prefs.mentions,
-                                       rooms: rooms.map { ($0.name, prefs.roomModes[$0.id] ?? .mentions) })
+        return MeSummary.notifications(newArticles: prefs.newArticles, mentions: prefs.mentions, followed: steps.settings?.reportsFollowed ?? true,
+                                       rooms: rooms.map { ($0.name, steps.room($0.id) ?? .normal) })
     }
 
     /// The old picture stays until the new one is on the server; the progress shows meanwhile.

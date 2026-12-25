@@ -110,7 +110,9 @@ extension PushCenter: UNUserNotificationCenterDelegate {
         // In the foreground the room list shows the message; a banner would only repeat it. Nor
         // the push's number on the icon: while the app runs, the icon follows the tab badges,
         // and the server's count left a number there after everything was read (ios#366).
-        []
+        // So the place has not rung, whatever the extension noted: its next post may (RingsOnce).
+        RingsOnce.didNotRing(userInfo: notification.request.content.userInfo)
+        return []
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,

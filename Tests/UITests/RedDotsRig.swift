@@ -104,7 +104,7 @@ struct RedDotsRig {
     static func isMarked(_ entry: XCUIElement) -> Bool {
         guard entry.exists else { return false }
         let spoken = entry.label + ", " + (entry.value as? String ?? "")
-        return [", neu", "ungelesen", "neuen Antworten", "Erwähnung"].contains { spoken.contains($0) }
+        return [", neu", "ungelesen", "neuen Antworten", "Erwähnung", "neue Beiträge", "neuer Beitrag"].contains { spoken.contains($0) }
     }
 
     /// Listed, and without a mark: an entry that is not there is no proof.

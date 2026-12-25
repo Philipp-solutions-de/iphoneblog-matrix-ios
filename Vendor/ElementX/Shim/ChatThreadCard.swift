@@ -35,6 +35,9 @@ struct ChatThreadCard<Avatars: View>: View {
     var mark: ChatNews.Mark = .none
     /// For the list's "N neu"; zero (not known yet, or only marked "ungelesen"): "neu" alone.
     var newCount = 0
+    /// The thread's step in a list: its sign beside the context, and a quieter name when muted.
+    var step: ChatStep?
+    private var nameColor: Color { step == .muted ? style.colors.ink3 : style.colors.ink }
     private var isUnread: Bool { mark != .none }
     @ViewBuilder var avatars: () -> Avatars
 
@@ -59,7 +62,7 @@ struct ChatThreadCard<Avatars: View>: View {
                 if let name {
                     named(name, size: 16)
                 } else if let root {
-                    root.font(.system(size: 15)).foregroundStyle(style.colors.ink).lineLimit(2)
+                    root.font(.system(size: 15)).foregroundStyle(nameColor).lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
                 footer(icon: name == nil, time: nil, room: nil)
@@ -76,8 +79,9 @@ struct ChatThreadCard<Avatars: View>: View {
                             root.font(.system(size: 15))
                         }
                     }
-                    .foregroundStyle(style.colors.ink)
+                    .foregroundStyle(nameColor)
                     .lineLimit(1)
+                    ChatStepSign(step: step).foregroundStyle(style.colors.ink3)
                     Spacer(minLength: 4)
                     if let time { Text(time).font(.system(size: 12)).foregroundStyle(style.colors.ink3).lineLimit(1) }
                 }
@@ -106,6 +110,7 @@ struct ChatThreadCard<Avatars: View>: View {
             if let context {
                 Text(context).font(.system(size: 12, weight: .semibold)).lineLimit(1)
             }
+            ChatStepSign(step: step)
             Spacer(minLength: 4)
             if let time { Text(time).font(.system(size: 12)).lineLimit(1) }
         }
@@ -117,7 +122,7 @@ struct ChatThreadCard<Avatars: View>: View {
             ChatThreadCardIcon(size: 17)
             Text(name)
                 .font(.system(size: size, weight: .bold))
-                .foregroundStyle(style.colors.ink)
+                .foregroundStyle(nameColor)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -148,6 +153,8 @@ struct ChatThreadCard<Avatars: View>: View {
                     .lineLimit(1)
                     .accessibilityIdentifier("thread.new")
             }
+            // In the room the card has no line above for it.
+            if density == .inline { ChatStepSign(step: step) }
             if let room { Text("· \(room)").lineLimit(1) }
             if let time { Text(time).lineLimit(1) }
             Spacer(minLength: 0)

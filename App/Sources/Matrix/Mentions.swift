@@ -49,7 +49,8 @@ final class MentionsModel: ObservableObject {
         var conversationRoot: String? { threadRoot ?? (isArticle ? id : nil) }
     }
 
-    /// What Für dich shows: the server's list without the people this account blocked.
+    /// What Für dich shows: the server's list without the people this account blocked, and without
+    /// what no longer counts since a place is off Folgen (ForYouSteps).
     @Published private(set) var items: [Mention] = []
     @Published private(set) var hasLoaded = false
     /// **Blocked people's notifications are hidden, older ones too** (ios#492, App Review 1.2).
@@ -194,10 +195,13 @@ final class MentionsModel: ObservableObject {
         reload()
     }
 
+    /// A step changed: what the list leaves out follows, without asking the server.
+    func stepsChanged() { publish() }
+
     /// `items` and `hiddenUnread` from the whole list; `hiddenUnread` first, since the badge
     /// reads it when `items` changes.
     private func publish() {
-        let split = Self.split(all, blocked: blocked)
+        let split = Self.split(session?.forYouSteps.listed(all) ?? all, blocked: blocked)
         hiddenUnread = split.hiddenUnread
         if split.shown != items { items = split.shown }
     }
@@ -440,12 +444,7 @@ final class NotificationPrefs: ObservableObject {
     @Published private(set) var roomModes: [String: ChannelMode] = [:]
     /// `roomID|rootEventID` of every thread whose replies are all notifications (ios#418). Nil
     /// until the rules are read: the menus then grey the entry out (hub#197).
-    @Published private(set) var followedThreads: Set<String>? {
-        didSet {
-            guard let followedThreads else { return }
-            for screens in ChatScreens.all { screens.setFollowedThreads(followedThreads) }
-        }
-    }
+    @Published private(set) var followedThreads: Set<String>?
     @Published private(set) var hasLoaded = false
 
     /// An override rule: in the Blog room, an event that carries an article (only the bot posts
@@ -472,8 +471,6 @@ final class NotificationPrefs: ObservableObject {
 
     func attach(to session: ChatSession) {
         self.session = session
-        // The views turn a thread's notifications on and off through the session
-        // (ChatHost.followThread, ios#401).
         Task {
             let settings = await session.client.getNotificationSettings()
             settings.setDelegate(delegate: PushRulesObserver { [weak self] in
@@ -512,12 +509,13 @@ final class NotificationPrefs: ObservableObject {
         // goes off, so rooms added later need nothing; a room set to "Alle" gets its own rule.
         // Once per account, marked in its account data (de.iphoneblog.push_defaults), so a choice
         // made later, here or in the web app, is never overwritten.
+        // Only a "not found" is a new account (PushDefaults.Read).
         do {
-            let marker = "/_matrix/client/v3/user/\(MatrixREST.segment(session.userID))/account_data/de.iphoneblog.push_defaults"
-            if (try? await session.api("GET", marker)) == nil,
+            let marker = PushDefaults.path(userID: session.userID)
+            if await PushDefaults.read({ try await session.api("GET", marker) }) == .missing,
                (try? await session.api("PUT", "/_matrix/client/v3/pushrules/global/underride/.m.rule.message/enabled",
                                        body: Data(#"{"enabled":false}"#.utf8))) != nil {
-                _ = try? await session.api("PUT", marker, body: Data(#"{"messages_quiet":true}"#.utf8))
+                _ = try? await session.api("PUT", marker, body: PushDefaults.body([:], adding: "messages_quiet"))
             }
         }
         newArticles = (try? await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)")) != nil

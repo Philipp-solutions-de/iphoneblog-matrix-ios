@@ -1,0 +1,208 @@
+import Combine
+import IBChatKit
+import XCTest
+@testable import iphoneblog
+
+/// StepsModel against the fake server of StepsWriterTests: a choice stays on screen while its
+/// write is open. A read that started before it, or one that a write's own end starts while
+/// another choice is still open, must not show an older step for a while.
+@MainActor
+final class StepsModelTests: StepRulesTestCase {
+    typealias Server = StepsWriterTests.Server
+
+    let other = "!zwei:iphoneblog.de"
+
+    /// Holds a call until `open()`.
+    @MainActor
+    final class Gate {
+        private var waiting: CheckedContinuation<Void, Never>?
+        private(set) var isHolding = false
+        private var isOpen = false
+
+        func hold() async {
+            guard !isOpen else { return }
+            isHolding = true
+            await withCheckedContinuation { waiting = $0 }
+        }
+
+        func open() {
+            isOpen = true
+            waiting?.resume()
+            waiting = nil
+        }
+    }
+
+    private var server: Server!
+    private var steps: ChatSteps!
+    private var model: StepsModel!
+    private var shown: [ChatSteps.Settings] = []
+    private var watch: AnyCancellable?
+    /// The first read of the rules after it is set is the one held back.
+    private var heldRead = false
+
+    override func setUp() async throws {
+        StepsKept.forget(userID: me)
+        server = Server(rules: [:])
+        steps = ChatSteps()
+        model = StepsModel(steps: steps)
+        let writer = StepsWriter(api: { [unowned self] method, path, body in
+            try await server.call(method, path, body) { server.rules = self.apply([$0], to: server.rules) }
+        }, userID: me, hidden: .init(set: { _, _, _ in true }), build: "test", now: { Date(timeIntervalSince1970: 1) })
+        let rooms = [room, other]
+        model.attach(host: .init(userID: me, oneRooms: { rooms }, blogRoomID: { nil }, hidden: { [] }, reloadHidden: {}),
+                     writer: writer)
+        try await until("the first read") { self.steps.settings != nil }
+    }
+
+    /// A second model, on its own server, for a start of its own.
+    private func start(rules: StepRules.Rules, oneRooms: [String], blog: String?) async throws -> (StepsModel, ChatSteps, Server) {
+        let server = Server(rules: rules), steps = ChatSteps(), model = StepsModel(steps: steps)
+        let writer = StepsWriter(api: { [unowned self] method, path, body in
+            try await server.call(method, path, body) { server.rules = self.apply([$0], to: server.rules) }
+        }, userID: me, hidden: .init(set: { _, _, _ in true }), build: "test", now: { Date(timeIntervalSince1970: 1) })
+        model.attach(host: .init(userID: me, oneRooms: { oneRooms }, blogRoomID: { blog }, hidden: { [] }, reloadHidden: {}),
+                     writer: writer)
+        try await until("the start's read") { steps.settings != nil }
+        return (model, steps, server)
+    }
+
+    override func tearDown() async throws {
+        model.detach()
+        watch = nil
+        StepsKept.forget(userID: me)
+    }
+
+    private func until(_ what: String, _ ok: @escaping () -> Bool) async throws {
+        for _ in 0..<500 {
+            if ok() { return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTFail("timed out waiting for \(what)")
+    }
+
+    /// Lets everything that can run, run.
+    private func settle() async throws {
+        for _ in 0..<30 { try await Task.sleep(nanoseconds: 5_000_000) }
+    }
+
+    /// Every value the controls see from now on (not the one there already).
+    private func record() {
+        shown = []
+        watch = steps.$settings.dropFirst().compactMap(\.self).sink { [unowned self] in shown.append($0) }
+    }
+
+    private func isPushRules(_ method: String, _ path: String) -> Bool {
+        method == "GET" && path == "/_matrix/client/v3/pushrules/"
+    }
+
+    /// A put of `room`'s push rule.
+    private func isRoomRule(_ method: String, _ path: String, _ room: String) -> Bool {
+        method == "PUT" && (path.removingPercentEncoding ?? path).contains("/pushrules/global/room/\(room)")
+    }
+
+    /// The reported case: a read under way when the member taps Stumm comes back with the old
+    /// rules while the write is still open, and then after it.
+    func testAReadFromBeforeAChoiceNeverShowsTheOldStep() async throws {
+        let read = Gate(), write = Gate()
+        server.before = { [unowned self] method, path in
+            if isPushRules(method, path), !heldRead { heldRead = true; await read.hold() }
+            if isRoomRule(method, path, room) { await write.hold() }
+        }
+        model.refresh()
+        try await until("the read to be held") { read.isHolding }
+        record()
+        steps.actions?.setRoom(room, .muted)
+        try await until("the write to be held") { write.isHolding }
+        XCTAssertEqual(steps.settings?.room(room), .muted, "the choice does not show at once")
+
+        read.open()
+        try await settle()
+        XCTAssertEqual(steps.settings?.room(room), .muted, "the read from before the choice put the old step back")
+
+        write.open()
+        try await until("the server to have the step") { self.server.rules["room"]?.contains { StepRules.id($0) == self.room } == true }
+        try await settle()
+        XCTAssertEqual(shown.map { $0.room(room) }.filter { $0 != .muted }, [], "the step left the chosen one: \(shown.map { $0.room(room) })")
+        XCTAssertEqual(steps.settings?.room(room), .muted)
+    }
+
+    /// Two choices in a row: the first one's end must not show the state before the second.
+    func testTheFirstOfTwoChoicesDoesNotUndoTheSecondOnScreen() async throws {
+        let second = Gate()
+        server.before = { [unowned self] method, path in
+            if isRoomRule(method, path, other) { await second.hold() }
+        }
+        record()
+        steps.actions?.setRoom(room, .muted)
+        steps.actions?.setRoom(other, .muted)
+        try await until("the second write to be held") { second.isHolding }
+        try await until("the first write through") { self.server.rules["room"]?.contains { StepRules.id($0) == self.room } == true }
+        try await settle()
+        XCTAssertEqual(steps.settings?.room(other), .muted, "the first one's end showed the second one undone")
+
+        second.open()
+        try await until("the second write through") { self.server.rules["room"]?.contains { StepRules.id($0) == self.other } == true }
+        try await settle()
+        XCTAssertEqual(steps.settings?.room(room), .muted)
+        XCTAssertEqual(steps.settings?.room(other), .muted)
+        let afterBoth = shown.drop { $0.room(other) != .muted }
+        XCTAssertEqual(afterBoth.filter { $0.room(room) != .muted || $0.room(other) != .muted }.count, 0,
+                       "a step left the chosen one: \(shown.map { [$0.room(room), $0.room(other)] })")
+    }
+
+    /// A choice the server refuses goes back, and only that one: another still open stays.
+    func testARefusedChoiceGoesBackAloneWhileAnotherIsOpen() async throws {
+        let second = Gate()
+        server.before = { [unowned self] method, path in
+            if isRoomRule(method, path, other) { await second.hold() }
+        }
+        server.fail = { [unowned self] method, path in
+            isRoomRule(method, path, room) ? StepsWriterTests.status(500) : nil
+        }
+        steps.actions?.setRoom(room, .muted)
+        steps.actions?.setRoom(other, .muted)
+        try await until("the second write to be held") { second.isHolding }
+        try await until("the refused one to go back") { self.steps.settings?.room(self.room) == .normal }
+        XCTAssertEqual(steps.settings?.room(other), .muted, "the refusal took the other choice back too")
+
+        second.open()
+        try await until("the second write through") { self.server.rules["room"]?.contains { StepRules.id($0) == self.other } == true }
+        try await settle()
+        XCTAssertEqual(steps.settings?.room(room), .normal)
+        XCTAssertEqual(steps.settings?.room(other), .muted)
+    }
+
+    func testRestoreTakesBackOnePlaceOnly() {
+        let before = ChatSteps.Settings(rooms: [room: .followed], threads: [ChatSteps.key(other, root): .normal],
+                                        lifted: [ChatSteps.key(room, "$a")])
+        var now = ChatSteps.Settings(rooms: [room: .muted, other: .muted], threads: [ChatSteps.key(other, root): .followed],
+                                     lifted: [ChatSteps.key(other, root)])
+        StepsModel.restore((room, nil), from: before, into: &now)
+        XCTAssertEqual(now.rooms, [room: .followed, other: .muted])
+        XCTAssertEqual(now.lifted, [ChatSteps.key(room, "$a"), ChatSteps.key(other, root)])
+        StepsModel.restore((other, root), from: before, into: &now)
+        XCTAssertEqual(now.threads[ChatSteps.key(other, root)], .normal)
+        XCTAssertEqual(now.lifted, [ChatSteps.key(room, "$a")])
+    }
+
+    // MARK: The Blog room
+
+    func testTheBlogRoomIsNeverAmongTheRoomsWithAStep() {
+        XCTAssertEqual(StepsModel.oneRooms(channels: [room, blog], one: [other, blog], blog: blog), [room, other].sorted())
+        XCTAssertEqual(StepsModel.oneRooms(channels: [room], one: [blog], blog: blog), [room])
+        XCTAssertEqual(StepsModel.oneRooms(channels: [room], one: [blog], blog: nil), [room, blog].sorted(), "without a Blog room known nothing is taken out")
+    }
+
+    /// The app's own silent rules on the Blog room (a `room` rule and an override) read as Stumm
+    /// anywhere else; as a child of #one it still gets no step, and nothing is repaired on it.
+    func testTheBlogRoomAsAChildOfOneWithASilentRuleGetsNoStep() async throws {
+        let silent: StepRules.Rules = ["override": [rule(blog, notify: false)], "room": [rule(blog, notify: false)]]
+        let rooms = StepsModel.oneRooms(channels: [room], one: [room, blog], blog: blog)
+        let (started, shown, server) = try await start(rules: silent, oneRooms: rooms, blog: blog)
+        defer { started.detach() }
+        try await settle()
+        XCTAssertNil(shown.settings?.rooms[blog], "the Blog room got a step")
+        XCTAssertEqual(shown.settings?.room(blog), .normal)
+        XCTAssertFalse(server.writes.contains { ($0.removingPercentEncoding ?? $0).contains(blog) }, "the start wrote on the Blog room: \(server.writes)")
+    }
+}

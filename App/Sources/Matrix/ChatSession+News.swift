@@ -62,6 +62,8 @@ final class SessionNews {
     func attach() {
         store.around = .init(
             readUpTo: { ReadState.shared.readUpTo(roomID: $0, scope: $1) },
+            steps: { ChatSteps.shared.settings },
+            serverCount: { [weak session] in session?.serverCounts?.unread(.init(roomID: $0, root: $1)) },
             isMuted: { [weak session] in session?.notificationPrefs.roomModes[$0] == .mute },
             isRoomMarked: { [weak session] id in session?.rooms.rooms.first { $0.id == id }?.isMarkedUnread == true },
             markedThreads: { [weak session] id in
@@ -76,6 +78,7 @@ final class SessionNews {
                              session.threadMarks.$marked.map { _ in () }.eraseToAnyPublisher(),
                              session.notificationPrefs.$roomModes.map { _ in () }.eraseToAnyPublisher(),
                              ChatThreadHidden.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+                             ChatSteps.shared.$settings.map { _ in () }.eraseToAnyPublisher(),
                              session.rooms.$rooms.map { $0.filter(\.isMarkedUnread).map(\.id) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
             .receive(on: DispatchQueue.main)
             .sink { [store] in store.refresh() }
@@ -84,6 +87,7 @@ final class SessionNews {
             .sink { [weak self] in
                 self?.elsewhere.dotsChanged()
                 self?.showThreadsMark()
+                if let self { self.session.countsAsk.arrived(self.store.followedNews) }
             }
             .store(in: &watches)
         session.forYou.objectWillChange.receive(on: DispatchQueue.main)
@@ -99,6 +103,13 @@ final class SessionNews {
                 self?.update()
             }
             .store(in: &watches)
+    }
+
+    /// A room (`root` nil) or a thread comes off Stumm: what came meanwhile is read, before the step
+    /// shows (C61). Where older posts do not come in time, nothing is.
+    func leaveStumm(_ roomID: String, root: String?) async {
+        await store.completeForLeavingStumm(roomID: roomID, root: root)
+        await sender.offStumm(roomID: roomID, root: root)
     }
 
     /// "Threads" lists every room's threads but direct messages'. Until the server has answered:

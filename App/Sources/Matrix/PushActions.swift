@@ -25,6 +25,8 @@ enum PushActions {
     /// The event's server time in milliseconds, so the app can tell when a receipt from
     /// elsewhere covers it without asking the server (ReadPushes, ios#417).
     static let eventTimeKey = "event_ts"
+    /// True on a push that only tells of a followed place: a later one replaces it (RingsOnce).
+    static let followedKey = "followed"
 
     static var categories: Set<UNNotificationCategory> {
         // No .foreground: the app does the work in the background and the screen stays as it is.

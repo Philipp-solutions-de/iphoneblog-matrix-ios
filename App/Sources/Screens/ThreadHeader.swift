@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 
 /// The header of a #one thread (Philip, 2026-11-18, option 2): who started it and where. It
@@ -11,6 +12,7 @@ struct ThreadHeader: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
     @ObservedObject private var names: ThreadNames
+    @ObservedObject private var steps = ChatSteps.shared
     @State private var starter: (id: String, name: String)?
 
     init(thread: Router.ThreadRoute, session: ChatSession, router: Router) {
@@ -20,6 +22,7 @@ struct ThreadHeader: View {
         names = session.threadNames
     }
 
+    private var step: ChatSteps.ThreadStep? { steps.thread(roomID: thread.roomID, root: thread.rootEventID) }
     private var threadName: String? { names.name(roomID: thread.roomID, rootEventID: thread.rootEventID) }
 
     var body: some View {
@@ -49,15 +52,20 @@ struct ThreadHeader: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    // Not on Normal: its sign, and in words where the silence comes from the room.
+                    HStack(spacing: 4) {
+                        ChatStepSign(step: step?.step)
+                        Text(step?.throughRoom == true ? "\(ChatStepPicker.throughRoomTitle) · \(subtitle)" : subtitle)
+                            .lineLimit(1)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
             }
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(step?.throughRoom == true ? "" : ChatStepSign.spoken(step?.step) ?? "")
         .accessibilityIdentifier("thread.header")
         .accessibilityHint("Öffnet den Raum an dieser Stelle")
     }

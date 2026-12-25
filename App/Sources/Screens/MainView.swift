@@ -144,6 +144,10 @@ struct MainView: View {
                     .presentationDragIndicator(.visible)
             }
         }
+        // Aufholen (hub#202): full screen, over every tab, on the iPhone and the iPad.
+        .fullScreenCover(isPresented: $router.catchUpOpen) {
+            if let session { CatchUpView(session: session, router: router) }
+        }
         .sheet(item: $router.moderation) { request in
             if let session { ModerationSheet(request: request, session: session) }
         }
@@ -182,6 +186,10 @@ struct MainView: View {
             }
         }
         .animation(.default, value: router.notice)
+        // "Raum ist stumm", with "Rückgängig" (ChatSteps.choose), on every tab.
+        .overlay(alignment: .bottom) {
+            ChatStepNoticeBar().padding(.bottom, connection.state == .good ? 90 : 160)
+        }
         #if DEBUG
         .modifier(ShownToUITests(router: router))
         #endif
@@ -289,7 +297,7 @@ struct MainView: View {
         switch mark {
         case .none: nil
         case .dot: Text(verbatim: " ")
-        case .mentions(let count): Text(verbatim: NewsMark.count(count))
+        case .mentions(let count, _): Text(verbatim: NewsMark.count(count))
         }
     }
 

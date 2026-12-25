@@ -26,19 +26,23 @@ enum ReadPushCounts {
         let roomID: String
         let threadRoot: String?
         let date: Date?
+        /// Only news of a followed place (RingsOnce).
+        let followed: Bool
 
-        init(id: String, roomID: String, threadRoot: String?, date: Date?) {
+        init(id: String, roomID: String, threadRoot: String?, date: Date?, followed: Bool = false) {
             self.id = id
             self.roomID = roomID
             self.threadRoot = threadRoot
             self.date = date
+            self.followed = followed
         }
 
         /// From a delivered push's userInfo as the extension left it; nil when it is not a
         /// message push (no room or event).
         init?(id: String, userInfo: [AnyHashable: Any]) {
             guard let target = PushActions.Target(userInfo: userInfo) else { return nil }
-            self.init(id: id, roomID: target.roomID, threadRoot: target.threadRoot, date: Self.date(from: userInfo))
+            self.init(id: id, roomID: target.roomID, threadRoot: target.threadRoot, date: Self.date(from: userInfo),
+                      followed: userInfo[PushActions.followedKey] as? Bool ?? false)
         }
 
         /// The event's server time the extension stored (`PushActions.eventTimeKey`, ms).
@@ -100,10 +104,15 @@ enum ReadPushCounts {
     /// Each request differs (`nonce` in `not_rooms`, which names no room): Synapse answers an
     /// identical /sync from its cache for about two minutes, and the second push in that time got
     /// the counts from before the read (ReadElsewherePushTests).
-    static func syncPath(rooms: [String]?, nonce: String = UUID().uuidString) -> String? {
+    /// `posts`: with each room's newest posts, that many, instead of its newest event (RingsOnce).
+    static func syncPath(rooms: [String]?, posts: Int? = nil, nonce: String = UUID().uuidString) -> String? {
+        var timeline: [String: Any] = ["limit": posts ?? 1, "unread_thread_notifications": true]
+        if posts != nil {
+            timeline["types"] = ["m.room.message", "m.sticker", "m.poll.start", "org.matrix.msc3381.poll.start"]
+        }
         var room: [String: Any] = [
             "not_rooms": ["!\(nonce):nonce.invalid"],
-            "timeline": ["limit": 1, "unread_thread_notifications": true],
+            "timeline": timeline,
             "state": ["types": [String]()],
             "ephemeral": ["types": [String]()],
             "account_data": ["types": [String]()],
@@ -129,16 +138,16 @@ enum ReadPushCounts {
         return counts(fromSync: json)
     }
 
-    /// The counts from the `/sync` answer.
-    static func counts(fromSync json: [String: Any]) -> Counts {
+    /// The counts from the `/sync` answer; `highlight_count` for the ones that mean me.
+    static func counts(fromSync json: [String: Any], of key: String = "notification_count") -> Counts {
         var counts = Counts()
         let joined = (json["rooms"] as? [String: Any])?["join"] as? [String: Any] ?? [:]
         for (roomID, value) in joined {
             guard let room = value as? [String: Any] else { continue }
             let notifications = room["unread_notifications"] as? [String: Any]
-            counts.rooms[roomID] = Self.int(notifications?["notification_count"]) ?? 0
+            counts.rooms[roomID] = Self.int(notifications?[key]) ?? 0
             for (root, thread) in room["unread_thread_notifications"] as? [String: Any] ?? [:] {
-                let count = Self.int((thread as? [String: Any])?["notification_count"]) ?? 0
+                let count = Self.int((thread as? [String: Any])?[key]) ?? 0
                 counts.threads[Timeline(roomID: roomID, root: root)] = count
             }
         }

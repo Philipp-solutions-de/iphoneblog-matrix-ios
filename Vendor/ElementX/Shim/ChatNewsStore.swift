@@ -3,8 +3,8 @@
 //
 // **The marks every screen shows** (ios#551): one answer for room tiles, the room bar, the Foyer,
 // "Threads", the thread rows and the ends of a room. What the server said (ChatNewsFeed) with this
-// device's own state on top: receipts it sent or found in the SDK's store, "ungelesen" flags, rooms
-// set to Aus, hidden threads. The rule is ChatNews; nothing here decides what is new.
+// device's own state on top: receipts it sent or found in the SDK's store, "ungelesen" flags, the
+// steps and the server's counts. The rule is ChatNews; nothing here decides what is new.
 
 import Combine
 import Foundation
@@ -17,6 +17,11 @@ public final class ChatNewsStore: ObservableObject {
     public struct Around {
         /// How far one receipt reads, and its event where known.
         public var readUpTo: (_ roomID: String, _ scope: ChatNews.Scope) -> (date: Date, event: String?)?
+        /// Stumm, Normal, Folgen. Nil until they are read: `isMuted` and `isHidden` stand for Stumm then.
+        public var steps: () -> ChatSteps.Settings?
+        /// The server's count of notifications in the room itself (`root` nil) or in a thread; nil
+        /// while it has not said.
+        public var serverCount: (_ roomID: String, _ root: String?) -> Int?
         public var isMuted: (_ roomID: String) -> Bool
         public var isRoomMarked: (_ roomID: String) -> Bool
         /// The roots of the room's threads marked "ungelesen".
@@ -24,11 +29,15 @@ public final class ChatNewsStore: ObservableObject {
         public var isHidden: (_ roomID: String, _ root: String) -> Bool
 
         public init(readUpTo: @escaping (String, ChatNews.Scope) -> (date: Date, event: String?)? = { _, _ in nil },
+                    steps: @escaping () -> ChatSteps.Settings? = { nil },
+                    serverCount: @escaping (String, String?) -> Int? = { _, _ in nil },
                     isMuted: @escaping (String) -> Bool = { _ in false },
                     isRoomMarked: @escaping (String) -> Bool = { _ in false },
                     markedThreads: @escaping (String) -> Set<String> = { _ in [] },
                     isHidden: @escaping (String, String) -> Bool = { _, _ in false }) {
             self.readUpTo = readUpTo
+            self.steps = steps
+            self.serverCount = serverCount
             self.isMuted = isMuted
             self.isRoomMarked = isRoomMarked
             self.markedThreads = markedThreads
@@ -77,9 +86,13 @@ public final class ChatNewsStore: ObservableObject {
     /// This device's state moved: a receipt, a flag, a setting.
     public func refresh() {
         guard let feed else { return }
-        news = ChatNews(account: feed.account)
+        var account = feed.account
+        account.mentionsOn = around.steps()?.mentionsOn ?? true
+        // The switch moves the marks and no room.
+        let isSwitched = account.mentionsOn != news.account.mentionsOn
+        news = ChatNews(account: account)
         let current = feed.rooms.filter { answered.contains($0.key) }.mapValues(withOwnState)
-        guard current != rooms else { return }
+        guard current != rooms || isSwitched else { return }
         marks = [:]
         for (id, room) in current {
             marks[.init(roomID: id, root: nil)] = news.mark(of: room)
@@ -107,18 +120,30 @@ public final class ChatNewsStore: ObservableObject {
         }
         read(.main)
         read(.unthreaded)
-        room.isMuted = around.isMuted(room.id)
         room.isMarkedUnread = around.isRoomMarked(room.id)
         let marked = around.markedThreads(room.id)
         for root in marked where !room.threads.contains(where: { $0.root == root }) { room.threads.append(.init(root: root, replies: [])) }
+        let steps = steps(for: room)
+        room.step = steps.room(room.id)
+        room.serverCount = around.serverCount(room.id, nil)
         for index in room.threads.indices {
             let thread = room.threads[index]
             room.threads[index].isMarkedUnread = marked.contains(thread.root)
             // A receipt only ever takes something away: where nothing is new there is none to look up.
             if news.mark(of: thread, in: room) != .none { read(.thread(thread.root)) }
-            room.threads[index].isHidden = around.isHidden(room.id, thread.root)
+            room.threads[index].step = steps.thread(roomID: room.id, root: thread.root)
+            room.threads[index].own = steps.threads[ChatSteps.key(room.id, thread.root)] ?? .normal
+            room.threads[index].serverCount = around.serverCount(room.id, thread.root)
         }
         return room
+    }
+
+    private func steps(for room: ChatNews.Room) -> ChatSteps.Settings {
+        if let steps = around.steps() { return steps }
+        var steps = ChatSteps.Settings()
+        if around.isMuted(room.id) { steps.rooms[room.id] = .muted }
+        for thread in room.threads where around.isHidden(room.id, thread.root) { steps.threads[ChatSteps.key(room.id, thread.root)] = .muted }
+        return steps
     }
 
     // MARK: Asking. Nil: not known yet; the caller's own count stands.
@@ -135,6 +160,11 @@ public final class ChatNewsStore: ObservableObject {
     public func newCount(roomID: String, root: String?) -> Int? {
         guard let room = rooms[roomID] else { return nil }
         return news.isMissing(root, in: room) ? nil : news.newCount(in: room, root: root)
+    }
+
+    /// The new posts that mean me in a room's own posts (`root` nil) or a thread (ChatNews.newMine).
+    public func newMine(roomID: String, root: String?) -> [ChatNews.Post] {
+        rooms[roomID].map { news.newMine(in: $0, root: root) } ?? []
     }
 
     /// The threads with something new, newest first; "ungelesen" ones too.
@@ -154,6 +184,9 @@ public final class ChatNewsStore: ObservableObject {
         }
     }
 
+    /// The new posts in places on Folgen: their number is the server's.
+    public var followedNews: Set<String> { Set(rooms.values.flatMap(news.followedNews)) }
+
     /// Where the room or thread opens.
     public func opening(roomID: String, root: String?, loaded: ChatNews.Loaded = .toReadPosition) -> ChatNews.Opening? {
         rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
@@ -164,6 +197,20 @@ public final class ChatNewsStore: ObservableObject {
     public func complete(_ place: Place) {
         if let room = rooms[place.roomID], !news.isMissing(place.root, in: room) { return }
         wants?(place)
+    }
+
+    /// The same before the room (`root` nil) or a thread comes off Stumm (C61), with the threads that
+    /// come off with it, and waits for the answer: at most `limit`, the reader has tapped already.
+    public func completeForLeavingStumm(roomID: String, root: String?, within limit: Duration = .seconds(2)) async {
+        func missing() -> [Place] {
+            let place = Place(roomID: roomID, root: root)
+            guard let room = rooms[roomID] else { return [place] }
+            let through = root == nil ? room.threads.filter(\.step.throughRoom).map { Place(roomID: roomID, root: $0.root) } : []
+            return ([place] + through).filter { news.isMissing($0.root, in: room) }
+        }
+        missing().forEach(complete)
+        let end = ContinuousClock.now + limit
+        while !missing().isEmpty, ContinuousClock.now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     public func newestPost(in place: Place) -> String? {
@@ -204,11 +251,17 @@ public final class ChatNewsStore: ObservableObject {
            newest.date > room.threads.first(where: { $0.root == root })?.replies.last?.date ?? .distantPast {
             changes.receipts = [.init(.thread(root), eventID: newest.eventID, time: newest.date)]
         }
-        if case .seen(let id, _) = reading {
-            for index in changes.receipts.indices where changes.receipts[index].eventID == id && changes.receipts[index].time == nil {
-                changes.receipts[index].time = date
-            }
-        }
+        if case .seen(let id, _) = reading { changes.receipts.fill(id, date: date) }
+        if case .marked(let id, _) = reading { changes.receipts.fill(id, date: date) }
         return changes
+    }
+}
+
+private extension [ChatNews.Receipt] {
+    /// The post's time where its receipt has none yet.
+    mutating func fill(_ id: String, date: Date?) {
+        for index in indices where self[index].eventID == id && self[index].time == nil {
+            self[index].time = date
+        }
     }
 }

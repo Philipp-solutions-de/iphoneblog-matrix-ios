@@ -7,7 +7,7 @@ final class AlleNotifyUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// "Alle" chosen on Ich › Mitteilungen writes the underride; then a message counts and lands in the
+    /// Folgen (then "Alle") chosen on Ich › Mitteilungen writes the underride; then a message counts and lands in the
     /// notification list, a reaction and an edit do neither. The server pushes exactly what it
     /// counts there, so no count means no push.
     func testAlleCountsMessagesNotReactionsOrEdits() throws {
@@ -25,16 +25,16 @@ final class AlleNotifyUITests: XCTestCase {
         let app = launch()
         let menu = roomRow(app)
         XCTAssertTrue(menu.waitForExistence(timeout: 120), "no Raum 2 row on Ich › Mitteilungen: \(rows(app))")
-        XCTAssertTrue(waitFor(30) { menu.isEnabled && menu.label.contains("Nur Erwähnungen") }, "Raum 2 does not start at Nur Erwähnungen: \(menu.label)")
+        XCTAssertTrue(waitFor(30) { menu.isEnabled && menu.label.contains("Normal") }, "Raum 2 does not start on Normal: \(menu.label)")
         menu.tap()
-        let choice = app.buttons["Alle"].firstMatch
-        XCTAssertTrue(choice.waitForExistence(timeout: 10), "no Alle in the menu")
+        let choice = app.buttons["Folgen"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 10), "no Folgen in the menu")
         choice.tap()
         XCTAssertTrue(waitFor(30) { (try? me.pushRules("underride")[alle]) != nil }, "Alle wrote no underride")
         let written = try XCTUnwrap(try me.pushRules("underride")[alle])
         XCTAssertTrue(String(describing: written["conditions"]).contains("m.room.message"), "the underride is not for messages: \(written)")
         XCTAssertNil(try me.pushRules("room")[room], "Alle left a room rule")
-        XCTAssertTrue(waitFor(10) { menu.label.contains("Alle") }, "the row does not read Alle: \(menu.label)")
+        XCTAssertTrue(waitFor(10) { menu.label.contains("Folgen") }, "the row does not read Folgen: \(menu.label)")
         app.terminate() // a running app would read what comes next
 
         let message = try other.send("Alle-Test \(Int(Date().timeIntervalSince1970))", in: room)
@@ -56,7 +56,7 @@ final class AlleNotifyUITests: XCTestCase {
     }
 
     /// The old form, a room rule with notify, becomes the underride when the app starts, and the
-    /// row still reads Alle.
+    /// row still reads Folgen.
     func testOldRoomRuleMovesToTheUnderride() throws {
         let me = try TestServer.signIn(1)
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_ROOM2"].flatMap { $0.isEmpty ? nil : $0 }, "no second #one room")
@@ -73,7 +73,7 @@ final class AlleNotifyUITests: XCTestCase {
         XCTAssertTrue(waitFor(30) { (try? me.pushRules("room")[room]) == nil }, "the old room rule is still there")
         let menu = roomRow(app)
         XCTAssertTrue(menu.waitForExistence(timeout: 30), "no Raum 2 row on Ich › Mitteilungen: \(rows(app))")
-        XCTAssertTrue(waitFor(10) { menu.label.contains("Alle") }, "the row does not read Alle: \(menu.label)")
+        XCTAssertTrue(waitFor(10) { menu.label.contains("Folgen") }, "the row does not read Folgen: \(menu.label)")
     }
 
     // MARK: - Helpers
@@ -90,7 +90,7 @@ final class AlleNotifyUITests: XCTestCase {
     }
 
     private func roomRow(_ app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: "me.roomMode.Raum 2").firstMatch
+        app.descendants(matching: .any).matching(identifier: "me.roomStep.Raum 2").firstMatch
     }
 
     private func rows(_ app: XCUIApplication) -> String {

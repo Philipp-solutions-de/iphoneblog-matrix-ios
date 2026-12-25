@@ -32,4 +32,12 @@ enum SharedStorage {
         get { UserDefaults(suiteName: Brand.appGroupID)?.string(forKey: "lastPushProblem") }
         set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue, forKey: "lastPushProblem") }
     }
+
+    /// The switch under Ich: whether this phone rings for what I follow (C101), each device its
+    /// own; `ChatSteps.Settings.reportsFollowed` shows it. On until someone turns it off. The
+    /// extension reads it (RingsOnce).
+    static var reportsFollowed: Bool {
+        get { UserDefaults(suiteName: Brand.appGroupID)?.object(forKey: "reportsFollowed") as? Bool ?? true }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue, forKey: "reportsFollowed") }
+    }
 }

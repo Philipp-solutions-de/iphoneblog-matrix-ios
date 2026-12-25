@@ -329,54 +329,6 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-every-thread")
     }
 
-    /// "Meine" of a member who has not written in a thread says what belongs there, and lets the
-    /// tap on "Alle" through (hub#188). A fresh account, since the others have threads of their own.
-    func testAnEmptyMineSaysWhatBelongsThere() throws {
-        let tester = try TestServer.signIn(1), anna = try TestServer.signIn(2), admin = try TestServer.signIn(0)
-        addTeardownBlock { tester.signOut(); anna.signOut(); admin.signOut() }
-        let name = "mine\(Int.random(in: 100_000..<999_999))"
-        let password = UUID().uuidString
-        try admin.createUser(name, password: password, displayName: "Mine Test")
-        let member = try TestServer.signIn(user: name, password: password)
-        addTeardownBlock { member.signOut() }
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        for place in [try tester.resolve(try XCTUnwrap(env["IPHONEBLOG_ONE_ALIAS"])), room] {
-            try tester.invite(member.userID, to: place)
-            try member.join(place)
-        }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let root = try anna.send("Fremder Thread \(stamp)", in: room)
-        try anna.send("Annas Antwort", in: room, thread: root)
-        try anna.nameThread(root, "Annas Thema \(stamp)", in: room)
-
-        let app = TestApp.launch([
-            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1",
-            "IPHONEBLOG_DEV_USER": name, "IPHONEBLOG_DEV_PASSWORD": password,
-        ])
-        let threads = app.buttons["one.threads"]
-        XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
-        threads.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Annas Thema \(stamp)")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "a named thread of others is not in Alle")
-        let hint = element(app, containing: "Hier stehen Threads, in denen du geschrieben hast.")
-        XCTAssertFalse(hint.exists, "the hint for Meine lies over Alle")
-
-        app.buttons["Meine"].firstMatch.tap()
-        XCTAssertTrue(hint.waitForExistence(timeout: 10), "an empty Meine says nothing")
-        XCTAssertTrue(element(app, containing: "Noch keine eigenen Threads").exists, "the hint has no title")
-        XCTAssertFalse(row.exists, "a thread of others is in Meine")
-        for (appearance, shot) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
-            XCUIDevice.shared.appearance = appearance
-            sleep(2)
-            attach(app, "threads-mine-empty-\(shot)")
-        }
-        XCUIDevice.shared.appearance = .light
-
-        app.buttons["Alle"].firstMatch.tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "Alle does not come back from the empty Meine")
-        XCTAssertFalse(hint.exists, "the hint stayed over Alle")
-    }
-
     /// A thread row's swipe (ThreadRowSwipe): a swipe reveals the button, a tap on it acts. An
     /// XCUITest swipe may go past half the row and act at once; then there is no button to tap.
     private func swipeAction(_ row: XCUIElement, right: Bool, in app: XCUIApplication) {
@@ -386,7 +338,7 @@ final class ThreadsUITests: XCTestCase {
     }
 
     /// A swipe to the right pins a thread: it moves to the top, says "angepinnt", and the pin is
-    /// in the account data the web reads (asked for on 2026-12-05); a swipe to the left hides it.
+    /// in the account data the web reads (asked for on 2026-12-05).
     func testASwipePinsAThreadOnTop() throws {
         let me = try TestServer.signIn(1)
         addTeardownBlock { me.signOut() }
@@ -418,40 +370,9 @@ final class ThreadsUITests: XCTestCase {
         // "Neueste" has its header, beside Angeheftet as when alone (Kyrios, 2026-12-07).
         XCTAssertTrue(app.descendants(matching: .any)["threads.section.recent"].exists, "no header Neueste beside Angeheftet")
 
-        // A read thread swiped left is hidden (Thorsten, 2026-12-06): unpinned, in the account
-        // data, and under "Ausgeblendet" (folded by default); a long press shows it again.
-        swipeAction(row, right: false, in: app)
-        // Hidden: gone with the folded section, or "ausgeblendet" under an open one. The section's
-        // fold is kept on the device, so a run after one that left it open (CI's retry,
-        // v1.0.0-rc3) sees the row move there instead of disappearing.
-        func isHidden() -> Bool {
-            guard let snapshot = try? row.snapshot() else { return true } // gone
-            return snapshot.value as? String == "ausgeblendet"
-        }
-        waitUntil(timeout: 15) { isHidden() }
-        XCTAssertTrue(isHidden(), "a swipe to the left did not hide it")
-        let hidden = try XCTUnwrap(me.accountData("de.iphoneblog.hidden_threads"), "nothing hidden in the account data")
-        XCTAssertTrue((hidden["hidden"] as? [[String: Any]] ?? []).contains { $0["event_id"] as? String == older }, "\(hidden)")
-        let section = app.descendants(matching: .any)["threads.section.hidden"]
-        // At the end of the list, which draws only what is near the screen.
-        if !section.waitForExistence(timeout: 5) {
-            print("Ausgeblendet is not drawn yet; rows: \(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'thread.'")).allElementsBoundByIndex.map { "\($0.identifier) \(Int($0.frame.minY))" })")
-            for _ in 0..<8 where !section.exists { app.swipeUp() }
-        }
-        XCTAssertTrue(section.exists, "no section Ausgeblendet")
-        if !row.exists { section.tap() }
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "the hidden thread is not under Ausgeblendet")
-        XCTAssertEqual(row.value as? String, "ausgeblendet")
-        attach(app, "thread-hidden")
-        row.press(forDuration: 1.0)
-        let unhide = app.buttons["Einblenden"]
-        XCTAssertTrue(unhide.waitForExistence(timeout: 5), "no Einblenden in the long press menu")
-        unhide.tap()
-        let shown = NSPredicate(format: "value != %@", "ausgeblendet")
-        // Back among the newest, which can be above what shows.
-        for _ in 0..<8 where !row.exists { app.swipeDown() }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: shown, object: row)], timeout: 15), .completed,
-                       "Einblenden did not show it again")
+        swipeAction(row, right: true, in: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "angepinnt"), object: row)], timeout: 15),
+                       .completed, "the second swipe did not unpin it")
 
         // The same from a long press.
         row.press(forDuration: 1.0)
@@ -466,8 +387,8 @@ final class ThreadsUITests: XCTestCase {
         swipeAction(row, right: true, in: app)
     }
 
-    /// The Threads list's long press says what a tap does to a thread's notifications, follows a
-    /// switch on another device, and switches them itself (hub#197).
+    /// The Threads list's long press shows a thread's step, follows a switch on another device, and
+    /// changes it itself (hub#197, ChatSteps).
     func testTheLongPressShowsAThreadsNotifications() throws {
         let me = try TestServer.signIn(1)
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -483,13 +404,13 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
         for on in [false, true, false] {
             try me.followThread(root, in: room, on)
-            XCTAssertTrue(app.threadNotifyEntry(on: on) { row.press(forDuration: 1.0) }, "the long press does not show that another device switched \(on ? "on" : "off")")
+            XCTAssertTrue(app.threadStep(followed: on) { row.press(forDuration: 1.0) }, "the long press does not show that another device switched \(on ? "on" : "off")")
             attach(app, "threads-list-menu-\(on ? "on" : "off")")
             app.closeMenu()
         }
         for on in [true, false] {
-            XCTAssertTrue(app.threadNotifyEntry(on: !on) { row.press(forDuration: 1.0) }, "the long press does not show the thread's state")
-            app.buttons[on ? "Mitteilungen einschalten" : "Mitteilungen ausschalten"].tap()
+            XCTAssertTrue(app.threadStep(followed: !on) { row.press(forDuration: 1.0) }, "the long press does not show the thread's state")
+            app.buttons[on ? "Folgen" : "Normal"].tap()
             let rule = NSPredicate { _, _ in (try? me.pushRules("underride")).map { ($0["de.iphoneblog.thread.\(room).\(root)"] != nil) == on } ?? false }
             XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: rule, evaluatedWith: nil)], timeout: 20), .completed,
                            on ? "the long press wrote no rule" : "the long press left the rule")

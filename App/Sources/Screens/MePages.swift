@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 
 /// The pages under Ich's overview (variant B, Thorsten 2026-12-06): Mitteilungen, #one,
@@ -44,18 +45,17 @@ extension Router.MePage {
 
 /// The overview's grey second lines.
 enum MeSummary {
-    /// What pushes, in a few words: "Artikel, Erwähnungen", then each #one room that is not at
-    /// "Nur Erwähnungen" ("bugs: Alle"); more than two such rooms as a count.
-    static func notifications(newArticles: Bool, mentions: Bool,
-                              rooms: [(name: String, mode: NotificationPrefs.ChannelMode)]) -> String {
+    /// What pushes, in a few words: articles, being meant and what the reader follows; then each #one room that is not on Normal ("bugs: Folgen"), more than two as a count.
+    static func notifications(newArticles: Bool, mentions: Bool, followed: Bool, rooms: [(name: String, step: ChatStep)]) -> String {
         var parts: [String] = []
         if newArticles { parts.append("Artikel") }
         if mentions { parts.append("Erwähnungen") }
-        let changed = rooms.filter { $0.mode != .mentions }
+        if followed { parts.append("Gefolgtes") }
+        let changed = rooms.filter { $0.step != .normal }
         if changed.count > 2 {
-            parts.append("\(changed.count) Kanäle angepasst")
+            parts.append("\(changed.count) Räume angepasst")
         } else {
-            parts += changed.map { "\($0.name): \($0.mode.rawValue)" }
+            parts += changed.map { "\($0.name): \($0.step.title)" }
         }
         return parts.isEmpty ? "Aus" : parts.joined(separator: ", ")
     }
@@ -107,6 +107,8 @@ struct MePageView: View {
     @ObservedObject var router: Router
     @ObservedObject var videoFeed: VideoFeedModel
     @ObservedObject private var push = PushCenter.shared
+    @ObservedObject private var steps = ChatSteps.shared
+    @State private var confirmRestore = false
     @State private var confirmClearProgress = false
     @State private var showLicenses = false
     /// Captions in every video (CaptionsSetting); a CC tap in a player changes it too.
@@ -146,37 +148,57 @@ struct MePageView: View {
                 Toggle("Erwähnungen und Antworten", isOn: Binding(get: { prefs.mentions }, set: prefs.setMentions)).labelsHidden()
             }
             .accessibilityIdentifier("me.mentions")
+            // Off, the phone rings only when someone means the reader; the app looks the same.
+            SettingsRow(label: "Gefolgtes melden", detail: "Räume und Threads auf Folgen, auf diesem Gerät") {
+                Toggle("Gefolgtes melden", isOn: Binding(get: { steps.settings?.reportsFollowed ?? true },
+                                                      set: { steps.actions?.setReportsFollowed($0) }))
+                    .labelsHidden()
+                    .disabled(steps.settings == nil)
+            }
+            .accessibilityIdentifier("me.followed")
         }
         .tint(Theme.tealBright)
         .disabled(!prefs.hasLoaded)
         .padding(.top, 12)
 
-        // One row per #one room (testers: too many pushes). "Nur Erwähnungen" is the default;
-        // "Alle" pushes every message there, "Aus" not even mentions.
+        // One row per #one room, Normal unless the reader chose otherwise (ChatSteps).
         if session.isOneMember, !session.oneRooms.isEmpty {
-            GroupHeader("#one-Kanäle")
+            GroupHeader("#one-Räume")
             SettingsGroup {
                 ForEach(session.oneRooms) { room in
                     SettingsRow(label: room.name) {
                         Menu {
-                            Picker(room.name, selection: Binding(get: { prefs.roomModes[room.id] ?? .mentions },
-                                                                 set: { prefs.setMode($0, roomID: room.id) })) {
-                                ForEach(NotificationPrefs.ChannelMode.allCases) { Text($0.rawValue).tag($0) }
-                            }
+                            ChatStepPicker(step: steps.room(room.id)) { steps.choose($0, roomID: room.id) }
                         } label: {
                             HStack(spacing: 4) {
-                                Text((prefs.roomModes[room.id] ?? .mentions).rawValue)
-                                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
+                                Text((steps.room(room.id) ?? .normal).title)
+                                Image(systemName: "chevron.up.chevron.down").font(.footnote)
                             }
-                            .font(.system(size: 16))
+                            .font(.callout)
                             .foregroundStyle(Theme.ink3)
                         }
-                        .accessibilityIdentifier("me.roomMode.\(room.name)")
+                        .accessibilityIdentifier("me.roomStep.\(room.name)")
                     }
                 }
             }
-            .disabled(!prefs.hasLoaded)
-            footnote("Alle: jede neue Nachricht. Nur Erwähnungen: wenn dich jemand @erwähnt oder dir antwortet. Aus: nichts. Alles andere zählt nur zum Badge.")
+            .disabled(steps.settings == nil)
+            footnote("Stumm: kein Punkt, keine Mitteilung, und die Threads des Raums stehen nicht unter Threads. Normal: ein roter Punkt, das Telefon bleibt still. Folgen: eine Zahl und eine Mitteilung, bis du nachsiehst.")
+        }
+
+        if let restore = steps.actions?.restoreEarlier {
+            SettingsGroup {
+                Button { confirmRestore = true } label: {
+                    SettingsRow(label: "Frühere Einstellungen wiederherstellen", detail: "Wie deine Räume vor Stumm, Normal und Folgen eingestellt waren") { EmptyView() }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("me.restoreSteps")
+            }
+            .padding(.top, 12)
+            .confirmationDialog("Frühere Einstellungen wiederherstellen?", isPresented: $confirmRestore, titleVisibility: .visible) {
+                Button("Wiederherstellen") { restore() }
+            } message: {
+                Text("Deine Räume bekommen die Mitteilungen von früher zurück. Was du für Threads gewählt hast und was gelesen ist, bleibt.")
+            }
         }
 
         if push.authorization == .denied {

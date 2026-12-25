@@ -5,7 +5,7 @@
 import SwiftUI
 
 /// **The mark for something new**, the same on every surface (ios#460 design C3, ios#551): the red
-/// dot, or the red pill with the number of new mentions; nothing without news. White with red on a
+/// dot, or the red pill with its number; nothing without news. White with red on a
 /// teal ground. What is new is the rule's answer (ChatNews), never counted here.
 public struct NewsMark: View {
     let mark: ChatNews.Mark
@@ -24,7 +24,7 @@ public struct NewsMark: View {
     /// The most a pill says.
     public static func count(_ number: Int) -> String { number > 99 ? "99+" : "\(number)" }
 
-    /// "software, neu", "software, 2 Erwähnungen" (C52).
+    /// "software, neu", "software, 2 Erwähnungen", "software, 2 neue Beiträge" (C52).
     public static func spoken(_ name: String, _ mark: ChatNews.Mark) -> String {
         ([name, mark.spoken] as [String?]).compactMap(\.self).joined(separator: ", ")
     }
@@ -33,7 +33,7 @@ public struct NewsMark: View {
         switch mark {
         case .none: EmptyView()
         case .dot: Circle().fill(onTeal ? Color.white : red).frame(width: dot, height: dot)
-        case .mentions(let number):
+        case .mentions(let number, _):
             Text(Self.count(number))
                 .font(.system(size: font, weight: .bold).monospacedDigit())
                 .foregroundStyle(onTeal ? red : .white)

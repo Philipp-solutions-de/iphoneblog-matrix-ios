@@ -46,7 +46,6 @@ final class ChatKitHostTests: XCTestCase {
         try await ChatKitThreadNames.shared.rename?("!one", "$t", "Name")
         ChatThreadMarks.shared.set?("!one", "$t", true)
         ChatThreadMarks.shared.refresh?()
-        ChatThreadFollows.shared.set?("!one", "$t", false)
 
         XCTAssertEqual(app.calls, [
             "tagGIF abc jubeln",
@@ -58,7 +57,6 @@ final class ChatKitHostTests: XCTestCase {
             "renameThread !one $t Name",
             "markThread !one $t true",
             "refreshThreadMarks",
-            "followThread !one $t false",
         ])
     }
 
@@ -86,7 +84,6 @@ final class ChatKitHostTests: XCTestCase {
         XCTAssertNil(ChatKitThreadNames.shared.rename)
         XCTAssertNil(ChatThreadMarks.shared.set)
         XCTAssertNil(ChatThreadMarks.shared.refresh)
-        XCTAssertNil(ChatThreadFollows.shared.set)
         XCTAssertEqual(app.calls, [])
     }
 
@@ -122,18 +119,6 @@ final class ChatKitHostTests: XCTestCase {
         gone = nil
         let none = await orphan.erasedReplies(roomID: "!one", rootEventID: "$t")
         XCTAssertEqual(none, [])
-    }
-
-    /// The app tells ChatKit which threads have notifications on through ChatScreenProviding,
-    /// not by setting ChatKit's singleton itself.
-    func testFollowedThreadsReachChatKitThroughTheProvider() {
-        let before = ChatThreadFollows.shared.followed
-        defer { ChatThreadFollows.shared.followed = before }
-        ChatScreens.element.setFollowedThreads(["!one|$t"])
-        XCTAssertEqual(ChatThreadFollows.shared.isOn(roomID: "!one", rootEventID: "$t"), true)
-        XCTAssertEqual(ChatThreadFollows.shared.isOn(roomID: "!one", rootEventID: "$other"), false)
-        ChatThreadFollows.shared.followed = nil
-        XCTAssertNil(ChatThreadFollows.shared.isOn(roomID: "!one", rootEventID: "$t"), "not read yet")
     }
 }
 
@@ -177,7 +162,6 @@ final class ChatHostSpy: ChatHost {
     }
     func markThread(roomID: String, rootEventID: String, marked: Bool) { calls.append("markThread \(roomID) \(rootEventID) \(marked)") }
     func refreshThreadMarks() { calls.append("refreshThreadMarks") }
-    func followThread(roomID: String, rootEventID: String, on: Bool) { calls.append("followThread \(roomID) \(rootEventID) \(on)") }
     func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone] {
         calls.append("erasedReplies \(roomID) \(rootEventID)")
         return [.init(eventID: "$gone", date: Date(timeIntervalSince1970: 1000))]

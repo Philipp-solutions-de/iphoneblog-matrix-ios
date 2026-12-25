@@ -1,4 +1,5 @@
 import Foundation
+import IBChatKit
 
 /// Thread names (Thorsten, 2026-12-02 22:24, "Bau das mal"; the rule of 2026-12-04, "Gleiche Logik
 /// in App und Web"). The shared rule: iphoneblog-wordpress docs/chat.md, Interfaces, Thread names.
@@ -39,6 +40,13 @@ final class ThreadNames: ObservableObject {
     private var running: Set<String> = []
     /// Threads renamed here while their names were loading: that answer may miss the new name.
     private var stale: Set<String> = []
+
+    /// Whether a thread has or had a name, by key; not there: not known.
+    private var wasNamed: [String: Bool] = [:]
+    /// Pins a thread in the reader's list.
+    var pin: (_ roomID: String, _ rootEventID: String) async -> Void = {
+        await ChatThreadPins.shared.pinNamed(roomID: $0, rootEventID: $1)
+    }
 
     static func key(_ roomID: String, _ rootEventID: String) -> String { roomID + "|" + rootEventID }
 
@@ -103,6 +111,18 @@ final class ThreadNames: ObservableObject {
         guard may(rename: event.sender, owner: owner, state: state, power: power) else { return state }
         let name = clean(event.name)
         return Resolved(title: name.isEmpty ? nil : name, byAdmin: power.isAdmin(event.sender) && !name.isEmpty)
+    }
+
+    /// Naming one's own thread pins it (C72), the first name only: after a rename or a name taken
+    /// away and set again, the pin is the reader's to set. An admin who names another member's thread
+    /// gets no pin. `wasNamed` nil: not known, so no pin.
+    static func pins(naming name: String, by userID: String, owner: String?, wasNamed: Bool?) -> Bool {
+        !clean(name).isEmpty && userID == owner && wasNamed == false
+    }
+
+    /// Whether the thread ever had a name that counted.
+    static func wasNamed(_ oldestFirst: [NameEvent], owner: String?, power: Power) -> Bool {
+        oldestFirst.indices.contains { resolve(Array(oldestFirst[...$0]), owner: owner, power: power).title != nil }
     }
 
     /// A name its author sets this soon after the start post came with the new thread ("Neuer
@@ -207,6 +227,7 @@ final class ThreadNames: ObservableObject {
         guard !stale.contains(key) else { return }
         guard !events.isEmpty else {
             show(Resolved(), key)
+            wasNamed[key] = false
             if lines[key] != nil { lines[key] = nil }
             return
         }
@@ -214,6 +235,7 @@ final class ThreadNames: ObservableObject {
         let power = await power(roomID: roomID)
         guard !stale.contains(key) else { return }
         show(Self.resolve(events, owner: owner, power: power), key)
+        wasNamed[key] = Self.wasNamed(events, owner: owner, power: power)
         // The title first; its lines ask the server for the start post's time and people's names.
         // Without that time a new thread's own title would pass for a renaming: no lines then.
         if started[key] == nil { await readRoot(roomID: roomID, rootEventID: rootEventID) }
@@ -277,12 +299,17 @@ final class ThreadNames: ObservableObject {
     /// Sends a new name (empty: no name) and shows it at once.
     func rename(roomID: String, rootEventID: String, to name: String) async throws {
         guard let session, let room = Self.encode(roomID) else { return }
+        let key = Self.key(roomID, rootEventID)
+        if wasNamed[key] == nil { await load(roomID: roomID, rootEventID: rootEventID, force: true) }
+        let owner = await creator(roomID: roomID, rootEventID: rootEventID)
+        let pins = Self.pins(naming: name, by: session.userID, owner: owner, wasNamed: wasNamed[key])
         let body = try JSONSerialization.data(withJSONObject: Self.content(name: name, rootEventID: rootEventID))
         let txn = "tn\(UInt64(Date().timeIntervalSince1970 * 1000))\(Int.random(in: 0..<1000))"
         _ = try await session.api("PUT", "/_matrix/client/v3/rooms/\(room)/send/\(Self.eventType)/\(txn)", body: body)
-        let key = Self.key(roomID, rootEventID)
         let cleaned = Self.clean(name)
         let title = cleaned.isEmpty ? nil : cleaned
+        if title != nil { wasNamed[key] = true }
+        if pins { Task { await pin(roomID, rootEventID) } }
         states[key] = Resolved(title: title, byAdmin: await power(roomID: roomID).isAdmin(session.userID) && title != nil)
         names[key] = title
         fetched[key] = Date()

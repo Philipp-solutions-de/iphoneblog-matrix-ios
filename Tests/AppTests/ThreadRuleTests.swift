@@ -61,17 +61,6 @@ final class ThreadRuleTests: XCTestCase {
         XCTAssertEqual(NotificationPrefs.followedThreads(rules: ["override": [rule()]]), [], "only underrides (ios#418)")
     }
 
-    /// The entry says what a tap does, with the matching bell; not known yet, it is neutral and
-    /// greyed out (hub#197).
-    func testTheEntrySaysWhatATapDoes() {
-        XCTAssertEqual(ThreadNotifyButton.title(true), "Mitteilungen ausschalten")
-        XCTAssertEqual(ThreadNotifyButton.symbol(true), "bell.slash")
-        XCTAssertEqual(ThreadNotifyButton.title(false), "Mitteilungen einschalten")
-        XCTAssertEqual(ThreadNotifyButton.symbol(false), "bell")
-        XCTAssertEqual(ThreadNotifyButton.title(nil), "Mitteilungen für diesen Thread")
-        XCTAssertEqual(ThreadNotifyButton.symbol(nil), "bell")
-    }
-
     @MainActor
     func testTheStateIsUnknownUntilTheRulesAreRead() {
         XCTAssertNil(NotificationPrefs().isFollowing(roomID: room, rootEventID: root))

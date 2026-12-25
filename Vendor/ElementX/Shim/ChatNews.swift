@@ -3,7 +3,7 @@
 //
 // **What is new and what is read** (ios#551): one rule for posts, threads, rooms and "Threads",
 // the same as the web chat's. Pure: values in, answers out, no SDK, no clock, no storage. The case
-// numbers in the tests (ChatNewsTests, C1 to C55) are the shared case table's.
+// numbers in the tests (ChatNewsTests, ChatNewsStepsTests) are the shared case table's.
 
 import Foundation
 
@@ -16,11 +16,14 @@ public nonisolated struct ChatNews: Sendable {
         public var ignored: Set<String>
         /// The start line for threads never opened (`de.iphoneblog.read_base`).
         public var readBase: Date?
+        /// The switch "Erwähnungen und Antworten". Off: a post that means me is one like any other.
+        public var mentionsOn: Bool
 
-        public init(userID: String, ignored: Set<String> = [], readBase: Date? = nil) {
+        public init(userID: String, ignored: Set<String> = [], readBase: Date? = nil, mentionsOn: Bool = true) {
             self.userID = userID
             self.ignored = ignored
             self.readBase = readBase
+            self.mentionsOn = mentionsOn
         }
     }
 
@@ -37,11 +40,13 @@ public nonisolated struct ChatNews: Sendable {
         public var kind: Kind
         public var isImported: Bool
         public var isDeleted: Bool
-        /// A mention of me, or a reply to me.
+        /// It means me: a mention, a reply to me, "@alle".
         public var mentionsMe: Bool
+        /// It does so with "@alle" alone.
+        public var isToAll: Bool
 
         public init(id: String, sender: String, date: Date, root: String? = nil, kind: Kind = .message,
-                    isImported: Bool = false, isDeleted: Bool = false, mentionsMe: Bool = false) {
+                    isImported: Bool = false, isDeleted: Bool = false, mentionsMe: Bool = false, isToAll: Bool = false) {
             self.id = id
             self.sender = sender
             self.date = date
@@ -50,6 +55,7 @@ public nonisolated struct ChatNews: Sendable {
             self.isImported = isImported
             self.isDeleted = isDeleted
             self.mentionsMe = mentionsMe
+            self.isToAll = isToAll
         }
     }
 
@@ -81,16 +87,25 @@ public nonisolated struct ChatNews: Sendable {
         /// The replies known, oldest first.
         public var replies: [Post]
         public var isMarkedUnread: Bool
-        public var isHidden: Bool
+        /// The step that counts, its room's included.
+        public var step: ChatSteps.ThreadStep
+        /// The step it has by itself, whatever its room is on.
+        public var own: ChatStep
+        /// The server's count of its notifications. Nil: not known yet.
+        public var serverCount: Int?
         /// Replies may be missing among those not read: only the newest is known, from the list of
         /// threads. It settles the dot; not the number, nor where the thread opens.
         public var isPartial: Bool
 
-        public init(root: String, replies: [Post], isMarkedUnread: Bool = false, isHidden: Bool = false, isPartial: Bool = false) {
+        public init(root: String, replies: [Post], isMarkedUnread: Bool = false,
+                    step: ChatSteps.ThreadStep = .init(step: .normal, throughRoom: false), own: ChatStep = .normal,
+                    serverCount: Int? = nil, isPartial: Bool = false) {
             self.root = root
             self.replies = replies
             self.isMarkedUnread = isMarkedUnread
-            self.isHidden = isHidden
+            self.step = step
+            self.own = own
+            self.serverCount = serverCount
             self.isPartial = isPartial
         }
     }
@@ -104,22 +119,25 @@ public nonisolated struct ChatNews: Sendable {
         public var receipts: [Receipt]
         public var joined: Date?
         public var isMarkedUnread: Bool
-        /// Set to "Aus".
-        public var isMuted: Bool
+        public var step: ChatStep
+        /// The server's count of its own posts' notifications, without its threads'. Nil: not known yet.
+        public var serverCount: Int?
         public var isMember: Bool
         /// The room's own posts are all here from this moment on; some before it may be missing. Nil:
         /// none is. The newest settles the dot; not the number, nor where the room opens.
         public var missingBefore: Date?
 
         public init(id: String, posts: [Post] = [], threads: [Thread] = [], receipts: [Receipt] = [], joined: Date?,
-                    isMarkedUnread: Bool = false, isMuted: Bool = false, isMember: Bool = true, missingBefore: Date? = nil) {
+                    isMarkedUnread: Bool = false, step: ChatStep = .normal, serverCount: Int? = nil, isMember: Bool = true,
+                    missingBefore: Date? = nil) {
             self.id = id
             self.posts = posts
             self.threads = threads
             self.receipts = receipts
             self.joined = joined
             self.isMarkedUnread = isMarkedUnread
-            self.isMuted = isMuted
+            self.step = step
+            self.serverCount = serverCount
             self.isMember = isMember
             self.missingBefore = missingBefore
         }
@@ -133,16 +151,28 @@ public nonisolated struct ChatNews: Sendable {
         case none
         /// The red dot.
         case dot
-        /// The red pill with the number of new mentions.
-        case mentions(Int)
+        /// The red pill with its number: the new posts that mean me, and every one the server counts
+        /// in a place on Folgen. `others`: not all of them mean me.
+        case mentions(Int, others: Bool = false)
+
+        /// Where it stands in a list: a number above a dot, a dot above nothing.
+        public var rank: Int {
+            switch self {
+            case .mentions: 0
+            case .dot: 1
+            case .none: 2
+            }
+        }
 
         /// What VoiceOver reads after the name; nil without a mark (C52).
         public var spoken: String? {
             switch self {
             case .none: nil
             case .dot: "neu"
-            case .mentions(1): "1 Erwähnung"
-            case .mentions(let count): "\(count) Erwähnungen"
+            case .mentions(1, others: false): "1 Erwähnung"
+            case .mentions(let count, others: false): "\(count) Erwähnungen"
+            case .mentions(1, others: true): "1 neuer Beitrag"
+            case .mentions(let count, others: true): "\(count) neue Beiträge"
             }
         }
     }
@@ -179,12 +209,17 @@ public nonisolated struct ChatNews: Sendable {
     public nonisolated enum Reading: Equatable, Sendable {
         /// This post was the newest on screen, in the room (`root` nil) or in a thread.
         case seen(String, root: String?)
+        /// Marked read by hand up to this post ("Gelesen" on a card in Aufholen, C56): the
+        /// receipts of `seen`, the failure of a marking (C41).
+        case marked(String, root: String?)
         /// The thread was marked read.
         case thread(String)
         /// The room was marked read, or "Alles gelesen" for the rooms.
         case room
         /// "Alles gelesen" for "Threads".
         case threads
+        /// The room (`root` nil) or a thread is taken off Stumm (C61). Asked while it is still on it.
+        case offStumm(root: String?)
     }
 
     /// What a reading writes. The same value goes to the server and into the marks here.
@@ -225,49 +260,57 @@ public nonisolated struct ChatNews: Sendable {
     }
 
     public func mark(of thread: Thread, in room: Room) -> Mark {
-        guard room.isMember else { return .none }
-        return Self.mark(newPosts(of: thread, in: room), marked: thread.isMarkedUnread || isUndecided(thread, in: room))
+        room.isMember ? tally(thread, step: thread.step.step, in: room).mark : .none
     }
 
+    /// The sum of its own posts and its threads. A room on Stumm takes from every thread, one let back
+    /// in too, only what means me and a mark by hand (C100).
     public func mark(of room: Room) -> Mark {
         guard room.isMember else { return .none }
-        let threads = room.threads.filter { !$0.isHidden }
-        return Self.mark(newPosts(root: nil, room.posts, in: room) + threads.flatMap { newPosts(of: $0, in: room) },
-                         marked: room.isMarkedUnread || isUndecided(room) || threads.contains { $0.isMarkedUnread || isUndecided($0, in: room) })
+        var all = tally(nil, step: room.step, in: room)
+        for thread in room.threads { all.add(tally(thread, step: room.step == .muted ? .muted : thread.step.step, in: room)) }
+        return all.mark
     }
 
     /// The mark on "Threads".
     public func threadsMark(_ rooms: [Room]) -> Mark {
-        var posts: [Post] = [], marked = false
-        for room in rooms where room.isMember && !room.isMuted {
-            for thread in room.threads where !thread.isHidden {
-                posts += newPosts(of: thread, in: room)
-                marked = marked || thread.isMarkedUnread || isUndecided(thread, in: room)
-            }
+        var all = Tally()
+        for room in rooms where room.isMember {
+            for thread in room.threads { all.add(tally(thread, step: thread.step.step, in: room)) }
         }
-        return Self.mark(posts, marked: marked)
+        return all.mark
+    }
+
+    /// The new posts in its places on Folgen, whose number comes from the server.
+    public func followedNews(in room: Room) -> [String] {
+        guard room.isMember else { return [] }
+        let own = room.step == .followed ? newPosts(root: nil, room.posts, in: room) : []
+        return (own + room.threads.filter { $0.step.step == .followed }.flatMap { newPosts(of: $0, in: room) }).map(\.id)
     }
 
     /// The room's threads with news, the newest reply first: "1 Thread mit Neuem".
     public func threadsWithNews(in room: Room) -> [String] {
-        room.threads.filter { !$0.isHidden && mark(of: $0, in: room) != .none }
+        room.threads.filter { mark(of: $0, in: room) != .none }
             .sorted { Self.lastReply($0) > Self.lastReply($1) }
             .map(\.root)
     }
 
-    /// The roots of every thread in the order "Threads" lists them: those with news on top, so
-    /// every dot can be found, then by the newest reply.
-    public func threadOrder(_ rooms: [Room]) -> [String] {
-        // Types written out: as one chain it took the compiler 4 s.
-        typealias Row = (root: String, isNew: Bool, last: Date)
-        var rows: [Row] = []
-        for room in rooms where room.isMember {
-            for thread in room.threads {
-                rows.append((root: thread.root, isNew: mark(of: thread, in: room) != .none, last: Self.lastReply(thread)))
-            }
-        }
-        rows.sort { (a: Row, b: Row) -> Bool in a.isNew == b.isNew ? a.last > b.last : a.isNew }
-        return rows.map(\.root)
+    /// The new posts that mean me, as the marks count them (`tally`'s `mine`): none while
+    /// "Erwähnungen und Antworten" is off or the member is not in the room. On Stumm they are all
+    /// that counts (C59); "Aufholen" shows a muted place by them (hub#202).
+    public func newMine(in room: Room, root: String? = nil) -> [Post] {
+        guard room.isMember else { return [] }
+        let thread = root.flatMap { root in room.threads.first { $0.root == root } }
+        return meansMe(newPosts(root: root, posts(root, in: room), in: room), thread: thread, in: room)
+    }
+
+    /// Of these new posts, those that mean me: the one rule for the numbers (`tally`) and for
+    /// "Aufholen" (`newMine`). None while "Erwähnungen und Antworten" is off; "@alle" is ordinary
+    /// news on Folgen in a thread let back in (C100).
+    private func meansMe(_ new: [Post], thread: Thread?, in room: Room) -> [Post] {
+        guard account.mentionsOn else { return [] }
+        let isAlleOrdinary = room.step == .muted && thread?.step.step == .followed
+        return new.filter { $0.mentionsMe && !($0.isToAll && isAlleOrdinary) }
     }
 
     /// The number on "Zum Ende springen".
@@ -361,10 +404,38 @@ public nonisolated struct ChatNews: Sendable {
 
     private func newPosts(of thread: Thread, in room: Room) -> [Post] { newPosts(root: thread.root, thread.replies, in: room) }
 
-    private static func mark(_ new: [Post], marked: Bool) -> Mark {
-        let mentions = new.count(where: \.mentionsMe)
-        if mentions > 0 { return .mentions(mentions) }
-        return new.isEmpty && !marked ? .none : .dot
+    /// What one place shows, or several together: a number wins over the dot.
+    private struct Tally {
+        var number = 0
+        /// How many of the number mean me.
+        var mine = 0
+        var isMarked = false
+
+        var mark: Mark { number > 0 ? .mentions(number, others: number > mine) : isMarked ? .dot : .none }
+
+        mutating func add(_ other: Tally) {
+            number += other.number
+            mine += other.mine
+            isMarked = isMarked || other.isMarked
+        }
+    }
+
+    /// The room's own posts (`thread` nil) or a thread's, each post once, as this step shows them.
+    private func tally(_ thread: Thread?, step: ChatStep, in room: Room) -> Tally {
+        let root = thread?.root, posts = thread?.replies ?? room.posts
+        let new = newPosts(root: root, posts, in: room)
+        let mine = meansMe(new, thread: thread, in: room).count
+        var number = mine
+        // What this device knows goes first: nothing new here is no mark (C107).
+        if step == .followed, !new.isEmpty, let server = thread == nil ? room.serverCount : thread?.serverCount {
+            let line = line(root: root, posts: posts, in: room)
+            let most = isMissing(root, in: room) ? server : posts.count(where: { state(of: $0, line: line) != .read })
+            number = max(number, min(server, most))
+        }
+        if thread?.isMarkedUnread ?? room.isMarkedUnread { return Tally(number: number, mine: mine, isMarked: true) }
+        guard step != .muted else { return Tally(number: number, mine: mine) }
+        let isOpen = thread.map { isUndecided($0, in: room) } ?? isUndecided(room)
+        return Tally(number: number, mine: mine, isMarked: !new.isEmpty || isOpen)
     }
 
     private static func lastReply(_ thread: Thread) -> Date { thread.replies.map(\.date).max() ?? .distantPast }
@@ -373,7 +444,7 @@ public nonisolated struct ChatNews: Sendable {
 
     public func changes(for reading: Reading, in room: Room) -> Changes {
         switch reading {
-        case .seen(let id, let root):
+        case .seen(let id, let root), .marked(let id, let root):
             // A thread's first post belongs to the room.
             if let root, root != id { return seen(id, root: root, in: room) }
             guard root != nil else { return seen(id, root: nil, in: room) }
@@ -403,9 +474,17 @@ public nonisolated struct ChatNews: Sendable {
             return changes
 
         case .threads:
-            let threads = room.threads.filter { !$0.isHidden }
-            return Changes(receipts: threads.compactMap { ownReceipt(root: $0.root, $0.replies, in: room) },
-                           clearsThreadMarks: Set(threads.filter(\.isMarkedUnread).map(\.root)))
+            return Changes(receipts: room.threads.compactMap { ownReceipt(root: $0.root, $0.replies, in: room) },
+                           clearsThreadMarks: Set(room.threads.filter(\.isMarkedUnread).map(\.root)))
+
+        case .offStumm(let root):
+            let own = root == nil && room.step == .muted ? receiptBeforeMention(root: nil, room.posts, in: room) : nil
+            let threads = room.threads.filter { thread in
+                guard thread.step.step == .muted else { return false }
+                // With its room, not one that stays on Stumm by itself.
+                return root.map { $0 == thread.root } ?? (thread.step.throughRoom && thread.own != .muted)
+            }
+            return Changes(receipts: ([own] + threads.map { receiptBeforeMention(root: $0.root, $0.replies, in: room) }).compactMap(\.self))
         }
     }
 
@@ -444,6 +523,19 @@ public nonisolated struct ChatNews: Sendable {
         let line = line(root: root, posts: posts, in: room)
         guard posts.contains(where: { state(of: $0, line: line) != .read }) else { return nil }
         return receipt(root.map(Scope.thread) ?? .main, on: posts.last, in: room)
+    }
+
+    /// The room's or a thread's own receipt up to just before the first post not read that means me.
+    /// Nil while older posts are missing: one of them may mean me.
+    private func receiptBeforeMention(root: String?, _ posts: [Post], in room: Room) -> Receipt? {
+        guard !isMissing(root, in: room) else { return nil }
+        let line = line(root: root, posts: posts, in: room)
+        let open = posts.filter { state(of: $0, line: line) != .read }
+        guard let oldest = open.first else { return nil }
+        let scope = root.map(Scope.thread) ?? .main
+        guard account.mentionsOn, let mention = open.first(where: \.mentionsMe) else { return receipt(scope, on: posts.last, in: room) }
+        guard oldest.date < mention.date else { return nil }
+        return receipt(scope, on: posts.last { $0.date < mention.date }, in: room)
     }
 
     public func applying(_ changes: Changes, to room: Room) -> Room {

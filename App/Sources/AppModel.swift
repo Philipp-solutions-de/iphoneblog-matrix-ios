@@ -290,6 +290,7 @@ final class AppModel: ObservableObject {
         store.delete()
         contacts.forget(userID: userID)
         WarmStart.forget(for: userID)
+        StepsKept.forget(userID: userID)
         RoomShortcuts.clear()
         pendingClient = nil
         for screens in ChatScreens.all { screens.reset() }

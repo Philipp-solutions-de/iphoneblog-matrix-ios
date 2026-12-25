@@ -64,7 +64,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
-        ChatThreadFollows.shared.followed = nil
+        ChatSteps.shared.reset()
         // Deleted accounts and erased thread replies (Konto löschen) of the last account.
         ChatKitDeletedAccounts.ids = []
         ChatKitOwnProfile.set(userID: nil, displayName: nil)
@@ -157,7 +157,6 @@ final class ElementXChatScreens: ChatScreenProviding {
     func setThreadMarks(_ marked: Set<String>) {
         if ChatThreadMarks.shared.marked != marked { ChatThreadMarks.shared.marked = marked }
     }
-    func setFollowedThreads(_ followed: Set<String>) { ChatThreadFollows.shared.followed = followed }
 
     func refreshThreadReads() {
         session?.refreshThreadReads()
@@ -233,9 +232,6 @@ final class HostAdapter: ChatKitHost {
         host?.markThread(roomID: roomID, rootEventID: rootEventID, marked: marked)
     }
     func refreshThreadMarks() { host?.refreshThreadMarks() }
-    func followThread(roomID: String, rootEventID: String, on: Bool) {
-        host?.followThread(roomID: roomID, rootEventID: rootEventID, on: on)
-    }
     func erasedReplies(roomID: String, rootEventID: String) async -> [ChatErasedReply] {
         await host?.erasedReplies(roomID: roomID, rootEventID: rootEventID)
             .map { ChatErasedReply(eventID: $0.eventID, date: $0.date) } ?? []
