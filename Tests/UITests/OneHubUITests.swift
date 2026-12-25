@@ -243,15 +243,26 @@ final class OneHubUITests: XCTestCase {
     }
 
     private func check(_ app: XCUIApplication, _ name: String) {
-        let shot = app.screenshot()
-        save(app, name)
-        // Asked after the shot, and 4 pt wider: the timeline may still move a little, and a
-        // picture scrolled under the room bar left its last two pixel rows (2026-11-26).
         // Pictures carry LoadableImage's test marker; a video's poster hides it under its
         // label "Video" (Element X's VideoRoomTimelineView), a sticker is "Sticker, …".
-        var pictures = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'timeline-image.' OR label IN {'Bild', 'Video'} OR label BEGINSWITH 'Sticker, '"))
-            .allElementsBoundByIndex.map { $0.frame.insetBy(dx: -4, dy: -4) }
+        func pictureFrames() -> [CGRect] {
+            app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH 'timeline-image.' OR label IN {'Bild', 'Video'} OR label BEGINSWITH 'Sticker, '"))
+                .allElementsBoundByIndex.map(\.frame)
+        }
+        // The timeline may still move a little: only a shot with the pictures in the same place
+        // before and after it counts, or a strip of a picture shows beside its mask (41 x 26 pt of
+        // red above one, 2026-12-25). After 20 s the last shot counts, moving or not.
+        let deadline = Date().addingTimeInterval(20)
+        var before = pictureFrames(), shot = app.screenshot(), frames = pictureFrames()
+        while frames != before, Date() < deadline {
+            before = frames
+            shot = app.screenshot()
+            frames = pictureFrames()
+        }
+        save(app, name)
+        // 4 pt wider: a picture scrolled under the room bar left its last two pixel rows (2026-11-26).
+        var pictures = frames.map { $0.insetBy(dx: -4, dy: -4) }
         // A picture that reaches under the room's glass bar goes on behind it, past its frame
         // (which ends at the bar), and the glass spreads its colours sideways: a test picture's red
         // stripe showed between the back button and the pill (62, 94 pt; 45, 78 pt) whenever
