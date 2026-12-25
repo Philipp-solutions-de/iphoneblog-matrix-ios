@@ -325,7 +325,9 @@ or thread opens on is no jump and goes to the top. Element X puts a message at t
 because the middle gave a small bump: rows on the way get their real heights only when they
 appear. The table therefore goes there in one step first, which measures the rows, then glides
 over measured rows only, and for 1.5 s keeps the message in the middle while heights around it
-still change. With Reduce Motion there is no glide; the light, a fade, stays.
+still change. With Reduce Motion there is no glide; the light, a fade, stays. A timeline built
+around the message can come after the jump has landed, or be emptied and filled again: the table
+then goes back to the message, unless the reader has moved the list (ios#555).
 
 While the room's first messages load, the loading sign stands in the middle of the part still empty
 (Shim `ChatFirstPage`); once they fill half the room, it is the row above the oldest message. As that

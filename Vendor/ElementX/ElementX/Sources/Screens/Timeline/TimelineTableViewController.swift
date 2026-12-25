@@ -185,6 +185,8 @@ class TimelineTableViewController: UIViewController {
     private let scrollVelocityThreshold: CGFloat = 50.0
     /// A publisher used to throttle scroll direction changes
     private let scrollDirectionPublisher = PassthroughSubject<ScrollDirection, Never>()
+    /// iPhoneBlog: whether the table last had messages, not only a loading row.
+    private var hasMessages = false
     /// Whether or not the view has been shown on screen yet.
     private var hasAppearedOnce = false
     
@@ -506,8 +508,13 @@ class TimelineTableViewController: UIViewController {
         
         dataSource.apply(snapshot, animatingDifferences: animated)
         
+        let isFilledAnew = isSwitchingTimelines || !hasMessages // iPhoneBlog
+        hasMessages = timelineItemsDictionary.values.contains { $0.identifier.eventID != nil }
+        
         if let focussedEvent, focussedEvent.appearance != .hasAppeared {
             scrollToItem(eventID: focussedEvent.eventID, animated: focussedEvent.appearance == .animated)
+        } else if isFilledAnew, goesBackToFocus() {
+            // iPhoneBlog: it stands where the reader found it.
         } else if let layout {
             restoreLayout(layout)
         } else if isSwitchingTimelines {
@@ -529,6 +536,15 @@ class TimelineTableViewController: UIViewController {
             // Make sure we paginate with the final timeline geometry
             self?.paginatePublisher.send(())
         }
+    }
+    
+    /// iPhoneBlog: a timeline built around a message that was swapped in after the jump had landed, or
+    /// emptied and filled again, stands anywhere: back to the message (ios#555, ChatJump).
+    private func goesBackToFocus() -> Bool {
+        guard let eventID = focussedEvent?.eventID, jump.stands(at: eventID),
+              !coordinator.context.viewState.timelineState.isLive else { return false }
+        guard hasMessages else { return true } // they are still to come
+        return jump.goBack(to: eventID) { settleStart(eventID: $0) }
     }
     
     /// Scrolls to the newest item in the timeline.
@@ -581,6 +597,7 @@ class TimelineTableViewController: UIViewController {
                     jump.cancel()
                     tableView.scrollToRow(at: indexPath, at: .bottom, animated: animated)
                     settleStart(eventID: eventID)
+                    jump.opened(at: eventID)
                     visit.starts(at: eventID)
                 } else {
                     visit.leaves()
