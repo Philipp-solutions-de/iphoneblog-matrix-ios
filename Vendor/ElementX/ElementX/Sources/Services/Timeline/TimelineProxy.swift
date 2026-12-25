@@ -43,8 +43,11 @@ final class TimelineProxy: TimelineProxyProtocol {
     
     private var innerTimelineItemProvider: TimelineItemProviderProtocol!
     var timelineItemProvider: TimelineItemProviderProtocol {
-        innerTimelineItemProvider
+        missingReplies ?? innerTimelineItemProvider
     }
+    
+    /// iphoneblog: a thread's replies the SDK's own copy lacks, among its items (Shim/ChatMissingReplies, hub#203).
+    var missingReplies: ChatMissingReplies?
     
     deinit {
         backPaginationStatusContinuation.finish()
@@ -103,6 +106,7 @@ final class TimelineProxy: TimelineProxyProtocol {
     }
     
     func fetchDetails(for eventID: String) {
+        if let other = missingReplies?.timeline(holding: .eventID(eventID)) { return other.fetchDetails(for: eventID) } // iphoneblog
         Task {
             do {
                 MXLog.info("Fetching event details for \(eventID)")
@@ -235,6 +239,7 @@ final class TimelineProxy: TimelineProxyProtocol {
     }
     
     func edit(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, newContent: EditedContent) async -> Result<Void, TimelineProxyError> {
+        if let other = missingReplies?.timeline(holding: eventOrTransactionID) { return await other.edit(eventOrTransactionID, newContent: newContent) } // iphoneblog
         do {
             try await timeline.edit(eventOrTransactionId: eventOrTransactionID.rustValue, newContent: newContent)
             
@@ -248,6 +253,7 @@ final class TimelineProxy: TimelineProxyProtocol {
     }
     
     func redact(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, reason: String?) async -> Result<Void, TimelineProxyError> {
+        if let other = missingReplies?.timeline(holding: eventOrTransactionID) { return await other.redact(eventOrTransactionID, reason: reason) } // iphoneblog
         MXLog.info("Redacting timeline item: \(eventOrTransactionID)")
         
         do {
@@ -605,6 +611,7 @@ final class TimelineProxy: TimelineProxyProtocol {
     }
     
     func toggleReaction(_ reaction: String, to eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID) async -> Result<Void, TimelineProxyError> {
+        if let other = missingReplies?.timeline(holding: eventOrTransactionID) { return await other.toggleReaction(reaction, to: eventOrTransactionID) } // iphoneblog
         MXLog.info("Toggling reaction \(reaction) for event: \(eventOrTransactionID)")
         
         do {

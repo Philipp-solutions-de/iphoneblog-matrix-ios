@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MatrixRustSDK
 import OSLog
@@ -174,17 +175,97 @@ final class AppModel: ObservableObject {
             await probeServer()
             return
         }
+        await restore(stored)
+    }
+
+    /// Without a network the app waits for it and says so (ios#573): the session is still on the
+    /// phone, and only the server can end it (AuthGuard, `sessionLost`). A start that fails for
+    /// another reason tries twice more, then offers the sign-in; the session and the store stay.
+    @Published private(set) var waitingForConnection = false
+    private var restoreRetry: AnyCancellable?
+    private var retryPending = false
+    /// Failures in a row that were not about the network.
+    private var otherRestoreFailures = 0
+
+    private func restore(_ stored: StoredSession) async {
         do {
             let client = try await MatrixClientFactory.makeClient(homeserverURL: stored.homeserverURL,
                                                                   storeID: stored.storeID,
-                                                                  sessionDelegate: KeychainSessionDelegate(store: store, storeID: stored.storeID))
+                                                                  sessionDelegate: KeychainSessionDelegate(store: store, storeID: stored.storeID),
+                                                                  restoring: stored.slidingSyncVersion)
             try await client.restoreSession(session: stored.sdkSession)
             try await begin(client, atLaunch: true)
+            stopRetrying()
         } catch {
-            log.error("restore failed: \(error.localizedDescription, privacy: .public)")
-            state = .signedOut
-            await probeServer()
+            log.error("restore failed: \(String(describing: error), privacy: .public)")
+            switch Self.restoreFailure(error, offline: ConnectionStatus.shared.state == .offline) {
+            case .refused:
+                signedOutAfterRestore(nil)
+            case .network:
+                otherRestoreFailures = 0
+                retry(stored, sayingOffline: true)
+            case .other:
+                otherRestoreFailures += 1
+                if otherRestoreFailures < 3 {
+                    retry(stored, sayingOffline: false)
+                } else {
+                    signedOutAfterRestore(String(localized: "Deine Anmeldung ließ sich auf diesem Gerät nicht öffnen. Bitte melde dich wieder an."))
+                }
+            }
         }
+    }
+
+    private func stopRetrying() {
+        waitingForConnection = false
+        retryPending = false
+        restoreRetry = nil
+        otherRestoreFailures = 0
+    }
+
+    /// The sign-in screen, as before the fix: nothing is deleted until the member signs in anew.
+    private func signedOutAfterRestore(_ message: String?) {
+        stopRetrying()
+        if let message { errorMessage = message }
+        state = .signedOut
+        Task { await probeServer() }
+    }
+
+    /// Tries again when the network comes back, and every 15 s meanwhile. `sayingOffline`: the
+    /// start screen says that the connection is missing.
+    private func retry(_ stored: StoredSession, sayingOffline: Bool) {
+        waitingForConnection = sayingOffline
+        retryPending = true
+        guard restoreRetry == nil else { return }
+        let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect().map { _ in () }
+        let back = ConnectionStatus.shared.$cameBack.dropFirst().map { _ in () }
+        restoreRetry = back.merge(with: tick)
+            .sink { [weak self] _ in
+                guard let self, case .starting = self.state, self.retryPending else { return }
+                self.retryPending = false
+                Task { await self.restore(stored) }
+            }
+    }
+
+    enum RestoreFailure: Equatable { case refused, network, other }
+
+    /// What a failed restore means. Only the sign-in service's "invalid_grant" ends the session
+    /// here; a token error alone proves nothing (AuthGuard decides once the session runs), and a
+    /// 403 is about one request.
+    nonisolated static func restoreFailure(_ error: Error, offline: Bool) -> RestoreFailure {
+        let text = String(describing: error)
+        if text.contains("invalid_grant") { return .refused }
+        if offline { return .network }
+        if let url = error as? URLError {
+            let network: Set<URLError.Code> = [.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,
+                                               .cannotFindHost, .timedOut, .dnsLookupFailed, .dataNotAllowed,
+                                               .internationalRoamingOff, .secureConnectionFailed]
+            return network.contains(url.code) ? .network : .other
+        }
+        if ["M_UNKNOWN_TOKEN", "M_FORBIDDEN"].contains(where: text.contains) { return .other }
+        let network = ["Connection refused", "ConnectError", "connect error", "error trying to connect", "timed out",
+                       "Timeout", "dns error", "Network is unreachable", "network is unreachable",
+                       "Connection reset", "connection closed", "reqwest::Error"]
+        return network.contains(where: text.contains) ? .network : .other
     }
 
     /// Asks the server which sign-in it offers. Only a test server offers passwords.
@@ -358,7 +439,16 @@ final class AppModel: ObservableObject {
         authErrorHandle = try? client.setDelegate(delegate: delegate)
         pendingClient = nil
         // Sync first: the screens and the conversation views read its room list service.
-        try await session.start()
+        do {
+            try await session.start()
+        } catch {
+            // A start that failed half-way leaves no second client syncing beside the next try
+            // (two refreshes of one token: MAS revoked the session, 2026-11-17).
+            authErrorHandle = nil
+            authErrorDelegate = nil
+            await session.stop()
+            throw error
+        }
         requireFreshLogin = false
         // A launch signed in opens on its own tab (#one, the iPad's Mediathek, or the last tab;
         // ios#541) before the session shows, so a link that waited for it still wins. A sign-in

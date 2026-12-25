@@ -44,6 +44,13 @@ struct TestServer {
         return try XCTUnwrap(result["event_id"] as? String, "send failed")
     }
 
+    /// Sends an event of a type no chat shows, in a thread.
+    func sendUnshown(in room: String, thread: String) throws {
+        let path = "/_matrix/client/v3/rooms/\(Self.encode(room))/send/de.iphoneblog.test/u\(UInt64(Date().timeIntervalSince1970 * 1000))"
+        _ = try Self.call(base, path, method: "PUT", token: token,
+                          body: ["m.relates_to": ["rel_type": "m.thread", "event_id": thread]])
+    }
+
     /// Whether this user has a highlight notification (a mention) whose body contains `text`.
     func hasMention(containing text: String) throws -> Bool {
         let page = try Self.call(base, "/_matrix/client/v3/notifications?only=highlight&limit=50", method: "GET", token: token, body: nil)
@@ -310,6 +317,12 @@ struct TestServer {
         let result = try Self.call(base, path, method: "PUT", token: token,
                                    body: ["m.relates_to": ["rel_type": "m.annotation", "event_id": event, "key": key]])
         return try XCTUnwrap(result["event_id"] as? String, "reaction failed")
+    }
+
+    /// How many reactions an event has.
+    func reactions(to event: String, in room: String) throws -> Int {
+        let path = "/_matrix/client/v1/rooms/\(Self.encode(room))/relations/\(Self.encode(event))/m.annotation"
+        return (try Self.call(base, path, method: "GET", token: token, body: nil)["chunk"] as? [Any])?.count ?? 0
     }
 
     /// Redacts an event and returns the redaction's ID.

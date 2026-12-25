@@ -12,10 +12,11 @@ extension ChatSession {
     /// A client-server API call the SDK has no method for, with this session's token.
     /// After a 5xx answer or a network error the app's own calls hold back, 1 s doubling to 60 s
     /// with jitter, so a restarting server is not hit by every model at once (68 calls in one
-    /// minute during a Synapse restart). The backoff's state is `apiPausedUntil` and `apiFailures`.
+    /// minute during a Synapse restart). The backoff's state is `apiPause`; the network coming
+    /// back ends it (ios#572).
     func api(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
         if stopped { throw URLError(.cancelled) }
-        if Date() < apiPausedUntil { throw URLError(.cannotConnectToHost) }
+        if apiPause.isPaused() { throw URLError(.cannotConnectToHost) }
         do {
             let sent = Date()
             var answer = try await send(method, path, body: body)
@@ -28,11 +29,10 @@ extension ChatSession {
             // A refusal carries its own status (MatrixREST.status(of:)), so a caller can tell 403
             // from 429 (GIFLibraryAPI) or 404 from a failure (ThreadMarks) for this one call.
             guard answer.ok else { throw answer.failure }
-            apiFailures = 0
+            apiPause.succeeded()
             return answer.data
         } catch let error as URLError where Self.countsAsOutage(error.code, status: MatrixREST.status(of: error) ?? 0) {
-            apiFailures += 1
-            apiPausedUntil = Date().addingTimeInterval(min(60, pow(2, Double(apiFailures - 1))) * Double.random(in: 0.8...1.2))
+            apiPause.failed()
             throw error
         }
     }
@@ -119,5 +119,26 @@ extension ChatSession {
         guard let request = MatrixREST.request(method, homeserver: client.homeserver(), path: path,
                                                token: try client.session().accessToken, body: body) else { throw URLError(.badURL) }
         return try await MatrixREST.send(request)
+    }
+}
+
+/// The backoff of the app's own calls: 1 s doubling to 60 s with jitter after an outage, ended by
+/// an answer's success only for the count, and wholly by the network coming back (ios#572).
+struct RequestPause: Equatable {
+    private(set) var until = Date.distantPast
+    private(set) var failures = 0
+
+    func isPaused(at now: Date = Date()) -> Bool { now < until }
+
+    mutating func failed(at now: Date = Date(), jitter: Double = .random(in: 0.8...1.2)) {
+        failures += 1
+        until = now.addingTimeInterval(min(60, pow(2, Double(failures - 1))) * jitter)
+    }
+
+    mutating func succeeded() { failures = 0 }
+
+    mutating func networkBack() {
+        until = .distantPast
+        failures = 0
     }
 }

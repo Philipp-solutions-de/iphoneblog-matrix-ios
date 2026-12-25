@@ -17,26 +17,37 @@ final class ThreadGapUITests: XCTestCase {
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
         let label = "Lücke \(Int.random(in: 10000...99999))"
+        try XCUIApplication.makeOtherThread(me, anna, in: room)
         let root = try me.send(label, in: room)
         try anna.send("Erste Antwort", in: room, mention: me.userID, thread: root)
 
-        let app = TestApp.launch([
-            "IPHONEBLOG_START_TAB": "foryou",
-        ])
-        let forYou = app.tabBars.buttons["Für dich"]
-        XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
-        forYou.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not in Für dich")
+        let launch = { (fresh: Bool) in
+            // The opening rule members have; a test launch by itself opens threads at the end.
+            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou", "IPHONEBLOG_READ_START": "1"], fresh: fresh)
+            let forYou = app.tab("Für dich")
+            XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
+            forYou.tap()
+            return (app, forYou, app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+        }
+        var (app, forYou, row) = launch(false)
+        // ios#561: after a fresh sign-in (the test before used another account) the threads list can
+        // start before the rooms are there; the card then lacks the thread's first message until the
+        // next launch. Only then a second launch, and the run says so. To go with ios#561's fix.
+        if !row.waitForExistence(timeout: 30) {
+            let bare = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Thread in ' AND label CONTAINS 'Erste Antwort'")).firstMatch
+            XCTAssertTrue(bare.exists, "the thread is not in Für dich, and not for ios#561: no card without its first message either")
+            XCTContext.runActivity(named: "ios#561: the card lacks the thread's first message (\(bare.label)); launching again") { _ in }
+            (app, forYou, row) = launch(true)
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not in Für dich (after a second launch: not ios#561)")
 
         // Read once, so the app holds the thread as it was.
         row.tap()
-        let header = app.descendants(matching: .any)["thread.header"].firstMatch
+        let header = app.threadHeader
         XCTAssertTrue(header.waitForExistence(timeout: 30), "Für dich opened no thread")
         XCTAssertTrue(text(app, "Erste Antwort").waitForExistence(timeout: 20), "the first reply is not in the thread")
         sleep(3)
-        app.tapBack()
-        XCTAssertTrue(header.waitForNonExistence(timeout: 10), "the thread did not close")
+        app.closeThread()
 
         // Away; the room moves on by more than a sync's worth, the newest reply in the middle.
         XCUIDevice.shared.press(.home)
@@ -72,6 +83,6 @@ final class ThreadGapUITests: XCTestCase {
     }
 
     private func text(_ app: XCUIApplication, _ text: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+        app.threadScope.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
     }
 }

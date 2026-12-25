@@ -1,0 +1,333 @@
+import Combine
+@testable import IBChatKit
+@testable import iphoneblog
+import MatrixRustSDK
+import XCTest
+
+/// The rows of hub#203's table that need the part which fills in replies (ReadingRuleTableTests has the
+/// others): the real ChatMissingReplies and the real rule. Only the server, the timelines and the
+/// screen are stand-ins. Replies 1 to 100 are read; a screen shows ten.
+@MainActor
+final class MissingRepliesReadingTests: XCTestCase {
+    private let room = "!rows-\(UUID().uuidString):test", root = "$root"
+    private var place: ChatNewsStore.Place { .init(roomID: room, root: root) }
+    private var own = Provider(), server = Server(), state = Reads()
+    private var replies: ChatMissingReplies?
+    private var before: ChatReadStateProviding?
+    /// Up to here the look has read.
+    private var read = 0
+
+    override func setUp() async throws {
+        try await super.setUp()
+        before = ChatKitReadState.current
+        ChatKitReadState.current = state
+        let server = server
+        ChatThreadActivity.shared.fetchRepliers = { _, _ in await server.list() }
+    }
+
+    override func tearDown() async throws {
+        replies?.close()
+        replies = nil
+        ChatVisits.shared.close(place)
+        ChatMissingReplies.reset()
+        ChatThreadActivity.shared.reset()
+        ChatNewsStore.shared.isBehind = false
+        ChatKitReadState.current = before
+        try await super.tearDown()
+    }
+
+    /// A9: only the last new replies are there, and the server says nothing.
+    func testA9NothingIsReadWhileTheServerIsSilent() async {
+        server.answer = .silent
+        open(141...160, at: .end)
+        await rest()
+        XCTAssertEqual(hold, .wait)
+        XCTAssertEqual(read, 0)
+        tug()
+        XCTAssertEqual(read, 0, "a tug reads")
+    }
+
+    /// A9, then B2 and B6: the server refuses, the place is unknown.
+    func testA9NothingIsReadAfterARefusal() async {
+        server.answer = .refused
+        open(141...160, at: .end)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        XCTAssertEqual(rule?.arrival, .fallback)
+        tug()
+        XCTAssertEqual(read, 0, "a tug reads")
+        upAndBack()
+        XCTAssertEqual(read, 160, "the reader's own way to the end does not read")
+    }
+
+    /// A5: at the end, more come than fit, and only the last of them: to the first, unread.
+    func testA5ToTheFirstOfThoseThatCame() async {
+        open(81...100, at: .end)
+        await until("the first answer") { self.server.asked > 0 && self.hold == .no }
+        await rest()
+        look()
+        XCTAssertEqual(rule?.isAtEnd, true)
+        read = 0
+
+        server.answer = .silent
+        ChatNewsStore.shared.isBehind = true
+        own.show(141...160)
+        await rest()
+        look()
+        XCTAssertEqual(read, 0, "read before the server has named the others")
+        server.answer = .names(1...160)
+        await until("the first new reply") { self.rule?.target == "$101" }
+        look()
+        XCTAssertEqual(read, 0, "read on the way to it")
+    }
+
+    /// B13: the reader was at the end, then the missing replies are filled in: a new start.
+    func testB13FilledInRepliesAreANewStart() async {
+        server.answer = .refused
+        open(81...100, at: .notFound)
+        await rest()
+        look()
+        tug()
+        let asked = server.asked
+        server.holdsRows = true
+        server.answer = .names(1...160)
+        await until("the answer") { self.server.isLoadingRows && self.server.asked >= asked + 2 }
+        await rest()
+        // On the way there, and not yet looked at.
+        moveUpAndBack()
+        XCTAssertEqual(rule?.wentToEnd(), true)
+        server.holdsRows = false
+        await until("the missing replies") { self.shown.last == 160 }
+        XCTAssertEqual(rule?.wentToEnd(), false, "the way was made without them")
+        look()
+        tug()
+        XCTAssertEqual(read, 0)
+        upAndBack()
+        XCTAssertEqual(read, 160, "a new way to the end does not read")
+    }
+
+    /// B14: the answer names the first new reply, and nobody touched the list: there.
+    func testB14UntouchedGoesToTheFirstNewReply() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        server.answer = .names(1...160)
+        await until("the first new reply") { self.rule?.target == "$101" }
+        XCTAssertEqual(rule?.arrival, .readPosition)
+        look()
+        XCTAssertEqual(read, 0)
+    }
+
+    /// B14, touched: the list stays, and what the reader did before says nothing.
+    func testB14TouchedStays() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        tug()
+        server.answer = .names(1...160)
+        await until("the answer") { self.hold == .no }
+        await rest()
+        XCTAssertNil(rule?.target, "the list was moved")
+        XCTAssertEqual(rule?.arrival, .fallback)
+        look()
+        tug()
+        XCTAssertEqual(read, 0)
+    }
+
+    /// B15: the answer says that nothing is new.
+    func testB15NothingNew() async {
+        server.answer = .refused
+        open(81...100, at: .notFound)
+        await rest()
+        look()
+        XCTAssertEqual(rule?.arrival, .fallback)
+        XCTAssertEqual(read, 0)
+        server.answer = .names(1...100)
+        await until("the answer") { self.rule?.arrival == .readPosition }
+        look()
+        XCTAssertEqual(read, 100)
+    }
+
+    // MARK: The screen
+
+    private var rule: ChatVisitRule? { ChatVisits.shared.visits[place]?.rule }
+    private var hold: ChatMissingRepliesRule.Hold { ChatMissingReplies.hold(place, reachedEnd: rule?.wentToEnd() == true) }
+    private var shown: [Int] { (replies?.itemProxies ?? []).compactMap(\.number) }
+    private let visible: ClosedRange<CGFloat> = 100...506
+
+    /// The last replies, the newest ending at 500.
+    private var rows: [ChatVisitRule.Row] { shown.suffix(12).reversed().enumerated().map { .init(id: "$\($1)", bottom: 500 - CGFloat($0) * 40) } }
+
+    private func open(_ numbers: ClosedRange<Int>, at start: ChatReadStart.Start) {
+        own.show(numbers)
+        ChatVisits.shared.open(place, start: start)
+        let server = server
+        replies = ChatMissingReplies(roomID: room, root: root, own: own) { _ in
+            Around(server)
+        }
+    }
+
+    /// As ChatVisit does it at rest; the list stands at its end.
+    private func look() {
+        guard rule?.target == nil else { return }
+        switch hold {
+        case .wait: return
+        case .cannotTell: _ = ChatVisits.shared.change(place) { $0.hasNoAnswer() }
+        case .no: break
+        }
+        let newest = shown.last.map { "$\($0)" }
+        let first = rule?.arrival == .fallback || rule?.isAtEnd != true ? nil : shown.first { $0 > 100 }.map { "$\($0)" }
+        let look = ChatVisits.shared.change(place) { $0.look(rows: rows, visible: visible, newest: newest, firstNew: first) }
+        if let post = look?.reads.flatMap({ Int($0.dropFirst()) }) { read = max(read, post) }
+    }
+
+    private func move(_ way: CGFloat) {
+        let end = shown.last.map { "$\($0)" }
+        _ = ChatVisits.shared.change(place) { rule in
+            rule.scrolled(from: rows, visible: visible)
+            rule.touches(end: end)
+            rule.moves(endBottom: 500 + way, overscroll: 0, visible: visible)
+            rule.moves(endBottom: 500, overscroll: 0, visible: visible)
+        }
+    }
+
+    private func moveUpAndBack() { move(400) }
+
+    private func upAndBack() {
+        moveUpAndBack()
+        look()
+    }
+
+    private func tug() {
+        move(10)
+        look()
+    }
+
+    private func rest() async { try? await Task.sleep(for: .milliseconds(300)) }
+
+    private func until(_ what: String, _ isThere: @escaping @MainActor () -> Bool, line: UInt = #line) async {
+        for _ in 0..<1000 where !isThere() { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(isThere(), "never came: \(what)", line: line)
+    }
+}
+
+// MARK: - Stand-ins
+
+@MainActor
+private final class Server {
+    enum Answer { case silent, refused, names(ClosedRange<Int>) }
+
+    var answer = Answer.names(1...100)
+    private(set) var asked = 0
+    /// The rows of the missing replies are on their way until this is false.
+    var holdsRows = false
+    private(set) var isLoadingRows = false
+    let rows = Provider()
+
+    func list() async -> ChatThreadActivity.Fetched? {
+        asked += 1
+        while case .silent = answer {
+            guard !Task.isCancelled else { return nil }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        guard case .names(let numbers) = answer else { return nil }
+        rows.show(numbers)
+        return .init(senders: [], count: numbers.count, log: numbers.suffix(100).reversed().map {
+            .init(senderID: "@anna:test", date: Reads.date($0), eventID: "$\($0)")
+        })
+    }
+
+    func waitForRows() async {
+        isLoadingRows = true
+        while holdsRows { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+}
+
+/// Read up to reply 100.
+@MainActor
+private final class Reads: ChatReadStateProviding {
+    nonisolated static func date(_ number: Int) -> Date { Date(timeIntervalSince1970: 1_790_000_000 + TimeInterval(number) * 60) }
+
+    let changes = Empty<Void, Never>(completeImmediately: false).eraseToAnyPublisher()
+    func readUpTo(roomID: String, root: String?) -> Date? { Self.date(100) }
+    func isUnread(roomID: String, root: String?, date: Date) -> Bool { date > Self.date(100) }
+    func readEvent(roomID: String, root: String?) -> String? { "$100" }
+    func refresh(roomID: String, root: String?) async { }
+    func noteEventTime(_ eventID: String, _ date: Date) { }
+    func sending(roomID: String, root: String?, upTo: Date) -> ChatReadUndo { { _ in } }
+}
+
+private extension TimelineItemProxy {
+    static func reply(_ number: Int) -> TimelineItemProxy {
+        let item = EventTimelineItem(isRemote: true, eventOrTransactionId: .eventId(eventId: "$\(number)"), sender: "@anna:test", senderProfile: .pending,
+                                     forwarder: nil, forwarderProfile: nil, isOwn: false, isEditable: false, content: .callInvite, reactions: [],
+                                     eventTypeRaw: nil, timestamp: Timestamp(Reads.date(number).timeIntervalSince1970 * 1000), localSendState: nil,
+                                     editSendState: nil, redactionSendState: nil, redactionReason: nil, localCreatedAt: nil, readReceipts: [:],
+                                     origin: nil, canBeRepliedTo: true, lazyProvider: LazyTimelineItemProvider(noHandle: .init()))
+        return .event(EventTimelineItemProxy(item: item, uniqueID: .init("\(number)")))
+    }
+
+    var number: Int? {
+        if case .event(let event) = self { event.id.eventID.flatMap { Int($0.dropFirst()) } } else { nil }
+    }
+}
+
+@MainActor
+private final class Provider: TimelineItemProviderProtocol {
+    private let items = CurrentValueSubject<[TimelineItemProxy], Never>([])
+
+    func show(_ numbers: ClosedRange<Int>) { items.send(numbers.map(TimelineItemProxy.reply)) }
+
+    var updatePublisher: AnyPublisher<([TimelineItemProxy], TimelinePaginationState), Never> {
+        items.map { ($0, .initial) }.eraseToAnyPublisher()
+    }
+    var itemProxies: [TimelineItemProxy] { items.value }
+    let paginationState = TimelinePaginationState.initial
+    let kind = TimelineKind.thread(rootEventID: "$root")
+    let membershipChangePublisher = Empty<Void, Never>(completeImmediately: false).eraseToAnyPublisher()
+}
+
+/// The thread around a missing reply. Only what ChatMissingReplies calls does something.
+@MainActor
+private final class Around: TimelineProxyProtocol {
+    private let server: Server
+
+    init(_ server: Server) { self.server = server }
+
+    var timelineItemProvider: TimelineItemProviderProtocol { server.rows }
+    let fullyReadEventID: String? = nil
+    let fullyReadEventIDPublisher = Empty<String?, Never>(completeImmediately: false).eraseToAnyPublisher()
+
+    func subscribeForUpdates() async { await server.waitForRows() }
+    func fetchDetails(for eventID: String) { }
+    func messageEventContent(for timelineItemID: TimelineItemIdentifier) async -> RoomMessageEventContentWithoutRelation? { fatalError() }
+    func retryDecryption(sessionIDs: [String]?) { }
+    func paginateBackwards(requestSize: UInt16) async -> Result<Void, TimelineProxyError> { .success(()) }
+    func paginateForwards(requestSize: UInt16) async -> Result<Void, TimelineProxyError> { .success(()) }
+    func edit(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, newContent: EditedContent) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func redact(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, reason: String?) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func retrySend(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, target: SendTarget) async -> Result<Bool, TimelineProxyError> { fatalError() }
+    func abortSend(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, target: SendTarget) async -> Result<Bool, TimelineProxyError> { fatalError() }
+    func pin(eventID: String) async -> Result<Bool, TimelineProxyError> { fatalError() }
+    func unpin(eventID: String) async -> Result<Bool, TimelineProxyError> { fatalError() }
+    func sendAudio(url: URL, audioInfo: AudioInfo, caption: String?, requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendFile(url: URL, fileInfo: FileInfo, caption: String?, requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendImage(url: URL, thumbnailURL: URL, imageInfo: ImageInfo, caption: String?, requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendLocation(body: String, geoURI: GeoURI, description: String?, zoomLevel: UInt8?, assetType: AssetType?) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendVideo(url: URL, thumbnailURL: URL, videoInfo: VideoInfo, caption: String?, requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendVoiceMessage(url: URL, audioInfo: AudioInfo, waveform: [Float], inReplyToEventID: String?, requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendGallery(itemInfos: [GalleryItemInfo], caption: String?, inReplyToEventID: String?) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendReadReceipt(for eventID: String, type: ReceiptType) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func markAsRead(receiptType: ReceiptType) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendMessageEventContent(_ messageContent: RoomMessageEventContentWithoutRelation) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendMessage(_ message: String, html: String?, inReplyToEventID: String?, intentionalMentions: IntentionalMentions) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func toggleReaction(_ reaction: String, to eventID: TimelineItemIdentifier.EventOrTransactionID) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func createPoll(question: String, answers: [String], maxSelections: Int, pollKind: Poll.Kind) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func editPoll(original eventID: String, question: String, answers: [String], maxSelections: Int, pollKind: Poll.Kind) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func sendPollResponse(pollStartID: String, answers: [String]) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func endPoll(pollStartID: String, text: String) async -> Result<Void, TimelineProxyError> { fatalError() }
+    func getLoadedReplyDetails(eventID: String) async -> Result<InReplyToDetails, TimelineProxyError> { fatalError() }
+    func buildMessageContentFor(_ message: String, html: String?, intentionalMentions: Mentions) -> RoomMessageEventContentWithoutRelation { fatalError() }
+}

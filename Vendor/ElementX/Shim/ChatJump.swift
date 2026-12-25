@@ -29,6 +29,8 @@ public final class ChatJump {
     private var hasLanded = false
     private var holdEnd: Task<Void, Never>?
     private var sizeChanges: AnyCancellable?
+    /// The message the list was last sent to, until the reader goes elsewhere: longer than the hold.
+    private var stand: (eventID: String, isStart: Bool)?
     /// Takes the held message's present place as the one to keep (keepPlace).
     private var takePlace: (() -> Void)?
 
@@ -163,7 +165,7 @@ public final class ChatJump {
         holdEnd = Task { [weak self] in
             try? await Task.sleep(for: Self.hold)
             guard !Task.isCancelled else { return }
-            self?.cancel()
+            self?.letGo()
         }
         return { [weak tableView] in
             guard let tableView else { return }
@@ -199,6 +201,7 @@ public final class ChatJump {
         if target == eventID, asked.map({ $0.duration(to: .now) < .seconds(1) }) ?? false { return }
         cancel()
         guard let tableView, indexPath(eventID) != nil else { return }
+        stand = (eventID, false)
         target = eventID
         asked = .now
         hasLanded = false
@@ -228,8 +231,41 @@ public final class ChatJump {
         land()
     }
 
-    /// The reader scrolls, or the table goes elsewhere: the message is let go.
+    /// The table opened on this message, its first unread one: no jump, but the reader's place too.
+    func opened(at eventID: String) { stand = (eventID, true) }
+
+    /// The list was sent to this message, and the reader has not gone elsewhere since.
+    func stands(at eventID: String) -> Bool { stand?.eventID == eventID }
+
+    /// The timeline around the message came only now, or was emptied and filled again: the table has
+    /// new rows and stands anywhere. Back to the message, unless the reader has gone elsewhere
+    /// (ios#555). No second light. Without the message the table stays, also when it comes later.
+    /// - Parameter start: puts the first unread message in its place.
+    /// - Returns: whether the table stands at the message again.
+    func goBack(to eventID: String, start: @MainActor (String) -> Void) -> Bool {
+        guard let stand, stand.eventID == eventID else { return false }
+        guard indexPath(eventID) != nil else {
+            cancel()
+            return false
+        }
+        letGo()
+        if stand.isStart {
+            start(eventID)
+        } else {
+            target = eventID
+            hold()
+        }
+        return true
+    }
+
+    /// The reader scrolls, or the table goes elsewhere.
     func cancel() {
+        stand = nil
+        letGo()
+    }
+
+    /// The hold ends.
+    private func letGo() {
         if let target, !hasLanded { ChatJumpLight.shared.land(on: target) }
         target = nil
         holdEnd?.cancel()
@@ -239,10 +275,16 @@ public final class ChatJump {
     }
 
     private func land() {
-        guard let target, let tableView else { return }
+        guard let target else { return }
+        hold()
+        ChatJumpLight.shared.land(on: target)
+    }
+
+    /// The message is in its place and stays there while rows around it still change.
+    private func hold() {
+        guard let tableView else { return }
         settle()
         hasLanded = true
-        ChatJumpLight.shared.land(on: target)
         sizeChanges = tableView.publisher(for: \.contentSize)
             .removeDuplicates()
             .dropFirst()
@@ -252,7 +294,7 @@ public final class ChatJump {
         holdEnd = Task { [weak self] in
             try? await Task.sleep(for: Self.hold)
             guard !Task.isCancelled else { return }
-            self?.cancel()
+            self?.letGo()
         }
     }
 

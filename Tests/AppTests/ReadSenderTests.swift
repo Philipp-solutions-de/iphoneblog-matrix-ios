@@ -25,6 +25,8 @@ final class ReadSenderTests: XCTestCase {
     private var roomMarked = false
     private var marked: Set<String> = []
     private var waitingWhileSending: [Int] = []
+    /// Runs once, while a receipt is on its way.
+    private var meanwhile: (@MainActor () async -> Void)?
 
     override func setUp() async throws {
         defaults.removePersistentDomain(forName: "ReadSenderTests")
@@ -53,6 +55,9 @@ final class ReadSenderTests: XCTestCase {
     private func sender(user: String? = nil) -> ReadSender {
         ReadSender(userID: user ?? me, store: store, state: state, defaults: defaults, send: { [unowned self] _, receipt, isPrivate in
             waitingWhileSending.append(ReadSender.stored(for: me, in: defaults).waiting.count)
+            let work = meanwhile
+            meanwhile = nil
+            await work?()
             if let answer { throw answer }
             let scope = switch receipt.scope { case .main: "main"; case .unthreaded: "all"; case .thread(let root): root }
             sent.append("\(receipt.eventID) \(scope)" + (isPrivate ? " private" : ""))
@@ -120,6 +125,50 @@ final class ReadSenderTests: XCTestCase {
         answer = nil
         await sender().sendWaiting()
         XCTAssertEqual(sent, ["$10 main private"])
+    }
+
+    /// The server alone was away (ios#563): nothing else may make the app look, so the sender says
+    /// that something waits, once per reading, and each try whether it still does.
+    func testC45TheSenderSaysThatAReadingWaits() async {
+        let sender = sender()
+        var told = 0
+        sender.leftWaiting = { told += 1 }
+        await sender.read(.seen("$10", root: nil), roomID: room)
+        XCTAssertEqual(told, 0, "sent: nothing waits")
+
+        answer = Offline()
+        await sender.read(.seen("$20", root: nil), roomID: room)
+        XCTAssertEqual(told, 1)
+        let stillAway = await sender.sendWaiting()
+        XCTAssertTrue(stillAway)
+
+        answer = nil
+        let isStuck = await sender.sendWaiting()
+        XCTAssertFalse(isStuck)
+        XCTAssertEqual(sent, ["$10 main", "$20 main"])
+        XCTAssertEqual(told, 1)
+    }
+
+    /// Two looks at once: the first has not heard back yet, so the second cannot say that nothing waits.
+    func testC45ASecondTryDuringTheFirstSaysThatItStillWaits() async {
+        let sender = sender()
+        answer = Offline()
+        await sender.read(.seen("$20", root: nil), roomID: room)
+        var second: Bool?
+        meanwhile = { second = await sender.sendWaiting() }
+        let first = await sender.sendWaiting()
+        XCTAssertTrue(first)
+        XCTAssertEqual(second, true)
+    }
+
+    func testARefusedReceiptDoesNotWait() async {
+        let sender = sender()
+        var told = 0
+        sender.leftWaiting = { told += 1 }
+        answer = Refused()
+        await sender.read(.seen("$20", root: nil), roomID: room)
+        XCTAssertEqual(told, 0)
+        XCTAssertEqual(ReadSender.stored(for: me, in: defaults).waiting, [])
     }
 
     func testARefusedReceiptIsPutBackWithoutAWordAndNotSentAgain() async {

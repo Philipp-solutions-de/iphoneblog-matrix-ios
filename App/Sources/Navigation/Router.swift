@@ -462,6 +462,9 @@ final class Router: ObservableObject {
     @Published var threadsMark = ChatNews.Mark.none
     /// What the app last wrote on its icon: the same number (ios#413), for the UI tests.
     @Published var iconBadge = 0
+    /// Whether the server has answered about #one since the sign-in (or the warm start knew it):
+    /// until then #one shows that it loads, not "Kein Zugang zu #one" (ios#572).
+    @Published var membershipKnown = false
     /// A #one member: only members see #one-Chat and @Mentions (Thorsten, 2026-11-16). Set by
     /// ChatSession whenever membership changes, so the tabs follow without a restart.
     @Published var isMember = false {
@@ -859,6 +862,7 @@ final class Router: ObservableObject {
         threadsMark = .none
         iconBadge = 0
         isMember = false
+        membershipKnown = false
         moderation = nil
         profile = nil
     }
