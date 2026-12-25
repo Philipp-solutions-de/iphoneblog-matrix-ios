@@ -12,6 +12,9 @@ struct OneChatGate: View {
         Group {
             if let session, router.isMember {
                 OneChatTab(router: router, session: session)
+            } else if session != nil, !router.membershipKnown {
+                // No answer about #one yet (ios#572): loading, never "Kein Zugang".
+                OneMembershipLoading()
             } else if let session {
                 OneMembersOnly(session: session, router: router)
             } else {
@@ -22,6 +25,33 @@ struct OneChatGate: View {
         // tint"): the tab bar tints the #one tab red, and that tint would reach every control here.
         .environment(\.oneTint, true)
         .tint(Theme.teal)
+    }
+}
+
+/// No answer from the server about #one yet (ios#572): a spinner, and after a while a line that
+/// says so and a way to ask again, so a server that keeps failing leaves no silent spinner.
+struct OneMembershipLoading: View {
+    @State private var long = false
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+            if long {
+                Text("#one lädt noch. Der Server hat noch nicht geantwortet.")
+                    .font(Theme.Font.footnote)
+                    .foregroundStyle(Theme.ink3)
+                    .multilineTextAlignment(.center)
+                Button("Nochmal") { ConnectionStatus.shared.retryNow() }
+                    .accessibilityIdentifier("one.membershipRetry")
+            }
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("one.membershipLoading")
+        .task {
+            try? await Task.sleep(for: .seconds(20))
+            long = true
+        }
     }
 }
 

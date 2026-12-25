@@ -61,7 +61,10 @@ final class ChatSession: ObservableObject, ChatHost {
     /// The space's children in the order the space lists them (the fallback's order).
     private var spaceOrder: [String] = []
     private var oneRoomID: String?
+    /// The server answered that #one's alias does not exist: no #one for this account.
+    private var oneAliasMissing = false
     private var membershipWatch: AnyCancellable?
+    private var membershipBack: AnyCancellable?
     private var membershipTimer: Task<Void, Never>?
     var badgeWatch: AnyCancellable?
     private var oneRoomNames: AnyCancellable?
@@ -78,8 +81,8 @@ final class ChatSession: ObservableObject, ChatHost {
 
     // The REST calls' state (ChatSession+REST): their backoff, and the one token refresh that
     // callers at the same time share.
-    var apiPausedUntil = Date.distantPast
-    var apiFailures = 0
+    /// The app's own calls' backoff (ChatSession+REST).
+    var apiPause = RequestPause()
     var refreshing: Task<Void, Never>?
 
     /// New messages the SDK does not count: behind a reaction, an edit or a thread reply (hub#148).
@@ -140,7 +143,13 @@ final class ChatSession: ObservableObject, ChatHost {
             try await rooms.attach(to: service.roomListService())
             StartTrace.mark("sync service built")
             connectionWatch = ConnectionStatus.shared.$cameBack.dropFirst()
-                .sink { [weak self] _ in Task { @MainActor in self?.restartSyncNow() } }
+                .sink { [weak self] _ in
+                    Task { @MainActor in
+                        // The network is back: the app's own calls go out at once again (ios#572).
+                        self?.apiPause.networkBack()
+                        self?.restartSyncNow()
+                    }
+                }
         }
         await syncService?.start()
         StartTrace.mark("sync started")
@@ -271,8 +280,8 @@ final class ChatSession: ObservableObject, ChatHost {
     private func resolveRooms() async {
         // The three addresses at once: one after another they cost three round trips.
         async let blogAlias = resolve(Self.alias("IPHONEBLOG_BLOG_ALIAS", Brand.blogRoomAlias))
-        async let oneAlias = resolve(Self.alias("IPHONEBLOG_ONE_ALIAS", Brand.oneRoomAlias))
-        async let channelAlias = resolve(Self.alias("IPHONEBLOG_CHANNEL_ALIAS", Brand.oneChannelAlias))
+        async let oneAlias = resolution(Self.alias("IPHONEBLOG_ONE_ALIAS", Brand.oneRoomAlias))
+        async let channelAlias = resolution(Self.alias("IPHONEBLOG_CHANNEL_ALIAS", Brand.oneChannelAlias))
         if let blog = await blogAlias {
             blogRoomID = blog.roomId
             router.blogRoomID = blog.roomId
@@ -285,10 +294,13 @@ final class ChatSession: ObservableObject, ChatHost {
         } else {
             log.error("blog room alias does not resolve")
         }
-        oneRoomID = await oneAlias?.roomId
-        oneChannelID = await channelAlias?.roomId
+        // Only an answer changes them (ios#572): a lookup that failed keeps what the last one
+        // (or the warm start) knew.
+        takeOneRoom(await oneAlias)
+        if case .room(let channel) = await channelAlias { oneChannelID = channel }
         StartTrace.mark("aliases")
         await refreshMembership()
+        firstLookDone = true
         StartTrace.mark("membership")
         // The space may not have synced yet at this first look, and the room list may then go
         // quiet: look again a few times soon, rather than waiting for the 5-minute timer.
@@ -299,6 +311,15 @@ final class ChatSession: ObservableObject, ChatHost {
                 await self.refreshMembership()
             }
         }
+        // The network is back (or "Nochmal"): look again while the server has not answered
+        // (ios#572), past the requests' backoff, which would refuse the look unsent.
+        membershipBack = ConnectionStatus.shared.$cameBack.dropFirst()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.apiPause.networkBack()
+                guard !self.router.membershipKnown else { return }
+                Task { await self.refreshMembership() }
+            }
         // The bot invites and removes; every change in the room list is a moment to look again,
         // and a slow timer catches an invite that arrives while nothing else moves.
         membershipWatch = rooms.$rooms
@@ -321,32 +342,52 @@ final class ChatSession: ObservableObject, ChatHost {
     /// #one membership is the space #one (2026-11-14_interfaces.md, "Matrix Blog feed"): a member
     /// is joined or invited. Invites to the space and its children are accepted here, and
     /// #one-Chat lists exactly the space's children.
+    /// "No" only when the server said so (ios#572): a request that failed or took too long says
+    /// nothing, and the membership stays as it was (unknown right after a sign-in: #one shows that
+    /// it loads). The retries and the room-list watch look again.
     func refreshMembership() async {
-        guard let one = oneRoomID else {
-            setMembership(false, channels: [])
-            return
+        let wasKnown = router.membershipKnown
+        await lookAtMembership()
+        // The first answer after an unknown start: the rooms, then the warm start, the share
+        // sheet's rooms and the icon's (ios#572). Not in setMembership: apply(warm) calls it before
+        // the rooms are there.
+        if Self.savesAfterAnswer(wasKnown: wasKnown, nowKnown: router.membershipKnown, firstLookDone: firstLookDone) {
+            await loadOneRooms()
+            saveWarmStart()
+        }
+    }
+
+    /// `firstLookDone`: the start's own look is over. That one is followed by the start's own load
+    /// and save (start()), and a second load there would cost the first launch a round trip.
+    nonisolated static func savesAfterAnswer(wasKnown: Bool, nowKnown: Bool, firstLookDone: Bool) -> Bool {
+        firstLookDone && !wasKnown && nowKnown
+    }
+
+    /// Set after the start's first look at the membership (resolveRooms).
+    private var firstLookDone = false
+
+    private func lookAtMembership() async {
+        if oneRoomID == nil, !oneAliasMissing {
+            takeOneRoom(await resolution(Self.alias("IPHONEBLOG_ONE_ALIAS", Brand.oneRoomAlias)))
         }
         // Right after a sign-in the space has often not synced yet: the server says whether we
         // are in it, so a member is not shown the guests' screens for the first minute (a chat
         // link opened at sign-in showed a Blog reply's discussion without the reply).
-        let membership: Membership
-        if let space = try? client.getRoom(roomId: one) {
-            membership = space.membership()
-        } else if await isJoinedOnServer(one) {
-            membership = .joined
-        } else {
+        let stored = oneRoomID.flatMap { try? client.getRoom(roomId: $0) }?.membership()
+        var joined: Bool?
+        if let one = oneRoomID, stored == nil { joined = await joinedOnServer(one) }
+        switch Self.access(oneRoomID: oneRoomID, aliasMissing: oneAliasMissing, stored: stored, joinedOnServer: joined) {
+        case .unknown:
+            return
+        case .no:
             setMembership(false, channels: [])
             return
-        }
-        switch membership {
         case .invited:
-            _ = try? await client.joinRoomById(roomId: one)
+            if let one = oneRoomID { _ = try? await client.joinRoomById(roomId: one) }
         case .joined:
             break
-        default:
-            setMembership(false, channels: [])
-            return
         }
+        guard let one = oneRoomID else { return }
         // A space with no rooms (the test chat's #one, issue 253) let the listing hang, and the
         // membership never landed: the hub stayed empty. Joined to the space is a member, so after
         // 15 s the listing counts as empty and the membership goes through.
@@ -389,11 +430,12 @@ final class ChatSession: ObservableObject, ChatHost {
         }
     }
 
-    /// Whether the server has this account joined to a room the store does not know yet.
-    private func isJoinedOnServer(_ roomID: String) async -> Bool {
+    /// Whether the server has this account joined to a room the store does not know yet; nil
+    /// when it gave no usable answer (ios#572).
+    private func joinedOnServer(_ roomID: String) async -> Bool? {
         guard let data = try? await api("GET", "/_matrix/client/v3/joined_rooms"),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rooms = json["joined_rooms"] as? [String] else { return false }
+              let rooms = json["joined_rooms"] as? [String] else { return nil }
         return rooms.contains(roomID)
     }
 
@@ -546,6 +588,7 @@ final class ChatSession: ObservableObject, ChatHost {
         }
         if member != isOneMember { isOneMember = member }
         if router.isMember != member { router.isMember = member }
+        if !router.membershipKnown { router.membershipKnown = true }
         if rooms.channelIDs != channels { rooms.channelIDs = channels }
     }
 
@@ -561,7 +604,8 @@ final class ChatSession: ObservableObject, ChatHost {
         oneRoomID = warm.oneRoomID
         oneChannelID = warm.oneChannelID
         spaceOrder = warm.spaceOrder
-        setMembership(warm.isMember, channels: Set(warm.channels))
+        // A file from before ios#572 says "no" also when nothing was known: that is unknown.
+        if let member = warm.membership { setMembership(member, channels: Set(warm.channels)) }
         // A list kept by an earlier build may hold a room ID as a name (issue 363).
         let kept = warm.oneRooms.map { room in
             var room = room
@@ -573,8 +617,12 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// Kept after every fresh look at the server, so the next launch starts from it.
     private func saveWarmStart() {
+        // Nothing while the server has not answered about #one (ios#572): saved, the unknown
+        // became a "no" at the next launch, and the share sheet lost its rooms.
+        guard Self.savesWarmStart(membershipKnown: router.membershipKnown) else { return }
         WarmStart(blogRoomID: blogRoomID, oneRoomID: oneRoomID, oneChannelID: oneChannelID, isMember: isOneMember,
-                  channels: rooms.channelIDs.sorted(), spaceOrder: spaceOrder, oneRooms: oneRooms).save(for: userID)
+                  channels: rooms.channelIDs.sorted(), spaceOrder: spaceOrder, oneRooms: oneRooms,
+                  membershipKnown: true).save(for: userID)
         // The share extension's room picker: the #one rooms this member writes in.
         ShareTargets(userID: userID,
                      rooms: ShareTargets.rooms(from: oneRooms.map { ($0.id, $0.name, $0.locked) },
@@ -584,14 +632,64 @@ final class ChatSession: ObservableObject, ChatHost {
         RoomShortcuts.update(oneRooms)
     }
 
+    nonisolated static func savesWarmStart(membershipKnown: Bool) -> Bool { membershipKnown }
+
     /// Resolves an alias of this account's own server. Another server's alias would send the
     /// homeserver over federation, which can take minutes to give up; the app has none.
     private func resolve(_ alias: String) async -> ResolvedRoomAlias? {
-        guard alias.split(separator: ":").last == userID.split(separator: ":").last else {
-            log.error("alias \(alias, privacy: .public) is not on this server")
-            return nil
-        }
+        guard Self.isOwnServer(alias, userID: userID) else { return nil }
         return try? await client.resolveRoomAlias(roomAlias: alias)
+    }
+
+    /// An alias lookup: the room, the server's "no such alias", or no answer (ios#572).
+    enum AliasResolution: Equatable { case room(String), missing, failed }
+
+    func resolution(_ alias: String) async -> AliasResolution {
+        guard Self.isOwnServer(alias, userID: userID) else {
+            log.error("alias \(alias, privacy: .public) is not on this server")
+            return .missing
+        }
+        do {
+            // The SDK answers nil for the server's 404 (M_NOT_FOUND) and throws for the rest.
+            guard let room = try await client.resolveRoomAlias(roomAlias: alias) else { return .missing }
+            return .room(room.roomId)
+        } catch {
+            log.error("alias \(alias, privacy: .public) did not resolve: \(error.localizedDescription, privacy: .public)")
+            return .failed
+        }
+    }
+
+    nonisolated static func isOwnServer(_ alias: String, userID: String) -> Bool {
+        alias.split(separator: ":").last == userID.split(separator: ":").last
+    }
+
+    /// The #one space's ID from a lookup; one that failed changes nothing.
+    private func takeOneRoom(_ result: AliasResolution) {
+        (oneRoomID, oneAliasMissing) = Self.oneRoom(after: result, known: oneRoomID, missing: oneAliasMissing)
+    }
+
+    nonisolated static func oneRoom(after result: AliasResolution, known: String?, missing: Bool) -> (id: String?, missing: Bool) {
+        switch result {
+        case .room(let id): (id, false)
+        case .missing: (nil, true)
+        case .failed: (known, missing)
+        }
+    }
+
+    /// What the server has said about #one (ios#572). `stored`: the space in the SDK's store;
+    /// `joinedOnServer`: joined_rooms, asked only when the store has no space (nil: no answer).
+    enum Access: Equatable { case unknown, no, invited, joined }
+
+    nonisolated static func access(oneRoomID: String?, aliasMissing: Bool, stored: Membership?, joinedOnServer: Bool?) -> Access {
+        guard oneRoomID != nil else { return aliasMissing ? .no : .unknown }
+        switch stored {
+        case .joined?: return .joined
+        case .invited?: return .invited
+        case .some: return .no
+        case nil:
+            guard let joinedOnServer else { return .unknown }
+            return joinedOnServer ? .joined : .no
+        }
     }
 
     /// Room aliases from brand.env; debug runs against a test server may name others.
@@ -901,6 +999,15 @@ struct WarmStart: Codable, Equatable {
     var channels: [String]
     var spaceOrder: [String]
     var oneRooms: [ChatSession.OneRoom]
+    /// Written since ios#572, always true: the server had answered about #one. Missing in an
+    /// older file, where "not a member" may have meant "no answer yet".
+    var membershipKnown: Bool?
+
+    /// The membership this file knows: a "no" only from a file that says it was an answer.
+    var membership: Bool? {
+        if isMember { return true }
+        return membershipKnown == true ? false : nil
+    }
 
     private static func key(_ userID: String) -> String { "warmStart." + userID }
 
