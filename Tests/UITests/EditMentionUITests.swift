@@ -32,7 +32,8 @@ final class EditMentionUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48)).press(forDuration: 1.2)
         let edit = app.buttons["Bearbeiten"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 15), "no Bearbeiten in the own message's menu")
+        XCTAssertTrue(edit.waitForExistence(timeout: 15),
+                      "no Bearbeiten in the own message's menu; on screen: \(app.buttons.allElementsBoundByIndex.prefix(40).map(\.label)) \(app.textViews.allElementsBoundByIndex.suffix(6).map { "\($0.value ?? "") \($0.frame)" })")
         edit.tap()
         let loaded = NSPredicate(format: "value CONTAINS %@", stamp)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: composer)], timeout: 10), .completed,

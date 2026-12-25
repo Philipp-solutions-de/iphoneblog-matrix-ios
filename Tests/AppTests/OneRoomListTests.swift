@@ -1,4 +1,5 @@
 @testable import iphoneblog
+import IBChatKit
 import XCTest
 
 /// One rule for which #one rooms each list shows, and one badge (#390). These pin what the hub's
@@ -44,25 +45,67 @@ final class OneRoomListTests: XCTestCase {
         XCTAssertEqual(rows.map(\.unreadMentions), [1, 0])
     }
 
-    // MARK: The badge
+    // MARK: The mark
 
-    /// The room bar's pill. The hub's tiles and the Foyer's rows draw design C3's marks (ios#460).
-    func testThePillShowsUnreadMessagesAndMentions() {
-        let look = RoomBadge.Look.pill
-        XCTAssertFalse(RoomBadge.shows(count: 0, mention: false, look: look))
-        // A mention in a thread leaves the room's count at 0: "@" alone (hub#148).
-        XCTAssertTrue(RoomBadge.shows(count: 0, mention: true, look: look))
-        XCTAssertEqual(RoomBadge.text(count: 0, mention: true, look: look), "@")
-        XCTAssertTrue(RoomBadge.shows(count: 1, mention: false, look: look))
-        XCTAssertEqual(RoomBadge.text(count: 3, mention: false, look: look), "3")
-        XCTAssertEqual(RoomBadge.text(count: 3, mention: true, look: look), "@3")
-        XCTAssertEqual(RoomBadge.text(count: 100, mention: true, look: look), "@99+")
+    /// C10, C52: what VoiceOver reads for a mark, and the number on the pill.
+    func testAMarkIsReadOut() {
+        XCTAssertEqual(NewsMark.spoken("a", .none), "a")
+        XCTAssertEqual(NewsMark.spoken("a", .dot), "a, neu")
+        XCTAssertEqual(NewsMark.spoken("a", .mentions(1)), "a, 1 Erwähnung")
+        XCTAssertEqual(NewsMark.spoken("a", .mentions(2)), "a, 2 Erwähnungen")
+        XCTAssertEqual(NewsMark.count(3), "3")
+        XCTAssertEqual(NewsMark.count(100), "99+")
     }
 
-    func testThePillSpeaksItsNews() {
-        XCTAssertEqual(RoomBadge.spoken(name: "a", count: 0, mention: false), "a")
-        XCTAssertEqual(RoomBadge.spoken(name: "a", count: 2, mention: false), "a, 2 ungelesen")
-        XCTAssertEqual(RoomBadge.spoken(name: "a", count: 2, mention: true), "a, 2 ungelesen, Erwähnung")
-        XCTAssertEqual(RoomBadge.spoken(name: "a", count: 0, mention: true), "a, Erwähnung")
+    /// Until the server has answered for a room, the SDK's own counts mark it.
+    func testWithoutAnAnswerTheRoomListMarksTheRoom() {
+        var room = RoomSummary(id: "!a:x", name: "a", isDirect: false)
+        XCTAssertEqual(RoomSummary.fallback(room), .none)
+        room.sdkUnread = 2
+        XCTAssertEqual(RoomSummary.fallback(room), .dot)
+        room.serverMentions = 1
+        XCTAssertEqual(RoomSummary.fallback(room), .mentions(1))
+        room.sdkUnread = 0
+        room.serverMentions = 0
+        room.isMarkedUnread = true
+        XCTAssertEqual(RoomSummary.fallback(room), .dot)
+        XCTAssertEqual(RoomSummary.fallback(nil), .none)
+    }
+
+    /// Marked "ungelesen" here, the row says so before the sync does, and a sync that is behind
+    /// changes nothing (ios#551, C40). "Für dich", the tiles and the room bar go by the rows.
+    @MainActor
+    func testC40ARoomMarkedHereIsMarkedInItsRowAtOnce() async throws {
+        let list = RoomListModel(), marks = RoomMarks { _, _ in }
+        list.marks = marks
+        var row = RoomSummary(id: "!a:x", name: "a", isDirect: false)
+        list.publish([row])
+        try await marks.set(row.id, marked: true)
+        XCTAssertEqual(list.rooms.map(\.isMarkedUnread), [true], "at once")
+        row.lastActivity = 1
+        list.publish([row])
+        XCTAssertEqual(list.rooms.map(\.isMarkedUnread), [true], "over a late sync")
+        row.isMarkedUnread = true
+        list.publish([row])
+        row.isMarkedUnread = false
+        list.publish([row])
+        XCTAssertEqual(list.rooms.map(\.isMarkedUnread), [false], "read on another device")
+    }
+
+    /// The marks' own request does not come through (ios#551): the room list's counts keep the dots alive.
+    @MainActor
+    func testWithoutAnAnswerTheRoomListsCountsMakeTheDot() {
+        let store = ChatNewsStore(around: .init())
+        var room = RoomSummary(id: "!a:x", name: "a", isDirect: false)
+        XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .none)
+        room.sdkUnread = 2
+        XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .dot)
+        room.serverMentions = 1
+        XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .mentions(1))
+        var feed = ChatNewsFeed(userID: "@me:x")
+        feed.setReadBase(Date(timeIntervalSince1970: 0))
+        _ = feed.sync(["rooms": [room.id: ["timeline": [[String: Any]]()]]])
+        store.show(feed, rooms: [room.id])
+        XCTAssertEqual(RoomSummary.mark(room.id, room, news: store), .none, "its answer wins once it is there")
     }
 }

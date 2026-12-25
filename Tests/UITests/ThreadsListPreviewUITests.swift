@@ -6,6 +6,7 @@ import XCTest
 final class ThreadsListPreviewUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
+        TestServer.startWithAllRead()
     }
 
     func testThreadsListShowsNamesTitlesAndPlainMentions() throws {

@@ -1,4 +1,5 @@
 import Foundation
+import IBChatKit
 import SwiftUI
 import UIKit
 
@@ -28,6 +29,15 @@ final class Router: ObservableObject {
     struct ThreadRoute: Hashable {
         let roomID: String
         let rootEventID: String
+        /// Opened from Für dich: the mention it lists the thread for (C27). No part of which thread
+        /// it is: the same one opened again is no other screen.
+        var mention: String?
+
+        static func == (a: Self, b: Self) -> Bool { a.roomID == b.roomID && a.rootEventID == b.rootEventID }
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(roomID)
+            hasher.combine(rootEventID)
+        }
     }
 
     /// A discussion under an article: from the blog's "Diskussion" link (by the article's URL)
@@ -121,12 +131,12 @@ final class Router: ObservableObject {
 
         /// A thread opened on one of its replies, moved to its real root wherever it is open.
         mutating func correctThread(roomID: String, from wrong: String, to root: String) {
-            let right = ThreadRoute(roomID: roomID, rootEventID: root)
             func fix(_ thread: ThreadRoute?) -> ThreadRoute? {
-                thread?.roomID == roomID && thread?.rootEventID == wrong ? right : thread
+                guard let thread, thread.roomID == roomID, thread.rootEventID == wrong else { return thread }
+                return ThreadRoute(roomID: roomID, rootEventID: root, mention: thread.mention)
             }
             let chat = { (route: ChatRoute) -> ChatRoute in
-                if case .thread(let thread) = route, fix(thread) == right { return .thread(right) }
+                if case .thread(let thread) = route, let thread = fix(thread) { return .thread(thread) }
                 return route
             }
             chatPath = chatPath.map(chat)
@@ -135,7 +145,7 @@ final class Router: ObservableObject {
             threadsSelection = fix(threadsSelection)
             foyerThread = fix(foyerThread)
             forYouPath = forYouPath.map { route in
-                if case .thread(let thread) = route, fix(thread) == right { return .thread(right) }
+                if case .thread(let thread) = route, let thread = fix(thread) { return .thread(thread) }
                 return route
             }
         }
@@ -435,6 +445,8 @@ final class Router: ObservableObject {
     /// none; its tiles show what is new. ChatSession keeps it current; MainView observes only the
     /// router, so it lives here.
     @Published var forYouBadge = 0
+    /// The mark on "Threads", the hub's tile and the iPad's tab. SessionNews keeps it current.
+    @Published var threadsMark = ChatNews.Mark.none
     /// What the app last wrote on its icon: the same number (ios#413), for the UI tests.
     @Published var iconBadge = 0
     /// A #one member: only members see #one-Chat and @Mentions (Thorsten, 2026-11-16). Set by
@@ -569,7 +581,7 @@ final class Router: ObservableObject {
             showRoom(roomID, outside: outside)
         case .message(let roomID, let eventID):
             showRoom(roomID, outside: outside)
-            ChatScreens.provider(for: tab).focus(roomID: roomID, eventID: eventID)
+            ChatScreens.provider(for: tab).focus(roomID: roomID, eventID: eventID, isNews: outside)
         case .thread(let thread):
             showThread(thread, outside: outside)
         case .discussion(let root):
@@ -821,6 +833,7 @@ final class Router: ObservableObject {
         blogRoomID = nil
         showMe = false
         forYouBadge = 0
+        threadsMark = .none
         iconBadge = 0
         isMember = false
         moderation = nil

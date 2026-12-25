@@ -16,8 +16,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
     @Environment(\.focussedEventID) private var focussedEventID
     @ObservedObject private var uploads = ChatUploadProgress.shared
     @Environment(\.openURL) private var parentOpenURL
-    /// When a link or mention in this message was last tapped: that tap is not a thread tap.
-    @State private var linkTappedAt: Date?
+    /// A tap on a quote, a link or a mention in this message is not a thread tap.
+    @State private var taps = ChatRowTaps()
     /// Where the reaction button is, for its popover (Shim/QuickReactions.swift).
     @State private var reactButtonFrame = CGRect.zero
 
@@ -135,11 +135,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
             .padding(.horizontal, style.metrics.page)
             .padding(.top, showsSender ? style.metrics.groupSpacing : style.metrics.messageSpacing)
             .padding(.bottom, 2)
-            // A message the reader jumped to lights up once (ChatJump). Element X's lasting green
-            // band read as a status.
-            .background {
-                if isFocussed, let eventID = timelineItem.id.eventID { ChatJumpFlash(eventID: eventID) }
-            }
+            // A message the reader jumped to, and each new one, lights up once (ChatJump, ChatVisit).
+            // Element X's lasting green band read as a status.
+            .modifier(ChatJumpFlash(eventID: timelineItem.id.eventID))
 
             if isThreadRoot { threadRootFooter }
         }
@@ -268,7 +266,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("row-quote")
                     .onTapGesture {
-                        linkTappedAt = .now // a jump to the quoted message, not this one's thread too
+                        taps.linkTapped() // a jump to the quoted message, not this one's thread too
                         context.send(viewAction: .focusOnEventID(replyDetails.eventID))
                     }
             }
@@ -309,8 +307,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
         // alongside it; a link or mention it opened (through openURL, recorded here) wins.
         // Pictures and videos keep their own tap (the preview).
         .environment(\.openURL, OpenURLAction { url in
-            linkTappedAt = .now
+            taps.linkTapped()
             parentOpenURL(url)
+            taps.linkOpened()
             return .handled
         })
         .simultaneousGesture(TapGesture().onEnded { openThreadUnlessLink() }, including: isMedia ? .subviews : .all)
@@ -357,8 +356,10 @@ struct TimelineItemRowStylerView<Content: View>: View {
         guard !context.viewState.timelineKind.isThread, !isMessageSelectionActive,
               timelineItem.canBeRepliedTo else { return }
         // The text view reports a link on touch-up too; give it a moment to do so.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            if let linkTappedAt, Date.now.timeIntervalSince(linkTappedAt) < 0.6 { return }
+        let tapped = ContinuousClock.now
+        Task {
+            try? await Task.sleep(for: ChatRowTaps.wait)
+            guard taps.opensThread(tappedAt: tapped) else { return }
             context.send(viewAction: .displayThread(itemID: timelineItem.id))
         }
     }
@@ -516,13 +517,17 @@ struct ChatThreadSummary: View {
 
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var names = ChatKitThreadNames.shared
+    @ObservedObject private var news = ChatNewsStore.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
     @Environment(\.chatKitWide) private var wide
 
     private var thread: ChatThreadActivity.Thread? { activity.thread(roomID: roomID, rootEventID: rootEventID) }
     /// The server's count once fetched; the timeline's summary and the thread list can be off.
     private var count: Int { ChatThreadCount.replies(server: thread?.serverReplies, timeline: numberOfReplies, listed: listed?.count, repliers: thread?.repliers.count ?? 0) }
-    private var isUnread: Bool { activity.isUnread(roomID: roomID, rootEventID: rootEventID) }
+    private var mark: ChatNews.Mark {
+        news.mark(roomID: roomID, root: rootEventID)
+            ?? (activity.isUnread(roomID: roomID, rootEventID: rootEventID) ? .dot : .none)
+    }
     private var lastReply: Date? { thread?.lastReply ?? listed?.last }
     private var repliers: [TimelineItemSender] {
         let known = thread?.repliers ?? []
@@ -559,7 +564,7 @@ struct ChatThreadSummary: View {
         // name one line, since the start post above is the content.
         Button(action: action) {
             ChatThreadCard(density: .inline, time: lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
-                           count: count, countText: countText, isUnread: isUnread) {
+                           count: count, countText: countText, mark: mark) {
                 ForEach(repliers, id: \.id) { sender in
                     ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
                         .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
@@ -592,11 +597,11 @@ struct ChatThreadSummary: View {
         count == 0 && latestSender == nil && thread?.serverReplies == nil ? ChatKitStrings.repliesUnknown : ChatKitStrings.replies(count)
     }
 
-    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, ungelesen, Letzte Antwort vor 5 Min."
+    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, neu, Letzte Antwort vor 5 Min."
     private var accessibilityText: String {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
                      countText]
-        if isUnread { parts.append(ChatKitStrings.unread) }
+        if let spoken = mark.spoken { parts.append(spoken) }
         if let last = lastReply { parts.append(ChatKitStrings.lastReply(last)) }
         return parts.joined(separator: ", ")
     }

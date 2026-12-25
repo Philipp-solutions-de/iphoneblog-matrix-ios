@@ -32,6 +32,12 @@ final class JumpUITests: XCTestCase {
             entry.tap()
         }
 
+        // The light behind a new post, and behind the one jumped to, is no part of the row: dark,
+        // before and after it, the quote's element keeps the row's margin (VoiceOver's frame).
+        sleep(3) // the new posts have lit up
+        let quote = try XCTUnwrap(elements(app).first { $0.identifier == "row-quote" && $0.label.contains("Sprung 22 \(stamp)") }?.frame, "no quote")
+        XCTAssertGreaterThan(quote.minX, 10, "the quote's element is as wide as the screen: \(quote)")
+
         // A short post, between tall ones.
         try tapQuote(app, of: 22, stamp)
         XCTAssertNotNil(waitFor(app, 22, stamp), "the jump did not reach the message")
@@ -41,6 +47,9 @@ final class JumpUITests: XCTestCase {
         attach(app, "jump-middle")
         XCTAssertEqual(short.row.midY, short.visible.midY, accuracy: 60, "not in the middle: \(short)")
         XCTAssertFalse(app.buttons["thread.header"].exists, "the tap on the quote opened a thread, too")
+        let texts = elements(app).filter { $0.elementType == .other && $0.identifier != "row-quote" && $0.label.hasPrefix("Sprung ") && $0.frame.height > 0 }
+        let beside = try XCTUnwrap(texts.first { $0.label.hasPrefix("Sprung 21 ") || $0.label.hasPrefix("Sprung 23 ") }?.frame, "no message beside it")
+        XCTAssertEqual(short.row.minX, beside.minX, accuracy: 1, "the light stays in the row after it has faded: \(short.row), beside it \(beside)")
 
         // A post taller than the screen, further up.
         app.buttons["room.jumpToEnd"].tap()
@@ -48,6 +57,7 @@ final class JumpUITests: XCTestCase {
         try tapQuote(app, of: 12, stamp)
         XCTAssertNotNil(waitFor(app, 12, stamp), "the jump did not reach the long message")
         sleep(2)
+        XCTAssertFalse(app.buttons["thread.header"].exists, "the tap on the quote of the long message opened a thread, too")
         let long = try XCTUnwrap(waitFor(app, 12, stamp), "the long message went away again")
         attach(app, "jump-long")
         XCTAssertGreaterThan(long.row.height, long.visible.height, "the long message fits, the test proves nothing")

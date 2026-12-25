@@ -10,6 +10,7 @@ final class CommentsBackUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        TestServer.startWithAllRead()
     }
 
     // MARK: The paths

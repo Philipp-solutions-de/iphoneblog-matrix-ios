@@ -7,6 +7,7 @@
 //
 
 import Combine
+import IBChatKit
 import MatrixRustSDK
 import SwiftUI
 
@@ -76,8 +77,13 @@ protocol ChatHost: AnyObject {
     /// first: the thread view shows "Account wurde gelöscht" at each one's time.
     func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone]
     /// A timeline showed the reader up to `eventID` (in a thread when `threadRootEventID` is set)
-    /// and sent its read receipt, private when `isPrivate`.
+    /// and the app sends the receipt (ReadSender), private when `isPrivate`.
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
+    /// A room was opened: its "ungelesen" mark goes. `isMarkedUnread`: the room's own flag.
+    func didOpenRoom(roomID: String, isMarkedUnread: Bool)
+    /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
+    /// `newest`: the thread's latest reply as the list shows it.
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)
     /// Whether this room's timeline (or this thread) is the screen on top right now.
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool
     /// Fetches a thread's name (ThreadNames, at most once a minute per thread); it comes back
@@ -111,15 +117,11 @@ protocol ChatScreenProviding: AnyObject {
     /// The Threads tab: every thread you take part in across channels, newest activity first,
     /// unread marked. A tap calls `host.openThread(roomID:rootEventID:)`.
     func threadsScreen(host: ChatHost) -> AnyView
-    /// Scrolls a room's timeline to a message and highlights it (a search result).
-    func focus(roomID: String, eventID: String)
-    /// Opens the next screen of that thread on this reply (a link to a reply).
-    func focus(roomID: String, threadRootEventID: String, eventID: String)
-    /// Opens the next screen of that thread with this reply, the first new one, at the top.
-    func focus(roomID: String, threadRootEventID: String, firstNew eventID: String)
-    /// The first reply in a thread the reader has not read yet, or nil (issue 240). Ask before
-    /// the thread opens: opening marks it seen.
-    func firstNewReply(roomID: String, rootEventID: String) async -> String?
+    /// Scrolls a room's timeline to a message and highlights it. `isNews`: from a notification or
+    /// Für dich, so it is read up to there (ios#551, C27); a search hit or a link reads nothing (C26).
+    func focus(roomID: String, eventID: String, isNews: Bool)
+    /// Opens the next screen of that thread on this reply.
+    func focus(roomID: String, threadRootEventID: String, eventID: String, isNews: Bool)
     /// The "Threads" row at the top of #one-Chat, with the count of your threads that have news.
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView
     /// The threads you take part in, newest activity first ("Für dich").
@@ -172,7 +174,6 @@ protocol ChatScreenProviding: AnyObject {
 }
 
 extension ChatScreenProviding {
-    func firstNewReply(roomID: String, rootEventID: String) async -> String? { nil }
     func refreshThreadReads() {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
     func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {}

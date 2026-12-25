@@ -23,6 +23,18 @@ final class ThreadCardsUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS %@", text)).firstMatch
     }
 
+    /// Every text on screen, for a failed test's message.
+    private func onScreen(_ app: XCUIApplication) -> [String] {
+        guard let screen = try? app.snapshot() else { return ["no snapshot"] }
+        var found: [String] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.children.isEmpty, !node.label.isEmpty { found.append(String(node.label.prefix(40))) }
+            node.children.forEach(walk)
+        }
+        walk(screen)
+        return found
+    }
+
     /// Each "Zeile n" in the tree and its top edge, from one look at the screen.
     private func lines(_ app: XCUIApplication, _ stamp: Int) throws -> [String: CGFloat] {
         var found: [String: CGRect] = [:]
@@ -137,10 +149,84 @@ final class ThreadCardsUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: 180...650).count > 1 }, "the late cards did not come")
         sleep(2)
         attach(app, "late-cards-after")
-        var after: [String: CGFloat] = [:]
-        XCTAssertTrue(waitUntil(timeout: 5) {
-            after = (try? self.lines(app, stamp)) ?? [:]
+        var after: [String: CGFloat] = [:], unread: Error?
+        let stayed = waitUntil(timeout: 5) {
+            do { after = try self.lines(app, stamp); unread = nil } catch { unread = error }
             return top.contains { name, y in after[name].map { abs($0 - y) < 3 } ?? false }
-        }, "the reader's messages moved: \(top) are now at \(after)")
+        }
+        // Not to be told as a move: the screen could not be read.
+        if let unread { XCTFail("the screen could not be read: \(unread)") }
+        XCTAssertTrue(stayed, "the reader's messages moved: \(top) are now at \(after); cards: \(cards(app)); on screen: \(onScreen(app))")
+    }
+
+    /// Card and dot belong together (hub#198, ios#551, C2): after a restart both are there, though
+    /// nobody has opened the thread, and reading the room does not take the dot away (C12).
+    func testC2AfterARestartTheCardHasItsDot() throws {
+        let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
+        addTeardownBlock { me.signOut(); anna.signOut() }
+        let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
+        let stamp = Int.random(in: 10000...99999)
+        let room = try me.createRoom("Karten neu \(stamp)")
+        try me.addChild(room, toSpace: space, order: "zz\(stamp)")
+        addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
+        try anna.join(room)
+        let root = try anna.send("Frage \(stamp)", in: room)
+        for n in 1...3 { try anna.send("Antwort \(n)", in: room, thread: root) }
+        try anna.send("Danach \(stamp)", in: room)
+
+        for time in ["first", "again"] {
+            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room], fresh: true)
+            XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the channel did not open")
+            let new = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS '3 Antworten' AND label CONTAINS ', neu'")).firstMatch
+            XCTAssertTrue(new.waitForExistence(timeout: 60), "\(time): no card with a dot: \(cards(app))")
+            attach(app, "thread-card-dot-\(time)")
+            sleep(3) // the SDK writes its store
+            app.terminate()
+        }
+    }
+
+    /// Late cards make the rows taller while the room stands at its first new message (C19): that
+    /// one stays on screen, with many new messages below it and with few, where the list is at
+    /// its end and every card pushes it up.
+    func testC19LateCardsLeaveTheFirstNewMessageInPlace() throws {
+        let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
+        addTeardownBlock { me.signOut(); anna.signOut() }
+        let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
+        for news in [8, 18] {
+            let stamp = Int.random(in: 10000...99999)
+            let room = try me.createRoom("Karten Anfang \(stamp)")
+            try me.addChild(room, toSpace: space, order: "zz\(stamp)")
+            addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
+            try anna.join(room)
+            var read = ""
+            for n in 1...10 { read = try anna.send("Zeile \(n) \(stamp)", in: room) }
+            for n in 11...(10 + news) {
+                let root = try anna.send("Zeile \(n) \(stamp)", in: room)
+                try anna.send("Antwort", in: room, thread: root)
+            }
+            try me.readReceipt(read, in: room, thread: nil)
+
+            // The device gets the messages, and nobody opens the room.
+            var app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou"], fresh: true)
+            XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
+            sleep(10)
+            app.terminate()
+
+            app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room, "IPHONEBLOG_READ_START": "1",
+                                  "IPHONEBLOG_READ_START_WAIT": "40", "IPHONEBLOG_THREAD_LIST_LATE": "1"], fresh: true)
+            XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the channel did not open")
+            let first = "Zeile 11 \(stamp)"
+            var before: CGFloat?
+            XCTAssertTrue(waitUntil(timeout: 40) { before = try? self.lines(app, stamp)[first]; return before.map { $0 > 100 && $0 < 600 } ?? false },
+                          "\(news) new: the room does not open at the first one: \((try? lines(app, stamp)) ?? [:])")
+            XCTAssertEqual(cards(app, in: 100...700), [], "\(news) new: the list came before the test looked")
+            attach(app, "late-cards-start-\(news)-before")
+            XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: 100...700).count > 1 }, "the late cards did not come")
+            sleep(2)
+            attach(app, "late-cards-start-\(news)-after")
+            let after = try XCTUnwrap(try lines(app, stamp)[first], "\(news) new: the first new message has left the screen")
+            XCTAssertTrue(after > 90 && after < 300, "\(news) new: the first new message went from \(before ?? 0) to \(after)")
+            app.terminate()
+        }
     }
 }

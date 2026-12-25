@@ -266,6 +266,12 @@ struct TestServer {
                           body: ["conditions": conditions, "actions": ["notify", ["set_tweak": "sound", "value": "default"]]])
     }
 
+    /// Only mentions in this room notify the member from now on.
+    func mentionsOnly(in room: String) throws {
+        let id = room.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? room
+        _ = try Self.call(base, "/_matrix/client/v3/pushrules/global/room/\(id)", method: "PUT", token: token, body: ["actions": []])
+    }
+
     /// Removes a push rule if it is there.
     func deleteRule(_ kind: String, _ ruleID: String) {
         let id = ruleID.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-"))) ?? ruleID
@@ -468,6 +474,19 @@ struct TestServer {
     /// The rooms this account has joined.
     func joinedRooms() throws -> [String] {
         try Self.call(base, "/_matrix/client/v3/joined_rooms", method: "GET", token: token, body: nil)["joined_rooms"] as? [String] ?? []
+    }
+
+    /// The tester has read everything there is, in every room and thread. "Threads" lists threads
+    /// with something new first (ios#551, C17), so what earlier tests left unread would push a
+    /// test's own thread off the screen. For setUp; without a server it does nothing.
+    static func startWithAllRead() {
+        guard let me = try? signIn(1) else { return }
+        defer { me.signOut() }
+        for room in (try? me.joinedRooms()) ?? [] {
+            let page = try? call(me.base, "/_matrix/client/v3/rooms/\(encode(room))/messages?dir=b&limit=1", method: "GET", token: me.token, body: nil)
+            guard let newest = (page?["chunk"] as? [[String: Any]])?.first?["event_id"] as? String else { continue }
+            try? me.readReceipt(newest, in: room, thread: nil)
+        }
     }
 
     static func encode(_ segment: String) -> String {

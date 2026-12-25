@@ -48,10 +48,8 @@ struct ThreadTimelineScreen: View {
                 .padding(.top, 13)
             }
             .overlay(alignment: .bottom) {
-                // iPhoneBlog: "Zum Ende springen", as in a room (ChatJumpToEndButton).
-                ChatJumpToEndButton(isHidden: !timelineContext.viewState.shouldShowScrollToBottomButton) {
-                    timelineContext.send(viewAction: .scrollToBottom)
-                }
+                // iPhoneBlog: "Zum Ende springen" and "Zum ersten Neuen", as in a room.
+                ChatTimelineButtons(context: timelineContext)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {

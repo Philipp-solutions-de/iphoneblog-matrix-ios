@@ -8,6 +8,8 @@ import OSLog
 /// fills, and asks the server an event's time once.
 extension ChatSession {
     func attachReadState() {
+        // What a receipt says itself: its time stands in for an event the server no longer has.
+        var sent: [String: Date] = [:]
         ReadState.shared.signIn(userID: userID, receipts: { [weak self] roomID, thread in
             guard let self, let room = try? client.getRoom(roomId: roomID) else { return [] }
             let receiptThread: ReceiptThread = switch thread {
@@ -19,81 +21,87 @@ extension ChatSession {
             for type in [ReceiptType.read, .readPrivate] {
                 if let receipt = try? await room.loadUserReceipt(receiptType: type, thread: receiptThread, userId: userID) {
                     events.append(receipt.eventId)
+                    sent[receipt.eventId] = receipt.receipt.timestamp.map { Date(timeIntervalSince1970: Double($0) / 1000) }
                 }
             }
             return events
         }, eventTime: { [weak self] roomID, eventID in
-            guard let self,
-                  let data = try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(eventID))"),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let ts = json["origin_server_ts"] as? Double else { return nil }
-            return Date(timeIntervalSince1970: ts / 1000)
+            guard let self else { return nil }
+            do {
+                let data = try await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(eventID))")
+                let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                return (json?["origin_server_ts"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+            } catch {
+                return MatrixREST.status(of: error) == 404 ? sent[eventID] : nil
+            }
         })
     }
 }
 
-/// **The unthreaded receipt.** The timelines send only threaded receipts ("main" and one per
-/// thread). The Rust SDK counts a room's unread messages from the newest of the account's main
-/// and unthreaded receipts, and thread replies after the main receipt keep that count up: Alex's
-/// #entertainment showed 1 while the server had 0. When the room's own timeline has been read up
-/// to its newest message, an unthreaded receipt goes to the room's newest event.
-///
-/// **Hidden events count too.** A room push rule set to "notify" matches every event in the room,
-/// a reaction's redaction included, and the server counts it as a notification that no timeline
-/// ever shows, so no receipt reaches it: Philip's #bugs kept 1 on the server, and with it the app
-/// icon's badge (2026-11-18). So the receipt goes on the newest event when everything after the
-/// message read is hidden: redactions, reactions, edits, state, thread names.
-///
-/// **A thread name is hidden.** de.iphoneblog.thread.name lands on the room's main timeline but
-/// shows as no row (ThreadNames). Counted as a message, a rename newer than the message read held
-/// the receipt back, and the room stayed unread after somebody renamed a thread (the web had the
-/// same fault the other way round, 2026-12-04). A rename changes nobody's unread state.
-///
-/// An unthreaded receipt also covers every thread reply before it, and @Mentions counts those as
-/// read. So it is held back while a thread mention in that room is still unread, and it never
-/// passes a message the reader has not seen, a thread reply included.
+/// **What the timelines saw, and the menus' "gelesen"** (ios#551): all of it through ReadSender.
 extension ChatSession {
-    func catchUpUnthreadedReceipt(roomID: String, eventID: String, isPrivate: Bool) async {
-        let log = Logger(subsystem: Brand.bundleID, category: "receipts")
-        let waiting = mentions.items.filter { $0.roomID == roomID && $0.threadRoot != nil && $0.unread }.count
-        guard waiting == 0 else {
-            log.info("no unthreaded receipt: \(waiting, privacy: .public) unread thread mentions")
-            return
-        }
-        guard let room = try? client.getRoom(roomId: roomID),
-              let data = try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/messages?dir=b&limit=30"),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let chunk = json["chunk"] as? [[String: Any]] else { return }
-        let events = chunk.map(UnthreadedReceipt.Event.init)
-        guard let target = UnthreadedReceipt.target(read: eventID, newestFirst: events) else {
-            log.info("no unthreaded receipt: an unread message comes after the one read")
-            return
-        }
-        let type: ReceiptType = isPrivate ? .readPrivate : .read
-        // Into the read state at once: the unthreaded receipt covers the room's threads too.
-        func time(_ id: String) -> Date? {
-            (chunk.first { $0["event_id"] as? String == id }?["origin_server_ts"] as? Double)
-                .map { Date(timeIntervalSince1970: $0 / 1000) }
-        }
-        let pending = time(target).map { ReadState.shared.sending(roomID: roomID, thread: .unthreaded, upTo: $0) }
-        do {
-            try await room.sendSingleReceipt(receiptType: type, thread: .unthreaded, eventId: target)
-        } catch {
-            pending?(nil)
-            log.error("unthreaded receipt failed: \(error.localizedDescription, privacy: .public)")
-        }
-        // Synapse counts each thread from its own receipt, "main" from the main one: the
-        // unthreaded receipt alone left Philip's count at the redaction. The main receipt
-        // follows to the newest hidden event the server files under "main".
-        if let main = UnthreadedReceipt.mainTarget(read: eventID, newestFirst: events), main != eventID {
-            let pending = time(main).map { ReadState.shared.sending(roomID: roomID, thread: .main, upTo: $0) }
-            do {
-                try await room.sendSingleReceipt(receiptType: type, thread: .main, eventId: main)
-            } catch {
-                pending?(nil)
-                log.error("main receipt failed: \(error.localizedDescription, privacy: .public)")
+    func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
+        Task {
+            await news.sender.read(.seen(eventID, root: threadRootEventID), roomID: roomID,
+                                   date: ReadState.shared.knownDate(eventID: eventID), isPrivate: isPrivate)
+            // Before the server has answered for the room, the rule does not know what stands
+            // behind the post.
+            if threadRootEventID == nil, ChatNewsStore.shared.mark(roomID: roomID) == nil {
+                await catchUpMainReceipt(roomID: roomID, eventID: eventID, isPrivate: isPrivate)
             }
         }
+    }
+
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
+        Task { await news.sender.read(reading, roomID: roomID, newest: newest) }
+    }
+
+    /// A room's menu: all of it read, or the "ungelesen" flag.
+    func markRoom(_ roomID: String, unread: Bool) {
+        if unread { Task { await forYou.setRoomMark(roomID, marked: true) } } else { markRead(.room, roomID: roomID, newest: nil) }
+    }
+
+    /// Opening a room marked "ungelesen" takes the mark away, one the sync has not told of included.
+    func didOpenRoom(roomID: String, isMarkedUnread: Bool) {
+        Task { await roomMarks.open(roomID, isMarked: isMarkedUnread) }
+    }
+
+    /// "Alles gelesen" for the rooms: each one with its threads.
+    func markAllRoomsRead() {
+        for room in oneRooms where !room.locked { markRead(.room, roomID: room.id, newest: nil) }
+    }
+
+    func send(_ receipt: ChatNews.Receipt, roomID: String, isPrivate: Bool) async throws {
+        guard let room = try client.getRoom(roomId: roomID) else { throw URLError(.resourceUnavailable) }
+        let thread: ReceiptThread = switch receipt.scope {
+        case .main: .main
+        case .unthreaded: .unthreaded
+        case .thread(let root): .thread(threadRootEventId: root)
+        }
+        try await room.sendSingleReceipt(receiptType: isPrivate ? .readPrivate : .read, thread: thread, eventId: receipt.eventID)
+    }
+
+    /// The server answered and will answer the same next time.
+    nonisolated static func isRefusal(_ error: Error) -> Bool {
+        guard case ClientError.MatrixApi(_, let code, _, _) = error else { return false }
+        return ["M_INVALID_PARAM", "M_NOT_FOUND", "M_FORBIDDEN", "M_BAD_JSON", "M_UNRECOGNIZED"].contains(code)
+    }
+}
+
+/// **Hidden events at the room's end.** A room push rule set to "notify" matches every event in the
+/// room, a reaction's redaction included, and the server counts it as a notification that no
+/// timeline ever shows, so no receipt reaches it: a room kept 1 on the server, and with it the app
+/// icon's badge. So the receipt goes on the newest event of the room's own timeline when everything
+/// after the message read is hidden: redactions, reactions, edits, state, thread names. It is the
+/// room's own receipt, never one for everything: that would read thread replies nobody saw (C12).
+extension ChatSession {
+    func catchUpMainReceipt(roomID: String, eventID: String, isPrivate: Bool) async {
+        guard let data = try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/messages?dir=b&limit=30"),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let chunk = json["chunk"] as? [[String: Any]],
+              let main = UnthreadedReceipt.mainTarget(read: eventID, newestFirst: chunk.map(UnthreadedReceipt.Event.init)),
+              main != eventID, let ts = chunk.first(where: { $0["event_id"] as? String == main })?["origin_server_ts"] as? Double else { return }
+        await news.sender.read(.seen(main, root: nil), roomID: roomID, date: Date(timeIntervalSince1970: ts / 1000), isPrivate: isPrivate)
     }
 }
 

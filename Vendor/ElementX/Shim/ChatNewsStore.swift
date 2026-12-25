@@ -1,0 +1,214 @@
+//
+// Copyright 2026 Philipp Solutions. SPDX-License-Identifier: AGPL-3.0-only
+//
+// **The marks every screen shows** (ios#551): one answer for room tiles, the room bar, the Foyer,
+// "Threads", the thread rows and the ends of a room. What the server said (ChatNewsFeed) with this
+// device's own state on top: receipts it sent or found in the SDK's store, "ungelesen" flags, rooms
+// set to Aus, hidden threads. The rule is ChatNews; nothing here decides what is new.
+
+import Combine
+import Foundation
+
+@MainActor
+public final class ChatNewsStore: ObservableObject {
+    public static let shared = ChatNewsStore(around: .init())
+
+    /// This device's own state. The app sets it at sign-in.
+    public struct Around {
+        /// How far one receipt reads, and its event where known.
+        public var readUpTo: (_ roomID: String, _ scope: ChatNews.Scope) -> (date: Date, event: String?)?
+        public var isMuted: (_ roomID: String) -> Bool
+        public var isRoomMarked: (_ roomID: String) -> Bool
+        /// The roots of the room's threads marked "ungelesen".
+        public var markedThreads: (_ roomID: String) -> Set<String>
+        public var isHidden: (_ roomID: String, _ root: String) -> Bool
+
+        public init(readUpTo: @escaping (String, ChatNews.Scope) -> (date: Date, event: String?)? = { _, _ in nil },
+                    isMuted: @escaping (String) -> Bool = { _ in false },
+                    isRoomMarked: @escaping (String) -> Bool = { _ in false },
+                    markedThreads: @escaping (String) -> Set<String> = { _ in [] },
+                    isHidden: @escaping (String, String) -> Bool = { _, _ in false }) {
+            self.readUpTo = readUpTo
+            self.isMuted = isMuted
+            self.isRoomMarked = isRoomMarked
+            self.markedThreads = markedThreads
+            self.isHidden = isHidden
+        }
+    }
+
+    /// A room's own timeline (`root` nil) or a thread.
+    public struct Place: Hashable, Sendable {
+        public let roomID: String
+        public let root: String?
+
+        public init(roomID: String, root: String?) {
+            self.roomID = roomID
+            self.root = root
+        }
+    }
+
+    public var around: Around { didSet { refresh() } }
+    /// The rooms as they stand, this device's state included.
+    @Published public private(set) var rooms: [String: ChatNews.Room] = [:]
+
+    /// The app was away, or without a network, and has not been answered since.
+    public var isBehind = false
+
+    /// Asked for all new posts of a room or a thread when only the newest are known (ChatNewsLoader).
+    public var wants: ((Place) -> Void)?
+
+    private var feed: ChatNewsFeed?
+    private var answered: Set<String> = []
+    private var news = ChatNews(account: .init(userID: ""))
+    private var marks: [Place: ChatNews.Mark] = [:]
+
+    public init(around: Around) { self.around = around }
+
+    // MARK: What came in
+
+    /// The server's side after an answer. `rooms`: those loaded far enough to say what is new; for
+    /// the others there is no answer yet.
+    public func show(_ feed: ChatNewsFeed, rooms: Set<String>) {
+        self.feed = feed
+        answered = rooms
+        refresh()
+    }
+
+    /// This device's state moved: a receipt, a flag, a setting.
+    public func refresh() {
+        guard let feed else { return }
+        news = ChatNews(account: feed.account)
+        let current = feed.rooms.filter { answered.contains($0.key) }.mapValues(withOwnState)
+        guard current != rooms else { return }
+        marks = [:]
+        for (id, room) in current {
+            marks[.init(roomID: id, root: nil)] = news.mark(of: room)
+            for thread in room.threads { marks[.init(roomID: id, root: thread.root)] = news.mark(of: thread, in: room) }
+        }
+        rooms = current
+    }
+
+    /// Sign-out.
+    public func forget() {
+        feed = nil
+        isBehind = false
+        wants = nil
+        answered = []
+        marks = [:]
+        around = .init()
+        rooms = [:]
+    }
+
+    private func withOwnState(_ room: ChatNews.Room) -> ChatNews.Room {
+        var room = room
+        func read(_ scope: ChatNews.Scope) {
+            guard let own = around.readUpTo(room.id, scope) else { return }
+            room.receipts.append(.init(scope, eventID: own.event ?? "", time: own.date))
+        }
+        read(.main)
+        read(.unthreaded)
+        room.isMuted = around.isMuted(room.id)
+        room.isMarkedUnread = around.isRoomMarked(room.id)
+        let marked = around.markedThreads(room.id)
+        for root in marked where !room.threads.contains(where: { $0.root == root }) { room.threads.append(.init(root: root, replies: [])) }
+        for index in room.threads.indices {
+            let thread = room.threads[index]
+            room.threads[index].isMarkedUnread = marked.contains(thread.root)
+            // A receipt only ever takes something away: where nothing is new there is none to look up.
+            if news.mark(of: thread, in: room) != .none { read(.thread(thread.root)) }
+            room.threads[index].isHidden = around.isHidden(room.id, thread.root)
+        }
+        return room
+    }
+
+    // MARK: Asking. Nil: not known yet; the caller's own count stands.
+
+    public func mark(roomID: String) -> ChatNews.Mark? { marks[.init(roomID: roomID, root: nil)] }
+
+    /// A thread nobody answered in and nobody marked has nothing new.
+    public func mark(roomID: String, root: String) -> ChatNews.Mark? {
+        rooms[roomID] == nil ? nil : marks[.init(roomID: roomID, root: root)] ?? ChatNews.Mark.none
+    }
+
+    /// The new posts of the room itself (`root` nil) or of a thread. Nil too where there is news but
+    /// not all of it is loaded.
+    public func newCount(roomID: String, root: String?) -> Int? {
+        guard let room = rooms[roomID] else { return nil }
+        return news.isMissing(root, in: room) ? nil : news.newCount(in: room, root: root)
+    }
+
+    /// The threads with something new, newest first; "ungelesen" ones too.
+    public func threadsWithNews(roomID: String) -> [String] { rooms[roomID].map(news.threadsWithNews) ?? [] }
+
+    /// "Threads" over these rooms.
+    public func threadsMark(in roomIDs: Set<String>) -> ChatNews.Mark? {
+        let known = rooms.values.filter { roomIDs.contains($0.id) }
+        return known.isEmpty ? nil : news.threadsMark(known)
+    }
+
+    /// Where reading on another device could take a dot away. A flag alone is not among them: no
+    /// receipt clears it.
+    public var placesWithNews: [Place] {
+        rooms.values.flatMap { room in
+            ([nil] + room.threads.map(\.root)).filter { news.newCount(in: room, root: $0) > 0 }.map { Place(roomID: room.id, root: $0) }
+        }
+    }
+
+    /// Where the room or thread opens.
+    public func opening(roomID: String, root: String?, loaded: ChatNews.Loaded = .toReadPosition) -> ChatNews.Opening? {
+        rooms[roomID].map { news.opening($0, root: root, loaded: loaded) }
+    }
+
+    /// The room or thread is about to open: its new posts are needed now, or as soon as there is an
+    /// answer for the room.
+    public func complete(_ place: Place) {
+        if let room = rooms[place.roomID], !news.isMissing(place.root, in: room) { return }
+        wants?(place)
+    }
+
+    public func newestPost(in place: Place) -> String? {
+        guard let room = rooms[place.roomID] else { return nil }
+        let posts = place.root.map { root in room.threads.first { $0.root == root }?.replies ?? [] } ?? room.posts
+        return posts.max { $0.date < $1.date }?.id
+    }
+
+    /// Read up to here, as far as is known.
+    public func readDate(roomID: String, root: String?) -> Date? { rooms[roomID].map { news.readDate(root: root, in: $0) } }
+
+    /// Whether a post on screen is new. It can be there before its answer is, so what the row
+    /// shows decides; nil where nothing is known about the room.
+    public func isNew(_ post: ChatNews.Post, roomID: String) -> Bool? {
+        guard let room = rooms[roomID] else { return nil }
+        let known = post.root.map { root in room.threads.first { $0.root == root }?.replies ?? [] } ?? room.posts
+        return news.state(of: known.first { $0.id == post.id } ?? post, in: room) == .new
+    }
+
+    /// The oldest new reply that mentions me: the post Für dich lists the thread for (C27).
+    /// `listed`: that post as Für dich's list has it. It counts while the thread's replies are not
+    /// all known, as right after the start; once they are, their marks decide.
+    public func newMention(roomID: String, root: String, listed: String? = nil) -> String? {
+        guard let room = rooms[roomID], let thread = room.threads.first(where: { $0.root == root }),
+              !thread.isPartial || listed == nil else { return listed }
+        return thread.replies.first { $0.mentionsMe && news.state(of: $0, in: room) == .new }?.id
+    }
+
+    /// What a reading writes. `date`: the time of the post seen, which may be on screen before its
+    /// answer is here. `newest`: a thread's latest reply as the caller's list has it, which can be
+    /// ahead of the answers too.
+    public func changes(for reading: ChatNews.Reading, roomID: String, date: Date? = nil,
+                        newest: (eventID: String, date: Date)? = nil) -> ChatNews.Changes {
+        // Before the first answer the marks set on this device or read by it still count.
+        let room = rooms[roomID] ?? withOwnState(.init(id: roomID, joined: nil))
+        var changes = news.changes(for: reading, in: room)
+        if case .thread(let root) = reading, let newest,
+           newest.date > room.threads.first(where: { $0.root == root })?.replies.last?.date ?? .distantPast {
+            changes.receipts = [.init(.thread(root), eventID: newest.eventID, time: newest.date)]
+        }
+        if case .seen(let id, _) = reading {
+            for index in changes.receipts.indices where changes.receipts[index].eventID == id && changes.receipts[index].time == nil {
+                changes.receipts[index].time = date
+            }
+        }
+        return changes
+    }
+}

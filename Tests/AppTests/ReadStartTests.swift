@@ -47,7 +47,36 @@ final class ReadStartTests: XCTestCase {
         XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$1")
     }
 
+    /// My own deleted one may have been a thread's: it reads nothing. Nobody's deleted one is new.
+    func testADeletedPostIsNoPlaceAndReadsNothing() {
+        let after = [Event(id: "$gone", sender: "@a:x", type: "m.room.message", isDeleted: true),
+                     Event(id: "$1", sender: "@a:x", type: "m.room.message"),
+                     Event(id: "$mine", sender: me, type: "m.room.message", isDeleted: true),
+                     Event(id: "$edit", sender: me, type: "m.room.message", relType: "m.replace"),
+                     Event(id: "$2", sender: "@a:x", type: "m.room.message")]
+        XCTAssertEqual(ChatReadStart.firstUnread(after: after, ownUserID: me), "$1")
+    }
+
     // The newest receipt as the position: ReadState.readEvent (ios#446), ReadStateTests.
+
+    /// The server could not be asked (ios#551, C23): only a room known to have nothing new opens at
+    /// its end as read; one with news, or not known, opens there reading nothing.
+    func testWithoutAnAnswerWhatIsKnownDecides() {
+        XCTAssertEqual(ChatReadStart.start(asked: .notFound, known: .end), .end)
+        XCTAssertEqual(ChatReadStart.start(asked: .notFound, known: nil), .notFound)
+        XCTAssertEqual(ChatReadStart.start(asked: .notFound, known: .endReadingNothing), .notFound)
+        XCTAssertEqual(ChatReadStart.start(asked: .at("$1"), known: .end), .at("$1"), "it came while the app was away")
+        XCTAssertEqual(ChatReadStart.start(asked: .end, known: nil), .end)
+    }
+
+    /// More replies than one answer holds stand between the receipt and the first new post: "nothing
+    /// new" would open the room at its end and read it.
+    func testNothingFoundIsNotNothingNewWhileTheMarksAreLoading() {
+        XCTAssertNil(ChatReadStart.found(nil, known: .loading), "wait for them")
+        XCTAssertEqual(ChatReadStart.found(nil, known: .end), .end)
+        XCTAssertEqual(ChatReadStart.found(nil, known: nil), .end)
+        XCTAssertEqual(ChatReadStart.found("$1", known: .loading), .at("$1"))
+    }
 
     /// The device-only store's data goes once; other keys stay.
     func testStoredPositionsAreRemoved() throws {

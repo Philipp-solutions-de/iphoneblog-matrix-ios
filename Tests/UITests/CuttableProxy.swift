@@ -1,0 +1,79 @@
+import Foundation
+import Network
+
+/// The way from the app to the test homeserver, which a test can cut (ios#551): the simulator has
+/// no flight mode, and the app has no switch for one. The app talks to this proxy in the test's
+/// own process; the test itself keeps talking to the server directly.
+final class CuttableProxy {
+    /// What the app gets as its homeserver.
+    private(set) var url = ""
+    private let queue = DispatchQueue(label: "cuttable-proxy")
+    private let listener: NWListener
+    private let upstream: NWEndpoint
+    private var open: [ObjectIdentifier: [NWConnection]] = [:]
+    private var isCut = false
+    private var refused: String?
+    private var refusedCount = 0
+
+    struct Failed: Error { let why: String }
+
+    init(to base: String) throws {
+        guard let parts = URLComponents(string: base), parts.scheme == "http", let host = parts.host,
+              let port = parts.port.flatMap({ NWEndpoint.Port(rawValue: UInt16($0)) }) else { throw Failed(why: "no http address with a port: \(base)") }
+        upstream = .hostPort(host: NWEndpoint.Host(host), port: port)
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { state in
+            switch state {
+            case .ready, .failed: ready.signal()
+            default: break
+            }
+        }
+        listener.newConnectionHandler = { [weak self] in self?.accept($0) }
+        listener.start(queue: queue)
+        guard ready.wait(timeout: .now() + 10) == .success, let port = listener.port, port.rawValue != 0 else { throw Failed(why: "the proxy did not start") }
+        url = "http://127.0.0.1:\(port.rawValue)"
+    }
+
+    /// No network: every connection breaks, and no new one comes up.
+    func cut() { queue.sync { isCut = true; closeAll() } }
+    /// Requests whose text contains `part` break; the others pass.
+    func refuse(_ part: String) { queue.sync { refused = part } }
+    /// How many requests `refuse` has broken.
+    var refusals: Int { queue.sync { refusedCount } }
+    /// The network is back.
+    func restore() { queue.sync { isCut = false; refused = nil } }
+    func stop() { queue.sync { closeAll(); listener.cancel() } }
+
+    private func closeAll() {
+        open.values.joined().forEach { $0.cancel() }
+        open = [:]
+    }
+
+    private func accept(_ app: NWConnection) {
+        guard !isCut else { app.cancel(); return }
+        let server = NWConnection(to: upstream, using: .tcp)
+        let id = ObjectIdentifier(app)
+        open[id] = [app, server]
+        app.start(queue: queue)
+        server.start(queue: queue)
+        pass(from: app, to: server, id: id, isRequest: true)
+        pass(from: server, to: app, id: id, isRequest: false)
+    }
+
+    private func pass(from: NWConnection, to: NWConnection, id: ObjectIdentifier, isRequest: Bool) {
+        from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isDone, error in
+            guard let self else { return }
+            if isRequest, let refused, let data, data.range(of: Data(refused.utf8)) != nil { refusedCount += 1; close(id); return }
+            if let data, !data.isEmpty { to.send(content: data, completion: .contentProcessed { _ in }) }
+            if isDone || error != nil { close(id); return }
+            pass(from: from, to: to, id: id, isRequest: isRequest)
+        }
+    }
+
+    private func close(_ id: ObjectIdentifier) {
+        open.removeValue(forKey: id)?.forEach { $0.cancel() }
+    }
+}

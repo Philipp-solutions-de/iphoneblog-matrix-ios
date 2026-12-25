@@ -17,6 +17,14 @@ final class ForYouModel: ObservableObject {
     @Published private(set) var markedThreads: Set<String> = []
     /// Rooms marked "ungelesen" (m.marked_unread), for a room's own messages.
     @Published private(set) var markedRooms: Set<String> = []
+    /// The tab's number per timeline (ForYouBadge.perTimeline), nil before the server's counts. A
+    /// room the server does not name is one the member has left: it has no rows (ios#556).
+    @Published private(set) var counted: [ReadPushCounts.Timeline: Int]?
+
+    /// The badge's numbers came (ChatSession.showBadge).
+    func setCounted(_ counted: [ReadPushCounts.Timeline: Int]?) {
+        if self.counted != counted { self.counted = counted }
+    }
 
     private weak var session: ChatSession?
     private var watches = Set<AnyCancellable>()
@@ -109,6 +117,8 @@ final class ForYouModel: ObservableObject {
         let unread: Int
         /// A thread's replies, for VoiceOver ("6 Antworten").
         let replies: Int?
+        /// The oldest unread mention of me in the thread: where it opens (C27).
+        var mention: String?
         /// What a tap opens: the thread, or the newest notification's place.
         let open: Open
 
@@ -119,28 +129,43 @@ final class ForYouModel: ObservableObject {
 
         static func == (a: Self, b: Self) -> Bool {
             a.id == b.id && a.topic == b.topic && a.unread == b.unread && a.date == b.date
-                && a.latest?.text == b.latest?.text && a.people == b.people
+                && a.latest?.text == b.latest?.text && a.people == b.people && a.mention == b.mention
         }
     }
 
     /// The rows, newest first.
     func conversations(me: String) -> [Conversation] {
-        Self.conversations(mentionItems, threads: threads, names: threadNames, me: me)
+        Self.conversations(mentionItems, threads: threads, names: threadNames, me: me, counted: counted)
     }
 
-    /// Für dich's number: its unread notifications, in messages. The list's header, the tab
-    /// badge and the app icon all show this.
-    var count: Int { Self.count(mentionItems) }
+    /// The number above the list: its unread notifications, in messages, as the rows show them. A
+    /// room the member has left counts nothing, as on the tab and the app icon (ForYouBadge).
+    var count: Int { Self.count(mentionItems, counted: counted) }
 
     nonisolated static func count(_ notifications: [MentionsModel.Mention]) -> Int {
         notifications.filter(\.unread).count
     }
 
+    nonisolated static func count(_ notifications: [MentionsModel.Mention], counted: [ReadPushCounts.Timeline: Int]?) -> Int {
+        count(inJoinedRooms(notifications, counted))
+    }
+
+    /// Without the rooms the member has left: those the server's counts do not name (ios#556).
+    /// Before the first answer nothing is left out.
+    nonisolated private static func inJoinedRooms(_ notifications: [MentionsModel.Mention],
+                                                  _ counted: [ReadPushCounts.Timeline: Int]?) -> [MentionsModel.Mention] {
+        guard let joined = counted.map({ Set($0.keys.map(\.roomID)) }) else { return notifications }
+        return notifications.filter { joined.contains($0.roomID) }
+    }
+
     /// The rows for these notifications, newest first.
+    /// `counted`: the tab's number per timeline (ForYouBadge.perTimeline). With it a room the
+    /// server does not name, one the member has left, has no rows (ios#556).
     static func conversations(_ notifications: [MentionsModel.Mention], threads: [InvolvedThread],
-                              names: [String: String], me: String) -> [Conversation] {
+                              names: [String: String], me: String,
+                              counted: [ReadPushCounts.Timeline: Int]? = nil) -> [Conversation] {
         var grouped: [String: [MentionsModel.Mention]] = [:]
-        for note in notifications { grouped[key(note.roomID, note.conversationRoot), default: []].append(note) }
+        for note in inJoinedRooms(notifications, counted) { grouped[key(note.roomID, note.conversationRoot), default: []].append(note) }
         var threadsBy: [String: InvolvedThread] = [:]
         for thread in threads { threadsBy[key(thread.roomID, thread.rootEventID)] = thread }
         return grouped.compactMap { key, notes in
@@ -200,7 +225,8 @@ final class ForYouModel: ObservableObject {
                             named: (root != nil && name != nil) || (Self.firstLine(thread?.rootText) == nil && title != nil),
                             place: place, reason: reason, people: people, withMe: thread != nil,
                             latest: newest.isArticle ? nil : (newest.senderName, newest.body),
-                            date: newest.date, unread: Self.count(notes), replies: thread?.replies, open: open)
+                            date: newest.date, unread: Self.count(notes), replies: thread?.replies,
+                            mention: root == nil ? nil : notes.last { $0.highlight && $0.unread }?.id, open: open)
     }
 
     /// A thread's start as a title: its first line, without surrounding blanks.
@@ -229,21 +255,16 @@ final class ForYouModel: ObservableObject {
         if let root = conversation.threadRoot {
             await session.threadMarks.set(roomID: conversation.roomID, root: root, marked: true)
         } else {
-            do {
-                try await session.client.getRoom(roomId: conversation.roomID)?.setUnreadFlag(newValue: true)
-            } catch {
-                session.router.notice = "Das ließ sich gerade nicht als ungelesen markieren."
-            }
+            await setRoomMark(conversation.roomID, marked: true)
         }
     }
 
-    /// A #one room tile's menu (#415): sets or clears the room's m.marked_unread, nothing else.
-    /// "Als gelesen markieren" sends no receipt from the tile, since a receipt on the room's last
-    /// event could read a thread's mention as well.
+    /// Sets or clears the room's m.marked_unread, nothing else. A room as read is more than that:
+    /// ChatSession.markRoom.
     func setRoomMark(_ roomID: String, marked: Bool) async {
         guard let session else { return }
         do {
-            try await session.client.getRoom(roomId: roomID)?.setUnreadFlag(newValue: marked)
+            try await session.roomMarks.set(roomID, marked: marked)
         } catch {
             session.router.notice = marked ? "Das ließ sich gerade nicht als ungelesen markieren."
                                            : "Das ließ sich gerade nicht als gelesen markieren."
@@ -263,7 +284,7 @@ final class ForYouModel: ObservableObject {
         if let root = conversation.threadRoot {
             await session.threadMarks.set(roomID: conversation.roomID, root: root, marked: false)
         } else {
-            try? await session.client.getRoom(roomId: conversation.roomID)?.setUnreadFlag(newValue: false)
+            try? await session.roomMarks.set(conversation.roomID, marked: false)
         }
     }
 

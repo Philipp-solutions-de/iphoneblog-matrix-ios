@@ -170,4 +170,110 @@ final class ChatThreadSeenTests: XCTestCase {
         ChatThreadActivity.shared.opened(roomID: theirs.roomID, rootEventID: theirs.rootEventID)
         XCTAssertEqual(cleared().count, 1)
     }
+
+    /// A thread whose only reply was deleted: the thread list can have named that reply's sender
+    /// before the server says there is none. The sender goes too, or the card reads "1 Antwort"
+    /// for good (`ChatThreadCount.replies`: never fewer than the repliers beside it).
+    func testAThreadWithoutRepliesHasNoRepliers() async throws {
+        let activity = ChatThreadActivity.shared
+        let before = activity.fetchRepliers
+        defer { activity.fetchRepliers = before }
+        let room = "!emptied:test", root = "$\(UUID().uuidString)"
+        let key = ChatThreadActivity.key(room, root)
+        var threads = activity.threads
+        threads[key] = .init(replies: 1, lastReply: .now, latestIsOwn: true, repliers: [TimelineItemSender(id: "@anna:test")])
+        activity.update(threads, unreadInvolved: 0)
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 0, log: []) }
+        activity.loadRepliers(roomID: room, rootEventID: root, hint: 1)
+        for _ in 0..<50 where activity.threads[key]?.serverReplies == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let thread = try XCTUnwrap(activity.threads[key])
+        XCTAssertEqual(thread.serverReplies, 0)
+        XCTAssertEqual(ChatThreadCount.replies(server: thread.serverReplies, timeline: 1, repliers: thread.repliers.count), 0)
+        // The thread list names the deleted reply's sender again.
+        activity.update(threads, unreadInvolved: 0)
+        XCTAssertEqual(activity.threads[key]?.repliers, [])
+        XCTAssertEqual(activity.threads[key]?.serverReplies, 0)
+    }
+
+    /// After a start the thread list fills room by room, and each step tells only the threads it has
+    /// so far. The server's answer for a card on screen stays through that: the card asks only once.
+    func testTheServersAnswerOutlivesAListThatStillFills() async throws {
+        let activity = ChatThreadActivity.shared
+        let before = activity.fetchRepliers
+        defer { activity.fetchRepliers = before }
+        let room = "!filling:test", root = "$\(UUID().uuidString)"
+        let key = ChatThreadActivity.key(room, root)
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 0, log: []) }
+        activity.loadRepliers(roomID: room, rootEventID: root, hint: 1)
+        for _ in 0..<50 where activity.threads[key]?.serverReplies == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(activity.threads[key]?.serverReplies, 0)
+        activity.update([:], unreadInvolved: 0)
+        XCTAssertEqual(activity.threads[key]?.serverReplies, 0, "the list knows nothing of it yet")
+        // Then its room comes, still with the reply that was deleted.
+        activity.update([key: .init(replies: 1, lastReply: .now, latestIsOwn: true, repliers: [TimelineItemSender(id: "@anna:test")])], unreadInvolved: 0)
+        let thread = try XCTUnwrap(activity.threads[key])
+        XCTAssertEqual(ChatThreadCount.replies(server: thread.serverReplies, timeline: 1, repliers: thread.repliers.count), 0)
+    }
+
+    /// An answer still on its way at a sign-out does not reach the next account.
+    func testAnAnswerFromBeforeASignOutIsDropped() async throws {
+        let activity = ChatThreadActivity.shared
+        let before = (activity.fetchRepliers, activity.ownUserID)
+        defer { activity.fetchRepliers = before.0; activity.ownUserID = before.1 }
+        let room = "!signout:test", root = "$\(UUID().uuidString)"
+        let asked = expectation(description: "asked"), answered = expectation(description: "answered")
+        var answer: CheckedContinuation<Void, Never>?
+        activity.fetchRepliers = { _, _ in
+            await withCheckedContinuation { answer = $0; asked.fulfill() }
+            answered.fulfill()
+            return .init(senders: [], count: 3, log: [])
+        }
+        activity.loadRepliers(roomID: room, rootEventID: root, hint: 1)
+        await fulfillment(of: [asked], timeout: 5)
+        activity.reset()
+        answer?.resume()
+        await fulfillment(of: [answered], timeout: 5)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(activity.thread(roomID: room, rootEventID: root))
+    }
+
+    /// Replies whose senders the answer does not name: the ones known stay.
+    func testRepliersStayWhileThereAreReplies() async throws {
+        let activity = ChatThreadActivity.shared
+        let before = activity.fetchRepliers
+        defer { activity.fetchRepliers = before }
+        let room = "!unnamed:test", root = "$\(UUID().uuidString)"
+        let key = ChatThreadActivity.key(room, root), anna = TimelineItemSender(id: "@anna:test")
+        var threads = activity.threads
+        threads[key] = .init(replies: 2, lastReply: .now, latestIsOwn: true, repliers: [anna])
+        activity.update(threads, unreadInvolved: 0)
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 2, log: []) }
+        activity.loadRepliers(roomID: room, rootEventID: root, hint: 2)
+        for _ in 0..<50 where activity.threads[key]?.serverReplies == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(activity.threads[key]?.serverReplies, 2)
+        XCTAssertEqual(activity.threads[key]?.repliers, [anna])
+    }
+
+    /// C2, C10: once the server has answered, the row's mark is the rule's, whoever's thread it is,
+    /// and "Gelesen" is offered for it.
+    func testTheRulesAnswerMarksOthersThreadsToo() {
+        let theirs = entry(latestIsOwn: false, isMine: false)
+        XCTAssertEqual(ChatThreadSeen.mark(theirs), .none, "nothing known yet: only yours")
+        defer { ChatNewsStore.shared.forget() }
+        func reply(mention: Bool) -> [String: Any] {
+            ["event_id": "$reply", "type": "m.room.message", "sender": "@b:test", "origin_server_ts": 5_000,
+             "content": ["msgtype": "m.text", "body": "Antwort", "m.mentions": mention ? ["user_ids": ["@me:test"]] : [:],
+                         "m.relates_to": ["rel_type": "m.thread", "event_id": theirs.rootEventID]]]
+        }
+        for (mention, mark) in [(false, ChatNews.Mark.dot), (true, .mentions(1))] {
+            var feed = ChatNewsFeed(userID: "@me:test")
+            feed.setReadBase(Date(timeIntervalSince1970: 1))
+            let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
+                                         "origin_server_ts": 0, "content": ["membership": "join"]]
+            _ = feed.sync(["rooms": [theirs.roomID: ["initial": true, "timeline": [reply(mention: mention)], "required_state": [member]]]])
+            ChatNewsStore.shared.show(feed, rooms: [theirs.roomID])
+            XCTAssertEqual(ChatThreadSeen.mark(theirs), mark)
+            XCTAssertTrue(ChatThreadSeen.offersMarkRead(theirs))
+        }
+    }
 }

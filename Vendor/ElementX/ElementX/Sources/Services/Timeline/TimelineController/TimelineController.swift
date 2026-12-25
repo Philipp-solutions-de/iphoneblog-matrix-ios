@@ -140,19 +140,25 @@ class TimelineController: TimelineControllerProtocol {
             return
         }
         
-        // iphoneblog: the room or thread reads as read up to this message at once, in @Mentions,
-        // Für dich and the thread lists, before the sync brings the receipt back (the app's
-        // ReadState, ios#412); a receipt that fails puts it back.
         var threadRootEventID: String?
         if case let .thread(rootEventID) = timelineKind { threadRootEventID = rootEventID }
+        // iphoneblog: the app sends it (ReadSender, ios#551): which receipt a post seen stands for
+        // is one rule for every client (ChatNews), it reads as read here at once, and one that
+        // finds no network goes out later.
+        if let seen = ChatKitReads.seen {
+            if let item = timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol {
+                ChatReads.noteEventTime(eventID, item.timestamp)
+            }
+            seen(roomProxy.id, threadRootEventID, eventID, receiptType == .readPrivate)
+            ChatReadStart.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
+            return
+        }
         var undo: ChatReadUndo?
         if let item = timelineItems.firstUsingStableID(itemID) as? EventBasedTimelineItemProtocol {
             undo = ChatReads.sending(roomID: roomProxy.id, root: threadRootEventID, upTo: item.timestamp)
         }
         let result = await activeTimeline.sendReadReceipt(for: eventID, type: receiptType)
-        // iphoneblog: tell the app what was seen (ChatKitReads).
         if case .success = result {
-            ChatKitReads.seen?(roomProxy.id, threadRootEventID, eventID, receiptType == .readPrivate)
             ChatReadStart.shared.noteSeen(room: roomProxy.id, thread: threadRootEventID, event: eventID)
         } else if let undo {
             // Sent by scrolling, not asked for: put back without a notice; the next one retries.
@@ -562,6 +568,10 @@ class TimelineController: TimelineControllerProtocol {
             // unread message opened at the end (ReadPositionUITests).
             guard let self, !self.isSwitchingTimelines else { return nil }
             return (self.activeTimelineItemProvider.itemProxies, self.activeTimelineItemProvider.paginationState)
+        }, ChatVisits.shared.lineMoved.compactMap { [weak self] place in
+            // iphoneblog: an open room went to its first new message (ios#551).
+            guard let self, !self.isSwitchingTimelines, place == self.visitPlace else { return nil }
+            return (self.activeTimelineItemProvider.itemProxies, self.activeTimelineItemProvider.paginationState)
         })
         
         erasedRepliesCancellable = nil
@@ -621,16 +631,31 @@ class TimelineController: TimelineControllerProtocol {
         callbacks.send(.updatedTimelineItems(timelineItems: items, isSwitchingTimelines: false))
     }
 
+    /// iphoneblog: this timeline as a visit (ChatVisits); media and pinned timelines are none.
+    private var visitPlace: ChatNewsStore.Place? {
+        switch timelineKind {
+        case .live, .detached: .init(roomID: roomProxy.id, root: nil)
+        case .thread(let root): .init(roomID: roomProxy.id, root: root)
+        default: nil
+        }
+    }
+
     /// iphoneblog: the Neu divider when the SDK placed none. The SDK draws its read marker only
     /// when `m.fully_read` came with the room's first events; with more unread than that first
     /// batch, or a room the app had cached before opening, it drew nothing (architecture.md,
     /// "The Neu divider"). Here it goes after the read-position event whenever that event is
     /// loaded and a message from someone else follows it, which is the SDK's own rule.
     private func insertReadMarkerIfMissing(into items: inout [RoomTimelineItemProtocol]) {
-        switch timelineKind {
-        case .live, .detached: break
-        default: return
+        // Above the first new message as the screen opened, for the whole visit (ios#551).
+        guard let place = visitPlace else { return }
+        if ChatVisits.shared.visits[place] != nil {
+            items.removeAll { $0 is ReadMarkerRoomTimelineItem }
+            if let line = ChatVisits.shared.line(in: place), let index = items.firstIndex(where: { $0.id.eventID == line }) {
+                items.insert(ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("iphoneblog-read-marker"))), at: index)
+            }
+            return
         }
+        if case .thread = timelineKind { return }
         guard !items.contains(where: { $0 is ReadMarkerRoomTimelineItem }),
               // SDK 26.12: the timeline's marker, the closest visible event at or before m.fully_read.
               let fullyRead = activeTimeline.fullyReadEventID,

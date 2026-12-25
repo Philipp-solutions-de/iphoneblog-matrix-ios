@@ -26,6 +26,11 @@ final class ChatSession: ObservableObject, ChatHost {
     let threadMarks = ThreadMarks()
     /// Blog articles read here or on the web: the dots on the Blog list (ArticleReads, ios#414).
     let articleReads = ArticleReads()
+    /// Rooms marked "ungelesen" (RoomMarks).
+    private(set) lazy var roomMarks = RoomMarks { [weak self] roomID, marked in
+        guard let room = try self?.client.getRoom(roomId: roomID) else { throw URLError(.resourceUnavailable) }
+        try await room.setUnreadFlag(newValue: marked)
+    }
     let notificationPrefs = NotificationPrefs()
     let router: Router
     /// The Blog room and whether this person may use #one-Chat; set once sync runs.
@@ -83,6 +88,9 @@ final class ChatSession: ObservableObject, ChatHost {
         return try await api("POST", HiddenNews.path, body: body)
     }, recount: { [weak self] in self?.refreshServerCounts() })
 
+    /// New and read: the marks' data and the one sender of receipts (ChatSession+News, ios#551).
+    private(set) lazy var news = SessionNews(session: self)
+
     private var syncService: SyncService?
     private var stateHandle: TaskHandle?
     private var pushToken: Data?
@@ -92,6 +100,7 @@ final class ChatSession: ObservableObject, ChatHost {
         self.client = client
         self.router = router
         userID = try client.userId()
+        rooms.marks = roomMarks
         AvatarStore.shared.client = client
         foregroundWatch = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
                                                                  object: nil, queue: .main) { [weak self] _ in
@@ -158,6 +167,7 @@ final class ChatSession: ObservableObject, ChatHost {
         threadMarks.attach(to: self)
         forYou.attach(to: self)
         notificationPrefs.attach(to: self)
+        news.attach()
         // Pushes read elsewhere leave the lock screen (ios#417).
         readPushes.attach(roomsChanged: rooms.$rooms.map { _ in () }.eraseToAnyPublisher())
         // The #one rooms, the bots, the name and the picture load beside the screens, not before
@@ -169,6 +179,8 @@ final class ChatSession: ObservableObject, ChatHost {
             await loadOneRooms()
             saveWarmStart()
             StartTrace.fresh()
+            // The marks' own request, once everything the first screen shows is there.
+            news.start()
         }
         Task { [weak self] in
             guard let self else { return }
@@ -235,6 +247,7 @@ final class ChatSession: ObservableObject, ChatHost {
         inForeground = false
         restartTask?.cancel()
         restartTask = nil
+        news.setInFront(false)
         await syncService?.stop()
     }
 
@@ -247,6 +260,7 @@ final class ChatSession: ObservableObject, ChatHost {
         mentions.reload()
         // The web may have marked a thread "ungelesen" meanwhile.
         threadMarks.reload()
+        news.setInFront(true)
         // Another device may have switched a thread's notifications (hub#197).
         Task { await notificationPrefs.readThreads() }
     }
@@ -599,6 +613,7 @@ final class ChatSession: ObservableObject, ChatHost {
 
     func stop() async {
         stopped = true
+        news.stop()
         readPushes.detach()
         articleReads.stop()
         SavedVideos.shared.detach(from: self)
@@ -673,7 +688,7 @@ final class ChatSession: ObservableObject, ChatHost {
         case .thread(let roomID, let root, let eventID):
             // The thread opens on the linked reply, not where the reader stopped.
             if !router.isOnScreen(roomID: roomID, threadRootEventID: root) {
-                ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID)
+                ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: root, eventID: eventID, isNews: false)
             }
             router.open(.thread(.init(roomID: roomID, rootEventID: root)))
         case .discussion(let root):
@@ -702,12 +717,6 @@ final class ChatSession: ObservableObject, ChatHost {
 
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
         router.isOnScreen(roomID: roomID, threadRootEventID: threadRootEventID)
-    }
-
-    func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
-        if threadRootEventID == nil {
-            Task { await catchUpUnthreadedReceipt(roomID: roomID, eventID: eventID, isPrivate: isPrivate) }
-        }
     }
 
     // MARK: The app icon's badge (ChatSession+Badge)

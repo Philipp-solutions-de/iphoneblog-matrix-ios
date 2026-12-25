@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 
 /// The tab bar (preview 1): Blog, #one-Chat, @Mentions (signed in only), Ich.
@@ -74,7 +75,7 @@ struct MainView: View {
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge)"))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.threadsMark)", threadsMarked: router.threadsMark != .none))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
@@ -182,27 +183,7 @@ struct MainView: View {
         }
         .animation(.default, value: router.notice)
         #if DEBUG
-        // UI tests read Für dich's badge and the number written on the icon here: iOS 26's tab bar does not expose them
-        // (IPHONEBLOG_EXPOSE_BADGES=1; debug builds only).
-        .overlay(alignment: .topLeading) {
-            if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
-                Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
-                    .font(.system(size: 1)).opacity(0.02)
-                    .accessibilityIdentifier("debug.badges")
-            }
-        }
-        // What the Picture in Picture window's "back to the app" does, a button of the system's
-        // that the simulators do not offer everywhere: the UI test posts this notification
-        // (IPHONEBLOG_EXPOSE_RESTORE=1).
-        .onAppear {
-            guard TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") else { return }
-            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-                Task { @MainActor in
-                    guard let episode = EpisodePlayers.shared.nowPlaying?.episode else { return }
-                    EpisodePlayers.shared.restore?(episode, .chat)
-                }
-            }, "de.iphoneblog.ui-test.restore" as CFString, nil, .deliverImmediately)
-        }
+        .modifier(ShownToUITests(router: router))
         #endif
     }
 
@@ -231,12 +212,17 @@ struct MainView: View {
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
             if let session, router.wide {
-                Tab(Self.roomForBadge("Foyer", wide: true), systemImage: "sofa", value: Router.Tab.foyer) {
+                // Foyer has no badge: in portrait its room goes to Threads' mark when there is one,
+                // else "Für dich" had no place in the bar (ios#551).
+                Tab(Self.roomForBadge("Foyer", wide: router.threadsMark == .none), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
-                Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: Router.Tab.threads) {
+                Tab(Self.roomForBadge("Threads", wide: router.threadsMark != .none), systemImage: "bubble.left.and.text.bubble.right",
+                    value: Router.Tab.threads) {
                     LazyTab(.threads, router: router) { ThreadsTab(router: router, session: session) }
                 }
+                .badge(Self.badge(router.threadsMark))
+                .accessibilityLabel(NewsMark.spoken("Threads", router.threadsMark))
             } else {
                 Tab("one", systemImage: "number", value: Router.Tab.chat) {
                     LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
@@ -297,6 +283,16 @@ struct MainView: View {
     /// as Apple's own iPad apps do, instead of the word "Suche" that overflowed the top bar.
     private static var searchAsRole: Bool { true }
 
+    /// The Threads tab's mark: the mentions' number, or an empty badge as the dot, both red
+    /// (TabBadgeTint).
+    static func badge(_ mark: ChatNews.Mark) -> Text? {
+        switch mark {
+        case .none: nil
+        case .dot: Text(verbatim: " ")
+        case .mentions(let count): Text(verbatim: NewsMark.count(count))
+        }
+    }
+
     /// The iPad's top tab bar pins a badge to its label's corner, where it touches the next tab;
     /// it has no setting for the room. An en space after the title gives the pill that room
     /// (Thorsten, 2026-12-10). VoiceOver reads past it.
@@ -338,6 +334,55 @@ struct MainView: View {
 
     /// #one-Chat counts unread messages in the channel, for members.
 }
+
+#if DEBUG
+/// What UI tests read or ask for, since the screen does not offer it (debug builds only). A
+/// modifier of its own: in `body` the chain got too long for the compiler on a slow Mac.
+private struct ShownToUITests: ViewModifier {
+    @ObservedObject var router: Router
+
+    func body(content: Content) -> some View {
+        content
+            // Für dich's badge and the number written on the icon: iOS 26's tab bar does not
+            // expose them (IPHONEBLOG_EXPOSE_BADGES=1).
+            .overlay(alignment: .topLeading) {
+                if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
+                    Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
+                        .font(.system(size: 1)).opacity(0.02)
+                        .accessibilityIdentifier("debug.badges")
+                }
+            }
+            // Which messages have lit up, and how often: the light is gone before a test can look
+            // (IPHONEBLOG_EXPOSE_LIGHTS=1).
+            .overlay(alignment: .topLeading) {
+                if TestSwitches.isOn("IPHONEBLOG_EXPOSE_LIGHTS") {
+                    Text(Self.lights(ChatJumpLight.shared.lit))
+                        .font(.system(size: 1)).lineLimit(1).frame(maxWidth: 100).opacity(0.02)
+                        .accessibilityIdentifier("debug.lights")
+                }
+            }
+            // What the Picture in Picture window's "back to the app" does, a button of the system's
+            // that the simulators do not offer everywhere: the UI test posts this notification
+            // (IPHONEBLOG_EXPOSE_RESTORE=1).
+            .onAppear(perform: listenForRestore)
+    }
+
+    private static func lights(_ lit: [String: Int]) -> String {
+        let pairs: [String] = lit.map { (id: String, times: Int) -> String in "\(id)=\(times)" }
+        return "lit " + pairs.sorted().joined(separator: " ")
+    }
+
+    private func listenForRestore() {
+        guard TestSwitches.isOn("IPHONEBLOG_EXPOSE_RESTORE") else { return }
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Task { @MainActor in
+                guard let episode = EpisodePlayers.shared.nowPlaying?.episode else { return }
+                EpisodePlayers.shared.restore?(episode, .chat)
+            }
+        }, "de.iphoneblog.ui-test.restore" as CFString, nil, .deliverImmediately)
+    }
+}
+#endif
 
 /// A tab's screens, built the first time the tab shows. At launch only the selected tab is
 /// built; the Blog's web view, Für dich and Ich cost about 0.4 s before #one could open a room

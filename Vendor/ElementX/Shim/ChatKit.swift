@@ -44,10 +44,15 @@ public protocol ChatKitHost: AnyObject {
     /// A long press on a sender's name or avatar: "Kontaktdaten an <Name> senden" with this person
     /// (the app shows nothing for the reader's own name).
     func shareContact(userID: String)
-    /// A timeline sent its read receipt: the room, the thread root (nil for the room's own
-    /// timeline), the newest visible event, and whether the receipt was private. The receipt is
-    /// already in `ChatKitReadState` (ios#412); the app sends the unthreaded receipt after it.
+    /// The reader saw a timeline up to here: the room, the thread root (nil for the room's own
+    /// timeline), the newest event seen, and whether its receipt is private. The app sends the
+    /// receipt (ios#551) and shows it read at once (`ChatKitReadState`).
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
+    /// A room was opened: its "ungelesen" mark goes. `isMarkedUnread`: the room's own flag.
+    func didOpenRoom(roomID: String, isMarkedUnread: Bool)
+    /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
+    /// `newest`: the thread's latest reply as the list shows it.
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)
     /// Whether this timeline (room, thread root or nil) is the screen the reader sees now: a
     /// timeline kept alive behind another tab or screen sends no read receipt.
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool
@@ -93,6 +98,7 @@ public protocol ChatKitHost: AnyObject {
 public enum ChatKitAccount {
     /// Held for as long as the account is signed in; the app's adapter holds the app weakly.
     static var host: ChatKitHost?
+    @MainActor static weak var session: ChatKitSession?
 
     public static func start(host: ChatKitHost) { self.host = host }
     public static func end() { host = nil }
@@ -184,6 +190,7 @@ public final class ChatKitSession {
         emojiProvider = EmojiProvider(userSettings: settings)
         EmojiCodes.load(from: emojiProvider)
         timelineControllerFactory = TimelineControllerFactory(userSettings: settings)
+        ChatKitAccount.session = self
     }
 
     /// A channel or direct message: its timeline with threads, reactions, replies and the composer.
@@ -195,16 +202,20 @@ public final class ChatKitSession {
             ChatOpenTrace.mark("proxy")
             // Opening a room marked "ungelesen" takes its mark away, as the web does and as opening
             // a thread takes the thread's (#415).
-            if roomProxy.infoPublisher.value.isMarkedUnread {
-                Task { _ = await roomProxy.flagAsUnread(false) }
-            }
-            let firstUnread = await ChatReadStart.room(client: clientProxy.client, roomID: roomID, ownUserID: clientProxy.userID)
+            ChatKitAccount.host?.didOpenRoom(roomID: roomID, isMarkedUnread: roomProxy.infoPublisher.value.isMarkedUnread)
+            let start = await ChatReadStart.room(client: clientProxy.client, roomID: roomID, ownUserID: clientProxy.userID)
             ChatOpenTrace.mark("first unread")
-            let coordinator = ChatRoomCoordinator(session: self, roomProxy: roomProxy, firstUnread: firstUnread,
+            let coordinator = ChatRoomCoordinator(session: self, roomProxy: roomProxy, start: start,
                                                   presenter: presenter, host: host)
             ChatOpenTrace.mark("coordinator")
             return coordinator
         })
+    }
+
+    /// Where a room or a thread opens, asked again ("Zum ersten Neuen").
+    func start(of place: ChatNewsStore.Place) async -> ChatReadStart.Start {
+        if let root = place.root { return await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root) }
+        return await ChatReadStart.room(client: clientProxy.client, roomID: place.roomID, ownUserID: clientProxy.userID)
     }
 
     /// One thread: the first message on top, its replies below, a composer that answers in it.
@@ -226,10 +237,11 @@ public final class ChatKitSession {
     }
 
     /// Shows a message in its room's timeline, in context (a search result's tap); with a thread
-    /// root, the reply in that thread's screen when it opens next (a link to a reply, or the
-    /// thread's first new reply, which goes to the top).
-    public func focus(roomID: String, eventID: String, threadRootEventID: String? = nil, isFirstNew: Bool = false) {
-        ChatFocusRequests.shared.pending = .init(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isFirstNew: isFirstNew)
+    /// root, the reply in that thread's screen when it opens next (a link to a reply).
+    /// `isNews`: from a notification or Für dich, so it reads up to there (C27); a search hit or a
+    /// link reads nothing (C26).
+    public func focus(roomID: String, eventID: String, threadRootEventID: String? = nil, isNews: Bool = false) {
+        ChatFocusRequests.shared.pending = .init(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isNews: isNews)
     }
 
     /// The "Threads" row for the top of a channel: your threads with news, counted.
@@ -266,12 +278,6 @@ public final class ChatKitSession {
             .eraseToAnyPublisher()
     }
 
-    /// The first reply in this thread the reader has not read yet ("Für dich", issue 240), or
-    /// nil. Ask before the thread opens: opening marks it seen.
-    public func firstNewReply(roomID: String, rootEventID: String) async -> String? {
-        await ChatThreadActivity.shared.firstNewReply(roomID: roomID, rootEventID: rootEventID)
-    }
-
     /// Für dich shows: the receipts of threads that look unread are looked up again, so a thread
     /// read on the web or another device shows read here (hub#54).
     public func refreshThreadReads() {
@@ -285,7 +291,7 @@ public final class ChatKitSession {
         let model = threadsModel
         let keys = Set(threads.map { ChatThreadActivity.key($0.roomID, $0.rootEventID) })
         let entries = model.entries.filter { keys.contains($0.id) }
-        Task { for entry in entries { await model.markRead(entry) } }
+        entries.forEach(model.markRead)
     }
 
     /// The room from the room list service. Right after a sign-in, sliding sync may not have
@@ -430,6 +436,18 @@ public enum ChatThreadCount {
         new(replies, ownUserID: ownUserID, readUpTo: readUpTo, followed: followed)
             .filter { $0.eventID != nil }
             .min { $0.date < $1.date }?.eventID
+    }
+
+    /// Where a thread opens by the newest replies fetched, `total` of them in all.
+    public nonisolated enum Start: Equatable { case at(String), end, unknown }
+
+    public static func start(_ replies: [Reply], total: Int, ownUserID: String, readUpTo: Date?) -> Start {
+        guard let first = firstNew(replies, ownUserID: ownUserID, readUpTo: readUpTo, followed: true) else { return .end }
+        // New from the oldest one fetched on: older ones, not fetched, can be new too.
+        let lastOwn = replies.filter { $0.senderID == ownUserID }.map(\.date).max()
+        let read = [readUpTo, lastOwn].compactMap { $0 }.max()
+        let reachesRead = read.map { read in replies.contains { $0.date <= read } } ?? false
+        return replies.count < total && !reachesRead ? .unknown : .at(first)
     }
 
     private static func new(_ replies: [Reply], ownUserID: String, readUpTo: Date?, followed: Bool) -> [Reply] {

@@ -6,6 +6,7 @@ import XCTest
 final class ThreadsUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
+        TestServer.startWithAllRead()
     }
 
     /// `hub`: start on #one's hub (its Threads row); otherwise a run in #one lands in Chat.
@@ -304,9 +305,9 @@ final class ThreadsUITests: XCTestCase {
         attach(app, "threads-list-named-and-unnamed")
     }
 
-    /// Chat › Threads lists every named thread, also one you never wrote in; an unnamed thread
-    /// of others stays out (Thorsten, 2026-12-04, "Gleiche Logik in App und Web").
-    func testThreadsListShowsEveryNamedThread() throws {
+    /// Chat › Threads lists every thread, also one you never wrote in, named or not: one left out
+    /// would mark its room with nothing to find (ios#551, C2, C17).
+    func testThreadsListShowsEveryThread() throws {
         let anna = try TestServer.signIn(2)
         addTeardownBlock { anna.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
@@ -323,9 +324,9 @@ final class ThreadsUITests: XCTestCase {
         threads.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Annas Thema \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "a named thread of others is not in Threads")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fremd ohne Namen \(stamp)")).firstMatch.exists,
-                       "an unnamed thread of others is in Threads")
-        attach(app, "threads-every-named")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fremd ohne Namen \(stamp)")).firstMatch.waitForExistence(timeout: 20),
+                      "an unnamed thread of others is not in Threads")
+        attach(app, "threads-every-thread")
     }
 
     /// "Meine" of a member who has not written in a thread says what belongs there, and lets the
@@ -432,7 +433,12 @@ final class ThreadsUITests: XCTestCase {
         let hidden = try XCTUnwrap(me.accountData("de.iphoneblog.hidden_threads"), "nothing hidden in the account data")
         XCTAssertTrue((hidden["hidden"] as? [[String: Any]] ?? []).contains { $0["event_id"] as? String == older }, "\(hidden)")
         let section = app.descendants(matching: .any)["threads.section.hidden"]
-        XCTAssertTrue(section.waitForExistence(timeout: 5), "no section Ausgeblendet")
+        // At the end of the list, which draws only what is near the screen.
+        if !section.waitForExistence(timeout: 5) {
+            print("Ausgeblendet is not drawn yet; rows: \(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'thread.'")).allElementsBoundByIndex.map { "\($0.identifier) \(Int($0.frame.minY))" })")
+            for _ in 0..<8 where !section.exists { app.swipeUp() }
+        }
+        XCTAssertTrue(section.exists, "no section Ausgeblendet")
         if !row.exists { section.tap() }
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the hidden thread is not under Ausgeblendet")
         XCTAssertEqual(row.value as? String, "ausgeblendet")
@@ -442,6 +448,8 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(unhide.waitForExistence(timeout: 5), "no Einblenden in the long press menu")
         unhide.tap()
         let shown = NSPredicate(format: "value != %@", "ausgeblendet")
+        // Back among the newest, which can be above what shows.
+        for _ in 0..<8 where !row.exists { app.swipeDown() }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: shown, object: row)], timeout: 15), .completed,
                        "Einblenden did not show it again")
 

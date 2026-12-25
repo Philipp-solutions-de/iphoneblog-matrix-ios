@@ -8,6 +8,7 @@ import XCTest
 final class ForYouBackUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
+        TestServer.startWithAllRead()
     }
 
     private func launch(_ extra: [String: String]) throws -> XCUIApplication {

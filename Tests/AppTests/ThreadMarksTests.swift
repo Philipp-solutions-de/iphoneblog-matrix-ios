@@ -41,5 +41,27 @@ final class ThreadMarksTests: XCTestCase {
         XCTAssertEqual(ThreadMarks.path(userID: "@me:x.de", roomID: "!a/b?c")?.contains("%21a%2Fb%3Fc"), true)
     }
 
+    /// C41 (ios#551): marking read fails, so the thread's mark comes back, and the reader is told,
+    /// as for "ungelesen".
+    func testC41AFailedMarkingComesBackWithANotice() async {
+        for flag in [true, false] {
+            var notices: [String] = [], fails = false
+            let marks = ThreadMarks()
+            let stored = try? JSONSerialization.data(withJSONObject: ["roots": flag ? [String]() : ["$a"]])
+            marks.attach(.init(userID: "@me:x", api: { method, _, _ in
+                if method == "PUT", fails { throw URLError(.notConnectedToInternet) }
+                return method == "GET" ? stored ?? Data() : Data("{}".utf8)
+            }, notice: { notices.append($0) }))
+            if !flag {
+                await marks.set(roomID: "!r:x", root: "$a", marked: true)
+                XCTAssertTrue(marks.isMarked(roomID: "!r:x", root: "$a"))
+            }
+            fails = true
+            await marks.set(roomID: "!r:x", root: "$a", marked: flag)
+            XCTAssertEqual(marks.isMarked(roomID: "!r:x", root: "$a"), !flag, "the mark is as before, marking \(flag)")
+            XCTAssertEqual(notices.count, 1, "the reader is told, marking \(flag)")
+        }
+    }
+
     // Für dich's count no longer takes marks (a mark is Neu, ios#413): ForYouCountTests.
 }

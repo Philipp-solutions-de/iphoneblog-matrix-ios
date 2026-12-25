@@ -31,7 +31,7 @@ final class ReceiptsUITests: XCTestCase {
         add(shot)
     }
 
-    func testRoomReadToTheEndMovesTheUnthreadedReceipt() throws {
+    func testRoomReadToTheEndMovesTheRoomsReceipt() throws {
         let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
         defer { me.signOut(); other.signOut() }
         let stamp = Int(Date().timeIntervalSince1970)
@@ -45,9 +45,9 @@ final class ReceiptsUITests: XCTestCase {
 
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "room did not open")
-        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: room, thread: nil)) == last },
-                      "the unthreaded receipt did not move to the newest message")
-        XCTAssertEqual(try storedReceipt(me.userID, in: room, thread: "main"), last, "the main receipt is not on the newest message")
+        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: room, thread: "main")) == last },
+                      "the room's receipt did not move to the newest message")
+        XCTAssertEqual(try storedReceipt(me.userID, in: room, thread: nil), before, "reading the room read its threads too (C12)")
     }
 
     /// Philip's #bugs (2026-11-18): a room rule "notify" counts every event, and a reaction's
@@ -74,8 +74,8 @@ final class ReceiptsUITests: XCTestCase {
 
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "room did not open")
-        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: room, thread: nil)) == redaction },
-                      "the unthreaded receipt is not on the redaction after the last message")
+        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: room, thread: "main")) == redaction },
+                      "the room's receipt is not on the redaction after the last message")
         XCTAssertTrue(waitFor(30) { (try? me.notificationCount(in: room)) == 0 },
                       "the server still counts the room: \((try? me.notificationCount(in: room)) ?? -1), main receipt \((try? self.storedReceipt(me.userID, in: room, thread: "main")) ?? "none"), last \(last), redaction \(redaction)")
     }
@@ -115,6 +115,47 @@ final class ReceiptsUITests: XCTestCase {
         let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(first)"])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "thread did not open")
         sleep(8)
+        let refused = try refusedReceipts(log, from: offset)
+        XCTAssertTrue(refused.isEmpty, "the server refused receipts:\n" + refused.joined(separator: "\n"))
+    }
+
+    /// C12, C28 (ios#551): a room read to its end sends its own receipt, "main", and no unthreaded
+    /// one, which would read the replies in its threads that nobody saw.
+    func testC28ARoomReadToItsEndSendsTheMainReceiptAlone() throws {
+        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
+        defer { me.signOut(); other.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let before = try other.send("Quittung vorher D \(stamp)", in: room)
+        try me.readReceipt(before, in: room, thread: nil)
+        let root = try other.send("Quittung Wurzel D \(stamp)", in: room)
+        let reply = try other.send("Quittung Antwort D \(stamp)", in: room, thread: root)
+        let last = try other.send("Quittung letzte D \(stamp)", in: room)
+
+        _ = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
+        XCTAssertTrue(waitFor(120) { (try? self.storedReceipt(me.userID, in: room, thread: "main")) == last },
+                      "the room's receipt is not on its newest message")
+        sleep(5) // an unthreaded receipt would follow the main one within a second
+        XCTAssertEqual(try storedReceipt(me.userID, in: room, thread: nil), before, "the room sent an unthreaded receipt")
+        XCTAssertNil(try storedReceipt(me.userID, in: room, thread: root), "the room sent a receipt for its thread")
+        XCTAssertFalse(try me.receiptsCover(reply, in: room, thread: root), "a reply nobody saw is read")
+    }
+
+    /// A message without replies, opened as a thread: the first post is no part of a thread yet, so
+    /// the server refuses a receipt that names one (400). The post belongs to the room (ios#551).
+    func testAMessageWithoutRepliesOpenedAsAThreadSendsNoReceiptTheServerRefuses() throws {
+        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
+        defer { me.signOut(); other.signOut() }
+        let log = try XCTUnwrap(env["IPHONEBLOG_TEST_SYNAPSE_LOG"], "no IPHONEBLOG_TEST_SYNAPSE_LOG")
+        // The room is read up to the post before, so the first post is the next to read.
+        try me.readReceipt(try other.send("Quittung davor \(Int(Date().timeIntervalSince1970))", in: room), in: room, thread: "main")
+        let root = try other.send("Quittung ohne Antwort \(Int(Date().timeIntervalSince1970))", in: room)
+        let offset = (try? FileManager.default.attributesOfItem(atPath: log)[.size] as? Int) ?? 0
+
+        let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "thread did not open")
+        // It is read, so a receipt went out: silence alone would prove nothing.
+        XCTAssertTrue(waitFor(30) { (try? self.storedReceipt(me.userID, in: self.room, thread: "main")) == root }, "the first post seen is not read")
+        sleep(3)
         let refused = try refusedReceipts(log, from: offset)
         XCTAssertTrue(refused.isEmpty, "the server refused receipts:\n" + refused.joined(separator: "\n"))
     }

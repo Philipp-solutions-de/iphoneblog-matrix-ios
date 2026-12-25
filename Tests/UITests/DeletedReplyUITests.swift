@@ -4,7 +4,10 @@ import XCTest
 /// 2026-12-04: "Achte mal auf den Post den ich lösche und was passiert wenn ich den Thread nach dem
 /// löschen erneut öffne"). The app's book of sent replies kept it, and showed its text again.
 final class DeletedReplyUITests: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
+    override func setUp() {
+        continueAfterFailure = false
+        TestServer.startWithAllRead()
+    }
 
     func testADeletedReplyDoesNotComeBack() throws {
         let me = try TestServer.signIn(1)

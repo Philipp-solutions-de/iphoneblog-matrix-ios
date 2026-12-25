@@ -126,7 +126,12 @@ class TimelineTableViewController: UIViewController {
     /// The focussed event if navigating to an event permalink within the room.
     var focussedEvent: TimelineState.FocussedEvent? {
         didSet {
-            guard let focussedEvent, focussedEvent.appearance != .hasAppeared else { return }
+            guard let focussedEvent else { return }
+            guard focussedEvent.appearance != .hasAppeared else {
+                // iPhoneBlog: the room stands where it opened. After the asks still waiting in line.
+                DispatchQueue.main.async { ChatReadStart.shared.settled(focussedEvent.eventID) }
+                return
+            }
             scrollToItem(eventID: focussedEvent.eventID, animated: focussedEvent.appearance == .animated)
         }
     }
@@ -187,6 +192,15 @@ class TimelineTableViewController: UIViewController {
     private lazy var jump = ChatJump(tableView: tableView, hasCards: !coordinator.context.viewState.timelineKind.isThread) { [weak self] eventID in
         guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
         return dataSource?.indexPath(for: key)
+    } bars: { [weak self] in
+        guard let self else { return (0, 0) }
+        return (max(topOverlayInset, view.safeAreaInsets.top), max(tableView.contentInset.top, view.safeAreaInsets.bottom))
+    }
+    
+    /// iPhoneBlog: what of this timeline the reader has seen (ios#551).
+    private lazy var visit = ChatVisit(tableView: tableView, controller: self, coordinator: coordinator) { [weak self] indexPath in
+        guard let self, let id = dataSource?.itemIdentifier(for: indexPath) else { return nil }
+        return timelineItemsDictionary[id]
     } bars: { [weak self] in
         guard let self else { return (0, 0) }
         return (max(topOverlayInset, view.safeAreaInsets.top), max(tableView.contentInset.top, view.safeAreaInsets.bottom))
@@ -523,6 +537,7 @@ class TimelineTableViewController: UIViewController {
             return
         }
         jump.cancel()
+        visit.leaves()
         tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
         scrollDirectionPublisher.send(.bottom)
     }
@@ -536,6 +551,7 @@ class TimelineTableViewController: UIViewController {
             return
         }
         jump.cancel()
+        visit.leaves()
         tableView.scrollToRow(at: IndexPath(item: tableView.numberOfRows(inSection: 1) - 1, section: 1), at: .bottom, animated: animated)
         scrollDirectionPublisher.send(.top)
     }
@@ -547,6 +563,7 @@ class TimelineTableViewController: UIViewController {
         DispatchQueue.main.async { [weak self] in
             guard let self, let indexPath = dataSource?.indexPath(for: uniqueID) else { return }
             jump.cancel()
+            visit.leaves()
             tableView.scrollToRow(at: indexPath, at: .middle, animated: animated)
         }
     }
@@ -555,6 +572,7 @@ class TimelineTableViewController: UIViewController {
     private func scrollToItem(eventID: String, animated: Bool) {
         DispatchQueue.main.async { [weak self] in // Fixes #2805
             guard let self else { return }
+            guard !visit.isLate(eventID) else { return } // iPhoneBlog: the reader went to the end meanwhile
             if let kvPair = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID }),
                let indexPath = dataSource?.indexPath(for: kvPair.key) {
                 // iPhoneBlog: the first unread message goes to the visual top (ChatReadStart), any
@@ -563,8 +581,9 @@ class TimelineTableViewController: UIViewController {
                     jump.cancel()
                     tableView.scrollToRow(at: indexPath, at: .bottom, animated: animated)
                     settleStart(eventID: eventID)
-                    if ChatReadStart.shared.startLightsUp(eventID) { ChatJumpLight.shared.land(on: eventID) }
+                    visit.starts(at: eventID)
                 } else {
+                    visit.leaves()
                     jump.go(to: eventID, animated: animated)
                 }
                 coordinator.send(viewAction: .scrolledToFocussedItem)
@@ -578,18 +597,16 @@ class TimelineTableViewController: UIViewController {
         }
     }
     
-    /// iPhoneBlog: the start message's top edge right under the bar floating over the timeline.
+    /// iPhoneBlog: the last read message right under the bar floating over the timeline, the start
+    /// message below it (ios#551).
     /// `scrollToRow` stops at the adjusted inset, and the flipped table adds the safe area at the
     /// screen's bottom (the tab bar) to it at the visual top: the message sat 83 pt, two or three
     /// rows, below the bar. Again on the next run loop, once the rows below it are laid out.
-    private func settleStart(eventID: String) {
+    func settleStart(eventID: String) {
         let settle = { [weak self] in
-            guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
-                  let indexPath = dataSource?.indexPath(for: key) else { return }
+            guard let self else { return }
             tableView.layoutIfNeeded()
-            let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
-            let delta = row.minY - max(topOverlayInset, view.safeAreaInsets.top)
-            guard abs(delta) > 0.5 else { return }
+            guard let delta = startDelta(eventID: eventID), abs(delta) > 0.5 else { return }
             let inset = tableView.adjustedContentInset
             let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
             tableView.contentOffset.y = min(max(tableView.contentOffset.y - delta, -inset.top), highest)
@@ -599,6 +616,14 @@ class TimelineTableViewController: UIViewController {
         DispatchQueue.main.async { settle() }
     }
     
+    /// How far below its place the start message stands.
+    private func startDelta(eventID: String) -> CGFloat? {
+        guard let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
+              let indexPath = dataSource?.indexPath(for: key) else { return nil }
+        let row = tableView.convert(tableView.rectForRow(at: indexPath), to: view)
+        return row.minY - max(topOverlayInset, view.safeAreaInsets.top) - visit.lead(above: indexPath)
+    }
+
     /// Checks whether or not pagination is needed in either direction and requests one if so.
     ///
     /// **Note:** Prefer not to call this directly, instead using ``paginatePublisher`` to throttle requests.
@@ -637,23 +662,9 @@ class TimelineTableViewController: UIViewController {
         }
     }
     
+    /// iPhoneBlog: the visit looks once the list rests, and reads only what was seen (ChatVisit).
     private func sendLastVisibleItemReadReceipt() {
-        // Find the last visible timeline item and send a read receipt for it
-        guard let visibleIndexPaths = tableView.indexPathsForVisibleRows else {
-            return
-        }
-        
-        // These are already in reverse order because the table view is flipped
-        for indexPath in visibleIndexPaths {
-            if let visibleItemUniqueID = dataSource?.itemIdentifier(for: indexPath),
-               let visibleItemID = timelineItemsDictionary[visibleItemUniqueID]?.identifier,
-               // iphoneblog: the newest visible *event*. A virtual row at the end (a day line, a
-               // marker) has no event to receipt, and the receipt then went nowhere (ios#337).
-               visibleItemID.eventID != nil {
-                coordinator.send(viewAction: .sendReadReceiptIfNeeded(visibleItemID))
-                return
-            }
-        }
+        visit.look()
     }
 }
 
@@ -720,6 +731,11 @@ extension TimelineTableViewController: UITableViewDelegate {
     
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         jump.cancel()
+        visit.scrolled()
+        // iPhoneBlog: a finger on the list ends the opening; a late change no longer moves it back.
+        if let focussedEvent, ChatReadStart.shared.isSettling(focussedEvent.eventID) {
+            self.focussedEvent?.appearance = .hasAppeared
+        }
         isDraggingScrollView = true
         scrollViewIsScrolling = true
     }
@@ -786,6 +802,7 @@ extension TimelineTableViewController {
                let indexPath = dataSource?.indexPath(for: uniqueID) {
                 // The table view is flipped, so .bottom aligns the cell to the visual top.
                 jump.cancel()
+                visit.leaves()
                 tableView.scrollToRow(at: indexPath, at: .bottom, animated: true)
                 return
             }

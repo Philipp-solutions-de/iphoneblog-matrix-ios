@@ -20,6 +20,14 @@ public enum ReadThread: Hashable, Sendable {
     /// A thread root, or the room's timeline for nil.
     public init(root: String?) { self = root.map(ReadThread.thread) ?? .main }
 
+    public init(_ scope: ChatNews.Scope) {
+        self = switch scope {
+        case .main: .main
+        case .thread(let root): .thread(root)
+        case .unthreaded: .unthreaded
+        }
+    }
+
     var name: String {
         switch self {
         case .main: "main"
@@ -139,6 +147,12 @@ public final class ReadState: ObservableObject {
         return newest.flatMap { events[$0.key] }
     }
 
+    /// One receipt alone, for the marks (ChatNewsStore): how far it reads, and its event where known.
+    public func readUpTo(roomID: String, scope: ChatNews.Scope) -> (date: Date, event: String?)? {
+        let thread = ReadThread(scope)
+        return mark(roomID, thread).map { ($0, events[Self.key(roomID, thread)]) }
+    }
+
     private func mark(_ roomID: String, _ thread: ReadThread) -> Date? {
         let key = Self.key(roomID, thread)
         if let known = marks[key] { return known }
@@ -176,6 +190,9 @@ public final class ReadState: ObservableObject {
     public func noteEventTime(_ eventID: String, _ date: Date) {
         times[eventID] = date
     }
+
+    /// An event's server time where known, without asking.
+    func knownDate(eventID: String) -> Date? { times[eventID] }
 
     /// An event's server time: known, or asked once (a delivered push's event, ReadPushes).
     public func eventDate(roomID: String, eventID: String) async -> Date? {
@@ -233,6 +250,12 @@ public final class ReadState: ObservableObject {
         if pending.thread != .unthreaded {
             Task { await refresh(roomID: pending.roomID, root: root) }
         }
+    }
+
+    /// A receipt from an earlier run that the server refused: what it had set goes, and the sync's
+    /// own answer is asked again.
+    func forget(roomID: String, thread: ReadThread) {
+        failed(Pending(key: Self.key(roomID, thread), previous: nil, roomID: roomID, thread: thread))
     }
 
     // MARK: Storage

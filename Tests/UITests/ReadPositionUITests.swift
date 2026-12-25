@@ -22,7 +22,7 @@ final class ReadPositionUITests: XCTestCase {
 
         var app = launch(room: room)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
-        XCTAssertTrue(waitFor(30) { self.topmost(app, "Lesen", stamp).map { abs($0 - 16) <= 1 } ?? false },
+        XCTAssertTrue(waitFor(30) { self.opensAt(app, "Lesen", firstNew: 16, stamp) },
                       "the room does not open at the first unread message (16), \(shown(app, "Lesen", stamp))")
         XCTAssertFalse(visible(app, "Lesen", 40, stamp), "the room opened at the end")
         let jump = app.buttons["room.jumpToEnd"]
@@ -59,7 +59,7 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 30), "no thread row")
         row.tap()
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
-        XCTAssertTrue(waitFor(30) { self.topmost(app, "Faden", stamp).map { abs($0 - 11) <= 1 } ?? false },
+        XCTAssertTrue(waitFor(30) { self.opensAt(app, "Faden", firstNew: 11, stamp) },
                       "the thread does not open at the first unread reply (11), \(shown(app, "Faden", stamp))")
         XCTAssertFalse(visible(app, "Faden", 40, stamp), "the thread opened at the end")
         let jump = app.buttons["room.jumpToEnd"]
@@ -110,8 +110,11 @@ final class ReadPositionUITests: XCTestCase {
 
         var app = launch(room: room)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
-        XCTAssertTrue(waitFor(30) { self.visible(app, "Marke", 30, stamp) }, "the room does not open at the newest, \(shown(app, "Marke", stamp))")
-        sleep(3) // the receipt for the newest goes out
+        // At the first of them (C19); reading goes to the end.
+        XCTAssertTrue(waitFor(30) { self.visible(app, "Marke", 1, stamp) }, "the room does not open at the first new message, \(shown(app, "Marke", stamp))")
+        app.buttons["room.jumpToEnd"].tap()
+        XCTAssertTrue(waitFor(30) { self.visible(app, "Marke", 30, stamp) }, "Zum Ende springen did not show the newest, \(shown(app, "Marke", stamp))")
+        XCTAssertTrue(waitFor(30) { (try? me.receiptsCover(last, in: room, thread: nil)) == true }, "no receipt for the newest")
         // Leave: another tab; the room goes out of sight.
         let tab = app.tabBars.buttons["Für dich"]
         XCTAssertTrue(tab.waitForExistence(timeout: 30), "no Für dich tab")
@@ -185,6 +188,14 @@ final class ReadPositionUITests: XCTestCase {
 
     private func topmost(_ app: XCUIApplication, _ word: String, _ stamp: Int) -> Int? {
         onScreen(app, word, stamp).first?.number
+    }
+
+    /// C19: the first new message in the upper half, the last read one above it, little before that.
+    private func opensAt(_ app: XCUIApplication, _ word: String, firstNew: Int, _ stamp: Int) -> Bool {
+        let rows = onScreen(app, word, stamp)
+        guard let new = rows.first(where: { $0.number == firstNew }), rows.contains(where: { $0.number == firstNew - 1 }),
+              let top = rows.first?.number else { return false }
+        return top >= firstNew - 3 && new.frame.minY < app.windows.firstMatch.frame.midY
     }
 
     private func visible(_ app: XCUIApplication, _ word: String, _ number: Int, _ stamp: Int) -> Bool {

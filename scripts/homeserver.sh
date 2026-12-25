@@ -190,6 +190,10 @@ seed_test() {
 
     # The same set in the article's thread (Tests/UITests/RichMessagesUITests.swift).
     python3 "$here/scripts/test-rich-messages.py" "$url" "$writer" "$blog" "$root"
+    # The start line for threads never opened (ios#551, C53), as a client that ran before leaves it:
+    # what a test writes before the app's first start then counts as new.
+    curl -fs -X PUT "$url/_matrix/client/v3/user/%40$user%3Alocalhost/account_data/de.iphoneblog.read_base" \
+        -H "Authorization: Bearer $token" -d "{\"ts\":$(date +%s)000}" >/dev/null
     curl -fs -X POST "$url/_matrix/client/v3/logout" -H "Authorization: Bearer $token" >/dev/null
     # A server admin who reads the reports Synapse received (Tests/UITests: "Melden" reaches the server).
     moderator_password="$(openssl rand -hex 16)"

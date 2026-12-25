@@ -25,6 +25,8 @@ extension ChatSession {
 
     private func showBadge(_ items: [MentionsModel.Mention]) {
         let unread = ForYouBadge.count(server: serverCounts, notifications: items, hidden: mentions.hiddenUnread)
+        // The same numbers per conversation: the list leaves out the rooms not in them (ios#556).
+        forYou.setCounted(serverCounts.map { ForYouBadge.perTimeline(server: $0, notifications: items, hidden: mentions.hiddenUnread) })
         if router.forYouBadge != unread { router.forYouBadge = unread }
         setIconBadge(unread)
     }

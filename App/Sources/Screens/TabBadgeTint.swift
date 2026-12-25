@@ -9,16 +9,19 @@ struct TabBadgeTint: UIViewRepresentable {
     let isOne: Bool
     /// The counts shown: a change repaints, as the iPad's bar draws a new badge in its own red.
     var counts = ""
+    /// The iPad: Threads has a mark, chat news and so red (ios#551).
+    var threadsMarked = false
 
     func makeUIView(context: Context) -> TintView { TintView() }
 
     func updateUIView(_ view: TintView, context: Context) {
         view.isOne = isOne
+        view.threadsMarked = threadsMarked
         view.apply()
     }
 
     final class TintView: UIView {
-        var isOne = false
+        var isOne = false, threadsMarked = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -55,13 +58,14 @@ struct TabBadgeTint: UIViewRepresentable {
                 }
                 // The iPad's floating tab bar at the top draws its own badges, red, and takes no
                 // appearance: paint them teal where they stand (Thorsten, 2026-12-10).
-                // Teal always there: the iPad has no #one tab, and the Mediathek shows no count
-                // (Thorsten, 2026-12-10: never iOS's own red). Again over the next seconds, as the
+                // Teal there but for Threads: the iPad has no #one tab, and the Mediathek shows no
+                // count (Thorsten, 2026-12-10: never iOS's own red). Again over the next seconds, as the
                 // bar draws a badge late and animates it in.
                 if LayoutMode.onPad {
                     for delay in [0.0, 0.3, 0.8, 1.6, 3.0] {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak window] in
-                            if let window { Self.paintBadges(in: window, colour: colour) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak window] in
+                            guard let self, let window else { return }
+                            Self.paintBadges(in: window, colour: colour, threads: threadsMarked ? UIColor(Theme.oneRed) : colour)
                         }
                     }
                 }
@@ -73,13 +77,33 @@ struct TabBadgeTint: UIViewRepresentable {
             UIColor(title == Self.oneTitle ? Theme.oneAccent : Theme.badge)
         }
 
-        /// Every view of a badge in the window: its fill in our colour.
-        static func paintBadges(in view: UIView, colour: UIColor) {
-            if String(describing: type(of: view)).localizedCaseInsensitiveContains("badge") {
-                paintFill(of: view, colour: colour)
-                return
+        /// Every badge in the window: its fill in our colour, the one on Threads in `threads`.
+        static func paintBadges(in window: UIView, colour: UIColor, threads: UIColor) {
+            for badge in badges(in: window) {
+                paintFill(of: badge, colour: title(beside: badge)?.hasPrefix("Threads") == true ? threads : colour)
             }
-            view.subviews.forEach { paintBadges(in: $0, colour: colour) }
+        }
+
+        /// The title of the tab a badge stands on: the nearest text around it that is not its own.
+        private static func title(beside badge: UIView) -> String? {
+            func text(in view: UIView) -> String? {
+                if view === badge { return nil }
+                if let text = (view as? UILabel)?.text, !text.isEmpty { return text }
+                return view.subviews.lazy.compactMap(text).first
+            }
+            var around = badge.superview
+            while let view = around {
+                if let title = text(in: view) { return title }
+                around = view.superview
+            }
+            return nil
+        }
+
+        private static func badges(in view: UIView) -> [UIView] {
+            // SwiftUI's hosting views name what they hold, TabBadgeTint too ("…Host<…TabBadgeTint>").
+            let name = String(describing: type(of: view))
+            if name.localizedCaseInsensitiveContains("badge"), !name.contains("<") { return view.isHidden ? [] : [view] }
+            return view.subviews.flatMap(badges)
         }
 
         /// A badge and all it holds: every coloured fill, layer and image in our colour; its text

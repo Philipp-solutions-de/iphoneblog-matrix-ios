@@ -89,7 +89,7 @@ final class FourTabsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         sleep(3) // read up to here
         try other.send("Weitertest \(Int(Date().timeIntervalSince1970))", in: room2)
-        let news = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label BEGINSWITH 'Raum 2,' AND label CONTAINS 'ungelesen'")).firstMatch
+        let news = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label == 'Raum 2, neu'")).firstMatch
         XCTAssertTrue(news.waitForExistence(timeout: 30), "the room bar shows no news for Raum 2")
         XCTAssertFalse(app.buttons["one.next"].exists, "the Weiter bar is back")
         save(app, "room-bar-news")
@@ -239,28 +239,23 @@ final class FourTabsUITests: XCTestCase {
         let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
         let busy = try me.createRoom("Neutest \(stamp)")
         try me.addChild(busy, toSpace: space, order: "y\(stamp)")
-        // The tester has read up to here (m.fully_read, where the divider goes), so what comes
-        // after counts as new.
+        // The tester has read up to here: their own post, and m.fully_read. What comes after is new.
         let hello = try me.send("Hallo", in: busy)
         try me.setFullyRead(hello, in: busy)
         try other.join(busy)
         // Thirty, more than the room's first sync brings: the SDK drew no divider then, and the
-        // app now places it itself (architecture.md, "The Neu divider"); 10 never showed the gap.
+        // app places it itself, above the first new message the room opens on (ios#551, C19).
         for n in 1...30 { try other.send("Neu \(n) \(stamp)", in: busy) }
-        let app = launch(tab: "chat", room: busy)
+        let app = launch(tab: "chat", room: busy, extra: ["IPHONEBLOG_READ_START": "1", "IPHONEBLOG_READ_START_WAIT": "40"])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         sleep(3)
         XCTAssertFalse(app.buttons["room.jumpToUnread"].exists, "the old jump pill is back")
-        // The room is new to the app: its messages and the read position (m.fully_read) arrive
-        // with sync, a moment after it opens. Wait for the messages, then give the divider time
-        // at each swipe; twelve swipes in a row ran out before it came (CI, main 9cb997c).
-        let newest = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Neu 30 \(stamp)")).firstMatch
-        XCTAssertTrue(newest.waitForExistence(timeout: 60), "the new messages did not arrive")
+        let first = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Neu 1 \(stamp)")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 60), "the room did not open on the first new message")
+        // No swipe: the divider is in sight where the room opens, right above that message.
         let marker = app.descendants(matching: .any)["timeline.readMarker"]
-        for _ in 0..<12 where !marker.waitForExistence(timeout: 2) {
-            app.swipeDown(velocity: .slow)
-        }
         XCTAssertTrue(marker.waitForExistence(timeout: 10), "no Neu divider above the first new message")
+        XCTAssertLessThan(marker.frame.minY, first.frame.minY, "the Neu divider is not above the first new message")
         save(app, "neu-divider")
     }
 

@@ -34,10 +34,13 @@ public struct ChatKitStyle {
         public var bot: Color
         /// The send button (and the edit's checkmark): neutral, not the accent (Kyrios, 2026-12-05).
         public var send: Color
+        /// The marks for something new in the chat (NewsMark): red, on every surface.
+        public var news: Color
 
         public init(accent: Color, accentBright: Color, accentSoft: Color, highlight: Color, highlightSoft: Color,
                     ink: Color, ink2: Color, ink3: Color, background: Color, surface: Color, line: Color, avatars: [Color],
-                    bot: Color? = nil, send: Color? = nil) {
+                    bot: Color? = nil, send: Color? = nil, news: Color = .red) {
+            self.news = news
             self.bot = bot ?? accent
             self.send = send ?? accent
             self.accent = accent

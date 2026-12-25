@@ -68,13 +68,16 @@ final class SignInAndRoomListTests: XCTestCase {
             XCTAssertTrue(mention.unread)
             XCTAssertGreaterThanOrEqual(session.mentions.unreadCount, 1)
             // Für dich's badge, with ten messages and more after the mention (a busy channel). It is
-            // the list's number and the icon's (ios#413); the #one tab carries none.
-            let badgeUntil = Date().addingTimeInterval(10)
-            while Date() < badgeUntil, session.router.forYouBadge == 0 {
+            // the number above the list and the icon's (ios#413); the #one tab carries none.
+            // Compared once the server's counts are there: until then the badge is the list's own
+            // number, and the rooms the tests before this one left went unnoticed (ios#556).
+            let badgeUntil = Date().addingTimeInterval(30)
+            while Date() < badgeUntil, session.serverCounts == nil || session.router.forYouBadge == 0 {
                 try await Task.sleep(for: .milliseconds(250))
             }
+            XCTAssertNotNil(session.serverCounts, "no counts from the server")
             XCTAssertGreaterThanOrEqual(session.router.forYouBadge, 1, "Für dich tab has no badge")
-            XCTAssertEqual(session.router.forYouBadge, session.mentions.unreadCount, "badge and list differ")
+            XCTAssertEqual(session.router.forYouBadge, session.forYou.count, "badge and list differ")
             XCTAssertEqual(session.router.iconBadge, session.router.forYouBadge, "icon and badge differ")
         }
 

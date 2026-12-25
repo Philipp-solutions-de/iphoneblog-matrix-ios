@@ -71,6 +71,72 @@ final class CrossClientReadUITests: XCTestCase {
         SharedApp.drop()
     }
 
+    // MARK: - A room and a thread inside it (C42, C43, ios#551)
+
+    /// Read on the web, room first: the room's own receipt leaves its mark, since a thread in it is
+    /// still new; the thread's receipt takes it away. Within seconds, the app only looking on.
+    func testC42RoomAndThreadReadOnTheWebClearHere() throws {
+        let rig = try RedDotsRig(self, room: "Quer Web")
+        let root = try rig.anna.send("Querfaden \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Querantwort \(rig.stamp)", in: rig.room, thread: root)
+        let last = try rig.anna.send("Querende \(rig.stamp)", in: rig.room)
+        let app = rig.launch()
+        let entry = rig.roomEntry(app), threads = rig.threadsEntry(app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 120), "the room is not listed")
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(entry) && RedDotsRig.isMarked(threads) }, "no marks to start with")
+
+        try rig.member.readReceipt(last, in: rig.room, thread: "main")
+        assertStays(for: 8, "the room read on the web took its thread's news with it") { RedDotsRig.isMarked(entry) }
+        try rig.member.readReceipt(reply, in: rig.room, thread: root)
+        XCTAssertTrue(waitUntil(timeout: Self.seconds) { RedDotsRig.isClear(entry) }, "read on the web, still marked here: \(entry.label)")
+        XCTAssertTrue(waitUntil(timeout: Self.seconds) { RedDotsRig.isClear(threads) }, "\"Threads\" is still marked")
+    }
+
+    /// The other direction: the room read here leaves the thread new for the web, the thread read
+    /// here reads it there.
+    func testC42RoomAndThreadReadHereAreReadOnTheWeb() throws {
+        let rig = try RedDotsRig(self, room: "Quer App")
+        let root = try rig.anna.send("Querfaden \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Querantwort \(rig.stamp)", in: rig.room, thread: root)
+        let last = try rig.anna.send("Querende \(rig.stamp)", in: rig.room)
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(waitUntil(timeout: 120) { rig.isRead(last) }, "the room read here is new on the web")
+        assertStays(for: 5, "the room read here read its thread on the web") { rig.isNew(reply, root: root) }
+        let card = app.buttons["thread-row"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30), "no thread card")
+        card.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(reply, root: root) }, "the thread read here is new on the web")
+    }
+
+    /// A thread marked "ungelesen" on the web marks its room and "Threads" here, and unmarked
+    /// there, both go; nobody touches the app.
+    func testC43AThreadMarkedUnreadOnTheWebShowsHere() throws {
+        let rig = try RedDotsRig(self, room: "Quer Marke")
+        let root = try rig.anna.send("Querfaden \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Querantwort \(rig.stamp)", in: rig.room, thread: root)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        try rig.member.readReceipt(reply, in: rig.room, thread: root)
+        let app = rig.launch()
+        let entry = rig.roomEntry(app), threads = rig.threadsEntry(app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 120), "the room is not listed")
+        assertStays(for: 5, "marked with everything read") { RedDotsRig.isClear(entry) }
+
+        let flags = "de.iphoneblog.marked_unread_threads"
+        // As the web chat writes it: the room's entry, then the hint that one changed.
+        func mark(_ roots: [String]) throws {
+            try rig.member.setRoomAccountData(flags, in: rig.room, ["roots": roots])
+            try rig.member.setAccountData("de.iphoneblog.read_hint", ["ts": Int(Date().timeIntervalSince1970 * 1000)])
+        }
+        try mark([root])
+        XCTAssertTrue(waitUntil(timeout: Self.seconds) { RedDotsRig.isMarked(entry) }, "marked unread on the web, no mark on the room here")
+        XCTAssertTrue(waitUntil(timeout: Self.seconds) { RedDotsRig.isMarked(threads) }, "nor on \"Threads\"")
+        try mark([])
+        XCTAssertTrue(waitUntil(timeout: Self.seconds) { RedDotsRig.isClear(entry) }, "unmarked on the web, still marked here")
+    }
+
+    /// "Within seconds" of the case table, with room for a slow Mac.
+    private static let seconds: TimeInterval = 10
+
     // MARK: - Helpers
 
     private struct Badges { let forYou: Int; let icon: Int }

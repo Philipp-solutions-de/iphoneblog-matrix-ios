@@ -80,8 +80,15 @@ final class PushCenter: NSObject, ObservableObject {
             return
         }
         // A push opens where Ich › Chat-Ansicht says, whatever tab was on screen (Router.chatTab).
+        // It opens at the message it was for (ios#551, C27).
+        let eventID = userInfo["event_id"] as? String
         if let threadRoot = userInfo["thread_root"] as? String {
+            if let eventID, let router = session?.router, !router.isOnScreen(roomID: roomID, threadRootEventID: threadRoot) {
+                ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: threadRoot, eventID: eventID, isNews: true)
+            }
             session?.router.open(.thread(.init(roomID: roomID, rootEventID: threadRoot)), from: .outside)
+        } else if let eventID {
+            session?.router.open(.message(roomID: roomID, eventID: eventID), from: .outside)
         } else {
             session?.router.open(.room(roomID), from: .outside)
         }

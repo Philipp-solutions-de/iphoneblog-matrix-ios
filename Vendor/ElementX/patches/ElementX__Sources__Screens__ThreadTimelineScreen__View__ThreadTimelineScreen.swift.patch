@@ -27,19 +27,19 @@
              .navigationBarTitleDisplayMode(.inline)
              .toolbar { toolbar }
              .toolbarBackground(.visible, for: .navigationBar) // Fix the toolbar's background.
-@@ -39,8 +47,9 @@
+@@ -39,16 +47,17 @@
                  }
                  .padding(.top, 13)
              }
 -            .overlay(alignment: .bottomTrailing) {
 -                TimelineScrollButton(isHidden: !timelineContext.viewState.shouldShowScrollToBottomButton) {
+-                    timelineContext.send(viewAction: .scrollToBottom)
+-                }
 +            .overlay(alignment: .bottom) {
-+                // iPhoneBlog: "Zum Ende springen", as in a room (ChatJumpToEndButton).
-+                ChatJumpToEndButton(isHidden: !timelineContext.viewState.shouldShowScrollToBottomButton) {
-                     timelineContext.send(viewAction: .scrollToBottom)
-                 }
++                // iPhoneBlog: "Zum Ende springen" and "Zum ersten Neuen", as in a room.
++                ChatTimelineButtons(context: timelineContext)
              }
-@@ -48,7 +57,9 @@
+             .safeAreaInset(edge: .bottom, spacing: 0) {
                  VStack(spacing: 0) {
                      composer
                          .padding(.top, 8)
@@ -50,7 +50,7 @@
                          .environmentObject(timelineContext)
                          .environment(\.timelineContext, timelineContext)
                          // Make sure the reply header honours the hideTimelineMedia setting too.
-@@ -80,6 +91,7 @@
+@@ -80,6 +89,7 @@
      private var toolbar: some ToolbarContent {
          // .principal + .primaryAction works better than .navigation leading + trailing
          // as the latter disables interaction in the action button for rooms with long names
@@ -58,7 +58,7 @@
          ToolbarItem(placement: .principal) {
              RoomHeaderView(roomName: L10n.commonThread,
                             roomSubtitle: context.viewState.roomTitle,
-@@ -90,6 +102,7 @@
+@@ -90,6 +100,7 @@
                  // There is no action but the iOS 26 designs have it looking like a button.
              }
          }

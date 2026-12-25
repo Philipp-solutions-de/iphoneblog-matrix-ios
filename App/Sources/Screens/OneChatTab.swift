@@ -1,3 +1,4 @@
+import IBChatKit
 import SwiftUI
 
 /// The #one tab for everyone (Thorsten, 2026-11-16): members get the #one rooms; signed
@@ -407,8 +408,8 @@ struct OneRoomView: View {
 /// The #one rooms as pills, tap only (no swipe between rooms), like the category tabs in Apple
 /// Mail (2026-12-06): the open room's pill shows icon and name in teal and takes the rest
 /// of the row; every other room is a light capsule of one width with its icon in grey and, with
-/// news, a dot at the icon's corner. The open one counts its unread, with "@" for a mention and
-/// 99+ as the cap. A room with news scrolled out of sight (many rooms) leaves a teal dot at that edge.
+/// news, the red dot at the icon's corner. The open one has its mark beside the name (NewsMark). A
+/// room with news scrolled out of sight (many rooms) leaves a red dot at that edge.
 ///
 /// Smooth on a tap (Thorsten: "der Resize ruckelt"): every pill's width is computed here, not
 /// measured, so nothing re-measures while it animates; one spring moves the teal capsule
@@ -449,19 +450,17 @@ private struct RoomBar: View {
     /// pill and three others fit on an iPhone (2026-12-08: "four pills, make it fit").
     private static let inactive: ClosedRange<CGFloat> = 48...96
     private static let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
-    private static let badgeFont = UIFont.systemFont(ofSize: 12, weight: .bold)
+    private static let badgeFont = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
+    private static let dotSize: CGFloat = 9
     /// How much the lens magnifies the label under it.
     private static let lensZoom: CGFloat = 1.15
 
     private var open: String? { shown ?? current }
     /// The lens and the gliding teal: not with Reduce Motion.
     private var lensOn: Bool { !reduceMotion }
-    private func unread(_ id: String) -> Int { summary(id)?.unreadMessages ?? 0 }
-    private func mentions(_ id: String) -> Int { summary(id)?.unreadMentions ?? 0 }
-    /// Unread messages, or a mention alone: one in a thread leaves the room's count at 0 (hub#148).
-    private func hasNews(_ id: String) -> Bool {
-        RoomBadge.shows(count: unread(id), mention: mentions(id) > 0, look: .pill)
-    }
+    @ObservedObject private var news = ChatNewsStore.shared
+    private func mark(_ id: String) -> ChatNews.Mark { RoomSummary.mark(id, summary(id), news: news) }
+    private func hasNews(_ id: String) -> Bool { mark(id) != .none }
 
     // MARK: Widths
 
@@ -476,9 +475,11 @@ private struct RoomBar: View {
     }
 
     private func badgeWidth(_ id: String) -> CGFloat {
-        guard hasNews(id) else { return 0 }
-        let text = RoomBadge.text(count: unread(id), mention: mentions(id) > 0, look: .pill)
-        return 6 + max(20, Self.textWidth(text, Self.badgeFont) + 12)
+        switch mark(id) {
+        case .none: 0
+        case .dot: 6 + Self.dotSize
+        case .mentions(let count): 6 + max(21, Self.textWidth(NewsMark.count(count), Self.badgeFont) + 12)
+        }
     }
 
     /// What unfolds in the icon's place: the name and the count.
@@ -724,7 +725,7 @@ private struct RoomBar: View {
     }
 
     private var edgeDot: some View {
-        Circle().fill(Theme.teal).frame(width: 8, height: 8)
+        NewsMark(mark: .dot, dot: 8)
             .accessibilityElement()
             .accessibilityLabel("Weitere Räume mit Neuem")
             .accessibilityIdentifier("one.roomBar.moreNews")
@@ -732,7 +733,6 @@ private struct RoomBar: View {
 
     private func chip(_ room: ChatSession.OneRoom, proxy: ScrollViewProxy) -> some View {
         let selected = room.id == open
-        let count = unread(room.id)
         return Button { tap(room.id, proxy: proxy) } label: {
             PillLayout(unfolded: selected ? 1 : 0, closed: inactiveWidth, open: openWidth(room.id),
                        label: revealWidth(room), height: Self.height) {
@@ -740,9 +740,9 @@ private struct RoomBar: View {
                     .font(.system(size: 15, weight: .semibold))
                     .frame(width: 26)
                     .overlay(alignment: .topTrailing) {
+                        // A closed pill has room for the dot only; VoiceOver says the mentions.
                         if !selected && hasNews(room.id) {
-                            Circle().fill(Theme.teal)
-                                .frame(width: 7, height: 7)
+                            NewsMark(mark: .dot, dot: 7)
                                 .offset(x: 3, y: -2)
                                 .transition(.opacity)
                         }
@@ -753,9 +753,9 @@ private struct RoomBar: View {
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    // The count stays whole; the name gives way.
+                    // The mark stays whole; the name gives way.
                     if hasNews(room.id) {
-                        RoomBadge(count: count, mention: mentions(room.id) > 0, look: .pill).fixedSize().layoutPriority(1)
+                        NewsMark(mark: mark(room.id), font: 12, dot: Self.dotSize).fixedSize().layoutPriority(1)
                     }
                 }
                 .accessibilityHidden(true)
@@ -767,7 +767,7 @@ private struct RoomBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(RoomBadge.spoken(name: room.name, count: count, mention: mentions(room.id) > 0))
+        .accessibilityLabel(NewsMark.spoken(room.name, mark(room.id)))
         // The open pill is the screen's heading now that the title above it is gone.
         .accessibilityAddTraits(selected ? [.isSelected, .isButton, .isHeader] : .isButton)
         .accessibilityIdentifier("one-room")

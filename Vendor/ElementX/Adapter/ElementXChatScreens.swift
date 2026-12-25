@@ -59,6 +59,8 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatImported.reset()
         // The last account's read state, on disk and in memory (ios#378, ios#412).
         ReadState.shared.forgetAll()
+        ReadSender.forgetAll()
+        ChatNewsStore.shared.forget()
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.
         ChatThreadMarks.shared.marked = []
@@ -114,20 +116,12 @@ final class ElementXChatScreens: ChatScreenProviding {
             .environment(\.chatWriting, onWriting))
     }
 
-    func focus(roomID: String, eventID: String) {
-        session?.focus(roomID: roomID, eventID: eventID)
+    func focus(roomID: String, eventID: String, isNews: Bool) {
+        session?.focus(roomID: roomID, eventID: eventID, isNews: isNews)
     }
 
-    func focus(roomID: String, threadRootEventID: String, eventID: String) {
-        session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID)
-    }
-
-    func focus(roomID: String, threadRootEventID: String, firstNew eventID: String) {
-        session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isFirstNew: true)
-    }
-
-    func firstNewReply(roomID: String, rootEventID: String) async -> String? {
-        await session?.firstNewReply(roomID: roomID, rootEventID: rootEventID)
+    func focus(roomID: String, threadRootEventID: String, eventID: String, isNews: Bool) {
+        session?.focus(roomID: roomID, eventID: eventID, threadRootEventID: threadRootEventID, isNews: isNews)
     }
 
     func threadsEntry(host: ChatHost, open: @escaping () -> Void) -> AnyView {
@@ -211,6 +205,10 @@ final class HostAdapter: ChatKitHost {
     func shareContact(userID: String) { host?.shareContact(userID: userID) }
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
         host?.didSee(roomID: roomID, threadRootEventID: threadRootEventID, eventID: eventID, isPrivate: isPrivate)
+    }
+    func didOpenRoom(roomID: String, isMarkedUnread: Bool) { host?.didOpenRoom(roomID: roomID, isMarkedUnread: isMarkedUnread) }
+    func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
+        host?.markRead(reading, roomID: roomID, newest: newest)
     }
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
         host?.isOnScreen(roomID: roomID, threadRootEventID: threadRootEventID) ?? false

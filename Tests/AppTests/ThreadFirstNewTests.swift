@@ -57,4 +57,19 @@ final class ThreadFirstNewTests: XCTestCase {
         XCTAssertEqual(ChatThreadCount.newReplies(log, ownUserID: me, readUpTo: at(2), followed: true), 2)
         XCTAssertEqual(firstNew(log, readUpTo: at(2)), "$7.0")
     }
+
+    // MARK: More replies than were fetched (C22)
+
+    func testTheOldestReplyFetchedIsNotTheFirstNewOne() {
+        let log = (61...160).map { reply(dom, Double($0)) }
+        func start(_ log: [ChatThreadCount.Reply], total: Int, readUpTo: Date?) -> ChatThreadCount.Start {
+            ChatThreadCount.start(log, total: total, ownUserID: me, readUpTo: readUpTo)
+        }
+        XCTAssertEqual(start(log, total: 160, readUpTo: at(5)), .unknown, "55 new ones lie before those fetched")
+        XCTAssertEqual(start(log, total: 160, readUpTo: nil), .unknown)
+        XCTAssertEqual(start(log, total: 160, readUpTo: at(61)), .at("$62.0"))
+        XCTAssertEqual(start(log, total: 160, readUpTo: at(160)), .end)
+        XCTAssertEqual(start(log, total: 100, readUpTo: at(5)), .at("$61.0"), "all of them are here")
+        XCTAssertEqual(start(log + [reply(me, 70)], total: 161, readUpTo: at(5)), .at("$71.0"), "written since: read up to there")
+    }
 }

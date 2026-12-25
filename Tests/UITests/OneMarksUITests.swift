@@ -31,7 +31,7 @@ final class OneMarksUITests: XCTestCase {
 
         // Another room first: the mark on the closed pill. Then the room itself: the open pill.
         app.buttons["one.room.Allgemein"].firstMatch.tap()
-        let pill = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label == %@", name + ", Erwähnung")).firstMatch
+        let pill = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label == %@", name + ", 1 Erwähnung")).firstMatch
         XCTAssertTrue(pill.waitForExistence(timeout: 30), "the room's closed pill shows no mention")
         // Rooms other tests left behind can push the pill off the screen. Its frame says so;
         // `isHittable` fails the test there instead of answering false (DiscussionUITests, onScreen).
@@ -98,7 +98,7 @@ final class OneMarksUITests: XCTestCase {
         let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' AND identifier ENDSWITH %@", " \(stamp)"))
         /// The kinds with a mark. One query for all rooms: each look at the hub takes seconds.
         func marked() -> [String] {
-            tiles.allElementsBoundByIndex.filter { $0.label.contains(" ungelesen") }
+            tiles.allElementsBoundByIndex.filter { $0.label.hasSuffix(", neu") }
                 .map { $0.identifier.dropFirst("one.room.".count).split(separator: " ").first.map(String.init) ?? "" }.sorted()
         }
         var seen: [String] = []

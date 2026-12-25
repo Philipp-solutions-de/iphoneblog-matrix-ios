@@ -1,0 +1,606 @@
+import XCTest
+
+/// New and read on screen (ios#551): only what the pure rule's tests (ChatNewsTests) cannot show,
+/// which is that the surfaces ask the rule, and that the timelines read what was on screen and
+/// nothing else. The numbers are the shared case table's.
+final class RedDotsUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    // MARK: Upward and back
+
+    /// A reply in a thread the member never wrote in marks the room and "Threads"; read in the
+    /// thread, both marks go. On the iPad: the Foyer's row and the Threads tab.
+    func testC02AndC11AReplyMarksRoomAndThreadsUntilItIsRead() throws {
+        let rig = try RedDotsRig(self, room: "Punkte")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+
+        let app = rig.launch()
+        let room = rig.roomEntry(app), threads = rig.threadsEntry(app)
+        XCTAssertTrue(room.waitForExistence(timeout: 120), "the room is not listed")
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) }, "the thread's reply does not mark its room: \(room.label)")
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isMarked(threads) }, "nor \"Threads\"")
+        attach(app, "dots-thread-news")
+
+        room.tap()
+        try openThread(app)
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(reply, root: root) }, "the reply was on screen and is not read")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "read, and the room keeps its mark: \(room.label)")
+        XCTAssertTrue(RedDotsRig.isClear(threads), "read, and \"Threads\" keeps its mark")
+    }
+
+    /// The same thread, read from "Threads": the room's mark goes too.
+    func testC14AThreadReadFromThreadsClearsItsRoom() throws {
+        let rig = try RedDotsRig(self, room: "Beide")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        let app = rig.launch()
+        let room = rig.roomEntry(app), threads = rig.threadsEntry(app)
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) && RedDotsRig.isMarked(threads) }, "no marks to start with")
+        threads.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fadenstart \(rig.stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in \"Threads\"")
+        row.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(reply, root: root) }, "the reply was on screen and is not read")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "read in \"Threads\", and the room keeps its mark: \(room.label)")
+        XCTAssertTrue(RedDotsRig.isClear(threads), "\"Threads\" keeps its mark")
+    }
+
+    /// The lists read nothing: neither the rooms nor "Threads" with its previews.
+    func testC33LookingAtTheListsReadsNothing() throws {
+        let rig = try RedDotsRig(self, room: "Liste")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        let app = rig.launch()
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) }, "the room shows no news")
+        rig.threadsEntry(app).tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fadenstart \(rig.stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in \"Threads\"")
+        assertStays(for: 5, "the list read the thread") { rig.isNew(reply, root: root) && rig.isNew(root) }
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isMarked(room) }, "looking at the lists took the mark away")
+    }
+
+    /// A room read to its end: the reply nobody saw stays new, the room keeps its mark, and the
+    /// button at the end leads to the thread.
+    func testC12ARoomReadToItsEndLeadsToItsThreadWithNews() throws {
+        let rig = try RedDotsRig(self, room: "Ende")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        let last = try rig.anna.send("Letzte \(rig.stamp)", in: rig.room)
+
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(last) }, "the room's end is not read")
+        assertStays(for: 5, "reading the room read a reply nobody saw") { rig.isNew(reply, root: root) }
+        let button = app.buttons.matching(NSPredicate(format: "label CONTAINS '1 Thread mit Neuem'")).firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "no way from the room's end to the thread with news")
+        attach(app, "dots-room-end")
+        button.tap()
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the button opened no thread")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(reply, root: root) }, "the thread's reply is not read")
+        XCTAssertTrue(waitUntil(timeout: 10) { !button.exists }, "the button stays after the thread is read")
+    }
+
+    // MARK: Opening
+
+    /// The last read post on top, the first new one below it.
+    func testC19TheLastReadPostStandsAboveTheFirstNew() throws {
+        let rig = try RedDotsRig(self, room: "Anfang")
+        var ids: [String] = []
+        for n in 1...40 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[19], in: rig.room, thread: "main")
+
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(21, rig), app) }, "the first new post is not on screen")
+        attach(app, "dots-open-first-new")
+        // Where both posts stand at each look: red once in CI, a second after the room opened. A
+        // room that opens elsewhere and corrects itself late is a fault, not a slow test.
+        let opened = Date()
+        var looks: [(at: TimeInterval, read: CGFloat?, new: CGFloat?)] = []
+        while Date().timeIntervalSince(opened) < 6 {
+            let at = Date().timeIntervalSince(opened)
+            looks.append((at, RedDotsRig.frame(text(20, rig), app)?.minY, RedDotsRig.frame(text(21, rig), app)?.minY))
+        }
+        let log = looks.map { "\(String(format: "%.1f", $0.at)) s: 20 at \($0.read.map { "\(Int($0))" } ?? "-"), 21 at \($0.new.map { "\(Int($0))" } ?? "-")" }
+        print("places: \(log)")
+        let last = try XCTUnwrap(looks.last)
+        let settled = looks.last { $0.read != last.read || $0.new != last.new }?.at ?? 0
+        XCTAssertLessThan(settled, 3, "the room settles late: \(log)")
+        let read = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app), "the last read post is not on screen: \(log)")
+        let new = try XCTUnwrap(RedDotsRig.frame(text(21, rig), app))
+        XCTAssertLessThan(read.minY, new.minY)
+        // Below the bar, not under it: the row alone is about 40 points high, the bar ends at 116.
+        XCTAssertGreaterThan(read.minY, RedDotsRig.isPad ? 60 : 100, "the last read post hides under the bar")
+        XCTAssertFalse(RedDotsRig.isOnScreen(text(18, rig), app), "more than the last read post stands above the news")
+    }
+
+    /// Each new post lights up once, when it comes into view: not one that was read before, not one
+    /// nobody has reached yet, and none again when the reader scrolls back to it.
+    func testC21EachNewPostLightsUpOnceOnScreen() throws {
+        let rig = try RedDotsRig(self, room: "Licht")
+        var ids: [String] = []
+        for n in 1...40 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
+
+        let app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_EXPOSE_LIGHTS": "1", "IPHONEBLOG_READ_START_WAIT": "40"])
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 60) { self.lights(app)[ids[5]] == 1 }, "the first new post did not light up: \(lights(app))")
+        XCTAssertNil(lights(app)[ids[39]], "a post below the screen lit up")
+
+        app.buttons["room.jumpToEnd"].tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { self.lights(app)[ids[39]] != nil }, "the newest post did not light up")
+        for _ in 0..<12 where !RedDotsRig.isOnScreen(text(5, rig), app) { app.swipeDown() }
+        XCTAssertTrue(RedDotsRig.isOnScreen(text(5, rig), app), "the way back to the first new post")
+        sleep(3) // the list rests and is looked at again
+        let lit = lights(app)
+        XCTAssertEqual(lit[ids[5]], 1, "seen again, and lit up again")
+        XCTAssertTrue(lit.values.allSatisfy { $0 == 1 }, "a post lit up more than once: \(lit)")
+        XCTAssertTrue(ids[...4].allSatisfy { lit[$0] == nil }, "a post read before lit up: \(lit)")
+    }
+
+    /// The light comes and goes under a finger that rests on the post: its menu opens all the same.
+    func testC21ALongPressDuringTheLightOpensTheMenu() throws {
+        let rig = try RedDotsRig(self, room: "Druck")
+        var last = ""
+        for n in 1...5 { last = try rig.anna.send(text(n, rig), in: rig.room) }
+        try rig.member.readReceipt(last, in: rig.room, thread: "main")
+
+        let app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_EXPOSE_LIGHTS": "1"])
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 120), "the room did not open")
+        sleep(3)
+        // The newest message sits just above the composer.
+        let place = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.width * 0.4, dy: composer.frame.minY - 48))
+        // The light lasts two seconds; the press takes 1.2: at its start, in its middle, over its end.
+        for (n, wait) in [(6, 0.0), (7, 0.5), (8, 1.0)] {
+            let id = try rig.anna.send(text(n, rig), in: rig.room)
+            XCTAssertTrue(waitUntil(timeout: 30) { self.lights(app)[id] == 1 }, "post \(n) did not light up: \(lights(app))")
+            Thread.sleep(forTimeInterval: wait)
+            place.press(forDuration: 1.2)
+            XCTAssertTrue(app.buttons["Mit Zitat antworten"].waitForExistence(timeout: 10), "no menu for post \(n), pressed \(wait) s into its light")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            XCTAssertTrue(waitUntil(timeout: 10) { !app.buttons["Mit Zitat antworten"].exists }, "the menu stays")
+            XCTAssertEqual(lights(app)[id], 1, "the press lit post \(n) up again")
+        }
+    }
+
+    /// More news than the first pages hold: it still opens at the first, and reads none of the rest.
+    func testC22FarBackNewsOpensAtTheFirstAndReadsNothingElse() throws {
+        let rig = try RedDotsRig(self, room: "Weit")
+        var ids: [String] = []
+        for n in 1...160 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
+
+        let app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_READ_START_WAIT": "40"])
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "it does not open at the first new post")
+        attach(app, "dots-far-back")
+        // Loaded with the first pages, a screen or two below what shows.
+        XCTAssertFalse(RedDotsRig.isOnScreen(text(36, rig), app))
+        assertStays(for: 5, "posts nobody saw are read") { rig.isNew(ids[35]) }
+        // An open room asks for all of its new posts: the button to the end counts them.
+        let button = app.buttons["room.jumpToEnd"]
+        XCTAssertTrue(waitUntil(timeout: 30) { Int((button.value as? String ?? "").prefix { $0.isNumber }) ?? 0 > 100 },
+                      "the button does not count all that is new: \(button.value ?? "")")
+    }
+
+    /// A thread loads backwards from its end, so its newest replies are on screen while the first
+    /// new one, several pages back, is still on its way. That reads none of them.
+    func testC22AThreadsFarBackNewsIsReachedWithoutReadingItsEnd() throws {
+        let rig = try RedDotsRig(self, room: "Tief")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        var ids: [String] = []
+        for n in 1...160 { ids.append(try rig.anna.send(text(n, rig), in: rig.room, thread: root)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: root)
+
+        let app = rig.launch(extra: ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)"])
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 120), "the thread did not open")
+        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "it does not reach the first new reply")
+        attach(app, "dots-far-back-thread")
+        assertStays(for: 5, "replies nobody saw are read") { rig.isNew(ids[159], root: root) && rig.isNew(ids[35], root: root) }
+    }
+
+    /// The read position cannot be asked for: the room opens at its end, reads nothing by itself,
+    /// and offers the way to the first new post.
+    func testC23WithoutTheReadPositionTheEndReadsNothing() throws {
+        let rig = try RedDotsRig(self, room: "Suche")
+        var ids: [String] = []
+        for n in 1...40 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        proxy.refuse("/context/")
+
+        let app = rig.launch(inRoom: true, through: proxy)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(40, rig), app) }, "it does not open at the end")
+        assertStays(for: 6, "opening at the end for want of a place read what came before") { rig.isNew(ids[5]) }
+        let button = app.buttons["Zum ersten Neuen"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "no way to the first new post")
+        attach(app, "dots-no-position")
+        proxy.restore()
+        button.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "the button does not lead to the first new post")
+    }
+
+    /// All that is new fits on the screen: it is read without a touch.
+    func testC31WhatFitsOnTheScreenIsReadAtOnce() throws {
+        let rig = try RedDotsRig(self, room: "Passt")
+        var ids: [String] = []
+        for n in 1...20 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[16], in: rig.room, thread: "main")
+
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(20, rig), app) }, "it does not show the newest")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[19]) }, "all that is new is on screen and stays new")
+        XCTAssertFalse(app.buttons["Zum ersten Neuen"].exists, "a way to news that is in sight")
+        XCTAssertTrue(app.descendants(matching: .any)["timeline.readMarker"].waitForExistence(timeout: 10), "no \"Neu\" line")
+    }
+
+    /// From a link (a search hit opens the same way): the post in the middle, and nothing read,
+    /// since a receipt on it would read everything before it. The end reads all.
+    func testC26ALinkToAPostReadsNothingUntilTheEnd() throws {
+        let rig = try RedDotsRig(self, room: "Link")
+        var ids: [String] = []
+        for n in 1...40 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~$")
+        let link = Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/#/"
+            + [rig.room, ids[19]].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }.joined(separator: "/")
+
+        let app = rig.launch(extra: ["IPHONEBLOG_OPEN_URL": link])
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen(self.text(20, rig), app) }, "the link does not show its post")
+        sleep(2) // the jump comes to rest
+        let post = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app)), window = app.windows.firstMatch.frame
+        XCTAssertEqual(post.midY, window.midY, accuracy: window.height / 5, "the post is not in the middle")
+        attach(app, "dots-link")
+        assertStays(for: 6, "a jump to one post read the posts before it") { rig.isNew(ids[5]) }
+        app.buttons["room.jumpToEnd"].tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[39]) }, "the end does not read everything")
+    }
+
+    /// From Für dich: the post it lists in the middle, read up to there; what comes after stays new.
+    func testC27FuerDichOpensItsPostAndReadsUpToIt() throws {
+        let rig = try RedDotsRig(self, room: "Fuer dich")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        var ids: [String] = []
+        for n in 1...40 {
+            ids.append(try rig.anna.send(text(n, rig), in: rig.room, mention: n == 20 ? rig.member.userID : nil, thread: root))
+        }
+        let app = rig.launch(extra: ["IPHONEBLOG_START_TAB": "foryou"])
+        let entry = app.buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS %@", String(rig.stamp))).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 120), "the mention is not in Für dich")
+        entry.tap()
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(20, rig), app) }, "the thread does not open at the post Für dich lists")
+        attach(app, "dots-fuer-dich")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(ids[19], root: root) }, "not read up to the post")
+        assertStays(for: 5, "the replies after it are read") { rig.isNew(ids[39], root: root) }
+    }
+
+    // MARK: Reading
+
+    /// Left half way: what was below the screen stays new, and the next visit goes on from there.
+    func testC29LeftHalfWayTheRestStaysNew() throws {
+        let rig = try RedDotsRig(self, room: "Halb")
+        var ids: [String] = []
+        for n in 1...60 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
+
+        let app = rig.launch()
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(room.waitForExistence(timeout: 120), "the room is not listed")
+        room.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "it does not open at the first new post")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(ids[5]) }, "what was on screen is not read")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(rig.isNew(ids[59]), "the posts below the screen are read")
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isMarked(room) }, "the room lost its mark with news left: \(room.label)")
+
+        room.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { app.buttons["room.jumpToEnd"].exists }, "the second visit opens at the end")
+        XCTAssertFalse(RedDotsRig.isOnScreen(text(60, rig), app), "the second visit opens at the end")
+        app.buttons["room.jumpToEnd"].tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[59]) }, "C30: the end does not read everything")
+    }
+
+    // MARK: Something arrives while I am there
+
+    func testC34AtTheEndANewPostIsReadAtOnce() throws {
+        let rig = try RedDotsRig(self, room: "Dabei")
+        try rig.anna.send(text(1, rig), in: rig.room)
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(1, rig), app) }, "the first post does not show")
+        let arrived = try rig.anna.send(text(2, rig), in: rig.room)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isOnScreen(self.text(2, rig), app) }, "the new post does not show")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(arrived) }, "seen as it arrived, and not read")
+    }
+
+    /// Scrolled up: nothing moves, and the button to the end says how many are new.
+    func testC35ScrolledUpTheButtonCountsTheNews() throws {
+        let rig = try RedDotsRig(self, room: "Oben")
+        var last = ""
+        for n in 1...40 { last = try rig.anna.send(text(n, rig), in: rig.room) }
+        try rig.member.readReceipt(last, in: rig.room, thread: "main")
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(40, rig), app) }, "it does not open at the end")
+        let button = app.buttons["room.jumpToEnd"]
+        for _ in 0..<4 where !button.exists { app.swipeDown() }
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "scrolled up, no button to the end")
+        sleep(2) // the scroll comes to rest
+        let shown = try XCTUnwrap((1...39).first { RedDotsRig.isOnScreen(text($0, rig), app) }, "no post on screen")
+        let before = try XCTUnwrap(RedDotsRig.frame(text(shown, rig), app))
+
+        try rig.anna.send(text(41, rig), in: rig.room)
+        let newest = try rig.anna.send(text(42, rig), in: rig.room)
+        XCTAssertTrue(waitUntil(timeout: 20) { "\(button.label) \(button.value as? String ?? "")".contains("2 neue") },
+                      "the button does not say how many are new: \(button.label)")
+        attach(app, "dots-button-count")
+        let after = try XCTUnwrap(RedDotsRig.frame(text(shown, rig), app), "the list moved away")
+        XCTAssertEqual(after.minY, before.minY, accuracy: 2, "the list moved")
+        XCTAssertTrue(rig.isNew(newest), "posts below the screen are read")
+    }
+
+    /// Written while the app is in the background: it stays new until the app is in front again.
+    func testC36InTheBackgroundNothingIsRead() throws {
+        let rig = try RedDotsRig(self, room: "Weg")
+        try rig.anna.send(text(1, rig), in: rig.room)
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen(self.text(1, rig), app) }, "the room does not show its post")
+        XCUIDevice.shared.press(.home)
+        // At once, while iOS still lets the app run: a suspended app reads nothing anyway.
+        let away = try rig.anna.send(text(2, rig), in: rig.room)
+        assertStays(for: 10, "read in the background") { rig.isNew(away) }
+        app.activate()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(away) }, "back in front, on screen, and not read")
+    }
+
+    /// The room stood at its end, and more came meanwhile than fits: back in front it goes to the
+    /// first new post, and what nobody saw stays new.
+    func testC36MoreThanFitsWhileAwayIsNotReadAtOnce() throws {
+        let rig = try RedDotsRig(self, room: "Stapel")
+        try rig.anna.send(text(1, rig), in: rig.room)
+        let app = rig.launch(inRoom: true)
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen(self.text(1, rig), app) }, "the room does not show its post")
+        sleep(3) // it stands at its end, read
+        XCUIDevice.shared.press(.home)
+        var ids: [String] = []
+        for n in 2...41 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        app.activate()
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isOnScreen(self.text(2, rig), app) }, "it does not go to the first new post")
+        XCTAssertTrue(app.descendants(matching: .any)["timeline.readMarker"].exists, "no \"Neu\" line above it")
+        assertStays(for: 5, "posts nobody saw are read") { rig.isNew(ids[39]) }
+        // The posts come in parts, so the first new one also shows before the last of them is here.
+        attach(app, "dots-back-to-many")
+        XCTAssertTrue(RedDotsRig.isOnScreen(text(2, rig), app), "it does not stay at the first new post")
+        XCTAssertTrue(rig.isNew(ids[30]), "posts nobody saw are read")
+        app.buttons["room.jumpToEnd"].tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[39]) }, "at the end, and not read")
+    }
+
+    /// Read without a network: gone here at once, and on the server once the network is back,
+    /// after a restart too.
+    func testC45ReadOfflineArrivesAfterARestart() throws {
+        let rig = try RedDotsRig(self, room: "Funkloch")
+        var ids: [String] = []
+        for n in 1...30 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[2], in: rig.room, thread: "main")
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+
+        let app = rig.launch(through: proxy)
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(room.waitForExistence(timeout: 60), "the room is not listed")
+        room.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(4, rig), app) }, "it does not open at the first new post")
+        // The page after it loads; opening the room must not read it.
+        assertStays(for: 3, "opening the room read its newest post") { rig.isNew(ids[29]) }
+        proxy.cut()
+        for _ in 0..<10 where !RedDotsRig.isOnScreen(text(30, rig), app) { app.swipeUp() }
+        XCTAssertTrue(RedDotsRig.isOnScreen(text(30, rig), app), "the last post does not show")
+        sleep(3)
+        XCTAssertTrue(rig.isNew(ids[29]), "the network was not cut")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "read without a network, still marked here: \(room.label)")
+
+        app.terminate()
+        proxy.restore()
+        _ = rig.launch(through: proxy)
+        XCTAssertTrue(waitUntil(timeout: 60) { rig.isRead(ids[29]) }, "the receipt is lost with the restart")
+    }
+
+    // MARK: Marking
+
+    /// A thread's own menu in "Threads", for a thread the member never wrote in.
+    func testC37AThreadIsMarkedReadFromItsMenu() throws {
+        let rig = try RedDotsRig(self, room: "Menue")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        let app = rig.launch()
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) }, "the room shows no news")
+        rig.threadsEntry(app).tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fadenstart \(rig.stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in \"Threads\"")
+        row.press(forDuration: 1.2)
+        let action = app.buttons["Als gelesen markieren"]
+        XCTAssertTrue(action.waitForExistence(timeout: 10), "a thread with news cannot be marked read")
+        action.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(reply, root: root) }, "the thread is not read on the server")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "the room keeps its mark: \(room.label)")
+    }
+
+    /// Taking a thread's mark away fails: the mark is there again, here as on the server, and the
+    /// next try works.
+    func testC41AMarkThatCannotBeClearedComesBack() throws {
+        let rig = try RedDotsRig(self, room: "Geht nicht")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        try rig.member.readReceipt(reply, in: rig.room, thread: root)
+        let flags = "de.iphoneblog.marked_unread_threads"
+        try rig.member.setRoomAccountData(flags, in: rig.room, ["roots": [root]])
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+
+        let app = rig.launch(through: proxy)
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isMarked(room) }, "the thread's mark does not show on its room")
+        rig.threadsEntry(app).tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fadenstart \(rig.stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in \"Threads\"")
+        let action = app.buttons["Als gelesen markieren"]
+        proxy.refuse("account_data/" + flags)
+        row.press(forDuration: 1.2)
+        XCTAssertTrue(action.waitForExistence(timeout: 10), "a marked thread cannot be marked read")
+        action.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { proxy.refusals > 0 }, "the app did not ask to take the mark away")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isMarked(room) }, "it failed, and the mark is gone here: \(room.label)")
+        assertStays(for: 4, "the mark went after all") { RedDotsRig.isMarked(room) }
+        attach(app, "dots-mark-came-back")
+
+        proxy.restore()
+        rig.threadsEntry(app).tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread left \"Threads\"")
+        row.press(forDuration: 1.2)
+        XCTAssertTrue(action.waitForExistence(timeout: 10), "the thread no longer offers to be marked read")
+        action.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { (try? rig.member.roomAccountData(flags, in: rig.room))?["roots"] as? [String] == [] },
+                      "the second try did not reach the server")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "marked read, and the mark stays: \(room.label)")
+    }
+
+    /// "Alles gelesen" for the rooms, from a room's menu: every room and every thread in them.
+    func testC39AllesGelesenReadsEveryRoom() throws {
+        let rig = try RedDotsRig(self, room: "Raum eins")
+        let two = try rig.anotherRoom(self, "Raum zwei")
+        let first = try rig.anna.send("Erste \(rig.stamp)", in: rig.room)
+        let second = try rig.anna.send("Zweite \(rig.stamp)", in: two.id)
+        let reply = try rig.anna.send("Antwort \(rig.stamp)", in: two.id, thread: second)
+        let app = rig.launch()
+        let one = rig.roomEntry(app), other = rig.roomEntry(app, two.name)
+        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isMarked(one) && RedDotsRig.isMarked(other) }, "the rooms show no news")
+        one.press(forDuration: 1.2)
+        let all = app.buttons["Alles gelesen"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 10), "no \"Alles gelesen\" for the rooms")
+        all.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isClear(one) && RedDotsRig.isClear(other) }, "a room keeps its mark")
+        XCTAssertTrue(waitUntil(timeout: 30) {
+            rig.isRead(first) && [second, reply].allSatisfy { (try? rig.member.receiptsCover($0, in: two.id, thread: $0 == reply ? second : nil)) == true }
+        }, "a room or its thread is not read on the server")
+    }
+
+    /// A room with real news, its thread's included, is read from its tile without opening it.
+    func testC38ARoomWithNewsIsMarkedReadFromTheList() throws {
+        let rig = try RedDotsRig(self, room: "Lesen")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        let last = try rig.anna.send("Letzte \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        let app = rig.launch()
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(room.waitForExistence(timeout: 120), "the room is not listed")
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) }, "the room shows no news")
+        room.press(forDuration: 1.2)
+        let action = app.buttons["Als gelesen markieren"]
+        XCTAssertTrue(action.waitForExistence(timeout: 10), "a room with news cannot be marked read")
+        action.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "marked read, and the mark stays: \(room.label)")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(last) && rig.isRead(reply, root: root) },
+                      "the server does not have the room and its thread read")
+    }
+
+    /// The room was read to its end, so its own receipt stands where the one for everything goes.
+    /// The server hands a client that starts later only one of the two (`isRead` is such a client).
+    func testC38AThreadUnderARoomReadToItsEndIsReadForEveryClient() throws {
+        let rig = try RedDotsRig(self, room: "Beides")
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        let last = try rig.anna.send("Letzte \(rig.stamp)", in: rig.room)
+        try rig.member.readReceipt(last, in: rig.room, thread: "main")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(last) && rig.isNew(reply, root: root) }, "the start is not as meant")
+        let app = rig.launch()
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(room.waitForExistence(timeout: 120), "the room is not listed")
+        XCTAssertTrue(waitUntil(timeout: 40) { RedDotsRig.isMarked(room) }, "the thread's news does not mark the room")
+        room.press(forDuration: 1.2)
+        let action = app.buttons["Als gelesen markieren"]
+        XCTAssertTrue(action.waitForExistence(timeout: 10), "a room with news cannot be marked read")
+        action.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "marked read, and the mark stays: \(room.label)")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(reply, root: root) }, "a client that starts now has the thread as new")
+        XCTAssertTrue(rig.isRead(last), "a client that starts now has the room as new")
+    }
+
+    func testC39AllesGelesenReadsEveryThread() throws {
+        let rig = try RedDotsRig(self, room: "Alles")
+        var replies: [(root: String, reply: String)] = []
+        for n in 1...2 {
+            let root = try rig.anna.send("Faden \(n) \(rig.stamp)", in: rig.room)
+            replies.append((root, try rig.anna.send("Antwort \(n) \(rig.stamp)", in: rig.room, thread: root)))
+        }
+        let app = rig.launch()
+        let threads = rig.threadsEntry(app)
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isMarked(threads) }, "\"Threads\" shows no news")
+        threads.tap()
+        let all = app.buttons["Alles gelesen"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 20), "\"Threads\" has no \"Alles gelesen\"")
+        all.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { replies.allSatisfy { rig.isRead($0.reply, root: $0.root) } }, "a thread is not read on the server")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(threads) }, "\"Threads\" keeps its mark")
+    }
+
+    // MARK: Helpers
+
+    /// "Punkt 007 …": three digits, so 2 is not found in 20.
+    private func text(_ n: Int, _ rig: RedDotsRig) -> String { String(format: "Punkt %03d %d", n, rig.stamp) }
+
+    /// How often each post has lit up so far, by its ID (IPHONEBLOG_EXPOSE_LIGHTS).
+    private func lights(_ app: XCUIApplication) -> [String: Int] {
+        let pairs = app.staticTexts["debug.lights"].label.split(separator: " ").dropFirst().compactMap { part -> (String, Int)? in
+            let sides = part.split(separator: "=")
+            guard sides.count == 2, let count = Int(sides[1]) else { return nil }
+            return (String(sides[0]), count)
+        }
+        return Dictionary(pairs) { $1 }
+    }
+
+    /// The room's one thread, by its card.
+    private func openThread(_ app: XCUIApplication) throws {
+        let card = app.buttons["thread-row"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 60), "no thread card in the room")
+        card.tap()
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
+    }
+
+    /// Back to where the rooms are listed. The iPad shows them beside the room; from Threads, its
+    /// Foyer tab.
+    private func leaveToRooms(_ rig: RedDotsRig, _ app: XCUIApplication) {
+        if RedDotsRig.isPad {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Foyer'")).firstMatch.tap()
+            return
+        }
+        for _ in 0..<3 where !app.buttons["one.threads"].exists && !app.descendants(matching: .any)["one.coverflow"].exists {
+            app.tabBars.buttons["one"].tap()
+            sleep(1)
+        }
+        rig.showRooms(app)
+    }
+}
