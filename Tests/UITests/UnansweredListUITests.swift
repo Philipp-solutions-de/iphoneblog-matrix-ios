@@ -193,12 +193,14 @@ final class UnansweredListUITests: XCTestCase {
             last = now
         }
         if fromTheFirst {
-            last = self.places(app, label).keys.sorted()
+            // Not what lies behind the reply field and the tab bar.
+            let field = app.textViews["Antworten…"].firstMatch.frame
+            last = self.places(app, label).filter { $0.value + 10 < field.minY }.keys.sorted()
             XCTAssertEqual(last.first, 1, "\(what): the first new reply is not on screen: \(range(last))")
             // The marks ask again ever later after the refusals: 5, 10, 20 s.
             XCTAssertTrue(waitUntil(timeout: 60) { (try? me.receiptsCover(replies[0], in: room, thread: root)) == true },
                           "\(what): the first new reply is on screen and stays new")
-            sleep(2)
+            sleep(6) // without a question to the app: the trace shows whether the list moves by itself
         }
         attach(app, "after 25 s")
         let button = app.buttons["Zum ersten Neuen"].exists
