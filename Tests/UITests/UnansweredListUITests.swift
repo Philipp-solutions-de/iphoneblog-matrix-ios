@@ -115,7 +115,7 @@ final class UnansweredListUITests: XCTestCase {
         let proxy = try newSession(through: base)
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
-        let label = "Liste \(Int.random(in: 10000...99999))"
+        let label = "Liste \(Int.random(in: 10000...99999))", trace = RowTrace()
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         let root = try me.send(label, in: room)
         // Für dich keeps a thread that mentioned the reader, also once it is read. None of the new replies does.
@@ -123,7 +123,8 @@ final class UnansweredListUITests: XCTestCase {
 
         // Read once, so the phone holds the thread as it is.
         let launch = {
-            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou", "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
+            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou", "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_HOMESERVER": proxy.url,
+                                      "IPHONEBLOG_ROW_TRACE": trace.path], fresh: true)
             let forYou = app.tab("Für dich")
             XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
             forYou.tap()
@@ -159,10 +160,9 @@ final class UnansweredListUITests: XCTestCase {
         let tapped = Date()
         XCTAssertTrue(header.waitForExistence(timeout: 30), "Für dich opened no thread")
         shown(proxy)
-        var seen: Set<Int> = [], last: [Int] = [], touched: [Int: CGFloat] = [:], places: [Int: CGFloat] = [:]
+        var last: [Int] = [], touched: [Int: CGFloat] = [:], places: [Int: CGFloat] = [:]
         if let touch {
             sleep(3)
-            seen.formUnion(onScreen(app, label))
             touch(app, proxy)
             sleep(1)
             touched = self.places(app, label)
@@ -178,7 +178,6 @@ final class UnansweredListUITests: XCTestCase {
             }
             if now != last { note("\(what): \(String(format: "%.1f", Date().timeIntervalSince(tapped))) s: on screen \(range(now))") }
             last = now
-            seen.formUnion(now)
         }
         attach(app, "after 25 s")
         let button = app.buttons["Zum ersten Neuen"].exists
@@ -207,11 +206,20 @@ final class UnansweredListUITests: XCTestCase {
             let middle = (low + high + 1) / 2
             if try me.receiptsCover(replies[middle - 1], in: room, thread: root) { low = middle } else { high = middle - 1 }
         }
-        let unseen = low == 0 ? [] : (1...low).filter { !seen.contains($0) }
-        note("\(what): read up to \(low) of \(count), of these never on screen: \(unseen.count); at the end on screen: \(range(last)); refused \(proxy.refusals)")
+        // Every frame since the start, not this test's looks: a reply can stand there between two of them.
+        let field = app.textViews["Antworten…"].firstMatch.frame
+        XCTAssertGreaterThan(field.minY, 200, "\(what): no field under the list")
+        let rests = trace.longestRest(from: app.frame.minY + 100, to: field.minY)
+        XCTAssertFalse(rests.isEmpty, "\(what): the app traced no rows")
+        let rest = { (number: Int) in rests[replies[number - 1]] ?? 0 }
+        let named = { (numbers: [Int]) in numbers.map { "Neu \($0): \(rest($0)) ms" }.joined(separator: ", ") }
+        note("\(what): rested on screen for less than a second: \(named((1...count).filter { 1..<1000 ~= rest($0) }))")
+        // The app reads where the list has rested for 200 ms (`ChatOpeningWait.pause`); the trace can miss one frame of it.
+        let unseen = low == 0 ? [] : (1...low).filter { rest($0) < 200 - 17 }
+        note("\(what): read up to \(low) of \(count), of these without 200 ms of rest on screen: \(unseen.count); at the end on screen: \(range(last)); refused \(proxy.refusals)")
         if readsAll { return XCTAssertEqual(low, count, "\(what): the end did not read") }
         if low == 0 { XCTAssertTrue(button, "\(what): no way to the first new reply") }
-        XCTAssertTrue(unseen.isEmpty, "\(what): read up to Neu \(low), never on screen: \(unseen.count) of them (\(range(unseen)))")
+        XCTAssertTrue(unseen.isEmpty, "\(what): read up to Neu \(low), of these on screen for less than 200 ms of rest: \(named(unseen))")
         if low > 0 { return }
         app.closeThread()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -227,9 +235,6 @@ final class UnansweredListUITests: XCTestCase {
         guard let first = numbers.min(), let last = numbers.max() else { return "none of the new ones" }
         return "\(first)–\(last)"
     }
-
-    /// The numbers of the new replies between the bars.
-    private func onScreen(_ app: XCUIApplication, _ label: String) -> [Int] { places(app, label).keys.sorted() }
 
     /// Where the new replies between the bars stand, from one snapshot.
     private func places(_ app: XCUIApplication, _ label: String) -> [Int: CGFloat] {

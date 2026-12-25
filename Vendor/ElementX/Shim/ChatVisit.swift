@@ -523,6 +523,14 @@ final class ChatVisit {
             guard let self, let tableView = self.tableView, tableView.isTracking || tableView.isDecelerating else { return }
             moves()
         }
+        #if DEBUG
+        ChatRowTrace.start { [weak self] in
+            guard let self, let tableView = self.tableView else { return nil }
+            return tableView.visibleCells.compactMap { cell in
+                tableView.indexPath(for: cell).flatMap { self.item($0)?.identifier.eventID }.map { ($0, cell) }
+            }
+        }
+        #endif
     }
 
     /// The list was put at the first new message.

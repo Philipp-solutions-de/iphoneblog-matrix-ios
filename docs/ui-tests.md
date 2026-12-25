@@ -81,3 +81,8 @@ The app reads every launch environment switch and launch argument through `TestS
 `App/Sources` reads `ProcessInfo` itself. The switch's name and its `#if DEBUG` stay where the
 switch is used, so the type carries no names into a Release build. `MatrixClientFactory` keeps
 its own read of `IPHONEBLOG_HOMESERVER`: the extensions compile it without `TestSwitches`.
+
+`IPHONEBLOG_ROW_TRACE=<file>` makes every chat list write where its rows are drawn, one line for each
+frame in which something moved (`ChatRowTrace`). `RowTrace` in the UI tests reads it. Use it when a
+test must know what stood on screen between two looks: a look through XCUITest takes up to seconds.
+The file is shared by its path, so it works in the simulator only.
