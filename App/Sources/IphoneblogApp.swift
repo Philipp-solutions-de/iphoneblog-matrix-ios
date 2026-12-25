@@ -38,11 +38,33 @@ struct RootView: View {
     var body: some View {
         switch model.state {
         case .starting:
-            ProgressView()
+            StartingView(waitingForConnection: model.waitingForConnection)
         case .signedOut, .signingIn:
             MainView(router: model.router, session: nil)
         case .signedIn(let session):
             SignedInMain(router: model.router, session: session)
+        }
+    }
+}
+
+/// The start's spinner. A kept session waits for the network (ios#573) and says so; also while a
+/// start without a warm start waits on its first answers and the phone is offline. Its own view,
+/// so only it follows the connection, not the whole app.
+private struct StartingView: View {
+    let waitingForConnection: Bool
+    @ObservedObject private var connection = ConnectionStatus.shared
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            if waitingForConnection || connection.state == .offline {
+                Text("Keine Verbindung. Die App verbindet sich, sobald das Netz wieder da ist.")
+                    .font(Theme.Font.footnote)
+                    .foregroundStyle(Theme.ink3)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                    .accessibilityIdentifier("start.waitingForConnection")
+            }
         }
     }
 }

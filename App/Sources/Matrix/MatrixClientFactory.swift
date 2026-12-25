@@ -22,15 +22,19 @@ enum MatrixClientFactory {
 
     /// `process` names the holder of the store's cross-process lock: the app and the
     /// notification extension open the same store and must not refresh tokens at once.
+    /// `restoring`: a kept session's sliding-sync version (StoredSession). A client for a kept
+    /// session then asks the server nothing while it is built, so it builds without a network
+    /// (ios#573); discovery asked for the server's versions and failed offline.
     static func makeClient(homeserverURL: String,
                            storeID: String,
                            sessionDelegate: ClientSessionDelegate? = nil,
-                           process: String = "app") async throws -> Client {
+                           process: String = "app",
+                           restoring slidingSyncVersion: String? = nil) async throws -> Client {
         let paths = try StorePaths(storeID: storeID)
         var builder = ClientBuilder()
             .homeserverUrl(url: homeserverURL)
             .sqliteStore(config: SqliteStoreBuilder(dataPath: paths.data.path, cachePath: paths.cache.path))
-            .slidingSyncVersionBuilder(versionBuilder: .discoverUnstable)
+            .slidingSyncVersionBuilder(versionBuilder: versionBuilder(restoring: slidingSyncVersion))
             // No encryption in this community: never create cross-signing keys or backups,
             // so a new device has nothing to confirm.
             .autoEnableCrossSigning(autoEnableCrossSigning: false)
@@ -44,6 +48,13 @@ enum MatrixClientFactory {
         return try await builder.build()
     }
 
+    /// Discovery for a new sign-in. A kept session brings its version, and `.none` lets the SDK
+    /// take the session's own; a kept "none" (no sliding sync then) still discovers.
+    static func versionBuilder(restoring version: String?) -> SlidingSyncVersionBuilder {
+        guard let version, version != "none" else { return .discoverUnstable }
+        return .none
+    }
+
     /// A client for one short job beside the app: the notification extension filling a push, the
     /// share extension posting, a push's button run in the background (ios#403). The keychain's
     /// session on the shared store, only `roomID` loaded, `process` as the holder of the store's
@@ -55,7 +66,8 @@ enum MatrixClientFactory {
         let client = try await makeClient(homeserverURL: stored.homeserverURL,
                                           storeID: stored.storeID,
                                           sessionDelegate: KeychainSessionDelegate(store: store, storeID: stored.storeID),
-                                          process: process)
+                                          process: process,
+                                          restoring: stored.slidingSyncVersion)
         try await client.restoreSessionWith(session: stored.sdkSession, roomLoadSettings: .one(roomId: roomID))
         return (client, stored)
     }
