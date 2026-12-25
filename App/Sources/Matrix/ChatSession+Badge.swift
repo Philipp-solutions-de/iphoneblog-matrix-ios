@@ -5,47 +5,64 @@
 // ChatSession.swift unchanged). The numbers come from MentionsModel and ForYouModel; what was
 // read is ReadState's, which this file does not touch.
 
+import Combine
 import Foundation
+import IBChatKit
 import UserNotifications
 
 extension ChatSession {
     /// Für dich's badge and the app icon: one number, its unread notifications, in messages
-    /// (ios#413), counted as the server counts them (ForYouBadge, ios#485). The #one tab has no
-    /// badge; each room's mention count follows the mentions.
+    /// (ios#413), counted as the server counts them (ForYouBadge, ios#485), each place by its step
+    /// (ForYouSteps). The #one tab has no badge; each room's mention count follows the mentions.
     func watchBadge() {
+        var before: Set<String>?
         badgeWatch = mentions.$items
             .receive(on: RunLoop.main)
             .sink { [weak self] items in
                 guard let self else { return }
                 self.rooms.serverMentions = Self.mentionsByRoom(items)
                 self.showBadge(items)
-                self.refreshServerCounts()
+                let unread = Set(items.filter(\.unread).map(\.id))
+                self.countsAsk.listMoved(from: before, to: unread)
+                before = unread
+            }
+        // @Published tells before the new value is in place; the next turn has it.
+        stepsWatch = Publishers.CombineLatest3(ChatSteps.shared.$settings, rooms.$channelIDs, $blogRoomID)
+            .map { ForYouSteps(settings: $0, rooms: $1, blog: $2) }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, !self.stopped else { return }
+                self.mentions.stepsChanged()
+                self.showBadge(self.mentions.items)
             }
     }
 
+    var forYouSteps: ForYouSteps { .init(settings: ChatSteps.shared.settings, rooms: rooms.channelIDs, blog: blogRoomID) }
+
     private func showBadge(_ items: [MentionsModel.Mention]) {
-        let unread = ForYouBadge.count(server: serverCounts, notifications: items, hidden: mentions.hiddenUnread)
+        let server = serverCounts.map { forYouSteps.counts($0, highlights: serverHighlights) }
+        let unread = ForYouBadge.count(server: server, notifications: items, hidden: mentions.hiddenUnread)
         // The same numbers per conversation: the list leaves out the rooms not in them (ios#556).
-        forYou.setCounted(serverCounts.map { ForYouBadge.perTimeline(server: $0, notifications: items, hidden: mentions.hiddenUnread) })
+        forYou.setCounted(server.map { ForYouBadge.perTimeline(server: $0, notifications: items, hidden: mentions.hiddenUnread) })
         if router.forYouBadge != unread { router.forYouBadge = unread }
         setIconBadge(unread)
     }
 
-    /// Asks the server for its counts a moment after the list moved (a receipt sent here reaches
-    /// it first), the newest request only. Without an answer the last counts stay.
-    func refreshServerCounts() {
-        serverCountsFetch?.cancel()
-        serverCountsFetch = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, let self, let path = ReadPushCounts.syncPath(rooms: nil),
-                  let data = try? await self.api("GET", path),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  !Task.isCancelled else { return }
-            self.serverCounts = ReadPushCounts.counts(fromSync: json)
-            self.showBadge(self.mentions.items)
-            // The same answer names each room's newest event (hub#148).
-            self.hiddenNews.look(fromSync: json)
-        }
+    /// The server's counts of every room and thread, in one request (CountsAsk says when).
+    func askServerCounts() async -> [String: Any]? {
+        guard let path = ReadPushCounts.syncPath(rooms: nil), let data = try? await api("GET", path) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    func takeServerCounts(fromSync json: [String: Any]) {
+        serverCounts = ReadPushCounts.counts(fromSync: json)
+        serverHighlights = ReadPushCounts.counts(fromSync: json, of: "highlight_count")
+        showBadge(mentions.items)
+        // The numbers in places on Folgen.
+        ChatNewsStore.shared.refresh()
+        // The same answer names each room's newest event (hub#148).
+        hiddenNews.look(fromSync: json)
     }
 
     /// Each room's unread mentions of this account (highlights only), for the room list.
@@ -67,7 +84,7 @@ extension ChatSession {
     /// goes on it again, even when that count has not changed (ios#366).
     func iconMayHaveChanged() {
         writeIconBadge(iconBadge.iconMayHaveChanged())
-        refreshServerCounts()
+        countsAsk.moved()
     }
 
     private func writeIconBadge(_ count: Int?) {

@@ -828,14 +828,9 @@ enum ChatKitStrings {
     static let markAllRead = "Alles gelesen"
     static let markReadShort = "Gelesen"
     static let pinned = "angepinnt"
-    /// Hiding a thread from the Threads list, and back (Thorsten, 2026-12-06).
-    static let hide = "Ausblenden"
-    static let unhide = "Einblenden"
-    static let hidden = "ausgeblendet"
-    /// The Threads list's three sections, each folds open and shut.
+    /// The Threads list's sections; the third, "Stumm", is named after its step (ChatStep).
     static let sectionPinned = "Angeheftet"
     static let sectionRecent = "Neueste"
-    static let sectionHidden = "Ausgeblendet"
     static let showMore = "Mehr anzeigen"
     /// The title of a thread card for a thread without a name (design C+), and VoiceOver's word for it.
     static let unnamedThread = "Thread"
@@ -857,10 +852,10 @@ enum ChatKitStrings {
 
     /// The Threads tab when it is empty.
     static let noThreadsTitle = "Noch keine Threads"
-    static let noThreadsText = "Wenn du in einem Thread schreibst oder einen beginnst, steht er hier."
-    /// "Meine" when you have not written in a thread (hub#188, Thorsten 2026-12-23).
-    static let noOwnThreadsTitle = "Noch keine eigenen Threads"
-    static let noOwnThreadsText = "Hier stehen Threads, in denen du geschrieben hast."
+    static let noThreadsText = "Hier stehen die Threads aus allen Räumen."
+    /// Every thread there is belongs to a muted room.
+    static let allThreadsMutedTitle = "Keine Threads"
+    static let allThreadsMutedText = "Threads aus stummen Räumen stehen hier nicht. Du findest sie im Raum."
 
 }
 

@@ -460,6 +460,11 @@ struct TestServer {
                           body: ["user_id": user])
     }
 
+    /// Leaves a room.
+    func leave(_ room: String) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/leave", method: "POST", token: token, body: [:])
+    }
+
     /// Removes someone from a room, as the server's access sweep does.
     func kick(_ user: String, from room: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/kick", method: "POST", token: token,

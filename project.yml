@@ -97,8 +97,6 @@ targets:
       - path: Vendor/ElementX/Shim/MatrixREST.swift
       # The one rename alert for a thread (ios#392), shared with ChatKit's Threads list.
       - path: Vendor/ElementX/Shim/ThreadRename.swift
-      # A thread's notifications in its menus (hub#197), shared with ChatKit's Threads list.
-      - path: Vendor/ElementX/Shim/ThreadNotifyButton.swift
       # Pictures sent together as one group (ios#480), shared with ChatKit's timeline.
       - path: Vendor/ElementX/Shim/PictureGroupRule.swift
       # Small avatars as the server's square crop (hub#151), shared with ChatKit's timeline.
@@ -232,6 +230,7 @@ targets:
       - path: App/Sources/Matrix/PushActions.swift
       - path: App/Sources/Matrix/PushBadge.swift
       - path: App/Sources/Matrix/ReadPushCounts.swift
+      - path: App/Sources/Matrix/RingsOnce.swift
       - path: App/Sources/Matrix/SharedStorage.swift
       - path: Vendor/ElementX/Shim/MatrixREST.swift
     dependencies:

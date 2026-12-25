@@ -83,9 +83,6 @@ public protocol ChatKitHost: AnyObject {
     func markThread(roomID: String, rootEventID: String, marked: Bool)
     /// Reads the marks again (the Threads list opened; the web may have set one).
     func refreshThreadMarks()
-    /// Turns a thread's notifications on (`true`) or off; the answer comes back in
-    /// `ChatThreadFollows.followed`.
-    func followThread(roomID: String, rootEventID: String, on: Bool)
     /// The thread replies the bot erased (Konto löschen), from `de.iphoneblog.deleted` with the
     /// root as state key; `ChatErasedReplies` shows a row for each.
     func erasedReplies(roomID: String, rootEventID: String) async -> [ChatErasedReply]

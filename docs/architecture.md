@@ -96,6 +96,16 @@ receipt changes no room in the list). The server's badge-only push after a recei
 Sygnal as a bare `aps.badge`, which wakes neither the extension nor the app, so while the app is
 not running a read push stays until the app comes to the front.
 
+**A place rings once, until I look** (`RingsOnce`; the rules are C74 to C79, C101, C106 and C108
+of the hub's `docs/read-state.md`). The server pushes every post that notifies; the extension
+decides whether it rings. It asks the server once for the room's unread counts and its newest 50
+posts, and the app group keeps the post each place last rang at. While that post is unread, a
+further post comes silent (`.passive`, no sound) and replaces the earlier push of the same place.
+What means me, and every new article, always rings. Without an answer, or with more than 50 posts
+in between, it rings. A push that arrives with the app in front shows no banner, so `PushCenter`
+takes the note back. `SharedStorage.reportsFollowed` (key `reportsFollowed`) is this device's
+switch for what I follow.
+
 **Skip buttons on the lock screen** (`NowPlayingSkip`): 15 s back and 30 s forward in Control
 Center, on the lock screen and in the Apple Watch's "Jetzt läuft", for whichever player last
 started. The system shows one interval per direction; in the player a double tap on either half jumps 10 s. Apple's notification-filtering entitlement can be requested for Thorsten's
@@ -271,8 +281,7 @@ tap on a message opens its thread, also to start one (links, mentions and pictur
 own tap), and the long-press menu offers "Im Thread antworten" first. The visible way in is the
 web's hover bar cut to a phone: on a sender's first message, the name line ends in a reaction
 button and a thread button (`row-thread`), in that order; the thread button opens the thread
-with the keyboard up (`ChatReplyRequests`), a tap on the message opens it to read. Für dich › Threads lists the threads you started or wrote in, newest first, with an unread dot
-for news. Counts come from the server's thread relations (`ChatThreadActivity`): the SDK's
+with the keyboard up (`ChatReplyRequests`), a tap on the message opens it to read. Counts come from the server's thread relations (`ChatThreadActivity`): the SDK's
 timeline summary and thread list counted 3 and 9 for a thread with 6 replies. A message whose
 thread the SDK does not report takes its card from the server's list of the channel's threads
 (`ChatThreadRoots`, hub#198): the SDK stores messages without the server's note about their
@@ -495,8 +504,10 @@ the word stem.
 last few events it holds, so a mention with six or more messages after it dropped out. A room's
 mention count is the larger of the SDK's and the server's notification list (the one Für dich
 reads); `ChatSession` puts the #one and Für dich badges on `Router`, which `MainView`
-observes. Für dich counts unread mentions and threads with news; unread room messages count on
-#one. iOS 26's tab bar does not expose badges
+observes. Für dich's number is the server's (`ForYouBadge`), each place by the step it has now
+(`ForYouSteps`): on Folgen its `notification_count`, on Normal and Stumm its `highlight_count`,
+and the list leaves out what has no highlight there. The numbers on places on Folgen come from the
+same answer; `CountsAsk` asks for it about a second after something moved, once for all of it. iOS 26's tab bar does not expose badges
 to accessibility, so the sign-in test checks the counts and `BadgesUITests` keeps a screenshot.
 
 **Members read #one articles in the Blog tab.** Once the page shows a blog page, a signed-in
@@ -516,13 +527,45 @@ on Ich are server push rules for the same reason: "Neue Artikel" is an override 
 `de.iphoneblog.article` field, while the Blog room itself stays on mentions only, so replies
 under articles do not ring.
 
+**Stumm, Normal, Folgen** (concept "Punkt, Zahl, Stumm", Thorsten, 2026-12-24). Every room and
+every thread has this one choice; without one it is on Normal. `ChatSteps` in ChatKit holds what
+the account chose and says which step counts: a muted room mutes its threads too, until the reader
+picks another step on one; following a room covers its own messages only. It is set in a room's
+long press (on the iPad also with a swipe in the Foyer), a thread's long press (in "Threads" and
+on its card in the room), swipe and menu (…), and for the rooms under Ich › Mitteilungen. A
+thread's menu and header say "Stumm durch den Raum" when the silence comes from there. "Threads"
+leaves a muted room's threads out and folds a thread muted by itself away at its end; a mention
+brings either back. A thread set to Stumm loses its pin, "Rückgängig" brings it back at its old
+place. Until the settings are read, every control is greyed out. The views never
+touch a push rule: they call `ChatSteps.choose`, and the app writes (`actions`). Choosing Stumm
+shows a short notice with "Rückgängig" (`ChatStepNotice`).
+
+`StepsModel` (App/Sources/Matrix) is the app's side: it reads the push rules, `de.iphoneblog.steps`
+and the hidden list, and writes a choice new before old (`StepRules`, pure and unit-tested).
+Today's rules and the hidden list stay the truth, because app 1.1 and the web chat read and write
+them; `de.iphoneblog.steps` says only which silent room rules are Stumm and which threads were let
+back into a muted room. Before its first change the model saves the account's own rules once in
+`de.iphoneblog.steps_backup`. Every read repairs what older versions wrote since (an old "Aus", a
+hidden thread with notifications on, "Alle" in the wrong order); "Frühere Einstellungen
+wiederherstellen" puts the saved rules back (`StepsMigration.wayBack`). The rule: hub
+docs/read-state.md, "The three steps".
+
+**"Threads" is every thread of every room** (Thorsten, 2026-12-24; hub#214), whether the reader
+writes there or not. The server lists threads per room only, 5 a page, newest reply first, so
+`ChatThreadPager` puts the rooms together: one page per room at the start, and a row shows once no
+room could still have a thread above it. Opening the list and "Mehr anzeigen" ask only the rooms
+that hold a row back. A room that fails or takes more than 5 s holds nobody up; its threads slot in
+when they come. Pinned threads and those with news show however old they are. The order: pinned, a
+number, a dot, the rest. The count beside a section waits until every thread is loaded. A thread
+started after its room was loaded is missing from the SDK's list; a second, short list of the room
+(`ChatThreadNewer`) brings it with one page. A
+reader who gives their own thread its first name gets it pinned (`ThreadNames.pins`).
+
 **Notifications for one thread** (ios#418, the web's chat-web#128). A thread is not a
 notification by default; a mention in it still is. An entry in the
 thread's menu (on the iPad inside the thread's card, hub#165) and in the Threads list's row menu
-writes an account push rule, so every device and the web follow it. It says what a tap does
-("Mitteilungen einschalten", "Mitteilungen ausschalten"; `ThreadNotifyButton`, hub#197) and is
-greyed out until the rules are read; the SDK's word that the rules changed, on another device too,
-has the app read them again:
+writes an account push rule, so every device and the web follow it. The entry is the choice below;
+Folgen writes this rule:
 
     kind        underride
     rule_id     de.iphoneblog.thread.<room ID>.<root event ID>

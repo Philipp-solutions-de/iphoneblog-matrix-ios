@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import IBChatKit
 import MatrixRustSDK
 import os
 import OSLog
@@ -32,6 +33,8 @@ final class ChatSession: ObservableObject, ChatHost {
         try await room.setUnreadFlag(newValue: marked)
     }
     let notificationPrefs = NotificationPrefs()
+    /// Stumm, Normal, Folgen (StepsModel, contract version 2).
+    private let steps = StepsModel()
     let router: Router
     /// The Blog room and whether this person may use #one-Chat; set once sync runs.
     @Published private(set) var blogRoomID: String?
@@ -64,6 +67,7 @@ final class ChatSession: ObservableObject, ChatHost {
     private var membershipWatch: AnyCancellable?
     private var membershipTimer: Task<Void, Never>?
     var badgeWatch: AnyCancellable?
+    var stepsWatch: AnyCancellable?
     private var oneRoomNames: AnyCancellable?
     /// Called once AuthGuard is sure the session is over (AppModel signs out).
     var onAuthLost: (() -> Void)?
@@ -86,7 +90,7 @@ final class ChatSession: ObservableObject, ChatHost {
     private(set) lazy var hiddenNews = HiddenNewsFinder(rooms: rooms, me: userID, send: { [weak self] body in
         guard let self else { throw CancellationError() }
         return try await api("POST", HiddenNews.path, body: body)
-    }, recount: { [weak self] in self?.refreshServerCounts() })
+    }, recount: { [weak self] in self?.countsAsk.arrived() })
 
     /// New and read: the marks' data and the one sender of receipts (ChatSession+News, ios#551).
     private(set) lazy var news = SessionNews(session: self)
@@ -167,6 +171,8 @@ final class ChatSession: ObservableObject, ChatHost {
         threadMarks.attach(to: self)
         forYou.attach(to: self)
         notificationPrefs.attach(to: self)
+        steps.beforeLeavingStumm = { [weak self] in await self?.news.leaveStumm($0, root: $1) }
+        steps.attach(to: self, prefs: notificationPrefs)
         news.attach()
         // Pushes read elsewhere leave the lock screen (ios#417).
         readPushes.attach(roomsChanged: rooms.$rooms.map { _ in () }.eraseToAnyPublisher())
@@ -613,6 +619,8 @@ final class ChatSession: ObservableObject, ChatHost {
 
     func stop() async {
         stopped = true
+        steps.detach()
+        ChatSteps.shared.reset()
         news.stop()
         readPushes.detach()
         articleReads.stop()
@@ -723,9 +731,14 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// What the app last wrote on the icon, and its own count (IconBadge).
     var iconBadge = IconBadge()
-    /// The server's unread counts per room and thread, Für dich's number (ForYouBadge, ios#485).
+    /// The server's unread counts per room and thread, Für dich's number (ForYouBadge, ios#485) and
+    /// the numbers in places on Folgen (ChatNews).
     var serverCounts: ReadPushCounts.Counts?
-    var serverCountsFetch: Task<Void, Never>?
+    /// Those that mean the reader (ForYouSteps), from the same answer.
+    var serverHighlights = ReadPushCounts.Counts()
+    private(set) lazy var countsAsk = CountsAsk(posts: { ChatNewsStore.shared.followedNews },
+                                                ask: { [weak self] in await self?.askServerCounts() },
+                                                show: { [weak self] in self?.takeServerCounts(fromSync: $0) })
     private var foregroundWatch: NSObjectProtocol?
 
     // MARK: GIFs aus dem Chat

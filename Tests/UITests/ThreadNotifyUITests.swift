@@ -1,7 +1,7 @@
 import XCTest
 
-/// A thread's notifications (ios#418): a thread is not a notification by default; the
-/// entry in its menu writes an account push rule that makes every reply one, and takes it away.
+/// A thread on Folgen (ios#418, ChatSteps): a thread is not a notification by default; Folgen in
+/// its menu writes an account push rule that makes every reply one, Normal takes it away.
 final class ThreadNotifyUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -31,10 +31,9 @@ final class ThreadNotifyUITests: XCTestCase {
                       "the app did not turn the message rule off")
         let before = try writer.send("Vorher \(stamp)", in: room, thread: root)
         menu.tap()
-        let toggle = app.descendants(matching: .any)["thread.notify"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "no notification switch")
-        XCTAssertEqual(toggle.label, "Mitteilungen einschalten")
-        toggle.tap()
+        XCTAssertTrue(app.buttons["Folgen"].waitForExistence(timeout: 5), "no Folgen in the thread's menu")
+        XCTAssertTrue(app.buttons["Normal"].isSelected, "a thread does not start on Normal")
+        app.buttons["Folgen"].tap()
         XCTAssertTrue(waitFor { (try? member.pushRules("underride")[ruleID]) != nil }, "the switch wrote no rule")
 
         let after = try writer.send("Nachher \(stamp)", in: room, thread: root)
@@ -42,15 +41,15 @@ final class ThreadNotifyUITests: XCTestCase {
         XCTAssertFalse(try member.notifiedEvents().contains(before), "a reply before the switch became a notification")
 
         menu.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.label, "Mitteilungen ausschalten")
-        toggle.tap()
+        XCTAssertTrue(app.buttons["Folgen"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Folgen"].isSelected, "the menu does not show Folgen")
+        app.buttons["Normal"].tap()
         XCTAssertTrue(waitFor { (try? member.pushRules("underride")[ruleID]) == nil }, "the switch left the rule")
         let off = try writer.send("Wieder aus \(stamp)", in: room, thread: root)
         assertStays(for: 3, "a reply after switching off is a notification") { (try? member.notifiedEvents().contains(off)) == false }
     }
 
-    /// The entry says what a tap does, and follows a switch on another device or in the web while
+    /// The menu shows the thread's step, and follows a switch on another device or in the web while
     /// the thread is open (hub#197).
     func testTheEntryFollowsAnotherDevice() throws {
         let me = try TestServer.signIn(3)
@@ -73,7 +72,7 @@ final class ThreadNotifyUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 120), "no thread menu")
         for on in [false, true, false] {
             try me.followThread(root, in: room, on)
-            XCTAssertTrue(app.threadNotifyEntry(on: on) { menu.tap() }, "the menu does not show that another device switched \(on ? "on" : "off")")
+            XCTAssertTrue(app.threadStep(followed: on) { menu.tap() }, "the menu does not show that another device switched \(on ? "on" : "off")")
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = "thread-menu-\(on ? "on" : "off")"
             shot.lifetime = .keepAlways
@@ -92,14 +91,14 @@ final class ThreadNotifyUITests: XCTestCase {
 }
 
 extension XCUIApplication {
-    /// Opens a menu until its entry says that the thread's notifications are on, or off, for up to
-    /// 30 s; the menu stays open then.
-    func threadNotifyEntry(on: Bool, open: () -> Void) -> Bool {
-        let entry = buttons[on ? "Mitteilungen ausschalten" : "Mitteilungen einschalten"]
+    /// Opens a menu until it shows the thread on Folgen, or on Normal, for up to 30 s; the menu
+    /// stays open then.
+    func threadStep(followed: Bool, open: () -> Void) -> Bool {
+        let entry = buttons[followed ? "Folgen" : "Normal"]
         let deadline = Date().addingTimeInterval(30)
         repeat {
             open()
-            if entry.waitForExistence(timeout: 3), entry.isEnabled { return true }
+            if entry.waitForExistence(timeout: 3), entry.isEnabled, entry.isSelected { return true }
             closeMenu()
         } while Date() < deadline
         return false

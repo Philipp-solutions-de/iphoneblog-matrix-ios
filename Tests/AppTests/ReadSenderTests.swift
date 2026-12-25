@@ -14,7 +14,9 @@ final class ReadSenderTests: XCTestCase {
     private let me = "@me:x", anna = "@anna:x", room = "!a:x"
     private var defaults = UserDefaults(suiteName: "ReadSenderTests")! // swiftlint:disable:this force_unwrapping
     private lazy var state = ReadState(defaults: defaults)
+    private var steps: ChatSteps.Settings?
     private lazy var store = ChatNewsStore(around: .init(readUpTo: { [unowned self] in state.readUpTo(roomID: $0, scope: $1) },
+                                                         steps: { [unowned self] in steps },
                                                          isRoomMarked: { [unowned self] _ in roomMarked },
                                                          markedThreads: { [unowned self] _ in marked }))
     private var sent: [String] = [], cleared: [String] = [], notices: [String] = []
@@ -88,6 +90,30 @@ final class ReadSenderTests: XCTestCase {
         XCTAssertEqual(sent.count, 2)
     }
 
+    /// The step on screen waits for the reading here, never for the network.
+    func testC61OffStummReadsHereWithoutWaitingForTheServer() async {
+        steps = ChatSteps.Settings(rooms: [room: .muted])
+        store.refresh()
+        var network: [CheckedContinuation<Void, Never>] = []
+        let slow = ReadSender(userID: me, store: store, state: state, defaults: defaults, send: { [unowned self] _, receipt, _ in
+            await withCheckedContinuation { network.append($0) }
+            sent.append(receipt.eventID)
+        }, isRefused: { $0 is Refused }, clearRoomMark: { _ in }, clearThreadMark: { _, _ in })
+        await slow.offStumm(roomID: room, root: nil)
+        steps = ChatSteps.Settings()
+        store.refresh()
+        XCTAssertEqual(store.mark(roomID: room), ChatNews.Mark.none, "what came on Stumm is read")
+        XCTAssertEqual(sent, [])
+        XCTAssertEqual(ReadSender.stored(for: me, in: defaults).waiting.count, 2, "the room's and its thread's")
+        for _ in 0..<100 where sent.count < 2 {
+            let open = network
+            network = []
+            open.forEach { $0.resume() }
+            await Task.yield()
+        }
+        XCTAssertEqual(sent, ["$30", "$31"])
+    }
+
     func testC45APrivateReceiptStaysPrivateWhenItGoesOutLater() async {
         answer = Offline()
         await sender().read(.seen("$10", root: nil), roomID: room, isPrivate: true)
@@ -119,6 +145,38 @@ final class ReadSenderTests: XCTestCase {
             await sender.sendWaiting()
             XCTAssertEqual(sent, [], "put back: it must not go out behind the reader's back")
         }
+    }
+
+    /// "Gelesen" on a card in Aufholen (C56) that the server does not take, refused or offline:
+    /// the dot is back, with a notice, and nothing goes out later behind the reader's back.
+    func testC56ACardMarkedReadThatFailsComesBackWithANotice() async {
+        let before = store.newCount(roomID: room, root: nil)
+        XCTAssertEqual(before, 3)
+        for error in [Refused(), Offline()] as [Error] {
+            notices = []
+            answer = error
+            let sender = sender()
+            await sender.read(.marked("$30", root: nil), roomID: room, date: at(30))
+            XCTAssertEqual(store.newCount(roomID: room, root: nil), before, "\(error)")
+            XCTAssertEqual(notices.count, 1, "\(error)")
+            answer = nil
+            await sender.sendWaiting()
+            XCTAssertEqual(sent, [], "put back: it must not go out behind the reader's back")
+        }
+    }
+
+    /// A card there only for "ungelesen" (C40): "Gelesen" clears the room's flag; if that fails, it says so.
+    func testC56AMarkedCardsFlagGoesOrSaysSo() async {
+        await sender().read(.seen("$30", root: nil), roomID: room, date: at(30))
+        roomMarked = true
+        store.refresh()
+        cleared = []
+        await sender().read(.marked("$30", root: nil), roomID: room, date: at(30))
+        XCTAssertEqual(cleared, [room])
+        clearAnswer = Offline()
+        notices = []
+        await sender().read(.marked("$30", root: nil), roomID: room, date: at(30))
+        XCTAssertEqual(notices.count, 1, "the flag did not go: said")
     }
 
     func testC38TheRoomMarkedReadClearsItsFlagsToo() async {

@@ -55,7 +55,7 @@ final class ChatKitChannelTests: XCTestCase {
         XCTAssertNotNil(ChatKitContacts.share)
         XCTAssertNotNil(ChatThreadMarks.shared.set)
         XCTAssertNotNil(ChatThreadMarks.shared.refresh)
-        XCTAssertNotNil(ChatThreadFollows.shared.set)
+        XCTAssertNotNil(ChatSteps.shared.actions)
         XCTAssertNotNil(ChatKitThreadNames.shared.load)
 
         await model.signOut()
@@ -66,8 +66,8 @@ final class ChatKitChannelTests: XCTestCase {
         XCTAssertNil(ChatKitContacts.share)
         XCTAssertNil(ChatThreadMarks.shared.set)
         XCTAssertNil(ChatThreadMarks.shared.refresh)
-        XCTAssertNil(ChatThreadFollows.shared.set)
+        XCTAssertNil(ChatSteps.shared.actions)
         XCTAssertEqual(ChatThreadMarks.shared.marked, [])
-        XCTAssertNil(ChatThreadFollows.shared.followed)
+        XCTAssertNil(ChatSteps.shared.settings)
     }
 }

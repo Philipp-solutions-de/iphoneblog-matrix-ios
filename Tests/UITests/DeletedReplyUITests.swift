@@ -9,13 +9,22 @@ final class DeletedReplyUITests: XCTestCase {
         TestServer.startWithAllRead()
     }
 
-    func testADeletedReplyDoesNotComeBack() throws {
+    func testADeletedReplyDoesNotComeBack() throws { try deleteAndReopen(otherThreads: 0) }
+
+    /// With more threads in memory the Matrix SDK can give the deletion to the wrong one (#577).
+    func testADeletedReplyDoesNotComeBackBesideOtherThreads() throws { try deleteAndReopen(otherThreads: 5) }
+
+    private func deleteAndReopen(otherThreads: Int) throws {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         let stamp = Int.random(in: 100_000...999_999)
         let root = try me.send("Löschthread \(stamp)", in: room)
         try me.send("Erste Antwort \(stamp)", in: room, thread: root)
+        for other in 0..<otherThreads {
+            let otherRoot = try me.send("Nebenthread \(other) \(stamp)", in: room)
+            try me.send("Nebenantwort \(other) \(stamp)", in: room, thread: otherRoot)
+        }
 
         let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": "chat",
@@ -53,6 +62,8 @@ final class DeletedReplyUITests: XCTestCase {
         XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads row to open the thread again")
         threads.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Löschthread \(stamp)")).firstMatch
+        // Below the other threads, which have newer replies.
+        for _ in 0..<6 where !row.waitForExistence(timeout: 5) || !row.isHittable { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in Threads")
         row.tap()
         XCTAssertTrue(app.textViews["Antworten…"].firstMatch.waitForExistence(timeout: 30), "the thread did not open again")

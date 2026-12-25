@@ -26,6 +26,8 @@ MediathekUITests/testAThreadInTheFoyerKeepsItsBarInTheCard
 MediathekUITests/testTheOpenThreadsMenuSwitchesItsNotifications
 # The Threads list's long press shows a thread's notifications as they are (hub#197)
 MediathekUITests/testTheLongPressShowsAThreadsNotifications
+# A Foyer row's swipe sets the room's step (Stumm, Normal, Folgen)
+MediathekUITests/testTheFoyerRowsSwipeSetsTheRoomsStep
 # The sidebar's share in portrait: 40 % on an iPad mini, unchanged elsewhere (ios#424)
 MediathekUITests/testSidebarShareInPortrait
 

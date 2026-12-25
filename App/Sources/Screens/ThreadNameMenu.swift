@@ -1,7 +1,8 @@
+import IBChatKit
 import SwiftUI
 
-/// The thread menu (…) beside the thread's header: its notifications on or off for everyone
-/// (ios#418, a push rule in NotificationPrefs; ThreadNotifyButton), and "Thread benennen", "Namen ändern",
+/// The thread menu (…) beside the thread's header: Stumm, Normal or Folgen for everyone
+/// (ChatSteps), and "Thread benennen", "Namen ändern",
 /// "Namen entfernen" for those who may rename the thread (ThreadNames' rule). Naming opens the
 /// rename alert, the one way to rename a thread (#392, ThreadRename).
 struct ThreadNameMenu: View {
@@ -10,7 +11,8 @@ struct ThreadNameMenu: View {
     /// The side of the symbol's square tap area; nil: as large as the symbol (a bar gives its own).
     let tapArea: CGFloat?
     @ObservedObject private var names: ThreadNames
-    @ObservedObject private var prefs: NotificationPrefs
+    @ObservedObject private var steps = ChatSteps.shared
+    private let prefs: NotificationPrefs
     @State private var rename: ThreadRename?
 
     init(thread: Router.ThreadRoute, session: ChatSession, mayRename: Bool, tapArea: CGFloat? = nil) {
@@ -25,8 +27,8 @@ struct ThreadNameMenu: View {
 
     var body: some View {
         Menu {
-            ThreadNotifyButton(isOn: prefs.isFollowing(roomID: thread.roomID, rootEventID: thread.rootEventID)) {
-                prefs.setFollowing($0, roomID: thread.roomID, rootEventID: thread.rootEventID)
+            ChatStepPicker(thread: steps.thread(roomID: thread.roomID, root: thread.rootEventID)) {
+                steps.choose($0, roomID: thread.roomID, root: thread.rootEventID)
             }
             // A divider, not a Section: in a Section the buttons lost their identifiers.
             if mayRename {

@@ -25,8 +25,4 @@ extension ChatSession {
     func refreshThreadMarks() {
         Task { @MainActor in threadMarks.reload() }
     }
-
-    func followThread(roomID: String, rootEventID: String, on: Bool) {
-        notificationPrefs.setFollowing(on, roomID: roomID, rootEventID: rootEventID)
-    }
 }

@@ -138,6 +138,18 @@ nonisolated extension ThreadAccountList where Kind == PinnedThreads {
     func toggled(roomID: String, rootEventID: String, now: Date = .now) -> ThreadPinList {
         setting(!isPinned(roomID: roomID, rootEventID: rootEventID), roomID: roomID, rootEventID: rootEventID, now: now)
     }
+
+    /// Pinned because it got its first name; nil: it stays as it is.
+    func named(roomID: String, rootEventID: String, now: Date = .now) -> ThreadPinList? {
+        guard !isPinned(roomID: roomID, rootEventID: rootEventID), entries.count < Self.limit else { return nil }
+        return setting(true, roomID: roomID, rootEventID: rootEventID, now: now)
+    }
+
+    /// The pin as it was, at its old place; nil when it is there.
+    func restoring(_ pin: Pin) -> ThreadPinList? {
+        guard !isPinned(roomID: pin.roomID, rootEventID: pin.rootEventID) else { return nil }
+        return setting(true, roomID: pin.roomID, rootEventID: pin.rootEventID, now: Date(timeIntervalSince1970: Double(pin.ts) / 1000))
+    }
 }
 
 nonisolated extension ThreadAccountList.Entry where Kind == PinnedThreads {
@@ -219,10 +231,27 @@ public final class ChatThreadPins: ThreadAccountListStore<PinnedThreads> {
         guard canPin(roomID: roomID) else { return }
         await change { $0.toggled(roomID: roomID, rootEventID: rootEventID) }
     }
+
+    /// The reader gave their thread its first name: it is pinned for them (Thorsten, 2026-12-24; C72
+    /// in the hub's docs/read-state.md). Not a muted one, and not when the list is full: the oldest
+    /// pin, set by hand, would drop out.
+    public func pinNamed(roomID: String, rootEventID: String) async {
+        guard canPin(roomID: roomID), ChatSteps.shared.thread(roomID: roomID, root: rootEventID)?.step != .muted else { return }
+        await change { $0.named(roomID: roomID, rootEventID: rootEventID) }
+    }
+
+    /// A thread set to Stumm loses its pin; what "Rückgängig" calls puts it back where it was. Nil:
+    /// it had none.
+    func drop(roomID: String, rootEventID: String) -> (() -> Void)? {
+        guard isPinned(roomID: roomID, rootEventID: rootEventID),
+              let pin = list.pins.first(where: { $0.roomID == roomID && $0.rootEventID == rootEventID }) else { return nil }
+        let dropping = Task { await change { $0.setting(false, roomID: roomID, rootEventID: rootEventID) } }
+        return { Task { await dropping.value; await self.change { $0.restoring(pin) } } }
+    }
 }
 
 /// The session's hidden threads: loaded with the pins when the Threads list shows, written on
-/// each change. Hiding a pinned thread unpins it; pinning a hidden one shows it again.
+/// each change.
 @MainActor
 public final class ChatThreadHidden: ThreadAccountListStore<HiddenThreads> {
     public static let shared = ChatThreadHidden()

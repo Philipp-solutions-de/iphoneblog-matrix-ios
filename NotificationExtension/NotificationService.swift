@@ -56,6 +56,18 @@ final class NotificationService: UNNotificationServiceExtension {
                 let read = ReadPushCounts.read(pushes, counts: counts, arriving: arriving)
                 if !read.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: read) }
             }
+            // Rings once, until I look (RingsOnce). Last, and the silent one is a copy: what iOS
+            // shows when the time runs out still rings.
+            let filled = fill == nil ? nil : ReadPushCounts.Push(id: request.identifier, userInfo: content.userInfo)
+            if let filled, !Task.isCancelled {
+                let verdict = await Self.ringsOnce(filled, eventID: eventID)
+                if verdict.followed { content.userInfo[PushActions.followedKey] = true }
+                if !verdict.rings, let silent = content.mutableCopy() as? UNMutableNotificationContent {
+                    silent.sound = nil
+                    silent.interruptionLevel = .passive
+                    bestAttempt = silent
+                }
+            }
             deliver()
         }
     }
@@ -73,6 +85,29 @@ final class NotificationService: UNNotificationServiceExtension {
                                                           rooms: Array(Set(pushes.map(\.roomID)))) else { return nil }
             return (pushes, counts)
         } ?? nil
+    }
+
+    /// Whether this push rings; keeps what the next one needs and removes the push it replaces.
+    /// Asked after the fill, not beside it: the SDK may just have refreshed an expired token.
+    private static func ringsOnce(_ arriving: ReadPushCounts.Push, eventID: String) async -> RingsOnce.Verdict {
+        let answer = try? await Deadline.run(seconds: 5) { () -> RingsOnce.Answer? in
+            guard let stored = SessionStore().load() else { return nil }
+            return await RingsOnce.ask(homeserver: stored.homeserverURL, token: stored.accessToken,
+                                       me: stored.userID, roomID: arriving.roomID)
+        }
+        let verdict = RingsOnce.verdict(event: eventID, place: .init(roomID: arriving.roomID, root: arriving.threadRoot),
+                                        answer: answer, state: RingsOnce.stored,
+                                        reportsFollowed: SharedStorage.reportsFollowed)
+        RingsOnce.stored = verdict.state
+        if verdict.followed {
+            let center = UNUserNotificationCenter.current()
+            let delivered = await center.deliveredNotifications().compactMap {
+                ReadPushCounts.Push(id: $0.request.identifier, userInfo: $0.request.content.userInfo)
+            }
+            let replaced = RingsOnce.replaced(delivered, by: arriving)
+            if !replaced.isEmpty { center.removeDeliveredNotifications(withIdentifiers: replaced) }
+        }
+        return verdict
     }
 
     override func serviceExtensionTimeWillExpire() {

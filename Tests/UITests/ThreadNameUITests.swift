@@ -31,7 +31,7 @@ final class ThreadNameUITests: XCTestCase {
         let menu = app.buttons["thread.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 20), "no thread menu \(context)")
         menu.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["thread.notify"].waitForExistence(timeout: 5), "no notification switch \(context)")
+        XCTAssertTrue(app.buttons["Folgen"].waitForExistence(timeout: 5), "no steps in the menu")
         XCTAssertFalse(app.buttons["thread.rename"].exists, "a member may name the thread \(context)")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }

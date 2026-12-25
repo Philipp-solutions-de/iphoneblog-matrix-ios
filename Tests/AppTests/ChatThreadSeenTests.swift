@@ -2,7 +2,7 @@
 @testable import iphoneblog
 import XCTest
 
-/// The Threads list's left swipe: "Gelesen" for a thread the row shows unread, else "Ausblenden"
+/// The Threads list's left swipe: "Gelesen" only for a thread the row shows unread
 /// (Thorsten, 2026-12-06), and the rows' unread rule on ReadState (ios#412). Every case uses a
 /// thread key no other test or run has seen; the shared read state is cleared after each.
 @MainActor
@@ -33,10 +33,10 @@ final class ChatThreadSeenTests: XCTestCase {
     /// The bug from CI run 47727618556: a thread never opened on this device whose newest reply is
     /// your own looks read, yet once its newest reply had loaded the swipe offered "Gelesen",
     /// marked it read, and the thread stayed in the list.
-    func testYourOwnNewestReplyOffersHideNotRead() {
+    func testYourOwnNewestReplyOffersNoRead() {
         let mine = entry(latestIsOwn: true)
         XCTAssertFalse(ChatThreadSeen.isUnread(mine), "the row shows it read")
-        XCTAssertFalse(ChatThreadSeen.offersMarkRead(mine), "the swipe must offer Ausblenden")
+        XCTAssertFalse(ChatThreadSeen.offersMarkRead(mine), "the swipe must not offer Gelesen")
     }
 
     func testSomeoneElsesNewReplyOffersRead() {

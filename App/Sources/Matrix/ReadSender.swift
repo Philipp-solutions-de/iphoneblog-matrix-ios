@@ -46,8 +46,16 @@ final class ReadSender {
         await during { await carryOut(reading, roomID: roomID, date: date, newest: newest, isPrivate: isPrivate) }
     }
 
+    /// The room (`root` nil) or a thread is about to come off Stumm (C61). Returns once it is read
+    /// here; the receipts go out meanwhile.
+    func offStumm(roomID: String, root: String?) async {
+        await withCheckedContinuation { shown in
+            Task { await during { await carryOut(.offStumm(root: root), roomID: roomID, date: nil, newest: nil, isPrivate: false) { shown.resume() } } }
+        }
+    }
+
     private func carryOut(_ reading: ChatNews.Reading, roomID: String, date: Date?, newest: (eventID: String, date: Date)?,
-                          isPrivate: Bool) async {
+                          isPrivate: Bool, shown: () -> Void = {}) async {
         let changes = store.changes(for: reading, roomID: roomID, date: date, newest: newest)
         // Written down first: the app can end any moment, and what it showed as read must reach the
         // server all the same.
@@ -57,6 +65,7 @@ final class ReadSender {
         }
         queue { for entry in entries { $0.add(entry) } }
         store.refresh()
+        shown()
         // The marks go at once, not when the receipts are through.
         let roomMark = changes.clearsRoomMark ? Task { try await clearRoomMark(roomID) } : nil
         let threadMarks = Task { for root in changes.clearsThreadMarks.sorted() { await clearThreadMark(roomID, root) } }

@@ -441,6 +441,19 @@ final class Router: ObservableObject {
     @Published var notice: String?
     /// The sign-in sheet, offered where reading ends and writing would start.
     @Published var showSignIn = false
+    /// "Aufholen" (hub#202): the stack over every tab, and what was opened from a card.
+    @Published var catchUpOpen = false
+    @Published var catchUpPath: [ChatRoute] = []
+
+    func openCatchUp() {
+        catchUpPath = []
+        catchUpOpen = true
+    }
+
+    func closeCatchUp() {
+        catchUpOpen = false
+        catchUpPath = []
+    }
     /// Für dich's badge: its unread notifications, in messages (ios#413). The #one tab carries
     /// none; its tiles show what is new. ChatSession keeps it current; MainView observes only the
     /// router, so it lives here.
@@ -512,6 +525,8 @@ final class Router: ObservableObject {
         if env["IPHONEBLOG_START_TAB"] == "chat", env["IPHONEBLOG_START_HUB"] != "1" {
             places.chatPath = [.chat]
         }
+        // Tests and pictures: the stack open at the start (hub#202).
+        if env["IPHONEBLOG_START_CATCHUP"] == "1" { catchUpOpen = true }
         if let value = env["IPHONEBLOG_START_THREAD"], case let parts = value.split(separator: "|"), parts.count == 2 {
             currentRoomID = String(parts[0])
             let thread = ChatRoute.thread(ThreadRoute(roomID: String(parts[0]), rootEventID: String(parts[1])))
@@ -681,6 +696,14 @@ final class Router: ObservableObject {
     /// receipts ("read up to here" must not reach messages nobody had on screen).
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
         if presentedURL != nil || LinkOpener.coversTheApp || profile != nil || moderation != nil || showSignIn { return false }
+        // Over the stack only what a card opened reads; the cards themselves read nothing (C33).
+        if catchUpOpen {
+            switch catchUpPath.last {
+            case .room(let id)?: return threadRootEventID == nil && id == roomID
+            case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            default: return false
+            }
+        }
         switch tab {
         case .chat:
             switch places.chatPath.last {

@@ -1159,6 +1159,11 @@ extension OneRooms {
         let hasThreads = ChatNewsStore.shared.rooms.values.contains { room in
             rooms.contains(room.id) && room.threads.contains { !$0.replies.isEmpty }
         }
+        // Aufholen (hub#202): only while something is new.
+        if let summary = CatchUpGroups.summary(CatchUpGroups.current(in: .shared, roomIDs: session.catchUpRoomIDs)) {
+            items.append(.init(id: "catchup", name: "Aufholen", threads: true, wide: wide, detail: summary,
+                               accessibilityID: "one.catchup") { [router] in router.openCatchUp() })
+        }
         if !threads.isEmpty || named || news != .none || hasThreads {
             items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
                                mark: news,
@@ -1191,6 +1196,8 @@ struct OneRooms: View {
         let threads: Bool
         /// Full width at half height, above the rooms (videos, Threads).
         var wide = false
+        /// A wide tile's line beside its name ("3 Räume, 4 Threads").
+        var detail: String? = nil
         var mark: ChatNews.Mark = .none
         /// A room's menu (RoomMarkMenu). Nil: no menu.
         var setMark: ((_ unread: Bool) -> Void)? = nil
@@ -1200,8 +1207,14 @@ struct OneRooms: View {
     }
 
     let items: [Item]
+    @ObservedObject private var steps = ChatSteps.shared
     /// Two by two on the iPhone; the iPad's Mediathek fills its width with tiles of 200 pt or more.
     var columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)
+
+    init(items: [Item], columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)) {
+        self.items = items
+        self.columns = columns
+    }
 
     var body: some View {
         // A wider gap after each wide tile, so they stand apart from the rooms (2026-12-06).
@@ -1217,7 +1230,7 @@ struct OneRooms: View {
                         .buttonStyle(.plain)
                         .contextMenu {
                             if let setMark = item.setMark {
-                                RoomMarkMenu(mark: item.mark, anyNews: items.contains { $0.setMark != nil && $0.mark != .none },
+                                RoomMarkMenu(roomID: item.id, mark: item.mark, anyNews: items.contains { $0.setMark != nil && $0.mark != .none },
                                              setMark: setMark, readAll: item.readAll)
                             }
                         }
@@ -1241,6 +1254,9 @@ struct OneRooms: View {
                 .foregroundStyle(nameColor(item))
                 .lineLimit(1)
             Spacer(minLength: 0)
+            if let detail = item.detail {
+                Text(detail).font(.system(size: 14)).foregroundStyle(Theme.ink3).lineLimit(1)
+            }
             NewsMark(mark: item.mark).frame(minWidth: 22, minHeight: 22)
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
@@ -1253,7 +1269,7 @@ struct OneRooms: View {
         .background(background(item), in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(NewsMark.spoken(item.name, item.mark))
+        .accessibilityLabel(NewsMark.spoken([item.name, item.detail].compactMap(\.self).joined(separator: ", "), item.mark))
     }
 
     private func tile(_ item: Item) -> some View {
@@ -1269,11 +1285,14 @@ struct OneRooms: View {
                 NewsMark(mark: item.mark).frame(minWidth: 22, minHeight: 22)
             }
             Spacer(minLength: 8)
-            (item.threads ? Text(item.name) : Text("#" + item.name))
-                .font(.system(size: 17, weight: nameWeight(item)))
-                .foregroundStyle(nameColor(item))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            HStack(spacing: 5) {
+                (item.threads ? Text(item.name) : Text("#" + item.name))
+                    .font(.system(size: 17, weight: nameWeight(item)))
+                    .foregroundStyle(nameColor(item))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                ChatStepSign(step: step(item)).foregroundStyle(Theme.ink3)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 83, maxHeight: 83, alignment: .topLeading)
@@ -1281,19 +1300,24 @@ struct OneRooms: View {
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(NewsMark.spoken(item.threads ? item.name : "#" + item.name, item.mark))
+        .accessibilityValue(ChatStepSign.spoken(step(item)) ?? "")
     }
+
+    /// The room's step; the Threads and video tiles have none.
+    private func step(_ item: Item) -> ChatStep? { item.threads ? nil : steps.room(item.id) }
 
     // MARK: Looks (ios#460, design C3)
 
     /// C3: the same ground, grey icon and bold ink name for read and new; red only for the marks.
     private func background(_ item: Item) -> Color { Theme.surface }
     private func iconColor(_ item: Item) -> Color { Theme.ink2 }
-    private func nameColor(_ item: Item) -> Color { Theme.ink }
+    private func nameColor(_ item: Item) -> Color { step(item) == .muted ? Theme.ink3 : Theme.ink }
     private func nameWeight(_ item: Item) -> Font.Weight { .bold }
 
     /// Philip's icons per room; a plain number sign for a room he named none for.
     static func symbol(_ item: Item) -> String {
         if item.id == "videos" { return "play.rectangle.on.rectangle" }
+        if item.id == "catchup" { return "square.stack" }
         if item.threads { return "bubble.left.and.text.bubble.right" }
         return OneRoomIcon.symbol(forRoom: item.name)
     }

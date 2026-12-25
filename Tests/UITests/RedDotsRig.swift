@@ -18,7 +18,14 @@ struct RedDotsRig {
         let name = "dots\(Int.random(in: 100_000..<999_999))", password = UUID().uuidString
         try admin.createUser(name, password: password, displayName: "Punkte Test")
         let member = try TestServer.signIn(user: name, password: password)
-        test.addTeardownBlock { member.signOut() }
+        // The app joins the shared channel by itself. An account left there pushes the people other
+        // tests look for out of the ＠ list, which shows four rows (MentionHintUITests).
+        test.addTeardownBlock { @MainActor in
+            XCUIApplication().terminate()
+            for room in (try? member.joinedRooms()) ?? [] { try? member.leave(room) }
+            XCTAssertEqual(try? member.joinedRooms(), [], "the test account is still in a room")
+            member.signOut()
+        }
 
         stamp = Int(Date().timeIntervalSince1970)
         roomName = "\(title) \(stamp)"
@@ -104,7 +111,7 @@ struct RedDotsRig {
     static func isMarked(_ entry: XCUIElement) -> Bool {
         guard entry.exists else { return false }
         let spoken = entry.label + ", " + (entry.value as? String ?? "")
-        return [", neu", "ungelesen", "neuen Antworten", "Erwähnung"].contains { spoken.contains($0) }
+        return [", neu", "ungelesen", "neuen Antworten", "Erwähnung", "neue Beiträge", "neuer Beitrag"].contains { spoken.contains($0) }
     }
 
     /// Listed, and without a mark: an entry that is not there is no proof.

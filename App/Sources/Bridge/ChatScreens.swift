@@ -98,9 +98,6 @@ protocol ChatHost: AnyObject {
     func markThread(roomID: String, rootEventID: String, marked: Bool)
     /// Reads the marks again (the Threads list opened; the web may have set one).
     func refreshThreadMarks()
-    /// Turns a thread's notifications on or off (NotificationPrefs); it comes back through
-    /// `setFollowedThreads`.
-    func followThread(roomID: String, rootEventID: String, on: Bool)
 }
 
 /// What the conversation views give the app. Implemented once in Vendor/ (today Element X's
@@ -149,8 +146,6 @@ protocol ChatScreenProviding: AnyObject {
     func setPinnableRooms(_ roomIDs: Set<String>)
     /// Threads marked "ungelesen" (ThreadMarks), by `roomID|rootEventID`: they show unread.
     func setThreadMarks(_ marked: Set<String>)
-    /// Threads with notifications on (NotificationPrefs), by `roomID|rootEventID`.
-    func setFollowedThreads(_ followed: Set<String>)
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView
     /// The same with the header floating over the room's top (the room bar's Glass style): the
@@ -178,7 +173,6 @@ extension ChatScreenProviding {
     func setPinnableRooms(_ roomIDs: Set<String>) {}
     func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {}
     func setThreadMarks(_ marked: Set<String>) {}
-    func setFollowedThreads(_ followed: Set<String>) {}
 
     /// The room under the app's own header (the #one room bar): no title of its own.
     func roomScreenUnderBar(roomID: String, host: ChatHost) -> AnyView {

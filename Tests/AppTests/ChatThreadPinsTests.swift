@@ -1,4 +1,5 @@
 @testable import IBChatKit
+@testable import iphoneblog
 import XCTest
 
 /// Pinned threads (Kyrios, 2026-12-05): the account data's JSON, the same the web reads
@@ -96,95 +97,167 @@ final class ChatThreadHiddenTests: XCTestCase {
     }
 }
 
-/// The Threads list's sections: Angeheftet, Neueste, Ausgeblendet.
+/// The Threads list's sections: Angeheftet, Neueste, Stumm.
 final class ChatThreadSectionsTests: XCTestCase {
     private struct Item: Equatable {
         let id: String
         var pin: Int?
-        var hidden = false
+        var muted = false
         let minute: Double
     }
 
     private func split(_ items: [Item]) -> [ChatThreadSections.Kind: [String]] {
-        ChatThreadSections.split(items, pinRank: \.pin, isHidden: \.hidden,
+        ChatThreadSections.split(items, pinRank: \.pin, isMuted: \.muted,
                                  lastActivity: { Date(timeIntervalSince1970: $0.minute * 60) })
             .mapValues { $0.map(\.id) }
     }
 
-    func testPinnedByRankRestByActivityHiddenLast() {
+    func testPinnedByRankRestByActivityMutedLast() {
         let result = split([Item(id: "old", minute: 1), Item(id: "p1", pin: 1, minute: 9), Item(id: "new", minute: 5),
-                            Item(id: "p0", pin: 0, minute: 2), Item(id: "h", hidden: true, minute: 8)])
+                            Item(id: "p0", pin: 0, minute: 2), Item(id: "h", muted: true, minute: 8)])
         XCTAssertEqual(result[.pinned], ["p0", "p1"])
         XCTAssertEqual(result[.recent], ["new", "old"])
-        XCTAssertEqual(result[.hidden], ["h"])
+        XCTAssertEqual(result[.muted], ["h"])
     }
 
     /// C17: a thread with news stands above threads with a newer reply that is read.
     func testThreadsWithNewsStandOnTopOfNeueste() {
-        let result = ChatThreadSections.split(["read", "new", "newest", "older"], pinRank: { _ in nil }, isHidden: { _ in false },
-                                              isNew: { ["new", "older"].contains($0) },
+        let result = ChatThreadSections.split(["read", "new", "newest", "older"], pinRank: { _ in nil }, isMuted: { _ in false },
+                                              rank: { ["new", "older"].contains($0) ? 0 : 1 },
                                               lastActivity: { Date(timeIntervalSince1970: ["read": 3, "new": 2, "newest": 4, "older": 1][$0] ?? 0) })
         XCTAssertEqual(result[.recent], ["new", "older", "newest", "read"])
     }
 
-    /// A thread the web still has pinned but is hidden here shows only under Ausgeblendet.
-    func testHiddenWinsOverPinned() {
-        let result = split([Item(id: "both", pin: 0, hidden: true, minute: 1)])
+    /// A pinned thread that is muted shows only under Stumm.
+    func testMutedWinsOverPinned() {
+        let result = split([Item(id: "both", pin: 0, muted: true, minute: 1)])
         XCTAssertEqual(result[.pinned], [])
-        XCTAssertEqual(result[.hidden], ["both"])
+        XCTAssertEqual(result[.muted], ["both"])
     }
 
     func testPageSizes() {
         XCTAssertEqual(ChatThreadSections.pageSize(.pinned), 5)
         XCTAssertEqual(ChatThreadSections.pageSize(.recent), 25)
-        XCTAssertEqual(ChatThreadSections.pageSize(.hidden), 25)
+        XCTAssertEqual(ChatThreadSections.pageSize(.muted), 25)
     }
 
     /// Folding "Neueste" left an empty screen (phlp, 2026-12-07); only the other two fold.
-    func testOnlyPinnedAndHiddenFold() {
+    func testOnlyPinnedAndMutedFold() {
         XCTAssertTrue(ChatThreadSections.isFoldable(.pinned))
         XCTAssertFalse(ChatThreadSections.isFoldable(.recent))
-        XCTAssertTrue(ChatThreadSections.isFoldable(.hidden))
+        XCTAssertTrue(ChatThreadSections.isFoldable(.muted))
     }
 
-    /// An empty "Meine" explains itself (hub#188); before, only an empty "Alle" did.
-    func testAnEmptyMineSaysWhatBelongsThere() {
-        XCTAssertEqual(ChatThreadSections.hint(shown: [Item](), mineOnly: true), .noOwnThreads)
-        XCTAssertEqual(ChatThreadSections.hint(shown: [Item](), mineOnly: false), .noThreads)
+    /// "Noch keine Threads" only when none can come any more; threads that are there and left out
+    /// with their muted rooms are not "none".
+    func testTheHintWaitsUntilNothingCanCome() {
+        XCTAssertNil(ChatThreadSections.hint(isEmpty: true, isComplete: false, hasLeftOut: false))
+        XCTAssertNil(ChatThreadSections.hint(isEmpty: false, isComplete: true, hasLeftOut: false))
+        XCTAssertEqual(ChatThreadSections.hint(isEmpty: true, isComplete: true, hasLeftOut: false), .noThreads)
+        XCTAssertEqual(ChatThreadSections.hint(isEmpty: true, isComplete: true, hasLeftOut: true), .allMuted)
     }
 
-    /// A thread that is only pinned or only hidden has its section, so no hint lies over it.
-    func testAThreadInAnySectionKeepsTheHintAway() {
-        for item in [Item(id: "plain", minute: 1), Item(id: "pinned", pin: 0, minute: 1), Item(id: "hidden", hidden: true, minute: 1)] {
-            for mineOnly in [true, false] {
-                XCTAssertNil(ChatThreadSections.hint(shown: [item], mineOnly: mineOnly), "\(item.id), mineOnly \(mineOnly)")
-            }
-        }
+    /// A number, a dot, the rest; within each the newest reply first.
+    func testANumberStandsAboveADot() {
+        let marks: [String: ChatNews.Mark] = ["dot": .dot, "dot2": .dot, "number": .mentions(1), "read": .none]
+        let result = ChatThreadSections.split(["read", "dot", "number", "dot2"], pinRank: { _ in nil }, isMuted: { _ in false },
+                                              rank: { ChatThreadSections.rank(marks[$0] ?? .none) },
+                                              lastActivity: { Date(timeIntervalSince1970: ["read": 4, "dot": 2, "dot2": 3, "number": 1][$0] ?? 0) })
+        XCTAssertEqual(result[.recent], ["number", "dot2", "dot", "read"])
+    }
+
+    /// The threads as the list places them: a thread's step, its mark, and the minute of its newest reply.
+    private typealias Row = (id: String, step: ChatSteps.ThreadStep, mark: ChatNews.Mark, minute: Double)
+
+    private func placed(_ rows: [Row]) -> [ChatThreadSections.Kind: [String]] {
+        func place(_ row: Row) -> ChatSteps.ListPlace { row.step.place(needsReader: row.mark != .none) }
+        return ChatThreadSections.split(rows.filter { place($0) != .left }, pinRank: { _ in nil }, isMuted: { place($0) == .folded },
+                                        rank: { ChatThreadSections.rank($0.mark) },
+                                        lastActivity: { Date(timeIntervalSince1970: $0.minute * 60) })
+            .mapValues { $0.map(\.id) }
+    }
+
+    /// C58, C59, C63: muted ones have their own section, unless someone means the reader there or the
+    /// reader marked it.
+    func testMutedThreadsHaveTheirOwnSection() {
+        let muted = ChatSteps.ThreadStep(step: .muted, throughRoom: false), normal = ChatSteps.ThreadStep(step: .normal, throughRoom: false)
+        let rows: [Row] = [("1", muted, .none, 10), ("2", muted, .none, 30), ("3", normal, .dot, 11),
+                           ("4", muted, .mentions(1), 9), ("5", muted, .dot, 5)]
+        XCTAssertEqual(placed(rows)[.recent], ["4", "3", "5"])
+        XCTAssertEqual(placed(rows)[.muted], ["2", "1"])
+        let read = rows.map { row -> Row in row.id == "4" ? (row.id, row.step, .none, row.minute) : row }
+        XCTAssertEqual(placed(read)[.recent], ["3", "5"])
+        XCTAssertEqual(placed(read)[.muted], ["2", "1", "4"], "until it is read")
+    }
+
+    /// C99: found in the room, not in "Threads". One let back in stands there, read or not.
+    func testAMutedRoomsThreadsAreLeftOut() {
+        let through = ChatSteps.ThreadStep(step: .muted, throughRoom: true), lifted = ChatSteps.ThreadStep(step: .normal, throughRoom: false)
+        let rows: [Row] = [("1", through, .none, 10), ("2", through, .none, 11), ("3", lifted, .none, 13),
+                           ("4", through, .mentions(1), 14), ("5", through, .dot, 6)]
+        XCTAssertEqual(placed(rows)[.recent], ["4", "5", "3"])
+        XCTAssertEqual(placed(rows)[.muted], [])
+    }
+}
+
+/// Naming one's own thread pins it (C72).
+@MainActor
+final class NamedThreadPinTests: XCTestCase {
+    func testTheFirstNameOfMyOwnThreadPins() {
+        XCTAssertTrue(ThreadNames.pins(naming: "Reise", by: "@me", owner: "@me", wasNamed: false))
+        XCTAssertFalse(ThreadNames.pins(naming: "Reise", by: "@me", owner: "@me", wasNamed: true), "a rename")
+        XCTAssertFalse(ThreadNames.pins(naming: "Reise", by: "@admin", owner: "@me", wasNamed: false), "an admin, another's thread")
+        XCTAssertFalse(ThreadNames.pins(naming: " ", by: "@me", owner: "@me", wasNamed: false), "no name")
+        XCTAssertFalse(ThreadNames.pins(naming: "Reise", by: "@me", owner: "@me", wasNamed: nil), "not known")
+    }
+
+    /// A name taken away again was a name; one by somebody who may not name the thread was none.
+    func testANameTakenAwayCounts() {
+        typealias Event = ThreadNames.NameEvent
+        let power = ThreadNames.Power()
+        XCTAssertTrue(ThreadNames.wasNamed([Event(sender: "@me", name: "Reise"), Event(sender: "@me", name: "")], owner: "@me", power: power))
+        XCTAssertFalse(ThreadNames.wasNamed([Event(sender: "@anna", name: "Reise")], owner: "@me", power: power))
+        XCTAssertFalse(ThreadNames.wasNamed([], owner: "@me", power: power))
+    }
+
+    func testAFullListKeepsEveryPinSetByHand() {
+        var list = ThreadPinList()
+        for i in 1..<ThreadPinList.limit { list = list.toggled(roomID: "!r", rootEventID: "$\(i)", now: Date(timeIntervalSince1970: Double(i))) }
+        list = list.named(roomID: "!r", rootEventID: "$named") ?? list
+        XCTAssertTrue(list.isPinned(roomID: "!r", rootEventID: "$named"))
+        XCTAssertEqual(list.pins.count, ThreadPinList.limit)
+        XCTAssertNil(list.named(roomID: "!r", rootEventID: "$more"))
+        XCTAssertNil(list.named(roomID: "!r", rootEventID: "$named"), "pinned already: it keeps its place")
+    }
+
+    func testAPinComesBackWhereItWas() {
+        var list = ThreadPinList().toggled(roomID: "!r", rootEventID: "$old", now: Date(timeIntervalSince1970: 1))
+        list = list.toggled(roomID: "!r", rootEventID: "$new", now: Date(timeIntervalSince1970: 2))
+        let pin = list.pins[0]
+        let without = list.setting(false, roomID: "!r", rootEventID: "$old")
+        let back = without.restoring(pin)
+        XCTAssertEqual(back?.rank(roomID: "!r", rootEventID: "$old"), 1)
+        XCTAssertNil(back?.restoring(pin))
     }
 }
 
 /// A thread's long press menu in the Threads list, and the row identity that rebuilds it.
 final class ChatThreadMenuTests: XCTestCase {
     func testItemsFollowTheState() {
-        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: false), [.pin, .hide])
-        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: true, canMarkRead: true, isHidden: false), [.unpin, .markRead, .hide])
-        // Hidden (and so unpinned): "Einblenden", never "Ausblenden" (v1.0.0-rc3).
-        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: true), [.pin, .unhide])
-        XCTAssertEqual(ChatThreadMenu.items(canPin: false, isPinned: false, canMarkRead: false, isHidden: false), [.hide])
+        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false), [.pin])
+        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: true, canMarkRead: true), [.unpin, .markRead])
+        XCTAssertEqual(ChatThreadMenu.items(canPin: false, isPinned: false, canMarkRead: false), [])
         // Read: "Als ungelesen markieren" (iOS #280); unread: only "Als gelesen markieren".
-        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, canMarkUnread: true, isHidden: false),
-                       [.pin, .markUnread, .hide])
-        XCTAssertEqual(ChatThreadMenu.items(canPin: false, isPinned: false, canMarkRead: true, canMarkUnread: true, isHidden: false),
-                       [.markRead, .hide])
+        XCTAssertEqual(ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, canMarkUnread: true), [.pin, .markUnread])
+        XCTAssertEqual(ChatThreadMenu.items(canPin: false, isPinned: false, canMarkRead: true, canMarkUnread: true), [.markRead])
     }
 
     /// Every state the menu shows is a new row identity, so SwiftUI builds the menu anew.
     func testIdentityChangesWithTheMenu() {
         let id = "!room|$root"
-        let states = [ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: false),
-                      ChatThreadMenu.items(canPin: true, isPinned: true, canMarkRead: false, isHidden: false),
-                      ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false, isHidden: true),
-                      ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: true, isHidden: false)]
+        let states = [ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: false),
+                      ChatThreadMenu.items(canPin: true, isPinned: true, canMarkRead: false),
+                      ChatThreadMenu.items(canPin: true, isPinned: false, canMarkRead: true)]
         let identities = states.map { ChatThreadMenu.identity(id, items: $0) }
         XCTAssertEqual(Set(identities).count, states.count, "\(identities)")
         XCTAssertNotEqual(ChatThreadMenu.identity("!room|$other", items: states[0]), identities[0])
@@ -205,6 +278,13 @@ final class ThreadRowSwipeTests: XCTestCase {
     func testHalfTheRowActs() {
         XCTAssertEqual(ThreadSwipeMath.outcome(offset: 195, width: width, reveal: reveal), .swipedRight)
         XCTAssertEqual(ThreadSwipeMath.outcome(offset: -260, width: width, reveal: reveal), .swipedLeft)
+    }
+
+    /// Two or three buttons, or large type, ask for no longer swipe than one button does.
+    func testManyButtonsOpenAsEasilyAsOne() {
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -60, width: width, reveal: 270, button: 104), .open(leading: false))
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -51, width: width, reveal: 270, button: 104), .closed)
+        XCTAssertEqual(ThreadSwipeMath.outcome(offset: -300, width: width, reveal: 270, button: 104), .open(leading: false))
     }
 
     func testATinySwipeCloses() {

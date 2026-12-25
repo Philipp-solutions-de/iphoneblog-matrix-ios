@@ -24,8 +24,8 @@ final class ChatNewsTests: XCTestCase {
              isImported: imported, isDeleted: deleted, mentionsMe: mention)
     }
 
-    private func thread(_ root: Int, _ replies: [Post], marked: Bool = false, hidden: Bool = false) -> Thread {
-        Thread(root: "$\(root)", replies: replies, isMarkedUnread: marked, isHidden: hidden)
+    private func thread(_ root: Int, _ replies: [Post], marked: Bool = false) -> Thread {
+        Thread(root: "$\(root)", replies: replies, isMarkedUnread: marked)
     }
 
     private func read(_ scope: ChatNews.Scope, _ n: Int) -> Receipt {
@@ -195,27 +195,24 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual(news.threadsWithNews(in: room), [])
     }
 
-    /// An old thread with one new reply stands above newer threads that are read.
-    func testC17ThreadsWithNewsStandOnTop() {
-        let a = makeRoom("!a:x", [post(1), post(2)], threads: [thread(1, [post(10, in: 1)]), thread(2, [post(90, in: 2)])],
-                     read: [read(.main, 2), read(.thread("$2"), 90)])
-        let b = makeRoom("!b:x", [post(3)], threads: [thread(3, [post(50, in: 3)])], read: [read(.main, 3)])
-        XCTAssertEqual(news.threadOrder([a, b]), ["$3", "$1", "$2"])
-    }
-
-    func testC18AHiddenThreadShowsItsOwnDotAndMarksNothingAbove() {
+    /// Hidden in an older version is Stumm now. The other steps' cases: ChatNewsStepsTests.
+    func testC18AHiddenThreadHasNoDotOfItsOwnAnyMore() {
         var room = roomWithThreadNews
         XCTAssertEqual(news.mark(of: room), .dot)
-        room.threads[0].isHidden = true
-        XCTAssertEqual(news.mark(of: room.threads[0], in: room), .dot)
+        room.threads[0].own = .muted
+        room.threads[0].step = .init(step: .muted, throughRoom: false)
+        XCTAssertEqual(news.mark(of: room.threads[0], in: room), .none)
         XCTAssertEqual(news.mark(of: room), .none)
         XCTAssertEqual(news.threadsMark([room]), .none)
     }
 
-    func testC18ARoomSetToAusShowsItsOwnDotButNotOnThreads() {
+    /// So is a room set to "Aus".
+    func testC57ARoomSetToAusHasNoDotOfItsOwnAnyMore() {
         var room = roomWithThreadNews
-        room.isMuted = true
         XCTAssertEqual(news.mark(of: room), .dot)
+        room.step = .muted
+        room.threads[0].step = .init(step: .muted, throughRoom: true)
+        XCTAssertEqual(news.mark(of: room), .none)
         XCTAssertEqual(news.threadsMark([room]), .none)
     }
 
@@ -441,6 +438,28 @@ final class ChatNewsTests: XCTestCase {
             XCTAssertEqual(ChatNews.afterFailure(of: reading, refused: false), .putBack(notice: true), "\(reading)")
             XCTAssertEqual(ChatNews.afterFailure(of: reading, refused: true), .putBack(notice: true), "\(reading)")
         }
+    }
+
+    /// "Gelesen" on a card in Aufholen (C56) is a marking by hand: the receipts of a post seen,
+    /// and the failure of a marking, the dot back with a notice (C41), with or without a network.
+    func testC56ACardMarkedReadHasTheReceiptsOfSeenAndFailsLikeAMarking() {
+        let room = makeRoom("!a:x", [post(1), post(2), post(3)], threads: [thread(1, [post(4, in: 1), post(5, in: 1)])],
+                            read: [read(.main, 1)])
+        for (marked, seen) in [(ChatNews.Reading.marked("$2", root: nil), ChatNews.Reading.seen("$2", root: nil)),
+                               (.marked("$4", root: "$1"), .seen("$4", root: "$1"))] {
+            XCTAssertEqual(news.changes(for: marked, in: room), news.changes(for: seen, in: room), "\(marked)")
+            XCTAssertEqual(ChatNews.afterFailure(of: marked, refused: false), .putBack(notice: true), "offline: \(marked)")
+            XCTAssertEqual(ChatNews.afterFailure(of: marked, refused: true), .putBack(notice: true), "refused: \(marked)")
+        }
+    }
+
+    /// A card there only for "ungelesen" (C40), nothing new: "Gelesen" takes the mark away.
+    func testC56AMarkedCardWithNothingNewLosesItsMark() {
+        var room = makeRoom("!a:x", [post(1), post(2)], threads: [thread(1, [post(3, in: 1)], marked: true)],
+                            read: [read(.main, 2), read(.thread("$1"), 3)])
+        room.isMarkedUnread = true
+        XCTAssertTrue(news.changes(for: .marked("$2", root: nil), in: room).clearsRoomMark)
+        XCTAssertEqual(news.changes(for: .marked("$3", root: "$1"), in: room).clearsThreadMarks, ["$1"])
     }
 
     // MARK: Several devices

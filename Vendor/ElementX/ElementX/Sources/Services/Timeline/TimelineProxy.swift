@@ -251,7 +251,12 @@ final class TimelineProxy: TimelineProxyProtocol {
         MXLog.info("Redacting timeline item: \(eventOrTransactionID)")
         
         do {
-            try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
+            // iphoneblog: remembered, because the SDK can forget it in a thread (ios#577).
+            var deleted: String?
+            if case .eventID(let eventID) = eventOrTransactionID { deleted = eventID }
+            try await ChatDeletedReplies.delete(deleted) {
+                try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
+            }
             
             // iphoneblog: the app hears of the deleted event: a Blog thread's public file still
             // holds it for up to a minute (ios#476). A message still being sent has no event yet.

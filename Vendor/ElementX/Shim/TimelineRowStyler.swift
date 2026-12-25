@@ -518,9 +518,11 @@ struct ChatThreadSummary: View {
     @ObservedObject private var activity = ChatThreadActivity.shared
     @ObservedObject private var names = ChatKitThreadNames.shared
     @ObservedObject private var news = ChatNewsStore.shared
+    @ObservedObject private var steps = ChatSteps.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
     @Environment(\.chatKitWide) private var wide
 
+    private var step: ChatSteps.ThreadStep? { steps.thread(roomID: roomID, root: rootEventID) }
     private var thread: ChatThreadActivity.Thread? { activity.thread(roomID: roomID, rootEventID: rootEventID) }
     /// The server's count once fetched; the timeline's summary and the thread list can be off.
     private var count: Int { ChatThreadCount.replies(server: thread?.serverReplies, timeline: numberOfReplies, listed: listed?.count, repliers: thread?.repliers.count ?? 0) }
@@ -564,7 +566,7 @@ struct ChatThreadSummary: View {
         // name one line, since the start post above is the content.
         Button(action: action) {
             ChatThreadCard(density: .inline, time: lastReply.map { ChatKitStrings.lastReply($0) }, name: name,
-                           count: count, countText: countText, mark: mark) {
+                           count: count, countText: countText, mark: mark, step: step?.step) {
                 ForEach(repliers, id: \.id) { sender in
                     ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: mediaProvider)
                         .overlay(ChatAvatar.shape(style.metrics.summaryAvatar).stroke(style.colors.surface, lineWidth: 1.5))
@@ -572,9 +574,23 @@ struct ChatThreadSummary: View {
             }
         }
         .buttonStyle(.plain)
+        // The thread's step. A muted room's threads are not in "Threads", so here and in the open
+        // thread is where one is let back in (concept "Punkt, Zahl, Stumm", 2026-12-24).
+        .contextMenu {
+            if steps.actions != nil {
+                ChatStepPicker(thread: step) { steps.choose($0, roomID: roomID, root: rootEventID) }
+            }
+        }
         .padding(.top, 2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .accessibilityActions {
+            if steps.actions != nil, let current = step?.step {
+                ForEach(ChatStep.swipeOrder(from: current), id: \.self) { choice in
+                    Button(choice.title) { steps.choose(choice, roomID: roomID, root: rootEventID) }
+                }
+            }
+        }
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("thread-row")
         .onAppear(perform: load)
@@ -602,6 +618,7 @@ struct ChatThreadSummary: View {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
                      countText]
         if let spoken = mark.spoken { parts.append(spoken) }
+        if let spoken = ChatStepSign.spoken(step?.step, throughRoom: step?.throughRoom == true) { parts.append(spoken) }
         if let last = lastReply { parts.append(ChatKitStrings.lastReply(last)) }
         return parts.joined(separator: ", ")
     }

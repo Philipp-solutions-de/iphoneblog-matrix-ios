@@ -12,6 +12,7 @@ final class MediathekUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("the Mediathek is the iPad's") }
+        TestServer.startWithAllRead()
     }
 
     override func tearDown() {
@@ -66,6 +67,31 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["one.coverflow"].waitForExistence(timeout: 120), "no cover flow in a compact window")
         XCTAssertFalse(app.descendants(matching: .any)["one.mediathek"].exists, "the Mediathek in a compact window")
         save(app, "mediathek-compact")
+    }
+
+    /// A Foyer row's swipe to the left offers the room's other steps (ChatSteps); the row says when
+    /// it is not on Normal, and "Rückgängig" takes muting back.
+    func testTheFoyerRowsSwipeSetsTheRoomsStep() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = try launch(["IPHONEBLOG_APPEARANCE": env["IPHONEBLOG_APPEARANCE"] ?? ""])
+        try openTab("Foyer", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'foyer.room.'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 120), "no rooms in the Foyer")
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -160, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        let mute = app.buttons["Stumm"].firstMatch
+        XCTAssertTrue(mute.waitForExistence(timeout: 5), "the swipe shows no Stumm")
+        XCTAssertTrue(app.buttons["Folgen"].firstMatch.exists, "the swipe shows no Folgen")
+        save(app, "foyer-swipe")
+        mute.tap()
+        let muted = NSPredicate(format: "label CONTAINS 'Stumm'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: muted, object: row)], timeout: 15), .completed, "the row does not say Stumm")
+        save(app, "foyer-muted")
+        let undo = app.buttons["step.notice.undo"]
+        XCTAssertTrue(undo.exists, "no Rückgängig")
+        undo.tap()
+        let normal = NSPredicate(format: "NOT label CONTAINS 'Stumm'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: normal, object: row)], timeout: 15), .completed, "Rückgängig left the room muted")
     }
 
     /// The Foyer lists the same #one rooms, in the same order, as the hub's tiles in a compact
@@ -223,7 +249,6 @@ final class MediathekUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = try launch([:])
         try openTab("Threads", in: app)
-        XCTAssertTrue(app.descendants(matching: .any)["threads.filter"].waitForExistence(timeout: 60), "no Threads list")
         let density = app.buttons["threads.density"]
         XCTAssertTrue(density.waitForExistence(timeout: 10) && density.isHittable, "no density switch on the iPad's Threads")
         let before = density.label
@@ -266,20 +291,23 @@ final class MediathekUITests: XCTestCase {
         row.tap()
         let menu = app.buttons["thread.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 60), "no thread menu on the thread's card")
+        // Its place is kept while the thread is checked (ThreadCardMenu): no menu to tap until then.
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true AND isHittable == true"), object: menu)],
+                                      timeout: 60), .completed, "the thread menu cannot be tapped")
         XCTAssertEqual(menu.label, "Thread-Menü")
         checkMenuIsClearOfTheEdge(menu, in: app)
         save(app, "threads-thread-menu")
         for on in [true, false] {
             menu.tap()
-            let toggle = app.descendants(matching: .any)["thread.notify"].firstMatch
-            XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no notification switch in the menu")
-            XCTAssertEqual(toggle.label, on ? "Mitteilungen einschalten" : "Mitteilungen ausschalten")
+            let choice = app.buttons[on ? "Folgen" : "Normal"].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 10), "no steps in the menu")
+            XCTAssertFalse(choice.isSelected, "\(choice.label) is already chosen")
             save(app, "thread-menu-\(on ? "off" : "on")")
-            toggle.tap()
+            choice.tap()
             // A failed request proves neither: it is asked again.
             let rule = NSPredicate { _, _ in (try? me.pushRules("underride")).map { ($0[ruleID] != nil) == on } ?? false }
             XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: rule, evaluatedWith: nil)], timeout: 20), .completed,
-                           on ? "the switch wrote no rule" : "the switch left the rule")
+                           on ? "Folgen wrote no rule" : "Normal left the rule")
         }
     }
 
@@ -290,8 +318,8 @@ final class MediathekUITests: XCTestCase {
         XCTAssertLessThanOrEqual(menu.frame.maxX, app.windows.firstMatch.frame.maxX - 16 - 10, "the menu sits on the card's edge: \(menu.frame)")
     }
 
-    /// The Threads list's long press says what a tap does to a thread's notifications, follows a
-    /// switch on another device, and switches them itself (hub#197).
+    /// The Threads list's long press shows a thread's step, follows a switch on another device, and
+    /// changes it itself (hub#197, ChatSteps).
     func testTheLongPressShowsAThreadsNotifications() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
         let me = try TestServer.signIn(1)
@@ -306,13 +334,13 @@ final class MediathekUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
         for on in [false, true, false] {
             try me.followThread(root, in: room, on)
-            XCTAssertTrue(app.threadNotifyEntry(on: on) { row.press(forDuration: 1.0) }, "the long press does not show that another device switched \(on ? "on" : "off")")
+            XCTAssertTrue(app.threadStep(followed: on) { row.press(forDuration: 1.0) }, "the long press does not show that another device switched \(on ? "on" : "off")")
             save(app, "threads-list-menu-\(on ? "on" : "off")")
             app.closeMenu()
         }
         for on in [true, false] {
-            XCTAssertTrue(app.threadNotifyEntry(on: !on) { row.press(forDuration: 1.0) }, "the long press does not show the thread's state")
-            app.buttons[on ? "Mitteilungen einschalten" : "Mitteilungen ausschalten"].tap()
+            XCTAssertTrue(app.threadStep(followed: !on) { row.press(forDuration: 1.0) }, "the long press does not show the thread's state")
+            app.buttons[on ? "Folgen" : "Normal"].tap()
             let rule = NSPredicate { _, _ in (try? me.pushRules("underride")).map { ($0["de.iphoneblog.thread.\(room).\(root)"] != nil) == on } ?? false }
             XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: rule, evaluatedWith: nil)], timeout: 20), .completed,
                            on ? "the long press wrote no rule" : "the long press left the rule")

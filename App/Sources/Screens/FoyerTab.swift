@@ -26,6 +26,26 @@ struct FoyerTab: View {
     /// The rooms the Foyer lists, in #one's order (`OneRoomList`).
     private var rooms: [ChatSession.OneRoom] { OneRoomList.rooms(session.oneRooms, in: .foyer) }
 
+    private func catchUpRow(_ summary: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.stack").font(.system(size: 17)).foregroundStyle(Theme.ink2).frame(width: 28)
+                .accessibilityHidden(true)
+            if !railOnly {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Aufholen").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text(summary).font(.system(size: 13)).foregroundStyle(Theme.ink3).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, railOnly ? 0 : 10).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: railOnly ? .center : .leading)
+        .background(Theme.surface, in: CardShape.shape)
+        .contentShape(CardShape.shape)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Aufholen, " + summary)
+    }
+
     /// A new choice in the sidebar starts its detail from the top.
     private var selection: Binding<Router.FoyerItem?> {
         Binding(get: { router.places.foyerSelection }, set: { item in
@@ -37,24 +57,45 @@ struct FoyerTab: View {
 
     /// The rooms as icons only, a rail beside the room (Thorsten, 2026-12-10); kept across starts.
     @AppStorage("ipad.foyerRail") private var railOnly = false
+    @ObservedObject private var steps = ChatSteps.shared
 
     var body: some View {
         WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly,
                        detailIsCard: false) {
             List {
+                // Aufholen (hub#202), the iPad's way in: above the rooms, only while something is new.
+                if let summary = CatchUpGroups.summary(CatchUpGroups.current(in: news, roomIDs: session.catchUpRoomIDs)) {
+                    Button { router.openCatchUp() } label: { catchUpRow(summary) }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 6, leading: railOnly ? 8 : 14, bottom: 10, trailing: railOnly ? 8 : 14))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .accessibilityIdentifier("foyer.catchup")
+                }
                 ForEach(rooms) { room in
                     let item = Router.FoyerItem.room(room.id)
                     let chosen = router.places.foyerSelection == item
                     Button { selection.wrappedValue = item } label: {
                         FoyerRoomRow(room: room, mark: mark(room),
-                                     iconOnly: railOnly, chosen: chosen)
+                                     step: steps.room(room.id), iconOnly: railOnly, chosen: chosen)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
                         if !room.locked {
-                            RoomMarkMenu(mark: mark(room), anyNews: rooms.contains { mark($0) != .none },
+                            RoomMarkMenu(roomID: room.id, mark: mark(room), anyNews: rooms.contains { mark($0) != .none },
                                          setMark: { session.markRoom(room.id, unread: $0) }, readAll: { session.markAllRoomsRead() })
+                        }
+                    }
+                    // The two steps the room is not on (ChatSteps); a full swipe changes nothing, so
+                    // a room is never muted by accident. The rail is too narrow for it.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if !room.locked, !railOnly, steps.actions != nil, let step = steps.room(room.id) {
+                            ForEach(ChatStep.swipeOrder(from: step), id: \.self) { choice in
+                                Button { steps.choose(choice, roomID: room.id) } label: { Label(choice.title, systemImage: choice.symbol) }
+                                    .tint(choice == .followed ? Theme.ink3 : Theme.ink2)
+                                    .accessibilityIdentifier("foyer.swipe.\(choice.rawValue)")
+                            }
                         }
                     }
                     // The rail: the same inset on both sides, so the icon sits in the middle of its pill
@@ -178,6 +219,7 @@ struct FoyerTab: View {
 private struct FoyerRoomRow: View {
     let room: ChatSession.OneRoom
     let mark: ChatNews.Mark
+    var step: ChatStep? = nil
     var iconOnly = false
     var chosen = false
 
@@ -198,7 +240,9 @@ private struct FoyerRoomRow: View {
     }
 
     private func sign(_ size: CGFloat) -> some View { NewsMark(mark: mark, font: size, dot: 10, onTeal: chosen) }
-    private var label: String { NewsMark.spoken(Self.hashName(name), mark) }
+    private var label: String {
+        [NewsMark.spoken(Self.hashName(name), mark), ChatStepSign.spoken(step)].compactMap { $0 }.joined(separator: ", ")
+    }
 
     var body: some View {
         if iconOnly {
@@ -225,7 +269,8 @@ private struct FoyerRoomRow: View {
             HStack {
                 Text(Self.hashName(name))
                     .fontWeight(.bold)
-                    .foregroundStyle(chosen ? .white : Theme.ink)
+                    .foregroundStyle(chosen ? .white : step == .muted ? Theme.ink3 : Theme.ink)
+                ChatStepSign(step: step).foregroundStyle(chosen ? .white : Theme.ink3)
                 Spacer()
                 sign(12).frame(width: 28)
             }

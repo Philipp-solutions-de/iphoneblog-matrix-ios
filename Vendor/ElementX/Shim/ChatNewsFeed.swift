@@ -533,7 +533,7 @@ public nonisolated struct ChatNewsFeed {
         let isMessage = event["state_key"] == nil && !isAbout && Self.messageTypes.contains(event["type"] as? String ?? "")
         let post = ChatNews.Post(id: eventID, sender: sender, date: date, root: root, kind: isMessage ? .message : .other,
                                  isImported: content["de.iphoneblog.imported"] is [String: Any] || sender.hasPrefix("@slack_"),
-                                 isDeleted: isDeleted, mentionsMe: isMessage && sender != account.userID && mentionsMe(content))
+                                 isDeleted: isDeleted, mentionsMe: isMessage && sender != account.userID && mentionsMe(content), isToAll: isToAll(content))
         if let root {
             ensureThread(root, in: id)
             guard let index = rooms[id]?.threads.firstIndex(where: { $0.root == root }) else { return }
@@ -551,6 +551,12 @@ public nonisolated struct ChatNewsFeed {
 
     private static func date(_ event: [String: Any]) -> Date? {
         (event["origin_server_ts"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+    }
+
+    /// "@alle", and my name is not beside it.
+    private func isToAll(_ content: [String: Any]) -> Bool {
+        let mentions = content["m.mentions"] as? [String: Any]
+        return mentions?["room"] as? Bool == true && (mentions?["user_ids"] as? [String])?.contains(account.userID) != true
     }
 
     private func mentionsMe(_ content: [String: Any]) -> Bool {

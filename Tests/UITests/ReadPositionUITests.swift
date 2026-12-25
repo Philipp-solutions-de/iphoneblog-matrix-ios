@@ -78,6 +78,9 @@ final class ReadPositionUITests: XCTestCase {
         let room = try makeRoom("Neu im Faden \(stamp)", me: me, other: other)
         let start = "Mein Faden \(stamp)"
         let root = try me.send(start, in: room)
+        // On Folgen: on Normal new replies are a dot and stay out of "Für dich".
+        try me.followThread(root, in: room, true)
+        addTeardownBlock { try? me.followThread(root, in: room, false) }
         for n in 1...10 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }
         try me.send("Gelesen bis hier \(stamp)", in: room, thread: root)
         for n in 11...40 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }

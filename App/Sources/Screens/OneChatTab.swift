@@ -478,7 +478,7 @@ private struct RoomBar: View {
         switch mark(id) {
         case .none: 0
         case .dot: 6 + Self.dotSize
-        case .mentions(let count): 6 + max(21, Self.textWidth(NewsMark.count(count), Self.badgeFont) + 12)
+        case .mentions(let count, _): 6 + max(21, Self.textWidth(NewsMark.count(count), Self.badgeFont) + 12)
         }
     }
 
