@@ -119,7 +119,9 @@ final class MemberNoAnswerUITests: XCTestCase {
 
     private func signOut() {
         let out = TestApp.launch(["IPHONEBLOG_SIGNED_OUT": "1"], member: false, fresh: true)
-        XCTAssertTrue(out.tabBars.firstMatch.waitForExistence(timeout: 30), "the signed-out app did not start")
+        // The iPad's wide layout has no tab bar; its signed-out screen shows "Anmelden".
+        let started = UIDevice.current.userInterfaceIdiom == .pad ? out.buttons["Anmelden"] : out.tabBars.firstMatch
+        XCTAssertTrue(started.waitForExistence(timeout: 30), "the signed-out app did not start")
         out.terminate()
     }
 
