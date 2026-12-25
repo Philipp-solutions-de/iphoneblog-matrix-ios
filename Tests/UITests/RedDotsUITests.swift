@@ -95,7 +95,8 @@ final class RedDotsUITests: XCTestCase {
     func testC19TheLastReadPostStandsAboveTheFirstNew() throws {
         let rig = try RedDotsRig(self, room: "Anfang")
         var ids: [String] = []
-        for n in 1...40 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        // More on the iPad: 20 new posts fit on its screen, and the room rightly stands at its end.
+        for n in 1...(RedDotsRig.isPad ? 60 : 40) { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
         try rig.member.readReceipt(ids[19], in: rig.room, thread: "main")
 
         let app = rig.launch(inRoom: true)
