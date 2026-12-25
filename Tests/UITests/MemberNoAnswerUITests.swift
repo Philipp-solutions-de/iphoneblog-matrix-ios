@@ -9,7 +9,7 @@ final class MemberNoAnswerUITests: XCTestCase {
         signOut()
         proxy.delay("HTTP/1.1", by: 3)
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
-        watch(app, "slow sign-in", for: 90, until: { app.buttons["one.threads"].exists })
+        watch(app, "slow sign-in", for: 90, until: { hub(app).exists })
         XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
     }
 
@@ -31,28 +31,35 @@ final class MemberNoAnswerUITests: XCTestCase {
         signOut()
         let place = ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": proxy.url]
         let first = TestApp.launch(place, fresh: true)
-        XCTAssertTrue(first.buttons["one.threads"].waitForExistence(timeout: 120), "never a member")
+        XCTAssertTrue(hub(first).waitForExistence(timeout: 120), "never a member")
         sleep(8)
         first.terminate()
         proxy.cut()
-        let app = TestApp.launch(place, fresh: true)
+        // Without the test's own sign-in (ios#573): only the session kept on the phone may keep
+        // the member, not a new sign-in.
+        let known = TestApp.member.filter { !$0.key.hasPrefix("IPHONEBLOG_DEV_") }
+        let app = TestApp.launch(known.merging(place) { _, own in own }, member: false, fresh: true)
+        signedOutSeconds = 0
         watch(app, "no network", for: 75)
         let offline = gateSeconds
+        XCTAssertEqual(signedOutSeconds, 0, "a known member is shown as signed out while the network is away")
+        // What the phone has, or a word that the connection is missing.
+        XCTAssertTrue(hub(app).exists || app.descendants(matching: .any)["start.waitingForConnection"].exists,
+                      "without a network the app shows neither what it has nor that the connection is missing")
         proxy.restore()
         gateSeconds = 0
-        watch(app, "network back", for: 30, until: { app.buttons["one.threads"].exists })
+        watch(app, "network back", for: 30, until: { hub(app).exists })
         XCTAssertFalse(signedOut(app), "still signed out 30 s after the network came back")
         XCUIDevice.shared.press(.home)
         sleep(3)
         app.activate()
-        watch(app, "back in front", for: 30, until: { app.buttons["one.threads"].exists })
+        watch(app, "back in front", for: 30, until: { hub(app).exists })
         XCTAssertFalse(signedOut(app), "still signed out after the app came back in front")
         // Without the test's own sign-in: only the session kept on the phone can bring the member back.
         app.terminate()
-        let known = TestApp.member.filter { !$0.key.hasPrefix("IPHONEBLOG_DEV_") }
         let again = TestApp.launch(known.merging(place) { _, own in own }, member: false, fresh: true)
-        watch(again, "started again with a network", for: 60, until: { again.buttons["one.threads"].exists })
-        XCTAssertTrue(again.buttons["one.threads"].exists, "the session is gone")
+        watch(again, "started again with a network", for: 60, until: { hub(again).exists })
+        XCTAssertTrue(hub(again).exists, "the session is gone")
         XCTAssertEqual(offline, 0, "a known member is told there is no access")
         XCTAssertEqual(gateSeconds, 0, "still after the network came back")
     }
@@ -61,7 +68,15 @@ final class MemberNoAnswerUITests: XCTestCase {
 
     private func signedOut(_ app: XCUIApplication) -> Bool { app.buttons["Anmelden"].exists }
 
+    /// Where a member's #one shows: the hub's "Threads" tile, on the iPad the "Threads" tab.
+    private func hub(_ app: XCUIApplication) -> XCUIElement {
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Threads'")).firstMatch
+            : app.buttons["one.threads"]
+    }
+
     private var gateSeconds: Double = 0
+    private var signedOutSeconds: Double = 0
 
     private func proxied() throws -> CuttableProxy {
         guard let base = env["IPHONEBLOG_TEST_HOMESERVER"] else { throw XCTSkip("no server") }
@@ -87,9 +102,10 @@ final class MemberNoAnswerUITests: XCTestCase {
         var last = ""
         while Date().timeIntervalSince(start) < seconds {
             let isGate = app.buttons["one.signOut"].exists
-            let now = [isGate ? "KEIN ZUGANG" : "", signedOut(app) ? "ABGEMELDET" : "", app.buttons["one.threads"].exists ? "hub" : "",
+            let now = [isGate ? "KEIN ZUGANG" : "", signedOut(app) ? "ABGEMELDET" : "", hub(app).exists ? "hub" : "",
                        app.tabBars.buttons["Für dich"].exists ? "member tabs" : "guest tabs"].filter { !$0.isEmpty }.joined(separator: ", ")
             if isGate { gateSeconds += 0.5 }
+            if signedOut(app) { signedOutSeconds += 0.5 }
             if now != last {
                 XCTContext.runActivity(named: "member: \(name): \(String(format: "%.1f", Date().timeIntervalSince(start))) s: \(now)") { _ in attach(app, name) }
                 last = now
