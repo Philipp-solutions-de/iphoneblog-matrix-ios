@@ -47,6 +47,8 @@ struct OneMembershipLoading: View {
         }
         .padding(.horizontal, 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A container: its identifier would otherwise replace "Nochmal"'s own.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("one.membershipLoading")
         .task {
             try? await Task.sleep(for: .seconds(20))
