@@ -365,6 +365,9 @@ final class RedDotsUITests: XCTestCase {
 
         XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isOnScreen(self.text(70, rig), app) }, "the list did not stay at its end")
         attach(app, "dots-finger-on-the-list")
+        sleep(3)
+        let read = ids.filter { rig.isRead($0) }.count
+        XCTContext.runActivity(named: "hub203: finger on the list: \(read) of \(ids.count) count as read") { _ in }
         assertStays(for: 6, "posts nobody saw are read") { rig.isNew(ids[0]) }
         XCTAssertTrue(RedDotsRig.isOnScreen(text(70, rig), app), "the list moved")
         let button = app.buttons["Zum ersten Neuen"]
