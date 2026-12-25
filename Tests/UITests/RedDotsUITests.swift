@@ -395,6 +395,29 @@ final class RedDotsUITests: XCTestCase {
     /// after a restart too.
     func testC45ReadOfflineArrivesAfterARestart() throws {
         let rig = try RedDotsRig(self, room: "Funkloch")
+        let (app, proxy, last) = try readOffline(rig)
+        app.terminate()
+        proxy.restore()
+        _ = rig.launch(through: proxy)
+        XCTAssertTrue(waitUntil(timeout: 60) { rig.isRead(last) }, "the receipt is lost with the restart")
+    }
+
+    /// The server alone was away, iOS had its network all the time (ios#563): the app is open and
+    /// nobody touches it, the chat is quiet, and the reading goes out once the server answers.
+    func testC45ReadWhileTheServerIsAwayArrivesByItself() throws {
+        let rig = try RedDotsRig(self, room: "Serverpause")
+        let (app, proxy, last) = try readOffline(rig)
+        assertStays(for: 10, "the network was not cut") { rig.isNew(last) }
+        proxy.restore()
+        let back = Date()
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(last) }, "read here, and the server does not know 30 s after it is back")
+        print("reading: on the server \(Date().timeIntervalSince(back)) s after it was back")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// A room's news read to the end with the server cut off, and back where the rooms are listed.
+    /// `last`: the newest post read.
+    private func readOffline(_ rig: RedDotsRig) throws -> (app: XCUIApplication, proxy: CuttableProxy, last: String) {
         var ids: [String] = []
         for n in 1...30 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
         try rig.member.readReceipt(ids[2], in: rig.room, thread: "main")
@@ -415,11 +438,7 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(rig.isNew(ids[29]), "the network was not cut")
         leaveToRooms(rig, app)
         XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(room) }, "read without a network, still marked here: \(room.label)")
-
-        app.terminate()
-        proxy.restore()
-        _ = rig.launch(through: proxy)
-        XCTAssertTrue(waitUntil(timeout: 60) { rig.isRead(ids[29]) }, "the receipt is lost with the restart")
+        return (app, proxy, ids[29])
     }
 
     // MARK: Marking

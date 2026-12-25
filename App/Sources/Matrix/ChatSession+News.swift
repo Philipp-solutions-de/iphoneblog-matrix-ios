@@ -56,6 +56,7 @@ final class SessionNews {
         sender.during = { [hint] in await hint.action($0) }
         loader.hintAnswered = { [hint] in if let ts = ReadHint.ts($0) { hint.answered(ts) } }
         told.sink { [weak self] in self?.update() }.store(in: &watches)
+        sender.leftWaiting = { [weak self] in self?.tryAgainLater() }
     }
 
     /// This device's own state goes on top of the server's, and every change of it shows at once.
@@ -93,9 +94,14 @@ final class SessionNews {
             .throttle(for: .seconds(1), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] in self?.update() }
             .store(in: &watches)
-        ConnectionStatus.shared.$cameBack.dropFirst().receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
+        // iOS has its network back, or the sync works again after an error: the server alone can be
+        // away while iOS sees nothing of it (ios#563).
+        ConnectionStatus.shared.$cameBack.dropFirst().map { _ in () }
+            .merge(with: ConnectionStatus.shared.$syncStruggling.removeDuplicates().dropFirst().filter { !$0 }.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
                 self?.store.isBehind = true
+                self?.failures = 0
                 self?.update()
             }
             .store(in: &watches)
@@ -121,6 +127,7 @@ final class SessionNews {
         self.inFront = inFront
         if !inFront {
             retry?.cancel()
+            retry = nil
             store.isBehind = true
         }
         guard isStarted else { return }
@@ -138,21 +145,29 @@ final class SessionNews {
         hint.setInFront(false)
     }
 
-    /// Asks again when an answer is missing: after 5 s, then ever later up to 5 minutes. Nothing of
-    /// it shows; the marks stay with what is known.
+    /// Asks again while an answer is missing or a reading waits to go out. Nothing of it shows; the
+    /// marks stay with what is known.
     private func update() {
         guard isStarted, inFront else { return }
         retry?.cancel()
+        retry = nil
         Task {
-            await sender.sendWaiting()
+            let isStuck = await sender.sendWaiting()
             if await loader.refresh() { store.isBehind = false }
-            failures = loader.isIncomplete ? failures + 1 : 0
-            guard failures > 0, inFront, isStarted else { return }
+            guard loader.isIncomplete || isStuck else { return failures = 0 }
             retry?.cancel()
-            retry = Task { [weak self, failures] in
-                try? await Task.sleep(for: .seconds(min(300, 5 * pow(2, Double(failures - 1)))))
-                if !Task.isCancelled { self?.update() }
-            }
+            retry = nil
+            tryAgainLater()
+        }
+    }
+
+    /// After 5 s, then ever later up to 5 minutes. One that is already on its way stays.
+    private func tryAgainLater() {
+        guard isStarted, inFront, retry == nil else { return }
+        failures += 1
+        retry = Task { [weak self, failures] in
+            try? await Task.sleep(for: .seconds(min(300, 5 * pow(2, Double(failures - 1)))))
+            if !Task.isCancelled { self?.update() }
         }
     }
 }

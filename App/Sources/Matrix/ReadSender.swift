@@ -25,6 +25,9 @@ final class ReadSender {
     private var isSendingWaiting = false
     /// Wraps a whole reading, so that the marks it clears are told to other devices once (C43).
     var during: @MainActor (_ work: @MainActor () async -> Void) async -> Void = { await $0() }
+    /// A reading could not go out and waits. Nothing else may make the app look again: a quiet chat,
+    /// and a server that was away while iOS kept its network (ios#563).
+    var leftWaiting: @MainActor () -> Void = { }
 
     init(userID: String, store: ChatNewsStore, state: ReadState, defaults: UserDefaults = .standard, send: @escaping Send,
          isRefused: @escaping (Error) -> Bool, clearRoomMark: @escaping @MainActor (_ roomID: String) async throws -> Void,
@@ -61,14 +64,14 @@ final class ReadSender {
         let roomMark = changes.clearsRoomMark ? Task { try await clearRoomMark(roomID) } : nil
         let threadMarks = Task { for root in changes.clearsThreadMarks.sorted() { await clearThreadMark(roomID, root) } }
 
-        var notice = false
+        var notice = false, waits = false
         for (entry, undo) in zip(entries, undo) {
             do {
                 try await send(roomID, entry.receipt, isPrivate)
                 queue { $0.sent(entry) }
             } catch {
                 switch ChatNews.afterFailure(of: reading, refused: isRefused(error)) {
-                case .sendLater: break
+                case .sendLater: waits = true
                 case .putBack(let tell):
                     queue { $0.sent(entry) }
                     undo?(nil)
@@ -79,25 +82,29 @@ final class ReadSender {
         do { try await roomMark?.value } catch { notice = true }
         await threadMarks.value
         if notice { state.failureNotice?("Das ließ sich gerade nicht als gelesen markieren.") }
+        if waits { leftWaiting() }
         store.refresh()
     }
 
     /// The network is back, or the app has started: what could not go out goes now, until the first
     /// that cannot. One the server refuses is dropped, and the server's own answer counts again.
-    func sendWaiting() async {
-        guard !isSendingWaiting else { return }
+    /// - Returns: whether one could not go out and still waits.
+    @discardableResult
+    func sendWaiting() async -> Bool {
+        guard !isSendingWaiting else { return false }
         isSendingWaiting = true
         defer { isSendingWaiting = false }
         for entry in Self.stored(key, in: defaults).waiting {
             do {
                 try await send(entry.roomID, entry.receipt, entry.isPrivate)
             } catch {
-                guard isRefused(error) else { return }
+                guard isRefused(error) else { return true }
                 state.forget(roomID: entry.roomID, thread: ReadThread(entry.receipt.scope))
                 store.refresh()
             }
             queue { $0.sent(entry) }
         }
+        return false
     }
 
     // MARK: On disk, per account
