@@ -91,7 +91,7 @@ final class ReadSender {
     /// - Returns: whether one could not go out and still waits.
     @discardableResult
     func sendWaiting() async -> Bool {
-        guard !isSendingWaiting else { return false }
+        guard !isSendingWaiting else { return true } // the first try has not heard back yet
         isSendingWaiting = true
         defer { isSendingWaiting = false }
         for entry in Self.stored(key, in: defaults).waiting {
