@@ -12,9 +12,9 @@ final class CuttableProxy {
     private let upstream: NWEndpoint
     private var open: [ObjectIdentifier: [NWConnection]] = [:]
     private var isCut = false
-    private var refused: String?
+    private var refused: [String] = []
     private var refusedCount = 0
-    private var delayed: (part: String, seconds: Double)?
+    private var delayed: [(part: String, seconds: Double)] = []
 
     struct Failed: Error { let why: String }
 
@@ -40,14 +40,16 @@ final class CuttableProxy {
 
     /// No network: every connection breaks, and no new one comes up.
     func cut() { queue.sync { isCut = true; closeAll() } }
-    /// Requests whose text contains `part` break; the others pass.
-    func refuse(_ part: String) { queue.sync { refused = part } }
+    /// Requests whose text contains one of `parts` break; the others pass.
+    func refuse(_ parts: String...) { refuse(parts) }
+    func refuse(_ parts: [String]) { queue.sync { refused = parts } }
     /// How many requests `refuse` has broken.
     var refusals: Int { queue.sync { refusedCount } }
-    /// Requests whose text contains `part` reach the server this much later.
-    func delay(_ part: String, by seconds: Double) { queue.sync { delayed = (part, seconds) } }
+    /// Requests whose text contains `part` reach the server this much later (several parts add up
+    /// to a list; the first that matches counts).
+    func delay(_ part: String, by seconds: Double) { queue.sync { delayed.append((part, seconds)) } }
     /// The network is back.
-    func restore() { queue.sync { isCut = false; refused = nil; delayed = nil } }
+    func restore() { queue.sync { isCut = false; refused = []; delayed = [] } }
     func stop() { queue.sync { closeAll(); listener.cancel() } }
 
     private func closeAll() {
@@ -69,14 +71,14 @@ final class CuttableProxy {
     private func pass(from: NWConnection, to: NWConnection, id: ObjectIdentifier, isRequest: Bool) {
         from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isDone, error in
             guard let self else { return }
-            if isRequest, let refused, let data, data.range(of: Data(refused.utf8)) != nil { refusedCount += 1; close(id); return }
+            if isRequest, let data, refused.contains(where: { data.range(of: Data($0.utf8)) != nil }) { refusedCount += 1; close(id); return }
             let goOn = { [weak self] in
                 if let data, !data.isEmpty { to.send(content: data, completion: .contentProcessed { _ in }) }
                 if isDone || error != nil { self?.close(id); return }
                 self?.pass(from: from, to: to, id: id, isRequest: isRequest)
             }
-            if isRequest, let delayed, let data, data.range(of: Data(delayed.part.utf8)) != nil {
-                queue.asyncAfter(deadline: .now() + delayed.seconds, execute: goOn)
+            if isRequest, let data, let held = delayed.first(where: { data.range(of: Data($0.part.utf8)) != nil }) {
+                queue.asyncAfter(deadline: .now() + held.seconds, execute: goOn)
             } else {
                 goOn()
             }

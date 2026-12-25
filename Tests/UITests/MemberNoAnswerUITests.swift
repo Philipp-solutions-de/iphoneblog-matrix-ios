@@ -3,24 +3,33 @@ import XCTest
 /// A member with access whose membership the app cannot ask for, or not yet: no answer is not a
 /// no. "Kein Zugang zu #one" is only for an account the server says has none.
 final class MemberNoAnswerUITests: XCTestCase {
-    /// Every request takes longer, none fails: a slow connection after a sign-in.
+    /// The server's answer about #one comes late after a sign-in: the alias lookup and the
+    /// membership question (joined_rooms) are held back 30 s, everything else passes. Until the
+    /// answer the app does not know; it may not say "no".
     func testASlowSignIn() throws {
         let proxy = try proxied()
         signOut()
-        proxy.delay("HTTP/1.1", by: 3)
+        for part in Self.aboutOne { proxy.delay(part, by: 30) }
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
         watch(app, "slow sign-in", for: 90, until: { hub(app).exists })
         XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
     }
 
-    /// The sync breaks for a few seconds right after a sign-in, as on a train.
+    /// The sync and the questions about #one break for a while right after a sign-in, as on a
+    /// train: every such request fails until the network is back.
     func testASignInWithABrokenSync() throws {
         let proxy = try proxied()
         signOut()
-        proxy.refuse("simplified_msc3575/sync")
+        proxy.refuse(["simplified_msc3575/sync"] + Self.aboutOne)
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
-        var seen = 0
-        watch(app, "broken sync", for: 60) { seen += 1; if seen == 12 { proxy.restore() }; return false }
+        // 20 s without answers, well past the point where the app used to decide (8 to 21 s
+        // after the sign-in on 6ac31a61), then 40 s with them.
+        let broken = Date()
+        var back = false
+        watch(app, "broken sync", for: 60) {
+            if !back, Date().timeIntervalSince(broken) > 20 { proxy.restore(); back = true }
+            return false
+        }
         XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
         XCTAssertTrue(app.tabBars.buttons["Für dich"].isSelected, "the reader was moved off Für dich")
     }
@@ -65,6 +74,9 @@ final class MemberNoAnswerUITests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// The requests that answer whether this account is in #one: the alias lookup and joined_rooms.
+    private static let aboutOne = ["/directory/room/", "/joined_rooms"]
 
     private func signedOut(_ app: XCUIApplication) -> Bool { app.buttons["Anmelden"].exists }
 
