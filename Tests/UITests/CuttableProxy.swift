@@ -14,6 +14,7 @@ final class CuttableProxy {
     private var isCut = false
     private var refused: String?
     private var refusedCount = 0
+    private var delayed: (part: String, seconds: Double)?
 
     struct Failed: Error { let why: String }
 
@@ -43,8 +44,10 @@ final class CuttableProxy {
     func refuse(_ part: String) { queue.sync { refused = part } }
     /// How many requests `refuse` has broken.
     var refusals: Int { queue.sync { refusedCount } }
+    /// Requests whose text contains `part` reach the server this much later.
+    func delay(_ part: String, by seconds: Double) { queue.sync { delayed = (part, seconds) } }
     /// The network is back.
-    func restore() { queue.sync { isCut = false; refused = nil } }
+    func restore() { queue.sync { isCut = false; refused = nil; delayed = nil } }
     func stop() { queue.sync { closeAll(); listener.cancel() } }
 
     private func closeAll() {
@@ -67,9 +70,16 @@ final class CuttableProxy {
         from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isDone, error in
             guard let self else { return }
             if isRequest, let refused, let data, data.range(of: Data(refused.utf8)) != nil { refusedCount += 1; close(id); return }
-            if let data, !data.isEmpty { to.send(content: data, completion: .contentProcessed { _ in }) }
-            if isDone || error != nil { close(id); return }
-            pass(from: from, to: to, id: id, isRequest: isRequest)
+            let goOn = { [weak self] in
+                if let data, !data.isEmpty { to.send(content: data, completion: .contentProcessed { _ in }) }
+                if isDone || error != nil { self?.close(id); return }
+                self?.pass(from: from, to: to, id: id, isRequest: isRequest)
+            }
+            if isRequest, let delayed, let data, data.range(of: Data(delayed.part.utf8)) != nil {
+                queue.asyncAfter(deadline: .now() + delayed.seconds, execute: goOn)
+            } else {
+                goOn()
+            }
         }
     }
 
