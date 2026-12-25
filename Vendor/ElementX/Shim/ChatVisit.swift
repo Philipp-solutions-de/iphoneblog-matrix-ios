@@ -31,7 +31,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         public var reads: String?
         /// The post to go to instead of reading: more came than fits on the screen.
         public var goesTo: String?
-        /// The first new post, found only now that all that is new is on screen.
+        /// The first new post, found only now that it is on screen.
         public var startsAt: String?
 
         public init(seen: [String] = [], reads: String? = nil, goesTo: String? = nil, startsAt: String? = nil) {
@@ -308,7 +308,9 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     ///   - newest: the newest post there is; nil while the timeline does not reach the end.
     ///   - firstNew: the oldest new post there is, on screen or not.
     ///   - isWhole: the end `staysInSight`, and nothing is missing.
-    public mutating func look(rows: [Row], visible: ClosedRange<CGFloat>, newest: String?, firstNew: String? = nil, isWhole: Bool = false) -> Look {
+    ///   - lacksNothing: all that is new is in the list, from `firstNew` to its end.
+    public mutating func look(rows: [Row], visible: ClosedRange<CGFloat>, newest: String?, firstNew: String? = nil, isWhole: Bool = false,
+                              lacksNothing: Bool = false) -> Look {
         guard target == nil, !rows.isEmpty else { return Look() }
         let seen = Self.seen(rows, visible)
         let atEnd = newest != nil && seen.contains { $0 == newest }
@@ -337,9 +339,10 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             leftEnd()
         }
         hasMoved = false
-        // The place was not found, and here is all that is new: seen like anywhere else (C31).
+        // The place was not found, and here is all that is new: seen like anywhere else (C31). Or the reader
+        // scrolled up to where it begins: from there on, what they see is read (hub#203, B22).
         var startsAt: String?
-        if arrival == .fallback, !wentToEnd(isWhole: isWhole), atEnd, let firstNew, seen.contains(firstNew) {
+        if arrival == .fallback, atEnd ? !wentToEnd(isWhole: isWhole) : lacksNothing && newest != nil, let firstNew, seen.contains(firstNew) {
             arrival = .readPosition
             startsAt = firstNew
         }
@@ -838,7 +841,8 @@ final class ChatVisit {
         }
         let isWhole = isWhole(tableView, controller, place, endBottom: shown.first { $0.row.id == newest }?.row.bottom, visible: visible)
         guard let look = ChatVisits.shared.change(place, {
-            $0.look(rows: shown.map(\.row), visible: visible, newest: newest, firstNew: firstNew, isWhole: isWhole)
+            $0.look(rows: shown.map(\.row), visible: visible, newest: newest, firstNew: firstNew, isWhole: isWhole,
+                    lacksNothing: !ChatMissingReplies.lacks(place))
         }) else { return }
         if let first = look.goesTo { return go(to: first, place) }
         if let first = look.startsAt { ChatVisits.shared.starts(place, at: first) }

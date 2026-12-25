@@ -143,7 +143,17 @@ final class ReadingRuleTableTests: XCTestCase {
               steps: [.noAnswer, .rest, .dragUpAndBack(400), .tugWhile(comes: 60), .rest]),
         .init(row: "B21 opened at a search result", list: .found(120, new: 60), reads: 0, steps: [.lands, .rest, .drag(-200)]),
         .init(row: "B21 until the newest post is on screen", list: .found(120, new: 60), reads: 160, steps: [.lands, .rest, .drag(-3000)]),
-        .init(row: "B21 with the newest post on screen at once", list: .found(155, new: 60), reads: 160, steps: [.lands, .rest])
+        .init(row: "B21 with the newest post on screen at once", list: .found(155, new: 60), reads: 160, steps: [.lands, .rest]),
+        .init(row: "B21 with the first new post on screen, not the newest", list: .found(103, new: 60), reads: 0, steps: [.lands, .rest, .drag(-10), .drag(10)]),
+        .init(row: "B22 scrolled up to the first new post: what shows", list: .unknown(new: 60, firstNewIsKnown: true), reads: 110, steps: [.rest, .drag(2000)]),
+        .init(row: "B22 and on from there", list: .unknown(new: 60, firstNewIsKnown: true), reads: 120, steps: [.rest, .drag(2000), .drag(-400)]),
+        .init(row: "B22 in several moves", list: .unknown(new: 60, firstNewIsKnown: true), reads: 110, steps: [.rest, .drag(500), .drag(900), .drag(600)]),
+        .init(row: "B22 after a tug while more came than fit (A5)", list: .init(new: 5), reads: 115, steps: [.rest, .tugWhile(comes: 60), .rest, .drag(2000)]),
+        .init(row: "B22 after the answer came late (B14)", list: .unknown(new: 60, loaded: 30, lacks: true), reads: 115,
+              steps: [.noAnswer, .rest, .drag(10), .fillsIn(30), .answer(.firstNew), .rest, .drag(2000)]),
+        .init(row: "B22 not while the first new post is above the screen (B9)", list: .unknown(new: 60, firstNewIsKnown: true), reads: 0, steps: [.rest, .drag(1500)]),
+        .init(row: "B22 not while replies are missing", list: .unknown(new: 60, firstNewIsKnown: true, lacks: true), reads: 0, steps: [.noAnswer, .rest, .drag(2000)]),
+        .init(row: "B22 not in a list that does not reach the newest post (B17)", list: .unknown(new: 60, firstNewIsKnown: true, reachesEnd: false), reads: 0, steps: [.rest, .drag(2000)])
     ]
 }
 
@@ -283,7 +293,7 @@ private struct ReadingList {
         let known = firstNewIsKnown ? firstNew : nil
         let first = rule.arrival == .fallback ? known : rule.isAtEnd && reachesEnd ? known ?? posts.first { $0 >= firstNew } : nil
         let isWhole = !hasOlder && !lacks && reachesEnd && ChatVisitRule.staysInSight(endBottom: end, left: farthest - offset, visible: visible)
-        let look = rule.look(rows: rows, visible: visible, newest: endPost, firstNew: first.map(String.init), isWhole: isWhole)
+        let look = rule.look(rows: rows, visible: visible, newest: endPost, firstNew: first.map(String.init), isWhole: isWhole, lacksNothing: !lacks)
         if let post = look.goesTo.flatMap(Int.init) { return goesTo = post }
         guard let post = look.reads.flatMap(Int.init) else { return }
         read = max(read, post)

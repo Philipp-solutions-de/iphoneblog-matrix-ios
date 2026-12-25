@@ -62,9 +62,26 @@ final class ChatVisitTests: XCTestCase {
 
     func testWithoutAPlaceTheFirstNewPostAloneIsNotTheEnd() {
         var visit = ChatVisitRule(arrival: .fallback)
-        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28").reads, "more is new below")
-        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: nil, firstNew: "$28").reads, "the end is not loaded")
+        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28").reads, "replies are missing")
+        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: nil, firstNew: "$28", lacksNothing: true).reads, "the end is not loaded")
         XCTAssertEqual(visit.arrival, .fallback)
+    }
+
+    /// By hand to where the button leads: from there on it reads the same way (hub#203, B22).
+    func testScrolledUpToTheFirstNewPostWhatShowsIsRead() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        touch(&visit, end: "$40")
+        leaveEnd(&visit)
+        XCTAssertNil(visit.look(rows: rows(newest: 34), visible: screen, newest: "$40", firstNew: "$28", lacksNothing: true).reads, "it stands above the screen")
+        let look = visit.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28", lacksNothing: true)
+        XCTAssertEqual(look.reads, "$30")
+        XCTAssertEqual(look.startsAt, "$28", "the line goes above it")
+        XCTAssertEqual(visit.arrival, .readPosition, "no way to it to offer any more")
+        visit.scrolled()
+        XCTAssertEqual(visit.look(rows: rows(newest: 34), visible: screen, newest: "$40", firstNew: "$31", lacksNothing: true).reads, "$34")
+
+        var found = ChatVisitRule(arrival: .search)
+        XCTAssertNil(found.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28", lacksNothing: true).reads, "a search result (C26)")
     }
 
     // C26
