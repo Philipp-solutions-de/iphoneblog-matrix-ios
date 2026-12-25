@@ -173,6 +173,21 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 220, "a new way to the end does not read")
     }
 
+    /// B20, then B16: what came before the outage is read, what comes after it is not.
+    func testB20OneMoreIsReadAndAfterAnOutageNothing() async {
+        await readTheEndWithoutAnAnswer()
+        own.show(141...161)
+        await rest()
+        look()
+        XCTAssertEqual(read, 161)
+        ChatNewsStore.shared.isBehind = true
+        own.show(141...164)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        tug()
+        XCTAssertEqual(read, 161, "nobody knows what else came")
+    }
+
     private func readTheEndWithoutAnAnswer() async {
         server.answer = .refused
         open(141...160, at: .notFound)
