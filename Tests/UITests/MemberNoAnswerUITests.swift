@@ -37,7 +37,8 @@ final class MemberNoAnswerUITests: XCTestCase {
         }
         XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
         XCTAssertTrue(app.tabBars.buttons["Für dich"].isSelected, "the reader was moved off Für dich")
-        app.tabBars.buttons["one"].tap()
+        // On the iPad a member has Foyer, Threads and Mediathek in place of the "one" tab.
+        if UIDevice.current.userInterfaceIdiom != .pad { app.tabBars.buttons["one"].tap() }
         XCTAssertTrue(hub(app).waitForExistence(timeout: 30), "#one never opened for the member after the network came back")
     }
 
