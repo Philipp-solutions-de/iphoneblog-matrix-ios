@@ -51,11 +51,19 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     private var isSwapped = false
     /// The post the reader left for the end: its landing can still be told, and counts no more.
     private var dropped: String?
-    public private(set) var hasScrolled = false
-    /// On the way to the end by "Zum Ende springen".
-    private var isGoingToEnd = false
-    /// The reader had the end out of sight since they first moved the list, or asked for it.
-    private var wasAwayFromEnd = false
+    /// The reader's own way to the end. Without a known place only that reads (C23).
+    private enum Way {
+        case none
+        /// They moved the list, and its end stayed in sight: a way only where it cannot go out of sight
+        /// (`staysInSight`), which shows once the list rests.
+        case dragged
+        /// They had the end out of sight since. Where it is on screen again, they went there.
+        case gone
+        /// "Zum Ende springen" was tapped, and the list is not there yet.
+        case underWay
+    }
+
+    private var way = Way.none
     /// Something else than the reader put the end out of sight, and it ends there. Bringing it back is no
     /// way to it; only going further away is.
     private var pushedTo: CGFloat?
@@ -70,10 +78,31 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// The list stands where it opened: nobody moved it.
     public var isWhereItOpened: Bool { target == nil && !isSwapped && !hasScrolled && !hasLeft }
 
+    /// The reader moved the list, or asked for its end, since their way last began anew.
+    public var hasScrolled: Bool { way != .none }
+
     /// With the newest post on screen: the reader went there. A tug at a list that stands at its end
     /// is no way to it (C23, hub#203). Only where the end cannot go out of sight (`isWhole`) is a
     /// scroll enough.
-    public func wentToEnd(isWhole: Bool = false) -> Bool { hasScrolled && (wasAwayFromEnd || isWhole) }
+    public func wentToEnd(isWhole: Bool = false) -> Bool {
+        switch way {
+        case .none: false
+        case .dragged: isWhole
+        case .gone, .underWay: true
+        }
+    }
+
+    /// The end went out of sight, and the reader moved the list.
+    private mutating func leftEnd() {
+        if way == .dragged { way = .gone }
+    }
+
+    /// What the reader did before says nothing about the list as it is now: a jump takes it elsewhere,
+    /// missing replies are filled in, or the server has answered.
+    /// - Parameter keepsButton: "Zum Ende springen" goes on.
+    private mutating func startsAnew(keepsButton: Bool = false) {
+        if way != .underWay || !keepsButton { way = .none }
+    }
 
     /// Neither moved by the reader nor sent elsewhere by them, also while it still loads.
     public private(set) var isUntouched = true
@@ -96,9 +125,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         place = nil
         dropped = nil
         isUntouched = true
-        hasScrolled = false
-        wasAwayFromEnd = false
-        isGoingToEnd = false
+        startsAnew()
         isAtEnd = false
         pushedTo = nil
     }
@@ -128,8 +155,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         guard target != nil else { return }
         target = nil
         isSwapped = false
-        hasScrolled = false
-        wasAwayFromEnd = false
+        startsAnew()
         arrival = .fallback
     }
 
@@ -138,8 +164,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         guard target == nil else { return }
         arrival = .fallback
         followsEnd = false
-        hasScrolled = isGoingToEnd
-        wasAwayFromEnd = isGoingToEnd
+        startsAnew(keepsButton: true)
     }
 
     /// The same while no answer comes, told at every look. Only the first one forgets the scroll: what
@@ -163,9 +188,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// Replies were filled in: a scroll from before says nothing about them, not even at the end.
     public mutating func grew() {
         followsEnd = false
-        hasScrolled = false
-        wasAwayFromEnd = false
-        isGoingToEnd = false
+        startsAnew()
     }
 
     /// A finger came down on the list; to be told after `scrolled`.
@@ -174,7 +197,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     ///   - endBottom: where it ends now.
     public mutating func touches(end: String?, endBottom: CGFloat? = nil, visible: ClosedRange<CGFloat>? = nil) {
         endAtTouch = end
-        if hasScrolled, end == nil { wasAwayFromEnd = true }
+        if end == nil { leftEnd() }
         // Out of sight before the first look at it there.
         if isAtEnd, let endBottom, let visible, Self.isOutOfSight(endBottom, visible) { isPushed(to: endBottom) }
     }
@@ -187,7 +210,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         let bottom = endBottom - max(0, overscroll)
         guard hasScrolled, Self.isOutOfSight(bottom, visible) else { return }
         isAtEnd = false
-        if isTheReaders(bottom) { wasAwayFromEnd = true }
+        if isTheReaders(bottom) { leftEnd() }
     }
 
     private mutating func isPushed(to bottom: CGFloat) { pushedTo = max(pushedTo ?? bottom, bottom) }
@@ -221,8 +244,11 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// The reader moved the list: where it rests now is where they look, unless it still loads
     /// towards its place.
     public mutating func scrolled() {
-        hasScrolled = true
-        isGoingToEnd = false
+        switch way {
+        case .none: way = .dragged
+        case .underWay: way = .gone
+        case .dragged, .gone: break
+        }
         hasMoved = true
         isUntouched = false
         guard target == nil else { return }
@@ -246,9 +272,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         place = nil
         isSwapped = true
         isAtEnd = false
-        hasScrolled = true
-        isGoingToEnd = true
-        wasAwayFromEnd = true
+        way = .underWay
         pushedTo = nil
         isUntouched = false
         hasLeft = true
@@ -260,7 +284,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// The list goes somewhere else because the reader asked for it, without a finger on it. Only
     /// "Zum Ende springen" makes that their way to the end; a message of their own does not.
     public mutating func leaves() {
-        if !isGoingToEnd { wasAwayFromEnd = false }
+        if way == .gone { way = .dragged }
         // Not pushed: the way back from there is the reader's.
         isAtEnd = false
         pushedTo = nil
@@ -297,20 +321,20 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         lastSeen = Set(seen)
         isAtEnd = atEnd
         if atEnd {
-            isGoingToEnd = false
+            if way == .underWay { way = .gone }
             pushedTo = nil
         } else if let newest {
             // It rests with the end out of sight. By the reader's own move, or were posts that came in, or
             // the list itself, what pushed it there?
             let bottoms = [endAtTouch ?? newest, newest].map { id in rows.first { $0.id == id }?.bottom ?? .infinity }
             if isTouched, Self.isOutOfSight(bottoms[0], visible), isTheReaders(bottoms[0]) {
-                if hasScrolled { wasAwayFromEnd = true }
+                leftEnd()
                 pushedTo = nil
             } else if stood || pushedTo != nil {
                 isPushed(to: bottoms[1])
             }
-        } else if hasScrolled, isTouched {
-            wasAwayFromEnd = true
+        } else if isTouched {
+            leftEnd()
         }
         hasMoved = false
         // The place was not found, and here is all that is new: seen like anywhere else (C31).
@@ -335,7 +359,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             if newest != readAtEnd { followsEnd = true }
             readAtEnd = newest
             // Read, the way there is used up: what comes next needs its own.
-            wasAwayFromEnd = false
+            if way == .gone { way = .dragged }
         }
         return Look(seen: seen, reads: seen.first, startsAt: startsAt)
     }
