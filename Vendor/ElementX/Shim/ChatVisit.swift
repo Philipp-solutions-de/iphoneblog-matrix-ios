@@ -56,6 +56,11 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     private var isGoingToEnd = false
     /// The reader had the end out of sight since they first moved the list, or asked for it.
     private var wasAwayFromEnd = false
+    /// Something else than the reader put the end out of sight, and it ends there. Bringing it back is no
+    /// way to it; only going further away is.
+    private var pushedTo: CGFloat?
+    /// The end was read, and the list has all that came since: what else it lacks was read with it.
+    public private(set) var followsEnd = false
     /// The newest post when the finger came down: one that comes in below it moves nobody.
     public private(set) var endAtTouch: String?
     private var hasLeft = false
@@ -95,6 +100,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         wasAwayFromEnd = false
         isGoingToEnd = false
         isAtEnd = false
+        pushedTo = nil
     }
 
     /// The list stands at this post.
@@ -131,6 +137,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     public mutating func cannotTell() {
         guard target == nil else { return }
         arrival = .fallback
+        followsEnd = false
         hasScrolled = isGoingToEnd
         wasAwayFromEnd = isGoingToEnd
     }
@@ -155,16 +162,21 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
 
     /// Replies were filled in: a scroll from before says nothing about them, not even at the end.
     public mutating func grew() {
+        followsEnd = false
         hasScrolled = false
         wasAwayFromEnd = false
         isGoingToEnd = false
     }
 
     /// A finger came down on the list; to be told after `scrolled`.
-    /// - Parameter end: the newest post there is; nil: the timeline does not reach the end.
-    public mutating func touches(end: String?) {
+    /// - Parameters:
+    ///   - end: the newest post there is; nil: the timeline does not reach the end.
+    ///   - endBottom: where it ends now.
+    public mutating func touches(end: String?, endBottom: CGFloat? = nil, visible: ClosedRange<CGFloat>? = nil) {
         endAtTouch = end
         if hasScrolled, end == nil { wasAwayFromEnd = true }
+        // Out of sight before the first look at it there.
+        if isAtEnd, let endBottom, let visible, Self.isOutOfSight(endBottom, visible) { isPushed(to: endBottom) }
     }
 
     /// The finger moves the list, or it still runs from that.
@@ -172,12 +184,22 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     ///   - endBottom: where the post of `endAtTouch` ends now.
     ///   - overscroll: how far the list is pulled past its oldest post; it springs back from there.
     public mutating func moves(endBottom: CGFloat, overscroll: CGFloat, visible: ClosedRange<CGFloat>) {
-        if hasScrolled, Self.isOutOfSight(endBottom - max(0, overscroll), visible) { wasAwayFromEnd = true }
+        let bottom = endBottom - max(0, overscroll)
+        guard hasScrolled, Self.isOutOfSight(bottom, visible) else { return }
+        isAtEnd = false
+        if isTheReaders(bottom) { wasAwayFromEnd = true }
     }
+
+    private mutating func isPushed(to bottom: CGFloat) { pushedTo = max(pushedTo ?? bottom, bottom) }
+
+    /// The end out of sight there is the reader's doing: a line further than something else had put it.
+    private func isTheReaders(_ endBottom: CGFloat) -> Bool { pushedTo.map { endBottom > $0 + Self.line } ?? true }
+
+    private static let line: CGFloat = 24
 
     /// More than a line below the edge. Less can be the list settling by itself, and a tug right after
     /// that is no way to the end.
-    private static func isOutOfSight(_ bottom: CGFloat, _ visible: ClosedRange<CGFloat>) -> Bool { bottom > visible.upperBound + 24 }
+    private static func isOutOfSight(_ bottom: CGFloat, _ visible: ClosedRange<CGFloat>) -> Bool { bottom > visible.upperBound + line }
 
     /// The end of a place that fits on the screen, or is less than a line taller, cannot go out of
     /// sight, however far the reader scrolls.
@@ -188,8 +210,13 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         !isOutOfSight(endBottom + max(0, left), visible)
     }
 
-    /// The app was away: what comes now may move only a list that stood at its end.
-    public mutating func fellBehind() { isUntouched = isAtEnd && !hasMoved }
+    /// The app or the network was away: posts may be missing now between the end that was read and those
+    /// that come.
+    /// - Parameter mayMove: what comes now may move the list, but only one that stood at its end.
+    public mutating func fellBehind(mayMove: Bool = true) {
+        followsEnd = false
+        if mayMove { isUntouched = isAtEnd && !hasMoved }
+    }
 
     /// The reader moved the list: where it rests now is where they look, unless it still loads
     /// towards its place.
@@ -222,6 +249,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         hasScrolled = true
         isGoingToEnd = true
         wasAwayFromEnd = true
+        pushedTo = nil
         isUntouched = false
         hasLeft = true
     }
@@ -233,6 +261,9 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// "Zum Ende springen" makes that their way to the end; a message of their own does not.
     public mutating func leaves() {
         if !isGoingToEnd { wasAwayFromEnd = false }
+        // Not pushed: the way back from there is the reader's.
+        isAtEnd = false
+        pushedTo = nil
         hasLeft = true
         isUntouched = false
     }
@@ -243,6 +274,8 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     public mutating func timeline(holds posts: Set<String>, isSwapping: Bool) {
         let isGone = !posts.isEmpty && !lastSeen.isEmpty && !isAtEnd && lastSeen.isDisjoint(with: posts)
         if isSwapping || isGone { isSwapped = true }
+        // Replaced by newer ones, with who knows what in between.
+        if !isSwapping, !posts.isEmpty, let readAtEnd, !posts.contains(readAtEnd) { followsEnd = false }
     }
 
     /// - Parameters:
@@ -260,15 +293,25 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             isSwapped = false
             dropped = nil
         }
-        // The list stood at its end and followed it: what lies above the screen came unseen.
-        let followed = isAtEnd && !hasMoved
+        let stood = isAtEnd, isTouched = hasMoved, isPlaceKnown = arrival != .fallback
         lastSeen = Set(seen)
         isAtEnd = atEnd
-        if atEnd { isGoingToEnd = false }
-        // The reader's own move came to rest with the end out of sight. Not: posts that came in
-        // pushed it off the screen, and the list followed them.
-        if hasScrolled, hasMoved, !atEnd, let end = endAtTouch ?? newest,
-           rows.first(where: { $0.id == end }).map({ Self.isOutOfSight($0.bottom, visible) }) ?? true { wasAwayFromEnd = true }
+        if atEnd {
+            isGoingToEnd = false
+            pushedTo = nil
+        } else if let newest {
+            // It rests with the end out of sight. By the reader's own move, or were posts that came in, or
+            // the list itself, what pushed it there?
+            let bottoms = [endAtTouch ?? newest, newest].map { id in rows.first { $0.id == id }?.bottom ?? .infinity }
+            if isTouched, Self.isOutOfSight(bottoms[0], visible), isTheReaders(bottoms[0]) {
+                if hasScrolled { wasAwayFromEnd = true }
+                pushedTo = nil
+            } else if stood || pushedTo != nil {
+                isPushed(to: bottoms[1])
+            }
+        } else if hasScrolled, isTouched {
+            wasAwayFromEnd = true
+        }
         hasMoved = false
         // The place was not found, and here is all that is new: seen like anywhere else (C31).
         var startsAt: String?
@@ -277,13 +320,22 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             startsAt = firstNew
         }
         guard ChatNews.reads(after: arrival, isAtEnd: atEnd, hasScrolled: wentToEnd(isWhole: isWhole)) else { return Look(seen: seen) }
-        if atEnd, followed, newest != readAtEnd, let firstNew, !seen.contains(firstNew) {
+        // The list stood at its end and followed it: what lies above the screen came unseen.
+        if atEnd, stood, isPlaceKnown || !isTouched, newest != readAtEnd, let firstNew, !seen.contains(firstNew) {
+            // A finger was on the list: it stays, and they stay new. "Zum ersten Neuen" shows the way (A5).
+            guard !isTouched else {
+                cannotTell()
+                return Look(seen: seen)
+            }
             goes(to: firstNew, as: .readPosition)
             return Look(goesTo: firstNew)
         }
         if atEnd {
             arrival = .readPosition
+            if newest != readAtEnd { followsEnd = true }
             readAtEnd = newest
+            // Read, the way there is used up: what comes next needs its own.
+            wasAwayFromEnd = false
         }
         return Look(seen: seen, reads: seen.first, startsAt: startsAt)
     }
@@ -584,17 +636,21 @@ final class ChatVisit {
     /// Whether the finger took the end out of sight; looks only until it did.
     private func moves() {
         guard let tableView, let controller, let place, let rule = ChatVisits.shared.visits[place]?.rule,
-              rule.hasScrolled, !rule.wentToEnd(), let end = rule.endAtTouch else { return }
-        let paths = (0..<tableView.numberOfSections).lazy.flatMap { section in
-            (0..<tableView.numberOfRows(inSection: section)).lazy.map { IndexPath(row: $0, section: section) }
-        }
-        guard let path = paths.first(where: { self.item($0)?.identifier.eventID == end }) else { return }
-        let bottom = tableView.convert(tableView.rectForRow(at: path), to: controller.view).maxY
+              rule.hasScrolled, !rule.wentToEnd(), let end = rule.endAtTouch, let bottom = bottom(of: end, tableView, controller) else { return }
         let overscroll = tableView.contentOffset.y - oldest(tableView)
         let visible = visible(controller)
         _ = ChatVisits.shared.change(place) {
             $0.moves(endBottom: bottom, overscroll: overscroll, visible: visible)
         }
+    }
+
+    /// Where a post ends, on screen or not.
+    private func bottom(of eventID: String, _ tableView: UITableView, _ controller: TimelineTableViewController) -> CGFloat? {
+        let paths = (0..<tableView.numberOfSections).lazy.flatMap { section in
+            (0..<tableView.numberOfRows(inSection: section)).lazy.map { IndexPath(row: $0, section: section) }
+        }
+        guard let path = paths.first(where: { self.item($0)?.identifier.eventID == eventID }) else { return nil }
+        return tableView.convert(tableView.rectForRow(at: path), to: controller.view).maxY
     }
 
     /// All there is stands on the screen, or all but less than a line, and nothing is missing.
@@ -632,7 +688,8 @@ final class ChatVisit {
     private func touches(_ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) {
         let end = newest(controller)
         guard end != nil || !controller.isLive else { return } // nothing there yet
-        _ = ChatVisits.shared.change(place) { $0.touches(end: end) }
+        let bottom = tableView.flatMap { table in end.flatMap { bottom(of: $0, table, controller) } }, visible = visible(controller)
+        _ = ChatVisits.shared.change(place) { $0.touches(end: end, endBottom: bottom, visible: visible) }
         moves()
     }
 
@@ -689,9 +746,12 @@ final class ChatVisit {
         }
     }
 
-    /// The reader went to the end, and the newest post is on screen.
+    /// The reader went to the end, and the newest post is on screen; or they had read it, and the list has
+    /// all that came since.
     private func reachedEnd(_ tableView: UITableView, _ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) -> Bool {
-        guard ChatVisits.shared.visits[place]?.rule.wentToEnd() == true, let newest = newest(controller) else { return false }
+        guard let rule = ChatVisits.shared.visits[place]?.rule else { return false }
+        if rule.followsEnd { return true }
+        guard rule.wentToEnd(), let newest = newest(controller) else { return false }
         let (rows, visible) = onScreen(tableView, controller)
         return rows.contains { $0.row.id == newest && visible.contains($0.row.bottom) }
     }

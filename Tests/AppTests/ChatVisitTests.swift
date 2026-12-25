@@ -366,7 +366,8 @@ final class ChatVisitTests: XCTestCase {
     func testOnlyAListThatStoodAtTheEndGoesBack() {
         var visit = ChatVisitRule()
         _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
-        visit.scrolled()
+        touch(&visit, end: "$40")
+        leaveEnd(&visit)
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
 
         var lost = ChatVisitRule(arrival: .fallback)
@@ -375,6 +376,79 @@ final class ChatVisitTests: XCTestCase {
             XCTAssertNil(look.goesTo)
             XCTAssertNil(look.reads)
         }
+    }
+
+    /// The list was in the reader's hand when 60 posts came: it stays, and they stay new (ios#583).
+    func testATugWhileMoreComeThanFitReadsNothing() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        for _ in 0..<2 {
+            touch(&visit, end: "$40")
+            XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41"),
+                           .init(seen: ["$100", "$99", "$98", "$97", "$96", "$95"]))
+        }
+        XCTAssertEqual(visit.arrival, .fallback, "Zum ersten Neuen shows")
+        touch(&visit, end: "$100")
+        leaveEnd(&visit)
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100", "C31")
+    }
+
+    /// The place is not known, and all there is stands on the screen or nearly: a drag reads it, also when
+    /// the first new post is just above the screen.
+    func testATugInAShortPlaceMovesNobody() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        _ = visit.look(rows: rows(newest: 7), visible: screen, newest: "$7", firstNew: "$1", isWhole: true)
+        touch(&visit, end: "$7")
+        XCTAssertEqual(visit.look(rows: rows(newest: 7), visible: screen, newest: "$7", firstNew: "$1", isWhole: true).reads, "$7")
+    }
+
+    /// Posts pushed the end down, and the reader only brings it back (ios#583).
+    func testAnEndPushedAwayAndBroughtBackReadsNothing() {
+        for isLookedAt in [false, true] {
+            for (up, reads) in [(0, nil), (24, nil), (25, "$40")] as [(CGFloat, String?)] {
+                var visit = ChatVisitRule(arrival: .fallback)
+                _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+                if isLookedAt { _ = visit.look(rows: rows(newest: 40, end: 760), visible: screen, newest: "$40") }
+                visit.scrolled()
+                visit.touches(end: "$40", endBottom: 760, visible: screen)
+                visit.moves(endBottom: 760 + up, overscroll: -500, visible: screen)
+                XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, reads, "\(up) further, looked at: \(isLookedAt)")
+            }
+        }
+    }
+
+    /// A tap on a quoted post takes the list up without a finger on it. From there down to the end is a way.
+    func testBackToTheEndAfterAJumpReadsAll() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        visit.leaves()
+        XCTAssertNil(visit.look(rows: rows(newest: 20), visible: screen, newest: "$40").reads)
+        visit.scrolled()
+        visit.touches(end: "$40", endBottom: 2700, visible: screen)
+        visit.moves(endBottom: 2600, overscroll: -500, visible: screen)
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "C31")
+    }
+
+    /// The end was read, and nobody was away since: the list has all that came after it.
+    func testTheListFollowsAnEndThatWasRead() {
+        var visit = ChatVisitRule()
+        XCTAssertFalse(visit.followsEnd)
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        XCTAssertTrue(visit.followsEnd)
+        for lose: (inout ChatVisitRule) -> Void in [{ $0.fellBehind() }, { $0.fellBehind(mayMove: false) }, { $0.grew() }, { $0.cannotTell() },
+                                                    { $0.timeline(holds: ["$90", "$91"], isSwapping: false) }] {
+            var lost = visit
+            lose(&lost)
+            XCTAssertFalse(lost.followsEnd)
+            _ = lost.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+            XCTAssertFalse(lost.followsEnd, "the same end once more tells nothing about what came")
+        }
+        visit.timeline(holds: ["$40", "$41"], isSwapping: false)
+        XCTAssertTrue(visit.followsEnd)
+        var touched = visit
+        touched.scrolled()
+        touched.fellBehind(mayMove: false)
+        XCTAssertFalse(touched.isUntouched, "a list that was moved stays")
     }
 
     // MARK: How long a room waits

@@ -150,10 +150,42 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 100)
     }
 
+    /// B20: the end was read, still no answer, one more reply comes.
+    func testB20OneMoreIsReadWithoutAnAnswer() async {
+        await readTheEndWithoutAnAnswer()
+        own.show(141...161)
+        await rest()
+        look()
+        XCTAssertEqual(read, 161)
+    }
+
+    /// B16: the same, but the network was gone in between: who knows what else came (ios#583).
+    func testB16ANewOutageAfterTheEndWasRead() async {
+        await readTheEndWithoutAnAnswer()
+        ChatNewsStore.shared.isBehind = true
+        own.show(216...220)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        XCTAssertEqual(rule?.arrival, .fallback)
+        tug()
+        XCTAssertEqual(read, 160, "the way to the end was used up")
+        upAndBack()
+        XCTAssertEqual(read, 220, "a new way to the end does not read")
+    }
+
+    private func readTheEndWithoutAnAnswer() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the refusal") { self.hold == .cannotTell }
+        look()
+        upAndBack()
+        XCTAssertEqual(read, 160)
+    }
+
     // MARK: The screen
 
     private var rule: ChatVisitRule? { ChatVisits.shared.visits[place]?.rule }
-    private var hold: ChatMissingRepliesRule.Hold { ChatMissingReplies.hold(place, reachedEnd: rule?.wentToEnd() == true) }
+    private var hold: ChatMissingRepliesRule.Hold { ChatMissingReplies.hold(place, reachedEnd: rule?.wentToEnd() == true || rule?.followsEnd == true) }
     private var shown: [Int] { (replies?.itemProxies ?? []).compactMap(\.number) }
     private let visible: ClosedRange<CGFloat> = 100...506
 
@@ -178,7 +210,7 @@ final class MissingRepliesReadingTests: XCTestCase {
         case .no: break
         }
         let newest = shown.last.map { "$\($0)" }
-        let first = rule?.arrival == .fallback || rule?.isAtEnd != true ? nil : shown.first { $0 > 100 }.map { "$\($0)" }
+        let first = rule?.arrival == .fallback || rule?.isAtEnd != true ? nil : shown.first { $0 > max(100, read) }.map { "$\($0)" }
         let look = ChatVisits.shared.change(place) { $0.look(rows: rows, visible: visible, newest: newest, firstNew: first) }
         if let post = look?.reads.flatMap({ Int($0.dropFirst()) }) { read = max(read, post) }
     }
