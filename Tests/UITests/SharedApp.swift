@@ -136,3 +136,38 @@ extension XCUIApplication {
         if own.exists, own.isHittable { own.tap() } else { navigationBars.buttons.firstMatch.tap() }
     }
 }
+
+/// A thread opened from "Für dich". The iPhone pushes it over the list; on the iPad's wide window it
+/// stands beside the list, whose cards show reply text too, and has no way back: another row takes its place.
+extension XCUIApplication {
+    private static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// Where the thread begins (`ForYouView`: the list's width).
+    static var threadMinX: CGFloat { isPad ? 380 : 0 }
+    /// The thread's own list: the iPad's "Für dich" is a collection view.
+    var threadScope: XCUIElement { Self.isPad ? tables.firstMatch : self }
+    /// The thread's title; the iPad's card has none, only the way to the room in its corner.
+    var threadHeader: XCUIElement { descendants(matching: .any)[Self.isPad ? "thread.room" : "thread.header"].firstMatch }
+
+    /// A tab: in the tab bar on the iPhone, at the top on the iPad, outside any element XCUITest calls a tab bar.
+    func tab(_ name: String) -> XCUIElement {
+        Self.isPad ? buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch : tabBars.buttons[name]
+    }
+
+    /// The thread to go to when one closes on the iPad; to be made before the test's own.
+    static func makeOtherThread(_ me: TestServer, _ anna: TestServer, in room: String) throws {
+        guard isPad else { return }
+        let root = try me.send("Daneben \(Int.random(in: 10000...99999))", in: room)
+        _ = try anna.send("Andere Antwort", in: room, mention: me.userID, thread: root)
+    }
+
+    /// Leaves the thread opened from "Für dich".
+    func closeThread() {
+        guard Self.isPad else {
+            tapBack()
+            return XCTAssertTrue(threadHeader.waitForNonExistence(timeout: 10), "the thread did not close")
+        }
+        buttons.matching(NSPredicate(format: "identifier == 'foryou.thread' AND label CONTAINS 'Daneben '")).firstMatch.tap()
+        let other = threadScope.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Andere Antwort' OR value CONTAINS 'Andere Antwort'"))
+        XCTAssertTrue(other.firstMatch.waitForExistence(timeout: 20), "the other thread did not open")
+    }
+}

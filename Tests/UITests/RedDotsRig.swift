@@ -135,12 +135,12 @@ struct RedDotsRig {
     static func isOnScreen(_ text: String, _ app: XCUIApplication) -> Bool { frame(text, app) != nil }
 
     /// Its frame. From one snapshot of the app: a query per element takes seconds each.
-    static func frame(_ text: String, _ app: XCUIApplication) -> CGRect? {
+    static func frame(_ text: String, _ app: XCUIApplication, from minX: CGFloat = 0) -> CGRect? {
         guard let root = try? app.snapshot() else { return nil }
         let window = app.windows.firstMatch.frame
         var found: CGRect?
         func walk(_ node: XCUIElementSnapshot) {
-            if node.elementType == .other, node.label.contains(text),
+            if node.elementType == .other, node.label.contains(text), node.frame.minX >= minX,
                node.frame.minY > window.minY + 100, node.frame.maxY < window.maxY - 80,
                found.map({ node.frame.height < $0.height }) ?? true { found = node.frame }
             node.children.forEach(walk)

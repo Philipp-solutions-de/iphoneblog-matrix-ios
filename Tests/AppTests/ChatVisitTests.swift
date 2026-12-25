@@ -431,4 +431,330 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: true, now: start + .seconds(12)))
         XCTAssertTrue(catchUp.isWaiting(isBehind: true, holdsNewest: true, now: start + .seconds(60)), "away once more")
     }
+
+    // MARK: Replies filled in, the thread's list not answered (hub#203)
+
+    func testWithoutAnAnswerASmallScrollReadsNothingAndTheEndReads() {
+        var visit = ChatVisitRule()
+        visit.cannotTell()
+        XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "nobody scrolled")
+        visit.scrolled()
+        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: "$40").reads, "a small scroll in the gap")
+        visit.scrolled()
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "C31")
+    }
+
+    /// "Zum ersten Neuen" shows for `.fallback` only: it goes once the answer knows of nothing new.
+    func testALateAnswerWithNothingNewEndsTheSearchForThePlace() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        visit.hasNothingNew()
+        XCTAssertEqual(visit.arrival, .readPosition)
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "as in any thread")
+    }
+
+    func testNothingNewLeavesAPlaceAloneThatTheListIsOnItsWayTo() {
+        var visit = ChatVisitRule(arrival: .notification, target: "$5")
+        visit.hasNothingNew()
+        XCTAssertEqual(visit.arrival, .notification)
+        XCTAssertEqual(visit.target, "$5")
+    }
+
+    func testATouchCountsAlsoWhileTheListStillLoads() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
+        XCTAssertTrue(visit.isUntouched)
+        visit.scrolled()
+        XCTAssertFalse(visit.isUntouched)
+        var sent = ChatVisitRule()
+        sent.leaves()
+        XCTAssertFalse(sent.isUntouched, "Zum Ende springen")
+    }
+
+    /// Touched while the thread was still short, then the replies are filled in under the reader.
+    func testAScrollFromBeforeTheRepliesCameReadsNothing() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 1, count: 1), visible: screen, newest: "$1")
+        visit.scrolled()
+        visit.grew()
+        XCTAssertFalse(visit.hasScrolled)
+        XCTAssertFalse(visit.isUntouched, "nothing may jump")
+        visit.cannotTell()
+        XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads)
+        XCTAssertFalse(visit.isUntouched)
+        touch(&visit, end: "$40")
+        XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "a tug at the end")
+        leaveEnd(&visit)
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "C23")
+    }
+
+    // MARK: A tug at the end is no way to it (C23, hub#203)
+
+    private func touch(_ visit: inout ChatVisitRule, end: String?) {
+        visit.scrolled()
+        visit.touches(end: end)
+    }
+
+    /// Up and back without a rest in between.
+    private func leaveEnd(_ visit: inout ChatVisitRule) {
+        visit.moves(endBottom: screen.upperBound + 80, overscroll: -500, visible: screen)
+        visit.moves(endBottom: screen.upperBound - 10, overscroll: -580, visible: screen)
+    }
+
+    /// One reply of 80 on the phone, and a finger on it: all 80 counted as read.
+    func testATugBeforeTheAnswerReadsNothing() {
+        var visit = ChatVisitRule()
+        touch(&visit, end: "$80")
+        visit.moves(endBottom: screen.upperBound - 10, overscroll: 0, visible: screen)
+        visit.moves(endBottom: screen.upperBound + 60, overscroll: 70, visible: screen)
+        XCTAssertFalse(visit.wentToEnd(), "a short list pulled down springs back")
+        // The answer: the replies are filled in, and the reader has touched the list.
+        visit.grew()
+        visit.cannotTell()
+        XCTAssertNil(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80").reads)
+        XCTAssertEqual(visit.arrival, .fallback, "Zum ersten Neuen stays")
+    }
+
+    func testATugAfterTheListWasRefusedReadsNothing() {
+        var visit = ChatVisitRule()
+        XCTAssertNil(rest(&visit, rows(newest: 80), newest: "$80"))
+        for _ in 0..<3 {
+            touch(&visit, end: "$80")
+            visit.moves(endBottom: screen.upperBound - 5, overscroll: -500, visible: screen)
+            XCTAssertNil(rest(&visit, rows(newest: 80), newest: "$80"))
+        }
+    }
+
+    /// The end is out of sight for a moment, and nobody went anywhere.
+    func testANewReplyBelowDuringATugIsNoWay() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        touch(&visit, end: "$80")
+        XCTAssertNil(visit.look(rows: rows(newest: 80), visible: screen, newest: "$81").reads, "$81 is below the screen")
+        XCTAssertFalse(visit.wentToEnd())
+        XCTAssertNil(visit.look(rows: rows(newest: 81), visible: screen, newest: "$81").reads)
+    }
+
+    /// The list follows its end: many new posts push the old one off the top, and nobody moved.
+    func testManyNewRepliesAfterATugReadNothing() {
+        for isRefusedInBetween in [false, true] {
+            var visit = ChatVisitRule(arrival: .fallback)
+            touch(&visit, end: "$80")
+            XCTAssertNil(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80").reads)
+            if isRefusedInBetween { visit.hasNoAnswer() }
+            XCTAssertNil(visit.look(rows: rows(newest: 110), visible: screen, newest: "$110").reads)
+            touch(&visit, end: "$110")
+            XCTAssertNil(visit.look(rows: rows(newest: 110), visible: screen, newest: "$110").reads, "another tug")
+            XCTAssertFalse(visit.wentToEnd())
+        }
+    }
+
+    /// The same before the first look after the tug.
+    func testManyNewRepliesRightAfterATugReadNothing() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        touch(&visit, end: "$80")
+        XCTAssertNil(visit.look(rows: rows(newest: 110), visible: screen, newest: "$110").reads)
+        XCTAssertFalse(visit.wentToEnd())
+    }
+
+    /// The list settles by itself after the answer, and its end stands a little below the edge: the next
+    /// tug finds it there and did not take it there.
+    func testATugAfterTheListMovedALittleReadsNothing() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        touch(&visit, end: "$80")
+        XCTAssertNil(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80").reads)
+        XCTAssertNil(visit.look(rows: rows(newest: 80, end: 712), visible: screen, newest: "$80").reads, "by itself")
+        touch(&visit, end: "$80")
+        visit.moves(endBottom: 712, overscroll: -500, visible: screen)
+        XCTAssertNil(visit.look(rows: rows(newest: 80, end: 712), visible: screen, newest: "$80").reads)
+        XCTAssertNil(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80").reads)
+        XCTAssertFalse(visit.wentToEnd())
+    }
+
+    // MARK: No answer: the way to the end goes over several rests
+
+    /// A rest while the list is refused, as the table tells it.
+    private func rest(_ visit: inout ChatVisitRule, _ rows: [ChatVisitRule.Row], newest: String) -> String? {
+        visit.hasNoAnswer()
+        return visit.look(rows: rows, visible: screen, newest: newest).reads
+    }
+
+    /// Far up, a rest there, and a rest less than a line below the end's place.
+    private func farUpAndAlmostBack(_ visit: inout ChatVisitRule, end: CGFloat = 712) {
+        XCTAssertNil(rest(&visit, rows(newest: 80), newest: "$80"))
+        touch(&visit, end: "$80")
+        visit.moves(endBottom: screen.upperBound + 250, overscroll: -500, visible: screen)
+        XCTAssertNil(rest(&visit, rows(newest: 73), newest: "$80"))
+        touch(&visit, end: "$80")
+        visit.moves(endBottom: end, overscroll: -500, visible: screen)
+        XCTAssertNil(rest(&visit, rows(newest: 80, end: end), newest: "$80"), "not there yet")
+    }
+
+    /// The other side of `testATugAfterTheListMovedALittleReadsNothing`: here the reader took the end there
+    /// themselves. 14 points before its place are 8 below the edge.
+    func testTheLastDragToTheEndReadsAllAfterARestJustBeforeIt() {
+        for end: CGFloat in [708, 712] {
+            var visit = ChatVisitRule()
+            farUpAndAlmostBack(&visit, end: end)
+            touch(&visit, end: "$80")
+            visit.moves(endBottom: screen.upperBound - 6, overscroll: -500, visible: screen)
+            XCTAssertEqual(rest(&visit, rows(newest: 80), newest: "$80"), "$80", "C31")
+        }
+    }
+
+    /// Read at the end, the way is used up: the next outage starts anew.
+    func testANewOutageAfterTheEndWasReadStartsAnew() {
+        var visit = ChatVisitRule()
+        farUpAndAlmostBack(&visit)
+        touch(&visit, end: "$80")
+        XCTAssertEqual(rest(&visit, rows(newest: 80), newest: "$80"), "$80")
+        XCTAssertNil(rest(&visit, rows(newest: 80), newest: "$80"))
+        XCTAssertNil(rest(&visit, rows(newest: 110), newest: "$110"), "nobody moved")
+        XCTAssertFalse(visit.wentToEnd())
+    }
+
+    /// The answer and the replies it fills in, also those that come only after it, say: a new start.
+    func testATugAfterTheAnswerFilledRepliesInReadsNothing() {
+        for comes: (inout ChatVisitRule) -> Void in [{ $0.cannotTell() }, { $0.grewLate() }] {
+            var visit = ChatVisitRule()
+            farUpAndAlmostBack(&visit)
+            comes(&visit)
+            touch(&visit, end: "$80")
+            XCTAssertNil(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80").reads)
+        }
+        var button = ChatVisitRule(arrival: .fallback)
+        button.goesToEnd()
+        button.grewLate()
+        XCTAssertEqual(button.look(rows: rows(newest: 80), visible: screen, newest: "$80").reads, "$80", "Zum Ende springen, still on the way")
+        var known = ChatVisitRule()
+        touch(&known, end: "$80")
+        known.grewLate()
+        XCTAssertTrue(known.hasScrolled, "with its place known the list goes on")
+    }
+
+    /// A message of one's own takes the list to the end; the button is the reader's way there.
+    func testSentToTheEndAfterAScrollIsNoWayEither() {
+        for isButton in [false, true] {
+            var visit = ChatVisitRule()
+            farUpAndAlmostBack(&visit)
+            if isButton { visit.goesToEnd() }
+            visit.leaves()
+            XCTAssertEqual(rest(&visit, rows(newest: 80), newest: "$80"), isButton ? "$80" : nil)
+        }
+    }
+
+    func testALineAwayAndBackReadsAll() {
+        for isAtRest in [false, true] {
+            var visit = ChatVisitRule(arrival: .fallback)
+            touch(&visit, end: "$80")
+            if isAtRest {
+                XCTAssertNil(visit.look(rows: rows(newest: 80, end: 730), visible: screen, newest: "$80").reads)
+            } else {
+                visit.moves(endBottom: 730, overscroll: -500, visible: screen)
+            }
+            XCTAssertEqual(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80").reads, "$80")
+        }
+    }
+
+    func testAwayAndBackReadsAll() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        touch(&visit, end: "$80")
+        leaveEnd(&visit)
+        XCTAssertTrue(visit.wentToEnd())
+        XCTAssertEqual(visit.look(rows: rows(newest: 80), visible: screen, newest: "$80").reads, "$80")
+        var far = ChatVisitRule(arrival: .fallback)
+        touch(&far, end: nil)
+        XCTAssertTrue(far.wentToEnd(), "a timeline that does not reach the end")
+    }
+
+    func testTheWayIsForgottenWithTheScroll() {
+        for forget: (inout ChatVisitRule) -> Void in [{ $0.grew() }, { $0.cannotTell() }, { $0.goes(to: "$1", as: .readPosition) },
+                                                      { $0.goes(to: "$1", as: .readPosition); $0.gaveUp() }] {
+            var visit = ChatVisitRule()
+            touch(&visit, end: "$80")
+            leaveEnd(&visit)
+            forget(&visit)
+            XCTAssertFalse(visit.wentToEnd())
+            touch(&visit, end: "$80")
+            XCTAssertFalse(visit.wentToEnd())
+        }
+        var button = ChatVisitRule()
+        button.goesToEnd()
+        button.cannotTell()
+        XCTAssertTrue(button.wentToEnd(), "Zum Ende springen, still on the way")
+    }
+
+    /// All there is fits on the screen: its end cannot go out of sight, so a scroll is enough.
+    func testAShortPlaceIsReadByAScroll() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        XCTAssertNil(visit.look(rows: rows(newest: 3, count: 3), visible: screen, newest: "$3", isWhole: true).reads, "by itself")
+        touch(&visit, end: "$3")
+        XCTAssertEqual(visit.look(rows: rows(newest: 3, count: 3), visible: screen, newest: "$3", isWhole: true).reads, "$3")
+    }
+
+    /// However much taller than the screen a place is: a scroll to its oldest post and back reads it.
+    /// Less than a line taller, the end does not leave the screen on that way. The end stands on the
+    /// edge, or a line higher, where the list leaves room for who is typing.
+    func testAPlaceOfAnyHeightIsReadByAScroll() {
+        for (end, left, isWhole) in [(694, 0, true), (694, 20, true), (694, 30, true), (694, 31, false), (694, 400, false),
+                                     (674, 0, true), (674, 45, true), (674, 50, true), (674, 51, false)] as [(CGFloat, CGFloat, Bool)] {
+            let whole = ChatVisitRule.staysInSight(endBottom: end, left: left, visible: screen)
+            XCTAssertEqual(whole, isWhole, "\(left) over, end at \(end)")
+            var visit = ChatVisitRule(arrival: .fallback)
+            touch(&visit, end: "$3")
+            visit.moves(endBottom: end + left, overscroll: 0, visible: screen)
+            XCTAssertEqual(visit.look(rows: rows(newest: 3, count: 3), visible: screen, newest: "$3", isWhole: whole).reads, "$3", "\(left) over, end at \(end)")
+        }
+        XCTAssertTrue(ChatVisitRule.staysInSight(endBottom: 694, left: -40, visible: screen), "pulled past the oldest post")
+    }
+
+    /// The button's tap is the reader's way to the end, also when a look comes while the list is under way.
+    func testTheButtonToTheEndReadsAlsoWithoutAnAnswer() {
+        var visit = ChatVisitRule()
+        visit.hasNoAnswer()
+        visit.scrolled()
+        visit.hasNoAnswer()
+        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: "$40").reads, "above the end")
+        visit.goesToEnd()
+        visit.leaves()
+        visit.hasNoAnswer()
+        XCTAssertNil(visit.look(rows: rows(newest: 35), visible: screen, newest: "$40").reads, "not there yet")
+        XCTAssertTrue(visit.hasScrolled)
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "C31")
+    }
+
+    func testRepliesFilledInAfterTheButtonAreNotRead() {
+        var visit = ChatVisitRule()
+        visit.goesToEnd()
+        visit.grew()
+        visit.cannotTell()
+        XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads)
+    }
+
+    /// Sent to the end by something else, such as a message of one's own: no way of the reader.
+    func testLeavingAloneIsNoWayToTheEnd() {
+        var visit = ChatVisitRule()
+        visit.cannotTell()
+        visit.leaves()
+        XCTAssertNil(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads)
+    }
+
+    /// Back in front: only a list that stood at its end may go to the first new reply.
+    func testAfterTheAppWasAwayOnlyAListAtItsEndMayMove() {
+        var visit = ChatVisitRule()
+        visit.scrolled()
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        visit.fellBehind()
+        XCTAssertTrue(visit.isUntouched)
+        visit.scrolled()
+        XCTAssertFalse(visit.isUntouched, "touched since")
+        _ = visit.look(rows: rows(newest: 30), visible: screen, newest: "$40")
+        visit.fellBehind()
+        XCTAssertFalse(visit.isUntouched, "further up")
+    }
+
+    func testCannotTellLeavesAPlaceOnTheWayAlone() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
+        visit.cannotTell()
+        visit.hasNoAnswer()
+        XCTAssertEqual(visit.arrival, .readPosition)
+        XCTAssertEqual(visit.target, "$5")
+    }
 }

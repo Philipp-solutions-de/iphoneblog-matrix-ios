@@ -61,7 +61,9 @@ public final class ChatNewsStore: ObservableObject {
     @Published public private(set) var rooms: [String: ChatNews.Room] = [:]
 
     /// The app was away, or without a network, and has not been answered since.
-    public var isBehind = false
+    public var isBehind = false { didSet { if isBehind { fellBehind.send() } } }
+    /// For an open thread, which then asks for its replies again (ChatMissingReplies).
+    let fellBehind = PassthroughSubject<Void, Never>()
 
     /// Asked for all new posts of a room or a thread when only the newest are known (ChatNewsLoader).
     public var wants: ((Place) -> Void)?

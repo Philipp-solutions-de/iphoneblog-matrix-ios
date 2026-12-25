@@ -150,11 +150,16 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     }
     
     func timelineFocusedOnEvent(eventID: String, numberOfEvents: UInt16) async -> Result<TimelineProxyProtocol, RoomProxyError> {
+        await timelineFocusedOnEvent(eventID: eventID, numberOfEvents: numberOfEvents, asThread: false) // iphoneblog
+    }
+    
+    /// iphoneblog: `asThread` is the SDK's other way to a thread's reply (Shim/ChatMissingReplies, hub#203).
+    private func timelineFocusedOnEvent(eventID: String, numberOfEvents: UInt16, asThread: Bool) async -> Result<TimelineProxyProtocol, RoomProxyError> {
         do {
             let openRoomSpan = analyticsService.signpost.addSpan(.timelineLoad, toTransaction: .notificationToMessage)
             let sdkTimeline = try await room.timelineWithConfiguration(configuration: .init(focus: .event(eventId: eventID,
                                                                                                           numContextEvents: numberOfEvents,
-                                                                                                          threadMode: .automatic(hideThreadedEvents: userSettings.app.threadsEnabled)),
+                                                                                                          threadMode: asThread ? .forceThread : .automatic(hideThreadedEvents: userSettings.app.threadsEnabled)), // iphoneblog: asThread
                                                                                             filter: .eventFilter(filter: Self.excludedEventsFilter), // iphoneblog: as the live timeline
                                                                                             internalIdPrefix: UUID().uuidString,
                                                                                             dateDividerMode: .daily,
@@ -192,6 +197,10 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             
             let timeline = TimelineProxy(timeline: sdkTimeline, kind: .thread(rootEventID: eventID))
             await timeline.subscribeForUpdates()
+            // iphoneblog: the replies its own copy lacks (Shim/ChatMissingReplies, hub#203).
+            timeline.missingReplies = ChatMissingReplies(roomID: id, root: eventID, own: timeline.timelineItemProvider) { [weak self] route in
+                try? await self?.timelineFocusedOnEvent(eventID: route.eventID, numberOfEvents: 50, asThread: route.asThread).get()
+            }
             
             return .success(timeline)
         } catch {

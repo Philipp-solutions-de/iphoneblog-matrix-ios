@@ -589,6 +589,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
     private let roomID: String
     private let rootEventID: String
     private let readPosition: String?
+    private weak var missingReplies: ChatMissingReplies?
     private weak var host: ChatKitHost?
     private var cancellables = Set<AnyCancellable>()
 
@@ -631,6 +632,8 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             ChatVisits.shared.open(place, start: start)
         }
         self.readPosition = readPosition
+        missingReplies = ChatMissingReplies.of(place)
+        await missingReplies?.settle()
         let parameters = ThreadTimelineScreenCoordinatorParameters(userSession: session.userSession,
                                                                    roomProxy: roomProxy,
                                                                    focussedEventID: readPosition,
@@ -669,7 +672,6 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
             }
         }
         loadRoot()
-        catchUp()
         if ChatReplyRequests.shared.take(rootEventID) {
             // The composer takes focus only once its view is on screen, after the push.
             focusTask = Task { [weak self] in
@@ -701,40 +703,11 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
 
     private var rootLoad: Task<Void, Never>?
 
-    /// The thread's newest reply, when the view lacks it (ios#337). The SDK builds a thread's
-    /// timeline from its own cache, which misses a reply that came while the app was away (a
-    /// gap in the sync): the view ended one reply early, nothing could read that reply, and the
-    /// thread stayed "neu" in Für dich for good. The server's thread relations name the newest
-    /// reply; when the view has not got it once it settled, the view goes to it as a link does,
-    /// on a timeline loaded from the server around it, where it shows and gets read.
-    private func catchUp() {
-        catchUpTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1500))
-            guard let self, !Task.isCancelled,
-                  let fetched = await ChatThreadActivity.shared.fetchRepliers?(roomID, rootEventID),
-                  let newest = fetched.log.max(by: { $0.date < $1.date })?.eventID,
-                  !Task.isCancelled else { return }
-            // Missing twice, 3 s apart: a thread still loading its first page (a discussion the
-            // server just made) brings the reply by itself, and a jump then took the reader away
-            // from the start post (DiscussionUITests, v1.0.0-rc10's tag run, first try).
-            guard !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }) else { return }
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled,
-                  !sheets.timelineController.timelineItems.contains(where: { $0.id.eventID == newest }),
-                  // Someone reading further up stays there.
-                  ChatVisits.shared.visits[.init(roomID: roomID, root: rootEventID)]?.rule.isAtEnd != false else { return }
-            MXLog.info("Thread \(rootEventID): newest reply not in the view, loading it from the server")
-            coordinator.timelineContext.send(viewAction: .focusOnEventID(newest))
-        }
-    }
-
-    private var catchUpTask: Task<Void, Never>?
-
     func stop() {
         rootLoad?.cancel()
-        catchUpTask?.cancel()
         focusTask?.cancel()
         ChatVisits.shared.close(.init(roomID: roomID, root: rootEventID))
+        missingReplies?.close()
         coordinator.stop()
     }
 

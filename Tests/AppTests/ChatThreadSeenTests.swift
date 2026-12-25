@@ -171,6 +171,54 @@ final class ChatThreadSeenTests: XCTestCase {
         XCTAssertEqual(cleared().count, 1)
     }
 
+    /// The list of the last opening knows of nothing new since: without an answer from the server the
+    /// thread does not open as read to its end (ios#564).
+    func testAnOldListDoesNotSayThatNothingIsNew() async {
+        let activity = ChatThreadActivity.shared
+        let before = activity.fetchRepliers, me = activity.ownUserID
+        defer { activity.fetchRepliers = before; activity.ownUserID = me }
+        activity.ownUserID = "@me:example.org"
+        let mine = ChatThreadCount.Reply(senderID: "@me:example.org", date: Date(timeIntervalSince1970: 1_000), eventID: "$mine")
+        let theirs = ChatThreadCount.Reply(senderID: "@bea:example.org", date: Date(timeIntervalSince1970: 2_000), eventID: "$theirs")
+
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 1, log: [mine]) }
+        let answered = await activity.start(roomID: "!old:example.org", rootEventID: "$root")
+        XCTAssertEqual(answered, .end)
+        activity.fetchRepliers = { _, _ in nil }
+        let silent = await activity.start(roomID: "!old:example.org", rootEventID: "$root")
+        XCTAssertEqual(silent, .notFound)
+
+        // One it knows to be new stays the place to open at.
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 2, log: [theirs, mine]) }
+        _ = await activity.start(roomID: "!old:example.org", rootEventID: "$root")
+        activity.fetchRepliers = { _, _ in nil }
+        let known = await activity.start(roomID: "!old:example.org", rootEventID: "$root")
+        XCTAssertEqual(known, .at("$theirs"))
+    }
+
+    /// No network, and the marks know that nothing is new: the thread opens at its end as always.
+    func testTheMarksKnowWithoutAnAnswerThatNothingIsNew() async {
+        let activity = ChatThreadActivity.shared, room = "!nothing-new:test", root = "$\(UUID().uuidString)"
+        let before = activity.fetchRepliers
+        defer { activity.fetchRepliers = before; ChatNewsStore.shared.forget() }
+        activity.fetchRepliers = { _, _ in .init(senders: [], count: 1, log: [.init(senderID: "@b:test", date: Date(timeIntervalSince1970: 0), eventID: "$old")]) }
+        _ = await activity.start(roomID: room, rootEventID: root)
+        activity.fetchRepliers = { _, _ in nil }
+
+        let mine: [String: Any] = ["event_id": "$mine", "type": "m.room.message", "sender": "@me:test", "origin_server_ts": 5_000,
+                                   "content": ["msgtype": "m.text", "body": "Antwort",
+                                               "m.relates_to": ["rel_type": "m.thread", "event_id": root]]]
+        let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
+                                     "origin_server_ts": 0, "content": ["membership": "join"]]
+        var feed = ChatNewsFeed(userID: "@me:test")
+        feed.setReadBase(Date(timeIntervalSince1970: 1))
+        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": [mine], "required_state": [member]]]])
+        ChatNewsStore.shared.show(feed, rooms: [room])
+        XCTAssertEqual(ChatNewsStore.shared.opening(roomID: room, root: root), .end)
+        let start = await activity.start(roomID: room, rootEventID: root)
+        XCTAssertEqual(start, .end)
+    }
+
     /// A thread whose only reply was deleted: the thread list can have named that reply's sender
     /// before the server says there is none. The sender goes too, or the card reads "1 Antwort"
     /// for good (`ChatThreadCount.replies`: never fewer than the repliers beside it).

@@ -188,12 +188,13 @@ final class ChatThreadActivity: ObservableObject {
         let known = ChatNewsStore.shared.opening(roomID: roomID, root: rootEventID)
         if case .firstNew(let eventID) = known { return .at(eventID) }
         let key = Self.key(roomID, rootEventID)
-        var log = threads[key]?.replyLog
+        var log = threads[key]?.replyLog, isFresh = false
         if let fetchRepliers {
             let asked = signIn
             if let answer = await ChatOpeningWait.answer(within: .seconds(2), { await fetchRepliers(roomID, rootEventID) }), let result = answer,
                asked == signIn {
                 log = result.log
+                isFresh = true
                 store(result, key: key)
                 _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
             }
@@ -203,7 +204,8 @@ final class ChatThreadActivity: ObservableObject {
             ?? ChatReads.readUpTo(roomID: roomID, root: rootEventID)
         switch ChatThreadCount.start(log, total: total, ownUserID: ownUserID, readUpTo: readUpTo) {
         case .at(let eventID): return .at(eventID)
-        case .end: return .end
+        // The list of the last opening knows of nothing new since (ios#564): then nobody knows.
+        case .end: return isFresh || known == .end ? .end : .notFound
         case .unknown:
             // The first new reply lies before those fetched. The marks page back to it; just after a
             // launch they are still on their way.
@@ -896,6 +898,7 @@ public enum ChatThreadSeen {
     public static func forgetAll() {
         ChatThreadActivity.shared.reset()
         ChatThreadRoots.shared.forget()
+        ChatMissingReplies.reset()
     }
 
     /// The left swipe and the menu offer "Gelesen" only where the row shows something new. Asked of a thread never opened here, the raw seen check says unread, so a
