@@ -355,13 +355,13 @@ final class RedDotsUITests: XCTestCase {
             written.fulfill()
         }
         let place = app.coordinate(withNormalizedOffset: CGVector(dx: RedDotsRig.isPad ? 0.7 : 0.5, dy: 0.6))
-        // Against the end: the list gives way a little and stands at its end again when the finger leaves.
-        place.press(forDuration: 0.05, thenDragTo: place.withOffset(CGVector(dx: 0, dy: -40)), withVelocity: .slow, thenHoldForDuration: 15)
+        // On a busy Mac the 40 posts took 25 s. Against the end: the list gives way a little and stands at its end again when the finger leaves.
+        place.press(forDuration: 0.05, thenDragTo: place.withOffset(CGVector(dx: 0, dy: -40)), withVelocity: .slow, thenHoldForDuration: 40)
         let released = Date()
         wait(for: [written], timeout: 60)
         XCTAssertTrue(sawFinger, "the finger did not move the list")
         XCTAssertEqual(ids.count, texts.count, "not all were written")
-        XCTAssertLessThan(isWritten, released.addingTimeInterval(-2), "the finger was gone before all had come")
+        XCTAssertLessThan(isWritten, released.addingTimeInterval(-5), "the finger was gone before all had come")
 
         XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isOnScreen(self.text(70, rig), app) }, "the list did not stay at its end")
         attach(app, "dots-finger-on-the-list")
