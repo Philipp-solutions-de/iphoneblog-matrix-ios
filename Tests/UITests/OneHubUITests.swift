@@ -143,6 +143,10 @@ final class OneHubUITests: XCTestCase {
             XCTAssertTrue(threads.waitForExistence(timeout: 30), "no Threads tile on the hub (\(name))")
             threads.tap()
             XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10), "the Threads tile opened no list (\(name))")
+            // A room's "Alles gelesen" reads the #one rooms; an article's discussion with a mention
+            // from an earlier test kept its red "1 neu" (2026-12-25). This list's button reads it too.
+            let allThreads = app.buttons["Alles gelesen"].firstMatch
+            if allThreads.waitForExistence(timeout: 5), allThreads.isEnabled { allThreads.tap() }
             sleep(2)
             check(app, "one-\(name)-threads")
             app.tapBack()

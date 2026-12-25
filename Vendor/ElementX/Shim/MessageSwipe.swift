@@ -13,9 +13,7 @@
 // scrolling. A haptic tick at the threshold; with Reduce Motion the row does not move or spring,
 // the icons and buttons fade in over it.
 // The swipe takes the whole row width, also the empty space beside a short message (approved
-// 2026-11-20); taps and the long press stay on the message itself. The whole row moves, picture
-// and name too, and the buttons grow out of the row's left edge, the edge of the message column,
-// as in Mail (hub#210, Thorsten 2026-12-24).
+// 2026-11-20); taps and the long press stay on the message itself.
 
 import Compound
 import SwiftUI

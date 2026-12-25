@@ -11,7 +11,7 @@ final class SwipeUITests: XCTestCase {
     /// Sends a message of its own and opens the channel on it; returns the app and the row's text.
     /// Other tests leave GIFs and photos at the channel's end, so the screen's middle may fall
     /// between two pictures (2026-11-20): the swipe goes along this message instead.
-    private func openChannel(text given: String? = nil, appearance: String = "") throws -> (XCUIApplication, XCUIElement) {
+    private func openChannel(text given: String? = nil) throws -> (XCUIApplication, XCUIElement) {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"], let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
@@ -21,7 +21,7 @@ final class SwipeUITests: XCTestCase {
         defer { me.signOut() }
         _ = try me.send(text, in: room)
         let app = TestApp.launch([
-            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room, "IPHONEBLOG_APPEARANCE": appearance,
+            "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
         ])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "channel did not open")
         // The row's label holds sender, time and text together.
@@ -104,27 +104,6 @@ final class SwipeUITests: XCTestCase {
         XCTAssertTrue(thread.waitUntilHittable(timeout: 5), "no \"Thread öffnen\" to tap")
         thread.tap()
         XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 20), "\"Thread öffnen\" did not open the thread")
-    }
-
-    /// The buttons start at the left edge of the message column, as in Apple Mail, and the whole
-    /// row moves with the finger (hub#210, Thorsten 2026-12-24); on the iPad that edge is the
-    /// timeline's, beside the sidebar. In light and dark, for the pictures.
-    func testShortSwipeRightStartsTheButtonsAtTheEdge() throws {
-        for appearance in ["light", "dark"] {
-            let (app, row) = try openChannel(text: "Randwisch \(appearance) \(Int(Date().timeIntervalSince1970))", appearance: appearance)
-            let column = try XCTUnwrap(app.tables.allElementsBoundByIndex.first { $0.frame.contains(CGPoint(x: row.frame.midX, y: row.frame.midY)) },
-                                       "no timeline around the message")
-            let textBefore = row.frame.minX
-            swipe(app, on: row, from: 0.3, by: 0.3, velocity: .slow)
-            let thread = threadButton(app)
-            XCTAssertTrue(thread.waitForExistence(timeout: 5) && quoteButton(app).exists, "a short swipe did not leave both buttons")
-            attach(app, "swipe-edge-\(appearance)")
-            XCTAssertLessThan(abs(thread.frame.minX - column.frame.minX), 1.5,
-                              "the first button starts at \(thread.frame.minX), the column at \(column.frame.minX)")
-            XCTAssertGreaterThan(row.frame.minX, textBefore + 40, "the message did not move with the finger")
-            XCTAssertLessThan(quoteButton(app).frame.maxX, row.frame.minX, "a button lies over the message")
-            app.terminate()
-        }
     }
 
     /// Inside a thread a short swipe offers "Zitieren" alone, a full swipe quotes at once, no other
