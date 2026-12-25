@@ -301,7 +301,9 @@ class TimelineTableViewController: UIViewController {
         sendLastVisibleItemReadReceipt()
         
         guard !hasAppearedOnce else { return }
-        tableView.contentOffset.y = -1
+        // iPhoneBlog: at its end, with the inset that is there already. From -1 the composer's next
+        // inset took it for scrolled up and left the newest messages under the composer (ios#580).
+        restAtNewest()
         hasAppearedOnce = true
         paginatePublisher.send()
     }
@@ -394,7 +396,13 @@ class TimelineTableViewController: UIViewController {
         let atNewest = tableView.contentOffset.y <= -old + 1
         tableView.contentInset.top = inset
         tableView.verticalScrollIndicatorInsets.top = inset
-        if atNewest { tableView.contentOffset.y = inset > 0 ? -inset : -1 }
+        if atNewest { restAtNewest() }
+    }
+    
+    /// iPhoneBlog: the newest message right above the composer.
+    private func restAtNewest() {
+        let inset = tableView.contentInset.top
+        tableView.contentOffset.y = inset > 0 ? -inset : -1
     }
     
     override func viewWillLayoutSubviews() {
