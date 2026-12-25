@@ -14,11 +14,14 @@ Adds six writers to #one-Chat (`Allgemein` on the test server) and the Blog room
 Writes the ids the tests need to build/perf-data.env. Standard library only; the photos are
 PNGs drawn here, so nothing is downloaded. docs/performance.md.
 """
+import concurrent.futures
 import hashlib
 import hmac
+import itertools
 import json
 import os
 import random
+import time
 import struct
 import sys
 import urllib.parse
@@ -157,19 +160,56 @@ def main():
     blog = call("GET", "/_matrix/client/v3/directory/room/" + urllib.parse.quote("#blog:localhost"))["room_id"]
 
     names = ["Anna K.", "Ben M.", "Clara S.", "David R.", "Eva W.", "Felix H."]
-    writers = [register(f"perf{i}", n) for i, n in enumerate(names)]
+    # PERF_USER_PREFIX: a second seed on a server that has the first's users (a history seed
+    # stopped early, then the recent part on top).
+    prefix = os.environ.get("PERF_USER_PREFIX", "perf")
+    writers = [register(f"{prefix}{i}", n) for i, n in enumerate(names)]
     for t in writers:
         call("POST", f"/_matrix/client/v3/join/{urllib.parse.quote(channel)}", t, {})
         call("POST", f"/_matrix/client/v3/join/{urllib.parse.quote(blog)}", t, {})
-    threader = register("perfthread", "Perf Thread")
+    threader = register(f"{prefix}thread", "Perf Thread")
     call("POST", f"/_matrix/client/v3/join/{urllib.parse.quote(channel)}", threader, {})
 
-    txn = [0]
+    txn = itertools.count(1)
 
     def send(room, token, content, kind="m.room.message"):
-        txn[0] += 1
-        return call("PUT", f"/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/{kind}/p{txn[0]}",
+        return call("PUT", f"/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/{kind}/p{next(txn)}",
                     token, content)["event_id"]
+
+    # **Live's shape, scaled** (2026-12-19 live-perf; docs/performance.md): PERF_HISTORY older
+    # messages under the ones below, PERF_HISTORY_THREADS of them thread roots with a few replies
+    # each (live: median 4), and PERF_THREAD_REPLIES in the long thread (live's largest: 171).
+    # Short plain text, so the cost is the count, not the decoding. Off by default.
+    history = int(os.environ.get("PERF_HISTORY", "0"))
+    history_threads = int(os.environ.get("PERF_HISTORY_THREADS", "0"))
+    replies = int(os.environ.get("PERF_THREAD_REPLIES", "90"))
+    # PERF_SENDERS writers at once (Synapse batches what arrives together): the order within
+    # the history does not matter, only the counts.
+    senders = int(os.environ.get("PERF_SENDERS", "8"))
+    every = max(1, history // max(1, history_threads)) if history_threads else 0
+    done, started = itertools.count(1), time.monotonic()
+
+    def write_history(part):
+        written, n = 0, history // senders + (part < history % senders)
+        while written < n:
+            t = writers[(written + part) % len(writers)]
+            root = send(channel, t, {"msgtype": "m.text", "body": sentence(random.randint(5, 14))})
+            written += 1
+            k = next(done)
+            if every and k % every == 0:
+                for r in range(random.choice((1, 2, 3, 4, 4, 5, 8, 16))):
+                    send(channel, writers[(written + r) % len(writers)],
+                         {"msgtype": "m.text", "body": sentence(random.randint(4, 10)),
+                          "m.relates_to": {"rel_type": "m.thread", "event_id": root, "is_falling_back": True,
+                                           "m.in_reply_to": {"event_id": root}}})
+                    written += 1
+                    next(done)
+            if k % 5000 == 0:
+                print(f"seed-perf-data: history {k}/{history}, {k / (time.monotonic() - started):.0f}/s", flush=True)
+
+    if history:
+        with concurrent.futures.ThreadPoolExecutor(senders) as pool:
+            list(pool.map(write_history, range(senders)))
 
     # The long thread's root ten messages above the newest, so the thread tests find its
     # "90 Antworten" after a short scroll; 150 messages sit above it.
@@ -187,12 +227,20 @@ def main():
             send(channel, writers[(n + 1) % len(writers)],
                  {"m.relates_to": {"rel_type": "m.annotation", "event_id": ids[-1], "key": random.choice("👍❤️😂🎉")}},
                  "m.reaction")
-    for n in range(90):
+    for n in range(replies):
         t = writers[n % len(writers)]
         content = photo(t, n + 7) if n % 8 == 3 else text(n)
         content["m.relates_to"] = {"rel_type": "m.thread", "event_id": thread_root, "is_falling_back": True,
                                    "m.in_reply_to": {"event_id": thread_root}}
         send(channel, t, content)
+    # The test user's own reply in the long thread: #one shows its Threads tile only once you
+    # take part in one (OneRooms.items), and testOpenThreadsList opens it.
+    me = call("POST", "/_matrix/client/v3/login", body={
+        "type": "m.login.password", "identifier": {"type": "m.id.user", "user": env["IPHONEBLOG_TEST_USER"]},
+        "password": env["IPHONEBLOG_TEST_PASSWORD"]})["access_token"]
+    send(channel, me, {"msgtype": "m.text", "body": "Ich bin auch dabei",
+                       "m.relates_to": {"rel_type": "m.thread", "event_id": thread_root, "is_falling_back": True,
+                                        "m.in_reply_to": {"event_id": thread_root}}})
     for n in range(90):
         t = writers[n % len(writers)]
         content = text(n)
@@ -204,6 +252,7 @@ def main():
         f.write(f"IPHONEBLOG_PERF_THREAD_ROOT='{thread_root}'\n")
         f.write("IPHONEBLOG_PERF_THREAD_SENDER='Perf Thread'\n")
         f.write(f"IPHONEBLOG_PERF_CHANNEL_MESSAGES=160\n")
+    print(f"seed-perf-data: {history} older events with {history_threads} threads, {replies} replies in the long thread")
     print(f"seed-perf-data: 160 messages ({len(_media)} photos uploaded), two threads of 90 replies")
 
 
