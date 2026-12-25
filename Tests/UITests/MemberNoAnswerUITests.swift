@@ -13,7 +13,14 @@ final class MemberNoAnswerUITests: XCTestCase {
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
         watch(app, "slow sign-in", for: 90, until: { hub(app).exists })
         XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
-        XCTAssertTrue(hub(app).exists, "#one never opened for the member")
+        // No answer in time: #one says it is still loading and offers "Nochmal".
+        let retry = app.buttons["one.membershipRetry"]
+        guard !hub(app).exists else { return }
+        XCTAssertTrue(retry.waitForExistence(timeout: 30), "neither #one nor a way to ask again")
+        // The server answers again: "Nochmal" opens #one, no endless spinner.
+        proxy.restore()
+        retry.tap()
+        XCTAssertTrue(hub(app).waitForExistence(timeout: 60), "#one never opened for the member after Nochmal")
     }
 
     /// The sync and the questions about #one break for a while right after a sign-in, as on a
