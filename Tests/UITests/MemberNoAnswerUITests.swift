@@ -72,8 +72,15 @@ final class MemberNoAnswerUITests: XCTestCase {
         let offline = gateSeconds
         XCTAssertEqual(signedOutSeconds, 0, "a known member is shown as signed out while the network is away")
         // What the phone has, or a word that the connection is missing.
-        XCTAssertTrue(hub(app).exists || app.descendants(matching: .any)["start.waitingForConnection"].exists,
+        // What the phone has: on the iPhone a stored #one room (the Threads tile needs data that
+        // comes with the sync), on the iPad the Threads tab.
+        let stored = UIDevice.current.userInterfaceIdiom == .pad
+            ? hub(app)
+            : app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.'")).firstMatch
+        XCTAssertTrue(stored.exists || app.descendants(matching: .any)["start.waitingForConnection"].exists,
                       "without a network the app shows neither what it has nor that the connection is missing")
+        let banner = app.descendants(matching: .any)["connection.banner"].exists
+        XCTContext.runActivity(named: "member: no network: connection banner \(banner ? "shown" : "not shown")") { _ in }
         proxy.restore()
         gateSeconds = 0
         watch(app, "network back", for: 30, until: { hub(app).exists })
