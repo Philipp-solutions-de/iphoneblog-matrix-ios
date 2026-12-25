@@ -665,6 +665,11 @@ final class ComposerToolbarViewModel: ComposerToolbarViewModelType, ComposerTool
     }
 
     private func handleSuggestion(_ suggestion: SuggestionItem) {
+        // iphoneblog: the text changed after the list was made (hub#208); the list looks again.
+        guard context.composerFormattingEnabled || suggestion.stillStands(in: state.bindings.plainComposerText.string) else {
+            completionSuggestionService.processTextMessage(state.bindings.plainComposerText.string, selectedRange: state.bindings.selectedRange)
+            return
+        }
         switch suggestion.suggestionType {
         case let .user(user):
             guard let url = try? URL(string: matrixToUserPermalink(userId: user.id)) else {

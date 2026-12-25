@@ -396,6 +396,24 @@ final class SiteSearchTests: XCTestCase {
         XCTAssertEqual(model.state, .idle)
     }
 
+    /// The search button from another tab (hub#207): an empty field, no hits, every kind, and
+    /// no request for the old word.
+    func testStartingOverEmptiesTheSearch() async {
+        let transport = Transport()
+        let model = model(transport)
+        model.query = "akku"
+        await wait { model.state == .done }
+        model.filter = .chat
+        await wait { transport.requests.count == 2 && model.state == .done }
+        model.startOver()
+        XCTAssertEqual(model.query, "")
+        XCTAssertEqual(model.filter, .all)
+        XCTAssertTrue(model.hits.isEmpty)
+        XCTAssertEqual(model.state, .idle)
+        try? await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(transport.requests.count, 2, "starting over searched again")
+    }
+
     // MARK: "Nur dieser Raum" (hub#53)
 
     private func rooms(_ request: URLRequest?) -> [String] {
