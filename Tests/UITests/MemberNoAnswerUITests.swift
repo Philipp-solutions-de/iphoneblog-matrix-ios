@@ -43,7 +43,11 @@ final class MemberNoAnswerUITests: XCTestCase {
             return false
         }
         XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
-        XCTAssertTrue(app.tabBars.buttons["Für dich"].isSelected, "the reader was moved off Für dich")
+        // On the iPad "Für dich" is a tab of the wide layout, not of a tab bar.
+        let forYou = UIDevice.current.userInterfaceIdiom == .pad
+            ? app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Für dich'")).firstMatch
+            : app.tabBars.buttons["Für dich"]
+        XCTAssertTrue(forYou.isSelected, "the reader was moved off Für dich")
         // On the iPad a member has Foyer, Threads and Mediathek in place of the "one" tab.
         if UIDevice.current.userInterfaceIdiom != .pad { app.tabBars.buttons["one"].tap() }
         XCTAssertTrue(hub(app).waitForExistence(timeout: 30), "#one never opened for the member after the network came back")
@@ -119,8 +123,10 @@ final class MemberNoAnswerUITests: XCTestCase {
 
     private func signOut() {
         let out = TestApp.launch(["IPHONEBLOG_SIGNED_OUT": "1"], member: false, fresh: true)
-        // The iPad's wide layout has no tab bar; its signed-out screen shows "Anmelden".
-        let started = UIDevice.current.userInterfaceIdiom == .pad ? out.buttons["Anmelden"] : out.tabBars.firstMatch
+        // The iPad's wide layout has no tab bar; its "Blog" tab is a button of its own.
+        let started = UIDevice.current.userInterfaceIdiom == .pad
+            ? out.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Blog'")).firstMatch
+            : out.tabBars.firstMatch
         XCTAssertTrue(started.waitForExistence(timeout: 30), "the signed-out app did not start")
         out.terminate()
     }
