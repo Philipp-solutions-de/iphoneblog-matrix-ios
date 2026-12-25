@@ -172,6 +172,101 @@ final class StepsModelTests: StepRulesTestCase {
         XCTAssertEqual(steps.settings?.room(other), .muted)
     }
 
+    /// A model of its own whose rooms can change; `reads` counts the reads of the rules.
+    private final class Growing {
+        var rooms: [String]
+        var reads = 0
+        init(_ rooms: [String]) { self.rooms = rooms }
+    }
+
+    private func growing(_ rooms: Growing, rules: StepRules.Rules) -> (StepsModel, ChatSteps, Server) {
+        StepsKept.forget(userID: me) // What setUp's model kept would show before the first read.
+        let server = Server(rules: rules), steps = ChatSteps(), model = StepsModel(steps: steps)
+        model.roomsSettle = .milliseconds(50)
+        let writer = StepsWriter(api: { [unowned self] method, path, body in
+            if isPushRules(method, path) { rooms.reads += 1 }
+            return try await server.call(method, path, body) { server.rules = self.apply([$0], to: server.rules) }
+        }, userID: me, hidden: .init(set: { _, _, _ in true }), build: "test", now: { Date(timeIntervalSince1970: 1) })
+        model.attach(host: .init(userID: me, oneRooms: { rooms.rooms }, blogRoomID: { nil }, hidden: { [] }, reloadHidden: {}), writer: writer)
+        return (model, steps, server)
+    }
+
+    /// A room on Folgen that arrives after the rules were read: its step is there at once, not only
+    /// after the next read. An older version's "Aus" on a room that arrives is repaired once, however
+    /// often the rooms change.
+    func testARoomThatArrivesLaterHasItsStepAndIsRepairedOnce() async throws {
+        let rooms = Growing([room]), off = "!aus:iphoneblog.de"
+        let (model, steps, server) = growing(rooms, rules: ["room": [rule(other, notify: true)], "override": [rule(off, notify: false)]])
+        defer { model.detach() }
+        try await until("the first read") { steps.settings != nil }
+        try await settle()
+        let before = server.writes
+        rooms.rooms = [room, other, off]
+        model.roomsChanged()
+        XCTAssertEqual(steps.settings?.room(other), .followed)
+        XCTAssertEqual(steps.settings?.room(off), .muted)
+        try await until("the repair") { server.writes.count > before.count }
+        try await settle()
+        XCTAssertEqual(steps.settings?.room(other), .followed)
+        let repaired = server.writes
+        rooms.rooms = [room, other, off, "!drei:iphoneblog.de"]
+        model.roomsChanged()
+        try await settle()
+        XCTAssertEqual(server.writes, repaired, "written again for a room that was fine")
+    }
+
+    /// Rooms in a burst while the first read is under way: that read ends, nothing is shown or kept
+    /// before it, and one more read follows for all of them.
+    func testABurstOfRoomsNeitherStopsTheFirstReadNorReadsForEach() async throws {
+        let rooms = Growing([room]), read = Gate()
+        let (model, steps, server) = growing(rooms, rules: ["override": [rule(room, notify: false)]])
+        defer { model.detach() }
+        server.before = { [unowned self] (method: String, path: String) async -> Void in
+            if isPushRules(method, path) { await read.hold() }
+        }
+        try await until("the first read to be held") { read.isHolding }
+        for id in ["!a:x", "!b:x", "!c:x"] {
+            rooms.rooms.append(id)
+            model.roomsChanged()
+        }
+        try await settle()
+        XCTAssertNil(steps.settings, "steps from before the first read")
+        XCTAssertNil(StepsKept.load(userID: me), "steps kept from before the first read")
+        XCTAssertEqual(rooms.reads, 1, "the running read was replaced")
+        let first = rooms.reads
+        read.open()
+        try await until("the first read's steps") { steps.settings?.room(self.room) == .muted }
+        try await settle()
+        let settled = rooms.reads
+        XCTAssertGreaterThan(settled, first)
+        try await settle()
+        XCTAssertEqual(rooms.reads, settled, "it keeps reading")
+    }
+
+    /// A room that arrives while a choice's write is open: no read of its own beside the write.
+    func testARoomThatArrivesDuringAWriteWaitsForItsEnd() async throws {
+        let rooms = Growing([room]), write = Gate()
+        let (model, steps, server) = growing(rooms, rules: [:])
+        defer { model.detach() }
+        try await until("the first read") { steps.settings != nil }
+        try await settle()
+        server.before = { [unowned self] (method: String, path: String) async -> Void in
+            if isRoomRule(method, path, room) { await write.hold() }
+        }
+        steps.actions?.setRoom(room, .muted)
+        try await until("the write to be held") { write.isHolding }
+        let reads = rooms.reads
+        rooms.rooms = [room, other]
+        model.roomsChanged()
+        try await settle()
+        XCTAssertEqual(rooms.reads, reads, "a read beside the open write")
+        XCTAssertEqual(steps.settings?.room(room), .muted)
+        write.open()
+        try await until("the read at the write's end") { rooms.reads > reads }
+        try await settle()
+        XCTAssertEqual(steps.settings?.room(room), .muted)
+    }
+
     func testRestoreTakesBackOnePlaceOnly() {
         let before = ChatSteps.Settings(rooms: [room: .followed], threads: [ChatSteps.key(other, root): .normal],
                                         lifted: [ChatSteps.key(room, "$a")])

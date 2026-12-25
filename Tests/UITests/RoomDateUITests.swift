@@ -42,12 +42,13 @@ final class RoomDateUITests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 600, thenHoldForDuration: 0.3)
             seen = date.waitForExistence(timeout: 1)
         }
+        // Before the picture: the date fades, and on a busy Mac the picture takes seconds.
+        let frame = date.frame
         XCTAssertTrue(seen, "no floating date while the room scrolls")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "room-floating-date"
         shot.lifetime = .keepAlways
         add(shot)
-        let frame = date.frame
         XCTAssertGreaterThanOrEqual(frame.minY, barBottom,
                                     "the floating date at \(frame) is behind the room bar (to \(barBottom))")
         XCTAssertLessThan(frame.minY, barBottom + 40, "the floating date at \(frame) is far below the room bar (to \(barBottom))")

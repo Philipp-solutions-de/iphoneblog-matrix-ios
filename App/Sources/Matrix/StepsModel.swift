@@ -26,6 +26,8 @@ final class StepsModel {
     private var watches: Set<AnyCancellable> = []
     private var rules: StepRules.Rules = [:]
     private var data = StepRules.StepsData()
+    /// `rules` and `data` are the server's.
+    private var hasRead = false
     private var hidden: Set<String> = []
     /// "Erwähnungen und Antworten" (NotificationPrefs): `lifted_me` exists only while it is on (C108).
     private var mentionsOn = true
@@ -39,6 +41,9 @@ final class StepsModel {
     /// server's state).
     private var writing = 0
     private var refreshing: Task<Void, Never>?
+    /// The read after #one's rooms changed, waiting for them to settle (`roomsChanged`).
+    private var roomsRead: Task<Void, Never>?
+    var roomsSettle: Duration = .seconds(1)
     /// The server side, with the order that protects the account (backup first).
     private var writer: StepsWriter?
 
@@ -77,13 +82,40 @@ final class StepsModel {
             .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
             .sink { [weak self] in self?.publish() }
             .store(in: &watches)
+        // A room can arrive after the rules were read: a sign-in, a new room.
+        Publishers.Merge3(session.rooms.$channelIDs.map { _ in () }, session.$oneRooms.map { _ in () }, session.$blogRoomID.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .compactMap { [weak session] in session.map(Self.oneRooms) }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.roomsChanged() }
+            .store(in: &watches)
         attach(host: host, writer: writer)
+    }
+
+    /// #one's rooms are others than before. `publish` gives a step only to the rooms it knows, so a
+    /// new one on Folgen counted as Normal, and its news were not in "Für dich", until something
+    /// else read the rules again. From the rules read last at once, then the server's, for the
+    /// repairs a new room may need: one read once the rooms have settled, and never in place of
+    /// one that is running (rooms come in bursts at a sign-in, and `refresh` stops a running read).
+    func roomsChanged() {
+        if hasRead { publish() } // Before the first read every room would count as Normal, and be kept so.
+        roomsRead?.cancel()
+        roomsRead = Task { [weak self, roomsSettle] in
+            try? await Task.sleep(for: roomsSettle)
+            guard !Task.isCancelled else { return }
+            await self?.refreshing?.value
+            // While a write of ours is open, its end reads.
+            guard let self, !Task.isCancelled, writing == 0 else { return }
+            refresh()
+        }
     }
 
     /// The session's part without its watches; the tests' way in.
     func attach(host: Host, writer: StepsWriter) {
         self.host = host
         self.writer = writer
+        hasRead = false
         chatSteps.actions = actions(chatSteps)
         // The last known steps at once, only to show (a muted room's threads must not stand in
         // "Threads" for a moment); nothing is written or repaired from them.
@@ -96,6 +128,7 @@ final class StepsModel {
     func detach() {
         watches = []
         refreshing?.cancel()
+        roomsRead?.cancel()
         host = nil
         writer = nil
     }
@@ -118,6 +151,7 @@ final class StepsModel {
         await host.reloadHidden()
         guard !Task.isCancelled else { return }
         hidden = host.hidden()
+        hasRead = true
         await writer.lookForBackup()
         guard !Task.isCancelled else { return }
         if data.back == nil, writing == 0 {

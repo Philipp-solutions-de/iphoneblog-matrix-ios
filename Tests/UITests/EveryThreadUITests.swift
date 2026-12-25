@@ -71,6 +71,9 @@ final class EveryThreadUITests: XCTestCase {
     private func name(_ text: String, in app: XCUIApplication) {
         let menu = app.buttons["thread.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 120), "no thread menu")
+        // Until the thread is loaded it stands there invisible and off (ThreadHeader).
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true AND isHittable == true"), object: menu)],
+                                      timeout: 60), .completed, "the thread menu cannot be tapped")
         menu.tap()
         XCTAssertTrue(app.buttons["thread.rename"].waitForExistence(timeout: 20), "the owner may not name the thread")
         app.buttons["thread.rename"].tap()

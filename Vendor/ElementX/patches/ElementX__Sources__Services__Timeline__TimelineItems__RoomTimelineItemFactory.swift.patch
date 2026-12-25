@@ -1,6 +1,17 @@
 --- a/ElementX/Sources/Services/Timeline/TimelineItems/RoomTimelineItemFactory.swift
 +++ b/ElementX/Sources/Services/Timeline/TimelineItems/RoomTimelineItemFactory.swift
-@@ -572,13 +572,16 @@
+@@ -32,6 +32,10 @@
+         
+         switch eventItemProxy.content {
+         case .msgLike(let messageLikeContent):
++            // iphoneblog: deleted from this phone, whatever the SDK still has (ios#577).
++            if ChatDeletedReplies.contains(eventItemProxy.id.eventID) {
++                return buildRedactedTimelineItem(eventItemProxy, messageLikeContent, isOutgoing)
++            }
+             switch messageLikeContent.kind {
+             case .message(let messageContent):
+                 return buildMessageTimelineItem(eventItemProxy, messageLikeContent, messageContent, isOutgoing)
+@@ -572,13 +576,16 @@
      private func buildRedactedTimelineItem(_ eventItemProxy: EventTimelineItemProxy,
                                             _ messageLikeContent: MsgLikeContent,
                                             _ isOutgoing: Bool) -> RoomTimelineItemProtocol {
@@ -20,7 +31,7 @@
                                   properties: .init(replyDetails: buildTimelineItemReplyDetails(messageLikeContent.inReplyTo),
                                                     isThreaded: messageLikeContent.threadRoot != nil,
                                                     threadSummary: buildTimelineItemThreadSummary(messageLikeContent.threadSummary)))
-@@ -749,7 +752,7 @@
+@@ -749,7 +756,7 @@
      }
      
      private func buildEmoteTimelineItemContent(senderDisplayName: String?, senderID: String, messageContent: EmoteMessageContent) -> EmoteRoomTimelineItemContent {
@@ -29,7 +40,7 @@
          
          let htmlBody = messageContent.formatted?.format == .html ? messageContent.formatted?.body : nil
          
-@@ -948,8 +951,8 @@
+@@ -948,8 +955,8 @@
                                                                            previousDisplayName: previousDisplayName,
                                                                            avatarURLString: avatarURLString,
                                                                            previousAvatarURLString: previousAvatarURLString,
