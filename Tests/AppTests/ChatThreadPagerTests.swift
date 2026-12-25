@@ -135,6 +135,9 @@ final class ChatThreadPagerTests: XCTestCase {
     /// Two who ask at once get the same page.
     func testOnePageAtATime() async {
         let rooms = ["a": Pages(Array(1...20))]
+        // Long enough that the second asks while the first page is on its way: after it, the next
+        // page would be right (red once in CI).
+        rooms["a"]?.delay = .milliseconds(300)
         let pager = ChatThreadPager()
         pager.add(rooms)
         async let first = pager.page("a")
