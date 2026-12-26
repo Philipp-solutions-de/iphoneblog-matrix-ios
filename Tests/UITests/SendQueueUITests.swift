@@ -145,6 +145,13 @@ final class SendQueueUITests: XCTestCase {
         addTeardownBlock { proxy.stop() }
         let app = rig.launch(through: proxy, extra: place)
         XCTAssertTrue(composer(app).waitUntilHittable(timeout: 120), "the room did not open")
+        if RedDotsRig.isPad, place["IPHONEBLOG_START_THREAD"] != nil {
+            // The wide window starts in the thread's room; its card there opens the thread.
+            let card = app.buttons.matching(identifier: "thread-row").firstMatch
+            XCTAssertTrue(card.waitUntilHittable(timeout: 30), "no card of the thread in the room")
+            card.tap()
+            XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
+        }
         XCTAssertTrue(text("Schon da \(rig.stamp)", app).waitForExistence(timeout: 30), "the room is empty")
         sleep(2)
         let scene = Scene(rig: rig, proxy: proxy, app: app)
