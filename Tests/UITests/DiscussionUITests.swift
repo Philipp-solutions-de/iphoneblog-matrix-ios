@@ -98,9 +98,7 @@ final class DiscussionUITests: XCTestCase {
         // Hittable is not enough: since "Weiterlesen 2" (#327) the link sits at the screen's
         // lower edge, behind the floating tab bar, and the tap landed on the bar (ios#453).
         // Up to the middle, as testReaderOpensDiscussionAndSwipesBack does.
-        let clear = { link.isHittable && link.frame.maxY < app.frame.height * 0.6 }
-        for _ in 0..<6 where !clear() { web.swipeUp(velocity: .slow) }
-        XCTAssertTrue(clear(), "Diskussion 2 not reached")
+        XCTAssertTrue(web.scroll(link, bottomAbove: app.frame.height * 0.6, in: app), "Diskussion 2 not reached")
         link.tap()
         let play = app.buttons["card.video.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 20), "the card shows no video")
@@ -122,9 +120,7 @@ final class DiscussionUITests: XCTestCase {
         let link = web.links["Diskussion 6"]
         // Hittable is not enough: the floating tab bar lies over the page's lower edge, and a link
         // just behind it counts as hittable while the tap lands on the bar. Up to the middle.
-        let clear = { link.isHittable && link.frame.maxY < app.frame.height * 0.6 }
-        for _ in 0..<12 where !clear() { web.swipeUp(velocity: .slow) }
-        XCTAssertTrue(link.isHittable, "Diskussion 6 not reached")
+        XCTAssertTrue(web.scroll(link, bottomAbove: app.frame.height * 0.6, in: app), "Diskussion 6 not reached")
         XCTAssertFalse(web.staticTexts["Artikel 1"].isHittable, "the blog did not scroll")
         let heading = web.staticTexts["Artikel 6"]
         let before = heading.frame.minY
@@ -155,7 +151,7 @@ final class DiscussionUITests: XCTestCase {
         let web = app.webViews.firstMatch
         let more = web.links["Weiterlesen 2"]
         XCTAssertTrue(more.waitForExistence(timeout: 20), "blog page not loaded")
-        for _ in 0..<6 where !(more.isHittable && more.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
+        XCTAssertTrue(web.scroll(more, bottomAbove: app.frame.height * 0.6, in: app), "Weiterlesen 2 not reached")
         more.tap()
         XCTAssertTrue(web.staticTexts["Artikel unter /2026/11/14/artikel-2/"].waitForExistence(timeout: 20), "article page not loaded")
 

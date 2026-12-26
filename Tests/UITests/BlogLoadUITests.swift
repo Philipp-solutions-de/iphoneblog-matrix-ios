@@ -447,9 +447,7 @@ final class BlogLoadUITests: XCTestCase {
         // The iPad's tab bar is at the top and covers nothing here.
         let bar = app.tabBars.firstMatch
         let barTop = bar.exists && bar.frame.minY > app.frame.midY ? bar.frame.minY : app.frame.maxY
-        for _ in 0..<8 where !(link.exists && link.isHittable && link.frame.maxY < barTop - 40) {
-            web.swipeUp(velocity: .slow)
-        }
+        XCTAssertTrue(web.scroll(link, bottomAbove: barTop - 40, in: app), "\(link) not reached")
         link.tap()
     }
 

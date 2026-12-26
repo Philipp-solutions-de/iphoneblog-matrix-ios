@@ -179,7 +179,7 @@ final class CommentsBackUITests: XCTestCase {
 
     /// Up to the middle: the floating tab bar lies over the page's lower edge.
     private func scrollToMiddle(_ element: XCUIElement, in web: XCUIElement, app: XCUIApplication) {
-        for _ in 0..<8 where !(element.isHittable && element.frame.maxY < app.frame.height * 0.6) { web.swipeUp(velocity: .slow) }
+        XCTAssertTrue(web.scroll(element, bottomAbove: app.frame.height * 0.6, in: app), "\(element) not reached")
     }
 
     private func attachScreen(_ app: XCUIApplication, _ name: String) {

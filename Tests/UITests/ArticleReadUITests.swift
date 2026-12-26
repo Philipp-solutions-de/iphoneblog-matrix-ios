@@ -73,10 +73,7 @@ final class ArticleReadUITests: XCTestCase {
 
         // Article 2 opened from its card: read out of order too.
         let more = web.links["Weiterlesen 2"]
-        for _ in 0..<6 {
-            if more.isHittable, more.frame.maxY < app.frame.height * 0.6 { break }
-            web.swipeUp(velocity: .slow)
-        }
+        XCTAssertTrue(web.scroll(more, bottomAbove: app.frame.height * 0.6, in: app), "Weiterlesen 2 not reached")
         more.tap()
         let page = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Artikel unter")).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 20), "the article did not open")
