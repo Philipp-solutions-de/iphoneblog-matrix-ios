@@ -739,9 +739,9 @@ final class RouterTests: XCTestCase {
         let router = talks()
         router.hasDirects = true
         router.openDirect(talk)
-        router.tab = .blog
+        router.tab = .forYou // not the Blog: the first wide layout of a launch opens the Mediathek for it
         router.wide = true
-        XCTAssertEqual(router.tab, .blog)
+        XCTAssertEqual(router.tab, .forYou)
         XCTAssertEqual(router.places.directSelection, talk)
     }
 
