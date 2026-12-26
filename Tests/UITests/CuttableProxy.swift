@@ -14,6 +14,7 @@ final class CuttableProxy {
     private var isCut = false
     private var refused: [String] = []
     private var refusedCount = 0
+    private var failing: [String] = []
     private var delayed: [(part: String, seconds: Double)] = []
 
     struct Failed: Error { let why: String }
@@ -43,13 +44,15 @@ final class CuttableProxy {
     /// Requests whose text contains one of `parts` break; the others pass.
     func refuse(_ parts: String...) { refuse(parts) }
     func refuse(_ parts: [String]) { queue.sync { refused = parts } }
+    /// Requests whose text contains one of `parts` get a server error (500); the others pass.
+    func fail(_ parts: [String]) { queue.sync { failing = parts } }
     /// How many requests `refuse` has broken.
     var refusals: Int { queue.sync { refusedCount } }
     /// Requests whose text contains `part` reach the server this much later (several parts add up
     /// to a list; the first that matches counts).
     func delay(_ part: String, by seconds: Double) { queue.sync { delayed.append((part, seconds)) } }
     /// The network is back.
-    func restore() { queue.sync { isCut = false; refused = []; delayed = [] } }
+    func restore() { queue.sync { isCut = false; refused = []; failing = []; delayed = [] } }
     func stop() { queue.sync { closeAll(); listener.cancel() } }
 
     private func closeAll() {
@@ -72,6 +75,12 @@ final class CuttableProxy {
         from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isDone, error in
             guard let self else { return }
             if isRequest, let data, refused.contains(where: { data.range(of: Data($0.utf8)) != nil }) { refusedCount += 1; close(id); return }
+            if isRequest, let data, failing.contains(where: { data.range(of: Data($0.utf8)) != nil }) {
+                let body = #"{"errcode":"M_UNKNOWN","error":"the test's proxy"}"#
+                let answer = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                from.send(content: Data(answer.utf8), completion: .contentProcessed { [weak self] _ in self?.queue.async { self?.close(id) } })
+                return
+            }
             let goOn = { [weak self] in
                 if let data, !data.isEmpty { to.send(content: data, completion: .contentProcessed { _ in }) }
                 if isDone || error != nil { self?.close(id); return }

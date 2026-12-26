@@ -227,6 +227,21 @@ final class MentionsModel: ObservableObject {
 
     private func load() async {
         guard let session else { return }
+        // Where a notification belongs depends on the Blog room and #one (`mention(from:)`).
+        await session.waitForRooms()
+        guard !Task.isCancelled, !session.stopped else { return }
+        var pause = Duration.seconds(1)
+        // No answer yet is not "Alles gelesen": the first load is asked again until the server
+        // answers (ios#578). A later one that fails keeps the list there is.
+        while await !loadOnce(session), !hasLoaded {
+            await session.waitToAskAgain(pause)
+            pause = min(pause * 2, .seconds(15))
+            guard !Task.isCancelled, !session.stopped else { return }
+        }
+    }
+
+    /// False when the server did not answer, or could not.
+    private func loadOnce(_ session: ChatSession) async -> Bool {
         do {
             var result: [Mention] = []
             var from: String?
@@ -242,20 +257,24 @@ final class MentionsModel: ObservableObject {
                 }
                 fresh = await withReadState(fresh)
                 result += fresh
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return true }
                 from = page.nextToken
                 if from == nil || fresh.contains(where: { !$0.unread }) { break }
             }
             // The ignore list from the SDK's account data, read with every load so a block set on
             // another device shows here too; unreadable, the last one stays.
             if let ignored = try? await session.client.ignoredUsers() { blocked = Set(ignored) }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return true }
             all = result
             publish()
             hasLoaded = true
+            return true
         } catch {
-            if !Task.isCancelled { log.error("mentions failed: \(error.localizedDescription, privacy: .public)") }
-            hasLoaded = true
+            guard !Task.isCancelled else { return true }
+            log.error("mentions failed: \(error.localizedDescription, privacy: .public)")
+            // A refusal will not become an answer.
+            if let status = MatrixREST.status(of: error), (400..<500).contains(status), status != 429 { hasLoaded = true }
+            return false
         }
     }
 
@@ -471,21 +490,46 @@ final class NotificationPrefs: ObservableObject {
     private var readTaken = 0
     /// Kept for its delegate: it says when the account's rules change, on another device too.
     private var settings: NotificationSettings?
+    private var blogWatch: AnyCancellable?
 
     func attach(to session: ChatSession) {
         self.session = session
-        Task {
+        let first = Task {
             let settings = await session.client.getNotificationSettings()
             settings.setDelegate(delegate: PushRulesObserver { [weak self] in
                 Task { @MainActor in await self?.readThreads() }
             })
             self.settings = settings
-            await load()
+            await loadUntilAnswered()
+        }
+        // At a first sign-in the Blog room comes later (ios#578): its rules are set then. After the
+        // first load, whose older answers must not count over these.
+        let known = session.blogRoomID
+        blogWatch = session.$blogRoomID.removeDuplicates()
+            .filter { $0 != nil && $0 != known }
+            .sink { [weak self] _ in
+                Task {
+                    await first.value
+                    await self?.loadUntilAnswered()
+                }
+            }
+    }
+
+    /// Again until the server has given the rules: until then the switches are grey, not wrong
+    /// (ios#578).
+    private func loadUntilAnswered() async {
+        var pause = Duration.seconds(1)
+        while let session, !session.stopped, await !load() {
+            await session.waitToAskAgain(pause)
+            pause = min(pause * 2, .seconds(15))
         }
     }
 
-    func load() async {
-        guard let session else { return }
+    /// False when the rules were not read.
+    @discardableResult
+    func load() async -> Bool {
+        guard let session else { return false }
+        var hasRules = false
         let settings = await session.client.getNotificationSettings()
         if let blog = session.blogRoomID {
             // Every reply in the Blog room would ring otherwise.
@@ -521,11 +565,22 @@ final class NotificationPrefs: ObservableObject {
                 _ = try? await session.api("PUT", marker, body: PushDefaults.body([:], adding: "messages_quiet"))
             }
         }
-        newArticles = (try? await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)")) != nil
+        // Without the Blog room a new account has no rule yet, and gets one with the room: on, as
+        // it will be (the switch is grey until then).
+        let comesLater = session.blogRoomID == nil && !UserDefaults.standard.bool(forKey: Self.articleRuleSeeded(session.userID))
+        do {
+            _ = try await session.api("GET", "/_matrix/client/v3/pushrules/global/override/\(Self.articleRuleID)")
+            newArticles = true
+        } catch where MatrixREST.status(of: error) == 404 {
+            newArticles = comesLater
+        } catch {
+            // No answer: the switch stays as it was.
+        }
         mentions = (try? await settings.isUserMentionEnabled()) ?? true
         let number = nextRead()
         if let data = try? await session.api("GET", "/_matrix/client/v3/pushrules/"),
            let rules = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["global"] as? [String: Any] {
+            hasRules = true
             takeThreads(rules: rules, read: number)
             // The rooms the rows show (the #one list), and the channels the space gave: the
             // list and the space come from different calls, and a row whose room was not read
@@ -555,7 +610,8 @@ final class NotificationPrefs: ObservableObject {
             confirmed = confirmed.filter { Date.now.timeIntervalSince($0.value.at) < Self.confirmedFor }
             roomModes = Self.merge(read: read.modes, confirmed: confirmed.mapValues(\.mode))
         }
-        hasLoaded = true
+        if hasRules { hasLoaded = true }
+        return hasRules
     }
 
     /// How long a choice the server took counts over the rules read back.

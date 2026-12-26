@@ -215,6 +215,20 @@ final class StepsModelTests: StepRulesTestCase {
         XCTAssertEqual(server.writes, repaired, "written again for a room that was fine")
     }
 
+    /// The start's read fails, as while the app's own requests pause after an error: it is asked
+    /// again until it is answered. The steps never came before (ios#578).
+    func testTheStartsReadIsAskedAgainUntilItIsAnswered() async throws {
+        let rooms = Growing([room])
+        let (model, steps, server) = growing(rooms, rules: ["override": [rule(room, notify: false)]])
+        defer { model.detach() }
+        model.firstReadPause = .milliseconds(20)
+        server.fail = { [unowned self] method, path in
+            isPushRules(method, path) && rooms.reads < 4 ? StepsWriterTests.status(500) : nil
+        }
+        try await until("the step after the failed reads") { steps.settings?.room(self.room) == .muted }
+        XCTAssertGreaterThanOrEqual(rooms.reads, 4)
+    }
+
     /// Rooms in a burst while the first read is under way: that read ends, nothing is shown or kept
     /// before it, and one more read follows for all of them.
     func testABurstOfRoomsNeitherStopsTheFirstReadNorReadsForEach() async throws {

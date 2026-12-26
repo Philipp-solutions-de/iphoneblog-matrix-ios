@@ -125,6 +125,8 @@ final class SessionNews {
     /// "Threads" lists every room's threads but direct messages'. Until the server has answered:
     /// the threads you take part in, as "Für dich" knows them.
     private func showThreadsMark() {
+        // Not before the Blog room is known: a reply under an article is no thread of a room (ios#578).
+        guard !session.isBlogUnknown else { return }
         let rooms = Set(session.rooms.rooms.filter { !$0.isDirect }.map(\.id))
         let mark = store.threadsMark(in: rooms) ?? (session.forYou.threads.contains(where: session.forYou.isUnread) ? .dot : .none)
         if session.router.threadsMark != mark { session.router.threadsMark = mark }

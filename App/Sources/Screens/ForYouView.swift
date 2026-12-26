@@ -240,9 +240,13 @@ struct ForYouView: View {
     }
 
     private func open(_ conversation: ForYouModel.Conversation) {
+        session.openOnceBlogIsKnown { show(conversation) }
+    }
+
+    private func show(_ conversation: ForYouModel.Conversation) {
         let place: Router.Place = switch conversation.open {
         case .thread(let roomID, let root): .thread(.init(roomID: roomID, rootEventID: root, mention: conversation.mention))
-        case .mention(let mention): mention.chatPlace
+        case .mention(let mention): mention.chatPlace(blogRoomID: session.blogRoomID)
         case .room(let roomID): .room(roomID)
         }
         // A mention's thread is named by its replies' relation, which names the root.

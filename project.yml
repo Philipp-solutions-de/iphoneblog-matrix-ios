@@ -382,7 +382,8 @@ targets:
   IntegrationTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests/IntegrationTests]
+    # The UI tests' proxy too: a server that answers some questions late or not at all.
+    sources: [Tests/IntegrationTests, Tests/UITests/CuttableProxy.swift]
     dependencies:
       - target: App
       - package: MatrixRustSDK

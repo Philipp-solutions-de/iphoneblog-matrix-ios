@@ -899,6 +899,12 @@ final class Router: ObservableObject {
 }
 
 extension MentionsModel.Mention {
+    /// A row from before the Blog room was known says "a room" for it: its discussion all the same.
+    func chatPlace(blogRoomID: String?) -> Router.Place {
+        if roomID == blogRoomID, case .room = place { return .discussion(rootEventID: threadRoot ?? id) }
+        return chatPlace
+    }
+
     /// Where a mention was said: a thread reply its thread, an article's discussion the
     /// discussion, a room message the room scrolled to it.
     var chatPlace: Router.Place {

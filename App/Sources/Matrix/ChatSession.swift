@@ -172,25 +172,31 @@ final class ChatSession: ObservableObject, ChatHost {
         // The conversation views (ChatScreens: Element's).
         for screens in ChatScreens.all { try await screens.start(host: self) }
         StartTrace.mark("chat screens ready")
-        // Without a warm start the models wait for the rooms, as before: the notification
-        // settings read the Blog room when they attach.
-        if warm != nil { attachModels() }
+        attachModels()
         let lookup = Task { [weak self] in
             guard let self else { return }
             await resolveRooms()
         }
         roomLookup = lookup
+        // With a warm start that knows the rooms nothing waits.
+        if isBlogUnknown || !router.membershipKnown { roomsWaitEnds = Date().addingTimeInterval(Self.roomsWait) }
+        // A server that fails these lookups keeps them open for good (the SDK asks again and again).
+        // The rooms of a warm start are enough for the marks (ios#578).
+        Task { [weak self] in
+            guard await Self.value(of: lookup, within: .seconds(Self.roomsWait)) == nil else { return }
+            self?.startMarks()
+        }
         Task { [weak self] in
             await lookup.value
             // Signed out meanwhile: nothing attaches to, or is saved for, the session that ended.
             guard let self, !stopped else { return }
             StartTrace.mark("rooms resolved")
-            if warm == nil { attachModels() }
             await loadOneRooms()
+            placeAgain()
             saveWarmStart()
             StartTrace.fresh()
             // The marks' own request, once everything the first screen shows is there.
-            news.start()
+            startMarks()
         }
         // The bots, the name and the picture load beside the screens, not before them: each is a
         // round trip (2026-11-20, docs/performance.md).
@@ -220,7 +226,104 @@ final class ChatSession: ObservableObject, ChatHost {
         }
     }
 
-    /// Mentions, thread names and marks, Für dich, the notification settings and the steps.
+    /// How long Für dich's list waits for the rooms at most, and the marks for the start's lookup
+    /// where a warm start knows the rooms.
+    private static let roomsWait: TimeInterval = 30
+    /// Nil where a warm start knew the rooms.
+    private var roomsWaitEnds: Date?
+
+    /// Returns once the start's lookup of the Blog room and #one is over, or `roomsWait` after the
+    /// start: without them a reply under an article counts as a message in a chat room.
+    func waitForRooms() async {
+        guard let roomLookup, let left = roomsWaitEnds?.timeIntervalSinceNow, left > 0 else { return }
+        _ = await Self.value(of: roomLookup, within: .seconds(left))
+    }
+
+    /// Before a first read is asked for again (ios#578): at least `pause`, and as long as the app is
+    /// in the background or its own requests are paused after an error. Over at once when the
+    /// session ends or the caller is cancelled; both ask nothing after it.
+    func waitToAskAgain(_ pause: Duration) async {
+        let until = ContinuousClock.now + pause
+        while !stopped, !Task.isCancelled, ContinuousClock.now < until || !inForeground || apiPause.isPaused() {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    /// The rooms came after Für dich had stopped waiting for them: its rows are placed again.
+    private func placeAgain() {
+        if let end = roomsWaitEnds, Date() >= end { mentions.reload() }
+    }
+
+    /// The server has not said yet which room is the Blog: an entry of Für dich may be a reply under
+    /// an article, and opened as a chat room it would be the wrong place.
+    var isBlogUnknown: Bool { blogRoomID == nil && !blogMissing }
+    /// The server answered that there is no Blog room.
+    @Published private var blogMissing = false
+    private var badgeStarted = false, marksStarted = false
+
+    /// Opens an entry of Für dich once the Blog room is known; at most a minute and a half, then it
+    /// says so and opens nothing. The last tap counts, and none after the reader went elsewhere.
+    func openOnceBlogIsKnown(_ open: @escaping @MainActor () -> Void) {
+        entryWait?.cancel()
+        guard isBlogUnknown else { return open() }
+        router.notice = "Das öffnet sich, sobald der Server antwortet."
+        let path = router.places.forYouPath
+        entryWait = Task { [weak self] in
+            for _ in 0..<360 {
+                guard let self, !stopped, !Task.isCancelled, router.tab == .forYou, router.places.forYouPath == path else { return }
+                if !isBlogUnknown { return open() }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            guard let self, !stopped, !Task.isCancelled else { return }
+            router.notice = "Der Server hat noch nicht geantwortet. Versuch es später noch einmal."
+        }
+    }
+    private var entryWait: Task<Void, Never>?
+
+    /// The red dots, Für dich's number and the app icon's. Only once the Blog room and #one are
+    /// known: counted without them, a number would be too high and go down again. No dot is better
+    /// than a wrong one (ios#578).
+    private func startMarks() {
+        startBadge()
+        guard badgeStarted, !marksStarted, !stopped else { return }
+        marksStarted = true
+        news.start()
+    }
+
+    /// The numbers alone, which cost no request.
+    private func startBadge() {
+        guard !badgeStarted, !stopped, !isBlogUnknown, router.membershipKnown else { return }
+        badgeStarted = true
+        watchBadge()
+    }
+
+    /// Finds the Blog room, joining it if needed. A lookup without an answer is made again with the
+    /// next look at the membership.
+    private func lookForBlog() async {
+        let answer = await resolution(Self.alias("IPHONEBLOG_BLOG_ALIAS", Brand.blogRoomAlias))
+        // Signed out while the lookups hung (ios#578): the router is the next session's now.
+        guard !stopped else { return }
+        switch answer {
+        case .room(let id):
+            blogMissing = false
+            blogRoomID = id
+            router.blogRoomID = id
+            rooms.hidden = [id]
+            // Everyone signed in reads the Blog room; it is public, so join it once.
+            if (try? client.getRoom(roomId: id)) == nil {
+                _ = try? await client.joinRoomById(roomId: id)
+            }
+            articleReads.attach(to: self, roomID: id)
+        case .missing:
+            blogMissing = true
+            log.error("blog room alias does not resolve")
+        case .failed:
+            log.error("no answer about the blog room")
+        }
+    }
+
+    /// Mentions, thread names and marks, Für dich, the notification settings and the steps. At once,
+    /// also at a first sign-in: what needs the rooms takes them when they come (ios#578).
     private func attachModels() {
         mentions.attach(to: self)
         threadNames.attach(to: self)
@@ -313,24 +416,11 @@ final class ChatSession: ObservableObject, ChatHost {
     /// the room and locks #one-Chat on the next sync.
     private func resolveRooms() async {
         // The three addresses at once: one after another they cost three round trips.
-        async let blogAlias = resolve(Self.alias("IPHONEBLOG_BLOG_ALIAS", Brand.blogRoomAlias))
+        async let blog: Void = lookForBlog()
         async let oneAlias = resolution(Self.alias("IPHONEBLOG_ONE_ALIAS", Brand.oneRoomAlias))
         async let channelAlias = resolution(Self.alias("IPHONEBLOG_CHANNEL_ALIAS", Brand.oneChannelAlias))
-        let blogAnswer = await blogAlias
-        // Signed out while the lookups hung (ios#578): the router is the next session's now.
+        await blog
         guard !stopped else { return }
-        if let blog = blogAnswer {
-            blogRoomID = blog.roomId
-            router.blogRoomID = blog.roomId
-            rooms.hidden = [blog.roomId]
-            // Everyone signed in reads the Blog room; it is public, so join it once.
-            if (try? client.getRoom(roomId: blog.roomId)) == nil {
-                _ = try? await client.joinRoomById(roomId: blog.roomId)
-            }
-            articleReads.attach(to: self, roomID: blog.roomId)
-        } else {
-            log.error("blog room alias does not resolve")
-        }
         blogLookupDone = true
         let oneAnswer = await oneAlias, channelAnswer = await channelAlias
         guard !stopped else { return }
@@ -348,7 +438,7 @@ final class ChatSession: ObservableObject, ChatHost {
         membershipRetry = Task { [weak self] in
             for delay in [2, 5, 10, 20, 40] {
                 try? await Task.sleep(for: .seconds(delay))
-                guard let self, !Task.isCancelled, !self.isOneMember else { return }
+                guard let self, !Task.isCancelled, !self.isOneMember || self.isBlogUnknown else { return }
                 await self.refreshMembership()
             }
         }
@@ -358,7 +448,7 @@ final class ChatSession: ObservableObject, ChatHost {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.apiPause.networkBack()
-                guard !self.router.membershipKnown else { return }
+                guard !self.router.membershipKnown || self.isBlogUnknown else { return }
                 Task { await self.refreshMembership() }
             }
         // The bot invites and removes; every change in the room list is a moment to look again,
@@ -371,7 +461,7 @@ final class ChatSession: ObservableObject, ChatHost {
             .receive(on: RunLoop.main)
             .sink { [weak self] summaries in self?.nameOneRooms(from: summaries) }
         // Für dich's badge, the rooms' mention counts and the app icon (ChatSession+Badge).
-        watchBadge()
+        startBadge()
         membershipTimer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(300))
@@ -388,14 +478,21 @@ final class ChatSession: ObservableObject, ChatHost {
     /// it loads). The retries and the room-list watch look again.
     func refreshMembership() async {
         let wasKnown = router.membershipKnown
+        // The start's own lookup is over and had no answer: asked again (ios#578).
+        if firstLookDone, isBlogUnknown {
+            await lookForBlog()
+            if !isBlogUnknown { mentions.reload() }
+        }
         await lookAtMembership()
         // The first answer after an unknown start: the rooms, then the warm start, the share
         // sheet's rooms and the icon's (ios#572). Not in setMembership: apply(warm) calls it before
         // the rooms are there.
         if Self.savesAfterAnswer(wasKnown: wasKnown, nowKnown: router.membershipKnown, firstLookDone: firstLookDone) {
             await loadOneRooms()
+            mentions.reload()
             saveWarmStart()
         }
+        if firstLookDone { startMarks() }
     }
 
     /// `firstLookDone`: the start's own look is over. That one is followed by the start's own load
