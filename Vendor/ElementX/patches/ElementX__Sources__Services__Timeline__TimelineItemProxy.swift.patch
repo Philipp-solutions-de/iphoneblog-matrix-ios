@@ -8,7 +8,7 @@
  
  /// A light wrapper around timeline items returned from Rust.
  nonisolated enum TimelineItemProxy {
-@@ -84,6 +83,7 @@
+@@ -84,11 +83,15 @@
      }
      
      var deliveryStatus: TimelineItemDeliveryStatus? {
@@ -16,16 +16,24 @@
          guard let pendingSend else {
              return nil
          }
-@@ -257,12 +257,6 @@
-     
+         
+         switch pendingSend.state {
++        case .sendingFailed(_, isRecoverable: true):
++            // iphoneblog: the network failed, not the message: it waits, and goes out (SendQueueKeeper).
++            return .sending
+         case .sendingFailed(let error, _):
+             switch error {
+             case .identityViolations(let users):
+@@ -258,12 +261,6 @@
      func hash(into hasher: inout Hasher) {
          hasher.combine(itemID)
--    }
+     }
 -    
 -    static var mock: SendHandleProxy {
 -        .init(itemID: .event(uniqueID: .init(UUID().uuidString),
 -                             eventOrTransactionID: .eventID(UUID().uuidString)),
 -              underlyingHandle: SendHandleSDKMock())
-     }
+-    }
  }
  
+ nonisolated struct VideoInfoProxy: Hashable {

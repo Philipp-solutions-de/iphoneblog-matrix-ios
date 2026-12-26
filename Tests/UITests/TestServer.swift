@@ -190,6 +190,17 @@ struct TestServer {
         return nil
     }
 
+    /// What `sender` wrote among the room's newest 30 events, oldest first.
+    func bodies(in room: String, from sender: String, type: String = "m.text") throws -> [String] {
+        let page = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/messages?dir=b&limit=30",
+                                 method: "GET", token: token, body: nil)
+        return (page["chunk"] as? [[String: Any]] ?? []).reversed().compactMap { event in
+            guard event["sender"] as? String == sender, let content = event["content"] as? [String: Any],
+                  content["msgtype"] as? String == type else { return nil }
+            return content["body"] as? String
+        }
+    }
+
     /// One of this user's account data entries, or nil.
     func accountData(_ type: String) throws -> [String: Any]? {
         let result = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/account_data/\(type)", method: "GET",

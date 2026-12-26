@@ -418,6 +418,12 @@ SDK echoes in threads now (26.12.11): measured with the test server paused at ea
 0.3–0.6 s after Send and stays, as sending, until the server answers; plain, mention, quote-reply and
 media alike. The app's rows went (ios#528); sending, failed with Erneut senden, and remove are the SDK's.
 
+**What is written while the connection drops goes out once it is back.** After a network failure the SDK
+keeps the message and switches its room's sending off, for every later message too, until the app
+switches it on again. `SendQueueKeeper` does so when the network or the app is back or the sync has run
+for two seconds, at every start, with the next message, and else after 2, 4, 8 … 60 s. Until then the
+message shows as being sent, not as sent. One the server refused is not tried again (ios#606).
+
 **An emoji by its code.** After ":" and two small letters the composer's ＠ list offers up to six
 emoji; a whole code, `:sweat_smile:`, becomes its emoji at the typed closing colon (hub#147). The rules
 and their order are the web chat's (`src/emojicode.ts` there), in `Vendor/ElementX/Shim/EmojiCodes.swift`,

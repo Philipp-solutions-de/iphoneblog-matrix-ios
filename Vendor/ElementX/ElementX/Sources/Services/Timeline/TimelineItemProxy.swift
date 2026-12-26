@@ -89,6 +89,9 @@ final nonisolated class EventTimelineItemProxy: Sendable {
         }
         
         switch pendingSend.state {
+        case .sendingFailed(_, isRecoverable: true):
+            // iphoneblog: the network failed, not the message: it waits, and goes out (SendQueueKeeper).
+            return .sending
         case .sendingFailed(let error, _):
             switch error {
             case .identityViolations(let users):

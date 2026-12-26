@@ -95,6 +95,8 @@ final class ChatSession: ObservableObject, ChatHost {
     /// New and read: the marks' data and the one sender of receipts (ChatSession+News, ios#551).
     private(set) lazy var news = SessionNews(session: self)
 
+    /// Sending goes on after a network failure (ios#606).
+    private lazy var sending = SendQueueKeeper(client: client)
     private var syncService: SyncService?
     private var stateHandle: TaskHandle?
     private var pushToken: Data?
@@ -149,11 +151,18 @@ final class ChatSession: ObservableObject, ChatHost {
                         // The network is back: the app's own calls go out at once again (ios#572).
                         self?.apiPause.networkBack()
                         self?.restartSyncNow()
+                        self?.resumeSending()
                     }
                 }
         }
         await syncService?.start()
         StartTrace.mark("sync started")
+        // What the last run could not send goes out now, not only once its room is opened.
+        Task { [weak self] in
+            guard let self else { return }
+            await sending.attach(to: client)
+            resumeSending()
+        }
         // **A warm launch** shows what the phone knows at once: the rooms, membership and the
         // #one list from the last run (WarmStart), the timelines from the SDK's event cache.
         // The server's answers replace them in the background; no spinner waits for a round
@@ -356,8 +365,14 @@ final class ChatSession: ObservableObject, ChatHost {
         Task { await syncService?.start() }
     }
 
+    private func resumeSending() {
+        guard inForeground, !stopped else { return }
+        sending.resume()
+    }
+
     private func syncStateChanged(_ state: SyncServiceState) {
         syncState = state
+        sending.syncChanged(isRunning: state == .running)
         // The banner says so while the sync is stuck on the network (ConnectionStatus).
         switch state {
         case .error, .offline: ConnectionStatus.shared.syncStruggles(true)
@@ -392,6 +407,7 @@ final class ChatSession: ObservableObject, ChatHost {
         inForeground = false
         restartTask?.cancel()
         restartTask = nil
+        sending.pause()
         news.setInFront(false)
         await BackgroundStop.run(stop: { await syncService?.stop() }, isInFront: { inForeground && !stopped },
                                  restart: { await syncService?.start() })
@@ -402,6 +418,7 @@ final class ChatSession: ObservableObject, ChatHost {
         guard !stopped else { return }
         inForeground = true
         restartAttempt = 0
+        resumeSending()
         await syncService?.start()
         mentions.reload()
         // The web may have marked a thread "ungelesen" meanwhile.
@@ -854,10 +871,14 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// The session ends, before anything is cleared: from here on its late answers write nothing
     /// (ios#578). `stop()` follows.
-    func markEnding() { stopped = true }
+    func markEnding() {
+        stopped = true
+        sending.stop()
+    }
 
     func stop() async {
         stopped = true
+        sending.stop()
         steps.detach()
         ChatSteps.shared.reset()
         news.stop()
