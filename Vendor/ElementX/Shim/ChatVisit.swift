@@ -75,8 +75,9 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// The reader moved the list since the last look.
     private var hasMoved = false
     public private(set) var isAtEnd = false
-    /// The list stands where it opened: nobody moved it.
-    public var isWhereItOpened: Bool { target == nil && !isSwapped && !hasScrolled && !hasLeft }
+    /// The list was put at this post, and nobody moved it since. Also while its landing is not told yet:
+    /// what comes in meanwhile would take the list along (ios#597).
+    public func staysAt(_ post: String) -> Bool { (target == nil || target == post) && !isSwapped && !hasScrolled && !hasLeft }
 
     /// The reader moved the list, or asked for its end, since their way last began anew.
     public var hasScrolled: Bool { way != .none }
@@ -110,6 +111,9 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// The newest post when the list last stood at its end and was read there: what is new since
     /// then comes after it. The marks take a moment to hear of the reading.
     public private(set) var readAtEnd: String?
+    /// How far the reader has got: the newest post read here last, also while the marks have not heard, or
+    /// where their own scroll on from a search result or a link rested. New posts passed after that came unseen.
+    public private(set) var reached: String?
     /// The posts on screen at the last look.
     private var lastSeen: Set<String> = []
 
@@ -281,6 +285,20 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     /// The list was put at the post it opens on.
     public mutating func placed() { hasLeft = false }
 
+    /// The table put the list at its newest post when a timeline came. After the room's first posts
+    /// that is the reader's doing (a message sent from a timeline around another post: `leaves`);
+    /// with the room's first posts it is not, and an untouched list stays untouched (ios#587).
+    public mutating func putAtNewest(hadMessages: Bool) {
+        if hadMessages { leaves() } else { isPut() }
+    }
+
+    /// The table, not the reader, put the list at its end: no way of theirs there (B12), and the
+    /// list has left nothing.
+    public mutating func isPut() {
+        if way == .gone { way = .dragged }
+        pushedTo = nil
+    }
+
     /// The list goes somewhere else because the reader asked for it, without a finger on it. Only
     /// "Zum Ende springen" makes that their way to the end; a message of their own does not.
     public mutating func leaves() {
@@ -306,7 +324,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     ///   - rows: the posts with a row on screen, newest first.
     ///   - visible: what the bars leave of the screen.
     ///   - newest: the newest post there is; nil while the timeline does not reach the end.
-    ///   - firstNew: the oldest new post there is, on screen or not.
+    ///   - firstNew: the oldest new post there is, on screen or above it.
     ///   - isWhole: the end `staysInSight`, and nothing is missing.
     ///   - lacksNothing: all that is new is in the list, from `firstNew` to its end.
     public mutating func look(rows: [Row], visible: ClosedRange<CGFloat>, newest: String?, firstNew: String? = nil, isWhole: Bool = false,
@@ -319,7 +337,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             isSwapped = false
             dropped = nil
         }
-        let stood = isAtEnd, isTouched = hasMoved, isPlaceKnown = arrival != .fallback
+        let stood = isAtEnd, isTouched = hasMoved, isPlaceKnown = arrival != .fallback, isAskedFor = way == .underWay
         lastSeen = Set(seen)
         isAtEnd = atEnd
         if atEnd {
@@ -346,7 +364,12 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             arrival = .readPosition
             startsAt = firstNew
         }
-        guard ChatNews.reads(after: arrival, isAtEnd: atEnd, hasScrolled: wentToEnd(isWhole: isWhole)) else { return Look(seen: seen) }
+        guard ChatNews.reads(after: arrival, isAtEnd: atEnd, hasScrolled: wentToEnd(isWhole: isWhole)) else {
+            // Read once they are at the end (C26), which a timeline around a post does not know it has: the live
+            // one takes over there (ios#569).
+            if isTouched, arrival == .search { reached = seen.first ?? reached }
+            return Look(seen: seen)
+        }
         // The list stood at its end and followed it: what lies above the screen came unseen.
         if atEnd, stood, isPlaceKnown || !isTouched, newest != readAtEnd, let firstNew, !seen.contains(firstNew) {
             // A finger was on the list: it stays, and they stay new. "Zum ersten Neuen" shows the way (A5).
@@ -357,6 +380,18 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             goes(to: firstNew, as: .readPosition)
             return Look(goesTo: firstNew)
         }
+        // Nobody moved the list, and it has passed new posts: more came in below, or rows changed their height.
+        // They were not on screen, so nothing is read, wherever it stands now.
+        if !stood || !atEnd, !isTouched, !isAskedFor, isPlaceKnown, let firstNew, !rows.contains(where: { $0.id == firstNew }),
+           place.map(seen.contains) != true {
+            guard atEnd, isUntouched else {
+                cannotTell()
+                return Look(seen: seen)
+            }
+            goes(to: firstNew, as: .readPosition)
+            return Look(goesTo: firstNew)
+        }
+        reached = seen.first ?? reached
         if atEnd {
             arrival = .readPosition
             if newest != readAtEnd { followsEnd = true }
@@ -417,17 +452,21 @@ public enum ChatOpeningWait {
 /// would fit on the screen. Nothing counts as seen until all of it is here.
 public nonisolated struct ChatCatchUp: Equatable, Sendable {
     private var since: ContinuousClock.Instant?
+    /// The app or the network was away, and nothing was looked at since. The marks can have their answer
+    /// before the first look, and the list still has only a part (ios#597).
+    private var wasAway: Bool
     /// It took too long; no more waiting until the next time.
     private var isOver = false
 
-    public init() { }
+    public init(wasAway: Bool = false) { self.wasAway = wasAway }
 
     /// - Parameters:
     ///   - isBehind: the marks have not been asked since.
     ///   - holdsNewest: the list has the newest post the marks know.
     public mutating func isWaiting(isBehind: Bool, holdsNewest: Bool, now: ContinuousClock.Instant = .now) -> Bool {
         if !isBehind, since == nil { isOver = false }
-        guard isBehind || since != nil, !isOver else { return false }
+        guard isBehind || wasAway || since != nil, !isOver else { return false }
+        wasAway = false
         let start = since ?? now
         since = start
         if isBehind || !holdsNewest, start.duration(to: now) < .seconds(10) { return true }
@@ -453,6 +492,12 @@ public final class ChatVisits: ObservableObject {
         /// The post the reader left for the end while it still loaded: it no longer moves the list.
         var late: String?
         var asked = ContinuousClock.now
+        /// The post the room went to by itself (a late answer, ios#587); nil once the reader sends it
+        /// somewhere. A failure of that move says nothing: the reader asked for nothing.
+        var wentByItself: String?
+        /// The post that a move by itself could not load: it does not try that one again. Another one it
+        /// does: an open thread goes to the first new reply each time the app comes back (ios#564).
+        var failedByItself: String?
     }
 
     /// The table changes these while SwiftUI updates it, so the views hear of it a turn later.
@@ -472,6 +517,8 @@ public final class ChatVisits: ObservableObject {
     let lineMoved = PassthroughSubject<ChatNewsStore.Place, Never>()
     /// How an open screen goes to one of its posts.
     var ways: [ChatNewsStore.Place: @MainActor (String) -> Void] = [:]
+    /// Whether a post stands whole on the place's screen (ios#587: a late answer then moves nothing).
+    var shows: [ChatNewsStore.Place: @MainActor (String) -> Bool?] = [:]
 
     /// The number and the first new post need all that is new, so it is asked for.
     /// - Parameter request: the post a search hit, a link or a notification is about to show.
@@ -489,18 +536,57 @@ public final class ChatVisits: ObservableObject {
     func close(_ place: ChatNewsStore.Place) {
         visits[place] = nil
         ways[place] = nil
+        shows[place] = nil
     }
 
     func goes(_ place: ChatNewsStore.Place, to eventID: String, as arrival: ChatNews.Arrival) {
         guard var visit = visits[place] else { return }
         visit.rule.goes(to: eventID, as: arrival)
         visit.lost = nil
+        visit.wentByItself = nil
         visit.late = nil
         visit.asked = .now
         let isMoving = arrival == .readPosition && visit.firstNew != eventID
         if isMoving { visit.firstNew = eventID }
         visits[place] = visit
         if isMoving { DispatchQueue.main.async { [self] in lineMoved.send(place) } }
+    }
+
+    /// A late answer names the first new post (ios#564, ios#587): the list goes there once, the way
+    /// "Zum ersten Neuen" does, while the reader has not touched it. Asked when it moves, not when
+    /// the lookup began: a tap on the button meanwhile has already taken it there.
+    /// - Parameter arrivals: how the list must have come where it stands for this to move it.
+    /// - Returns: false when the reader has the list; then it stays where they keep it.
+    func goesLate(_ place: ChatNewsStore.Place, to eventID: String, from arrivals: [ChatNews.Arrival]) -> Bool {
+        guard let visit = visits[place] else { return true }
+        if visit.firstNew == eventID, visit.rule.arrival != .fallback { return true }
+        guard visit.rule.isUntouched, arrivals.contains(visit.rule.arrival), visit.failedByItself != eventID else { return false }
+        _ = ChatReadStart.shared.start(eventID)
+        goes(place, to: eventID, as: .readPosition)
+        visits[place]?.wentByItself = eventID
+        ways[place]?(eventID)
+        return true
+    }
+
+    /// The timeline could not load around the post a room went to (the network, or the post is gone):
+    /// the place is unknown again, so the room gives the post up at once. It stays at its end, only
+    /// the end reads, and "Zum ersten Neuen" is back (C23). Before, nobody gave up until the
+    /// patience ran out, 20 s, and the button was gone meanwhile (ios#587).
+    /// - Returns: whether to say it failed: yes when the reader asked for the move (the button, a
+    ///   link), no when the room went by itself.
+    @discardableResult
+    func failedToGo(roomID: String, to eventID: String) -> Bool {
+        let places = visits.filter { $0.key.roomID == roomID && $0.value.rule.target == eventID }.map(\.key)
+        var bySelf = false
+        for place in places {
+            if visits[place]?.wentByItself == eventID {
+                bySelf = true
+                visits[place]?.failedByItself = eventID
+            }
+            visits[place]?.wentByItself = nil
+            gaveUp(place, on: eventID)
+        }
+        return !bySelf
     }
 
     /// "Zum Ende springen".
@@ -590,13 +676,13 @@ final class ChatVisit {
         self.coordinator = coordinator
         self.item = item
         self.bars = bars
+        if let place { ChatVisits.shared.shows[place] = { [weak self] in self?.shows($0) } }
         // Told before the rows follow: a thread's card that appears now makes its row taller.
         growth = ChatNewsStore.shared.objectWillChange.sink { [weak self] in
             self?.holdStart()
             self?.lookForStart()
         }
-        leaving = NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
-            .sink { [weak self] _ in self?.catchUp = ChatCatchUp() }
+        leaving = ChatNewsStore.shared.fellBehind.sink { [weak self] in self?.catchUp = ChatCatchUp(wasAway: true) }
         // While it moves, not only where it rests: a quick flick up and back is a way to the end too.
         moving = tableView.publisher(for: \.contentOffset).sink { [weak self] _ in
             guard let self, let tableView = self.tableView, tableView.isTracking || tableView.isDecelerating else { return }
@@ -625,6 +711,12 @@ final class ChatVisit {
         _ = ChatVisits.shared.change(place) { $0.leaves() }
     }
 
+    /// The table put the list at its newest post when a timeline came (`ChatVisitRule.putAtNewest`).
+    func putAtNewest(hadMessages: Bool) {
+        guard let place else { return }
+        _ = ChatVisits.shared.change(place) { $0.putAtNewest(hadMessages: hadMessages) }
+    }
+
     /// The first new message stays where the room opened on it until the reader moves the list. The
     /// last read message above it can come later than it: then there was no room left for that one.
     private func holdStart() {
@@ -645,7 +737,7 @@ final class ChatVisit {
     }
 
     private func isAtStart(_ first: String, _ place: ChatNewsStore.Place) -> Bool {
-        start == first && ChatVisits.shared.visits[place]?.rule.isWhereItOpened == true && tableView?.isTracking == false
+        start == first && ChatVisits.shared.visits[place]?.rule.staysAt(first) == true && tableView?.isTracking == false
     }
 
     /// Media and pinned timelines are no visit: they read nothing.
@@ -830,14 +922,28 @@ final class ChatVisit {
         return covered.top...max(covered.top, controller.view.bounds.height - covered.bottom + 6)
     }
 
+    /// Whether the post stands whole on screen, its top as well as its end (ios#587). Nil: the list
+    /// is gone, which says nothing about it.
+    private func shows(_ eventID: String) -> Bool? {
+        guard let tableView, let controller else { return nil }
+        let space = visible(controller)
+        return (tableView.indexPathsForVisibleRows ?? []).contains { path in
+            guard item(path)?.identifier.eventID == eventID else { return false }
+            let frame = tableView.convert(tableView.rectForRow(at: path), to: controller.view)
+            return frame.minY >= space.lowerBound && frame.maxY <= space.upperBound
+        }
+    }
+
     private func look(at tableView: UITableView, _ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) {
         let (shown, visible) = onScreen(tableView, controller)
         let newest = newest(controller)
         let rule = ChatVisits.shared.visits[place]?.rule
         let firstNew = if rule?.arrival == .fallback {
             knownFirstNew(place)
+        } else if rule?.isAtEnd == true || !Self.scrollsWithoutAFinger {
+            firstNew(controller, place, above: shown.first?.row.id)
         } else {
-            rule?.isAtEnd == true && newest != nil ? firstNew(controller, place) : nil
+            String?.none
         }
         let isWhole = isWhole(tableView, controller, place, endBottom: shown.first { $0.row.id == newest }?.row.bottom, visible: visible)
         guard let look = ChatVisits.shared.change(place, {
@@ -857,15 +963,25 @@ final class ChatVisit {
     /// The first new post, on screen or not. The marks can be a moment behind the list, and the list
     /// can have a gap: a post of the reader's own, and the one last read at the end, stand after
     /// everything read. With neither loaded the marks know better than the posts that are.
-    private func firstNew(_ controller: TimelineTableViewController, _ place: ChatNewsStore.Place) -> String? {
+    /// - Parameter lowest: the newest post on screen; nil when the first new one is below it.
+    private func firstNew(_ controller: TimelineTableViewController, _ place: ChatNewsStore.Place, above lowest: String?) -> String? {
         let items = Array(controller.timelineItemsDictionary.values)
-        let readAtEnd = ChatVisits.shared.visits[place]?.rule.readAtEnd
+        guard let end = items.lastIndex(where: { $0.identifier.eventID == lowest }) else { return nil }
+        let rule = ChatVisits.shared.visits[place]?.rule, known = [rule?.readAtEnd, rule?.reached]
         let read = items.lastIndex { item in
-            item.identifier.eventID.map { $0 == readAtEnd || item.type.post?.isOutgoing == true } == true
+            item.identifier.eventID.map { known.contains($0) || item.type.post?.isOutgoing == true } == true
         }
-        if read == nil, let eventID = knownFirstNew(place) { return eventID }
-        return items[(read.map { $0 + 1 } ?? 0)...].first { isNew($0, place) }?.identifier.eventID
+        if read == nil, let eventID = knownFirstNew(place) {
+            // Not loaded, in a list that reaches the newest post: it is older than all that is here.
+            let index = items.firstIndex { $0.identifier.eventID == eventID }
+            return index.map { $0 <= end } ?? controller.isLive ? eventID : nil
+        }
+        let start = read.map { $0 + 1 } ?? 0
+        return start > end ? nil : items[start...end].first { isNew($0, place) }?.identifier.eventID
     }
+
+    /// The list moves on the reader's word there without a finger on it, and nothing tells of it.
+    private static var scrollsWithoutAFinger: Bool { UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning }
 
     /// The first new post as the marks know it for certain; nil also while they do not.
     private func knownFirstNew(_ place: ChatNewsStore.Place) -> String? {
@@ -885,6 +1001,8 @@ final class ChatVisit {
             _ = ChatReadStart.shared.start(eventID)
             ChatVisits.shared.goes(place, to: eventID, as: .readPosition)
             ChatVisits.shared.ways[place]?(eventID)
+            // Back to the same post, the "Neu" line does not move, and no changed list would make it look (ios#597).
+            look()
         }
     }
 

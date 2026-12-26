@@ -360,11 +360,18 @@ extension ChatThreadRoots {
         }
         #endif
         attach(userID: userID) { roomID, from in
-            guard let session = try? client.session(),
-                  let request = MatrixREST.request(homeserver: client.homeserver(), path: Page.path(roomID: roomID, from: from),
-                                                   token: session.accessToken, timeout: 30),
-                  let answer = try? await MatrixREST.send(request), answer.ok else { return nil }
-            return Page(answer.data)
+            await Page.load(client: client, roomID: roomID, from: from)
         }
+    }
+}
+
+extension ChatThreadRoots.Page {
+    /// Nil when the server did not answer.
+    static func load(client: Client, roomID: String, from: String?) async -> Self? {
+        guard let session = try? client.session(),
+              let request = MatrixREST.request(homeserver: client.homeserver(), path: path(roomID: roomID, from: from),
+                                               token: session.accessToken, timeout: 30),
+              let answer = try? await MatrixREST.send(request), answer.ok else { return nil }
+        return Self(answer.data)
     }
 }

@@ -19,6 +19,8 @@ final class PageAskTests: XCTestCase {
         var forwardRequests = 0
         var server: Server?
         var forwardServer: Server?
+        /// How often the table asked for the live timeline.
+        var liveAsks = 0
         let backwards = ChatPageRequest()
         let forwards = ChatPageRequest()
 
@@ -39,6 +41,9 @@ final class PageAskTests: XCTestCase {
                     forwardRequests += 1
                     return await forwardServer(self)
                 } lookAgain: { [weak self] in self?.lookAgain() }
+            case .focusLive:
+                liveAsks += 1
+                state.timelineState.isLive = true
             default:
                 break
             }
@@ -55,6 +60,17 @@ final class PageAskTests: XCTestCase {
             }
             state.timelineState.paginationState = .init(backward: backward, forward: forward)
         }
+
+        /// A timeline around a message, several screens long; the state follows on its own.
+        func showLong(forward: PaginationState) {
+            state.timelineState.isLive = false
+            state.timelineState.itemsDictionary = [:]
+            for n in 0..<150 {
+                let row = SeparatorRoomTimelineItem(id: .virtual(uniqueID: .init("row \(n)")), timestamp: Date(timeIntervalSince1970: Double(n) * 86400))
+                state.timelineState.itemsDictionary[row.id.uniqueID] = .init(item: row, groupStyle: .single)
+            }
+            state.timelineState.paginationState = .init(backward: .endReached, forward: forward)
+        }
     }
 
     private struct NoEmoji: EmojiProviderProtocol {
@@ -68,8 +84,12 @@ final class PageAskTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        try await open(.live)
+    }
+
+    private func open(_ kind: TimelineKind) async throws {
         let map = MapTilerConfiguration(baseURL: try XCTUnwrap(URL(string: "https://example.org")), apiKey: nil, lightStyleID: "", darkStyleID: "")
-        store = Store(initialViewState: TimelineViewState(timelineKind: .live, allowedGalleryItemTypes: nil, roomID: "!a:example.org",
+        store = Store(initialViewState: TimelineViewState(timelineKind: kind, allowedGalleryItemTypes: nil, roomID: "!a:example.org",
                                                           timelineState: TimelineState(), ownUserID: "@me:example.org",
                                                           hideTimelineMedia: false, isViewSourceEnabled: false, areThreadsEnabled: true,
                                                           linkPreviewsEnabled: false, jumpToReadMarkerEnabled: false, hasPredecessor: false,
@@ -246,5 +266,67 @@ final class PageAskTests: XCTestCase {
         store.show(.endReached, forward: .idle)
         try await wait(5.5)
         XCTAssertEqual(store.forwardRequests, 3, "failed requests in 5.5 s")
+    }
+
+    /// A thread uses the same table: when the page with its first message fails, it asks again by
+    /// itself (ios#569).
+    func testAThreadGoesOnAfterAFailure() async throws {
+        window.isHidden = true
+        try await open(.thread(rootEventID: "$root"))
+        store.server = { store in
+            store.show(.paginating)
+            store.show(store.requests > 1 ? .endReached : .idle)
+            return store.requests > 1
+        }
+        store.show(.paginating)
+        store.show(.idle)
+        try await wait(3)
+        XCTAssertEqual(store.requests, 2, "it does not try again after a failure")
+    }
+
+    // MARK: Back to the live timeline (ios#569)
+
+    private func table() throws -> UITableView {
+        func find(_ view: UIView) -> UITableView? { view as? UITableView ?? view.subviews.lazy.compactMap(find).first }
+        return try XCTUnwrap(find(window))
+    }
+
+    /// The last page was asked for and has come; that nothing newer is left shows only later.
+    func testAtTheEndTheLiveTimelineTakesOver() async throws {
+        store.forwardServer = { _ in true }
+        store.showLong(forward: .idle)
+        try await wait()
+        XCTAssertEqual(store.forwardRequests, 1)
+        XCTAssertEqual(store.liveAsks, 0, "newer messages may be left")
+        store.showLong(forward: .endReached)
+        try await wait()
+        XCTAssertEqual(store.liveAsks, 1, "it stays on the timeline around the message")
+    }
+
+    /// The live timeline opens at its end: a reader further up keeps their place until they get there.
+    func testAReaderFurtherUpIsNotTakenToTheEnd() async throws {
+        store.showLong(forward: .paginating)
+        try await wait()
+        let table = try table()
+        XCTAssertGreaterThan(table.contentSize.height, table.bounds.height * 2)
+        table.contentOffset.y = 500
+        try await wait()
+        store.showLong(forward: .endReached)
+        try await wait()
+        XCTAssertEqual(store.liveAsks, 0, "the messages in between would be skipped")
+        table.contentOffset.y = -1
+        try await wait()
+        XCTAssertEqual(store.liveAsks, 1, "at the end it does not go live")
+    }
+
+    /// A link was opened, and its message is not in its place yet.
+    func testAJumpIsNotCutOff() async throws {
+        store.state.timelineState.focussedEvent = .init(eventID: "$post", appearance: .immediate)
+        store.showLong(forward: .endReached)
+        try await wait()
+        XCTAssertEqual(store.liveAsks, 0)
+        store.state.timelineState.focussedEvent = .init(eventID: "$post", appearance: .hasAppeared)
+        try await wait()
+        XCTAssertEqual(store.liveAsks, 1)
     }
 }

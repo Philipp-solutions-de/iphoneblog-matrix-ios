@@ -82,6 +82,7 @@ class TimelineTableViewController: UIViewController {
                 hasPendingItems = false
                 applySnapshot()
             }
+            if !scrollViewIsScrolling, !isLive { paginatePublisher.send(()) } // iPhoneBlog: for goLiveAtEnd
         }
     }
     
@@ -130,6 +131,7 @@ class TimelineTableViewController: UIViewController {
             guard focussedEvent.appearance != .hasAppeared else {
                 // iPhoneBlog: the room stands where it opened. After the asks still waiting in line.
                 DispatchQueue.main.async { ChatReadStart.shared.settled(focussedEvent.eventID) }
+                paginatePublisher.send(()) // for goLiveAtEnd
                 return
             }
             scrollToItem(eventID: focussedEvent.eventID, animated: focussedEvent.appearance == .animated)
@@ -517,6 +519,7 @@ class TimelineTableViewController: UIViewController {
         dataSource.apply(snapshot, animatingDifferences: animated)
         
         let isFilledAnew = isSwitchingTimelines || !hasMessages // iPhoneBlog
+        let hadMessages = hasMessages // iPhoneBlog
         hasMessages = timelineItemsDictionary.values.contains { $0.identifier.eventID != nil }
         
         if let focussedEvent, focussedEvent.appearance != .hasAppeared {
@@ -526,7 +529,10 @@ class TimelineTableViewController: UIViewController {
         } else if let layout {
             restoreLayout(layout)
         } else if isSwitchingTimelines {
-            scrollToNewestItem(animated: false)
+            // iPhoneBlog: with the room's first posts no way of the reader's; later, a message they
+            // sent from around another post (ios#587).
+            visit.putAtNewest(hadMessages: hadMessages)
+            scrollToNewestItem(animated: false, byReader: false)
         }
         
         if isSwitchingTimelines {
@@ -556,12 +562,12 @@ class TimelineTableViewController: UIViewController {
     }
     
     /// Scrolls to the newest item in the timeline.
-    private func scrollToNewestItem(animated: Bool) {
+    private func scrollToNewestItem(animated: Bool, byReader: Bool = true) {
         guard !timelineItemsIDs.isEmpty else {
             return
         }
         jump.cancel()
-        visit.leaves()
+        if byReader { visit.leaves() }
         tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
         scrollDirectionPublisher.send(.bottom)
     }
@@ -664,6 +670,22 @@ class TimelineTableViewController: UIViewController {
            tableView.contentOffset.y < tableView.visibleSize.height {
             coordinator.send(viewAction: .paginateForwards)
         }
+        goLiveAtEnd()
+    }
+    
+    /// iPhoneBlog: a timeline built around a message (a link, the first unread message) has no newer
+    /// page left and the reader stands at its end: the live timeline takes over, which also shows
+    /// what comes in from now on. That one opens at its end, so for a reader further up it waits:
+    /// they would lose their place, and the messages in between (ios#569).
+    private func goLiveAtEnd() {
+        guard !isLive, !isSwitchingTimelines, paginationState.forward == .endReached, !scrollViewIsScrolling,
+              focussedEvent.map({ $0.appearance == .hasAppeared }) ?? true,
+              tableView.contentOffset.y <= -tableView.adjustedContentInset.top + 80 else { return }
+        guard !jump.isHolding else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.paginatePublisher.send(()) }
+            return
+        }
+        coordinator.send(viewAction: .focusLive)
     }
     
     /// Updates the `isReadMarkerVisible` binding based on whether the read marker is currently

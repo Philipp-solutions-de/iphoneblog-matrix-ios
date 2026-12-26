@@ -101,6 +101,12 @@ public enum ChatKitAccount {
     public static func end() { host = nil }
 }
 
+/// The device's own network, as the app watches it. "Threads" waits for no answer without one (ios#596).
+@MainActor
+public enum ChatKitNetwork {
+    public static let isOffline = CurrentValueSubject<Bool, Never>(false)
+}
+
 /// The app's look for ChatKit: our own views read `ChatKitStyle.current`, Element X's views read
 /// Compound's design tokens, which are recoloured here. Call once at app start.
 public enum ChatKitTheme {
@@ -182,6 +188,7 @@ public final class ChatKitSession {
         ChatReadStart.removeStoredPositions()
         clientProxy = try ChatClientProxy(client: client)
         ChatThreadRoots.shared.attach(client: client, userID: clientProxy.userID)
+        ChatThreadsKept.shared.attach(userID: clientProxy.userID)
         userSession = ChatUserSession(clientProxy: clientProxy, userSettings: settings)
         self.roomListService = roomListService
         emojiProvider = EmojiProvider(userSettings: settings)
@@ -257,7 +264,8 @@ public final class ChatKitSession {
             .combineLatest(ChatThreadActivity.shared.objectWillChange.prepend(()).map { _ in () })
             .map { entries, _ in
                 // Only the threads you wrote in: the list's named others are not "Für dich".
-                entries.filter(\.isMine).map { entry in
+                // Nor rows from the device: they stand in for the list alone (ChatThreadsKept).
+                entries.filter { $0.isMine && !$0.isKept }.map { entry in
                     ChatKitThread(roomID: entry.roomID, roomName: entry.roomName, rootEventID: entry.rootEventID,
                                   rootText: entry.rootText, rootSenderID: entry.rootSender.id,
                                   rootSenderName: entry.rootSender.displayName,

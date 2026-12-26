@@ -72,6 +72,12 @@ RedDotsUITests/testC02AndC11AReplyMarksRoomAndThreadsUntilItIsRead
 # A room opens at its first new post, with the last read one above it, also far back (ios#551)
 RedDotsUITests/testC19TheLastReadPostStandsAboveTheFirstNew
 RedDotsUITests/testC22FarBackNewsOpensAtTheFirstAndReadsNothingElse
+# The same for a thread's news far back, and for a room that got more than fits while the app was away:
+# what nobody saw stays new (ios#597)
+RedDotsUITests/testC22AThreadsFarBackNewsIsReachedWithoutReadingItsEnd
+RedDotsUITests/testC36MoreThanFitsWhileAwayIsNotReadAtOnce
+# A short room read to its end: the arrow goes, and the button to its thread with news comes (ios#598)
+RedDotsUITests/testC12ARoomReadToItsEndLeadsToItsThreadWithNews
 
 # The marks in the iPad's bar: every tab still fits, and each badge has its colour (ios#551)
 TabMarksUITests/testTheMarksFitInTheBarAndKeepTheirColours

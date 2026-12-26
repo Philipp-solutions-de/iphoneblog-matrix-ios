@@ -384,7 +384,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     /// "Zum ersten Neuen" shows the way (C23). With nothing new that goes away.
     private func findFirstNew() async {
         let start = await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root)
-        guard !isClosed, !Task.isCancelled, let visit = ChatVisits.shared.visits[place] else { return }
+        guard !isClosed, !Task.isCancelled, ChatVisits.shared.visits[place] != nil else { return }
         if start == .end {
             _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
             return
@@ -395,14 +395,9 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
             _ = ChatVisits.shared.change(place) { $0.cannotTell() }
             return
         }
-        if visit.firstNew == eventID, visit.rule.arrival != .fallback { return }
-        guard visit.rule.isUntouched, visit.rule.arrival == .readPosition || visit.rule.arrival == .fallback else {
+        if !ChatVisits.shared.goesLate(place, to: eventID, from: [.readPosition, .fallback]) {
             _ = ChatVisits.shared.change(place) { $0.cannotTell() }
-            return
         }
-        _ = ChatReadStart.shared.start(eventID)
-        ChatVisits.shared.goes(place, to: eventID, as: .readPosition)
-        ChatVisits.shared.ways[place]?(eventID)
     }
 
     // MARK: The thread's items

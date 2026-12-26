@@ -157,21 +157,71 @@ final class ChatSession: ObservableObject, ChatHost {
         // **A warm launch** shows what the phone knows at once: the rooms, membership and the
         // #one list from the last run (WarmStart), the timelines from the SDK's event cache.
         // The server's answers replace them in the background; no spinner waits for a round
-        // trip (2026-11-20, docs/performance.md). A first launch, or a new account, waits.
+        // trip (2026-11-20, docs/performance.md).
+        // **A first launch**, or a new account, looks the rooms up in the background too: waited
+        // for here, a slow server kept the signed-out screen up after the sign-in had worked, 59 s
+        // with the lookups held 30 s (ios#578). #one says that it loads meanwhile (ios#572).
         let warm = startedOnce ? nil : WarmStart.load(for: userID)
         startedOnce = true
         if let warm {
             apply(warm)
             StartTrace.mark("warm start applied")
-        } else {
-            await resolveRooms()
-            StartTrace.mark("rooms resolved")
         }
         // The one receipt lookup for mentions and threads (ios#412), before anything asks it.
         attachReadState()
         // The conversation views (ChatScreens: Element's).
         for screens in ChatScreens.all { try await screens.start(host: self) }
         StartTrace.mark("chat screens ready")
+        // Without a warm start the models wait for the rooms, as before: the notification
+        // settings read the Blog room when they attach.
+        if warm != nil { attachModels() }
+        let lookup = Task { [weak self] in
+            guard let self else { return }
+            await resolveRooms()
+        }
+        roomLookup = lookup
+        Task { [weak self] in
+            await lookup.value
+            // Signed out meanwhile: nothing attaches to, or is saved for, the session that ended.
+            guard let self, !stopped else { return }
+            StartTrace.mark("rooms resolved")
+            if warm == nil { attachModels() }
+            await loadOneRooms()
+            saveWarmStart()
+            StartTrace.fresh()
+            // The marks' own request, once everything the first screen shows is there.
+            news.start()
+        }
+        // The bots, the name and the picture load beside the screens, not before them: each is a
+        // round trip (2026-11-20, docs/performance.md).
+        Task { [weak self] in
+            guard let self else { return }
+            await loadBots()
+            await loadDeletedAccounts()
+            displayName = try? await client.displayName()
+            await loadAvatar()
+        }
+        log.info("sync started")
+    }
+
+    /// The start's look at the Blog room and #one (resolveRooms), cancelled when the session ends.
+    private var roomLookup: Task<Void, Never>?
+    /// The Blog room's lookup has answered, or failed. A link opened before waits for it, or a
+    /// link into the Blog room took it for a room the reader is not in (ios#578: a first sign-in
+    /// no longer waits for the lookups).
+    private var blogLookupDone = false
+
+    private func waitForBlogLookup() async {
+        guard blogRoomID == nil, !blogLookupDone else { return }
+        router.notice = "Der Link öffnet sich, sobald der Server antwortet."
+        // At most a minute and a half: a server that never answers opens the link as before.
+        for _ in 0..<360 where !blogLookupDone && !stopped {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    /// Mentions, thread names and marks, Für dich, the notification settings and the steps.
+    private func attachModels() {
         mentions.attach(to: self)
         threadNames.attach(to: self)
         threadMarks.attach(to: self)
@@ -182,26 +232,6 @@ final class ChatSession: ObservableObject, ChatHost {
         news.attach()
         // Pushes read elsewhere leave the lock screen (ios#417).
         readPushes.attach(roomsChanged: rooms.$rooms.map { _ in () }.eraseToAnyPublisher())
-        // The #one rooms, the bots, the name and the picture load beside the screens, not before
-        // them: each is a round trip, and the app showed a spinner for all of them in a row,
-        // about a second on a phone before #one could open a room (2026-11-20, docs/performance.md).
-        Task { [weak self] in
-            guard let self else { return }
-            if warm != nil { await resolveRooms() }
-            await loadOneRooms()
-            saveWarmStart()
-            StartTrace.fresh()
-            // The marks' own request, once everything the first screen shows is there.
-            news.start()
-        }
-        Task { [weak self] in
-            guard let self else { return }
-            await loadBots()
-            await loadDeletedAccounts()
-            displayName = try? await client.displayName()
-            await loadAvatar()
-        }
-        log.info("sync started")
     }
 
     // MARK: Keeping sync alive
@@ -286,7 +316,10 @@ final class ChatSession: ObservableObject, ChatHost {
         async let blogAlias = resolve(Self.alias("IPHONEBLOG_BLOG_ALIAS", Brand.blogRoomAlias))
         async let oneAlias = resolution(Self.alias("IPHONEBLOG_ONE_ALIAS", Brand.oneRoomAlias))
         async let channelAlias = resolution(Self.alias("IPHONEBLOG_CHANNEL_ALIAS", Brand.oneChannelAlias))
-        if let blog = await blogAlias {
+        let blogAnswer = await blogAlias
+        // Signed out while the lookups hung (ios#578): the router is the next session's now.
+        guard !stopped else { return }
+        if let blog = blogAnswer {
             blogRoomID = blog.roomId
             router.blogRoomID = blog.roomId
             rooms.hidden = [blog.roomId]
@@ -298,12 +331,16 @@ final class ChatSession: ObservableObject, ChatHost {
         } else {
             log.error("blog room alias does not resolve")
         }
+        blogLookupDone = true
+        let oneAnswer = await oneAlias, channelAnswer = await channelAlias
+        guard !stopped else { return }
         // Only an answer changes them (ios#572): a lookup that failed keeps what the last one
         // (or the warm start) knew.
-        takeOneRoom(await oneAlias)
-        if case .room(let channel) = await channelAlias { oneChannelID = channel }
+        takeOneRoom(oneAnswer)
+        if case .room(let channel) = channelAnswer { oneChannelID = channel }
         StartTrace.mark("aliases")
         await refreshMembership()
+        guard !stopped else { return }
         firstLookDone = true
         StartTrace.mark("membership")
         // The space may not have synced yet at this first look, and the room list may then go
@@ -586,6 +623,8 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     private func setMembership(_ member: Bool, channels: Set<String>) {
+        // A session that ended keeps no say over the router, which the next one uses.
+        guard !stopped else { return }
         // The channel alias may not resolve (an older server); then the space's first child.
         if oneChannelID == nil || !(channels.isEmpty || channels.contains(oneChannelID!)) { // swiftlint:disable:this force_unwrapping
             if let first = channels.sorted().first { oneChannelID = first }
@@ -621,6 +660,9 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// Kept after every fresh look at the server, so the next launch starts from it.
     private func saveWarmStart() {
+        // An ended session saves nothing: the next account's warm start, share sheet and icon
+        // menu are not its (ios#578).
+        guard !stopped else { return }
         // Nothing while the server has not answered about #one (ios#572): saved, the unknown
         // became a "no" at the next launch, and the share sheet lost its rooms.
         guard Self.savesWarmStart(membershipKnown: router.membershipKnown) else { return }
@@ -713,6 +755,10 @@ final class ChatSession: ObservableObject, ChatHost {
     /// sending a revoked token to the server, and its AuthGuard no longer reports anything.
     private(set) var stopped = false
 
+    /// The session ends, before anything is cleared: from here on its late answers write nothing
+    /// (ios#578). `stop()` follows.
+    func markEnding() { stopped = true }
+
     func stop() async {
         stopped = true
         steps.detach()
@@ -723,6 +769,9 @@ final class ChatSession: ObservableObject, ChatHost {
         SavedVideos.shared.detach(from: self)
         authGuard.cancel()
         restartTask?.cancel()
+        roomLookup?.cancel()
+        membershipRetry?.cancel()
+        membershipTimer?.cancel()
         await syncService?.stop()
     }
 
@@ -772,9 +821,14 @@ final class ChatSession: ObservableObject, ChatHost {
     /// highlighted; a room link the room. The link names no thread, so the event says (as the
     /// web chat does). A thread opens on the linked reply; a Blog thread in the Blog tab.
     func open(_ link: ChatLink) async {
+        await waitForBlogLookup()
+        // Ended meanwhile (the wait ends with the session too): the router is the next one's.
+        guard !stopped else { return }
         let roomID: String
         if link.room.hasPrefix("#") {
-            guard let resolved = await resolve(link.room) else {
+            let resolved = await resolve(link.room)
+            guard !stopped else { return }
+            guard let resolved else {
                 router.notice = "Diesen Raum gibt es nicht, oder du kannst ihn nicht öffnen."
                 return
             }
@@ -790,6 +844,7 @@ final class ChatSession: ObservableObject, ChatHost {
         } else {
             nil
         }
+        guard !stopped else { return }
         switch ChatLinkTarget.decide(roomID: roomID, eventID: link.eventID, isJoined: isJoined, isBlog: isBlog,
                                      relation: relation) {
         case .noAccess:

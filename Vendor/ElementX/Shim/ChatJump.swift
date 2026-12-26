@@ -196,6 +196,9 @@ public final class ChatJump {
 
     // MARK: Jumping
 
+    /// On its way to a message, or keeping it in its place for a moment.
+    var isHolding: Bool { target != nil }
+
     func go(to eventID: String, animated: Bool) {
         // The table asks twice when the timeline changes in between; the second is no new jump.
         if target == eventID, asked.map({ $0.duration(to: .now) < .seconds(1) }) ?? false { return }

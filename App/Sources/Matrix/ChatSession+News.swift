@@ -172,7 +172,8 @@ final class SessionNews {
                 asksCounts = false
                 session.countsAsk.moved()
             }
-            if await loader.refresh() { store.isBehind = false }
+            let asked = store.timesBehind
+            if await loader.refresh(), !store.caughtUp(asked: asked) { return update() } // away meanwhile
             guard loader.isIncomplete || isStuck else { return failures = 0 }
             retry?.cancel()
             retry = nil

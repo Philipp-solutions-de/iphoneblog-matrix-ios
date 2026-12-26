@@ -544,11 +544,26 @@ final class DiscussionUITests: XCTestCase {
     /// The reply count under the thread's root ("8 Antworten"), scrolled into sight. The root
     /// sits above the replies; once a thread holds a few, it opens with the root out of sight
     /// (the test server's Diskussion 1 gains replies with every run of these tests).
+    /// The finger holds still at the end of each drag, so the list stops with it instead of
+    /// coasting on: after a fling, 9 of 13 swipes back never reached the app, all sent 2.7 to 2.9 s
+    /// after it; the 4 that arrived were sent 2.9 to 3.6 s after. Without the fling 10 of 10 went
+    /// back, with this drag 10 of 10 (ios#576, simulator).
     private func replyCount(_ app: XCUIApplication, timeout: TimeInterval = 30) -> XCUIElement {
         let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Antworten|1 Antwort'")).firstMatch
         let deadline = Date().addingTimeInterval(timeout)
-        while !onScreen(count, in: app), Date() < deadline {
-            app.swipeDown(velocity: .fast)
+        while Date() < deadline {
+            if onScreen(count, in: app) {
+                // Seen twice, a second apart: a link preview that finishes loading in a reply below
+                // makes its row taller, and the thread keeps its bottom fixed, so the count above
+                // can still be pushed out of sight after the first look (ios#576). Not a wait for
+                // the swipe: without this the next check finds the count gone.
+                sleep(1)
+                if onScreen(count, in: app) { break }
+                continue
+            }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.45)),
+                       withVelocity: .fast, thenHoldForDuration: 0.3)
             _ = count.waitForExistence(timeout: 1)
         }
         return count

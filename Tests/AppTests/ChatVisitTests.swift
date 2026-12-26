@@ -233,16 +233,18 @@ final class ChatVisitTests: XCTestCase {
     /// However far the rows move while they are measured, the list still stands where it opened.
     func testItStandsWhereItOpenedUntilTheReaderMoves() {
         var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
-        XCTAssertFalse(visit.isWhereItOpened, "on its way")
         visit.leaves() // a list that has no place yet shows its end first
+        XCTAssertFalse(visit.staysAt("$5"), "on its way")
         visit.placed()
+        XCTAssertTrue(visit.staysAt("$5"), "put there, and the landing not told yet")
+        XCTAssertFalse(visit.staysAt("$4"), "it goes to another post")
         visit.landed(on: "$5")
-        XCTAssertTrue(visit.isWhereItOpened)
+        XCTAssertTrue(visit.staysAt("$5"))
         visit.timeline(holds: ids(1...40), isSwapping: false)
         _ = visit.look(rows: rows(newest: 11), visible: screen, newest: "$40")
-        XCTAssertTrue(visit.isWhereItOpened, "older posts came")
+        XCTAssertTrue(visit.staysAt("$5"), "older posts came")
         visit.scrolled()
-        XCTAssertFalse(visit.isWhereItOpened, "a finger moved it")
+        XCTAssertFalse(visit.staysAt("$5"), "a finger moved it")
     }
 
     /// "Zum Ende springen", a tap on the status bar, a jump to another post.
@@ -251,19 +253,19 @@ final class ChatVisitTests: XCTestCase {
         visit.placed()
         visit.landed(on: "$5")
         visit.leaves()
-        XCTAssertFalse(visit.isWhereItOpened)
+        XCTAssertFalse(visit.staysAt("$5"))
 
         // Between the place and the first look, which only then calls it landed.
         var early = ChatVisitRule(arrival: .readPosition, target: "$5")
         early.placed()
         early.leaves()
         early.landed(on: "$5")
-        XCTAssertFalse(early.isWhereItOpened)
+        XCTAssertFalse(early.staysAt("$5"))
 
         early.goes(to: "$9", as: .readPosition)
         early.placed()
         early.landed(on: "$9")
-        XCTAssertTrue(early.isWhereItOpened, "asked to go to the first new post again")
+        XCTAssertTrue(early.staysAt("$9"), "asked to go to the first new post again")
     }
 
     // MARK: The reader goes to the end before the landing was noted (C28, C30)
@@ -275,7 +277,7 @@ final class ChatVisitTests: XCTestCase {
             var visit = ChatVisitRule(arrival: arrival, target: "$5")
             visit.goesToEnd()
             XCTAssertNil(visit.target)
-            XCTAssertFalse(visit.isWhereItOpened)
+            XCTAssertFalse(visit.staysAt("$5"))
             XCTAssertEqual(visit.look(rows: rows(newest: 22), visible: screen, newest: "$40"), .init(), "on the way")
             visit.timeline(holds: ids(1...40), isSwapping: true)
             XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "\(arrival)")
@@ -366,6 +368,7 @@ final class ChatVisitTests: XCTestCase {
     /// The marks hear of a reading a moment later: until then they still name what was just read.
     func testReachingTheEndIsNotUndoneByMarksThatLagBehind() {
         var visit = ChatVisitRule()
+        visit.scrolled()
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
         XCTAssertEqual(visit.readAtEnd, "$100")
@@ -510,6 +513,19 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertTrue(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(1)), "they do, the list has only a part")
         XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: true, now: start + .seconds(2)))
         XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(3)), "over until the next time")
+    }
+
+    /// The marks have their answer before the list is looked at, which has only a part (ios#597).
+    func testAnAnswerBeforeTheFirstLookStillWaitsForTheRest() {
+        var catchUp = ChatCatchUp(wasAway: true)
+        let start = ContinuousClock.now
+        XCTAssertTrue(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start), "the first part counts as seen")
+        XCTAssertTrue(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(1)))
+        XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: true, now: start + .seconds(2)))
+        XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(3)), "over until the next time")
+        var other = ChatCatchUp(wasAway: true)
+        XCTAssertFalse(other.isWaiting(isBehind: false, holdsNewest: true, now: start), "nothing came meanwhile")
+        XCTAssertFalse(other.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(1)))
     }
 
     func testWaitingForWhatCameEnds() {

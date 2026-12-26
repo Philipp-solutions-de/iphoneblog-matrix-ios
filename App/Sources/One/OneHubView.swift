@@ -191,6 +191,8 @@ struct EpisodePoster: View {
     var showsDuration = true
     /// The frame's ratio; the picture fills it and is cut at the sides when narrower than 16:9.
     var ratio: CGFloat = 16 / 9
+    /// The full picture over the small copy once it has loaded, for a poster as wide as the page.
+    var full = false
     /// Text laid over the picture, under the badges and the progress bar (the cover flow's caption).
     var caption: AnyView? = nil
     @Environment(\.episodeAccent) private var accent
@@ -210,7 +212,11 @@ struct EpisodePoster: View {
                 if let poster = episode.poster {
                     // A podcast's picture holds the square cover in the middle of a wide white
                     // field: zoomed to the cover, so it fills the frame (Thorsten, 2026-12-06).
-                    CachedPoster(url: poster).scaleEffect(episode.isAudio ? min(ratio, 16 / 9) : 1)
+                    ZStack {
+                        CachedPoster(url: poster)
+                        if full { HeroPoster(url: poster) }
+                    }
+                    .scaleEffect(episode.isAudio ? min(ratio, 16 / 9) : 1)
                 }
             }
             .clipped()
@@ -1164,7 +1170,9 @@ extension OneRooms {
             items.append(.init(id: "catchup", name: "Aufholen", threads: true, wide: wide, detail: summary,
                                accessibilityID: "one.catchup") { [router] in router.openCatchUp() })
         }
-        if !threads.isEmpty || named || news != .none || hasThreads {
+        // Without a connection after a start: those the phone knows (ios#596).
+        let hasKept = !rooms.isDisjoint(with: ChatThreadsKept.shared.roomsWithThreads)
+        if !threads.isEmpty || named || news != .none || hasThreads || hasKept {
             items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
                                mark: news,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
@@ -1185,6 +1193,7 @@ extension OneRooms {
 struct OneRoomTiles: View {
     let items: () -> [OneRooms.Item]
     @ObservedObject var news = ChatNewsStore.shared
+    @ObservedObject var kept = ChatThreadsKept.shared
 
     var body: some View { OneRooms(items: items()) }
 }

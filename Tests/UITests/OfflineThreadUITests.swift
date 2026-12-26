@@ -81,6 +81,109 @@ final class OfflineThreadUITests: XCTestCase {
         XCTAssertTrue(shows, "after a restart without a network the thread shows no replies after 10 s")
     }
 
+    /// After a restart without a network "Threads" is there and lists what the phone knows, and the
+    /// rest comes by itself with the network (ios#596).
+    func testAfterARestartWithoutANetworkThreadsAreListed() throws {
+        let rig = try RedDotsRig(self, room: "Liste ohne Netz")
+        let title = "Bekannter Faden \(rig.stamp)"
+        let root = try rig.anna.send(title, in: rig.room)
+        for n in 1...3 { try rig.anna.send(text(n, rig), in: rig.room, thread: root) }
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        var app = rig.launch(through: proxy)
+        XCTAssertTrue(rig.threadsEntry(app).waitForExistence(timeout: 60), "no way to Threads with a network")
+        rig.threadsEntry(app).tap()
+        XCTAssertTrue(row(title, app).waitForExistence(timeout: 60), "the thread is not listed with a network")
+        sleep(2)
+
+        app.terminate()
+        proxy.cut()
+        app = rig.launch(through: proxy)
+        let entry = rig.threadsEntry(app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 60), "after a restart without a network there is no way to Threads")
+        attach(app, "offline-threads-entry")
+        entry.tap()
+        XCTAssertTrue(row(title, app).waitForExistence(timeout: 15), "after a restart without a network the thread is not listed")
+        XCTAssertFalse(app.descendants(matching: .any)["threads.noConnection"].exists)
+        attach(app, "offline-threads-list")
+
+        let later = "Neuer Faden \(rig.stamp)"
+        try rig.anna.send("Antwort", in: rig.room, thread: rig.anna.send(later, in: rig.room))
+        proxy.restore()
+        XCTAssertTrue(row(later, app).waitForExistence(timeout: 90), "the list does not fill once the network is back")
+        XCTAssertTrue(row(title, app).exists, "the thread left the list when the network came back")
+        attach(app, "offline-threads-back")
+    }
+
+    /// The access to a room ended while the phone was off: its rows go with the first contact, and are
+    /// not back after the next start without a network. The other room's stay.
+    func testRowsOfARoomWithoutAccessGoWithTheFirstContact() throws {
+        let rig = try RedDotsRig(self, room: "Zugang weg")
+        let other = try rig.anotherRoom(self, "Zugang bleibt")
+        let gone = "Faden ohne Zugang \(rig.stamp)", stays = "Faden mit Zugang \(rig.stamp)"
+        for (title, room) in [(gone, rig.room), (stays, other.id)] {
+            try rig.anna.send("Antwort", in: room, thread: rig.anna.send(title, in: room))
+        }
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        var app = rig.launch(through: proxy)
+        XCTAssertTrue(rig.threadsEntry(app).waitForExistence(timeout: 60), "no way to Threads with a network")
+        rig.threadsEntry(app).tap()
+        for title in [gone, stays] { XCTAssertTrue(row(title, app).waitForExistence(timeout: 60), "\(title) is not listed with a network") }
+        sleep(2)
+
+        app.terminate()
+        proxy.cut()
+        let tester = try TestServer.signIn(1)
+        addTeardownBlock { tester.signOut() }
+        // Out of #one first: the app joins the rooms #one lists.
+        try tester.removeChild(rig.room, fromSpace: tester.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost"))
+        try tester.kick(rig.member.userID, from: rig.room)
+        app = rig.launch(through: proxy)
+        XCTAssertTrue(rig.threadsEntry(app).waitForExistence(timeout: 60), "after a restart without a network there is no way to Threads")
+        rig.threadsEntry(app).tap()
+        XCTAssertTrue(row(gone, app).waitForExistence(timeout: 15), "without a network the phone cannot know, and lists what it has")
+        proxy.restore()
+        XCTAssertTrue(waitUntil(timeout: 90) { !self.row(gone, app).exists }, "the room is gone, and its thread is still listed")
+        XCTAssertTrue(row(stays, app).waitForExistence(timeout: 30), "the other room's thread went too")
+        attach(app, "offline-threads-no-access")
+        sleep(2)
+
+        app.terminate()
+        proxy.cut()
+        app = rig.launch(through: proxy)
+        XCTAssertTrue(rig.threadsEntry(app).waitForExistence(timeout: 60), "no way to Threads after the second restart")
+        rig.threadsEntry(app).tap()
+        XCTAssertTrue(row(stays, app).waitForExistence(timeout: 15), "the other room's thread is not kept")
+        XCTAssertFalse(row(gone, app).exists, "the phone still keeps the thread of the room without access")
+    }
+
+    /// A phone that knows no thread says why the list is empty. On the iPhone there is no way to the
+    /// list then.
+    func testWithoutANetworkAndWithoutKnownThreadsTheListSaysSo() throws {
+        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's tile comes with the first thread")
+        let rig = try RedDotsRig(self, room: "Leer ohne Netz")
+        let title = "Spaeter Faden \(rig.stamp)"
+        try rig.anna.send("Antwort", in: rig.room, thread: rig.anna.send(title, in: rig.room))
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        var app = rig.launch(through: proxy)
+        XCTAssertTrue(rig.roomEntry(app).waitForExistence(timeout: 60), "the room did not sync")
+        app.terminate()
+        proxy.cut()
+        app = rig.launch(through: proxy, extra: ["IPHONEBLOG_NO_KEPT_THREADS": "1", "IPHONEBLOG_CONNECTION": "offline"])
+        XCTAssertTrue(rig.threadsEntry(app).waitForExistence(timeout: 60), "no Threads tab")
+        rig.threadsEntry(app).tap()
+        XCTAssertTrue(app.staticTexts["Die Threads laden, sobald das Netz wieder da ist."].waitForExistence(timeout: 15), "the empty list does not say why")
+        attach(app, "offline-threads-none")
+        proxy.restore()
+        XCTAssertTrue(row(title, app).waitForExistence(timeout: 90), "the list does not fill once the network is back")
+    }
+
+    private func row(_ title: String, _ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+    }
+
     /// The thread's card in its room, opened from the room list. On the iPad the connection banner
     /// lies over the room's last message and its card, so there the root's "Im Thread antworten"
     /// button on its name line, which ChatKit opens the same way.

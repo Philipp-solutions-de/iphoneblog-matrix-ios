@@ -209,8 +209,10 @@ with "Alle" and the newest episodes as a cover flow (the centred one full size, 
 smaller and turned, each mirrored below; flat with Reduce Motion). Since 2026-12-02 it holds
 the route's whole first page (30), 3:2 cards with "Folge N", title, date and length laid over
 the poster, a flick brakes harder than a plain scroll, and the last card, "Alle Videos", opens
-the list as "Alle" does. The list and the posters are kept on disk (`PosterCache.swift`, the
-first page in Caches), so the hub shows them before the route answers: a kept page stands at full
+the list as "Alle" does. The list and small copies of the posters are kept on disk
+(`PosterCache.swift`, the first page in Caches), so the hub shows them before the route answers;
+where a poster is large (an episode's page, the iPad's carousel, the lock screen) the full
+picture replaces the small one once loaded. A kept page stands at full
 strength, opens its episodes' pages and refreshes without a sign; only playing waits for the
 route's answer, with a spinner in the page's play button. With nothing kept, the spinner stands in
 the empty card. Under it, with no
@@ -566,7 +568,16 @@ that hold a row back. A room that fails or takes more than 5 s holds nobody up; 
 when they come. Pinned threads and those with news show however old they are. The order: pinned, a
 number, a dot, the rest. The count beside a section waits until every thread is loaded. A thread
 started after its room was loaded is missing from the SDK's list; a second, short list of the room
-(`ChatThreadNewer`) brings it with one page. A
+(`ChatThreadNewer`) brings it with one page.
+The list's rows are kept on the device per account (`ChatThreadsKept`, ios#596), the 100 newest of
+each room among those loaded, and forgotten at sign-out. They stand in for a room whose first page
+fails or is overdue, without a mark, because the thread may have been read elsewhere, and only in the list
+(not in "Für dich"). The hub's tile stays as long as they name a thread. When the server answers
+again, the rooms still missing are asked at once. Without any network (`ChatKitNetwork`) nobody waits
+the 5 s. After such a start the first contact also asks `joined_rooms`, once: the SDK does not learn
+of a room that ended while the device was away, and the server lists the threads of a room one has left.
+The rows of a room without access go, from the device too. Where the device knows none either, the list says
+"Keine Verbindung". A
 reader who gives their own thread its first name gets it pinned (`ThreadNames.pins`).
 
 **Notifications for one thread** (ios#418, the web's chat-web#128). A thread is not a

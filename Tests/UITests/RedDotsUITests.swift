@@ -205,6 +205,12 @@ final class RedDotsUITests: XCTestCase {
         try rig.member.readReceipt(ids[4], in: rig.room, thread: root)
 
         let app = rig.launch(extra: ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)"])
+        if RedDotsRig.isPad {
+            // The wide window starts in the thread's room; its card there opens the thread.
+            let card = app.buttons.matching(identifier: "thread-row").firstMatch
+            XCTAssertTrue(card.waitUntilHittable(timeout: 120), "no card of the thread in the room")
+            card.tap()
+        }
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 120), "the thread did not open")
         XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "it does not reach the first new reply")
         attach(app, "dots-far-back-thread")
@@ -256,11 +262,8 @@ final class RedDotsUITests: XCTestCase {
         var ids: [String] = []
         for n in 1...40 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
         try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
-        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~$")
-        let link = Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/#/"
-            + [rig.room, ids[19]].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }.joined(separator: "/")
 
-        let app = rig.launch(extra: ["IPHONEBLOG_OPEN_URL": link])
+        let app = rig.launch(extra: ["IPHONEBLOG_OPEN_URL": link(to: ids[19], rig)])
         XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen(self.text(20, rig), app) }, "the link does not show its post")
         sleep(2) // the jump comes to rest
         let post = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app)), window = app.windows.firstMatch.frame
@@ -269,6 +272,59 @@ final class RedDotsUITests: XCTestCase {
         assertStays(for: 6, "a jump to one post read the posts before it") { rig.isNew(ids[5]) }
         app.buttons["room.jumpToEnd"].tap()
         XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[39]) }, "the end does not read everything")
+    }
+
+    /// Read on by hand from a link to the end: that reads everything, and the room goes on live, with
+    /// no "Zum Ende springen" (ios#569).
+    func testC26ReadOnFromALinkTheRoomGoesOnLive() throws {
+        let rig = try RedDotsRig(self, room: "Weiter")
+        var ids: [String] = []
+        for n in 1...80 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
+        let app = rig.launch(extra: ["IPHONEBLOG_OPEN_URL": link(to: ids[19], rig)])
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen(self.text(20, rig), app) }, "the link does not show its post")
+        sleep(3) // the jump comes to rest
+        let place = try XCTUnwrap(RedDotsRig.frame(text(20, rig), app))
+        // The end may be loaded already: who has not read on that far stays where they are.
+        sleep(5)
+        XCTAssertEqual(try XCTUnwrap(RedDotsRig.frame(text(20, rig), app)).minY, place.minY, accuracy: 2, "the list left its place")
+        XCTAssertTrue(rig.isNew(ids[5]), "a jump to one post read the posts before it")
+        try readsToTheEndAndGoesOnLive(rig, app, ids)
+    }
+
+    /// The same from the first new post, with more after it than the room loads around it.
+    func testC22ReadOnFromTheFirstNewPostTheRoomGoesOnLive() throws {
+        let rig = try RedDotsRig(self, room: "Ganz")
+        var ids: [String] = []
+        for n in 1...160 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
+        let app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_READ_START_WAIT": "40"])
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(6, rig), app) }, "it does not open at the first new post")
+        try readsToTheEndAndGoesOnLive(rig, app, ids)
+    }
+
+    /// Scrolls to the last post; from then on nobody touches the list.
+    private func readsToTheEndAndGoesOnLive(_ rig: RedDotsRig, _ app: XCUIApplication, _ ids: [String]) throws {
+        let last = text(ids.count, rig)
+        for _ in 0..<60 where !RedDotsRig.isOnScreen(last, app) { app.swipeUp() }
+        let end = try XCTUnwrap(RedDotsRig.frame(last, app), "the end of the room does not come")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(ids[ids.count - 1]) }, "the end is on screen and stays new")
+        XCTAssertTrue(waitUntil(timeout: 10) { !app.buttons["room.jumpToEnd"].isHittable }, "at the end, and a button leads there")
+        // Within the last step to the end (80 points).
+        XCTAssertEqual(try XCTUnwrap(RedDotsRig.frame(last, app)).minY, end.minY, accuracy: 80, "the list jumped")
+        attach(app, "dots-went-live")
+
+        let arrived = try rig.anna.send(text(ids.count + 1, rig), in: rig.room)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isOnScreen(self.text(ids.count + 1, rig), app) }, "a new post does not show")
+        XCTAssertTrue(RedDotsRig.isOnScreen(last, app), "the list jumped past the post before it")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(arrived) }, "seen as it arrived, and not read")
+    }
+
+    private func link(to event: String, _ rig: RedDotsRig) -> String {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~$")
+        return Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/#/"
+            + [rig.room, event].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }.joined(separator: "/")
     }
 
     /// From Für dich: the post it lists in the middle, read up to there; what comes after stays new.

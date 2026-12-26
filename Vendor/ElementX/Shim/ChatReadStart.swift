@@ -132,6 +132,61 @@ public final class ChatReadStart: @unchecked Sendable {
         return start(asked: asked ?? .notFound, known: ChatNewsStore.shared.opening(roomID: roomID, root: nil))
     }
 
+    // MARK: A late answer (ios#587)
+
+    /// How long after it opened a room that did not find its place goes on asking: as long as a
+    /// thread waits for a missing answer. Who read at the end for longer is not moved.
+    public nonisolated static let lateLimit: Duration = .seconds(20)
+
+    /// A room that opened at its end without its place asks again, past the patience of its opening.
+    /// Nil: no answer within `limit`, or the room closed (the task is cancelled, and the lookup with it).
+    @MainActor
+    public static func late(client: Client, roomID: String, ownUserID: String, within limit: Duration) async -> Start? {
+        guard isOn, limit > .zero else { return nil }
+        let working = Task { await lookUp(client: client, roomID: roomID, ownUserID: ownUserID) }
+        return await withTaskCancellationHandler {
+            await ChatOpeningWait.answer(within: limit) { await working.value }
+        } onCancel: {
+            working.cancel()
+        }
+    }
+
+    /// What a room that opened at its end without its place does when the answer comes.
+    public enum Late: Equatable, Sendable {
+        /// Nothing to do: no answer and the marks know no first new post either, or the reader has
+        /// the list. "Zum ersten Neuen" stays. Marks that learned the first new post meanwhile count
+        /// as the answer (`goes`), as the room's start trusts them.
+        case stays
+        /// Nothing is new after all: the button goes.
+        case nothingNew
+        /// To the first new post, once.
+        case goes(String)
+        /// The first new post already stands whole on screen: no move, the "Neu" line goes above it.
+        case shows(String)
+    }
+
+    /// The marks are asked fresh at the moment of moving: another device may have read meanwhile,
+    /// and the late answer then names an old post.
+    /// - Parameters:
+    ///   - mayMove: the room is in front, the app active, and the reader neither writes nor has
+    ///     opened anything from it (the list's own touches are the visit rule's).
+    ///   - isShown: whether a post stands whole on screen.
+    public static func late(answer: Start?, known: ChatNews.Opening?, mayMove: Bool, isShown: (String) -> Bool) -> Late {
+        let first: String
+        if known == .end { return .nothingNew }
+        if case .firstNew(let eventID) = known {
+            first = eventID
+        } else {
+            switch answer {
+            case .at(let eventID): first = eventID
+            case .end: return .nothingNew
+            case .notFound, nil: return .stays
+            }
+        }
+        if isShown(first) { return .shows(first) }
+        return mayMove ? .goes(first) : .stays
+    }
+
     /// The server's answer counts; without one, what is known of the room.
     public static func start(asked: Start, known: ChatNews.Opening?) -> Start {
         asked == .notFound && known == .end ? .end : asked

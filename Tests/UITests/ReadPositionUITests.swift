@@ -24,7 +24,7 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
         XCTAssertTrue(waitFor(30) { self.opensAt(app, "Lesen", firstNew: 16, stamp) },
                       "the room does not open at the first unread message (16), \(shown(app, "Lesen", stamp))")
-        XCTAssertFalse(visible(app, "Lesen", 40, stamp), "the room opened at the end")
+        XCTAssertFalse(visible(app, "Lesen", 40, stamp, strict: true), "the room opened at the end")
         let jump = app.buttons["room.jumpToEnd"]
         XCTAssertTrue(jump.waitForExistence(timeout: 10), "no Zum Ende springen at the first unread message")
         attach(app, "readpos-first-unread")
@@ -61,7 +61,7 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
         XCTAssertTrue(waitFor(30) { self.opensAt(app, "Faden", firstNew: 11, stamp) },
                       "the thread does not open at the first unread reply (11), \(shown(app, "Faden", stamp))")
-        XCTAssertFalse(visible(app, "Faden", 40, stamp), "the thread opened at the end")
+        XCTAssertFalse(visible(app, "Faden", 40, stamp, strict: true), "the thread opened at the end")
         let jump = app.buttons["room.jumpToEnd"]
         XCTAssertTrue(jump.waitForExistence(timeout: 10), "no Zum Ende springen in the thread")
         attach(app, "readpos-thread-first-unread")
@@ -95,7 +95,7 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
         XCTAssertTrue(waitFor(30) { self.topmost(app, "Faden", stamp).map { abs($0 - 11) <= 1 } ?? false },
                       "the thread does not open at the first new reply, \(shown(app, "Faden", stamp))")
-        XCTAssertFalse(visible(app, "Faden", 40, stamp), "the thread opened at the end")
+        XCTAssertFalse(visible(app, "Faden", 40, stamp, strict: true), "the thread opened at the end")
         attach(app, "first-new-reply")
     }
 
@@ -140,7 +140,154 @@ final class ReadPositionUITests: XCTestCase {
         attach(app, "fully-read-moved")
     }
 
+    // MARK: A late answer (ios#587)
+
+    /// The server answers the read position after the room's patience (5 s): the room opens at its
+    /// end with "Zum ersten Neuen", reading nothing, and the untouched list goes to the first unread
+    /// message once the answer comes. Then only what stands on screen is read.
+    func testALateAnswerMovesTheUntouchedRoom() throws {
+        let late = try lateRoom("Spätstart")
+        let app = late.app, stamp = late.stamp
+        XCTAssertTrue(app.buttons["room.firstNew"].waitForExistence(timeout: 30),
+                      "the room did not open at its end with Zum ersten Neuen, \(shown(app, "Spät", stamp))")
+        XCTAssertFalse(try late.me.receiptsCover(late.ids[15], in: late.room, thread: nil), "read at the end before the answer came")
+        XCTAssertTrue(waitFor(45) { self.opensAt(app, "Spät", firstNew: 16, stamp) },
+                      "the late answer did not move the room to the first unread message (16), \(shown(app, "Spät", stamp))")
+        XCTAssertTrue(app.buttons["room.firstNew"].waitForNonExistence(timeout: 10), "Zum ersten Neuen stays after the move")
+        attach(app, "readpos-late-answer-moved")
+        sleep(4)
+        let bottom = try XCTUnwrap(onScreen(app, "Spät", stamp, strict: true).last?.number,
+                                   "no message of the room on screen after the move")
+        XCTAssertLessThan(bottom, Self.lateCount, "the newest stands on screen after the move to 16")
+        if bottom < Self.lateCount {
+            XCTAssertFalse(try late.me.receiptsCover(late.ids[bottom], in: late.room, thread: nil),
+                           "read below the screen after the move (on screen up to \(bottom))")
+        }
+    }
+
+    /// The reader moved the list before the answer came: it stays where they keep it.
+    func testALateAnswerLeavesAScrolledRoom() throws {
+        let late = try lateRoom("Spätgerollt")
+        let app = late.app, stamp = late.stamp
+        XCTAssertTrue(app.buttons["room.firstNew"].waitForExistence(timeout: 30), "no Zum ersten Neuen, \(shown(app, "Spät", stamp))")
+        // A slow drag that holds at its end: a quick one flings the list on, at times as far as
+        // the first new message, and then the button rightly goes.
+        let list = app.windows.firstMatch
+        list.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.4)).press(forDuration: 0.05,
+            thenDragTo: list.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.55)),
+            withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(2)
+        let top = topmost(app, "Spät", stamp, strict: true)
+        XCTAssertNotNil(top, "no message of the room on screen after the scroll")
+        sleep(20)
+        XCTAssertEqual(topmost(app, "Spät", stamp, strict: true), top, "the late answer moved a list the reader had scrolled, \(shown(app, "Spät", stamp))")
+        XCTAssertTrue(app.buttons["room.firstNew"].exists, "Zum ersten Neuen went away without the reader")
+    }
+
+    /// The reader began to write before the answer came: the list stays.
+    func testALateAnswerLeavesARoomWhereSomeoneWrites() throws {
+        let late = try lateRoom("Spätschreiben")
+        let app = late.app, stamp = late.stamp
+        XCTAssertTrue(app.buttons["room.firstNew"].waitForExistence(timeout: 30), "no Zum ersten Neuen, \(shown(app, "Spät", stamp))")
+        let field = app.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no composer")
+        field.tap()
+        field.typeText("Moment")
+        sleep(20)
+        XCTAssertFalse(opensAt(app, "Spät", firstNew: 16, stamp, strict: true), "the late answer moved the list while the reader wrote")
+        XCTAssertTrue(visible(app, "Spät", Self.lateCount, stamp, strict: true), "the list left its end while the reader wrote, \(shown(app, "Spät", stamp))")
+    }
+
+    /// Everything was read elsewhere: the late answer says so, and the button goes.
+    func testALateAnswerWithNothingNewTakesTheButtonAway() throws {
+        let late = try lateRoom("Spätgelesen", readUpTo: Self.lateCount)
+        let app = late.app, stamp = late.stamp
+        XCTAssertTrue(waitFor(45) { !app.buttons["room.firstNew"].exists && self.visible(app, "Spät", Self.lateCount, stamp) },
+                      "Zum ersten Neuen stays with nothing new, \(shown(app, "Spät", stamp))")
+        sleep(3)
+        XCTAssertFalse(app.buttons["room.firstNew"].exists, "Zum ersten Neuen came back with nothing new")
+    }
+
+    /// The first unread message already stands whole on screen at the end: the late answer moves
+    /// nothing, the button goes, and what shows is read (C31).
+    func testALateAnswerWithTheFirstNewInSightOnlyReads() throws {
+        let late = try lateRoom("Spätsichtbar", readUpTo: Self.lateCount - 2)
+        let app = late.app, stamp = late.stamp
+        XCTAssertTrue(waitFor(30) { self.visible(app, "Spät", Self.lateCount, stamp) }, "the room did not open at its end, \(shown(app, "Spät", stamp))")
+        let top = topmost(app, "Spät", stamp, strict: true)
+        XCTAssertNotNil(top, "no message of the room on screen")
+        XCTAssertTrue(waitFor(45) { !app.buttons["room.firstNew"].exists }, "Zum ersten Neuen stays with the first new message in sight")
+        XCTAssertEqual(topmost(app, "Spät", stamp, strict: true), top, "the list moved although the first new message was in sight")
+        XCTAssertTrue(waitFor(30) { (try? late.me.receiptsCover(late.ids[Self.lateCount - 1], in: late.room, thread: nil)) == true },
+                      "what stood on screen was not read")
+    }
+
     // MARK: - Helpers
+
+    /// A late room's messages: so many that the first new one (16) stands out of sight when the
+    /// room opens at its end, 40 on an iPhone and 70 on the taller iPad.
+    private static var lateCount: Int { UIDevice.current.userInterfaceIdiom == .pad ? 70 : 40 }
+
+    /// `lateCount` messages, read up to `readUpTo` elsewhere; the app alone behind a proxy that holds the
+    /// lookup of the read position (/context) longer than the room waits for it.
+    private func lateRoom(_ word: String, readUpTo: Int = 15) throws
+        -> (app: XCUIApplication, me: TestServer, room: String, ids: [String], stamp: Int) {
+        guard let base = ProcessInfo.processInfo.environment["IPHONEBLOG_TEST_HOMESERVER"] else { throw XCTSkip("no server") }
+        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
+        addTeardownBlock { me.signOut(); other.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let room = try makeRoom("\(word) \(stamp)", me: me, other: other)
+        var ids: [String] = []
+        for n in 1...Self.lateCount { ids.append(try other.send("Spät \(n) \(stamp)", in: room)) }
+        try me.readReceipt(ids[readUpTo - 1], in: room, thread: nil)
+        let proxy = try CuttableProxy(to: base)
+        // A kept session keeps the server it signed in with: the app signs out first and in again
+        // through this proxy, and at the end signs out while the proxy still answers, then in
+        // again without it, so the next test inherits no session on a proxy that is gone.
+        signOut()
+        addTeardownBlock { @MainActor in
+            self.signOut()
+            proxy.stop()
+            let again = TestApp.launch(["IPHONEBLOG_START_TAB": "chat"], fresh: true)
+            XCTAssertTrue(again.buttons["room-send_button"].waitForExistence(timeout: 120) || again.tabBars.firstMatch.exists, "not signed in again")
+            again.terminate()
+        }
+        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_HOMESERVER": proxy.url],
+                                 fresh: true)
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "not signed in through the proxy")
+        // The sign-in at launch forgets a start room given at launch, and #one opens its first
+        // room: this room opens by the start link once the app is signed in, with the lookup held.
+        proxy.delay("/context/", by: 9)
+        SharedApp.open(app, start: ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
+        if UIDevice.current.userInterfaceIdiom == .pad, !waitFor(20, { !self.onScreen(app, "Spät", stamp).isEmpty }) {
+            openInFoyer(app, "\(word) \(stamp)")
+        }
+        XCTAssertTrue(waitFor(60) { !self.onScreen(app, "Spät", stamp).isEmpty },
+                      "the room \(word) did not open with its messages")
+        return (app, me, room, ids, stamp)
+    }
+
+    /// The app without a session, as LateRoomsUITests leaves it before its proxy stops.
+    private func signOut() {
+        let out = TestApp.launch(["IPHONEBLOG_SIGNED_OUT": "1"], member: false, fresh: true)
+        // The iPad's signed-out layout has no tab bar: only that the app runs counts here.
+        XCTAssertTrue(out.wait(for: .runningForeground, timeout: 30), "the signed-out app did not start")
+        sleep(2)
+    }
+
+    /// The iPad's Foyer keeps the room it shows: the test's room is tapped in its column,
+    /// scrolled to first (a list gives no element for rows out of sight).
+    private func openInFoyer(_ app: XCUIApplication, _ name: String) {
+        let entry = app.descendants(matching: .any)["foyer.room.\(name)"].firstMatch
+        let first = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'foyer.room.'")).firstMatch
+        guard first.waitForExistence(timeout: 30) else { return }
+        for _ in 0..<12 where !entry.exists {
+            let x = first.frame.midX / app.frame.width
+            app.coordinate(withNormalizedOffset: .init(dx: x, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: x, dy: 0.35)))
+        }
+        if entry.exists { entry.tap() }
+    }
 
     private func makeRoom(_ name: String, me: TestServer, other: TestServer) throws -> String {
         let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
@@ -169,45 +316,62 @@ final class ReadPositionUITests: XCTestCase {
     }
 
     /// The messages "<word> N <stamp>" on screen between the header and the composer, top first,
-    /// from one snapshot of the app (one query, not one per element: that took hours).
-    private func onScreen(_ app: XCUIApplication, _ word: String, _ stamp: Int) -> [(number: Int, frame: CGRect)] {
+    /// from one snapshot of the app (one query, not one per element: that took hours). The bottom
+    /// edge is the composer's top, read from the same snapshot: it grows as one writes and the
+    /// keyboard moves it, and on the iPad no tab bar lies below it (a fixed margin dropped the
+    /// newest row there).
+    private func onScreen(_ app: XCUIApplication, _ word: String, _ stamp: Int, strict: Bool = false) -> [(number: Int, frame: CGRect)] {
         guard let root = try? app.snapshot() else { return [] }
         let window = app.windows.firstMatch.frame
         let pattern = try? NSRegularExpression(pattern: "\\b\(word) (\\d+) \(stamp)")
-        var found: [Int: CGRect] = [:]
+        var rows: [Int: CGRect] = [:]
+        var composer: CGRect?
         func walk(_ node: XCUIElementSnapshot) {
             let label = node.label
+            // The composer itself, by its identifier (a room's and a thread's alike), not any text
+            // view: the timeline runs on behind the glass composer.
+            if node.elementType == .textView, node.identifier == "room-message_composer", window.intersects(node.frame),
+               node.frame.minY > (composer?.minY ?? -.infinity) {
+                composer = node.frame
+            }
             if node.elementType == .other, label.contains(" \(stamp)"),
                let match = pattern?.firstMatch(in: label, range: NSRange(label.startIndex..., in: label)),
                let range = Range(match.range(at: 1), in: label), let number = Int(label[range]),
-               node.frame.minY > window.minY + 120, node.frame.maxY < window.maxY - 120 {
-                if found[number].map({ node.frame.height < $0.height }) ?? true { found[number] = node.frame }
+               node.frame.minY > window.minY + 120 {
+                if rows[number].map({ node.frame.height < $0.height }) ?? true { rows[number] = node.frame }
             }
             node.children.forEach(walk)
         }
         walk(root)
-        return found.map { (number: $0.key, frame: $0.value) }.sorted { $0.frame.minY < $1.frame.minY }
+        // While a test still waits for its room nothing counts; a check that does not wait fails.
+        guard let bottom = composer?.minY else {
+            if strict { XCTFail("no composer on screen to tell where the list ends") }
+            return []
+        }
+        // By its middle: a row's frame reaches a little below its text, into the composer's margin.
+        return rows.filter { $0.value.midY < bottom }
+            .map { (number: $0.key, frame: $0.value) }.sorted { $0.frame.minY < $1.frame.minY }
     }
 
-    private func topmost(_ app: XCUIApplication, _ word: String, _ stamp: Int) -> Int? {
-        onScreen(app, word, stamp).first?.number
+    private func topmost(_ app: XCUIApplication, _ word: String, _ stamp: Int, strict: Bool = false) -> Int? {
+        onScreen(app, word, stamp, strict: strict).first?.number
     }
 
     /// C19: the first new message in the upper half, the last read one above it, little before that.
-    private func opensAt(_ app: XCUIApplication, _ word: String, firstNew: Int, _ stamp: Int) -> Bool {
-        let rows = onScreen(app, word, stamp)
+    private func opensAt(_ app: XCUIApplication, _ word: String, firstNew: Int, _ stamp: Int, strict: Bool = false) -> Bool {
+        let rows = onScreen(app, word, stamp, strict: strict)
         guard let new = rows.first(where: { $0.number == firstNew }), rows.contains(where: { $0.number == firstNew - 1 }),
               let top = rows.first?.number else { return false }
         return top >= firstNew - 3 && new.frame.minY < app.windows.firstMatch.frame.midY
     }
 
-    private func visible(_ app: XCUIApplication, _ word: String, _ number: Int, _ stamp: Int) -> Bool {
-        onScreen(app, word, stamp).contains { $0.number == number }
+    private func visible(_ app: XCUIApplication, _ word: String, _ number: Int, _ stamp: Int, strict: Bool = false) -> Bool {
+        onScreen(app, word, stamp, strict: strict).contains { $0.number == number }
     }
 
     /// What is on screen, for a failure message.
     private func shown(_ app: XCUIApplication, _ word: String, _ stamp: Int) -> String {
-        "on screen: \(onScreen(app, word, stamp).map(\.number))"
+        app.textViews.firstMatch.exists ? "on screen: \(onScreen(app, word, stamp).map(\.number))" : "no composer on screen"
     }
 
     /// Polls until the condition holds or the deadline passes, by the clock, not by tries.
