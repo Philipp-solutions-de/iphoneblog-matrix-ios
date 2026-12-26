@@ -127,9 +127,12 @@ night on `main`, on one iPad simulator, one shard, on our own Macs only: `[self-
 never GitHub's hosted runners (Thorsten, 2026-12-15). One job builds and tests; its id is `test`
 so the runner hook takes a simulator slot for it. The simulator is "iPad (<DEVICE_NAME>)", with its
 own golden simulator beside the instance's iPhone. Slots 21:47, 00:47 and 03:47 UTC, 2.5 hours
-after nightly.yml's; a slot skips when `main` already passed an iPad run or an iPad run started in
-the last 20 hours. A red scheduled run opens or updates one issue labelled `ipad-failure`. The
-job's summary gives its Mac time.
+after nightly.yml's. `scripts/ci-ipad-due.py` skips a slot when the iPad tests passed on `main`'s
+commit or ran in the last 20 hours; the run is green then, and a notice on its page names the
+reason. It asks for the job "iPad tests" and not for the run's result, because a slot that skips
+is a green run too. Its tests: `scripts/test-ci-ipad-due.sh`. A red scheduled run opens or updates
+one issue labelled `ipad-failure`, which names the failed step or says that no Mac took the job.
+The job's summary gives its Mac time.
 
 ## Test shards
 

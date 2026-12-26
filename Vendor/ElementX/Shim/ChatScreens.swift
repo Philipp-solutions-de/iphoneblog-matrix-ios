@@ -553,7 +553,7 @@ private struct ChatRoomScreen: View {
                 .accessibilityIdentifier("room.floatingDate")
                 // Below a bar floating over the timeline (the #one room bar), not behind it
                 // (ios#457): the timeline runs on under that bar, its top is the screen's.
-                .padding(.top, floatingBarHeight > 0 ? floatingBarHeight + 8 : 13)
+                .padding(.top, ChatTimelineTop.date(floatingBar: floatingBarHeight))
             }
             .overlay(alignment: .bottom) {
                 // Tweetbot's way (Thorsten, 2026-11-19): the room opens where the reader stopped;

@@ -83,11 +83,8 @@ final class ChatSession: ObservableObject, ChatHost {
     }
     private var membershipRetry: Task<Void, Never>?
 
-    // The REST calls' state (ChatSession+REST): their backoff, and the one token refresh that
-    // callers at the same time share.
     /// The app's own calls' backoff (ChatSession+REST).
     var apiPause = RequestPause()
-    var refreshing: Task<Void, Never>?
 
     /// New messages the SDK does not count: behind a reaction, an edit or a thread reply (hub#148).
     private(set) lazy var hiddenNews = HiddenNewsFinder(rooms: rooms, me: userID, send: { [weak self] body in
@@ -137,8 +134,8 @@ final class ChatSession: ObservableObject, ChatHost {
             // The send queue reports how far an upload is; the message row shows it as a bar.
             client.enableSendQueueUploadProgress(enable: true)
             // Offline mode: on a network error or a server that is down, the SDK waits and
-            // reconnects by itself, with backoff, instead of stopping for good (testers: "die App
-            // aktualisiert sich nicht, ich muss sie abschiessen").
+            // reconnects by itself, with backoff, instead of stopping for good: the app showed
+            // nothing new until a tester killed it.
             let service = try await client.syncService().withOfflineMode().finish()
             syncService = service
             stateHandle = service.state(listener: SyncStateObserver { [weak self] state in
@@ -731,8 +728,17 @@ final class ChatSession: ObservableObject, ChatHost {
 
     // MARK: - ChatHost
 
+    /// ChatKit opens only roots: the Threads list, a thread's card in its room (the room's timeline
+    /// shows no replies) and "Threads mit Neuem".
     func openThread(roomID: String, rootEventID: String) {
+        noteThreadRoot(rootEventID, in: roomID)
         router.open(.thread(.init(roomID: roomID, rootEventID: rootEventID)))
+    }
+
+    /// `eventID` is a thread's root, as a place that names only roots says: its thread then opens
+    /// without asking the server first, also without a connection after a restart (ios#560).
+    func noteThreadRoot(_ eventID: String, in roomID: String) {
+        threadRelations[roomID + "|" + eventID] = .some(nil)
     }
 
     func openUser(userID: String) {
@@ -814,13 +820,25 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// nil: the server could not be asked. .some(nil): the event is in no thread. .some(root):
     /// a reply in the thread of `root`.
+    /// An event's relation never changes, so each answer is asked once per session. A thread
+    /// opened before then opens without a connection: its screen waits for this answer, and
+    /// without one it asked again for 30 s behind a spinner (ios#560).
     func threadRelation(of eventID: String, in roomID: String) async -> String?? {
+        let key = roomID + "|" + eventID
+        if let known = threadRelations[key] { return .some(known) }
         guard let data = try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(eventID))"),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        guard let relates = (json["content"] as? [String: Any])?["m.relates_to"] as? [String: Any],
-              relates["rel_type"] as? String == "m.thread" else { return .some(nil) }
-        return .some(relates["event_id"] as? String)
+        var root: String?
+        if let relates = (json["content"] as? [String: Any])?["m.relates_to"] as? [String: Any],
+           relates["rel_type"] as? String == "m.thread" {
+            root = relates["event_id"] as? String
+        }
+        threadRelations[key] = .some(root)
+        return .some(root)
     }
+
+    /// The answers of `threadRelation`, by room and event: .some(nil) for an event in no thread.
+    private var threadRelations: [String: String?] = [:]
 
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
         router.isOnScreen(roomID: roomID, threadRootEventID: threadRootEventID)

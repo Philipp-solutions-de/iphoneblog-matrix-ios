@@ -231,6 +231,228 @@ final class ProgressSyncTests: XCTestCase {
         XCTAssertTrue(progress.pending.isEmpty)
     }
 
+    // MARK: An expired token
+
+    /// The service answering 401 to every token but "new".
+    private func expired(_ request: URLRequest) -> (Int, Data) {
+        guard request.value(forHTTPHeaderField: "Authorization") == "Bearer new" else { return (401, Data()) }
+        return request.httpMethod == "DELETE" ? (204, Data()) : (200, json(["items": [:], "now": 1]))
+    }
+
+    private func use(_ refresh: @escaping TokenRetry.Refresh, in sync: ProgressSync) {
+        sync.account = { .init(base: URL(string: "https://matrix.example")!, token: "old", user: "@a:example", refresh: refresh) }
+    }
+
+    private func positions(_ body: Data?) throws -> [String: Double] {
+        let sent = try JSONDecoder().decode([String: [String: ProgressWire.Item]].self, from: XCTUnwrap(body))
+        return try XCTUnwrap(sent["items"]).mapValues(\.pos)
+    }
+
+    func testAnExpiredTokenIsRefreshedAndThePlacesGoUpAtOnce() async throws {
+        let (progress, sync) = make()
+        progress.record("v", position: 100, duration: 1000)
+        use({ _ in .fresh("new") }, in: sync)
+        ProgressStub.handler = { self.expired($0) }
+        await sync.push()
+        XCTAssertEqual(ProgressStub.requests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer old", "Bearer new"])
+        XCTAssertEqual(try positions(ProgressStub.bodies.last), ["v": 100])
+        XCTAssertTrue(progress.pending.isEmpty)
+    }
+
+    /// The GET and the DELETE take the same way.
+    func testAnExpiredTokenDoesNotHoldBackTheDeleteOrTheFetch() async {
+        let (_, sync) = make()
+        use({ _ in .fresh("new") }, in: sync)
+        ProgressStub.handler = { self.expired($0) }
+        let confirmed = await sync.deleteAll()
+        XCTAssertTrue(confirmed)
+        await sync.sync()
+        XCTAssertEqual(ProgressStub.requests.map(\.httpMethod), ["DELETE", "DELETE", "GET", "GET"])
+    }
+
+    /// Neither a refusal nor no answer loses a place: it stays here and goes up later, as it is then.
+    func testWithoutAFreshTokenThePlacesWaitAndTheNewestGoesUp() async throws {
+        for outcome in [TokenRetry.Refreshed.noAnswer, .refused] {
+            defaults.removePersistentDomain(forName: "ProgressSyncTests")
+            ProgressStub.reset()
+            let (progress, sync) = make()
+            progress.record("v", position: 100, duration: 1000)
+            use({ _ in outcome }, in: sync)
+            ProgressStub.handler = { self.expired($0) }
+            await sync.push()
+            XCTAssertEqual(ProgressStub.requests.count, 1, "\(outcome)")
+            XCTAssertEqual(progress.pending, ["v"], "\(outcome)")
+            XCTAssertEqual(progress.entry("v")?.position, 100, "\(outcome)")
+            clock += 16
+            progress.record("v", position: 140, duration: 1000)
+            use({ _ in .fresh("new") }, in: sync)
+            await sync.push()
+            XCTAssertEqual(try positions(ProgressStub.bodies.last), ["v": 140], "\(outcome)")
+            XCTAssertTrue(progress.pending.isEmpty, "\(outcome)")
+        }
+    }
+
+    /// The player moves on while the token is refreshed: the request goes out with the older
+    /// place, and the newer one still follows.
+    func testAPlaceFromDuringTheRefreshIsNotLost() async throws {
+        let (progress, sync) = make()
+        progress.record("v", position: 100, duration: 1000)
+        use({ _ in
+            await MainActor.run { self.clock += 1; progress.record("v", position: 120, duration: 1000) }
+            return .fresh("new")
+        }, in: sync)
+        ProgressStub.handler = { request in
+            guard request.value(forHTTPHeaderField: "Authorization") == "Bearer new" else { return (401, Data()) }
+            // The service answers with what it stored.
+            return (200, ProgressStub.bodies.last ?? Data())
+        }
+        await sync.push()
+        XCTAssertEqual(progress.entry("v")?.position, 120, "the older place came back")
+        XCTAssertEqual(progress.pending, ["v"])
+        await sync.push()
+        XCTAssertEqual(try positions(ProgressStub.bodies.last), ["v": 120])
+        XCTAssertTrue(progress.pending.isEmpty)
+    }
+
+    /// "Wiedergabeverlauf löschen" while a request waits for its token: the places do not go up again.
+    func testPlacesDeletedDuringTheRefreshStayDeleted() async {
+        let (progress, sync) = make()
+        progress.record("v", position: 100, duration: 1000)
+        use({ _ in
+            if ProgressStub.requests.count == 1 { _ = await sync.deleteAll() }
+            return .fresh("new")
+        }, in: sync)
+        ProgressStub.handler = { self.expired($0) }
+        await sync.push()
+        XCTAssertEqual(ProgressStub.requests.map(\.httpMethod), ["PUT", "DELETE", "DELETE"])
+        XCTAssertNil(progress.entry("v"))
+        XCTAssertTrue(progress.pending.isEmpty)
+    }
+
+    // MARK: Two accounts on one device (ios#594)
+
+    /// `user` signs in, with a token of their own name.
+    private func signIn(_ user: String, _ sync: ProgressSync) {
+        sync.account = { .init(base: URL(string: "https://matrix.example")!, token: user, user: "@\(user):example") }
+    }
+
+    /// What went out: "DELETE a" is a deletion with a's token.
+    private var sent: [String] {
+        ProgressStub.requests.map { "\($0.httpMethod ?? "") \($0.value(forHTTPHeaderField: "Authorization")?.dropFirst(7) ?? "")" }
+    }
+
+    private func answer(_ request: URLRequest) -> (Int, Data) {
+        request.httpMethod == "DELETE" ? (204, Data()) : (200, json(["items": [:], "now": 1]))
+    }
+
+    func testAWaitingDeletionNeverGoesOutForTheNextAccount() async {
+        let (_, sync) = make()
+        signIn("a", sync)
+        ProgressStub.handler = { _ in (503, Data()) }
+        let confirmed = await sync.deleteAll()
+        XCTAssertFalse(confirmed)
+        ProgressStub.reset()
+        ProgressStub.handler = { self.answer($0) }
+        signIn("b", sync)
+        clock += 3600
+        await sync.sync()
+        XCTAssertEqual(sent, ["GET b"])
+    }
+
+    func testUnsentPlacesNeverGoToTheNextAccount() async {
+        let (progress, sync) = make()
+        signIn("a", sync)
+        ProgressStub.handler = { _ in (503, Data()) }
+        progress.record("v", position: 100, duration: 1000)
+        progress.record("card-x", position: 10, duration: 60)
+        await sync.push()
+        ProgressStub.reset()
+        ProgressStub.handler = { self.answer($0) }
+        signIn("b", sync)
+        clock += 3600
+        await sync.sync()
+        XCTAssertEqual(sent, ["GET b"])
+        XCTAssertNil(progress.entry("v"), "b sees a's place")
+        XCTAssertNotNil(progress.entry("card-x"), "a card's video belongs to the device")
+    }
+
+    func testAnAccountThatComesBackGetsItsPlacesAndItsDeletion() async throws {
+        let (progress, sync) = make()
+        signIn("a", sync)
+        ProgressStub.handler = { _ in (503, Data()) }
+        _ = await sync.deleteAll()
+        progress.record("after", position: 100, duration: 1000)
+        ProgressStub.handler = { self.answer($0) }
+        signIn("b", sync)
+        clock += 3600
+        await sync.sync()
+        progress.record("b", position: 200, duration: 1000)
+        await sync.push()
+        ProgressStub.reset()
+        ProgressStub.handler = { self.answer($0) }
+        // The app was closed in between.
+        let (later, laterSync) = make()
+        signIn("a", laterSync)
+        await laterSync.sync()
+        XCTAssertEqual(sent, ["DELETE a", "GET a", "PUT a"])
+        XCTAssertEqual(try positions(ProgressStub.bodies.last), ["after": 100])
+        XCTAssertEqual(later.label("after"), "Weiter ab 1:40")
+        XCTAssertNil(later.entry("b"), "a sees b's place")
+        // Sent once.
+        await laterSync.sync()
+        XCTAssertEqual(sent.last, "GET a")
+    }
+
+    /// The first start after the update: whose the old marker is, nobody knows, so it goes. The
+    /// places stay and go to the account signed in.
+    func testTheUpdateDropsTheOldMarkerAndKeepsThePlaces() async throws {
+        defaults.set(json(["v": ["position": 100.0, "duration": 1000.0, "finished": false, "at": 1_764_929_000_000.0],
+                           "sent": ["position": 50.0, "duration": 1000.0, "finished": false, "at": 1_764_928_000_000.0]]), forKey: "one.playback")
+        defaults.set(["v"], forKey: "one.playback.pending")
+        defaults.set(true, forKey: "one.playback.seeded")
+        defaults.set(true, forKey: "one.playback.deleteAll")
+        let (progress, sync) = make(signedIn: false)
+        await sync.sync()
+        XCTAssertTrue(ProgressStub.requests.isEmpty)
+        XCTAssertEqual(progress.label("v"), "Weiter ab 1:40")
+        ProgressStub.handler = { self.answer($0) }
+        signIn("a", sync)
+        await sync.sync()
+        XCTAssertEqual(sent, ["GET a", "PUT a"])
+        XCTAssertEqual(try positions(ProgressStub.bodies.last), ["v": 100])
+        XCTAssertEqual(progress.label("v"), "Weiter ab 1:40")
+        XCTAssertEqual(progress.label("sent"), "Weiter ab 0:50")
+    }
+
+    /// The account changes while a request is out: the answer is not the new account's.
+    func testAnAnswerForTheLastAccountIsNotTheNextOnes() async {
+        let (progress, sync) = make()
+        signIn("a", sync)
+        ProgressStub.handler = { request in
+            guard request.value(forHTTPHeaderField: "Authorization") == "Bearer a" else { return self.answer(request) }
+            Self.trigger { self.signIn("b", sync); progress.use("@b:example") }
+            return (200, self.json(["now": 1, "items": ["theirs": ["pos": 600, "dur": 1200, "done": false, "at": 1_764_929_500_000]]]))
+        }
+        await sync.sync()
+        XCTAssertNil(progress.entry("theirs"), "b got a's place")
+        // b's own fetch follows at once.
+        XCTAssertEqual(sent, ["GET a", "GET b"])
+    }
+
+    /// A player of the last account that is still there saves nothing for the next one.
+    func testAPlayerOfTheLastAccountSavesNothingForTheNext() {
+        let (progress, _) = make(signedIn: false)
+        progress.use("@a:example")
+        progress.record("v", position: 100, duration: 1000)
+        let player = EpisodePlayer(videoID: "v", durationS: 1000, captions: nil, progress: progress, resolveFile: { nil })
+        progress.use("@b:example")
+        player.record()
+        XCTAssertNil(progress.entry("v"))
+        XCTAssertTrue(progress.pending.isEmpty)
+        progress.use("@a:example")
+        XCTAssertEqual(progress.entry("v")?.position, 100)
+    }
+
     /// Starts `work` on the main actor from the stub's thread and gives it time to queue
     /// itself before the stub answers.
     nonisolated private static func trigger(_ work: @escaping @MainActor () async -> Void) {

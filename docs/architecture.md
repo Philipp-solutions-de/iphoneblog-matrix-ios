@@ -235,7 +235,10 @@ which every screen reads; `ProgressSync` carries it to the progress service on t
 `/_iphoneblog/v1/progress`, with the Matrix token: `GET ?since=` on launch, on opening #one and
 in the foreground, `PUT` of the pending keys every 15 s while playing and at once on pause,
 seek, the end, closing and the background; the newer `at` wins. Signed out, or while the
-service does not answer, the places stay on the device and go up later. A start counts from
+service does not answer, the places stay on the device and go up later. The places, and a
+deletion that waits for the service, belong to the account: another one on the device starts
+empty and sends neither, and one that comes back gets its places back (`PlaybackProgress.use`,
+ios#594). A start counts from
 5 s, "Gesehen" from 95 %, as on the web. Ich → #one → "Wiedergabeverlauf löschen" sends
 `DELETE`. Card videos in the Blog stay on the device.
 
@@ -308,7 +311,10 @@ MAS (502, 503, reset, timeout) it reports the same "unknown token" as a revoked 
 `AuthGuard` checks every such report: one SDK request (refreshing on the way), then whoami. The
 session ends only when MAS refuses the refresh token (invalid_grant) or the server refuses the
 token three times in a row while MAS answers; anything else keeps the session and checks again
-after 2, 4, 8 … 60 s. Our own calls retry once after a successful check. Every hand-built Matrix
+after 2, 4, 8 … 60 s. Our own calls retry once after a successful check.
+The website's routes (episodes, video feed, Blog files), the playback progress and the profile
+picture's upload use the same check (`TokenRetry`): a 401
+whose refresh got no answer is a lost connection, never "signed out" (ios#579). Every hand-built Matrix
 call (the app's `ChatSession.api` and `.call`, ChatKit's thread list and read start, the
 notification extension) goes through one helper, `MatrixREST` (ios#399): it writes IDs into the
 path, adds the token and returns that call's own status; ChatKit's calls do not retry yet. Concurrent errors

@@ -61,6 +61,16 @@ struct RedDotsRig {
         return (room, name)
     }
 
+    /// The room is no longer one of #one's: taken out of the space, as when a room leaves #one.
+    /// A #one room the member leaves is joined again at the app's next start (ChatSession joins
+    /// every room of the space), so a room the member has left for good is one of these.
+    func dropFromOne(_ test: XCTestCase, _ room: String) throws {
+        let tester = try TestServer.signIn(1)
+        defer { tester.signOut() }
+        let space = try tester.resolve(test.env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
+        try tester.removeChild(room, fromSpace: space)
+    }
+
     /// Signed in as the member; `inRoom`: in the room, else where the rooms are listed.
     /// `through`: the proxy the test can cut. `extra` wins over the rest.
     func launch(inRoom: Bool = false, through proxy: CuttableProxy? = nil, extra: [String: String] = [:]) -> XCUIApplication {

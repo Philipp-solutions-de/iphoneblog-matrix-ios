@@ -23,7 +23,12 @@ final class AppModel: ObservableObject {
                 DiscussionStore.shared.refresh = session.tokenRefresh
                 // The people this account blocked leave the public comment lists too (ios#490).
                 Task { await SessionModeration(session: session).refreshBlockedComments() }
-                // Playback progress goes to the account's progress service (ADR-0001 §7).
+                // Playback progress goes to the account's progress service (ADR-0001 §7). Another
+                // account's episode stops first and saves its place there (ios#594).
+                if PlaybackProgress.shared.owner != session.userID {
+                    EpisodePlayers.shared.stopAll()
+                    PlaybackProgress.shared.use(session.userID)
+                }
                 ProgressSync.shared.account = { [weak session] in session?.progressAccount() }
                 Task { await ProgressSync.shared.sync() }
                 // The episode list from the start (the kept page at once, then the route), so

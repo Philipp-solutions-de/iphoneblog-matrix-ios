@@ -27,7 +27,7 @@ protocol VideoFeedSource: Sendable {
 struct LiveVideoFeedSource: VideoFeedSource {
     let token: @Sendable () async -> String?
     /// A fresh token after a 401, once (#328).
-    var refresh: TokenRetry.Refresh = { _ in nil }
+    var refresh: TokenRetry.Refresh = { _ in .refused }
 
     static var endpoint: URL? { LiveEpisodesSource.blogEndpoint(path: "/wp-json/iphoneblog/v1/one/feed") }
 
@@ -77,7 +77,7 @@ final class VideoFeedModel: ObservableObject {
 
     /// The source the app uses: a fixed address in debug runs that ask for it, else the route.
     static func source(token: @escaping @Sendable () async -> String?,
-                       refresh: @escaping TokenRetry.Refresh = { _ in nil }) -> VideoFeedSource {
+                       refresh: @escaping TokenRetry.Refresh = { _ in .refused }) -> VideoFeedSource {
         #if DEBUG
         if TestSwitches.isOn("IPHONEBLOG_VIDEO_FEED_FIXTURE") { return FixtureVideoFeedSource() }
         #endif

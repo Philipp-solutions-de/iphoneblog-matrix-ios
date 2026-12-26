@@ -266,12 +266,22 @@ public final class ChatJump {
 
     /// The hold ends.
     private func letGo() {
-        if let target, !hasLanded { ChatJumpLight.shared.land(on: target) }
+        if let target, !hasLanded, isOnScreen(target) { ChatJumpLight.shared.land(on: target) }
         target = nil
         holdEnd?.cancel()
         holdEnd = nil
         sizeChanges = nil
         takePlace = nil
+    }
+
+    /// At least half of the message, or half of what the bars leave free, shows. One the glide did
+    /// not reach stays dark: scrolled to seconds later, it would still light up.
+    private func isOnScreen(_ eventID: String) -> Bool {
+        guard let tableView, let indexPath = indexPath(eventID) else { return false }
+        let row = tableView.rectForRow(at: indexPath), covered = bars()
+        let bottom = tableView.contentOffset.y + covered.bottom
+        let top = tableView.contentOffset.y + tableView.bounds.height - covered.top
+        return min(row.maxY, top) - max(row.minY, bottom) >= min(row.height, top - bottom) / 2
     }
 
     private func land() {
@@ -334,12 +344,20 @@ public final class ChatJumpLight {
     public private(set) var landing: Landing?
     /// Each lit message's last landing: several new ones light up together (C21).
     private var landings: [String: Landing] = [:]
+    /// When the light of a landing began, by its number, in each list that shows the message.
+    @ObservationIgnored private var begun: [Int: [ObjectIdentifier: Date]] = [:]
+
+    /// How long a light lasts: it comes, stays and goes.
+    private nonisolated static let rises = 0.15, stays = 0.6, fades = 1.0
+    nonisolated static let length = rises + stays + fades
+    /// A row can be drawn late: a busy device took 1.4 s (ios#584). After this the reader is elsewhere.
+    private static let patience = 10.0
 
     #if DEBUG
     /// UI tests: how often each message has lit up on screen, since the light itself is gone
     /// before a test can look (MainView, C21).
     public private(set) var lit: [String: Int] = [:]
-    func didLight(_ eventID: String) { lit[eventID, default: 0] += 1 }
+    private func didLight(_ eventID: String) { lit[eventID, default: 0] += 1 }
     #else
     /// The app can be built with DEBUG and this package without it (the Perf configuration).
     public var lit: [String: Int] { [:] }
@@ -350,17 +368,35 @@ public final class ChatJumpLight {
     public func land(on eventID: String, at date: Date = .now) {
         let new = Landing(eventID: eventID, number: (landing?.number ?? 0) + 1, date: date)
         landing = new
-        landings = landings.filter { date.timeIntervalSince($0.value.date) < 1 }
+        landings = landings.filter { isOpen($0.value, at: date) }
         landings[eventID] = new
+        let numbers = Set(landings.values.map(\.number))
+        begun = begun.filter { numbers.contains($0.key) }
     }
 
     public func landing(on eventID: String) -> Landing? { landings[eventID] }
 
-    /// Whether the row of this event lights up now: only for a jump that has just arrived. `seen`
-    /// is the last landing the row lit up for.
-    public nonisolated static func lights(_ landing: Landing?, eventID: String, seen: Int?, now: Date = .now) -> Bool {
-        guard let landing, landing.eventID == eventID, landing.number != seen else { return false }
-        return now.timeIntervalSince(landing.date) < 1
+    /// When the light of this message began in this list; nil when its row stays dark. The first row
+    /// that asks begins it, however late it is drawn. Another cell that shows the same message
+    /// meanwhile goes on with that light, it does not begin one of its own (ios#584).
+    func begins(on eventID: String, in list: ObjectIdentifier, at now: Date = .now) -> Date? {
+        guard let landing = landings[eventID], isOpen(landing, at: now) else { return nil }
+        if let date = begun[landing.number]?[list] { return date }
+        begun[landing.number, default: [:]][list] = now
+        #if DEBUG
+        didLight(eventID)
+        #endif
+        return now
+    }
+
+    /// A light that has begun is over with its fading: scrolled back to later, the row stays dark.
+    private func isOpen(_ landing: Landing, at now: Date) -> Bool {
+        if let first = begun[landing.number]?.values.min() { return now.timeIntervalSince(first) < Self.length }
+        return now.timeIntervalSince(landing.date) < Self.patience
+    }
+
+    nonisolated static func strength(after time: TimeInterval) -> Double {
+        min(max(0, time / rises), 1, max(0, (length - time) / fades))
     }
 }
 
@@ -371,16 +407,17 @@ public final class ChatJumpLight {
 /// the same view.
 struct ChatJumpFlash: ViewModifier {
     let eventID: String?
-    /// The landing that is lighting up now, and the last one that did.
-    @State private var lit: Int?
-    @State private var seen: Int?
+    /// The list the row stands in: on iPad a room and its thread can show the same message.
+    let list: ObjectIdentifier
+    /// The cell shows one message after another; the light belongs to one of them.
+    @State private var light: (eventID: String, began: Date)?
 
     func body(content: Content) -> some View {
         content
             .background {
-                if let lit {
-                    ChatJumpGlow { self.lit = nil }
-                        .id(lit)
+                if let light, light.eventID == eventID {
+                    ChatJumpGlow(began: light.began) { self.light = nil }
+                        .id(light.began)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -390,37 +427,23 @@ struct ChatJumpFlash: ViewModifier {
     }
 
     private func lightUp() {
-        guard let eventID else { return }
-        let landing = ChatJumpLight.shared.landing(on: eventID)
-        guard ChatJumpLight.lights(landing, eventID: eventID, seen: seen) else { return }
-        seen = landing?.number
-        lit = landing?.number
-        #if DEBUG
-        ChatJumpLight.shared.didLight(eventID)
-        #endif
+        guard let eventID, let began = ChatJumpLight.shared.begins(on: eventID, in: list) else { return }
+        light = (eventID, began)
     }
 }
 
 private struct ChatJumpGlow: View {
+    let began: Date
     let hasFaded: () -> Void
-    @State private var flashes = 0
 
     var body: some View {
-        ChatKitStyle.current.colors.accentSoft
-            .keyframeAnimator(initialValue: 0.0, trigger: flashes) { view, strength in
-                view.opacity(strength)
-            } keyframes: { _ in
-                KeyframeTrack {
-                    LinearKeyframe(1, duration: 0.15)
-                    LinearKeyframe(1, duration: 0.6)
-                    LinearKeyframe(0, duration: 1)
-                }
-            }
-            .onAppear { flashes += 1 }
-            .task {
-                // The keyframes above, and a moment more.
-                try? await Task.sleep(for: .seconds(2))
-                if !Task.isCancelled { hasFaded() }
-            }
+        SwiftUI.TimelineView(.animation) { timeline in // Element X has one of its own
+            ChatKitStyle.current.colors.accentSoft
+                .opacity(ChatJumpLight.strength(after: timeline.date.timeIntervalSince(began)))
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(ChatJumpLight.length - Date.now.timeIntervalSince(began)))
+            if !Task.isCancelled { hasFaded() }
+        }
     }
 }

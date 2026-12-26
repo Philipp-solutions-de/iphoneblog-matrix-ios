@@ -53,6 +53,19 @@ final class UnansweredListUITests: XCTestCase {
         }, readsAll: true)
     }
 
+    /// Refused, a tug, then answered: the list stays, and "Zum ersten Neuen" shows. The reader scrolls up to
+    /// the first new reply by hand instead: from there on what shows is read, the rest stays new (hub#203, B22).
+    func testScrolledUpToTheFirstNewReplyWhatShowsIsRead() throws {
+        try open("up to the first by hand", count: 40, prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, proxy in
+            sleep(10)
+            app.drag(by: 40)
+            proxy.restore()
+            sleep(12)
+            // The missing ones may still be filled in above.
+            for _ in 1...15 where self.places(app, "Liste")[1] == nil { app.drag(by: 400) }
+        }, fromTheFirst: true)
+    }
+
     /// Up by hand, then "Zum Ende springen": the reader's own way to the end as well (C31).
     func testTheButtonToTheEndReadsAll() throws {
         try open("to the end by the button", prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
@@ -108,14 +121,14 @@ final class UnansweredListUITests: XCTestCase {
 
     /// `count`: 80 are more than a screen shows, and more than one page of the thread.
     private func open(_ what: String, staysOpen: Bool = false, count: Int = 80, after: Int = 30, prepare: (CuttableProxy) -> Void, shown: (CuttableProxy) -> Void,
-                      touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false) throws {
+                      touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false, fromTheFirst: Bool = false) throws {
         guard let base = env["IPHONEBLOG_TEST_HOMESERVER"], !base.isEmpty, let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
         let proxy = try newSession(through: base)
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
-        let label = "Liste \(Int.random(in: 10000...99999))"
+        let label = "Liste \(Int.random(in: 10000...99999))", trace = RowTrace()
         try XCUIApplication.makeOtherThread(me, anna, in: room)
         let root = try me.send(label, in: room)
         // Für dich keeps a thread that mentioned the reader, also once it is read. None of the new replies does.
@@ -123,7 +136,8 @@ final class UnansweredListUITests: XCTestCase {
 
         // Read once, so the phone holds the thread as it is.
         let launch = {
-            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou", "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
+            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou", "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_HOMESERVER": proxy.url,
+                                      "IPHONEBLOG_ROW_TRACE": trace.path], fresh: true)
             let forYou = app.tab("Für dich")
             XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
             forYou.tap()
@@ -159,10 +173,9 @@ final class UnansweredListUITests: XCTestCase {
         let tapped = Date()
         XCTAssertTrue(header.waitForExistence(timeout: 30), "Für dich opened no thread")
         shown(proxy)
-        var seen: Set<Int> = [], last: [Int] = [], touched: [Int: CGFloat] = [:], places: [Int: CGFloat] = [:]
+        var last: [Int] = [], touched: [Int: CGFloat] = [:], places: [Int: CGFloat] = [:]
         if let touch {
             sleep(3)
-            seen.formUnion(onScreen(app, label))
             touch(app, proxy)
             sleep(1)
             touched = self.places(app, label)
@@ -178,7 +191,16 @@ final class UnansweredListUITests: XCTestCase {
             }
             if now != last { note("\(what): \(String(format: "%.1f", Date().timeIntervalSince(tapped))) s: on screen \(range(now))") }
             last = now
-            seen.formUnion(now)
+        }
+        if fromTheFirst {
+            // Not what lies behind the reply field and the tab bar.
+            let field = app.textViews["Antworten…"].firstMatch.frame
+            last = self.places(app, label).filter { $0.value + 10 < field.minY }.keys.sorted()
+            XCTAssertEqual(last.first, 1, "\(what): the first new reply is not on screen: \(range(last))")
+            // The marks ask again ever later after the refusals: 5, 10, 20 s.
+            XCTAssertTrue(waitUntil(timeout: 60) { (try? me.receiptsCover(replies[0], in: room, thread: root)) == true },
+                          "\(what): the first new reply is on screen and stays new")
+            sleep(6) // without a question to the app: the trace shows whether the list moves by itself
         }
         attach(app, "after 25 s")
         let button = app.buttons["Zum ersten Neuen"].exists
@@ -207,11 +229,31 @@ final class UnansweredListUITests: XCTestCase {
             let middle = (low + high + 1) / 2
             if try me.receiptsCover(replies[middle - 1], in: room, thread: root) { low = middle } else { high = middle - 1 }
         }
-        let unseen = low == 0 ? [] : (1...low).filter { !seen.contains($0) }
-        note("\(what): read up to \(low) of \(count), of these never on screen: \(unseen.count); at the end on screen: \(range(last)); refused \(proxy.refusals)")
+        // Every frame since the start, not this test's looks: a reply can stand there between two of them.
+        let field = app.textViews["Antworten…"].firstMatch.frame
+        XCTAssertGreaterThan(field.minY, 200, "\(what): no field under the list")
+        let rests = trace.longestRest(from: app.frame.minY + 100, to: field.minY)
+        XCTAssertFalse(rests.isEmpty, "\(what): the app traced no rows")
+        let rest = { (number: Int) in rests[replies[number - 1]] ?? 0 }
+        let named = { (numbers: [Int]) in numbers.map { "Neu \($0): \(rest($0)) ms" }.joined(separator: ", ") }
+        note("\(what): rested on screen for less than a second: \(named((1...count).filter { 1..<1000 ~= rest($0) }))")
+        // The app reads where the list has rested for 200 ms (`ChatOpeningWait.pause`); the trace can miss one frame of it.
+        let unseen = low == 0 ? [] : (1...low).filter { rest($0) < 200 - 17 }
+        note("\(what): read up to \(low) of \(count), of these without 200 ms of rest on screen: \(unseen.count); at the end on screen: \(range(last)); refused \(proxy.refusals)")
         if readsAll { return XCTAssertEqual(low, count, "\(what): the end did not read") }
         if low == 0 { XCTAssertTrue(button, "\(what): no way to the first new reply") }
-        XCTAssertTrue(unseen.isEmpty, "\(what): read up to Neu \(low), never on screen: \(unseen.count) of them (\(range(unseen)))")
+        if fromTheFirst {
+            XCTAssertFalse(button, "\(what): a way to a reply that is on screen")
+            XCTAssertLessThan(low, count, "\(what): replies below the screen are read")
+            // The test sees half a row more or less than the app.
+            XCTAssertEqual(low, last.last ?? 0, accuracy: 1, "\(what): on screen \(range(last))")
+        }
+        XCTAssertTrue(unseen.isEmpty, "\(what): read up to Neu \(low), of these on screen for less than 200 ms of rest: \(named(unseen))")
+        if fromTheFirst, low < count {
+            app.closeThread()
+            sleep(3)
+            return XCTAssertFalse(try me.receiptsCover(replies[low], in: room, thread: root), "\(what): leaving read more")
+        }
         if low > 0 { return }
         app.closeThread()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -227,9 +269,6 @@ final class UnansweredListUITests: XCTestCase {
         guard let first = numbers.min(), let last = numbers.max() else { return "none of the new ones" }
         return "\(first)–\(last)"
     }
-
-    /// The numbers of the new replies between the bars.
-    private func onScreen(_ app: XCUIApplication, _ label: String) -> [Int] { places(app, label).keys.sorted() }
 
     /// Where the new replies between the bars stand, from one snapshot.
     private func places(_ app: XCUIApplication, _ label: String) -> [Int: CGFloat] {

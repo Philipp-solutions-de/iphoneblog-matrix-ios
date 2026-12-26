@@ -19,7 +19,9 @@ struct BlogTab: View {
 
     var body: some View {
         NavigationStack(path: $router.places.blogPath) {
-            BlogHome(web: web)
+            // Wide: "Ich" floats at the top right over every tab but the search (MainView), so
+            // the share button keeps clear of it (hub#219).
+            BlogHome(web: web, roomForProfile: router.wide && session != nil)
                 // The logo sits in the navigation bar: a bar on both the blog and the discussion
                 // keeps the system back button where it belongs during a back swipe (Philip,
                 // 2026-11-20). The title is what that button says; the button keeps the edge swipe.
@@ -71,6 +73,11 @@ struct BlogTab: View {
 /// shows while it loads or when it cannot).
 private struct BlogHome: View {
     @ObservedObject var web: BlogWebModel
+    var roomForProfile = false
+
+    private var profileRoom: some View {
+        Color.clear.frame(width: Theme.BlogBar.profileRoom, height: 40).accessibilityHidden(true)
+    }
     @Environment(\.layoutMode) private var layout
 
     var body: some View {
@@ -85,6 +92,20 @@ private struct BlogHome: View {
                         }
                         .accessibilityLabel("Zurück")
                         .accessibilityIdentifier("blog.back")
+                    }
+                }
+                // An article can be shared, the start page and lists cannot (hub#219).
+                ToolbarItem(placement: .topBarTrailing) {
+                    if let share = web.articleShare {
+                        BlogShareButton(share: share, id: "blog.share")
+                    }
+                }
+                // An empty place under "Ich", so the share button stands beside it, not under it.
+                if roomForProfile && web.articleShare != nil {
+                    if #available(iOS 26.0, *) {
+                        ToolbarItem(placement: .topBarTrailing) { profileRoom }.sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarTrailing) { profileRoom }
                     }
                 }
                 // No logo on the iPad's wide layout: the tab bar above names the blog already
@@ -110,6 +131,9 @@ private struct BlogHome: View {
 extension Theme {
     enum BlogBar {
         static let logo: CGFloat = 34
+        /// The room "Ich" takes at the bar's right end on the wide layout (MainView's ProfileButton:
+        /// 40 pt and 24 pt from the edge), less the bar's own margin.
+        static let profileRoom: CGFloat = 52
     }
 }
 
@@ -125,6 +149,13 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     @Published private(set) var phase: Phase = .loading
     /// The page can go back and is not the start page: the iPad's back chevron (ios#371).
     @Published private(set) var showsBack = false
+    /// What the share button shares: the page shown now, its public address and title (iphoneblog#219).
+    @Published private(set) var share: BlogShare?
+    /// The same, but only while the page is a single article: the Blog tab's button (hub#219).
+    @Published private(set) var articleShare: BlogShare?
+    /// The discussion links of the page that stands, read once it has loaded; none while a new
+    /// page comes, so a list or the start page never shows the button of the article before.
+    private var discussionLinks: [String] = []
     private var historyObservations: [NSKeyValueObservation] = []
     let start: URL
     let webView: WKWebView
@@ -200,7 +231,13 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                 MainActor.assumeIsolated { self?.updateShowsBack() }
             },
             webView.observe(\.url, options: [.new]) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.updateShowsBack() }
+                MainActor.assumeIsolated {
+                    self?.updateShowsBack()
+                    self?.updateShare()
+                }
+            },
+            webView.observe(\.title, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updateShare() }
             },
         ]
         webView.navigationDelegate = self
@@ -254,11 +291,14 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
 
     /// After a page loaded: a single article gets its comments under the content.
     private func attachFooterIfArticle() async {
-        guard let page = webView.url, let make = commentsFooter else { return }
+        guard let page = webView.url else { return }
         let links = (try? await webView.callAsyncJavaScript(ArticleFooter.findLinks, arguments: [:], in: nil,
                                                              contentWorld: .defaultClient)) as? [String] ?? []
         // Another page may have started loading meanwhile.
-        guard webView.url == page,
+        guard webView.url == page else { return }
+        discussionLinks = links
+        updateShare()
+        guard let make = commentsFooter,
               let found = ArticleFooter.article(onPage: page, discussionLinks: links, blogHost: start.host()) else { return }
         // An article's own page, however it was reached, reads it (ios#414).
         ArticleReads.current?.read(article: found.url, opened: true)
@@ -343,6 +383,16 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     @objc private func pulled(_ control: UIRefreshControl) {
         // Ends when the page has loaded (didFinish/didFail), not at once.
         if webView.url == nil { webView.load(URLRequest(url: start)) } else { webView.reload() }
+    }
+
+    /// The page that shows, not the search hit that opened it: a link followed inside the page
+    /// changes what is shared.
+    private func updateShare() {
+        let new = BlogShare.make(page: webView.url, title: webView.title, blogHost: start.host())
+        if new != share { share = new }
+        let article = BlogShare.article(page: webView.url, title: webView.title, blogHost: start.host(),
+                                        discussionLinks: discussionLinks)
+        if article != articleShare { articleShare = article }
     }
 
     private func finished(failed: Bool) {
@@ -557,6 +607,8 @@ final class BlogWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     /// A new page replaces the one shown: its comments go with it.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         removeFooter()
+        discussionLinks = []
+        updateShare()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

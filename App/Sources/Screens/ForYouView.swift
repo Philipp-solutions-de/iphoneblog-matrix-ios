@@ -226,6 +226,7 @@ struct ForYouView: View {
         switch (conversation.open, shown) {
         case (.thread(let roomID, let root), .thread(let t)): return t.roomID == roomID && t.rootEventID == root
         case (.thread(_, let root), .discussion(let r)): return r == root
+        case (.room(let id), .room(let shown)): return id == shown
         case (.mention(let m), .room(let id)): return m.threadRoot == nil && !m.isArticle && m.roomID == id
         case (.mention(let m), .message(_, let eventID)): return m.id == eventID
         case (.mention(let m), .thread(let t)):
@@ -242,7 +243,10 @@ struct ForYouView: View {
         let place: Router.Place = switch conversation.open {
         case .thread(let roomID, let root): .thread(.init(roomID: roomID, rootEventID: root, mention: conversation.mention))
         case .mention(let mention): mention.chatPlace
+        case .room(let roomID): .room(roomID)
         }
+        // A mention's thread is named by its replies' relation, which names the root.
+        if case .thread(let thread) = place { session.noteThreadRoot(thread.rootEventID, in: thread.roomID) }
         router.open(place, from: .forYou)
     }
 }
@@ -285,7 +289,10 @@ struct ConversationRow: View {
             HStack(spacing: 6) {
                 Text(context).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 4)
-                Text(MentionRow.shortTime(conversation.date)).font(.system(size: 12)).monospacedDigit()
+                // A row the server's count made has no time where the app knows no post (hub#205).
+                if conversation.date != .distantPast {
+                    Text(MentionRow.shortTime(conversation.date)).font(.system(size: 12)).monospacedDigit()
+                }
             }
             .foregroundStyle(Theme.ink3)
             if conversation.reason == .article {
@@ -394,7 +401,7 @@ struct ConversationRow: View {
         var parts = [conversation.topic, meta]
         if let replies = conversation.replies { parts.append(replies == 1 ? "1 Antwort" : "\(replies) Antworten") }
         if let latest = conversation.latest { parts.append(latest.name.isEmpty ? latest.text : latest.name + ": " + latest.text) }
-        parts.append(MentionRow.shortTime(conversation.date))
+        if conversation.date != .distantPast { parts.append(MentionRow.shortTime(conversation.date)) }
         if isNew { parts.append("\(conversation.unread) ungelesen") }
         return parts.joined(separator: ", ")
     }

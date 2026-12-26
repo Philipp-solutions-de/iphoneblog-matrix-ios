@@ -15,14 +15,19 @@ import UIKit
 /// Signed out it does nothing and progress stays on the device. Any failure keeps the local
 /// copy and its pending keys and tries again later, with a growing pause; a 404 (the service is
 /// not there yet) pauses ten minutes. Playback never waits for it.
+///
+/// Places and a waiting deletion go out only for the account they belong to (ios#594).
 @MainActor
 final class ProgressSync {
-    struct Account: Equatable {
+    struct Account {
         /// The homeserver's base URL, as the client knows it.
         let base: URL
         let token: String
         /// The Matrix user, to keep `since` per account.
         let user: String
+        /// A fresh token for this account, never another's: its places must not go to whoever
+        /// signs in next.
+        var refresh: TokenRetry.Refresh = { _ in .refused }
     }
 
     static let shared = ProgressSync(progress: .shared)
@@ -52,9 +57,15 @@ final class ProgressSync {
     /// Callers whose work was queued behind a running chain; resumed when the chain ends.
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var observers: [NSObjectProtocol] = []
+    /// How often the history was deleted (`send`).
+    private var deletions = 0
+    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private let log = Logger(subsystem: Brand.bundleID, category: "progress")
     private static let sinceKey = "one.playback.since"
-    private static let deleteKey = "one.playback.deleteAll"
+    /// The accounts whose deletion waits for the service.
+    private static let deleteKey = "one.playback.deleteFor"
+    /// Before ios#594: one marker for the device. Nobody knows whose it is, so it is dropped.
+    private static let oldDeleteKey = "one.playback.deleteAll"
 
     init(progress: PlaybackProgress, session: URLSession = .shared, defaults: UserDefaults = .standard,
          now: @escaping () -> Date = Date.init, observeApp: Bool = true) {
@@ -62,6 +73,7 @@ final class ProgressSync {
         self.session = session
         self.defaults = defaults
         self.now = now
+        defaults.removeObject(forKey: Self.oldDeleteKey)
         progress.flushHook = { [weak self] urgent in self?.changed(urgent: urgent) }
         guard observeApp else { return }
         let center = NotificationCenter.default
@@ -97,11 +109,14 @@ final class ProgressSync {
     /// "Wiedergabeverlauf löschen". The device forgets at once; the service when it answers.
     /// True when the service confirmed it, false when it waits for the next sync.
     func deleteAll() async -> Bool {
+        let account = await self.account()
+        if let account { progress.use(account.user) }
         progress.clearSynced()
-        defaults.set(true, forKey: Self.deleteKey)
+        deletions += 1
+        if let owner = progress.owner { waitingDeletions.insert(owner) }
         clearSince()
         pausedUntil = .distantPast
-        guard let account = await account() else { return false }
+        guard let account else { return false }
         do {
             try await sendDeleteIfPending(account)
             return true
@@ -112,11 +127,21 @@ final class ProgressSync {
     }
 
     private func enterBackground() {
-        let task = UIApplication.shared.beginBackgroundTask(withName: "progress")
+        endBackgroundTask()
+        // A token's refresh can outlast iOS' time: give it back then, or iOS ends the app.
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "progress") { [weak self] in
+            MainActor.assumeIsolated { self?.endBackgroundTask() }
+        }
         Task {
             await push()
-            if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+            endBackgroundTask()
         }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     // MARK: - Requests
@@ -124,6 +149,10 @@ final class ProgressSync {
     enum Failure: Error, Equatable {
         case status(Int)
         case body
+        /// The history was deleted while the request waited for its token.
+        case deleted
+        /// Another account signed in while the request was out.
+        case accountChanged
     }
 
     /// One request chain at a time. A trigger while one runs has queued its own work (wantPull,
@@ -144,14 +173,20 @@ final class ProgressSync {
         while wantPull || wantPush {
             // Paused after a failure, or signed out: the work stays queued for the next trigger.
             guard now() >= pausedUntil, let account = await account() else { return }
+            progress.use(account.user)
             let pull = wantPull, push = wantPush
             wantPull = false
             wantPush = false
             do {
                 try await sendDeleteIfPending(account)
+                try checkOwner(account)
                 if pull { try await self.pull(account) }
                 if push { try await pushPending(account) }
                 failures = 0
+            } catch Failure.accountChanged {
+                // Nothing failed: once more, for the account that is here now.
+                wantPull = wantPull || pull
+                wantPush = wantPush || push
             } catch {
                 // What failed stays queued; pending keys stay pending in PlaybackProgress anyway.
                 wantPull = wantPull || pull
@@ -167,20 +202,31 @@ final class ProgressSync {
     }
 
     private func sendDeleteIfPending(_ account: Account) async throws {
-        guard defaults.bool(forKey: Self.deleteKey) else { return }
+        guard waitingDeletions.contains(account.user) else { return }
         var request = Self.request(account, method: "DELETE")
         request.timeoutInterval = 20
-        let (_, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (_, status) = try await send(request, account)
         guard (200..<300).contains(status) else { throw Failure.status(status) }
-        defaults.removeObject(forKey: Self.deleteKey)
+        waitingDeletions.remove(account.user)
+    }
+
+    private var waitingDeletions: Set<String> {
+        get { Set(defaults.stringArray(forKey: Self.deleteKey) ?? []) }
+        set {
+            if newValue.isEmpty { defaults.removeObject(forKey: Self.deleteKey) }
+            else { defaults.set(newValue.sorted(), forKey: Self.deleteKey) }
+        }
+    }
+
+    /// The places here are still this account's.
+    private func checkOwner(_ account: Account) throws {
+        guard progress.owner == account.user else { throw Failure.accountChanged }
     }
 
     private func pull(_ account: Account) async throws {
         var request = Self.request(account, method: "GET", since: since(account))
         request.timeoutInterval = 20
-        let (data, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, status) = try await send(request, account)
         lastPull = now()
         if status == 304 { return }
         guard status == 200 else { throw Failure.status(status) }
@@ -205,8 +251,7 @@ final class ProgressSync {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(ProgressWire.Body(items: items))
             request.timeoutInterval = 30
-            let (data, response) = try await session.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let (data, status) = try await send(request, account)
             if status == 400 {
                 // Our body is wrong; sending it again cannot help. The device keeps the places.
                 log.error("progress PUT refused (400); \(slice.count) entries stay local")
@@ -220,6 +265,22 @@ final class ProgressSync {
                 progress.merge(answer.items.mapValues(\.entry))
             }
         }
+    }
+
+    /// One request; an expired token gets one fresh one. No answer to the refresh throws as a lost
+    /// connection, so what was to go up stays pending. Places deleted meanwhile do not go up again.
+    private func send(_ request: URLRequest, _ account: Account) async throws -> (Data, Int) {
+        let before = deletions
+        let answer = try await TokenRetry.send(token: account.token, refresh: account.refresh, status: { $0.1 }) { token in
+            guard deletions == before || request.httpMethod == "DELETE" else { throw Failure.deleted }
+            var request = request
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await session.data(for: request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        // A deletion is done for the account that asked for it, whoever is here now.
+        if request.httpMethod != "DELETE" { try checkOwner(account) }
+        return answer
     }
 
     nonisolated static func request(_ account: Account, method: String, since: Int64? = nil) -> URLRequest {
@@ -285,6 +346,6 @@ extension ChatSession {
     /// access token (refreshed by the SDK) and the Matrix user.
     func progressAccount() -> ProgressSync.Account? {
         guard let base = URL(string: client.homeserver()), let token = try? client.session().accessToken else { return nil }
-        return ProgressSync.Account(base: base, token: token, user: userID)
+        return ProgressSync.Account(base: base, token: token, user: userID, refresh: tokenRefresh)
     }
 }

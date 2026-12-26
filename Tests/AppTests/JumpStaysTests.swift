@@ -55,8 +55,8 @@ final class JumpStaysTests: XCTestCase {
         window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: TimelineViewRepresentable().environmentObject(store.context))
         window.isHidden = false
-        try await wait()
         func find(_ view: UIView) -> UITableView? { view as? UITableView ?? view.subviews.lazy.compactMap(find).first }
+        try await until("the table") { find(window) != nil }
         table = try XCTUnwrap(find(window))
     }
 
@@ -81,12 +81,42 @@ final class JumpStaysTests: XCTestCase {
         table.visibleCells.compactMap { ($0 as? TimelineItemCell)?.item?.identifier.eventID }
     }
 
+    /// Waits for what has to come, 10 s at most: on a busy Mac the first jump of a run took longer than
+    /// half a second. Never there after that, the test is red. What must not happen gets a fixed wait.
+    private func until(_ what: String, line: UInt = #line, _ isThere: () -> Bool) async throws {
+        let clock = ContinuousClock(), start = clock.now
+        var came = isThere()
+        while !came, clock.now - start < .seconds(10) {
+            try await wait(0.05)
+            came = isThere()
+        }
+        XCTContext.runActivity(named: "Waited \(clock.now - start): \(what)") { _ in }
+        XCTAssertTrue(came, "after 10 s still not: \(what)", line: line)
+    }
+
+    /// The jump has landed, and its message stands still on screen.
+    private func landed(line: UInt = #line) async throws {
+        var last: CGFloat?
+        try await until("the jump has landed", line: line) {
+            let place = store.state.timelineState.focussedEvent?.appearance == .hasAppeared ? middle(of: 112) : nil
+            defer { last = place }
+            return place != nil && place == last
+        }
+    }
+
+    /// The table has taken the update: that many rows, the loading row among them.
+    private func arrived(_ rows: Int, line: UInt = #line) async throws {
+        try await until("\(rows) rows in the table", line: line) {
+            table.numberOfSections > 1 && table.numberOfRows(inSection: 1) == rows && !store.state.timelineState.isSwitchingTimelines
+        }
+    }
+
     /// The room shows a timeline built around message 112, and stands at it.
     private func jump() async throws -> CGFloat {
         store.state.timelineState.isLive = false
         store.state.timelineState.focussedEvent = .init(eventID: "$112", appearance: .immediate)
         store.show(Array(100..<124), in: "around", switching: true)
-        try await wait()
+        try await landed()
         XCTAssertEqual(store.state.timelineState.focussedEvent?.appearance, .hasAppeared)
         return try XCTUnwrap(middle(of: 112), "the jump did not reach its message")
     }
@@ -94,6 +124,7 @@ final class JumpStaysTests: XCTestCase {
     /// Emptied but for its loading row, and filled again a moment later.
     private func refill(with messages: [Int]) async throws {
         store.show([], in: "around", loading: true)
+        try await arrived(1)
         try await wait(0.4)
         XCTAssertNil(middle(of: 112))
         store.show(messages, in: "again")
@@ -102,6 +133,7 @@ final class JumpStaysTests: XCTestCase {
     func testTheMessageIsBackWhenItsTimelineIsFilledAgain() async throws {
         let place = try await jump()
         try await refill(with: Array(90..<140))
+        try await arrived(50)
         try await wait()
         XCTAssertEqual(try XCTUnwrap(middle(of: 112), "the message is gone from the screen"), place, accuracy: 2)
     }
@@ -111,6 +143,7 @@ final class JumpStaysTests: XCTestCase {
         let place = try await jump()
         try await wait(2.5)
         try await refill(with: Array(90..<140))
+        try await arrived(50)
         try await wait()
         XCTAssertEqual(try XCTUnwrap(middle(of: 112), "the message is gone from the screen"), place, accuracy: 2)
     }
@@ -119,15 +152,18 @@ final class JumpStaysTests: XCTestCase {
     /// the jump lands on it there, and the timeline that comes then takes the room's place.
     func testTheMessageStaysWhenItsTimelineComesAfterTheLanding() async throws {
         store.show(Array(90..<113), in: "live")
+        try await arrived(23)
         try await wait()
         store.state.timelineState.isLive = false
         store.state.timelineState.focussedEvent = .init(eventID: "$112", appearance: .immediate)
-        try await wait(0.3)
+        try await landed()
         XCTAssertNotNil(middle(of: 112), "the jump did not reach its message")
         store.show(Array(100..<124), in: "around", switching: true)
+        try await arrived(24)
         try await wait()
         let place = try XCTUnwrap(middle(of: 112), "the message is gone with the room's own timeline")
         try await refill(with: Array(90..<140))
+        try await arrived(50)
         try await wait()
         XCTAssertEqual(try XCTUnwrap(middle(of: 112), "the message is gone from the screen"), place, accuracy: 2)
     }
@@ -139,6 +175,7 @@ final class JumpStaysTests: XCTestCase {
         XCTAssertLessThan(place, window.bounds.midY - 50, "it does not stand at the top")
         try await wait(2)
         try await refill(with: Array(90..<140))
+        try await arrived(50)
         try await wait()
         XCTAssertEqual(try XCTUnwrap(middle(of: 112), "the message is gone from the screen"), place, accuracy: 2)
     }
@@ -146,15 +183,18 @@ final class JumpStaysTests: XCTestCase {
     /// The same, and the table hears in one update that the room's own timeline is gone and what comes instead.
     func testTheMessageStaysWhenItsTimelineComesInOneUpdate() async throws {
         store.show(Array(90..<113), in: "live")
+        try await arrived(23)
         try await wait()
         store.state.timelineState.focussedEvent = .init(eventID: "$112", appearance: .immediate)
-        try await wait(0.3)
+        try await landed()
         XCTAssertNotNil(middle(of: 112), "the jump did not reach its message")
         store.state.timelineState.isLive = false
         store.show(Array(100..<124), in: "around", switching: true)
+        try await arrived(24)
         try await wait()
         XCTAssertNotNil(middle(of: 112), "the message is gone with the room's own timeline")
         try await refill(with: Array(90..<140))
+        try await arrived(50)
         try await wait()
         XCTAssertNotNil(middle(of: 112), "the message is gone from the screen")
     }
@@ -165,8 +205,10 @@ final class JumpStaysTests: XCTestCase {
         let place = try await jump()
         try await wait(2)
         store.show([], in: "around", loading: true)
+        try await arrived(1)
         try await wait(0.4)
         store.show(Array(90..<140), in: "again", loading: true)
+        try await arrived(51)
         try await wait()
         XCTAssertEqual(try XCTUnwrap(middle(of: 112), "the message is gone from the screen: \(shown())"), place, accuracy: 2)
     }
@@ -174,13 +216,16 @@ final class JumpStaysTests: XCTestCase {
     /// The timeline that takes the room's place can begin with nothing but its loading row.
     func testTheMessageStaysWhenItsTimelineComesInParts() async throws {
         store.show(Array(90..<113), in: "live")
+        try await arrived(23)
         try await wait()
         store.state.timelineState.isLive = false
         store.state.timelineState.focussedEvent = .init(eventID: "$112", appearance: .immediate)
-        try await wait(0.3)
+        try await landed()
         store.show([], in: "around", switching: true, loading: true)
+        try await arrived(1)
         try await wait(0.3)
         store.show(Array(100..<140), in: "around")
+        try await arrived(40)
         try await wait()
         XCTAssertEqual(try XCTUnwrap(middle(of: 112), "the message is gone from the screen"), window.bounds.midY, accuracy: 60)
     }
@@ -191,6 +236,7 @@ final class JumpStaysTests: XCTestCase {
         let light = ChatJumpLight.shared.landing
         XCTAssertEqual(light?.eventID, "$112")
         try await refill(with: Array(90..<140))
+        try await arrived(50)
         try await wait()
         XCTAssertEqual(ChatJumpLight.shared.landing, light)
     }
@@ -199,9 +245,11 @@ final class JumpStaysTests: XCTestCase {
     func testWithoutTheMessageTheListStays() async throws {
         _ = try await jump()
         try await refill(with: Array(113..<160))
+        try await arrived(47)
         try await wait()
         let before = table.contentOffset.y
         store.show(Array(90..<160), in: "again")
+        try await arrived(70)
         try await wait()
         XCTAssertNil(middle(of: 112), "the list jumped")
         XCTAssertEqual(table.contentOffset.y, before, accuracy: 2)
@@ -217,6 +265,7 @@ final class JumpStaysTests: XCTestCase {
         try await wait()
         try await refill(with: Array(90..<140))
         let before = table.contentOffset.y
+        try await arrived(50)
         try await wait()
         XCTAssertNil(middle(of: 112), "the list went back to the message")
         XCTAssertEqual(table.contentOffset.y, before, accuracy: 2)

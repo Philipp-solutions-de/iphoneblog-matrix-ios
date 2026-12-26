@@ -107,6 +107,9 @@ final class Router: ObservableObject {
         var chatPath: [ChatRoute] = []
         /// What the Foyer's sidebar has open: a room.
         var foyerSelection: FoyerItem?
+        /// The room the Foyer opened because the room list at the start did not have the last one
+        /// yet; the last room still replaces it when the list brings it (ios#592).
+        var foyerStandIn: FoyerItem?
         /// The Foyer's detail: a thread or a search on top of the open room.
         var foyerPath: [ChatRoute] = []
         /// The Foyer in landscape: the thread open in a column beside the room, as Slack has it
@@ -342,6 +345,33 @@ final class Router: ObservableObject {
     }
     /// The Foyer is wide enough for a thread column (FoyerTab measures it).
     var foyerThreadColumn = false
+
+    /// A room tapped in the Foyer's sidebar: opened from the top, and kept as the last room, as
+    /// #one's room bar does on the iPhone (ios#592).
+    func chooseInFoyer(_ item: FoyerItem?) {
+        places.foyerPath = []
+        places.foyerThread = nil
+        places.foyerStandIn = nil
+        places.foyerSelection = item
+        if case .room(let id)? = item { currentRoomID = id }
+    }
+
+    /// Nothing chosen yet: the room last read in #one, else the first one not locked, as before
+    /// the Foyer listed locked rooms (#390). The list kept from the last launch may lack the last
+    /// room; when the server's list brings it, the Foyer moves to it, once, and only while the
+    /// stand-in is still open with nothing on top of it (ios#592).
+    func openFirstFoyerRoom(in rooms: [ChatSession.OneRoom]) {
+        let last = currentRoomID.flatMap { id in rooms.first { $0.id == id } }
+        if places.foyerSelection == nil {
+            guard let room = last ?? rooms.first(where: { !$0.locked }) ?? rooms.first else { return }
+            places.foyerSelection = .room(room.id)
+            places.foyerStandIn = last == nil && currentRoomID != nil ? .room(room.id) : nil
+        } else if let standIn = places.foyerStandIn {
+            let untouched = places.foyerSelection == standIn && places.foyerPath.isEmpty && places.foyerThread == nil
+            if untouched, let last { places.foyerSelection = .room(last.id) }
+            if !untouched || last != nil { places.foyerStandIn = nil }
+        }
+    }
 
     /// The Foyer with a room open, `routes` on top.
     private func showInFoyer(_ roomID: String, with routes: [ChatRoute] = []) {

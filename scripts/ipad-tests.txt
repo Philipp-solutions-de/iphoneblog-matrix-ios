@@ -75,3 +75,9 @@ RedDotsUITests/testC22FarBackNewsOpensAtTheFirstAndReadsNothingElse
 
 # The marks in the iPad's bar: every tab still fits, and each badge has its colour (ios#551)
 TabMarksUITests/testTheMarksFitInTheBarAndKeepTheirColours
+
+# A restart opens the room tapped last in the Foyer, also when the kept room list lacks it (ios#592)
+StartTabUITests/testRelaunchOpensTheRoomTappedInTheFoyer
+StartTabUITests/testTheFoyerOpensALastRoomTheKeptListLacks
+# "Thread mit Neuem" stands below the app's tabs in the Foyer's card (hub#221)
+RoomButtonsUITests/testThreadsWithNewsStandsBelowTheRoomBar

@@ -402,6 +402,21 @@ struct TestServer {
         _ = try Self.call(base, "/_matrix/client/v3/join/\(Self.encode(room))", method: "POST", token: token, body: [:])
     }
 
+    /// Leaves a room (ios#556: what a left room leaves behind).
+    func leave(_ room: String) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/leave", method: "POST", token: token, body: [:])
+    }
+
+    /// Reads the room up to its newest event, as a client that opened it once leaves it. Synapse
+    /// counts this account's own invite as a notification of the room, a few seconds after the
+    /// join (seen on 1.165): without this a mention counts 2 there.
+    func readToNewest(in room: String) throws {
+        let page = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/messages?dir=b&limit=1",
+                                 method: "GET", token: token, body: nil)
+        let newest = try XCTUnwrap(((page["chunk"] as? [[String: Any]])?.first)?["event_id"] as? String)
+        try readReceipt(newest, in: room, thread: nil)
+    }
+
     /// Whether this account's own receipts mark the event read, as the web chat and the app judge
     /// it (ReadState): a receipt of the event's thread ("main" for the room's
     /// timeline) or an unthreaded one, at an event no older than it.
@@ -471,11 +486,6 @@ struct TestServer {
     func invite(_ user: String, to room: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/invite", method: "POST", token: token,
                           body: ["user_id": user])
-    }
-
-    /// Leaves a room.
-    func leave(_ room: String) throws {
-        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/leave", method: "POST", token: token, body: [:])
     }
 
     /// Removes someone from a room, as the server's access sweep does.

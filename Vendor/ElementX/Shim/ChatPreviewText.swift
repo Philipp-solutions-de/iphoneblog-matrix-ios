@@ -50,7 +50,8 @@ public struct ChatPreviewText: Equatable {
         if let html {
             text = replace(#"<mx-reply>.*?</mx-reply>"#, in: html, options: [.caseInsensitive, .dotMatchesLineSeparators]) { _ in "" }
             text = replace(#"<a[^>]*href="https://matrix\.to/#/(@[^"/?]+)[^"]*"[^>]*>(.*?)</a>"#, in: text, options: [.caseInsensitive]) {
-                mention(decode($0[1].removingPercentEncoding ?? $0[1]), label: decode(stripTags($0[2])))
+                // Back into HTML: the name goes through stripTags and decode below with the rest.
+                escape(mention(decode($0[1].removingPercentEncoding ?? $0[1]), label: decode(stripTags($0[2]))))
             }
             text = replace(#"<br\s*/?>|</(p|li|blockquote|h[1-6]|pre)>"#, in: text, options: [.caseInsensitive]) { _ in "\n" }
             text = decode(stripTags(text))
@@ -117,12 +118,11 @@ public struct ChatPreviewText: Equatable {
         html.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
     }
 
-    private static func decode(_ text: String) -> String {
-        var result = text
-        for (entity, character) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&nbsp;", " ")] {
-            result = result.replacingOccurrences(of: entity, with: character)
-        }
-        return result.replacingOccurrences(of: "&amp;", with: "&")
+    private static func decode(_ text: String) -> String { HTMLEntities.decode(text, nbsp: " ") }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
     }
 
     /// Replaces each match with what `with` makes of its groups (0: the whole match).

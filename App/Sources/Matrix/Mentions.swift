@@ -92,15 +92,17 @@ final class MentionsModel: ObservableObject {
     /// did nothing for thread replies). Receipts for exactly what the list shows, under "read up to here": per thread a threaded
     /// receipt on its newest unread mention, per room's own timeline a "main" one on its newest
     /// unread mention, as the web chat sends them. Failures are said, and the list reloads.
-    func markAllRead() async {
+    /// - Returns: whether every receipt went out.
+    func markAllRead() async -> Bool {
         await markRead(items.filter(\.unread))
     }
 
     /// The same for some of them: one entry's "Als gelesen markieren" in Für dich.
-    func markRead(_ mentions: [Mention]) async {
-        guard let session else { return }
+    @discardableResult
+    func markRead(_ mentions: [Mention]) async -> Bool {
+        guard let session else { return true }
         let unread = mentions.filter(\.unread)
-        guard !unread.isEmpty else { return }
+        guard !unread.isEmpty else { return true }
         let receipts = Self.receipts(for: unread)
         // Read here at once (ReadState); a receipt the server did not take is put back.
         let state = ReadState.shared
@@ -120,6 +122,7 @@ final class MentionsModel: ObservableObject {
             session.router.notice = "Nicht alles ließ sich als gelesen markieren. Versuch es gleich noch einmal."
             log.error("mark all read: \(failed.count, privacy: .public) of \(receipts.count, privacy: .public) receipts failed")
         }
+        return failed.isEmpty
     }
 
     struct Receipt: Equatable {
@@ -504,7 +507,7 @@ final class NotificationPrefs: ObservableObject {
             }
         }
         // Push only for @mentions of me (replies to me carry one) and new articles; every other
-        // message is silent and counts towards the badge (testers: "Pusht die ganze Zeit").
+        // message is silent and counts towards the badge (for testers it rang all the time).
         // One account rule, as the server session advised: the default underride for messages
         // goes off, so rooms added later need nothing; a room set to "Alle" gets its own rule.
         // Once per account, marked in its account data (de.iphoneblog.push_defaults), so a choice

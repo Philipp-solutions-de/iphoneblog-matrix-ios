@@ -222,7 +222,7 @@ final class DiscussionUITests: XCTestCase {
     }
 
     /// A member's reply in a discussion shows at once, and is still there after going back and
-    /// opening the thread again (testers: "Wo ist meine Antwort?" until they restarted the app).
+    /// opening the thread again (testers did not see theirs until they restarted the app).
     func testMemberReplyShowsAndStays() throws {
         let app = try launch(member: true)
         let web = app.webViews.firstMatch
@@ -403,8 +403,8 @@ final class DiscussionUITests: XCTestCase {
         }
     }
 
-    /// A thread with replies shows them on the first open, not only on the second (Brain's item
-    /// d, 2026-11-21: "Blog-Thread zeigt beim ersten Öffnen nichts").
+    /// A thread with replies shows them on the first open, not only on the second
+    /// (2026-11-21: a blog thread was empty the first time).
     func testMemberSeesTheRepliesOnTheFirstOpen() throws {
         let other = try TestServer.signIn(2)
         defer { other.signOut() }
@@ -431,7 +431,7 @@ final class DiscussionUITests: XCTestCase {
     }
 
     /// The reply count under the thread's first message follows a new reply while the thread is
-    /// open (Brain's item d: "der Zähler vorne aktualisiert sich nicht").
+    /// open (it kept its old number).
     func testMemberSeesTheReplyCountGrow() throws {
         let other = try TestServer.signIn(2)
         defer { other.signOut() }
@@ -504,7 +504,7 @@ final class DiscussionUITests: XCTestCase {
 
     /// A chat link to a reply in an article's discussion, handed over at launch (iOS opens the
     /// app from a chat.iphoneblog.de link), opens that discussion with the reply in it, in the
-    /// Blog tab (#bugs, build 320: "a launch link to a Blog reply opens nothing").
+    /// Blog tab (in build 320 such a link opened nothing).
     func testLaunchLinkToABlogReplyOpensIt() throws {
         let other = try TestServer.signIn(2)
         defer { other.signOut() }

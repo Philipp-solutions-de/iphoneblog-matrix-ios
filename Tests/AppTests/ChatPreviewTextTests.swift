@@ -43,4 +43,26 @@ final class ChatPreviewTextTests: XCTestCase {
         let preview = ChatPreviewText.make(body: "schreib an info@iphoneblog.de", html: nil, ownUserID: me) { _ in nil }
         XCTAssertEqual(preview.text, "schreib an info@iphoneblog.de")
     }
+
+    /// Numeric references as the web chat writes them (ios#595): the row showed "&#38;".
+    func testCharacterReferencesBecomeCharacters() {
+        func text(_ html: String) -> String { ChatPreviewText.make(body: "", html: html, ownUserID: me) { _ in nil }.text }
+        XCTAssertEqual(text("Rock &#38; Roll"), "Rock & Roll")
+        XCTAssertEqual(text("&#34;so&#34; &#60;3"), "\"so\" <3")
+        XCTAssertEqual(text("geht&#x27;s&#8230;"), "geht's…")
+        XCTAssertEqual(text("a&nbsp;b &amp; c"), "a b & c", "&nbsp; is a plain space in a row")
+        XCTAssertEqual(text("&amp;#38; &amp;lt;"), "&#38; &lt;", "decoded once: what somebody wrote stays")
+    }
+
+    /// A mention's name goes through the same text and is decoded once, not twice.
+    func testAMentionsNameIsDecodedOnce() {
+        func preview(_ label: String, name: String? = nil) -> ChatPreviewText {
+            ChatPreviewText.make(body: "", html: #"Hi <a href="https://matrix.to/#/@tj:x">\#(label)</a>, da?"#, ownUserID: me) { _ in name }
+        }
+        XCTAssertEqual(preview("Tom &#38; Jerry").text, "Hi @Tom & Jerry, da?")
+        XCTAssertEqual(preview("Tom &#38; Jerry").mentions.map(\.name), ["@Tom & Jerry"])
+        XCTAssertEqual(preview("&amp;#38;").text, "Hi @&#38;, da?")
+        XCTAssertEqual(preview("tj", name: "T&lt;J <3 <b>").text, "Hi @T&lt;J <3 <b>, da?", "a display name is plain text, no HTML")
+        XCTAssertEqual(preview("tj", name: "T&lt;J <3 <b>").mentions.map(\.name), ["@T&lt;J <3 <b>"])
+    }
 }

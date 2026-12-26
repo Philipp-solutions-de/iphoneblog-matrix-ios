@@ -509,8 +509,8 @@ struct AllVideosCard: View {
 /// mixer converts (a system tick played at a lowered sample rate did not reliably sound lower).
 ///
 /// **One engine, several players.** AudioServicesPlaySystemSound came late and dropped clicks on
-/// a fast spin, and a limit of one click per 30 ms dropped more (2026-12-04: "out of sync …
-/// late and/or lost"). So the tock is played at once, every time, on one of a dozen players, so
+/// a fast spin, and a limit of one click per 30 ms dropped more (2026-12-04: they came
+/// late or not at all). So the tock is played at once, every time, on one of a dozen players, so
 /// quick clicks overlap instead of cutting each other off. The ambient session leaves other
 /// audio playing and goes quiet with the silent switch, as the picker does. A video or podcast
 /// sets the session to .playback, which ignores the switch, and the clicks sounded on silent
@@ -671,8 +671,8 @@ final class PickerClick: @unchecked Sendable {
         mixable(session)
     }
 
-    /// The app's quiet default (#276, testers 2026-12-09: "Spielt Audio auf dem iPhone, pausiert
-    /// es, wenn ich die … App öffne"): .ambient mixed with others, so nothing but a real play of
+    /// The app's quiet default (#276: for testers, opening the app paused what another
+    /// app was playing): .ambient mixed with others, so nothing but a real play of
     /// an episode or a voice message (.playback) ever pauses another app's audio. Set at launch
     /// without activating, and before the click's engine is built. Only when it changes: each
     /// set is a call to the audio server.

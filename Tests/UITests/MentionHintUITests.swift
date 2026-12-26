@@ -1,7 +1,7 @@
 import XCTest
 
 /// The hint at the ＠ list in a room with imported Slack authors sits above it and covers no real person
-/// (ios#353, a tester on 2026-12-11: "Hinweis für slack user überdeckt Auswahl der echten User").
+/// (ios#353, 2026-12-11: for a tester it covered the people to pick from).
 /// The test server's Allgemein has one imported author (scripts/test-homeserver.sh).
 final class MentionHintUITests: XCTestCase {
     override func setUp() {

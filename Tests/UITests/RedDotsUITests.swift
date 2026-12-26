@@ -329,6 +329,55 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(arrived) }, "seen as it arrived, and not read")
     }
 
+    /// The reader has a finger on the list at its end while more comes than fits. It stays where it is, and
+    /// nothing of that is read; the button leads to the first of it (ios#583, A5).
+    func testAFingerOnTheListWhileMoreComesThanFitsReadsNothing() throws {
+        let rig = try RedDotsRig(self, room: "Finger")
+        var last = ""
+        for n in 1...30 { last = try rig.anna.send(text(n, rig), in: rig.room) }
+        try rig.member.readReceipt(last, in: rig.room, thread: "main")
+        let trace = RowTrace()
+        let app = rig.launch(inRoom: true, extra: ["IPHONEBLOG_ROW_TRACE": trace.path])
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(30, rig), app) }, "it does not open at the end")
+        sleep(5) // it stands at its end, and the end is read
+
+        // Written by another thread: this one holds the finger. It starts once the list moves under it.
+        let texts = (31...70).map { text($0, rig) }, still = trace.size, written = expectation(description: "written")
+        nonisolated(unsafe) var ids: [String] = [], isWritten = Date.distantFuture, sawFinger = false
+        DispatchQueue.global().async {
+            for _ in 0..<300 where !sawFinger {
+                usleep(50_000)
+                sawFinger = trace.size > still
+            }
+            if sawFinger { ids = texts.compactMap { try? rig.anna.send($0, in: rig.room) } }
+            isWritten = .now
+            written.fulfill()
+        }
+        let place = app.coordinate(withNormalizedOffset: CGVector(dx: RedDotsRig.isPad ? 0.7 : 0.5, dy: 0.6))
+        // On a busy Mac the 40 posts took 25 s. Against the end: the list gives way a little and stands at its end again when the finger leaves.
+        place.press(forDuration: 0.05, thenDragTo: place.withOffset(CGVector(dx: 0, dy: -40)), withVelocity: .slow, thenHoldForDuration: 40)
+        let released = Date()
+        wait(for: [written], timeout: 60)
+        XCTAssertTrue(sawFinger, "the finger did not move the list")
+        XCTAssertEqual(ids.count, texts.count, "not all were written")
+        XCTAssertLessThan(isWritten, released.addingTimeInterval(-5), "the finger was gone before all had come")
+
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isOnScreen(self.text(70, rig), app) }, "the list did not stay at its end")
+        attach(app, "dots-finger-on-the-list")
+        sleep(3)
+        let read = ids.filter { rig.isRead($0) }.count
+        XCTContext.runActivity(named: "hub203: finger on the list: \(read) of \(ids.count) count as read") { _ in }
+        assertStays(for: 6, "posts nobody saw are read") { rig.isNew(ids[0]) }
+        XCTAssertTrue(RedDotsRig.isOnScreen(text(70, rig), app), "the list moved")
+        let button = app.buttons["Zum ersten Neuen"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "no way to the first new post")
+        button.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(31, rig), app) }, "the button does not lead to the first new post")
+        XCTAssertTrue(waitUntil(timeout: 20) { rig.isRead(ids[0]) }, "the first new post is on screen and stays new")
+        XCTAssertTrue(rig.isNew(ids[39]), "posts below the screen are read")
+    }
+
     /// Scrolled up: nothing moves, and the button to the end says how many are new.
     func testC35ScrolledUpTheButtonCountsTheNews() throws {
         let rig = try RedDotsRig(self, room: "Oben")
