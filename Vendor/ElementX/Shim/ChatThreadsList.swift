@@ -937,10 +937,14 @@ final class ChatThreadsListModel: ObservableObject {
             if let id = event.event_id { ChatReads.noteEventTime(id, Self.date(time)) }
             log.append(.init(senderID: event.sender, date: Self.date(time), eventID: event.event_id))
         }
+        // Blocked people stay in the list, only the faces leave them out (ChatThreadFaces.shown):
+        // an unblock brings them back without asking again (ios#608, ios#609). The list goes on
+        // until it has three others.
         var seen: [String] = []
+        let blocked = ChatKitBlocked.shared.ids
         for event in body.chunk where !seen.contains(event.sender) {
             seen.append(event.sender)
-            if seen.count == 3 { break }
+            if seen.filter({ !blocked.contains($0) }).count == ChatThreadFaces.limit { break }
         }
         var senders: [TimelineItemSender] = []
         for userID in seen {
@@ -1653,6 +1657,7 @@ struct ChatThreadRow: View {
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
     @ObservedObject private var pins = ChatThreadPins.shared
     @ObservedObject private var steps = ChatSteps.shared
+    @ObservedObject private var blocked = ChatKitBlocked.shared
     private var isPinned: Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     private var step: ChatSteps.ThreadStep? { steps.thread(roomID: entry.roomID, root: entry.rootEventID) }
 
@@ -1664,7 +1669,7 @@ struct ChatThreadRow: View {
 
     private var repliers: [TimelineItemSender] {
         let known = activity.thread(roomID: entry.roomID, rootEventID: entry.rootEventID)?.repliers ?? []
-        return Array((known.isEmpty ? [entry.latestSender].compactMap { $0 } : known).prefix(3))
+        return ChatThreadFaces.shown(known.isEmpty ? [entry.latestSender].compactMap { $0 } : known, blocked: blocked.ids)
     }
 
     private var style: ChatKitStyle { ChatKitStyle.current }
@@ -1692,7 +1697,7 @@ struct ChatThreadRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(mark != .none ? [.isButton, .updatesFrequently] : .isButton)
-        .accessibilityValue([isPinned ? ChatKitStrings.pinned : nil,
+        .accessibilityValue([ChatThreadFaces.spoken(repliers), isPinned ? ChatKitStrings.pinned : nil,
                              ChatStepSign.spoken(step?.step, throughRoom: step?.throughRoom == true)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier(name == nil ? "thread.unnamed" : "thread.name")
         .onAppear { activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies) }

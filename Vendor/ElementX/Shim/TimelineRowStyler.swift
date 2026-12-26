@@ -542,6 +542,7 @@ struct ChatThreadSummary: View {
     @ObservedObject private var names = ChatKitThreadNames.shared
     @ObservedObject private var news = ChatNewsStore.shared
     @ObservedObject private var steps = ChatSteps.shared
+    @ObservedObject private var blocked = ChatKitBlocked.shared
     private var style: ChatKitStyle { ChatKitStyle.current }
     @Environment(\.chatKitWide) private var wide
 
@@ -557,8 +558,8 @@ struct ChatThreadSummary: View {
     private var repliers: [TimelineItemSender] {
         let known = thread?.repliers ?? []
         // The SDK's thread list knows only the last one; the server's list may know more.
-        if known.count > 1 || listedRepliers.isEmpty { return Array((known.isEmpty ? (latestSender.map { [$0] } ?? []) : known).prefix(3)) }
-        return listedRepliers
+        let all = known.count > 1 || listedRepliers.isEmpty ? (known.isEmpty ? (latestSender.map { [$0] } ?? []) : known) : listedRepliers
+        return ChatThreadFaces.shown(all, blocked: blocked.ids)
     }
     /// The thread's name (ThreadNames, the same the thread screen and "Für dich" show).
     private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
@@ -636,10 +637,11 @@ struct ChatThreadSummary: View {
         count == 0 && latestSender == nil && thread?.serverReplies == nil ? ChatKitStrings.repliesUnknown : ChatKitStrings.replies(count)
     }
 
-    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, neu, Letzte Antwort vor 5 Min."
+    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, von Alex und Bea, neu, Letzte Antwort vor 5 Min."
     private var accessibilityText: String {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
                      countText]
+        if let names = ChatThreadFaces.spoken(repliers) { parts.append(names) }
         if let spoken = mark.spoken { parts.append(spoken) }
         if let spoken = ChatStepSign.spoken(step?.step, throughRoom: step?.throughRoom == true) { parts.append(spoken) }
         if let last = lastReply { parts.append(ChatKitStrings.lastReply(last)) }
