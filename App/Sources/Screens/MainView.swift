@@ -227,18 +227,18 @@ struct MainView: View {
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
             if let session, router.wide {
                 // The Foyer has no badge: in portrait its room goes to Threads' mark when there is
-                // one, else "Für dich" had no place in the bar (ios#551).
-                Tab(Self.roomForBadge("Foyer", wide: router.threadsMark == .none), systemImage: "sofa", value: Router.Tab.foyer) {
+                // one, else "Für dich" had no place in the bar (ios#551). With "Direkt" it has none.
+                Tab(Self.roomForBadge("Foyer", wide: router.threadsMark == .none && !router.hasDirects), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
-                Tab(Self.roomForBadge("Threads", wide: router.threadsMark != .none), systemImage: "bubble.left.and.text.bubble.right",
+                Tab(Self.roomForBadge("Threads", wide: router.threadsMark != .none, withDirects: router.hasDirects), systemImage: "bubble.left.and.text.bubble.right",
                     value: Router.Tab.threads) {
                     LazyTab(.threads, router: router) { ThreadsTab(router: router, session: session) }
                 }
                 .badge(Self.badge(router.threadsMark))
                 .accessibilityLabel(NewsMark.spoken("Threads", router.threadsMark))
                 if router.hasDirects {
-                    Tab(Self.roomForBadge(DirectMessagesTexts.title, wide: router.directMark != .none), systemImage: "bubble.left",
+                    Tab(Self.roomForBadge(DirectMessagesTexts.title, wide: true, withDirects: true), systemImage: "bubble.left",
                         value: Router.Tab.direct) {
                         LazyTab(.direct, router: router) { DirectTab(router: router, session: session) }
                     }
@@ -252,7 +252,7 @@ struct MainView: View {
                 .badge(Self.badge(router.oneDot ? .dot : .none))
             }
             if let session, router.isMember {
-                Tab(Self.roomForBadge("Für dich", wide: router.wide), systemImage: "bell", value: Router.Tab.forYou) {
+                Tab(Self.roomForBadge("Für dich", wide: router.wide, withDirects: router.wide && router.hasDirects), systemImage: "bell", value: Router.Tab.forYou) {
                     LazyTab(.forYou, router: router) { ForYouView(session: session, model: session.forYou, router: router) }
                 }
                 .badge(router.forYouBadge)
@@ -319,8 +319,13 @@ struct MainView: View {
     /// The iPad's top tab bar pins a badge to its label's corner, where it touches the next tab;
     /// it has no setting for the room. An en space after the title gives the pill that room
     /// (Thorsten, 2026-12-10). VoiceOver reads past it.
-    static func roomForBadge(_ title: String, wide: Bool) -> String {
-        wide ? title + "\u{2002}" : title
+    ///
+    /// The system makes that bar about 605 pt wide at most, in any window, and puts what is over
+    /// behind a ">" (measured on iPadOS 27, 2026-12-26). With "Direkt" three titles have a badge, and
+    /// three en spaces took "Für dich" out of sight on every iPad. So each has half the room then, a
+    /// mark or not: the bar stays as wide when one comes.
+    static func roomForBadge(_ title: String, wide: Bool, withDirects: Bool = false) -> String {
+        withDirects ? title + "\u{2005}" : wide ? title + "\u{2002}" : title
     }
 
     /// The room the search was opened from: #one's room on screen when the search tab came from
