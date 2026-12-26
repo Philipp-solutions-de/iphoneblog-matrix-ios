@@ -32,8 +32,14 @@ final class AppModel: ObservableObject {
                 ProgressSync.shared.account = { [weak session] in session?.progressAccount() }
                 Task { await ProgressSync.shared.sync() }
                 // The episode list from the start (the kept page at once, then the route), so
-                // an article's video or podcast plays in the app's player (BlogMedia).
-                Task { await session.episodes.load() }
+                // an article's video or podcast plays in the app's player (BlogMedia). Asked again
+                // after a failure (ios#607): "#one ist gerade nicht erreichbar." stayed until the
+                // app came back to the front. A refusal is an answer.
+                session.keepAsking { [weak session] in
+                    guard let episodes = session?.episodes else { return true }
+                    await episodes.load()
+                    return episodes.error == nil || episodes.refused
+                }
             } else {
                 DiscussionStore.shared.token = { nil }
                 DiscussionStore.shared.setBlocked([])

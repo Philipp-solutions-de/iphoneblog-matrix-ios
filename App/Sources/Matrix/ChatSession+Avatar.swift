@@ -10,14 +10,21 @@ import MatrixRustSDK
 import UIKit
 
 extension ChatSession {
-    /// The picture behind the account's avatar URL, as a thumbnail.
-    func loadAvatar() async {
-        guard let url = try? await client.avatarUrl(), let source = try? MediaSource.fromUrl(url: url),
-              let data = try? await client.getMediaThumbnail(mediaSource: source, width: 240, height: 240, animated: false) else {
+    /// The picture behind the account's avatar URL, as a thumbnail. False when the server gave
+    /// no answer (ios#607): no picture set is an answer, and so is a refusal; a failed request is not.
+    @discardableResult
+    func loadAvatar() async -> Bool {
+        let url: String?
+        do { url = try await client.avatarUrl() } catch { return Self.isRefusal(error) }
+        guard let url, let source = try? MediaSource.fromUrl(url: url) else {
             avatar = nil
-            return
+            return true
+        }
+        guard let data = try? await client.getMediaThumbnail(mediaSource: source, width: 240, height: 240, animated: false) else {
+            return false
         }
         avatar = UIImage(data: data)
+        return true
     }
 
     /// Sets the profile picture from the placed square (AvatarCrop): the JPEG goes to the media

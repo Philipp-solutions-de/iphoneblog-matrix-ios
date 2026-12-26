@@ -230,13 +230,11 @@ final class MentionsModel: ObservableObject {
         // Where a notification belongs depends on the Blog room and #one (`mention(from:)`).
         await session.waitForRooms()
         guard !Task.isCancelled, !session.stopped else { return }
-        var pause = Duration.seconds(1)
         // No answer yet is not "Alles gelesen": the first load is asked again until the server
         // answers (ios#578). A later one that fails keeps the list there is.
-        while await !loadOnce(session), !hasLoaded {
-            await session.waitToAskAgain(pause)
-            pause = min(pause * 2, .seconds(15))
-            guard !Task.isCancelled, !session.stopped else { return }
+        await session.askUntilAnswered(longest: .seconds(15)) { [weak self] in
+            guard let self else { return true }
+            return await loadOnce(session) || hasLoaded
         }
     }
 
@@ -517,25 +515,28 @@ final class NotificationPrefs: ObservableObject {
 
     /// Again until the server has given the rules: until then the switches are grey, not wrong
     /// (ios#578).
+    /// The defaults of a new account are written the same way (ios#607): one failed write left
+    /// every message ringing until the next start.
     private func loadUntilAnswered() async {
-        var pause = Duration.seconds(1)
-        while let session, !session.stopped, await !load() {
-            await session.waitToAskAgain(pause)
-            pause = min(pause * 2, .seconds(15))
-        }
+        guard let session else { return }
+        await session.askUntilAnswered(longest: .seconds(15)) { [weak self] in await self?.load() ?? true }
     }
 
-    /// False when the rules were not read.
+    /// False when the rules were not read, or a default of the account could not be written and
+    /// the server did not refuse it.
     @discardableResult
     func load() async -> Bool {
         guard let session else { return false }
         var hasRules = false
+        var defaultsSet = true
         let settings = await session.client.getNotificationSettings()
         if let blog = session.blogRoomID {
             // Every reply in the Blog room would ring otherwise.
-            if let current = try? await settings.getRoomNotificationSettings(roomId: blog, isEncrypted: false, isOneToOne: false),
-               current.isDefault {
-                try? await settings.setRoomNotificationMode(roomId: blog, mode: .mentionsAndKeywordsOnly)
+            do {
+                let current = try await settings.getRoomNotificationSettings(roomId: blog, isEncrypted: false, isOneToOne: false)
+                if current.isDefault { try await settings.setRoomNotificationMode(roomId: blog, mode: .mentionsAndKeywordsOnly) }
+            } catch {
+                if !ChatSession.isRefusal(error) { defaultsSet = false }
             }
             // New articles ring by default, once; after that the switch decides.
             // Builds up to 72 kept one flag for the device; it counts for the account signed in now,
@@ -545,8 +546,11 @@ final class NotificationPrefs: ObservableObject {
                 UserDefaults.standard.removeObject(forKey: "articleRuleSeeded")
             }
             if !UserDefaults.standard.bool(forKey: Self.articleRuleSeeded(session.userID)) {
-                if (try? await putArticleRule(blogRoomID: blog, session: session)) != nil {
+                do {
+                    try await putArticleRule(blogRoomID: blog, session: session)
                     UserDefaults.standard.set(true, forKey: Self.articleRuleSeeded(session.userID))
+                } catch {
+                    if !Self.refused(error) { defaultsSet = false }
                 }
             }
         }
@@ -559,10 +563,17 @@ final class NotificationPrefs: ObservableObject {
         // Only a "not found" is a new account (PushDefaults.Read).
         do {
             let marker = PushDefaults.path(userID: session.userID)
-            if await PushDefaults.read({ try await session.api("GET", marker) }) == .missing,
-               (try? await session.api("PUT", "/_matrix/client/v3/pushrules/global/underride/.m.rule.message/enabled",
-                                       body: Data(#"{"enabled":false}"#.utf8))) != nil {
-                _ = try? await session.api("PUT", marker, body: PushDefaults.body([:], adding: "messages_quiet"))
+            switch await PushDefaults.read({ try await session.api("GET", marker) }) {
+            case .missing:
+                do {
+                    _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/underride/.m.rule.message/enabled",
+                                              body: Data(#"{"enabled":false}"#.utf8))
+                    _ = try await session.api("PUT", marker, body: PushDefaults.body([:], adding: "messages_quiet"))
+                } catch {
+                    if !Self.refused(error) { defaultsSet = false }
+                }
+            case .unknown: defaultsSet = false
+            case .present: break
             }
         }
         // Without the Blog room a new account has no rule yet, and gets one with the room: on, as
@@ -611,7 +622,12 @@ final class NotificationPrefs: ObservableObject {
             roomModes = Self.merge(read: read.modes, confirmed: confirmed.mapValues(\.mode))
         }
         if hasRules { hasLoaded = true }
-        return hasRules
+        return hasRules && defaultsSet
+    }
+
+    /// The server answered a write with a refusal it would give again (ios#607).
+    nonisolated static func refused(_ error: Error) -> Bool {
+        MatrixREST.status(of: error).map(ChatSession.answered(status:)) ?? ChatSession.isRefusal(error)
     }
 
     /// How long a choice the server took counts over the rules read back.

@@ -14,6 +14,7 @@ final class CuttableProxy {
     private var isCut = false
     private var refused: [String] = []
     private var refusedCount = 0
+    private var refusedByPart: [String: Int] = [:]
     private var failing: [String] = []
     private var delayed: [(part: String, seconds: Double)] = []
     private var counted: [String: Int] = [:]
@@ -49,6 +50,8 @@ final class CuttableProxy {
     func fail(_ parts: [String]) { queue.sync { failing = parts } }
     /// How many requests `refuse` has broken.
     var refusals: Int { queue.sync { refusedCount } }
+    /// How many requests `refuse` has broken for one of its parts (ios#607).
+    func refusals(of part: String) -> Int { queue.sync { refusedByPart[part, default: 0] } }
     /// Requests whose text contains `part` reach the server this much later (several parts add up
     /// to a list; the first that matches counts).
     func delay(_ part: String, by seconds: Double) { queue.sync { delayed.append((part, seconds)) } }
@@ -78,7 +81,12 @@ final class CuttableProxy {
     private func pass(from: NWConnection, to: NWConnection, id: ObjectIdentifier, isRequest: Bool) {
         from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isDone, error in
             guard let self else { return }
-            if isRequest, let data, refused.contains(where: { data.range(of: Data($0.utf8)) != nil }) { refusedCount += 1; close(id); return }
+            if isRequest, let data, let part = refused.first(where: { data.range(of: Data($0.utf8)) != nil }) {
+                refusedCount += 1
+                refusedByPart[part, default: 0] += 1
+                close(id)
+                return
+            }
             if isRequest, let data, !counted.isEmpty {
                 let text = String(decoding: data, as: UTF8.self)
                 for part in counted.keys { counted[part, default: 0] += text.components(separatedBy: part).count - 1 }

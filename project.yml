@@ -95,6 +95,8 @@ targets:
       - path: Vendor/ElementX/Shim/ImportedAuthor.swift
       # The app's hand-built Matrix calls (ios#399), shared with ChatKit and the extension.
       - path: Vendor/ElementX/Shim/MatrixREST.swift
+      # The one way to ask the server again (ios#607), shared with ChatKit.
+      - path: Vendor/ElementX/Shim/AskAgain.swift
       # The one rename alert for a thread (ios#392), shared with ChatKit's Threads list.
       - path: Vendor/ElementX/Shim/ThreadRename.swift
       # Pictures sent together as one group (ios#480), shared with ChatKit's timeline.
