@@ -220,7 +220,7 @@ final class DiscussionStore {
     /// (links.json, threads/, media/) only with one (Thorsten, 2026-11-30: signed out, no blog).
     var token: () -> String? = { nil }
     /// A fresh token after a Blog file refused one, once (#328).
-    var refresh: TokenRetry.Refresh = { _ in nil }
+    var refresh: TokenRetry.Refresh = { _ in .refused }
     private let base: URL
     private let session: URLSession
 

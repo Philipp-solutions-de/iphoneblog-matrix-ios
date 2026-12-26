@@ -62,7 +62,8 @@ public nonisolated enum ChatMissingRepliesRule {
 
     /// - Parameters:
     ///   - isIncomplete: what lies before the new replies shown is not known.
-    ///   - reachedEnd: the reader went to the end themselves; that reads all (C23).
+    ///   - reachedEnd: the reader went to the end themselves; that reads all (C23). Or it was read, and
+    ///     nothing that came since is missing.
     public static func hold(isIncomplete: Bool, reachedEnd: Bool, hasFailed: Bool, waited: Duration) -> Hold {
         guard isIncomplete, !reachedEnd else { return .no }
         return hasFailed || waited > .seconds(20) ? .cannotTell : .wait
@@ -324,8 +325,8 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
         if isAnswered {
             before = (Self.ids(own.itemProxies).union(Self.ids(loaded.value.map(TimelineItemProxy.event))),
                       ChatVisits.shared.visits[place]?.rule.isAtEnd == true)
-            _ = ChatVisits.shared.change(place) { $0.fellBehind() }
         }
+        _ = ChatVisits.shared.change(place) { [isAnswered] in $0.fellBehind(mayMove: isAnswered) }
         isAnswered = false
         ask()
     }
@@ -358,7 +359,8 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     }
 
     /// Whether the open thread may count what it shows as seen (ChatVisit).
-    /// - Parameter reachedEnd: the reader went to the end, and the newest reply is on screen.
+    /// - Parameter reachedEnd: the reader went to the end, and the newest reply is on screen; or the end was
+    ///   read, and the list has all that came since.
     static func hold(_ place: ChatNewsStore.Place, reachedEnd: Bool) -> ChatMissingRepliesRule.Hold {
         guard let replies = of(place) else { return .no }
         return ChatMissingRepliesRule.hold(isIncomplete: replies.isIncomplete, reachedEnd: reachedEnd, hasFailed: replies.hasFailed,
@@ -382,7 +384,7 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     /// "Zum ersten Neuen" shows the way (C23). With nothing new that goes away.
     private func findFirstNew() async {
         let start = await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root)
-        guard !isClosed, !Task.isCancelled, let visit = ChatVisits.shared.visits[place] else { return }
+        guard !isClosed, !Task.isCancelled, ChatVisits.shared.visits[place] != nil else { return }
         if start == .end {
             _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
             return
@@ -393,14 +395,9 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
             _ = ChatVisits.shared.change(place) { $0.cannotTell() }
             return
         }
-        if visit.firstNew == eventID, visit.rule.arrival != .fallback { return }
-        guard visit.rule.isUntouched, visit.rule.arrival == .readPosition || visit.rule.arrival == .fallback else {
+        if !ChatVisits.shared.goesLate(place, to: eventID, from: [.readPosition, .fallback]) {
             _ = ChatVisits.shared.change(place) { $0.cannotTell() }
-            return
         }
-        _ = ChatReadStart.shared.start(eventID)
-        ChatVisits.shared.goes(place, to: eventID, as: .readPosition)
-        ChatVisits.shared.ways[place]?(eventID)
     }
 
     // MARK: The thread's items

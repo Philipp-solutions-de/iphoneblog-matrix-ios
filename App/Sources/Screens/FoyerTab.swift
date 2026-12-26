@@ -48,11 +48,7 @@ struct FoyerTab: View {
 
     /// A new choice in the sidebar starts its detail from the top.
     private var selection: Binding<Router.FoyerItem?> {
-        Binding(get: { router.places.foyerSelection }, set: { item in
-            router.places.foyerPath = []
-            router.places.foyerThread = nil
-            router.places.foyerSelection = item
-        })
+        Binding(get: { router.places.foyerSelection }, set: { router.chooseInFoyer($0) })
     }
 
     /// The rooms as icons only, a rail beside the room (Thorsten, 2026-12-10); kept across starts.
@@ -164,7 +160,7 @@ struct FoyerTab: View {
         }
         .tint(Theme.teal)
         .task(id: session.isOneMember) { await session.loadOneRooms() }
-        .onChange(of: session.oneRooms, initial: true) { chooseFirstRoom() }
+        .onChange(of: session.oneRooms, initial: true) { router.openFirstFoyerRoom(in: rooms) }
     }
 
     /// The thread beside the room, with a close button where Slack has it.
@@ -175,14 +171,6 @@ struct FoyerTab: View {
                 .id(thread)
                 .miniPlayerRoom(router)
         }
-    }
-
-    /// Nothing chosen yet: the room last read in #one, else the first one not locked, as before
-    /// the Foyer listed locked rooms (#390).
-    private func chooseFirstRoom() {
-        guard router.places.foyerSelection == nil else { return }
-        let last = router.currentRoomID.flatMap { id in rooms.first { $0.id == id } }
-        if let room = last ?? rooms.first(where: { !$0.locked }) ?? rooms.first { router.places.foyerSelection = .room(room.id) }
     }
 
     /// Whether the room under this one is the chosen one: then no hairline between them.

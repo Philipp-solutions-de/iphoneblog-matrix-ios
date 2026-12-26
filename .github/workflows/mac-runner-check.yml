@@ -30,7 +30,8 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: scripts/mac-runner
-      - run: scripts/mac-runner/test-simulator-slot.sh
+      # Its own limit, below the job's: a hang ends red here, where the job's limit says "cancelled".
+      - run: timeout 180 scripts/mac-runner/test-simulator-slot.sh
 
   online:
     name: Which Macs are online

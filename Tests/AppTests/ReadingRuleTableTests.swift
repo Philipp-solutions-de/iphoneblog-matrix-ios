@@ -23,6 +23,9 @@ final class ReadingRuleTableTests: XCTestCase {
         case button
         /// Something else takes the list to its end.
         case jumpToEnd
+        /// The table puts the list at its newest post when a timeline comes (ios#587): after posts
+        /// had come, or with the room's first ones.
+        case putAtEnd(afterPosts: Bool)
         /// The list moves by itself.
         case slips(CGFloat)
         case comes(Int)
@@ -39,6 +42,8 @@ final class ReadingRuleTableTests: XCTestCase {
         /// A finger moves the list a little, and before it rests so many posts come.
         case tugWhile(comes: Int)
         case reachesEnd
+        /// The end of a timeline around a post: the live one takes over, with so many more (ios#569).
+        case goesLive(more: Int)
     }
 
     enum Answer { case firstNew, nothingNew }
@@ -51,24 +56,6 @@ final class ReadingRuleTableTests: XCTestCase {
 
     func testEveryRow() {
         Self.table.forEach(play)
-    }
-
-    // The next three read posts nobody saw (ios#583). Each fails by itself, so that no other row hides behind it.
-
-    func testA5ATugAtTheEndWhileMoreComeThanFit() {
-        XCTExpectFailure("ios#583: A5 with a tug reads all", strict: false)
-        play(.init(row: "A5 a tug while more come than fit", list: .init(new: 5), reads: 105, steps: [.rest, .tugWhile(comes: 60), .rest]))
-    }
-
-    func testB11TheListMovedByItselfByMoreThanALine() {
-        XCTExpectFailure("ios#583: B11 with more than a line reads all", strict: false)
-        play(.init(row: "B11 moved 60 points by itself, then dragged back", list: .unknown(new: 60), reads: 0, steps: [.rest, .slips(60), .drag(-60)]))
-    }
-
-    func testB16ANewOutageTheRuleDoesNotHearOf() {
-        XCTExpectFailure("ios#583: B16 without the word of it reads all", strict: false)
-        play(.init(row: "B16 the end was read, then a new outage", list: .unknown(new: 60), reads: 160,
-                   steps: [.dragUpAndBack(400), .outageUntold(comes: 60, loaded: 5), .rest]))
     }
 
     // The next two leave a dot that build 1119 did not leave: new with hub#203, no post is lost.
@@ -95,6 +82,24 @@ final class ReadingRuleTableTests: XCTestCase {
         .init(row: "A3 scrolled further, resting halfway", list: .init(new: 60, opensAt: .firstNew), reads: 124, steps: [.lands, .rest, .drag(-400)]),
         .init(row: "A4 at the end, one more comes and fits", list: .init(new: 5), reads: 106, steps: [.rest, .comes(1), .rest]),
         .init(row: "A5 at the end, more come than fit: to the first of them", list: .init(new: 5), reads: 119, steps: [.rest, .comes(60), .rest, .lands, .rest]),
+        .init(row: "A5 a tug while more come than fit: stays, and they stay new", list: .init(new: 5), reads: 105, steps: [.rest, .tugWhile(comes: 60), .rest, .drag(10), .drag(-10)]),
+        .init(row: "A5 the same, then up and back", list: .init(new: 5), reads: 165, steps: [.rest, .tugWhile(comes: 60), .rest, .dragUpAndBack(400)]),
+        .init(row: "A5 the same, then the button", list: .init(new: 5), reads: 165, steps: [.rest, .tugWhile(comes: 60), .rest, .button, .rest]),
+        .init(row: "A5 the same, after the end was once left and read again", list: .init(new: 5), reads: 105, steps: [.rest, .dragUpAndBack(300), .tugWhile(comes: 60), .rest]),
+        .init(row: "A5 a tug while three come, which fit", list: .init(new: 5), reads: 108, steps: [.rest, .tugWhile(comes: 3), .rest]),
+        // The list moves by itself, and nobody asked for it: what it passed was not on screen.
+        .init(row: "A5 the first of them on screen, and the next lot takes the list to its end before it rests", list: .init(), reads: 100,
+              steps: [.rest, .comes(60), .rest, .lands, .slips(-3000), .rest]),
+        .init(row: "A5 the same, back at the first of them", list: .init(), reads: 114, steps: [.rest, .comes(60), .rest, .lands, .slips(-3000), .rest, .lands, .rest]),
+        .init(row: "A2 the list slips to its end after a rest", list: .init(new: 60, opensAt: .firstNew), reads: 114, steps: [.lands, .rest, .slips(-3000), .rest]),
+        .init(row: "A2 the list slips a screen and a half", list: .init(new: 60, opensAt: .firstNew), reads: 114, steps: [.lands, .rest, .slips(-900), .rest]),
+        .init(row: "A2 the list slips by three posts: nothing was passed", list: .init(new: 60, opensAt: .firstNew), reads: 117, steps: [.lands, .rest, .slips(-120), .rest]),
+        .init(row: "A3 the reader rests halfway, and the list slips to its end", list: .init(new: 60, opensAt: .firstNew), reads: 124,
+              steps: [.lands, .rest, .drag(-400), .slips(-3000), .rest, .drag(10)]),
+        .init(row: "A3 the same, then up and back", list: .init(new: 60, opensAt: .firstNew), reads: 160,
+              steps: [.lands, .rest, .drag(-400), .slips(-3000), .rest, .dragUpAndBack(400)]),
+        .init(row: "A3 the reader flings past all of them", list: .init(new: 60, opensAt: .firstNew), reads: 160, steps: [.lands, .rest, .drag(-3000)]),
+        .init(row: "A6 60 come while the reader is further up, and they scroll down past them", list: .init(new: 5), reads: 165, steps: [.rest, .drag(300), .comes(60), .rest, .drag(-3000)]),
         .init(row: "A6 further up, new ones come", list: .init(new: 5), reads: 105, steps: [.rest, .drag(300), .comes(3), .rest]),
         .init(row: "A7 the button to the end", list: .init(new: 60, opensAt: .firstNew), reads: 160, steps: [.lands, .rest, .button, .rest]),
         .init(row: "A8 still loading towards the first new post", list: .init(new: 60, opensAt: .firstNew), reads: 0, steps: [.rest]),
@@ -121,9 +126,18 @@ final class ReadingRuleTableTests: XCTestCase {
         .init(row: "B10 the button to the end", list: .unknown(new: 60), reads: 160, steps: [.rest, .button, .rest]),
         .init(row: "B10 the button while replies are missing and no answer comes", list: .unknown(new: 60, loaded: 30, lacks: true), reads: 160,
               steps: [.noAnswer, .rest, .button, .rest]),
+        // B11 is tested here only. In the app a row that grows or a list that settles pushes the end away; a
+        // room test cannot bring that about at a set moment, and by a set distance.
         .init(row: "B11 the list moved 13 points by itself, then a short drag", list: .unknown(new: 60), reads: 0, steps: [.rest, .slips(13), .drag(-13)]),
+        .init(row: "B11 moved 60 points by itself, then dragged back", list: .unknown(new: 60), reads: 0, steps: [.rest, .slips(60), .drag(-60)]),
+        .init(row: "B11 the same after a rest, in two moves", list: .unknown(new: 60), reads: 0, steps: [.rest, .slips(60), .rest, .drag(-30), .drag(-30)]),
+        .init(row: "B11 the same, a little up first", list: .unknown(new: 60), reads: 0, steps: [.rest, .slips(60), .rest, .drag(15), .drag(-75)]),
+        .init(row: "B11 the same, then up more than a line and back", list: .unknown(new: 60), reads: 160, steps: [.rest, .slips(60), .rest, .drag(30), .drag(-90)]),
+        .init(row: "B11 dragged back, then up and back", list: .unknown(new: 60), reads: 160, steps: [.rest, .slips(60), .drag(-60), .dragUpAndBack(60)]),
         .init(row: "B11 new posts come, then a short drag", list: .unknown(new: 60), reads: 0, steps: [.rest, .comes(3), .rest, .drag(10), .drag(-10)]),
         .init(row: "B12 a jump takes the list to the end after a scroll", list: .unknown(new: 60), reads: 0, steps: [.rest, .drag(400), .jumpToEnd, .rest]),
+        .init(row: "B12 the table puts the list at its end after a scroll", list: .unknown(new: 60), reads: 0, steps: [.rest, .drag(400), .putAtEnd(afterPosts: true), .rest]),
+        .init(row: "B12 the table puts the list at its end as its first posts come", list: .unknown(new: 60), reads: 0, steps: [.rest, .drag(400), .putAtEnd(afterPosts: false), .rest]),
         .init(row: "B13 was on the way, then replies are filled in, and a tug", list: .unknown(new: 60, loaded: 30, lacks: true), reads: 0,
               steps: [.noAnswer, .rest, .drag(400), .fillsIn(10), .rest, .jumpToEnd, .drag(10), .drag(-10)]),
         .init(row: "B14 the answer names the first new post, untouched: goes there", list: .unknown(new: 60, loaded: 30, lacks: true), reads: 115,
@@ -133,14 +147,46 @@ final class ReadingRuleTableTests: XCTestCase {
         .init(row: "B15 the answer: nothing new", list: .unknown(new: 0), reads: 100, steps: [.noAnswer, .rest, .answer(.nothingNew), .rest]),
         .init(row: "B16 the end was read, then a new outage", list: .unknown(new: 60), reads: 160,
               steps: [.rest, .dragUpAndBack(400), .outage(comes: 60, loaded: 20), .noAnswer, .rest, .drag(10), .drag(-10)]),
+        .init(row: "B16 the same, and the rule does not hear of the missing ones", list: .unknown(new: 60), reads: 160,
+              steps: [.dragUpAndBack(400), .outageUntold(comes: 60, loaded: 5), .rest, .drag(10), .drag(-10)]),
+        .init(row: "B16 the same, more than fit are loaded", list: .unknown(new: 60), reads: 160,
+              steps: [.dragUpAndBack(400), .outageUntold(comes: 60, loaded: 20), .rest, .lands, .rest]),
+        .init(row: "B16 the same, once the server does not answer: up and back", list: .unknown(new: 60), reads: 220,
+              steps: [.dragUpAndBack(400), .outageUntold(comes: 60, loaded: 20), .noAnswer, .rest, .dragUpAndBack(100)]),
         .init(row: "B17 the list does not reach the newest post yet", list: .unknown(new: 60, reachesEnd: false), reads: 0, steps: [.rest, .drag(400), .drag(-400)]),
         .init(row: "B17 until it does", list: .unknown(new: 60, reachesEnd: false), reads: 160, steps: [.rest, .drag(400), .reachesEnd, .drag(-400)]),
         .init(row: "B19 fits at the drag, long when it rests", list: .unknown(new: 5, loaded: 5), reads: 0, steps: [.rest, .tugWhile(comes: 40), .rest]),
         .init(row: "B20 the end was read, still no answer, one more comes and fits", list: .unknown(new: 60, lacks: true), reads: 161,
               steps: [.noAnswer, .rest, .dragUpAndBack(400), .comes(1), .rest]),
+        .init(row: "B20 the same, more come than fit: to the first of them", list: .unknown(new: 60, lacks: true), reads: 174,
+              steps: [.noAnswer, .rest, .dragUpAndBack(400), .comes(60), .rest, .lands, .rest]),
+        .init(row: "B20 the same with a tug", list: .unknown(new: 60, lacks: true), reads: 160,
+              steps: [.noAnswer, .rest, .dragUpAndBack(400), .tugWhile(comes: 60), .rest]),
         .init(row: "B21 opened at a search result", list: .found(120, new: 60), reads: 0, steps: [.lands, .rest, .drag(-200)]),
         .init(row: "B21 until the newest post is on screen", list: .found(120, new: 60), reads: 160, steps: [.lands, .rest, .drag(-3000)]),
-        .init(row: "B21 with the newest post on screen at once", list: .found(155, new: 60), reads: 160, steps: [.lands, .rest])
+        .init(row: "B21 with the newest post on screen at once", list: .found(155, new: 60), reads: 160, steps: [.lands, .rest]),
+        .init(row: "B21 with the first new post on screen, not the newest", list: .found(103, new: 60), reads: 0, steps: [.lands, .rest, .drag(-10), .drag(10)]),
+        .init(row: "B21 read on to the end, and the live list takes over (ios#569)", list: .around(120, new: 60, as: .search), reads: 160,
+              steps: [.lands, .rest, .drag(-3000), .goesLive(more: 0), .rest]),
+        .init(row: "B21 the same, more came and fit", list: .around(120, new: 60, as: .search), reads: 163,
+              steps: [.lands, .rest, .drag(-3000), .goesLive(more: 3), .rest]),
+        .init(row: "B21 the same, more came than fit", list: .around(120, new: 60, as: .search), reads: 0,
+              steps: [.lands, .rest, .drag(-3000), .goesLive(more: 40), .rest]),
+        .init(row: "B21 the live list takes over at once", list: .around(155, new: 60, as: .search), reads: 160, steps: [.lands, .rest, .goesLive(more: 0), .rest]),
+        .init(row: "B21 read on a little, and the list slips to its end", list: .found(120, new: 60), reads: 0, steps: [.lands, .rest, .drag(-200), .slips(-3000), .rest]),
+        .init(row: "A3 read on to the end, and the live list takes over (ios#569)", list: .around(101, new: 60, as: .readPosition), reads: 160,
+              steps: [.lands, .rest, .drag(-3000), .goesLive(more: 0), .rest]),
+        .init(row: "A3 the same, more came than fit", list: .around(101, new: 60, as: .readPosition), reads: 160,
+              steps: [.lands, .rest, .drag(-3000), .goesLive(more: 40), .rest]),
+        .init(row: "B22 scrolled up to the first new post: what shows", list: .unknown(new: 60, firstNewIsKnown: true), reads: 110, steps: [.rest, .drag(2000)]),
+        .init(row: "B22 and on from there", list: .unknown(new: 60, firstNewIsKnown: true), reads: 120, steps: [.rest, .drag(2000), .drag(-400)]),
+        .init(row: "B22 in several moves", list: .unknown(new: 60, firstNewIsKnown: true), reads: 110, steps: [.rest, .drag(500), .drag(900), .drag(600)]),
+        .init(row: "B22 after a tug while more came than fit (A5)", list: .init(new: 5), reads: 115, steps: [.rest, .tugWhile(comes: 60), .rest, .drag(2000)]),
+        .init(row: "B22 after the answer came late (B14)", list: .unknown(new: 60, loaded: 30, lacks: true), reads: 115,
+              steps: [.noAnswer, .rest, .drag(10), .fillsIn(30), .answer(.firstNew), .rest, .drag(2000)]),
+        .init(row: "B22 not while the first new post is above the screen (B9)", list: .unknown(new: 60, firstNewIsKnown: true), reads: 0, steps: [.rest, .drag(1500)]),
+        .init(row: "B22 not while replies are missing", list: .unknown(new: 60, firstNewIsKnown: true, lacks: true), reads: 0, steps: [.noAnswer, .rest, .drag(2000)]),
+        .init(row: "B22 not in a list that does not reach the newest post (B17)", list: .unknown(new: 60, firstNewIsKnown: true, reachesEnd: false), reads: 0, steps: [.rest, .drag(2000)])
     ]
 }
 
@@ -192,6 +238,13 @@ private struct ReadingList {
         return list
     }
 
+    /// Opened in a timeline around this post, which is not the live one.
+    static func around(_ post: Int, new: Int, as arrival: ChatNews.Arrival) -> ReadingList {
+        var list = ReadingList(rule: .init(arrival: arrival, target: "\(post)"), new: new, loaded: 90, firstNewIsKnown: true, lacks: false, reachesEnd: false, extra: 0)
+        list.goesTo = post
+        return list
+    }
+
     private init(rule: ChatVisitRule, new: Int, loaded: Int, firstNewIsKnown: Bool, lacks: Bool, reachesEnd: Bool, extra: CGFloat) {
         self.rule = rule
         self.firstNewIsKnown = firstNewIsKnown
@@ -223,7 +276,10 @@ private struct ReadingList {
         case .jumpToEnd:
             rule.leaves()
             offset = 0
-        case .slips(let way): offset += way
+        case .putAtEnd(let afterPosts):
+            rule.putAtNewest(hadMessages: afterPosts)
+            offset = 0
+        case .slips(let way): offset = max(0, offset + way)
         case .comes(let count): comes(count)
         case .fillsIn(let count):
             isAnswered ? rule.grewLate() : rule.grew()
@@ -236,7 +292,7 @@ private struct ReadingList {
         case .outageUntold(let count, let loaded): outage(comes: count, loaded: loaded)
         case .tugWhile(let count):
             rule.scrolled(from: rows, visible: visible)
-            rule.touches(end: endPost)
+            rule.touches(end: endPost, endBottom: end, visible: visible)
             rule.moves(endBottom: end + 5, overscroll: 0, visible: visible)
             comes(count)
         case .lands:
@@ -247,13 +303,20 @@ private struct ReadingList {
             offset = min(farthest, max(0, top + 2 * self.post - (end - CGFloat(newest - post) * self.post)))
             rule.landed(on: "\(post)")
         case .reachesEnd: reachesEnd = true
+        case .goesLive(let more):
+            rule.timeline(holds: Set(posts.map(String.init)), isSwapping: true)
+            rule.leaves()
+            offset = 0
+            reachesEnd = true
+            comes(more)
+            rule.timeline(holds: Set(posts.map(String.init)), isSwapping: false)
         }
     }
 
     /// As ChatVisit does it: the finger comes down, the list moves, it rests.
     private mutating func finger(_ ways: [CGFloat]) {
         rule.scrolled(from: rows, visible: visible)
-        rule.touches(end: endPost)
+        rule.touches(end: endPost, endBottom: end, visible: visible)
         for way in ways {
             let goal = min(farthest, max(0, offset + way))
             while offset != goal {
@@ -272,29 +335,33 @@ private struct ReadingList {
         guard rule.target == nil else { return }
         let rows = rows
         let showsEnd = reachesEnd && visible.contains(end)
-        switch ChatMissingRepliesRule.hold(isIncomplete: lacks && !isAnswered, reachedEnd: rule.wentToEnd() && showsEnd, hasFailed: hasFailed, waited: .zero) {
+        switch ChatMissingRepliesRule.hold(isIncomplete: lacks && !isAnswered, reachedEnd: rule.followsEnd || rule.wentToEnd() && showsEnd, hasFailed: hasFailed, waited: .zero) {
         case .wait: return
         case .cannotTell: rule.hasNoAnswer()
         case .no: break
         }
+        // What the reader has got to, the marks may not have heard of yet.
+        let firstNew = max(firstNew, (rule.arrival == .fallback ? nil : rule.reached.flatMap(Int.init)).map { $0 + 1 } ?? 0)
         let known = firstNewIsKnown ? firstNew : nil
-        let first = rule.arrival == .fallback ? known : rule.isAtEnd && reachesEnd ? known ?? posts.first { $0 >= firstNew } : nil
+        var first = rule.arrival == .fallback || reachesEnd ? known ?? (rule.arrival == .fallback ? nil : posts.first { $0 >= firstNew }) : nil
+        if let new = first, rule.arrival != .fallback, let lowest = rows.first.flatMap({ Int($0.id) }), new > lowest { first = nil }
         let isWhole = !hasOlder && !lacks && reachesEnd && ChatVisitRule.staysInSight(endBottom: end, left: farthest - offset, visible: visible)
-        let look = rule.look(rows: rows, visible: visible, newest: endPost, firstNew: first.map(String.init), isWhole: isWhole)
+        let look = rule.look(rows: rows, visible: visible, newest: endPost, firstNew: first.map(String.init), isWhole: isWhole, lacksNothing: !lacks)
         if let post = look.goesTo.flatMap(Int.init) { return goesTo = post }
         guard let post = look.reads.flatMap(Int.init) else { return }
         read = max(read, post)
-        firstNew = max(firstNew, post + 1)
+        self.firstNew = max(self.firstNew, post + 1)
     }
 
     private mutating func outage(comes count: Int, loaded: Int) {
-        rule.fellBehind()
+        rule.fellBehind(mayMove: isAnswered)
         newest += count
         posts = Array((newest - loaded + 1)...newest)
         (lacks, isAnswered, hasFailed, firstNewIsKnown, offset) = (true, false, false, false, 0)
     }
 
     private mutating func comes(_ count: Int) {
+        guard count > 0 else { return }
         newest += count
         posts += Array((newest - count + 1)...newest)
         // A list at its end follows, any other stays with what it shows.

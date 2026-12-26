@@ -320,8 +320,10 @@ targets:
     sources:
       - path: Vendor/ElementX/ElementX/Sources
       - path: Vendor/ElementX/Shim
-      # One rule for how user IDs show, shared with the app and the notification extension.
+      # One rule for how user IDs show and one HTML decoder, shared with the app and the
+      # notification extension.
       - path: App/Sources/Matrix/UserIDText.swift
+      - path: App/Sources/Matrix/HTMLEntities.swift
       - path: Vendor/ElementX/ElementX/Resources
     dependencies:
       - package: MatrixRustSDK

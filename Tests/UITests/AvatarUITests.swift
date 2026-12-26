@@ -2,7 +2,7 @@ import XCTest
 
 /// The profile picture under Ich: picked from the photo library, placed in the squircle (zoom and
 /// move), uploaded with its progress showing, then removed; the server's profile follows each
-/// step (testers: "Profilbilder lassen sich nicht setzen"; Thorsten, 2026-11-19: crop, progress).
+/// step (testers could not set one; Thorsten, 2026-11-19: crop, progress).
 final class AvatarUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false

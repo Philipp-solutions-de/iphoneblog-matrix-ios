@@ -222,7 +222,7 @@ final class DiscussionUITests: XCTestCase {
     }
 
     /// A member's reply in a discussion shows at once, and is still there after going back and
-    /// opening the thread again (testers: "Wo ist meine Antwort?" until they restarted the app).
+    /// opening the thread again (testers did not see theirs until they restarted the app).
     func testMemberReplyShowsAndStays() throws {
         let app = try launch(member: true)
         let web = app.webViews.firstMatch
@@ -403,8 +403,8 @@ final class DiscussionUITests: XCTestCase {
         }
     }
 
-    /// A thread with replies shows them on the first open, not only on the second (Brain's item
-    /// d, 2026-11-21: "Blog-Thread zeigt beim ersten Öffnen nichts").
+    /// A thread with replies shows them on the first open, not only on the second
+    /// (2026-11-21: a blog thread was empty the first time).
     func testMemberSeesTheRepliesOnTheFirstOpen() throws {
         let other = try TestServer.signIn(2)
         defer { other.signOut() }
@@ -431,7 +431,7 @@ final class DiscussionUITests: XCTestCase {
     }
 
     /// The reply count under the thread's first message follows a new reply while the thread is
-    /// open (Brain's item d: "der Zähler vorne aktualisiert sich nicht").
+    /// open (it kept its old number).
     func testMemberSeesTheReplyCountGrow() throws {
         let other = try TestServer.signIn(2)
         defer { other.signOut() }
@@ -504,7 +504,7 @@ final class DiscussionUITests: XCTestCase {
 
     /// A chat link to a reply in an article's discussion, handed over at launch (iOS opens the
     /// app from a chat.iphoneblog.de link), opens that discussion with the reply in it, in the
-    /// Blog tab (#bugs, build 320: "a launch link to a Blog reply opens nothing").
+    /// Blog tab (in build 320 such a link opened nothing).
     func testLaunchLinkToABlogReplyOpensIt() throws {
         let other = try TestServer.signIn(2)
         defer { other.signOut() }
@@ -544,11 +544,26 @@ final class DiscussionUITests: XCTestCase {
     /// The reply count under the thread's root ("8 Antworten"), scrolled into sight. The root
     /// sits above the replies; once a thread holds a few, it opens with the root out of sight
     /// (the test server's Diskussion 1 gains replies with every run of these tests).
+    /// The finger holds still at the end of each drag, so the list stops with it instead of
+    /// coasting on: after a fling, 9 of 13 swipes back never reached the app, all sent 2.7 to 2.9 s
+    /// after it; the 4 that arrived were sent 2.9 to 3.6 s after. Without the fling 10 of 10 went
+    /// back, with this drag 10 of 10 (ios#576, simulator).
     private func replyCount(_ app: XCUIApplication, timeout: TimeInterval = 30) -> XCUIElement {
         let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Antworten|1 Antwort'")).firstMatch
         let deadline = Date().addingTimeInterval(timeout)
-        while !onScreen(count, in: app), Date() < deadline {
-            app.swipeDown(velocity: .fast)
+        while Date() < deadline {
+            if onScreen(count, in: app) {
+                // Seen twice, a second apart: a link preview that finishes loading in a reply below
+                // makes its row taller, and the thread keeps its bottom fixed, so the count above
+                // can still be pushed out of sight after the first look (ios#576). Not a wait for
+                // the swipe: without this the next check finds the count gone.
+                sleep(1)
+                if onScreen(count, in: app) { break }
+                continue
+            }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.45)),
+                       withVelocity: .fast, thenHoldForDuration: 0.3)
             _ = count.waitForExistence(timeout: 1)
         }
         return count

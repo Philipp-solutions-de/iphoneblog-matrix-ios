@@ -304,6 +304,8 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
 
     private let opensAt: ChatReadStart.Start
     private var placeWatch: Task<Void, Never>?
+    /// The reader opened something from the room, a menu over it, or left it or the app (ios#587).
+    private var hasBeenAway = false
 
     /// - Parameter start: where the room opens (ChatReadStart).
     init(session: ChatKitSession, roomProxy: JoinedRoomProxyProtocol, start: ChatReadStart.Start, presenter: ChatScreenPresenter,
@@ -375,6 +377,64 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
             self?.timelineViewModel.context.send(viewAction: .focusOnEventID(eventID))
         }
         if case .at(let eventID) = opensAt { watchPlace(eventID) }
+        if opensAt == .notFound { lookLate() }
+    }
+
+    /// The room opened at its end without its place (C23): it goes on asking, and when the answer
+    /// comes an untouched list goes to the first new message, once (ios#587).
+    private func lookLate() {
+        let place = ChatNewsStore.Place(roomID: roomProxy.id, root: nil)
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in self?.hasBeenAway = true }
+            .store(in: &cancellables)
+        // A message's menu, its reactions or who read it: something is open over the list.
+        timelineViewModel.context.$viewState
+            .map { $0.bindings.actionMenuInfo != nil || $0.bindings.reactionSummaryInfo != nil || $0.bindings.readReceiptsSummaryInfo != nil }
+            .filter { $0 }
+            .sink { [weak self] _ in self?.hasBeenAway = true }
+            .store(in: &cancellables)
+        placeWatch = Task { [weak self, client = session.clientProxy] in
+            let answer = await ChatReadStart.late(client: client.client, roomID: place.roomID, ownUserID: client.userID,
+                                                  within: ChatReadStart.lateLimit - ChatReadStart.patience)
+            guard let self, !Task.isCancelled else { return }
+            let late = ChatReadStart.late(answer: answer, known: ChatNewsStore.shared.opening(roomID: place.roomID, root: nil),
+                                          mayMove: mayMoveLate, isShown: { ChatVisits.shared.shows[place]?($0) == true })
+            switch late {
+            case .stays: break
+            case .nothingNew: _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
+            case .goes(let eventID): _ = ChatVisits.shared.goesLate(place, to: eventID, from: [.fallback])
+            case .shows(let eventID):
+                // Read as where the place was not found and all that is new is in sight (C31).
+                guard ChatVisits.shared.visits[place]?.rule.arrival == .fallback else { return }
+                _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }
+                ChatVisits.shared.starts(place, at: eventID)
+            }
+        }
+    }
+
+    /// Whether a late answer may move the list: the room is in front, and the reader neither writes
+    /// nor has opened anything from it. The list's own touches are the visit rule's (`isUntouched`).
+    private var mayMoveLate: Bool {
+        !hasBeenAway && UIApplication.shared.applicationState == .active
+            && !ChatWritingReport.isWriting(composerViewModel.context) && !Self.isVoiceOverOnMessage
+    }
+
+    /// The element that holds an accessibility element: SwiftUI's are no UIAccessibilityElement.
+    private static func container(of element: Any) -> Any? {
+        let key = NSSelectorFromString("accessibilityContainer")
+        guard let object = element as? NSObject, object.responds(to: key) else { return nil }
+        return object.perform(key)?.takeUnretainedValue()
+    }
+
+    /// VoiceOver's cursor rests on a message: the list does not move away under it.
+    private static var isVoiceOverOnMessage: Bool {
+        guard UIAccessibility.isVoiceOverRunning, let focused = UIAccessibility.focusedElement(using: .notificationVoiceOver) else { return false }
+        var next: Any? = focused
+        while let current = next {
+            if current is UITableView { return true }
+            next = (current as? UIView)?.superview ?? Self.container(of: current)
+        }
+        return false
     }
 
     /// The first new message did not come (the network, or it is gone): the controller then shows
@@ -434,7 +494,10 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
         let title = info.isDirect ? info.displayNameOrID : ChatKitStrings.channel(info.displayNameOrID)
         return AnyView(ChatRoomScreen(context: screenViewModel.context,
                                       timelineContext: timelineViewModel.context,
-                                      onLeave: { [weak self] in self?.moveFullyRead() },
+                                      onLeave: { [weak self] in
+                                          self?.hasBeenAway = true
+                                          self?.moveFullyRead()
+                                      },
                                       composerToolbar: ComposerToolbar(context: composerViewModel.context),
                                       title: title,
                                       // The room's topic if it has one; no member count, which is the same
@@ -446,6 +509,12 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
     }
 
     private func handle(_ action: TimelineViewModelAction) {
+        switch action {
+        // The list's scroll direction and the composer's own state: no way of the reader's from here.
+        // Scrolls and writing count by themselves (the visit rule, `mayMoveLate`).
+        case .hasScrolled, .composer: break
+        default: hasBeenAway = true // a thread, a photo, a profile, a picker: the reader went somewhere from here
+        }
         switch action {
         case .displayThread(let itemID):
             guard let eventID = itemID.eventID else { return }
@@ -553,7 +622,7 @@ private struct ChatRoomScreen: View {
                 .accessibilityIdentifier("room.floatingDate")
                 // Below a bar floating over the timeline (the #one room bar), not behind it
                 // (ios#457): the timeline runs on under that bar, its top is the screen's.
-                .padding(.top, floatingBarHeight > 0 ? floatingBarHeight + 8 : 13)
+                .padding(.top, ChatTimelineTop.date(floatingBar: floatingBarHeight))
             }
             .overlay(alignment: .bottom) {
                 // Tweetbot's way (Thorsten, 2026-11-19): the room opens where the reader stopped;
@@ -829,6 +898,9 @@ enum ChatKitStrings {
     /// Every thread there is belongs to a muted room.
     static let allThreadsMutedTitle = "Keine Threads"
     static let allThreadsMutedText = "Threads aus stummen Räumen stehen hier nicht. Du findest sie im Raum."
+    /// The server gave no answer, and the device knows no thread (ios#596).
+    static let noConnectionTitle = "Keine Verbindung"
+    static let threadsNoConnectionText = "Die Threads laden, sobald das Netz wieder da ist."
 
 }
 
@@ -845,7 +917,9 @@ private struct ChatWritingReport: ViewModifier {
     @Environment(\.chatWriting) private var report
 
     /// The field has the keyboard, or holds a text or waiting photos.
-    private var writing: Bool {
+    private var writing: Bool { Self.isWriting(context) }
+
+    static func isWriting(_ context: ComposerToolbarViewModel.Context) -> Bool {
         context.composerFocused || !context.plainComposerText.string.isEmpty
             || !context.viewState.composerEmpty || context.viewState.hasAttachments
     }

@@ -312,6 +312,9 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             state.timelineState.focussedEvent = .init(eventID: eventID, appearance: .immediate)
         case .failure(let error):
             MXLog.error("Failed to focus on event \(eventID)")
+            // iPhoneBlog: the room gives the post up at once, and a move it made by itself fails
+            // quietly (ios#587, ChatVisits.failedToGo).
+            guard ChatVisits.shared.failedToGo(roomID: roomProxy.id, to: eventID) else { return }
             
             if case .eventNotFound = error {
                 displayErrorToast(L10n.errorMessageNotFound)
@@ -717,10 +720,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                 break
             }
             
-            if state.timelineState.paginationState.forward == .endReached {
-                focusLive()
-            }
-            
+            // iphoneblog: at the end the table goes live, once the reader stands there (ios#569). Here the
+            // state mostly came too late, and a reader further up would have been taken to the end.
             return succeeded
         } lookAgain: { [weak self] in
             self?.state.timelineState.pageChecks += 1

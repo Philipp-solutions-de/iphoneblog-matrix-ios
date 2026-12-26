@@ -191,6 +191,8 @@ struct EpisodePoster: View {
     var showsDuration = true
     /// The frame's ratio; the picture fills it and is cut at the sides when narrower than 16:9.
     var ratio: CGFloat = 16 / 9
+    /// The full picture over the small copy once it has loaded, for a poster as wide as the page.
+    var full = false
     /// Text laid over the picture, under the badges and the progress bar (the cover flow's caption).
     var caption: AnyView? = nil
     @Environment(\.episodeAccent) private var accent
@@ -210,7 +212,11 @@ struct EpisodePoster: View {
                 if let poster = episode.poster {
                     // A podcast's picture holds the square cover in the middle of a wide white
                     // field: zoomed to the cover, so it fills the frame (Thorsten, 2026-12-06).
-                    CachedPoster(url: poster).scaleEffect(episode.isAudio ? min(ratio, 16 / 9) : 1)
+                    ZStack {
+                        CachedPoster(url: poster)
+                        if full { HeroPoster(url: poster) }
+                    }
+                    .scaleEffect(episode.isAudio ? min(ratio, 16 / 9) : 1)
                 }
             }
             .clipped()
@@ -509,8 +515,8 @@ struct AllVideosCard: View {
 /// mixer converts (a system tick played at a lowered sample rate did not reliably sound lower).
 ///
 /// **One engine, several players.** AudioServicesPlaySystemSound came late and dropped clicks on
-/// a fast spin, and a limit of one click per 30 ms dropped more (2026-12-04: "out of sync …
-/// late and/or lost"). So the tock is played at once, every time, on one of a dozen players, so
+/// a fast spin, and a limit of one click per 30 ms dropped more (2026-12-04: they came
+/// late or not at all). So the tock is played at once, every time, on one of a dozen players, so
 /// quick clicks overlap instead of cutting each other off. The ambient session leaves other
 /// audio playing and goes quiet with the silent switch, as the picker does. A video or podcast
 /// sets the session to .playback, which ignores the switch, and the clicks sounded on silent
@@ -671,8 +677,8 @@ final class PickerClick: @unchecked Sendable {
         mixable(session)
     }
 
-    /// The app's quiet default (#276, testers 2026-12-09: "Spielt Audio auf dem iPhone, pausiert
-    /// es, wenn ich die … App öffne"): .ambient mixed with others, so nothing but a real play of
+    /// The app's quiet default (#276: for testers, opening the app paused what another
+    /// app was playing): .ambient mixed with others, so nothing but a real play of
     /// an episode or a voice message (.playback) ever pauses another app's audio. Set at launch
     /// without activating, and before the click's engine is built. Only when it changes: each
     /// set is a call to the audio server.
@@ -1164,7 +1170,9 @@ extension OneRooms {
             items.append(.init(id: "catchup", name: "Aufholen", threads: true, wide: wide, detail: summary,
                                accessibilityID: "one.catchup") { [router] in router.openCatchUp() })
         }
-        if !threads.isEmpty || named || news != .none || hasThreads {
+        // Without a connection after a start: those the phone knows (ios#596).
+        let hasKept = !rooms.isDisjoint(with: ChatThreadsKept.shared.roomsWithThreads)
+        if !threads.isEmpty || named || news != .none || hasThreads || hasKept {
             items.append(.init(id: "threads", name: "Threads", threads: true, wide: wide,
                                mark: news,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
@@ -1185,6 +1193,7 @@ extension OneRooms {
 struct OneRoomTiles: View {
     let items: () -> [OneRooms.Item]
     @ObservedObject var news = ChatNewsStore.shared
+    @ObservedObject var kept = ChatThreadsKept.shared
 
     var body: some View { OneRooms(items: items()) }
 }

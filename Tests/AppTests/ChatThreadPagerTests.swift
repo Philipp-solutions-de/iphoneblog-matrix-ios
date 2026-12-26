@@ -17,11 +17,31 @@ final class ChatThreadPagerTests: XCTestCase {
         var delay: Duration?
         let size: Int
 
+        /// The server's page came without the replies' times (ios#575).
+        var isUndated = false
+        var timesAsked = 0
+        /// How many rooms are being asked at once, and the most there were.
+        static var asking = 0, most = 0
+
+        var needsTimes: Bool { isUndated && !loaded.isEmpty }
+        func loadTimes() async {
+            timesAsked += 1
+            Self.asking += 1
+            Self.most = max(Self.most, Self.asking)
+            try? await Task.sleep(for: .milliseconds(20))
+            Self.asking -= 1
+            isUndated = false
+        }
+        func learnTimes() -> Bool {
+            defer { isUndated = false }
+            return isUndated
+        }
+
         init(_ threads: [Int], size: Int = 5) { self.threads = threads.sorted(by: >); self.size = size }
 
         var count: Int { loaded.count }
-        var oldest: Date? { loaded.min().map(ChatThreadPagerTests.at) }
-        var newest: Date? { loaded.max().map(ChatThreadPagerTests.at) }
+        var oldest: Date? { isUndated ? nil : loaded.min().map(ChatThreadPagerTests.at) }
+        var newest: Date? { isUndated ? nil : loaded.max().map(ChatThreadPagerTests.at) }
         var roots: Set<String> { Set(loaded.map { "$\($0)" }) }
 
         func next() async throws {
@@ -133,6 +153,68 @@ final class ChatThreadPagerTests: XCTestCase {
     }
 
     /// Two who ask at once get the same page.
+    /// Its kept rows stand in from then on, until its first page is there (ios#596).
+    func testARoomWithoutAFirstPageIsMissing() async {
+        let room = Pages([10])
+        let pager = ChatThreadPager()
+        pager.add(["a": room])
+        XCTAssertFalse(pager.isMissing("a"), "nobody has asked yet")
+        room.fails = true
+        await pager.page("a")
+        XCTAssertTrue(pager.isMissing("a"))
+        XCTAssertFalse(pager.hasStarted("a"))
+        XCTAssertNil(pager.downTo("a"))
+        room.fails = false
+        await pager.page("a")
+        XCTAssertFalse(pager.isMissing("a"))
+        XCTAssertTrue(pager.hasStarted("a"))
+        XCTAssertEqual(pager.downTo("a"), Self.at(10))
+    }
+
+    /// The device itself has no network: what it knows shows at once, and the answer still counts.
+    func testWithoutANetworkNobodyWaits() async throws {
+        let room = Pages([10])
+        room.delay = .milliseconds(400)
+        let pager = ChatThreadPager()
+        pager.add(["a": room])
+        pager.isOffline = true
+        let asked = ContinuousClock.now
+        await pager.pageInTime("a")
+        XCTAssertLessThan(asked.duration(to: .now), .milliseconds(200))
+        XCTAssertTrue(pager.isMissing("a"))
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertFalse(pager.isMissing("a"), "the page came, and does not count")
+        XCTAssertTrue(pager.hasStarted("a"))
+    }
+
+    /// The same for a room already being asked when the network goes.
+    func testTheNetworkGoesWhileARoomIsAsked() async throws {
+        let room = Pages([10])
+        room.delay = .seconds(1)
+        let pager = ChatThreadPager()
+        var changed: [String] = []
+        pager.changed = { changed.append($0) }
+        pager.add(["a": room])
+        let asking = Task { await pager.pageInTime("a") }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(pager.isMissing("a"))
+        pager.isOffline = true
+        XCTAssertTrue(pager.isMissing("a"))
+        XCTAssertEqual(changed, ["a"])
+        _ = await asking.value
+    }
+
+    /// A room the reader is no longer in keeps nobody waiting and says nothing any more.
+    func testARemovedRoomIsGone() async {
+        let gone = Pages([20, 19, 18, 17, 16, 15]), other = Pages([10])
+        let pager = await pager(["gone": gone, "other": other])
+        XCTAssertFalse(pager.isComplete)
+        pager.remove("gone")
+        XCTAssertTrue(pager.isComplete)
+        XCTAssertNil(pager.top("gone"))
+        XCTAssertFalse(pager.isMissing("gone"))
+    }
+
     func testOnePageAtATime() async {
         let rooms = ["a": Pages(Array(1...20))]
         // Long enough that the second asks while the first page is on its way: after it, the next
@@ -257,5 +339,56 @@ final class ChatThreadPagerTests: XCTestCase {
         XCTAssertEqual(pager.shownDownTo, .distantFuture)
         await pager.pageInTime("late")
         XCTAssertEqual(pager.shownDownTo, Self.at(56))
+    }
+
+    // MARK: Pages without the replies' times (ios#575)
+
+    /// Fifteen rooms at the start of the app: nobody is asked before somebody looks, then two at a
+    /// time and each once, and the list shows meanwhile.
+    func testMissingTimesAreAskedForOnlyWhenSomebodyLooks() async {
+        let rooms = Dictionary(uniqueKeysWithValues: (1...15).map { ("room\($0)", Pages(Array($0 * 10..<$0 * 10 + 8))) })
+        rooms.values.forEach { $0.isUndated = true }
+        Pages.most = 0
+        let pager = await pager(rooms)
+        XCTAssertEqual(rooms.values.map(\.timesAsked).max(), 0, "asked at the start")
+        XCTAssertEqual(pager.shownDownTo, .distantPast, "the list waits for times")
+        XCTAssertEqual(pager.startedSince("room1", known: ["$1": Self.at(500)]), [], "without a time nothing is newer")
+        await pager.load(rows: 12) { self.times(rooms) }
+        XCTAssertEqual(Set(rooms.values.map(\.timesAsked)), [1])
+        XCTAssertEqual(Pages.most, 2)
+        XCTAssertEqual(pager.startedSince("room1", known: ["$1": Self.at(500)]), ["$1"])
+        await pager.load(rows: 12) { self.times(rooms) }
+        XCTAssertEqual(Set(rooms.values.map(\.timesAsked)), [1], "asked again")
+    }
+
+    /// The red dots' data came first, before anybody looked or just after.
+    func testTimesTheDotsBringNeedNoRequest() async {
+        let rooms = ["a": Pages(Array(1...8)), "b": Pages(Array(11...18))]
+        rooms.values.forEach { $0.isUndated = true }
+        let pager = await pager(rooms)
+        XCTAssertTrue(pager.learnTimes("a"))
+        pager.beforeTimes = { waiting in
+            XCTAssertEqual(waiting, ["b"])
+            _ = pager.learnTimes("b")
+        }
+        await pager.load(rows: 5) { self.times(rooms) }
+        XCTAssertEqual(rooms.values.map(\.timesAsked), [0, 0])
+        XCTAssertEqual(shown(rooms, pager).prefix(5), [18, 17, 16, 15, 14])
+    }
+
+    /// The times cannot be had: no page after page for them.
+    func testWithoutTimesNoFurtherPagesAreAsked() async {
+        final class Silent: ChatThreadPages {
+            var asked = 0
+            var count: Int { asked * 5 }
+            let oldest: Date? = nil, newest: Date? = nil, roots: Set<String> = [], isAtEnd = false, needsTimes = true
+            func next() async throws { asked += 1 }
+            func restart() async {}
+        }
+        let room = Silent(), pager = ChatThreadPager()
+        pager.add(["a": room])
+        await pager.pageInTime("a")
+        await pager.load(rows: 12) { [] }
+        XCTAssertEqual(room.asked, 1)
     }
 }

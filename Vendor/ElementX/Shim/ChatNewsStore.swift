@@ -61,7 +61,25 @@ public final class ChatNewsStore: ObservableObject {
     @Published public private(set) var rooms: [String: ChatNews.Room] = [:]
 
     /// The app was away, or without a network, and has not been answered since.
-    public var isBehind = false { didSet { if isBehind { fellBehind.send() } } }
+    public var isBehind = false {
+        didSet {
+            guard isBehind else { return }
+            timesBehind += 1
+            fellBehind.send()
+        }
+    }
+
+    /// How often the app or the network was away: to be kept before asking, for `caughtUp`.
+    public private(set) var timesBehind = 0
+
+    /// An answer is here. One asked for before the app was away says nothing about what came since.
+    /// - Returns: whether nothing is missing any more; false: ask again.
+    public func caughtUp(asked: Int) -> Bool {
+        guard asked == timesBehind else { return false }
+        isBehind = false
+        return true
+    }
+
     /// For an open thread, which then asks for its replies again (ChatMissingReplies).
     let fellBehind = PassthroughSubject<Void, Never>()
 
@@ -171,6 +189,17 @@ public final class ChatNewsStore: ObservableObject {
 
     /// The threads with something new, newest first; "ungelesen" ones too.
     public func threadsWithNews(roomID: String) -> [String] { rooms[roomID].map(news.threadsWithNews) ?? [] }
+
+    /// When a reply was written, where it is known here.
+    func date(roomID: String, root: String, reply: String) -> Date? {
+        rooms[roomID]?.threads.first { $0.root == root }?.replies.first { $0.id == reply }?.date
+    }
+
+    func deletedReplies(roomID: String) -> Set<String> { rooms[roomID].map(Self.deletedReplies) ?? [] }
+
+    static func deletedReplies(_ room: ChatNews.Room) -> Set<String> {
+        Set(room.threads.lazy.flatMap(\.replies).filter(\.isDeleted).map(\.id))
+    }
 
     /// "Threads" over these rooms.
     public func threadsMark(in roomIDs: Set<String>) -> ChatNews.Mark? {

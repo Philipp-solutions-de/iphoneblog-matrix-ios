@@ -81,4 +81,15 @@ final class ComposerTextTests: XCTestCase {
         let html = #"Hi <a href="https://matrix.to/#/@tj:x">Tom &amp; Jerry</a>"#
         XCTAssertEqual(ComposerText.editable(body: body, html: html), "Hi [Tom & Jerry](https://matrix.to/#/@tj:x)")
     }
+
+    /// The web chat writes numeric references (ios#595): the name was not found, and the edit
+    /// lost the mention.
+    func testAnEditKeepsAMentionWithNumericReferences() {
+        func edit(_ name: String, _ label: String) -> String {
+            ComposerText.editable(body: "Hi \(name), da?", html: #"Hi <a href="https://matrix.to/#/@tj:x">\#(label)</a>, da?"#)
+        }
+        XCTAssertEqual(edit("Tom & Jerry", "Tom &#38; Jerry"), "Hi [Tom & Jerry](https://matrix.to/#/@tj:x), da?")
+        XCTAssertEqual(edit("\"TJ\" O'Neil…", "&#34;TJ&#34; O&#x27;Neil&#8230;"), "Hi [\"TJ\" O'Neil…](https://matrix.to/#/@tj:x), da?")
+        XCTAssertEqual(edit("&#38;", "&amp;#38;"), "Hi [&#38;](https://matrix.to/#/@tj:x), da?")
+    }
 }

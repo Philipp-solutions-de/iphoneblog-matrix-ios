@@ -137,7 +137,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             .padding(.bottom, 2)
             // A message the reader jumped to, and each new one, lights up once (ChatJump, ChatVisit).
             // Element X's lasting green band read as a status.
-            .modifier(ChatJumpFlash(eventID: timelineItem.id.eventID))
+            .modifier(ChatJumpFlash(eventID: timelineItem.id.eventID, list: ObjectIdentifier(context)))
 
             if isThreadRoot { threadRootFooter }
         }
@@ -215,7 +215,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                     .accessibilityIdentifier("slack-channel")
             }
             Spacer(minLength: 8)
-            // A visible way to react (testers: reactions were "mega versteckt" behind the long
+            // A visible way to react (testers did not find reactions behind the long
             // press, which stays); next to existing reactions Element X has its own + button.
             // It offers the web's quick reactions first, 👍 👀 🙌, and the full picker behind
             // "Reaktion hinzufügen" (Shim/QuickReactions.swift).

@@ -155,6 +155,9 @@ final class ChatThreadSectionsTests: XCTestCase {
         XCTAssertNil(ChatThreadSections.hint(isEmpty: false, isComplete: true, hasLeftOut: false))
         XCTAssertEqual(ChatThreadSections.hint(isEmpty: true, isComplete: true, hasLeftOut: false), .noThreads)
         XCTAssertEqual(ChatThreadSections.hint(isEmpty: true, isComplete: true, hasLeftOut: true), .allMuted)
+        // Without an answer nobody knows whether there are any (ios#596).
+        XCTAssertEqual(ChatThreadSections.hint(isEmpty: true, isComplete: false, hasLeftOut: false, isMissingRooms: true), .noConnection)
+        XCTAssertNil(ChatThreadSections.hint(isEmpty: false, isComplete: false, hasLeftOut: false, isMissingRooms: true))
     }
 
     /// A number, a dot, the rest; within each the newest reply first.

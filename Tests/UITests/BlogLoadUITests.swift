@@ -385,6 +385,63 @@ final class BlogLoadUITests: XCTestCase {
         }
     }
 
+    /// An article in the Blog tab has the share button top right, as a post from the search
+    /// (hub#219); the Blog page, a list, has none, also after going back to it.
+    func testAnArticleInTheBlogTabCanBeShared() throws {
+        for appearance in ["light", "dark"] {
+            let app = try launch(tab: "blog", blog: "/blog/?app=1", extra: ["IPHONEBLOG_APPEARANCE": appearance])
+            let web = app.webViews.firstMatch
+            if !web.staticTexts["Artikel 1"].waitForExistence(timeout: 30) { app.buttons["Blog"].firstMatch.tap() }
+            XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded (\(appearance))")
+            let button = app.buttons["blog.share"]
+            sleep(2)
+            XCTAssertFalse(button.exists, "a share button on the Blog page (\(appearance))")
+            attach(app, "blog-list-no-share-\(appearance)")
+            openArticle(web.links["Weiterlesen 2"], in: web, app)
+            XCTAssertTrue(web.staticTexts["Artikel unter /2026/11/14/artikel-2/"].waitForExistence(timeout: 30), "article page not loaded (\(appearance))")
+            XCTAssertTrue(button.waitForExistence(timeout: 15), "no share button over the article (\(appearance))")
+            XCTAssertEqual(button.label, "Teilen")
+            XCTAssertGreaterThan(button.frame.midX, app.frame.width * 0.75, "the share button is not top right: \(button.frame)")
+            XCTAssertLessThan(button.frame.maxY, app.frame.height * 0.25, "the share button is not top right: \(button.frame)")
+            // On the iPad "Ich" floats at the top right: the button stands beside it, not under it.
+            let profile = app.buttons["profile.button"]
+            if profile.exists {
+                XCTAssertLessThan(button.frame.maxX, profile.frame.minX - 4, "the share button is under \"Ich\": \(button.frame), Ich \(profile.frame)")
+            }
+            sleep(1)
+            attach(app, "blog-article-share-button-\(appearance)")
+            guard appearance == "light" else { app.terminate(); break }
+            button.tap()
+            let sheet = app.otherElements["ActivityListView"]
+            XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the share sheet did not open")
+            let texts = sheet.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+            XCTContext.runActivity(named: "share sheet: \(texts)") { _ in }
+            XCTAssertFalse(texts.contains("app=1") || texts.contains("127.0.0.1"), "the sheet shows the app's address: \(texts)")
+            attach(app, "blog-article-share-sheet")
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                XCTAssertLessThan(sheet.frame.minY - button.frame.maxY, 60, "the share sheet does not stand below the button: \(sheet.frame), button \(button.frame)")
+                XCTAssertGreaterThan(sheet.frame.maxX, app.frame.width * 0.75, "the share sheet does not stand at the button: \(sheet.frame)")
+            }
+            // The sheet's own close button, else a tap on the page above it.
+            let close = app.buttons.matching(NSPredicate(format: "label IN {'Schließen', 'Close'}")).firstMatch
+            if close.exists && close.isHittable {
+                close.tap()
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.12)).tap()
+            }
+            XCTAssertTrue(waitFor(10) { !sheet.exists }, "the share sheet stays")
+            // Back to the Blog page: the button goes.
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                app.navigationBars.buttons["blog.back"].tap()
+            } else {
+                app.navigationBars.buttons["iPhoneBlog.de, zum Anfang"].tap()
+            }
+            XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 30), "not back on the Blog page")
+            XCTAssertTrue(waitFor(10) { !button.exists }, "the share button stays on the Blog page")
+            app.terminate()
+        }
+    }
+
     /// Scrolls the link clear of the iPhone's tab bar, which lies over the page's end, and taps it.
     private func openArticle(_ link: XCUIElement, in web: XCUIElement, _ app: XCUIApplication) {
         // The iPad's tab bar is at the top and covers nothing here.

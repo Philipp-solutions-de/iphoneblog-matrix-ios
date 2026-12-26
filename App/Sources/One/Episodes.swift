@@ -60,7 +60,7 @@ struct Episode: Decodable, Identifiable, Equatable, Hashable {
     }
 
     /// The small line above the title: "KW 42/2026", "Folge 527", or nothing. No "Podcast" on
-    /// screen (2026-12-08: "nur KW …"); the headphones badge and the filter "Audio" say it.
+    /// screen (decided 2026-12-08); the headphones badge and the filter "Audio" say it.
     var kindLabel: String? { isAudio ? weekLabel : numberLabel }
 
     /// What VoiceOver reads for the kind: "Podcast · KW 42/2026", "Folge 527". The screen drops
@@ -313,8 +313,10 @@ extension EpisodesSource {
 struct LiveEpisodesSource: EpisodesSource {
     let token: @Sendable () async -> String?
     /// A fresh token after a 401, once (#328).
-    var refresh: TokenRetry.Refresh = { _ in nil }
+    var refresh: TokenRetry.Refresh = { _ in .refused }
     var limit = 60
+    /// Replaced in tests.
+    var http = LiveEpisodesSource.session
 
     static var endpoint: URL? { blogEndpoint(path: "/wp-json/iphoneblog/v1/one/episodes") }
 
@@ -380,13 +382,14 @@ struct LiveEpisodesSource: EpisodesSource {
         components.queryItems = [URLQueryItem(name: "limit", value: String(limit))] + query
         guard let url = components.url, let token = await token() else { throw EpisodesError.signedOut }
         let cookies = HTTPCookie.requestHeaderFields(with: await Self.webCookies(for: url))
-        // An expired token gets one fresh one; a second 401 is the refusal (#328).
-        let (data, status) = try await TokenRetry.send(token: token, refresh: refresh, status: { $0.1 }) { token in
+        // An expired token gets one fresh one; a second 401 is the refusal (#328). No answer to the refresh
+        // is a lost connection and throws (ios#579).
+        let (data, status) = try await TokenRetry.send(token: token, refresh: refresh, status: { $0.1 }) { [http] token in
             var request = URLRequest(url: url)
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             for (field, value) in cookies { request.setValue(value, forHTTPHeaderField: field) }
-            let (data, response) = try await Self.session.data(for: request)
+            let (data, response) = try await http.data(for: request)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         }
         if status == 200 { return (try JSONDecoder().decode(EpisodesPage.self, from: data), data) }
@@ -572,7 +575,7 @@ final class EpisodesModel: ObservableObject {
 
     /// The source the app uses: the fixture in debug runs that ask for it, else the route.
     static func source(token: @escaping @Sendable () async -> String?,
-                       refresh: @escaping TokenRetry.Refresh = { _ in nil }) -> EpisodesSource {
+                       refresh: @escaping TokenRetry.Refresh = { _ in .refused }) -> EpisodesSource {
         #if DEBUG
         let env = TestSwitches.environment
         if env["IPHONEBLOG_EPISODES_FIXTURE"] == "1" {

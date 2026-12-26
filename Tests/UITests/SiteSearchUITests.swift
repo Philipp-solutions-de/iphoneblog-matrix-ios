@@ -166,6 +166,39 @@ final class SiteSearchUITests: XCTestCase {
         attach(app, "site-search-discussion")
     }
 
+    /// A post from the search has a share button top right that opens the system share sheet
+    /// with the post's public address (iphoneblog#219), light and dark.
+    func testAPostFromTheSearchCanBeShared() throws {
+        for appearance in ["light", "dark"] {
+            let app = launch(appearance: appearance)
+            search(app, "akku")
+            let post = hits(app, containing: "Beitrag 1 ").firstMatch
+            XCTAssertTrue(post.waitForExistence(timeout: 15), "no post hit (\(appearance))")
+            tapHit(app, post)
+            XCTAssertTrue(postPage(app).waitForExistence(timeout: 15), "the post did not open (\(appearance))")
+            let button = postPage(app).buttons["search.post.share"]
+            XCTAssertTrue(button.waitForExistence(timeout: 15), "no share button over the post (\(appearance))")
+            XCTAssertEqual(button.label, "Teilen")
+            XCTAssertGreaterThan(button.frame.midX, app.frame.midX, "the share button is not on the right")
+            attach(app, "site-search-post-share-button-\(appearance)")
+            guard appearance == "light" else { app.terminate(); break }
+            button.tap()
+            let sheet = app.otherElements["ActivityListView"]
+            XCTAssertTrue(sheet.waitForExistence(timeout: 10), "the share sheet did not open")
+            // What the sheet shows of the address: the public blog, nothing of the app's.
+            let texts = sheet.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+            XCTContext.runActivity(named: "share sheet: \(texts)") { _ in }
+            XCTAssertFalse(texts.contains("app=1") || texts.contains("127.0.0.1"), "the sheet shows the app's address: \(texts)")
+            attach(app, "site-search-post-share-sheet")
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                // A popover at the button, not a sheet in the middle of the screen.
+                XCTAssertLessThan(sheet.frame.minY - button.frame.maxY, 60, "the share sheet does not stand below the button: \(sheet.frame), button \(button.frame)")
+                XCTAssertGreaterThan(sheet.frame.maxX, app.frame.width * 0.75, "the share sheet does not stand at the button: \(sheet.frame)")
+            }
+            app.terminate()
+        }
+    }
+
     /// The row of an article merged with its discussion opens the article, not the discussion:
     /// in a List row plain buttons all fired on one tap (Thorsten, 2026-12-06, signed out).
     func testAnArticleRowWithADiscussionLineOpensTheArticle() throws {
@@ -491,7 +524,7 @@ final class SiteSearchUITests: XCTestCase {
     /// keyboard and opened nothing (ios#447). The keyboard goes first, as a reader closes it to
     /// read the hits, then the list scrolls until the hit's middle is above the bottom bar.
     private func tapHit(_ app: XCUIApplication, _ hit: XCUIElement) {
-        let field = app.searchFields.firstMatch
+        let field = searchField(app)
         if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
         XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
         let list = app.collectionViews["site-search.list"]
