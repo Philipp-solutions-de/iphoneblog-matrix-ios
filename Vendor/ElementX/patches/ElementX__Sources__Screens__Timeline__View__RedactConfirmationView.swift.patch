@@ -1,0 +1,23 @@
+--- a/ElementX/Sources/Screens/Timeline/View/RedactConfirmationView.swift
++++ b/ElementX/Sources/Screens/Timeline/View/RedactConfirmationView.swift
+@@ -12,6 +12,7 @@
+ struct RedactConfirmationView: View {
+     @Environment(\.dismiss) private var dismiss
+     
++    var asksReason = true // iphoneblog: not in a conversation of two (hub#234)
+     @State var reason = ""
+     let confirm: (String) -> Void
+     
+@@ -23,8 +24,10 @@
+             ScrollView {
+                 VStack(spacing: 0) {
+                     header
+-                    TextField(L10n.screenRoomConfirmRemovalReasonPlaceholder, text: $reason)
+-                        .textFieldStyle(.compound(labelText: L10n.screenRoomConfirmRemovalReasonLabel))
++                    if asksReason {
++                        TextField(L10n.screenRoomConfirmRemovalReasonPlaceholder, text: $reason)
++                            .textFieldStyle(.compound(labelText: L10n.screenRoomConfirmRemovalReasonLabel))
++                    }
+                     buttons
+                 }
+                 .padding(.horizontal, 24)

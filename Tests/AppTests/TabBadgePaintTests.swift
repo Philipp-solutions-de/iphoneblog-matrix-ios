@@ -36,17 +36,26 @@ final class TabBadgePaintTests: XCTestCase {
     func testThreadsIsRedAndForYouTeal() {
         let (window, host) = window()
         let threads = tab("Threads\u{2002}", x: 400, count: "3", in: window), forYou = tab("Für dich\u{2002}", x: 500, count: "3", in: window)
-        TabBadgeTint.TintView.paintBadges(in: window, colour: .green, threads: .red)
+        TabBadgeTint.TintView.paintBadges(in: window, colour: .green, chat: .red)
         XCTAssertEqual(threads.backgroundColor, .red)
         XCTAssertEqual(forYou.backgroundColor, .green)
         XCTAssertNotEqual(host.tintColor, .red, "its own view is no badge")
+    }
+
+    /// The iPad's "Direkt" (hub#234), as the tile in #one.
+    func testDirektIsRed() {
+        let (window, _) = window()
+        let direkt = tab("Direkt\u{2002}", x: 450, count: "2", in: window), forYou = tab("Für dich\u{2002}", x: 550, count: "2", in: window)
+        TabBadgeTint.TintView.paintBadges(in: window, colour: .green, chat: .red)
+        XCTAssertEqual(direkt.backgroundColor, DirectMessagesTexts.title.isEmpty ? .green : .red)
+        XCTAssertEqual(forYou.backgroundColor, .green)
     }
 
     /// Alone it is the first badge, and still not Threads'.
     func testForYouAloneIsTeal() {
         let (window, _) = window()
         let forYou = tab("Für dich\u{2002}", x: 500, count: "3", in: window)
-        TabBadgeTint.TintView.paintBadges(in: window, colour: .green, threads: .red)
+        TabBadgeTint.TintView.paintBadges(in: window, colour: .green, chat: .red)
         XCTAssertEqual(forYou.backgroundColor, .green)
     }
 }

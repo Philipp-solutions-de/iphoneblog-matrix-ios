@@ -29,6 +29,14 @@ struct InvolvedThread: Identifiable, Equatable {
     let isUnread: Bool
 }
 
+/// A conversation of two (hub#234), for its room's screen.
+struct ConversationInfo: Equatable {
+    let name: String
+    let isWritable: Bool
+    /// The event of the yes; nil until known.
+    let yesID: String?
+}
+
 /// What the app gives the conversation views: the signed-in account and a way back into the
 /// app's navigation. Implemented by the app (`ChatSession`).
 @MainActor
@@ -142,6 +150,9 @@ protocol ChatScreenProviding: AnyObject {
     /// The lines of the renamed threads by `roomID|rootEventID`, oldest first: each stands in its
     /// thread where the name changed (hub#143).
     func setThreadRenames(_ lines: [String: [ThreadNames.Line]])
+    /// The rooms that are conversations of two: no threads there, the person as the title, the yes
+    /// as a line, and no composer where nobody can write.
+    func setConversations(_ rooms: [String: ConversationInfo])
     /// #one's rooms: only their threads can be pinned in the Threads list (pinned threads).
     func setPinnableRooms(_ roomIDs: Set<String>)
     /// Threads marked "ungelesen" (ThreadMarks), by `roomID|rootEventID`: they show unread.
@@ -171,6 +182,7 @@ protocol ChatScreenProviding: AnyObject {
 extension ChatScreenProviding {
     func refreshThreadReads() {}
     func setPinnableRooms(_ roomIDs: Set<String>) {}
+    func setConversations(_ rooms: [String: ConversationInfo]) {}
     func setThreadRenames(_ lines: [String: [ThreadNames.Line]]) {}
     func setThreadMarks(_ marked: Set<String>) {}
 

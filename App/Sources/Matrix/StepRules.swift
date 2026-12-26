@@ -171,6 +171,21 @@ enum StepRules {
         return change
     }
 
+    /// Stumm in a conversation of two (hub#234): above the server's own rules, so being named there
+    /// is silent too. Folgen has no rule: the server's own one for rooms of two rings.
+    static func isMutedConversation(_ room: String, rules: Rules) -> Bool {
+        list(rules, "override").contains { id($0) == room && !notifies($0) }
+    }
+
+    static func writeConversation(_ room: String, muted: Bool, rules: Rules) -> Change {
+        guard muted != isMutedConversation(room, rules: rules) else { return Change() }
+        let body: [String: Any] = ["conditions": [["kind": "event_match", "key": "room_id", "pattern": room]], "actions": [Any]()]
+        guard muted, let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]) else {
+            return Change(requests: [.delete(kind: "override", id: room)])
+        }
+        return Change(requests: [.put(kind: "override", id: room, body: String(decoding: data, as: UTF8.self), after: nil)])
+    }
+
     static func writeThread(room: String, root: String, to step: Step, roomStep: Step, rules: Rules,
                             steps: StepsData, me: String, mentionsOn: Bool) -> Change {
         let key = Self.key(room, root)

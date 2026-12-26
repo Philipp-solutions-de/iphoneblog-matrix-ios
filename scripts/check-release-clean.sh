@@ -37,6 +37,17 @@ if ! grep -r -a -q "rum-gate-v1" "$app"; then
     echo "check-release-clean: the TestFlight-only gate for speed reports (rum-gate-v1) is missing" >&2
     found=1
 fi
+# A build without direct messages (DIRECT_MESSAGES="off" in brand/, hub#234) holds none of their
+# words and none of the names they have on the server. Only words that Element X's own
+# translations, which every build carries, do not have.
+if grep -q 'directMessages = false' "$(dirname "$0")/../App/Generated/Brand.swift" 2>/dev/null; then
+    for word in "iphoneblog.dm" "IPHONEBLOG.DM_" "Anfrage schreiben" "Anfrage angenommen" "Anfragen empfangen"; do
+        if hits="$(grep -r -a -l -- "$word" "$app")"; then
+            echo "check-release-clean: '$word' found in: ${hits//$app\//}; this build has direct messages turned off" >&2
+            found=1
+        fi
+    done
+fi
 # Release builds must not weaken App Transport Security with NSAllowsLocalNetworking.
 if plutil -convert xml1 -o - "$app/Info.plist" 2>/dev/null | grep -q "NSAllowsLocalNetworking"; then
     echo "check-release-clean: NSAllowsLocalNetworking found in Info.plist; Release must keep strict ATS" >&2

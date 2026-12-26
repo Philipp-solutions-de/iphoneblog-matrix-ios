@@ -52,7 +52,7 @@ struct RoomTimelineItemView: View {
         case .gallery(let item):
             GalleryRoomTimelineView(timelineItem: item)
         case .emote(let item):
-            EmoteRoomTimelineView(timelineItem: item)
+            ChatEmoteRow(timelineItem: item) // iphoneblog: the yes to a request is a line (hub#234)
         case .notice(let item):
             NoticeRoomTimelineView(timelineItem: item)
         case .redacted(let item):

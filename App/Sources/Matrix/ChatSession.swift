@@ -33,6 +33,8 @@ final class ChatSession: ObservableObject, ChatHost {
         try await room.setUnreadFlag(newValue: marked)
     }
     let notificationPrefs = NotificationPrefs()
+    /// Requests and conversations of two (hub#234).
+    let directMessages = DirectMessages()
     /// Stumm, Normal, Folgen (StepsModel, contract version 2).
     private let steps = StepsModel()
     let router: Router
@@ -71,6 +73,9 @@ final class ChatSession: ObservableObject, ChatHost {
     private var membershipTimer: Task<Void, Never>?
     var badgeWatch: AnyCancellable?
     var stepsWatch: AnyCancellable?
+    var directMessagesWatch: AnyCancellable?
+    var ignoredHandle: TaskHandle?
+    var sharedRoomsWatch: AnyCancellable?
     private var oneRoomNames: AnyCancellable?
     /// Called once AuthGuard is sure the session is over (AppModel signs out).
     var onAuthLost: (() -> Void)?
@@ -176,6 +181,8 @@ final class ChatSession: ObservableObject, ChatHost {
             apply(warm)
             StartTrace.mark("warm start applied")
         }
+        // Which rooms are conversations, before anything counts, reads or draws them.
+        attachDirectMessages()
         // The one receipt lookup for mentions and threads (ios#412), before anything asks it.
         attachReadState()
         // The conversation views (ChatScreens: Element's).
@@ -297,6 +304,7 @@ final class ChatSession: ObservableObject, ChatHost {
         guard badgeStarted, !marksStarted, !stopped else { return }
         marksStarted = true
         news.start()
+        directMessages.setInFront(inForeground)
     }
 
     /// The numbers alone, which cost no request.
@@ -340,6 +348,7 @@ final class ChatSession: ObservableObject, ChatHost {
         forYou.attach(to: self)
         notificationPrefs.attach(to: self)
         steps.beforeLeavingStumm = { [weak self] in await self?.news.leaveStumm($0, root: $1) }
+        steps.mutesConversation = { [weak self] in await self?.readConversation($0) }
         steps.attach(to: self, prefs: notificationPrefs)
         news.attach()
         // Pushes read elsewhere leave the lock screen (ios#417).
@@ -409,6 +418,7 @@ final class ChatSession: ObservableObject, ChatHost {
         restartTask = nil
         sending.pause()
         news.setInFront(false)
+        directMessages.setInFront(false)
         await BackgroundStop.run(stop: { await syncService?.stop() }, isInFront: { inForeground && !stopped },
                                  restart: { await syncService?.start() })
     }
@@ -424,6 +434,7 @@ final class ChatSession: ObservableObject, ChatHost {
         // The web may have marked a thread "ungelesen" meanwhile.
         threadMarks.reload()
         news.setInFront(true)
+        directMessages.setInFront(true)
         // Another device may have switched a thread's notifications (hub#197).
         Task { await notificationPrefs.readThreads() }
     }
@@ -874,6 +885,9 @@ final class ChatSession: ObservableObject, ChatHost {
     func markEnding() {
         stopped = true
         sending.stop()
+        // These two keep what they know on the device, and wrote it back after it was cleared.
+        steps.detach()
+        directMessages.stop()
     }
 
     func stop() async {
@@ -882,6 +896,8 @@ final class ChatSession: ObservableObject, ChatHost {
         steps.detach()
         ChatSteps.shared.reset()
         news.stop()
+        directMessages.stop()
+        ignoredHandle?.cancel()
         readPushes.detach()
         articleReads.stop()
         SavedVideos.shared.detach(from: self)

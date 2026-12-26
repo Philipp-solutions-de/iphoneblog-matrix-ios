@@ -16,6 +16,7 @@ struct OneHubView: View {
     @ObservedObject var episodes: EpisodesModel
     @ObservedObject private var roomList: RoomListModel
     @ObservedObject private var forYou: ForYouModel
+    @ObservedObject private var direct: DirectMessages
     @ObservedObject private var progress = PlaybackProgress.shared
     #if DEBUG
     /// The hidden "Coverflow-Stil" switch: a long press on "#one" (debug builds only).
@@ -28,6 +29,7 @@ struct OneHubView: View {
         self.episodes = episodes
         roomList = session.rooms
         forYou = session.forYou
+        direct = session.directMessages
     }
 
     /// "Alle Videos und Folgen", Threads and the #one rooms, for `OneRooms`.
@@ -1177,6 +1179,12 @@ extension OneRooms {
                                mark: news,
                                accessibilityID: "one.threads") { [router] in router.openThreadsList() })
         }
+        // Direkt (hub#234): the conversations of two, only while direct messages are on.
+        if session.directMessages.isOn {
+            items.append(.init(id: "direct", name: DirectMessagesTexts.title, threads: true, wide: wide,
+                               mark: router.directMark, spoken: DirectMessagesTexts.spoken(router.directMark),
+                               accessibilityID: "one.direct") { [router] in router.openDirects() })
+        }
         for room in OneRoomList.rooms(session.oneRooms, in: .tiles) {
             items.append(.init(id: room.id, name: room.name, threads: false,
                                mark: RoomSummary.mark(room.id, roomList.rooms.first { $0.id == room.id }),
@@ -1208,6 +1216,8 @@ struct OneRooms: View {
         /// A wide tile's line beside its name ("3 Räume, 4 Threads").
         var detail: String? = nil
         var mark: ChatNews.Mark = .none
+        /// What VoiceOver says of the mark where its own words do not fit.
+        var spoken: String? = nil
         /// A room's menu (RoomMarkMenu). Nil: no menu.
         var setMark: ((_ unread: Bool) -> Void)? = nil
         var readAll: () -> Void = {}
@@ -1278,7 +1288,7 @@ struct OneRooms: View {
         .background(background(item), in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(NewsMark.spoken([item.name, item.detail].compactMap(\.self).joined(separator: ", "), item.mark))
+        .accessibilityLabel(item.spoken ?? NewsMark.spoken([item.name, item.detail].compactMap(\.self).joined(separator: ", "), item.mark))
     }
 
     private func tile(_ item: Item) -> some View {
@@ -1327,6 +1337,7 @@ struct OneRooms: View {
     static func symbol(_ item: Item) -> String {
         if item.id == "videos" { return "play.rectangle.on.rectangle" }
         if item.id == "catchup" { return "square.stack" }
+        if item.id == "direct" { return "bubble.left" }
         if item.threads { return "bubble.left.and.text.bubble.right" }
         return OneRoomIcon.symbol(forRoom: item.name)
     }

@@ -97,7 +97,7 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         let verdict = RingsOnce.verdict(event: eventID, place: .init(roomID: arriving.roomID, root: arriving.threadRoot),
                                         answer: answer, state: RingsOnce.stored,
-                                        reportsFollowed: SharedStorage.reportsFollowed)
+                                        reportsFollowed: SharedStorage.reportsFollowed(in: arriving.roomID))
         RingsOnce.stored = verdict.state
         if verdict.followed {
             let center = UNUserNotificationCenter.current()
@@ -211,7 +211,7 @@ final class NotificationService: UNNotificationServiceExtension {
         // Plain text on the lock screen: no markdown, links or HTML (PushText).
         case .text(let c): PushText.plain(body: c.body, formattedBody: html(c.formatted))
         case .notice(let c): PushText.plain(body: c.body, formattedBody: html(c.formatted))
-        case .emote(let c): "* " + PushText.plain(body: c.body, formattedBody: html(c.formatted))
+        case .emote(let c): PushText.emote(body: c.body, formattedBody: html(c.formatted))
         case .image(let c): PushText.caption(c.caption, formattedBody: html(c.formattedCaption))
         case .video: "Video"
         case .audio: "Audio"

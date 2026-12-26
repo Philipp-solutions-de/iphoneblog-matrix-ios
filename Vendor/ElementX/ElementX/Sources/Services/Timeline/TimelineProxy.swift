@@ -35,6 +35,8 @@ final class TimelineProxy: TimelineProxyProtocol {
     private let forwardPaginationStateSubject = CurrentValueSubject<PaginationState, Never>(.endReached)
     
     private let kind: TimelineKind
+    /// iphoneblog: for the posting notice (Shim/ChatPostingNotice); nil where nothing is sent.
+    private let roomID: String?
     
     /// iphoneblog: how often a thread's "start reached" was taken back because its root was
     /// missing (`isFalseThreadStart`); a few times at most, so a thread whose root never comes
@@ -60,9 +62,10 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// on the main actor in FIFO order.
     private let backPaginationStatusContinuation: AsyncStream<PaginationStatus>.Continuation
     
-    init(timeline: Timeline, kind: TimelineKind) {
+    init(timeline: Timeline, kind: TimelineKind, roomID: String? = nil) {
         self.timeline = timeline
         self.kind = kind
+        self.roomID = roomID
         
         let (backPaginationStatusStream, backPaginationStatusContinuation) = AsyncStream<PaginationStatus>.makeStream()
         self.backPaginationStatusContinuation = backPaginationStatusContinuation
@@ -345,7 +348,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending audio")
         
         do {
@@ -373,7 +376,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                   caption: String?,
                   requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending file")
         
         do {
@@ -402,7 +405,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending image")
         
         do {
@@ -455,7 +458,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending video")
         
         do {
@@ -482,7 +485,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                      caption: String?,
                      inReplyToEventID: String?) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending gallery with \(itemInfos.count) items")
         
         do {
@@ -507,7 +510,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                           inReplyToEventID: String?,
                           requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         MXLog.info("Sending voice message")
         
         do {
@@ -538,7 +541,7 @@ final class TimelineProxy: TimelineProxyProtocol {
                      inReplyToEventID: String? = nil,
                      intentionalMentions: IntentionalMentions) async -> Result<Void, TimelineProxyError> {
         // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         if let inReplyToEventID {
             MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
         } else {

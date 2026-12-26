@@ -60,7 +60,7 @@ final class MentionsModel: ObservableObject {
     /// ones come off the server's count (`hiddenUnread`, ForYouBadge).
     private(set) var hiddenUnread: [Mention] = []
     private var all: [Mention] = []
-    private var blocked: Set<String> = []
+    @Published private(set) var blocked: Set<String> = []
     /// Für dich's number: its unread notifications, in messages (= its tab badge = the app icon).
     var unreadCount: Int { items.filter(\.unread).count }
 
@@ -68,6 +68,7 @@ final class MentionsModel: ObservableObject {
     private var names: [String: String] = [:]
     private var watch: AnyCancellable?
     private var readWatch: AnyCancellable?
+    private var conversationWatch: AnyCancellable?
     private var loading: Task<Void, Never>?
     private let log = Logger(subsystem: Brand.bundleID, category: "mentions")
 
@@ -80,6 +81,10 @@ final class MentionsModel: ObservableObject {
             .map { rooms in rooms.map { "\($0.id):\($0.sdkUnread):\($0.sdkMentions)" } }
             .removeDuplicates()
             .debounce(for: .seconds(1.5), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.reload() }
+        // A room is known as a conversation of two: its entries were left out until now (hub#234).
+        conversationWatch = session.directMessages.$conversationIDs.dropFirst().removeDuplicates()
+            .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.reload() }
         // A receipt from anywhere, this device's at once: read or not follows without a reload
         // (ios#412; before, every receipt reloaded the list 1 s and 3 s later).
@@ -103,7 +108,7 @@ final class MentionsModel: ObservableObject {
         guard let session else { return true }
         let unread = mentions.filter(\.unread)
         guard !unread.isEmpty else { return true }
-        let receipts = Self.receipts(for: unread)
+        let receipts = Self.receipts(for: unread, isConversation: SharedStorage.conversations.contains, isPrivate: { ReceiptRule.isPrivate($0) })
         // Read here at once (ReadState); a receipt the server did not take is put back.
         let state = ReadState.shared
         let sent = receipts.map { state.sending(roomID: $0.roomID, root: $0.root, upTo: $0.upTo) }
@@ -136,9 +141,11 @@ final class MentionsModel: ObservableObject {
     }
 
     /// The receipts that mark these mentions read: newest per thread, newest per room timeline.
-    nonisolated static func receipts(for mentions: [Mention]) -> [Receipt] {
+    /// In a conversation of two a private one for all of it, by the rule of every other way (ReceiptRule).
+    nonisolated static func receipts(for mentions: [Mention], isConversation: (String) -> Bool = { _ in false },
+                                     isPrivate: (String) -> Bool = { _ in false }) -> [Receipt] {
         func path(_ room: String, _ event: String) -> String? {
-            "/_matrix/client/v3/rooms/\(MatrixREST.segment(room))/receipt/m.read/\(MatrixREST.segment(event))"
+            "/_matrix/client/v3/rooms/\(MatrixREST.segment(room))/receipt/\(isPrivate(room) || isConversation(room) ? "m.read.private" : "m.read")/\(MatrixREST.segment(event))"
         }
         func body(_ thread: String?) -> Data {
             (try? JSONSerialization.data(withJSONObject: thread.map { ["thread_id": $0] } ?? [:])) ?? Data("{}".utf8)
@@ -152,7 +159,7 @@ final class MentionsModel: ObservableObject {
         var result: [Receipt] = []
         for (_, mention) in newest.sorted(by: { $0.key < $1.key }) {
             guard let path = path(mention.roomID, mention.id) else { continue }
-            result.append(Receipt(path: path, body: body(mention.threadRoot ?? "main"), roomID: mention.roomID,
+            result.append(Receipt(path: path, body: body(isConversation(mention.roomID) ? nil : mention.threadRoot ?? "main"), roomID: mention.roomID,
                                   root: mention.threadRoot, upTo: mention.date))
         }
         return result
@@ -194,6 +201,14 @@ final class MentionsModel: ObservableObject {
     /// A block set or lifted on this device: the list follows at once, then the server's list.
     func blockedChanged(_ userID: String, blocked isBlocked: Bool) {
         if isBlocked { blocked.insert(userID) } else { blocked.remove(userID) }
+        publish()
+        reload()
+    }
+
+    /// The whole list, from the sync: blocked or unblocked in any client.
+    func setBlocked(_ users: Set<String>) {
+        guard users != blocked else { return }
+        blocked = users
         publish()
         reload()
     }
@@ -298,10 +313,13 @@ final class MentionsModel: ObservableObject {
                                   sender: event.sender, me: session.userID),
               let raw = event.content?.body ?? event.content?.article?.title else { return nil }
         // Any client's message as plain text, mentions as "@Name" (PushText, the one preview helper).
-        let body = PushText.plain(body: raw, formattedBody: event.content?.formattedBody)
-        // No direct messages in this app (Thorsten, 2026-11-16): a mention in one stays out.
-        if session.rooms.rooms.first(where: { $0.id == entry.roomId })?.isDirect == true { return nil }
-        let thread = event.content?.relatesTo?.relType == "m.thread" ? event.content?.relatesTo?.eventId : nil
+        let body = PushText.accepted(raw) ?? PushText.plain(body: raw, formattedBody: event.content?.formattedBody)
+        // Of the rooms of two only the ones a request opened (hub#234); any other direct room, made
+        // in Element, stays out (Thorsten, 2026-11-16).
+        let isConversation = session.directMessages.isConversation(entry.roomId)
+        if !isConversation, session.rooms.rooms.first(where: { $0.id == entry.roomId })?.isDirect == true { return nil }
+        // A conversation has no threads: a reply in one, sent from Element, is a message like any other.
+        let thread = !isConversation && event.content?.relatesTo?.relType == "m.thread" ? event.content?.relatesTo?.eventId : nil
         let place: Mention.Place
         var isArticle = false
         if entry.roomId == session.blogRoomID {

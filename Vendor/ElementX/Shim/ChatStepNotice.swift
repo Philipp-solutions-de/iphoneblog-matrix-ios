@@ -22,6 +22,11 @@ public final class ChatStepNotice: ObservableObject {
 
     nonisolated static let roomText = "Raum ist stumm. Seine Threads stehen auch nicht mehr unter Threads."
     nonisolated static let threadText = "Thread ist stumm."
+    #if DIRECT_MESSAGES
+    nonisolated static let conversationText = "Gespräch ist stumm."
+    #else
+    nonisolated static let conversationText = ""
+    #endif
     nonisolated static let failedText = "Das ließ sich gerade nicht ändern."
 
     @Published private(set) var current: Notice?

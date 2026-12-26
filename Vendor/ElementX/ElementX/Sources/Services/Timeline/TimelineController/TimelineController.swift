@@ -134,7 +134,8 @@ class TimelineController: TimelineControllerProtocol {
     }
     
     func sendReadReceipt(for itemID: TimelineItemIdentifier) async {
-        let receiptType: MatrixRustSDK.ReceiptType = userSettings.account.sharePresence ? .read : .readPrivate
+        // iphoneblog: nobody sees when a conversation of two was read (hub#234).
+        let receiptType: MatrixRustSDK.ReceiptType = userSettings.account.sharePresence && !ChatConversations.contains(roomProxy.id) ? .read : .readPrivate
         
         guard let eventID = itemID.eventID else {
             return
@@ -244,7 +245,8 @@ class TimelineController: TimelineControllerProtocol {
     func redact(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, reason: String?) async {
         MXLog.info("Send redaction in \(roomID)")
         
-        switch await activeTimeline.redact(eventOrTransactionID, reason: reason) {
+        // iphoneblog: a conversation of two takes no reason (hub#234)
+        switch await activeTimeline.redact(eventOrTransactionID, reason: ChatConversations.deletionReason(reason, in: roomID)) {
         case .success:
             MXLog.info("Finished redacting message")
         case .failure(let error):
@@ -371,7 +373,7 @@ class TimelineController: TimelineControllerProtocol {
     /// timeline in front, so a thread's message goes into the thread.
     func sendMessageEventContent(_ content: RoomMessageEventContentWithoutRelation) async -> Result<Void, TimelineProxyError> {
         // The posting notice first, as for every other message (TimelineProxy).
-        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
+        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
         return await activeTimeline.sendMessageEventContent(content)
     }
     
@@ -912,6 +914,8 @@ private nonisolated extension TimelineItemProxy {
     var isItemCollapsible: Bool {
         if case let .event(eventItem) = self {
             switch eventItem.content {
+            case .roomMembership(_, _, .invited, _): // iphoneblog: the first message of a conversation (hub#234)
+                return false
             case .profileChange, .roomMembership, .state:
                 return true
             default:
