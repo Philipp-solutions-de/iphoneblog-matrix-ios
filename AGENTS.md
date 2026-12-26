@@ -10,6 +10,14 @@ request carries no names of members or testers, no Matrix user or room IDs, no m
 no internal hostnames, no screenshots of real chats and no secrets. Describe the behaviour, not
 the person who reported it. The report itself stays in the private hub repository.
 
+## The app's concept
+
+**What the app and the web chat are and should be is one page in the private hub repository**,
+`docs/chat-konzept.md`, checked out at `~/localprojects/iphoneblog/docs/chat-konzept.md`. Read it
+before you change how the app behaves or looks. If your change alters what it says, a pull request
+for that page is part of the task, merged only after Thorsten's explicit yes. The rule in full is
+in the hub's `AGENTS.md`.
+
 ## Simulators
 
 A session boots an iOS simulator only through `scripts/build.sh` (`test`, `ui`, `integration`),
