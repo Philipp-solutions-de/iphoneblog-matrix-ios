@@ -64,6 +64,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
     private var isMessageSelectionActive: Bool { context.viewState.messageSelection.isActive }
 
+    /// Not inside a thread, and not in a conversation of two (ChatConversations).
+    private var opensThreads: Bool { context.viewState.areThreadsEnabled && !context.viewState.timelineKind.isThread }
+
     /// Pictures and videos get rounded corners and a size limit; text uses the full width.
     private var isMedia: Bool {
         timelineItem is ImageRoomTimelineItem || timelineItem is VideoRoomTimelineItem || timelineItem is StickerRoomTimelineItem
@@ -242,7 +245,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // Reply in thread, as the web's hover bar: next to the reaction button, on the
             // sender's first message (architecture.md, "Threads work as in Slack"). It opens the
             // thread with the keyboard up; a tap on the message opens it to read.
-            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, !context.viewState.timelineKind.isThread {
+            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, opensThreads {
                 Button {
                     if let eventID = timelineItem.id.eventID { ChatReplyRequests.shared.rootEventID = eventID }
                     context.send(viewAction: .displayThread(itemID: timelineItem.id))
@@ -337,7 +340,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
     private var swipeActions: [MessageSwipeAction] {
         guard timelineItem.canBeRepliedTo, !isMessageSelectionActive else { return [] }
         var actions: [MessageSwipeAction] = []
-        if !context.viewState.timelineKind.isThread {
+        if opensThreads {
             actions.append(MessageSwipeAction(id: "message.swipe.thread", title: ChatKitStrings.openThread, icon: \.threads,
                                               color: style.colors.accent, width: 92) {
                 context.send(viewAction: .displayThread(itemID: timelineItem.id))
@@ -353,7 +356,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     private func openThreadUnlessLink() {
-        guard !context.viewState.timelineKind.isThread, !isMessageSelectionActive,
+        guard opensThreads, !isMessageSelectionActive,
               timelineItem.canBeRepliedTo else { return }
         // The text view reports a link on touch-up too; give it a moment to do so.
         let tapped = ContinuousClock.now

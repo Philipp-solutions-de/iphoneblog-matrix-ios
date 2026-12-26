@@ -172,6 +172,41 @@ final class StepsModelTests: StepRulesTestCase {
         XCTAssertEqual(steps.settings?.room(other), .muted)
     }
 
+    // MARK: Conversations of two (hub#234)
+
+    /// On Folgen without a rule; Stumm is read first, writes the one rule, and touches neither
+    /// `steps.rooms` nor #one's rules.
+    func testAConversationHasTwoStepsOfItsOwn() async throws {
+        StepsKept.forget(userID: me)
+        let talk = "!talk:iphoneblog.de"
+        let server = Server(rules: [:]), steps = ChatSteps(), model = StepsModel(steps: steps)
+        var read: [String] = []
+        model.mutesConversation = { read.append($0) }
+        let writer = StepsWriter(api: { [unowned self] method, path, body in
+            try await server.call(method, path, body) { server.rules = self.apply([$0], to: server.rules) }
+        }, userID: me, hidden: .init(set: { _, _, _ in true }), build: "test", now: { Date(timeIntervalSince1970: 1) })
+        model.attach(host: .init(userID: me, oneRooms: { [unowned self] in [room] }, blogRoomID: { nil }, conversations: { [talk] },
+                                 hidden: { [] }, reloadHidden: {}), writer: writer)
+        defer { model.detach() }
+        try await until("the start's read") { steps.settings != nil }
+        XCTAssertEqual(steps.settings?.room(talk), .followed)
+        XCTAssertEqual(steps.settings?.room(room), .normal)
+
+        steps.actions?.setRoom(talk, .muted)
+        try await until("the rule") { StepRules.isMutedConversation(talk, rules: server.rules) }
+        try await settle()
+        XCTAssertEqual(read, [talk])
+        XCTAssertEqual(steps.settings?.room(talk), .muted)
+        XCTAssertEqual(server.rules.mapValues(\.count).filter { $0.value > 0 }, ["override": 1])
+        XCTAssertNil(server.account[StepRules.StepsData.type])
+
+        steps.actions?.setRoom(talk, .followed)
+        try await until("the rule to go") { !StepRules.isMutedConversation(talk, rules: server.rules) }
+        try await settle()
+        XCTAssertEqual(steps.settings?.room(talk), .followed)
+        XCTAssertEqual(read, [talk], "off Stumm is the counting's own reading (C61)")
+    }
+
     /// A model of its own whose rooms can change; `reads` counts the reads of the rules.
     private final class Growing {
         var rooms: [String]

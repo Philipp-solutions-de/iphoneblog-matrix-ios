@@ -40,4 +40,24 @@ enum SharedStorage {
         get { UserDefaults(suiteName: Brand.appGroupID)?.object(forKey: "reportsFollowed") as? Bool ?? true }
         set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue, forKey: "reportsFollowed") }
     }
+
+    /// The rooms that are conversations of two (hub#234), as the app last knew them. The extension
+    /// reads them for the switch above, the app for its receipts (ReceiptRule).
+    static var conversations: Set<String> {
+        get { Set(UserDefaults(suiteName: Brand.appGroupID)?.stringArray(forKey: "conversations") ?? []) }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue.sorted(), forKey: "conversations") }
+    }
+
+    /// The rooms many read, #one's and the Blog's, as the app last knew them: only there a receipt is
+    /// a public one (ReceiptRule).
+    static var sharedRooms: Set<String> {
+        get { Set(UserDefaults(suiteName: Brand.appGroupID)?.stringArray(forKey: "sharedRooms") ?? []) }
+        set { UserDefaults(suiteName: Brand.appGroupID)?.set(newValue.sorted(), forKey: "sharedRooms") }
+    }
+
+    /// Whether what the reader follows there rings on this phone: the switch, which leaves
+    /// conversations alone (hub#234).
+    static func reportsFollowed(in roomID: String) -> Bool {
+        reportsFollowed || conversations.contains(roomID)
+    }
 }

@@ -13,6 +13,15 @@
              .id(timelineContext.viewState.roomID)
              // It is tempting to inject these environment values last to avoid also injecting them into the sheets,
              // and that approach works great on iOS. But it doesn't work on macOS (as of 15.5) where the app goes 💥
+@@ -28,7 +31,7 @@
+             }
+             .sheet(item: $timelineContext.debugInfo) { TimelineItemDebugView(info: $0) }
+             .sheet(item: $timelineContext.redactConfirmationInfo) { info in
+-                RedactConfirmationView { reason in
++                RedactConfirmationView(asksReason: !ChatConversations.contains(timelineContext.viewState.roomID)) { reason in
+                     timelineContext.send(viewAction: .redactConfirmed(itemID: info.id, reason: reason))
+                 }
+             }
 @@ -97,6 +100,9 @@
      
      func updateUIViewController(_ uiViewController: TimelineTableViewController, context: Context) {

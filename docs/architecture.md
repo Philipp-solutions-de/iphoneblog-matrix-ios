@@ -482,9 +482,15 @@ Under Ich › Mitteilungen each #one room has "Alle / Nur Erwähnungen / Aus" as
 for replies in threads one takes part in need thread subscriptions (MSC4306), experimental and
 off on the server.
 
-**No direct messages.** The app offers no way to start one (a tap on a person opens nothing),
-and direct rooms stay out of #one, Threads and Für dich; the server refuses to create
-them (Thorsten, 2026-11-16).
+**Direct messages** (hub#234, "Erst fragen"; `App/Sources/DirectMessages`). A member asks another one
+with one sentence from their profile: an ordinary Matrix invitation, the sentence its reason, whose room's
+creation event the server marks. Only a yes makes it a conversation. A no is hidden on this account's own
+devices (`de.iphoneblog.dm_seen`), never a leave, which the other one would see. They stand under "Direkt" with the requests on top: a tile in #one, in the
+iPad's wide layout a tab after Threads (`Router.hasDirects`; turning the window moves what is open from one to the other). An
+unread conversation also has one row in Für dich, whose number the tile only repeats. They are never in
+Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. The feature is on in the beta app only: `DIRECT_MESSAGES` in `brand/` is a compile condition, and
+a build without it has `DirectMessagesOff` in their place, checked by `scripts/check-release-clean.sh`. Other direct rooms
+stay out of #one, Threads and Für dich.
 
 **One search for blog and #one** (ADR-0010 in the WordPress repository, Thorsten 2026-11-21).
 The magnifier in the Blog tab's bar and on the #one hub opens one search as a sheet:

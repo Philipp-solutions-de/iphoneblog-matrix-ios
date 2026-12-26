@@ -195,7 +195,9 @@ public final class ChatReadStart: @unchecked Sendable {
     @MainActor
     private static func lookUp(client: Client, roomID: String, ownUserID: String) async -> Start {
         await ChatReads.refresh(roomID: roomID, root: nil)
-        guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else { return await known(roomID: roomID, root: nil) }
+        guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else {
+            return await known(roomID: roomID, root: nil)
+        }
         guard let after = await eventsAfter(client: client, roomID: roomID, eventID: eventID) else { return .notFound }
         if let start = found(firstUnread(after: after, ownUserID: ownUserID), known: ChatNewsStore.shared.opening(roomID: roomID, root: nil)) { return start }
         return await known(roomID: roomID, root: nil)

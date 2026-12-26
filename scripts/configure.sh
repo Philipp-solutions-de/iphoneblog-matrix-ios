@@ -37,6 +37,13 @@ case "${DEVICE_FAMILY:-}" in
     *) echo "configure.sh: DEVICE_FAMILY in $profile is \"${DEVICE_FAMILY:-}\", not 1 or 1,2" >&2; exit 1 ;;
 esac
 
+# DIRECT_MESSAGES, a compile condition of all our targets: "off" leaves their code out (hub#234).
+case "${DIRECT_MESSAGES:-}" in
+    on) direct_messages=true DIRECT_MESSAGES_CONDITION=DIRECT_MESSAGES ;;
+    off) direct_messages=false DIRECT_MESSAGES_CONDITION="" ;;
+    *) echo "configure.sh: DIRECT_MESSAGES in $profile is \"${DIRECT_MESSAGES:-}\", not on or off" >&2; exit 1 ;;
+esac
+
 scheme="${OAUTH_REDIRECT_URI%%:*}"
 # BETA_APP or LIVE_APP, a compile condition of the app and the share extension: for code only one of the two apps
 # may contain (the in-app browser, hub#190).
@@ -81,6 +88,9 @@ enum Brand {
 
     static let pushGatewayURL = "$PUSH_GATEWAY_URL"
     static let pusherAppID = "$BUNDLE_ID.ios.prod"
+
+    /// Direct messages (hub#234): false builds an app that knows nothing of them.
+    static let directMessages = $direct_messages
 }
 EOF
 
@@ -92,7 +102,7 @@ EOF
     grep -hE '^[A-Z_]+=' brand.env "$profile"
 } > App/Generated/brand.env
 
-export APP_CONDITION APP_DISPLAY_NAME APP_ICON DEVICE_FAMILY TEAM_ID BUNDLE_ID APP_GROUP_ID MARKETING_VERSION OAUTH_REDIRECT_SCHEME="$scheme" OAUTH_LEGACY_REDIRECT_SCHEME
+export APP_CONDITION DIRECT_MESSAGES_CONDITION APP_DISPLAY_NAME APP_ICON DEVICE_FAMILY TEAM_ID BUNDLE_ID APP_GROUP_ID MARKETING_VERSION OAUTH_REDIRECT_SCHEME="$scheme" OAUTH_LEGACY_REDIRECT_SCHEME
 xcodegen --quiet --spec project.yml
 
 # Export compliance per app (ios#292): a plist bool, which project.yml's ${} cannot write.

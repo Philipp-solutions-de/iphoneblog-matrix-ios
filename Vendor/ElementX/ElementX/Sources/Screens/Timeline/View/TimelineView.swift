@@ -31,7 +31,7 @@ struct TimelineView: View {
             }
             .sheet(item: $timelineContext.debugInfo) { TimelineItemDebugView(info: $0) }
             .sheet(item: $timelineContext.redactConfirmationInfo) { info in
-                RedactConfirmationView { reason in
+                RedactConfirmationView(asksReason: !ChatConversations.contains(timelineContext.viewState.roomID)) { reason in
                     timelineContext.send(viewAction: .redactConfirmed(itemID: info.id, reason: reason))
                 }
             }

@@ -12,12 +12,12 @@ final class Router: ObservableObject {
     /// Every case is one tab in the bar, and there are never more than 5: a sixth goes behind
     /// "Mehr" (Thorsten, 2026-12-06: "Max 5, drop a tab"). RouterTests checks it; if #two
     /// (branch `two`, docs/two.md) comes back, Thorsten decides which tab gives way.
-    /// `foyer`, `threads`, `tv`: the wide layout only (an iPad's regular-width window, `wide`):
+    /// `foyer`, `threads`, `direct`, `mediathek`: the wide layout only (an iPad's regular-width window, `wide`):
     /// the web chat's sidebar plus the Mediathek as "Mediathek" (Thorsten, 2026-12-10). There they
     /// take the place of "one". The iPhone keeps at most 5 tabs.
     /// The raw value is what the app keeps as the last tab (`lastTabKey`): never rename a case's.
     enum Tab: String, Hashable, CaseIterable {
-        case blog, chat, foyer, threads, forYou, mediathek, me
+        case blog, chat, foyer, threads, direct, forYou, mediathek, me
         case search
     }
 
@@ -68,6 +68,27 @@ final class Router: ObservableObject {
         /// An article's discussion (a thread in the Blog room) opened from the Threads list or a
         /// search: on top of them, so back returns there and not to the Blog (#468).
         case discussion(rootEventID: String)
+        /// "Direkt" (hub#234): the conversations of two, and "Anfragen" on top.
+        case directs
+        /// What a row of it opened.
+        case direct(DirectRoute)
+    }
+
+    /// One step under "Direkt".
+    enum DirectRoute: Hashable {
+        /// "Anfragen": what others asked.
+        case requests
+        /// One of them, from a list of several.
+        case request(String)
+        /// One of the reader's own, waiting.
+        case sent(String)
+        /// A conversation, at a notification's message if there is one.
+        case conversation(String, eventID: String?)
+
+        var isConversation: Bool { if case .conversation = self { true } else { false } }
+
+        /// The same without the message: what makes it another screen.
+        var place: DirectRoute { if case .conversation(let id, _) = self { .conversation(id, eventID: nil) } else { self } }
     }
 
     /// A place in the chat: what a link, a mention, a search hit, a push or a row of "Für dich"
@@ -110,6 +131,8 @@ final class Router: ObservableObject {
         /// The room the Foyer opened because the room list at the start did not have the last one
         /// yet; the last room still replaces it when the list brings it (ios#592).
         var foyerStandIn: FoyerItem?
+        /// The tab "Direkt": what is open beside its list.
+        var directSelection: DirectRoute?
         /// The Foyer's detail: a thread or a search on top of the open room.
         var foyerPath: [ChatRoute] = []
         /// The Foyer in landscape: the thread open in a column beside the room, as Slack has it
@@ -204,13 +227,15 @@ final class Router: ObservableObject {
     /// otherwise #one, in the wide layout the Mediathek (Thorsten, 2026-12-21). `wide` is
     /// `Router.wide` (a member's wide layout), `member` `Router.isMember`. A kept tab this
     /// layout does not have is mapped as `wide`'s didSet maps it; the search never reopens.
-    static func launchTab(saved: Tab?, wide: Bool, member: Bool) -> Tab {
+    /// `directs` is `hasDirects`.
+    static func launchTab(saved: Tab?, wide: Bool, member: Bool, directs: Bool = false) -> Tab {
         let fallback: Tab = wide ? .mediathek : .chat
         guard let saved else { return fallback }
         switch saved {
         case .blog: return .blog
         case .chat: return wide ? .foyer : .chat
         case .foyer, .threads, .mediathek: return wide ? saved : .chat
+        case .direct: return wide ? (directs ? .direct : .foyer) : .chat
         case .forYou: return member ? .forYou : fallback
         // Ich is a sheet in the wide layout, not a tab.
         case .me: return member && !wide ? .me : fallback
@@ -234,7 +259,7 @@ final class Router: ObservableObject {
 
     /// The launch's tab for the layout and membership known now.
     private func chooseLaunchTab() {
-        let pick = Self.launchTab(saved: launchSaved, wide: wide, member: isMember)
+        let pick = Self.launchTab(saved: launchSaved, wide: wide, member: isMember, directs: hasDirects)
         // #one as it was left: its last room open, not the hub (hub#144).
         if pick == .chat, launchInChat, currentRoomID != nil, places.chatPath.isEmpty { places.chatPath = [.chat] }
         launchPick = pick
@@ -314,7 +339,7 @@ final class Router: ObservableObject {
     @Published var showMe = false
 
     /// The tabs that exist only in the wide layout.
-    static let wideTabs: Set<Tab> = [.foyer, .threads, .mediathek]
+    static let wideTabs: Set<Tab> = [.foyer, .threads, .direct, .mediathek]
 
     /// An iPad's regular-width window with a member signed in: Foyer, Threads and "Mediathek"
     /// instead of "one" (MainView sets it from `LayoutMode.wideTabs`). Rooms and threads
@@ -331,9 +356,48 @@ final class Router: ObservableObject {
                 openedWide = true
                 if tab == Self.startTab, tab == .blog { tab = .mediathek }
             }
+            turnDirects()
             if wide, tab == .chat { tab = .foyer }
             if wide, tab == .me { tab = .blog; showMe = true }
             if !wide, Self.wideTabs.contains(tab) { tab = .chat }
+        }
+    }
+
+    /// "Direkt" in the other layout: the iPad's tab and the iPhone's tile in #one are one place, so
+    /// what is open there stays open as the window turns (hub#234).
+    private func turnDirects() {
+        if wide {
+            guard let top = places.chatPath.last(where: \.isDirect) else { return }
+            let isInFront = tab == .chat && places.chatPath.last?.isDirect == true
+            places.directSelection = if case .direct(let open) = top { open } else { nil }
+            places.chatPath.removeAll(where: \.isDirect)
+            if isInFront { tab = .direct }
+        } else if tab == .direct {
+            var path = [ChatRoute.directs]
+            // One of several requests stands over "Anfragen", as a row there opens it.
+            if case .request? = places.directSelection { path.append(.direct(.requests)) }
+            if let open = places.directSelection { path.append(.direct(open)) }
+            places.chatPath = path
+            places.directSelection = nil
+            tab = .chat
+        }
+    }
+
+    /// Direct messages are on, in this build and on the server: the wide layout has the tab "Direkt"
+    /// (ChatSession sets it). It comes and goes while the app runs; the tab in front stays, but for
+    /// "Direkt" itself.
+    @Published var hasDirects = false {
+        didSet {
+            guard hasDirects != oldValue else { return }
+            if hasDirects {
+                // The launch's tab, kept from the last one, is there only now.
+                if launchPick != nil, launchSaved == .direct { chooseLaunchTab() }
+                return
+            }
+            places.directSelection = nil
+            places.chatPath.removeAll(where: \.isDirect)
+            if tabBeforeSearch == .direct { tabBeforeSearch = .foyer }
+            if tab == .direct { tab = .foyer }
         }
     }
 
@@ -344,7 +408,7 @@ final class Router: ObservableObject {
         case room(String)
     }
     /// The Foyer is wide enough for a thread column (FoyerTab measures it).
-    var foyerThreadColumn = false
+    @Published var foyerThreadColumn = false
 
     /// A room tapped in the Foyer's sidebar: opened from the top, and kept as the last room, as
     /// #one's room bar does on the iPhone (ios#592).
@@ -488,6 +552,14 @@ final class Router: ObservableObject {
     /// none; its tiles show what is new. ChatSession keeps it current; MainView observes only the
     /// router, so it lives here.
     @Published var forYouBadge = 0
+    /// The mark on the tile "Direkt": its conversations' unread messages, else a dot for a request
+    /// (hub#234). The number repeats what "Für dich" counts and is never added to it.
+    @Published var directMark = ChatNews.Mark.none
+    /// The small dot on the tab "one", the Foyer on the iPad: a new request waits.
+    @Published var oneDot = false
+    /// Whether a room is a conversation of two: those open under "Direkt" from anywhere but a row
+    /// of "Für dich", and never as a room of #one. ChatSession sets it.
+    var isConversation: (_ roomID: String) -> Bool = { _ in false }
     /// The mark on "Threads", the hub's tile and the iPad's tab. SessionNews keeps it current.
     @Published var threadsMark = ChatNews.Mark.none
     /// What the app last wrote on its icon: the same number (ios#413), for the UI tests.
@@ -575,6 +647,7 @@ final class Router: ObservableObject {
         case "search": return .search
         case "foyer": return .foyer
         case "threads": return .threads
+        case "direct": return .direct
         case "mediathek": return .mediathek
         default: return .blog
         }
@@ -612,12 +685,20 @@ final class Router: ObservableObject {
     /// | thread | on top of the list | the Threads tab beside its list, the Foyer over or beside its room; elsewhere the Foyer | #one: over a Threads list or search on top, else over its room |
     /// | discussion | on top of the list, from a row only | the Blog tab | the Blog tab |
     ///
+    /// A conversation of two opens under "Direkt", a push for it included; from a row of "Für dich"
+    /// on top of that list, as a room does.
+    ///
     /// The Blog room has no room screen: its rooms and messages open the Blog tab's list, its
     /// threads the article's discussion there.
     func open(_ place: Place, from origin: Origin = .screen) {
         // A push or a link wins over the launch's tab, even where it opens that same tab.
         launchPick = nil
         LinkOpener.close()
+        if let route = conversationRoute(place) {
+            guard origin == .forYou, tab == .forYou else { return openDirect(route) }
+            if case .thread(let thread) = place { return pushForYou(.room(thread.roomID)) }
+            return pushForYou(place)
+        }
         let outside = origin == .outside
         // From "Für dich" the place goes on top of it, so back returns to "Für dich" (2026-12-06:
         // back from a thread landed in the room; issue 214: from a discussion in the Blog tab).
@@ -636,6 +717,68 @@ final class Router: ObservableObject {
             tab = .blog
             places.blogPath = [.thread(rootEventID: root)]
         }
+    }
+
+    /// `place` in a conversation of two, nil for everything else. A conversation has no threads: a
+    /// push for a reply in one opens the conversation.
+    private func conversationRoute(_ place: Place) -> DirectRoute? {
+        switch place {
+        case .room(let roomID): isConversation(roomID) ? .conversation(roomID, eventID: nil) : nil
+        case .message(let roomID, let eventID): isConversation(roomID) ? .conversation(roomID, eventID: eventID) : nil
+        case .thread(let thread): isConversation(thread.roomID) ? .conversation(thread.roomID, eventID: nil) : nil
+        case .discussion: nil
+        }
+    }
+
+    /// The tile "Direkt": the conversations and requests (hub#234).
+    func openDirects() {
+        if wide { tab = .direct } else { places.chatPath.append(.directs) }
+    }
+
+    /// A conversation or a request, over the list "Direkt" and on the iPad beside it.
+    func openDirect(_ route: DirectRoute) {
+        launchPick = nil
+        LinkOpener.close()
+        if catchUpOpen { closeCatchUp() }
+        if wide {
+            // A push may be faster than the session's word that they are on.
+            if !hasDirects { hasDirects = true }
+            places.directSelection = route
+            tab = .direct
+            return
+        }
+        switch tab == .chat ? places.chatPath.last : nil {
+        // Open already: it stays, moved to the message.
+        case .direct(let top)? where top.place == route.place: places.chatPath[places.chatPath.count - 1] = .direct(route)
+        case .directs?, .direct(.requests)?: places.chatPath.append(.direct(route))
+        default: places.chatPath = [.directs, .direct(route)]
+        }
+        tab = .chat
+    }
+
+    /// A request is done: the conversation in its place, or back to what is left.
+    func replaceRequest(with room: String?) {
+        let next = room.map { DirectRoute.conversation($0, eventID: nil) }
+        if wide {
+            guard let open = places.directSelection, !open.isConversation else { return }
+            if case .request = open, next == nil { places.directSelection = .requests } else { places.directSelection = next }
+            return
+        }
+        guard case .direct(let open)? = places.chatPath.last, !open.isConversation else { return }
+        if let next {
+            places.chatPath = [.directs, .direct(next)]
+        } else if places.chatPath.dropLast().last == .direct(.requests) {
+            places.chatPath.removeLast()
+        } else {
+            places.chatPath = [.directs]
+        }
+    }
+
+    /// The conversation was left: back to the list, wherever it was open.
+    func closeConversation(_ roomID: String) {
+        places.chatPath.removeAll { if case .direct(.conversation(roomID, _)) = $0 { true } else { false } }
+        if case .conversation(roomID, _)? = places.directSelection { places.directSelection = nil }
+        places.forYouPath.removeAll { if case .conversation(roomID, _)? = conversationRoute($0) { true } else { false } }
     }
 
     /// What `place` puts on top of "Für dich", or nil where it opens in its own tab: a thread
@@ -728,7 +871,7 @@ final class Router: ObservableObject {
     /// The timeline the reader sees: the top of the visible tab's stack. Only it sends read
     /// receipts ("read up to here" must not reach messages nobody had on screen).
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool {
-        if presentedURL != nil || LinkOpener.coversTheApp || profile != nil || moderation != nil || showSignIn { return false }
+        if isCovered { return false }
         // Over the stack only what a card opened reads; the cards themselves read nothing (C33).
         if catchUpOpen {
             switch catchUpPath.last {
@@ -744,6 +887,7 @@ final class Router: ObservableObject {
             case .room(let id)?: return threadRootEventID == nil && id == roomID
             case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
             case .discussion(let root)?: return roomID == blogRoomID && root == threadRootEventID
+            case .direct(.conversation(let id, _))?: return threadRootEventID == nil && id == roomID
             default: return false
             }
         case .forYou:
@@ -756,6 +900,9 @@ final class Router: ObservableObject {
         case .threads:
             guard let open = places.threadsSelection else { return false }
             return open.roomID == roomID && open.rootEventID == threadRootEventID
+        case .direct:
+            guard case .conversation(let id, _)? = places.directSelection else { return false }
+            return threadRootEventID == nil && id == roomID
         case .foyer:
             // The thread in the column beside the room (landscape iPad) is on screen too: it sent
             // no receipt and stayed "neu" here and on the web (ios#377).
@@ -779,6 +926,22 @@ final class Router: ObservableObject {
             }
         default:
             return false
+        }
+    }
+
+    /// A page, a sheet or the sign-in lies over the tabs.
+    private var isCovered: Bool {
+        presentedURL != nil || LinkOpener.coversTheApp || profile != nil || moderation != nil || showSignIn
+    }
+
+    /// "Anfragen" is what the reader looks at: its tab is in front and nothing it opened lies on top.
+    /// SwiftUI does not say so: a tab left behind gets no `onDisappear`.
+    var showsRequests: Bool {
+        if isCovered || catchUpOpen { return false }
+        return switch tab {
+        case .chat: places.chatPath.last == .direct(.requests)
+        case .direct: places.directSelection == .requests
+        default: false
         }
     }
 
@@ -889,6 +1052,10 @@ final class Router: ObservableObject {
         blogRoomID = nil
         showMe = false
         forYouBadge = 0
+        hasDirects = false
+        directMark = .none
+        oneDot = false
+        isConversation = { _ in false }
         threadsMark = .none
         iconBadge = 0
         isMember = false
@@ -917,6 +1084,14 @@ extension MentionsModel.Mention {
 }
 
 extension Router.ChatRoute {
+    /// "Direkt" or what a row there opened.
+    var isDirect: Bool {
+        switch self {
+        case .directs, .direct: true
+        default: false
+        }
+    }
+
     /// The Threads list or a search: what an opened thread or discussion goes on top of.
     var isListOrSearch: Bool {
         switch self {

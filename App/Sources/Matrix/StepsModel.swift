@@ -15,6 +15,9 @@ final class StepsModel {
         /// #one's rooms, never the Blog room (`oneRooms(_:)`).
         let oneRooms: () -> [String]
         let blogRoomID: () -> String?
+        /// Conversations of two (hub#234). They have their own two steps: Folgen, which is no rule at
+        /// all, and Stumm, an `override` that silences being named too. Nothing else here touches them.
+        var conversations: () -> Set<String> = { [] }
         /// The hidden list as last read, and a fresh read of it.
         let hidden: () -> Set<String>
         let reloadHidden: () async -> Void
@@ -35,6 +38,8 @@ final class StepsModel {
     /// screen: the marks send their receipts for it there (C61, the counting's
     /// `.offStumm(root:)`; `root` nil for a room). Nil until the counting is wired in.
     var beforeLeavingStumm: ((_ roomID: String, _ root: String?) async -> Void)?
+    /// Called when a conversation goes to Stumm: that reads it (C125).
+    var mutesConversation: ((_ roomID: String) async -> Void)?
     /// Writes of our own still open: a fresh read then cleans up nothing (C105), and nothing is
     /// shown from a read until the last of them is through: a read from before a choice would put
     /// the old step back on screen for a while (the refresh() at each write's end shows the
@@ -63,6 +68,7 @@ final class StepsModel {
         }), build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
         let host = Host(userID: session.userID, oneRooms: { [weak session] in session.map(Self.oneRooms) ?? [] },
                         blogRoomID: { [weak session] in session?.blogRoomID },
+                        conversations: { [weak session] in session?.directMessages.conversationIDs ?? [] },
                         hidden: { ChatThreadHidden.shared.hiddenKeys },
                         reloadHidden: { await ChatThreadHidden.shared.reload() })
         // NotificationPrefs reads the rules again when they change on the server (another device,
@@ -95,6 +101,12 @@ final class StepsModel {
             .sink { [weak self] _ in self?.roomsChanged() }
             .store(in: &watches)
         waitToAskAgain = { [weak session] in await session?.waitToAskAgain($0) }
+        session.directMessages.$conversationIDs
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in if self?.hasRead == true { self?.publish() } }
+            .store(in: &watches)
         attach(host: host, writer: writer)
     }
 
@@ -210,6 +222,7 @@ final class StepsModel {
             let step = StepRules.room(room, rules: rules, steps: data)
             if step != .normal { settings.rooms[room] = Self.chat(step) }
         }
+        for room in host.conversations() { settings.rooms[room] = StepRules.isMutedConversation(room, rules: rules) ? .muted : .followed }
         for rule in StepRules.list(rules, "underride") where StepRules.notifies(rule) {
             guard let id = StepRules.id(rule), id.hasPrefix(StepRules.threadPrefix), let key = StepRules.threadKey(of: rule) else { continue }
             settings.threads[key] = .followed
@@ -292,10 +305,13 @@ final class StepsModel {
     }
 
     private func writeRoom(_ room: String, to step: StepRules.Step, _ userID: String) async -> Bool {
+        let isConversation = host?.conversations().contains(room) == true
+        if isConversation, step == .stumm { await mutesConversation?(room) }
         guard let writer, let fresh = await writer.readFresh() else { return false }
         rules = fresh.rules
         data = fresh.steps
-        let change = StepRules.writeRoom(room, to: step, rules: rules, steps: data, me: userID)
+        let change = isConversation ? StepRules.writeConversation(room, muted: step == .stumm, rules: rules)
+            : StepRules.writeRoom(room, to: step, rules: rules, steps: data, me: userID)
         guard let after = await writer.apply(change, rules: rules, steps: data) else { return false }
         data = after
         return true

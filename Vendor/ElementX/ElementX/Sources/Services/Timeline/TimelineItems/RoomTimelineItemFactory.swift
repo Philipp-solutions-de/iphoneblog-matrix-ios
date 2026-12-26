@@ -61,11 +61,9 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
                 return nil
             }
             return buildStateTimelineItem(for: eventItemProxy, state: content, isOutgoing: isOutgoing)
-        case .roomMembership(userId: let userID, let displayName, change: let change, let reason):
-            if isDM, change == .joined, userID == self.userID {
-                return nil
-            }
-            return buildStateMembershipChangeTimelineItem(for: eventItemProxy, memberUserID: userID, memberDisplayName: displayName, membershipChange: change, reason: reason, isOutgoing: isOutgoing)
+        case .roomMembership(_, _, let change, let reason):
+            // iphoneblog: only a conversation of two gets these at all, and of them only its first message (hub#234)
+            return ChatConversations.sentence(change, reason: reason).map { buildRequestTimelineItem(for: eventItemProxy, $0, isOutgoing) }
         case .profileChange(let displayName, let prevDisplayName, let avatarUrl, let prevAvatarUrl):
             return buildStateProfileChangeTimelineItem(for: eventItemProxy,
                                                        displayName: displayName,
@@ -181,6 +179,7 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
         case .notice(content: let noticeMessageContent):
             return buildNoticeTimelineItem(for: eventItemProxy, messageLikeContent, messageContent, noticeMessageContent, isOutgoing)
         case .emote(content: let emoteMessageContent):
+            ChatConversations.note(eventItemProxy) // iphoneblog: the yes to a request (hub#234)
             return buildEmoteTimelineItem(for: eventItemProxy, messageLikeContent, messageContent, emoteMessageContent, isOutgoing)
         case .audio(let audioMessageContent):
             if audioMessageContent.voice != nil {
@@ -197,6 +196,19 @@ nonisolated struct RoomTimelineItemFactory: RoomTimelineItemFactoryProtocol {
         }
     }
     
+    /// iphoneblog: the sentence of a request, from its invitation, as its sender's message (hub#234).
+    private func buildRequestTimelineItem(for eventItemProxy: EventTimelineItemProxy, _ sentence: String, _ isOutgoing: Bool) -> RoomTimelineItemProtocol {
+        TextRoomTimelineItem(id: eventItemProxy.id,
+                             timestamp: eventItemProxy.timestamp,
+                             isOutgoing: isOutgoing,
+                             isEditable: false,
+                             canBeRepliedTo: false,
+                             shouldBoost: false,
+                             sender: eventItemProxy.sender,
+                             content: buildTextTimelineItemContent(.init(body: sentence, formatted: nil)),
+                             properties: .init(orderedReadReceipts: buildOrderedReadReceipts(eventItemProxy.readReceipts)))
+    }
+
     private func buildTextTimelineItem(for eventItemProxy: EventTimelineItemProxy,
                                        _ messageLikeContent: MsgLikeContent,
                                        _ messageContent: MessageContent,

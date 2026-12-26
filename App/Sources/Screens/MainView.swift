@@ -80,13 +80,14 @@ struct MainView: View {
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.threadsMark)", threadsMarked: router.threadsMark != .none))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.oneDot) \(router.threadsMark) \(router.directMark)",
+                                 chatMarked: router.threadsMark != .none || router.directMark != .none))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
                 // Blog, one, (two,) Für dich: the third slot, the fourth with tab two. Wide:
-                // Mediathek, Blog, Foyer, Threads, Für dich (ios#413: on both sizes).
-                TabLongPress(index: router.wide ? Self.forYouSlot + 2 : Self.forYouSlot, title: "Für dich") {
+                // Mediathek, Blog, Foyer, Threads, (Direkt,) Für dich (ios#413: on both sizes).
+                TabLongPress(index: Self.forYouSlot + (router.wide ? (router.hasDirects ? 3 : 2) : 0), title: "Für dich") {
                     guard router.forYouBadge > 0 else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     confirmReadAll = true
@@ -205,8 +206,8 @@ struct MainView: View {
     /// stands apart at the end. Signed out or without #one: Blog, one, Suche. Never more than 5
     /// (Router.Tab).
     ///
-    /// Wide (an iPad's regular-width window, a member): Mediathek, Blog, Foyer, Threads, Für dich,
-    /// the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
+    /// Wide (an iPad's regular-width window, a member): Mediathek, Blog, Foyer, Threads, Direkt
+    /// (hub#234, while direct messages are on), Für dich, the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
     /// in the system's tab bar at the top, not a sidebar (Thorsten, 2026-12-10).
     private var tabs: some View {
         // Through select(_:): the system sets the selection again when the selected tab is
@@ -225,8 +226,8 @@ struct MainView: View {
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
             if let session, router.wide {
-                // Foyer has no badge: in portrait its room goes to Threads' mark when there is one,
-                // else "Für dich" had no place in the bar (ios#551).
+                // The Foyer has no badge: in portrait its room goes to Threads' mark when there is
+                // one, else "Für dich" had no place in the bar (ios#551).
                 Tab(Self.roomForBadge("Foyer", wide: router.threadsMark == .none), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
@@ -236,10 +237,19 @@ struct MainView: View {
                 }
                 .badge(Self.badge(router.threadsMark))
                 .accessibilityLabel(NewsMark.spoken("Threads", router.threadsMark))
+                if router.hasDirects {
+                    Tab(Self.roomForBadge(DirectMessagesTexts.title, wide: router.directMark != .none), systemImage: "bubble.left",
+                        value: Router.Tab.direct) {
+                        LazyTab(.direct, router: router) { DirectTab(router: router, session: session) }
+                    }
+                    .badge(Self.badge(router.directMark))
+                    .accessibilityLabel(DirectMessagesTexts.spoken(router.directMark))
+                }
             } else {
                 Tab("one", systemImage: "number", value: Router.Tab.chat) {
                     LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
                 }
+                .badge(Self.badge(router.oneDot ? .dot : .none))
             }
             if let session, router.isMember {
                 Tab(Self.roomForBadge("Für dich", wide: router.wide), systemImage: "bell", value: Router.Tab.forYou) {
@@ -354,13 +364,23 @@ struct MainView: View {
 private struct ShownToUITests: ViewModifier {
     @ObservedObject var router: Router
 
+    /// "Direkt" and the dot on "one" (the iPhone's layout), only while there is one of them.
+    private var direct: String {
+        let mark = switch router.directMark {
+        case .none: ""
+        case .dot: " direct=dot"
+        case .mentions(let count, _): " direct=\(count)"
+        }
+        return mark + (router.oneDot && !router.wide ? " one=dot" : "")
+    }
+
     func body(content: Content) -> some View {
         content
             // Für dich's badge and the number written on the icon: iOS 26's tab bar does not
             // expose them (IPHONEBLOG_EXPOSE_BADGES=1).
             .overlay(alignment: .topLeading) {
                 if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
-                    Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
+                    Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)\(direct)")
                         .font(.system(size: 1)).opacity(0.02)
                         .accessibilityIdentifier("debug.badges")
                 }
