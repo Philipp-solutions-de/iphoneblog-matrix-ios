@@ -29,10 +29,10 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         return Stage(rig: rig, stub: stub, proxy: proxy, name: try XCTUnwrap(rig.anna.displayName()))
     }
 
-    private func launch(_ stage: Stage, _ extra: [String: String] = [:]) -> XCUIApplication {
+    private func launch(_ stage: Stage, _ extra: [String: String] = [:], arguments: [String] = TestApp.german) -> XCUIApplication {
         var place = ["IPHONEBLOG_EXPOSE_BADGES": "1"]
         place["IPHONEBLOG_APPEARANCE"] = env["IPHONEBLOG_SHOTS_STYLE"] // pictures only: "dark" or "light"
-        return stage.rig.launch(through: stage.proxy, extra: place.merging(extra) { $1 })
+        return stage.rig.launch(through: stage.proxy, extra: place.merging(extra) { $1 }, arguments: arguments)
     }
 
     private func launchOnProfile(_ stage: Stage) -> XCUIApplication {
@@ -479,6 +479,55 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(waitUntil(timeout: 20) { app.staticTexts["request.text"].isHittable && app.frame.width < app.frame.height }, "upright the request is gone")
         turned(app, "dm-ipad-request-portrait")
+    }
+
+    /// Upright, the bar of a small iPad has no room for every entry: those it hides open through its
+    /// ">" at the end, with large text too. Where all are in sight, or the window has the iPhone's
+    /// layout, each opens with one tap.
+    func testEveryEntryOpensOnAnUprightIPad() throws {
+        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's bar has room for all")
+        let stage = try stage()
+        let room = try stage.stub.haveConversation(text)
+        try stage.rig.anna.send("Neu \(stage.rig.stamp)", in: room)
+        XCUIDevice.shared.orientation = .portrait
+        for (size, category) in [("normal", "UICTContentSizeCategoryL"), ("large", "UICTContentSizeCategoryAccessibilityL")] {
+            let app = launch(stage, arguments: TestApp.german + ["-UIPreferredContentSizeCategoryName", category])
+            expectBadges(app, "foryou=1 icon=1 direct=1", "\(size): one message", timeout: 120)
+            attach(app, "dm-upright-\(size)")
+            print("upright \(size): \(app.frame.size) \(barEntries(app).map { "\($0.label) \(Int($0.frame.minX))-\(Int($0.frame.maxX))" })")
+            tapEntry("Für dich", app, size)
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'foryou.room' AND label CONTAINS %@", stage.name)).firstMatch
+                .waitForExistence(timeout: 20), "\(size): \"Für dich\" does not open")
+            attach(app, "dm-upright-foryou-\(size)")
+            if isWide(app) { tapEntry("Direkt", app, size) } else { openConversations(app) }
+            XCTAssertTrue(waitUntil(timeout: 20) { self.find(app, "conversations.row").isHittable }, "\(size): \"Direkt\" does not open")
+            attach(app, "dm-upright-direkt-\(size)")
+        }
+    }
+
+    /// The buttons in the bar at the top, from left to right.
+    private func barEntries(_ app: XCUIApplication) -> [XCUIElementSnapshot] {
+        var found: [XCUIElementSnapshot] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.elementType == .button, node.frame.width > 0, node.frame.maxY < 100 { found.append(node) }
+            node.children.forEach(walk)
+        }
+        if let screen = try? app.snapshot() { walk(screen) }
+        return found.sorted { $0.frame.minX < $1.frame.minX }
+    }
+
+    /// One tap on the entry, or first one on the ">" right of the magnifying glass.
+    private func tapEntry(_ name: String, _ app: XCUIApplication, _ size: String) {
+        let entry = tab(name, app)
+        if !(entry.exists && entry.isHittable) {
+            guard let search = barEntries(app).first(where: { $0.label.hasPrefix("Suche") }) else { return XCTFail("\(size): neither \(name) nor the end of the bar") }
+            print("upright \(size): \(name) is behind \">\"")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: search.frame.midX + 38, dy: search.frame.midY)).tap()
+            Thread.sleep(forTimeInterval: 1)
+            attach(app, "dm-upright-behind-\(name)-\(size)")
+        }
+        XCTAssertTrue(waitUntil(timeout: 10) { entry.exists && entry.isHittable }, "\(size): \(name) cannot be reached")
+        entry.tap()
     }
 
     /// The picture is only whole once the turn has ended, and the app's own came out cropped.
