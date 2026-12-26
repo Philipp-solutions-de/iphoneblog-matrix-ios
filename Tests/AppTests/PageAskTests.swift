@@ -293,7 +293,12 @@ final class PageAskTests: XCTestCase {
 
     /// The last page was asked for and has come; that nothing newer is left shows only later.
     func testAtTheEndTheLiveTimelineTakesOver() async throws {
-        store.forwardServer = { _ in true }
+        // The state says at once that a page is on its way, as in the app. Left at "idle", a second look
+        // of the table at the same rows asked again: two looks fall apart on a busy Mac.
+        store.forwardServer = { store in
+            store.state.timelineState.paginationState = .init(backward: .endReached, forward: .paginating)
+            return true
+        }
         store.showLong(forward: .idle)
         try await wait()
         XCTAssertEqual(store.forwardRequests, 1)
