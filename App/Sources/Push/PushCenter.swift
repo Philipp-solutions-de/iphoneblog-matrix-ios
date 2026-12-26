@@ -27,7 +27,7 @@ final class PushCenter: NSObject, ObservableObject {
         if authorization == .authorized || authorization == .provisional {
             UIApplication.shared.registerForRemoteNotifications()
         }
-        if let token { await session.registerPusher(token: token) }
+        if let token { session.registerPusher(token: token) }
         if let pendingTap {
             self.pendingTap = nil
             open(userInfo: pendingTap)
@@ -62,7 +62,7 @@ final class PushCenter: NSObject, ObservableObject {
     fileprivate func didRegister(token: Data) {
         self.token = token
         guard let session else { return }
-        Task { await session.registerPusher(token: token) }
+        session.registerPusher(token: token)
     }
 
     fileprivate func didFailToRegister(_ error: Error) {

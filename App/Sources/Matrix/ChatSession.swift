@@ -215,14 +215,12 @@ final class ChatSession: ObservableObject, ChatHost {
             startMarks()
         }
         // The bots, the name and the picture load beside the screens, not before them: each is a
-        // round trip (2026-11-20, docs/performance.md).
-        Task { [weak self] in
-            guard let self else { return }
-            await loadBots()
-            await loadDeletedAccounts()
-            displayName = try? await client.displayName()
-            await loadAvatar()
-        }
+        // round trip (2026-11-20, docs/performance.md). Each is asked again until it is answered
+        // (ios#607): one failed answer left them missing until the next start.
+        keepAsking { [weak self] in await self?.loadBots() ?? true }
+        keepAsking { [weak self] in await self?.loadDeletedAccounts() ?? true }
+        keepAsking { [weak self] in await self?.loadDisplayName() ?? true }
+        keepAsking { [weak self] in await self?.loadAvatar() ?? true }
         log.info("sync started")
     }
 
@@ -668,8 +666,16 @@ final class ChatSession: ObservableObject, ChatHost {
             }
             let rooms: [Room]
         }
-        if let data = try? await api("GET", "/_iphoneblog/v1/rooms"),
-           let response = try? JSONDecoder().decode(Response.self, from: data) {
+        var answer: Data?
+        do {
+            answer = try await api("GET", "/_iphoneblog/v1/rooms")
+        } catch {
+            // A server without the endpoint (the test server) has answered: the space is the list.
+            if let status = MatrixREST.status(of: error), Self.answered(status: status) { oneRoomsAnswered = true }
+        }
+        // An answer that does not decode would be the same next time.
+        if answer != nil { oneRoomsAnswered = true }
+        if let data = answer, let response = try? JSONDecoder().decode(Response.self, from: data) {
             let list = response.rooms.map { room in
                 let shown = Self.oneRoomName(id: room.room_id, candidates: [
                     room.name, (try? client.getRoom(roomId: room.room_id))?.displayName(),
@@ -689,20 +695,24 @@ final class ChatSession: ObservableObject, ChatHost {
         }
         let kept = Self.oneRooms(loaded: list, shown: oneRooms)
         if kept != oneRooms { oneRooms = kept }
-        // The endpoint failed (no network, a timeout, a server error): ask it once more a little
-        // later, for the topics and the order it gives (issue 363). The sync names rooms meanwhile.
-        if !oneRoomsRetried {
-            oneRoomsRetried = true
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(30))
-                guard let self, !self.stopped else { return }
-                await self.loadOneRooms()
+        // The endpoint failed (no network, a timeout, a server error): asked again from half a
+        // minute on, for the topics and the order it gives (issue 363, ios#607: once was not
+        // enough). The sync names rooms meanwhile.
+        if !oneRoomsAnswered, !oneRoomsAsking {
+            oneRoomsAsking = true
+            keepAsking(first: .seconds(30), afterFailure: true) { [weak self] in
+                guard let self else { return true }
+                guard !oneRoomsAnswered else { return true }
+                await loadOneRooms()
+                return oneRoomsAnswered
             }
         }
     }
 
-    /// One later try of the rooms endpoint per session after it failed (issue 363).
-    private var oneRoomsRetried = false
+    /// The rooms endpoint answered once in this session (issue 363).
+    private var oneRoomsAnswered = false
+    /// It is being asked again.
+    private var oneRoomsAsking = false
 
     /// Shown for a #one room whose name nobody knows yet, until the sync names it (issue 363).
     static let unnamedOneRoom = "…"
@@ -903,6 +913,7 @@ final class ChatSession: ObservableObject, ChatHost {
         articleReads.stop()
         SavedVideos.shared.detach(from: self)
         authGuard.cancel()
+        pusherRegistration?.cancel()
         restartTask?.cancel()
         roomLookup?.cancel()
         membershipRetry?.cancel()
@@ -1128,33 +1139,56 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// The accounts the chat server lists as bots (GET /_iphoneblog/v1/bots): marked "Bot" in the
     /// timeline. Debug runs against a test server may name them (IPHONEBLOG_BOTS).
-    func loadBots() async {
+    /// False when the server gave no answer: no network, a timeout, a server error. A server
+    /// without the list (4xx) has answered.
+    @discardableResult
+    func loadBots() async -> Bool {
         #if DEBUG
         if let list = TestSwitches.value("IPHONEBLOG_BOTS"), !list.isEmpty {
             let bots = Set(list.split(separator: ",").map(String.init))
             for screens in ChatScreens.all { screens.setBots(bots) }
             SharedStorage.bots = bots
-            return
+            return true
         }
         #endif
         let base = client.homeserver().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: base + "/_iphoneblog/v1/bots"),
-              let (data, response) = try? await URLSession.shared.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let bots = json["bots"] as? [String] else { return }
+        guard let url = URL(string: base + "/_iphoneblog/v1/bots") else { return true }
+        guard let (data, response) = try? await URLSession.shared.data(from: url),
+              let status = (response as? HTTPURLResponse)?.statusCode else { return false }
+        guard status == 200 else { return Self.answered(status: status) }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let bots = json["bots"] as? [String] else { return true }
         for screens in ChatScreens.all { screens.setBots(Set(bots)) }
         SharedStorage.bots = Set(bots)
+        return true
+    }
+
+    /// Whether an HTTP status is an answer worth keeping: asking again changes nothing after a
+    /// 4xx, except 408 and 429, which ask to wait; a 5xx is the server's trouble (ios#607).
+    nonisolated static func answered(status: Int) -> Bool {
+        (400..<500).contains(status) && status != 408 && status != 429
+    }
+
+    /// The account's own display name; false without an answer.
+    func loadDisplayName() async -> Bool {
+        do {
+            displayName = try await client.displayName()
+            return true
+        } catch {
+            return Self.isRefusal(error)
+        }
     }
 
     // MARK: - Deleted accounts
 
     /// The accounts their owners deleted (`de.iphoneblog.deleted`, DeletedAccounts): shown as
     /// "Gelöschtes Konto" in every conversation view. Read again at most every ten minutes.
-    func loadDeletedAccounts(force: Bool = false) async {
+    /// False when no room answered.
+    @discardableResult
+    func loadDeletedAccounts(force: Bool = false) async -> Bool {
         let store = DeletedAccountsStore.shared
         store.onChange = { ids in for screens in ChatScreens.all { screens.setDeletedAccounts(ids) } }
-        await store.load(session: self, force: force)
+        return await store.load(session: self, force: force)
     }
 
     func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone] {
@@ -1166,9 +1200,22 @@ final class ChatSession: ObservableObject, ChatHost {
     // MARK: - Push
 
     /// Registers this device with our Sygnal. Called with the APNs token after sign-in and
-    /// whenever iOS hands out a new token.
-    func registerPusher(token: Data) async {
+    /// whenever iOS hands out a new token. Asked again until the server takes it (ios#607):
+    /// without it no notification arrives. The SDK repeats a server error by itself, but not a
+    /// failed connection. A newer token and sign-out end the asking.
+    func registerPusher(token: Data) {
         pushToken = token
+        pusherRegistration?.cancel()
+        pusherRegistration = Task { [weak self] in
+            await self?.askUntilAnswered { [weak self] in await self?.setPusher(token: token) ?? true }
+        }
+    }
+
+    private var pusherRegistration: Task<Void, Never>?
+
+    /// One registration; false when the server gave no answer. A refusal is an answer: asking
+    /// again would get the same.
+    private func setPusher(token: Data) async -> Bool {
         let identifiers = PusherIdentifiers(pushkey: token.base64EncodedString(), appId: Brand.pusherAppID)
         // Sygnal sends only the event and room id; the notification extension fetches the
         // message and writes the text. mutable-content wakes the extension. The category gives
@@ -1185,13 +1232,17 @@ final class ChatSession: ObservableObject, ChatHost {
                                        lang: Locale.preferredLanguages.first ?? "de",
                                        append: false)
             log.info("pusher registered")
+            return true
         } catch {
             log.error("pusher registration failed: \(error.localizedDescription, privacy: .public)")
+            return Task.isCancelled || Self.isRefusal(error)
         }
     }
 
     /// Removes this device's pusher, before signing out.
     func unregisterPusher() async {
+        pusherRegistration?.cancel()
+        pusherRegistration = nil
         guard let pushToken else { return }
         let identifiers = PusherIdentifiers(pushkey: pushToken.base64EncodedString(), appId: Brand.pusherAppID)
         try? await client.deletePusher(identifiers: identifiers)

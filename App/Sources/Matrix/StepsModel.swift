@@ -162,15 +162,12 @@ final class StepsModel {
     private func read() async {
         guard let host, let writer else { return }
         // The rules first, then the backup question (StepsWriter: two devices).
-        var answer = await writer.readFresh()
         // The start's read is asked again until it is answered: no step can be chosen before it, and
         // one failed request pauses all of the app's own for a while (RequestPause, ios#578).
-        var pause = firstReadPause
-        while answer == nil, !hasRead, !Task.isCancelled {
-            await waitToAskAgain(pause)
-            pause = min(pause * 2, .seconds(15))
-            guard !Task.isCancelled else { return }
+        var answer: (rules: StepRules.Rules, steps: StepRules.StepsData)?
+        await AskAgain.until(first: firstReadPause, longest: .seconds(15), wait: waitToAskAgain) {
             answer = await writer.readFresh()
+            return answer != nil || hasRead
         }
         guard let fresh = answer, !Task.isCancelled else { return } // C88: nothing changes
         rules = fresh.rules
