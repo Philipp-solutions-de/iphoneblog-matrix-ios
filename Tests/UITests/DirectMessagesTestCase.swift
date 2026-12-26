@@ -23,8 +23,11 @@ class DirectMessagesTestCase: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }
 
-    /// The iPad's tabs at the top; a window too narrow for them has the iPhone's.
-    func isWide(_ app: XCUIApplication) -> Bool { RedDotsRig.isPad && tab("Foyer", app).exists }
+    /// The iPad's tabs at the top; a window too narrow for them has the iPhone's. A bar turned on by its
+    /// ">" shows its last entries only.
+    func isWide(_ app: XCUIApplication) -> Bool {
+        RedDotsRig.isPad && (tab("Foyer", app).exists || { $0.exists && $0.frame.maxY < 100 }(tab("Für dich", app)))
+    }
 
     /// The iPad's tab, in the iPhone's layout the tile on the hub.
     func direkt(_ app: XCUIApplication) -> XCUIElement { isWide(app) ? tab("Direkt", app) : find(app, "one.direct") }
