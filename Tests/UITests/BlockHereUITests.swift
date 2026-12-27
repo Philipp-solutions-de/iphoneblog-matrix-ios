@@ -1,0 +1,111 @@
+import XCTest
+
+/// A block made in the app with a thread, a room or an article's comments open (the person's
+/// profile over it) takes the blocked person's post away; the others' posts stay or come back
+/// within seconds, and stay (ios#616: an open thread went blank until it was opened again).
+/// Lifting the block brings the post back. Each attachment says how long the others' posts were
+/// away.
+final class BlockHereUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    func testABlockFromTheOpenThreadKeepsTheOthersReplies() throws {
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        try checkBlock(in: room, thread: { three, stamp in try three.send("Blockfaden \(stamp)", in: room) },
+                       start: { root in ["IPHONEBLOG_START_THREAD": "\(room)|\(root!)"] })
+    }
+
+    func testABlockFromTheOpenRoomKeepsTheOthersMessages() throws {
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        try checkBlock(in: room, thread: nil, start: { _ in ["IPHONEBLOG_START_ROOM": room] })
+    }
+
+    func testABlockFromAnArticlesCommentsKeepsTheOthers() throws {
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
+        try checkBlock(in: room, thread: { _, _ in root }, start: { _ in ["IPHONEBLOG_START_DISCUSSION": root, "IPHONEBLOG_START_TAB": "blog"] })
+    }
+
+    /// Three posts of one person and one of another, in a new thread or the room itself; the
+    /// screen opens with the other's profile over it; Blockieren; the block lifted again while
+    /// the screen stays open.
+    private func checkBlock(in room: String, thread: ((TestServer, Int) throws -> String)?,
+                            start: (String?) -> [String: String]) throws {
+        let me = try TestServer.signIn(1), two = try TestServer.signIn(2), three = try TestServer.signIn(3)
+        let unblock = { try? me.setAccountData("m.ignored_user_list", ["ignored_users": [String: Any]()]) }
+        addTeardownBlock { unblock(); me.signOut(); two.signOut(); three.signOut() }
+        unblock()
+        let stamp = Int.random(in: 100_000...999_999)
+        let root = try thread?(three, stamp)
+        for n in 0..<3 { try three.send("Bleibt \(n) \(stamp)", in: room, thread: root) }
+        try two.send("Von Zwei \(stamp)", in: room, thread: root)
+
+        // iPhone: the person's link opens the profile over the screen at the start. iPad: the
+        // wide window starts in a thread's room, whose card opens the thread; the name over the
+        // post then opens the profile.
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        var place = ["IPHONEBLOG_START_TAB": "chat"].merging(start(root)) { _, new in new }
+        if !isPad { place["IPHONEBLOG_OPEN_URL"] = "https://matrix.to/#/\(two.userID)" }
+        let app = TestApp.launch(place)
+        let text = { (s: String) in app.textViews.matching(NSPredicate(format: "value CONTAINS %@", s)).firstMatch }
+        let shows = { text("Bleibt 0 \(stamp)").exists && text("Bleibt 2 \(stamp)").exists }
+        let block = app.buttons["profile.block"]
+        if isPad, place["IPHONEBLOG_START_THREAD"] != nil {
+            let card = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "thread-row", "\(stamp)")).firstMatch
+            try XCTSkipUnless(card.waitForExistence(timeout: 120), "not tested: no card of the thread in the room")
+            card.tap()
+        }
+        try XCTSkipUnless(text("Von Zwei \(stamp)").waitForExistence(timeout: 120), "not tested: the post to block was never on screen")
+        if isPad {
+            sleep(1)
+            let post = text("Von Zwei \(stamp)")
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: post.frame.minX + 24, dy: post.frame.minY - 14)).tap()
+        }
+        try XCTSkipUnless(block.waitForExistence(timeout: 30), "not tested: no profile over the screen")
+        try XCTSkipUnless(shows(), "not tested: the others' posts were not on screen before the block")
+        shot(app, "616-before")
+
+        block.tap()
+        let confirm = app.alerts.buttons["Blockieren"]
+        try XCTSkipUnless(confirm.waitForExistence(timeout: 10), "not tested: no confirmation")
+        confirm.tap()
+        let done = app.buttons["Fertig"]
+        if done.waitForExistence(timeout: 10) { done.tap() }
+        let blocked = Date()
+        try XCTSkipUnless(waitUntil(30) { !text("Von Zwei \(stamp)").exists }, "not tested: the blocked post never went")
+        shot(app, "616-right-after")
+        let back = waitUntil(15, shows)
+        let away = Date().timeIntervalSince(blocked)
+        Thread.sleep(forTimeInterval: max(0, 30 - Date().timeIntervalSince(blocked)))
+        shot(app, "616-30s-later")
+        let stays = shows()
+
+        // Lifted again, with the screen still open (the same list change as a block).
+        unblock()
+        let lifted = Date()
+        let returns = waitUntil(30) { text("Von Zwei \(stamp)").exists }
+        let othersAfterLift = waitUntil(15, shows)
+        let liftTook = Date().timeIntervalSince(lifted)
+        shot(app, "616-lifted")
+
+        let result = "r616 backWithin15s=\(back) after=\(String(format: "%.1f", away))s showsAfter30s=\(stays) "
+            + "liftReturns=\(returns) othersAfterLift=\(othersAfterLift) liftTook=\(String(format: "%.1f", liftTook))s"
+        let note = XCTAttachment(string: result)
+        note.name = result
+        note.lifetime = .keepAlways
+        add(note)
+        XCTAssertTrue(back && stays && returns && othersAfterLift, result)
+    }
+
+    private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let until = Date().addingTimeInterval(seconds)
+        while Date() < until { if condition() { return true }; Thread.sleep(forTimeInterval: 0.25) }
+        return condition()
+    }
+
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

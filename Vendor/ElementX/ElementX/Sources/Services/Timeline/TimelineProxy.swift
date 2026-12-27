@@ -49,6 +49,13 @@ final class TimelineProxy: TimelineProxyProtocol {
     /// iphoneblog: a thread's replies the SDK's own copy lacks, among its items (Shim/ChatMissingReplies, hub#203).
     var missingReplies: ChatMissingReplies?
     
+    /// iphoneblog (ios#616): whether the thread's items held a post at the last update, and their
+    /// subscription. The SDK clears every room's cache when the ignore list changes (a block, here
+    /// or on another device); an open thread is then left without posts and with its start still
+    /// marked as reached, so nothing would ask for its posts again.
+    private var hadPosts = false
+    private var clearedCancellable: AnyCancellable?
+    
     deinit {
         backPaginationStatusContinuation.finish()
         backPaginationStateObservationToken?.cancel()
@@ -100,9 +107,27 @@ final class TimelineProxy: TimelineProxyProtocol {
         
         innerTimelineItemProvider = provider
         
+        if case .thread = kind {
+            clearedCancellable = provider.updatePublisher
+                .map { items, _ in items.contains { if case .event = $0 { true } else { false } } }
+                .removeDuplicates()
+                .sink { [weak self] hasPosts in self?.postsChanged(hasPosts) }
+        }
+        
         Task {
             await timeline.fetchMembers()
         }
+    }
+    
+    /// iphoneblog (ios#616): a thread whose posts all went at once was cleared by the SDK; its
+    /// start is asked for again, as on opening.
+    private func postsChanged(_ hasPosts: Bool) {
+        defer { hadPosts = hasPosts }
+        guard hadPosts, !hasPosts else { return }
+        MXLog.info("The thread's posts were cleared; asking for its start again")
+        falseThreadStarts = 0
+        backPaginationStateSubject.send(.idle)
+        Task { [weak self] in _ = await self?.paginateBackwards(requestSize: 20) }
     }
     
     func fetchDetails(for eventID: String) {
