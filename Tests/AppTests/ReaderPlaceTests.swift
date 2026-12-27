@@ -378,14 +378,23 @@ final class ReaderPlaceTests: XCTestCase {
         }
     }
 
-    /// A message comes while the list is on its way to the end: it gets there, and the message is on screen.
+    /// A message comes while the list is on its way to the end, sent there as "Zum Ende springen" does: it gets there,
+    /// and the message is on screen.
     func testAMessageComesOnTheWayToTheEnd() async throws {
         try await read(at: .middle)
-        let end = -table.adjustedContentInset.top
-        table.setContentOffset(CGPoint(x: 0, y: end), animated: true)
-        try await wait(0.05)
-        XCTAssertTrue(table.isScrollAnimating, "the list was not on its way any more")
+        let end = -table.adjustedContentInset.top, start = table.contentOffset.y
+        XCTAssertGreaterThan(start, end + 500, "the list is too near its end")
+        store.state.timelineState.scrollToBottomPublisher.send(())
+        for _ in 0..<200 where table.contentOffset.y == start { try await wait(0.005) }
         store.show(Array(101...181), lines: short(101...181), block: 101)
+        var came = false, onItsWay = false
+        for _ in 0..<200 where !came {
+            came = table.numberOfRows(inSection: 1) == 81
+            onItsWay = came && table.isScrollAnimating && table.contentOffset.y > end + 80
+            if !came { try await wait(0.002) }
+        }
+        XCTAssertTrue(came, "the message did not come")
+        XCTAssertTrue(onItsWay, "the message did not come during the scroll, so this proves nothing: \(table.contentOffset.y) from \(start)")
         try await wait(2)
         XCTAssertEqual(table.contentOffset.y, end, accuracy: 2)
         XCTAssertNotNil(top(of: 181), "the new message is not on screen: \(shown())")
