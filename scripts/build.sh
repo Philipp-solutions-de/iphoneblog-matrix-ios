@@ -207,17 +207,24 @@ for d in json.load(sys.stdin)["devices"].get(os.environ["RUNTIME"], []):
 # How a test action reaches its tests: by building the scheme, or, with TEST_WITHOUT_BUILDING=1
 # (CI's shards), from the products build-for-testing left in build/DerivedData. Fills the array
 # test_args, not a string: an argument with a space stays one word.
+#
+# **-xctestrun gets -derivedDataPath too.** Without a project xcodebuild makes a new folder
+# ~/Library/Developer/Xcode/DerivedData/iphoneblog-<random> for every run and never deletes it:
+# 611 folders in one day on the Mac Studio (2026-12-27).
 test_args=()
 set_test_args() { # scheme: where the tests come from
     if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then
         local xctestrun
         xctestrun="$(ls build/DerivedData/Build/Products/"$1"_*.xctestrun 2>/dev/null | head -1)"
         [[ -n "$xctestrun" ]] || { echo "build.sh: no $1 xctestrun; run build-for-testing first" >&2; exit 1; }
-        test_args=(-xctestrun "$xctestrun" -destination "id=$device")
+        test_args=(-xctestrun "$xctestrun" -derivedDataPath build/DerivedData -destination "id=$device")
     else
         test_args=("${common[@]}" -scheme "$1" -destination "id=$device")
     fi
 }
+# The recording of a test run, build/<name>.xcresult: the last run's only. Without the path each run
+# leaves another 50 to 90 MB in DerivedData's Logs/Test.
+fresh_result() { rm -rf "build/$1.xcresult"; }
 test_verb() { if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then echo test-without-building; else echo test; fi; }
 
 # A picture in the simulator's photo library, imported until the library shows it. addmedia
@@ -332,7 +339,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # come from another Mac, so #filePath can point at a checkout that is not here.
         export TEST_RUNNER_IPHONEBLOG_SOURCE_ROOT="$here"
         set_test_args iphoneblog
-        run test "${test_args[@]}" ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
+        fresh_result test
+        run test "${test_args[@]}" -resultBundlePath build/test.xcresult ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
         ;;
     launch-check)
         # **A simulator service that cannot launch apps names itself.** On 2026-12-21 one CI Mac's
@@ -385,7 +393,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         export TEST_RUNNER_IPHONEBLOG_BLOG_ALIAS="${IPHONEBLOG_BLOG_ALIAS:-}"
         export TEST_RUNNER_IPHONEBLOG_CHANNEL_ALIAS="${IPHONEBLOG_CHANNEL_ALIAS:-}"
         set_test_args Integration
-        run integration "${test_args[@]}" "$(test_verb)"
+        fresh_result integration
+        run integration "${test_args[@]}" -resultBundlePath build/integration.xcresult "$(test_verb)"
         ;;
     ui)
         # The reader's way from the blog into a discussion and back. Starts the blog fixture;
@@ -410,7 +419,7 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         pass_to_tests TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 \
             TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS \
             TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG
-        rm -rf build/ui.xcresult
+        fresh_result ui
         stamp "xcodebuild starts"
         # UI_ONLY=RichMessagesUITests (or Class/test) runs a part; UI_TESTS_FILE names a file with
         # one UITests/Class/test per line (a CI shard, scripts/ui-shards.py).
