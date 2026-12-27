@@ -277,8 +277,9 @@ final class UnansweredListUITests: XCTestCase {
         func walk(_ node: XCUIElementSnapshot) {
             if node.frame.minX >= XCUIApplication.threadMinX, node.frame.height > 0, node.frame.height < 160, node.frame.midY > root.frame.minY + 100, node.frame.midY < root.frame.maxY - 80 {
                 for text in [node.label, node.value as? String ?? ""] {
-                    if let match = text.firstMatch(of: #/Neu (\d+) Liste \d+/#), text.contains(label), let number = Int(match.1),
-                       node.frame.height < found[number]?.height ?? .infinity { found[number] = node.frame }
+                    // The text itself, not the stand-in that begins with the sender's name (`RowsOnScreen`).
+                    if let match = text.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: #/Neu (\d+) Liste \d+/#),
+                       text.contains(label), let number = Int(match.1) { found[number] = node.frame }
                 }
             }
             node.children.forEach(walk)
