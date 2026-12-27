@@ -92,7 +92,7 @@ final class LateMembershipAnswerTests: XCTestCase {
     func testTheNetworkComingBackEndsThePause() {
         var pause = RequestPause()
         let now = Date()
-        for _ in 0..<7 { pause.failed(at: now, jitter: 1) }
+        for n in 0..<7 { pause.failed("GET /\(n)", at: now, jitter: 1) }
         XCTAssertTrue(pause.isPaused(at: now.addingTimeInterval(30)), "the backoff should hold back a request")
         pause.networkBack()
         XCTAssertFalse(pause.isPaused(at: now), "the network is back, but the request still does not go out")
@@ -102,13 +102,13 @@ final class LateMembershipAnswerTests: XCTestCase {
     func testTheBackoffDoublesToAMinute() {
         var pause = RequestPause()
         let now = Date()
-        pause.failed(at: now, jitter: 1)
+        pause.failed("GET /a", at: now, jitter: 1)
         XCTAssertTrue(pause.isPaused(at: now.addingTimeInterval(0.9)))
         XCTAssertFalse(pause.isPaused(at: now.addingTimeInterval(1.1)))
-        for _ in 0..<10 { pause.failed(at: now, jitter: 1) }
+        for n in 0..<10 { pause.failed("GET /\(n)", at: now, jitter: 1) }
         XCTAssertFalse(pause.isPaused(at: now.addingTimeInterval(60.1)))
         // An answer resets the count, not a pause already running.
-        pause.succeeded()
+        pause.answered("GET /a")
         XCTAssertEqual(pause.failures, 0)
     }
 }
