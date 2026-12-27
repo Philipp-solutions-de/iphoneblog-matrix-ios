@@ -19,6 +19,22 @@ import UIKit
 /// The timeline's table: it lets the reader's place have a word in each of its layouts.
 final class ChatTimelineTable: UITableView {
     private(set) lazy var place = ChatPlace(table: self)
+    /// A jump holds its message in its place, and nothing glides (ChatJump).
+    var refusesGlide: @MainActor () -> Bool = { false }
+    /// VoiceOver turns a page: the reader moves the list, as with a finger.
+    var turnsPage: @MainActor () -> Void = { }
+
+    /// When rows come in, UIKit glides the list to where it takes the reader's place to be. While a jump holds
+    /// its message that glide would go on after the last correction and carry the message off, by a few points
+    /// or by more than a screen (ios#555). Every way of the reader's ends the hold before it moves the list.
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        super.setContentOffset(contentOffset, animated: animated && !refusesGlide())
+    }
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        turnsPage()
+        return super.accessibilityScroll(direction)
+    }
 
     override func layoutSubviews() {
         place.layOut { super.layoutSubviews() }

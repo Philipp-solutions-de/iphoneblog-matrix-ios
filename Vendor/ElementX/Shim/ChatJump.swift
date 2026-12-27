@@ -183,6 +183,17 @@ public final class ChatJump {
         ChatJumpLight.shared.land(on: target)
     }
 
+    /// UIKit wants to glide the list. While the message is held there is none; what it wrote instead is put right
+    /// as soon as its layout is over.
+    func refusesGlide() -> Bool {
+        guard let held = target, hasLanded else { return false }
+        DispatchQueue.main.async { [weak self] in
+            // Another jump can have begun meanwhile, and glides to its own message.
+            if let self, target == held, hasLanded { settle() }
+        }
+        return true
+    }
+
     /// The message is in its place and stays there while rows around it still change.
     private func hold() {
         guard let tableView else { return }
