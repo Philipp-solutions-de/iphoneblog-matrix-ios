@@ -258,6 +258,103 @@ final class ReaderPlaceTests: XCTestCase {
         try await stays("as they were measured") { measureAll() }
     }
 
+    // MARK: A message comes while rows come on screen
+
+    /// How the rows on screen are drawn, commit by commit, for a second after `change`: how far two lie over each
+    /// other at most, whether they still do at the end, and how often one was on its way to its place.
+    private func drawn(_ change: () -> Void) async throws -> (over: CGFloat, atTheEnd: CGFloat, onTheirWay: Int) {
+        var over: CGFloat = 0, last: CGFloat = 0, onTheirWay = 0
+        let look = { [unowned self] in
+            let rows = table.subviews.filter { $0 is TimelineItemCell && !$0.isHidden }.compactMap { cell in cell.layer.presentation().map { (now: $0.frame, goal: cell.frame) } }
+                .filter { $0.now.height > 0 && $0.now.intersects(table.bounds) }.sorted { $0.now.minY < $1.now.minY }
+            last = zip(rows, rows.dropFirst()).map { $0.now.maxY - $1.now.minY }.max() ?? 0
+            over = max(over, last)
+            if rows.contains(where: { abs($0.now.minY - $0.goal.minY) > 1 }) { onTheirWay += 1 }
+        }
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true, 2_000_002) { _, _ in
+            MainActor.assumeIsolated { look() }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        defer { CFRunLoopObserverInvalidate(observer) }
+        change()
+        for _ in 0..<100 { try await wait(0.01) }
+        look()
+        return (over, last, onTheirWay)
+    }
+
+    /// Further back, a message comes in the same update in which others get shorter and taller, so that rows come on
+    /// screen at its lower edge. The table slid those in from where they were, over the rows that already stood (ios#566).
+    func testNoRowLiesOverAnotherAsAMessageComes() async throws {
+        let even = Dictionary(uniqueKeysWithValues: (101...184).map { ($0, $0.isMultiple(of: 2) ? 3 : 1) }), odd = even.mapValues { 4 - $0 }
+        store.show(Array(101...180), lines: even, switching: true)
+        try await arrived(80)
+        try await scroll(to: .middle)
+        // A row comes on screen or not by where the list stands.
+        for step in 0..<4 {
+            table.contentOffset.y += 23
+            try await wait()
+            let seen = try await drawn { store.show(Array(101...(181 + step)), lines: step.isMultiple(of: 2) ? odd : even) }
+            XCTAssertEqual(table.numberOfRows(inSection: 1), 81 + step)
+            XCTAssertLessThanOrEqual(seen.over, 1, "message \(181 + step): rows lay over each other")
+            XCTAssertLessThanOrEqual(seen.atTheEnd, 1, "message \(181 + step): rows still lie over each other")
+        }
+    }
+
+    /// The rows that stand on screen as a message comes are the same afterwards: none is built anew, hidden or faded for a frame.
+    func testTheRowsOnScreenStayAsAMessageComes() async throws {
+        try await read(at: .middle)
+        let cells = table.visibleCells.compactMap { $0 as? TimelineItemCell }.filter { $0.item?.identifier.eventID != nil }
+        let ids = cells.map { $0.item?.identifier.eventID }
+        XCTAssertGreaterThan(cells.count, 5)
+        var frames = 0, broken: Set<String> = []
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true, 2_000_002) { [table] _, _ in
+            MainActor.assumeIsolated {
+                frames += 1
+                for (cell, id) in zip(cells, ids) where cell.superview !== table || cell.isHidden || cell.item?.identifier.eventID != id
+                    || (cell.layer.presentation() ?? cell.layer).opacity < 0.99 { broken.insert(id ?? "") }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        defer { CFRunLoopObserverInvalidate(observer) }
+        store.show(Array(101...181), lines: short(101...181), block: 101)
+        for _ in 0..<100 { try await wait(0.01) }
+        XCTAssertEqual(table.numberOfRows(inSection: 1), 81)
+        XCTAssertGreaterThan(frames, 0, "nothing was watched")
+        XCTAssertEqual(broken, [], "rows on screen were taken away, hidden or faded")
+    }
+
+    /// The list is at its end up to 80 points from it: there a new message slides in. Beyond that the reader's place
+    /// is held, and nothing slides.
+    func testAMessageSlidesInOnlyAtTheEnd() async throws {
+        try await read(at: .end)
+        let end = table.contentOffset.y
+        for (number, away) in [(181, 0.0), (182, 79), (183, 81), (184, 200)] {
+            table.contentOffset.y = end + away
+            try await wait()
+            let seen = try await drawn { store.show(Array(101...number), lines: short(101...number), block: 101) }
+            XCTAssertEqual(table.numberOfRows(inSection: 1), number - 100)
+            if away < 80 {
+                XCTAssertGreaterThan(seen.onTheirWay, 0, "\(away) points from the end the message did not slide in")
+            } else {
+                XCTAssertEqual(seen.onTheirWay, 0, "\(away) points from the end rows slid")
+            }
+            XCTAssertLessThanOrEqual(seen.over, 1, "\(away) points from the end rows lay over each other")
+        }
+    }
+
+    /// A message comes while the list is on its way to the end: it gets there, and the message is on screen.
+    func testAMessageComesOnTheWayToTheEnd() async throws {
+        try await read(at: .middle)
+        let end = -table.adjustedContentInset.top
+        table.setContentOffset(CGPoint(x: 0, y: end), animated: true)
+        try await wait(0.05)
+        XCTAssertTrue(table.isScrollAnimating, "the list was not on its way any more")
+        store.show(Array(101...181), lines: short(101...181), block: 101)
+        try await wait(2)
+        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2)
+        XCTAssertNotNil(top(of: 181), "the new message is not on screen: \(shown())")
+    }
+
     // MARK: A row changes its height
 
     /// A link preview on screen, below what the reader reads: from its grey bar to its picture (ios#604).
