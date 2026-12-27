@@ -673,6 +673,25 @@ final class ChatVisitTests: XCTestCase {
         }
     }
 
+    /// The same, and the reader pulled up a little and stays there: what lies above was not on screen either.
+    func testAPullUpBeforeTheFirstLookDoesNotReadWhatIsAboveTheScreen() {
+        var visit = ChatVisitRule()
+        touch(&visit, end: "$80")
+        visit.moves(endBottom: screen.upperBound + 150, overscroll: -500, visible: screen)
+        let look = visit.look(rows: rows(newest: 78, end: 650), visible: screen, newest: "$80", firstNew: "$41")
+        XCTAssertNil(look.reads, "posts nobody has seen")
+        XCTAssertNil(look.goesTo, "the list is the reader's")
+        XCTAssertEqual(visit.arrival, .fallback, "Zum ersten Neuen shows")
+    }
+
+    /// Landed at the first new post and scrolled on before the first look: that is read as always.
+    func testAScrollOnFromTheFirstNewPostBeforeTheFirstLookReads() {
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$41")
+        visit.landed(on: "$41")
+        touch(&visit, end: "$80")
+        XCTAssertEqual(visit.look(rows: rows(newest: 50), visible: screen, newest: "$80", firstNew: "$41").reads, "$50")
+    }
+
     /// A place of about the screen's height: any drag reads it, also when the first new post is just above.
     func testATugBeforeTheFirstLookReadsAShortPlace() {
         var visit = ChatVisitRule()
