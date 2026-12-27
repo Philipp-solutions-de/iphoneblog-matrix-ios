@@ -15,6 +15,19 @@ final class CommentsColdStartUITests: XCTestCase {
     func testKeptSignInWithSlowAnswers() throws { try start("kept-slow", slow: 6) }
     func testKeptSignInNeverOpenedBefore() throws { try start("kept-never-opened", readBefore: false) }
     func testKeptSignInThroughALink() throws { try start("kept-link", link: true) }
+    // Repeats, for the comparison only: how often a start does not find its place.
+    func testKeptSignInAgain2() throws { try start("kept-2") }
+    func testKeptSignInThroughALinkAgain2() throws { try start("kept-link-2", link: true) }
+    func testKeptSignInAgain3() throws { try start("kept-3") }
+    func testKeptSignInThroughALinkAgain3() throws { try start("kept-link-3", link: true) }
+    func testKeptSignInAgain4() throws { try start("kept-4") }
+    func testKeptSignInThroughALinkAgain4() throws { try start("kept-link-4", link: true) }
+    func testKeptSignInAgain5() throws { try start("kept-5") }
+    func testKeptSignInThroughALinkAgain5() throws { try start("kept-link-5", link: true) }
+    func testKeptSignInAgain6() throws { try start("kept-6") }
+    func testKeptSignInThroughALinkAgain6() throws { try start("kept-link-6", link: true) }
+    func testKeptSignInAgain7() throws { try start("kept-7") }
+    func testKeptSignInThroughALinkAgain7() throws { try start("kept-link-7", link: true) }
     func testFreshSignIn() throws { try start("fresh", kept: false) }
 
     private func start(_ name: String, kept: Bool = true, readBefore: Bool = true, slow: Double = 0, link: Bool = false) throws {
