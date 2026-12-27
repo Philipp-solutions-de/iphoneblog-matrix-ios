@@ -333,6 +333,80 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         assertStays(for: 6, "messages nobody saw are read") { self.isNew(ids[39], in: room, stage) }
     }
 
+    /// Whoever reads further up keeps their place (ios#555, ios#604): a link's preview below gets its picture,
+    /// and two messages come.
+    func testAReaderFurtherUpKeepsTheirPlace() throws {
+        let stage = try stage(), stamp = stage.rig.stamp, page = try PreviewPage()
+        addTeardownBlock { page.stop() }
+        let room = try stage.stub.haveConversation(text)
+        for n in 1...30 { try stage.rig.anna.send("Zeile \(n) \(stamp)", in: room) }
+        try stage.rig.anna.send("Link \(stamp) \(page.url)", in: room)
+        for n in 1...30 { try stage.rig.anna.send("Danach \(n) \(stamp)", in: room) }
+        try stage.rig.member.readToNewest(in: room, isPrivate: true)
+        let app = launch(stage)
+        // By its link, wherever "Direkt" is; again, if the app does not know the conversation yet.
+        XCTAssertTrue(waitUntil(timeout: 120) { !self.badges(app).isEmpty }, "the app did not start")
+        let address = try XCTUnwrap(room.addingPercentEncoding(withAllowedCharacters: .alphanumerics)), title = find(app, "conversation.title")
+        for _ in 0..<4 where !title.exists {
+            app.open(try XCTUnwrap(URL(string: "https://matrix.to/#/\(address)")))
+            _ = title.waitForExistence(timeout: 20)
+        }
+        XCTAssertTrue(title.exists, "the conversation does not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen("Danach 30 \(stamp)", app) }, "it does not open at the end")
+
+        // Up by hand, until the link stands in the lower half and the preview waits for its page.
+        let height = app.frame.height, link = "Link \(stamp)"
+        for _ in 0..<14 {
+            let way = try cell(link, app).map { height * 0.6 - $0.midY } ?? height * 0.35
+            if abs(way) < height * 0.1 { break }
+            let points = min(max(way, -height * 0.35), height * 0.35)
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: RedDotsRig.isPad ? 0.7 : 0.5, dy: points > 0 ? 0.35 : 0.7))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: points)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        let bar = try XCTUnwrap(cell(link, app), "the link is not on screen")
+        XCTAssertEqual(bar.midY, height * 0.6, accuracy: height * 0.15, "the link is not in the lower half")
+        var place = try rows(app, stamp), rests = false
+        for _ in 0..<5 where !rests {
+            let now = try rows(app, stamp)
+            (rests, place) = (now.isSame(as: place), now)
+        }
+        XCTAssertTrue(rests, "the list does not come to rest")
+        let reader = try XCTUnwrap(place.reader, "no message at the top of the screen")
+        XCTAssertLessThan(reader.top, bar.minY - 100, "the reader's message is not above the link")
+        XCTAssertTrue(page.isAskedFor, "nothing asked for the page, so no preview waits")
+        attach(app, "dm-place-before")
+
+        page.answer()
+        XCTAssertTrue(waitUntil(timeout: 40) { ((try? self.cell(link, app)?.height) ?? 0) > bar.height + 60 }, "the preview did not grow")
+        try expectInPlace(reader, app, stamp, "as the preview grew")
+        for n in 1...2 { try stage.rig.anna.send("Neu \(n) \(stamp)", in: room) }
+        XCTAssertTrue(waitUntil(timeout: 30) { (try? self.cell("Neu 2 \(stamp)", app)) != nil }, "the two messages did not come")
+        try expectInPlace(reader, app, stamp, "as two messages came")
+        attach(app, "dm-place-after")
+    }
+
+    private func rows(_ app: XCUIApplication, _ stamp: Int) throws -> RowsOnScreen { RowsOnScreen(try app.snapshot(), "Zeile", stamp) }
+
+    /// Four looks, a second apart.
+    private func expectInPlace(_ reader: RowsOnScreen.Row, _ app: XCUIApplication, _ stamp: Int, _ why: String) throws {
+        for look in 1...4 {
+            if look > 1 { sleep(1) }
+            let move = try rows(app, stamp).move(of: reader)
+            if move != nil { attach(app, "dm-place-moved") }
+            XCTAssertNil(move, "\(why): the reader's message, Zeile \(reader.number), moved; look \(look)")
+        }
+    }
+
+    /// The row of the message whose text begins so, from one look at the screen.
+    private func cell(_ text: String, _ app: XCUIApplication) throws -> CGRect? {
+        func find(_ node: XCUIElementSnapshot, _ cell: CGRect?) -> CGRect? {
+            let cell = node.elementType == .cell ? node.frame : cell
+            if let cell, cell.height > 0, [node.label, node.value as? String ?? ""].contains(where: { $0.contains(text) }) { return cell }
+            return node.children.lazy.compactMap { find($0, cell) }.first
+        }
+        return find(try app.snapshot(), nil)
+    }
+
     /// The first new message cannot be found: at the end, with nothing read that was not on the screen (C23).
     func testAConversationWithoutItsPlaceReadsNothingByItself() throws {
         let stage = try stage()
