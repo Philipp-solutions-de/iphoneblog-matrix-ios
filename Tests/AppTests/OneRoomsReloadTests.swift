@@ -33,6 +33,16 @@ final class OneRoomsReloadTests: XCTestCase {
         // A non-member sees the rooms locked: that list is right and needs no second load.
         XCTAssertFalse(ChatSession.oneRoomsNeedReload([room("!a:example.org", locked: true)]))
     }
+
+    /// The server without the rooms endpoint answers 404, and the space's listing was slow: a member's
+    /// empty list is asked for again (ios#607). Without #one it is right, and the asking ends.
+    func testAMembersEmptyListIsNoAnswer() {
+        XCTAssertFalse(ChatSession.isOneRoomsAnswer(answered: true, rooms: [], isMember: true))
+        XCTAssertTrue(ChatSession.isOneRoomsAnswer(answered: true, rooms: [], isMember: false))
+        XCTAssertTrue(ChatSession.isOneRoomsAnswer(answered: true, rooms: [room("!a:example.org")], isMember: true))
+        // Rooms from the last launch, and the endpoint has not answered yet: its topics and order are missing.
+        XCTAssertFalse(ChatSession.isOneRoomsAnswer(answered: false, rooms: [room("!a:example.org")], isMember: true))
+    }
 }
 
 /// The guard on the space listing (issue 253): a listing that never returns gives up after the

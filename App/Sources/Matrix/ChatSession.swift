@@ -685,6 +685,7 @@ final class ChatSession: ObservableObject, ChatHost {
             }
             let kept = Self.oneRooms(loaded: list, shown: oneRooms)
             if kept != oneRooms { oneRooms = kept }
+            askForOneRoomsAgain()
             return
         }
         let ids = spaceOrder.isEmpty ? rooms.channelIDs.sorted() : spaceOrder
@@ -695,18 +696,34 @@ final class ChatSession: ObservableObject, ChatHost {
         }
         let kept = Self.oneRooms(loaded: list, shown: oneRooms)
         if kept != oneRooms { oneRooms = kept }
-        // The endpoint failed (no network, a timeout, a server error): asked again from half a
-        // minute on, for the topics and the order it gives (issue 363, ios#607: once was not
-        // enough). The sync names rooms meanwhile.
-        if !oneRoomsAnswered, !oneRoomsAsking {
-            oneRoomsAsking = true
-            keepAsking(first: .seconds(30), afterFailure: true) { [weak self] in
-                guard let self else { return true }
-                guard !oneRoomsAnswered else { return true }
-                await loadOneRooms()
-                return oneRoomsAnswered
-            }
+        askForOneRoomsAgain()
+    }
+
+    /// The endpoint failed (no network, a timeout, a server error), or a member has no rooms yet:
+    /// asked again from half a minute on, for the rooms, their topics and their order (issue 363,
+    /// ios#607: once was not enough). The sync names rooms meanwhile.
+    private func askForOneRoomsAgain() {
+        guard !oneRoomsAsking, !hasOneRoomsAnswer else { return }
+        oneRoomsAsking = true
+        keepAsking(first: .seconds(30), afterFailure: true) { [weak self] in
+            guard let self else { return true }
+            if !hasOneRoomsAnswer { await loadOneRooms() }
+            guard hasOneRoomsAnswer else { return false }
+            oneRoomsAsking = false
+            return true
         }
+    }
+
+    private var hasOneRoomsAnswer: Bool {
+        Self.isOneRoomsAnswer(answered: oneRoomsAnswered, rooms: oneRooms, isMember: isOneMember)
+    }
+
+    /// Whether the #one rooms need no more asking. For a member an empty list is never right
+    /// (issue 253): the space's listing was slow, the server without the endpoint had answered 404,
+    /// and the #one tab kept its spinner until the reader left it (ios#607). Without #one an empty
+    /// list is right, and nobody asks on.
+    nonisolated static func isOneRoomsAnswer(answered: Bool, rooms: [OneRoom], isMember: Bool) -> Bool {
+        answered && (!rooms.isEmpty || !isMember)
     }
 
     /// The rooms endpoint answered once in this session (issue 363).
