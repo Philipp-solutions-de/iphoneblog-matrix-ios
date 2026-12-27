@@ -117,6 +117,8 @@ final class ReadOnlySeenTests: XCTestCase {
         window.isHidden = false
         try await Task.sleep(for: .seconds(0.5))
         func find(_ view: UIView) -> UITableView? { view as? UITableView ?? view.subviews.lazy.compactMap(find).first }
+        // The first list of a run takes longer on a busy Mac: 5 s more at most.
+        for _ in 0..<100 where find(window) == nil { try await Task.sleep(for: .milliseconds(50)) }
         table = try XCTUnwrap(find(window))
         store.show(1...20, switching: true)
         try await until("the room's end is not read") { store.reads.last == 20 }

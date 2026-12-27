@@ -239,6 +239,8 @@ final class KeepPlaceTests: XCTestCase {
         XCTAssertTrue(ChatJump.isScrolling, "the cards wait for it (ChatThreadRoots)")
         model.grown = true
         model.objectWillChange.send()
+        // Until it is there, 5 s at most; then it stays there.
+        for _ in 0..<100 where ChatJump.isScrolling { try await Task.sleep(for: .milliseconds(50)) }
         try await Task.sleep(for: .milliseconds(1500))
         XCTAssertEqual(table.contentOffset.y, -table.adjustedContentInset.top, accuracy: 1)
     }
