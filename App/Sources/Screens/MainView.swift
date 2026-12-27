@@ -6,7 +6,6 @@ import SwiftUI
 /// writing starts. Signed in, it opens #one (the iPad's wide layout: the Mediathek), then the tab
 /// the reader chose last (Router.openSignedInLaunch, ios#541).
 struct MainView: View {
-    @ObservedObject private var connection = ConnectionStatus.shared
     /// Unread counts on the tabs in teal, not the system red: red is only for #one
     /// (Theme.swift, the colour rule); with "one" selected they turn red (TabBadgeTint).
     init(router: Router, session: ChatSession?) {
@@ -170,19 +169,16 @@ struct MainView: View {
                 .environmentObject(model)
                 .presentationDragIndicator(.visible)
         }
-        // No network or a weak one: said above the tab bar on every tab (phlp, 2026-12-05).
-        .overlay(alignment: .bottom) {
-            ConnectionBanner { ConnectionStatus.shared.retryNow() }
-                .padding(.bottom, 90)
-                .animation(.default, value: connection.state)
-        }
+        // No network or a weak one: said above the tab bar on every tab (phlp, 2026-12-05), in a
+        // room or a thread above the input field instead (ios#610).
+        .overlay(alignment: .bottom) { ConnectionBannerOverTabs(router: router) }
         .overlay(alignment: .bottom) {
             if let notice = router.notice {
                 Text(notice)
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, connection.state == .good ? 90 : 160)
+                    .modifier(ClearOfConnectionBanner(router: router))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task {
                         try? await Task.sleep(for: .seconds(2.5))
@@ -193,7 +189,7 @@ struct MainView: View {
         .animation(.default, value: router.notice)
         // "Raum ist stumm", with "Rückgängig" (ChatSteps.choose), on every tab.
         .overlay(alignment: .bottom) {
-            ChatStepNoticeBar().padding(.bottom, connection.state == .good ? 90 : 160)
+            ChatStepNoticeBar().modifier(ClearOfConnectionBanner(router: router))
         }
         #if DEBUG
         .modifier(ShownToUITests(router: router))
