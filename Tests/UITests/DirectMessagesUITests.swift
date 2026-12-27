@@ -333,7 +333,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
     }
 
     /// Whoever reads further up keeps their place (ios#555, ios#604): a link's preview below gets its picture,
-    /// and two messages come.
+    /// and two messages come. A failure that begins with "void:" says that the set-up was not met.
     func testAReaderFurtherUpKeepsTheirPlace() throws {
         let stage = try stage(), stamp = stage.rig.stamp, page = try PreviewPage()
         addTeardownBlock { page.stop() }
@@ -342,16 +342,13 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         try stage.rig.anna.send("Link \(stamp) \(page.url)", in: room)
         for n in 1...30 { try stage.rig.anna.send("Danach \(n) \(stamp)", in: room) }
         try stage.rig.member.readToNewest(in: room, isPrivate: true)
-        let app = launch(stage)
-        // By its link, wherever "Direkt" is; again, if the app does not know the conversation yet.
-        XCTAssertTrue(waitUntil(timeout: 120) { !self.badges(app).isEmpty }, "the app did not start")
-        let address = try XCTUnwrap(room.addingPercentEncoding(withAllowedCharacters: .alphanumerics)), title = find(app, "conversation.title")
-        for _ in 0..<4 where !title.exists {
-            app.open(try XCTUnwrap(URL(string: "https://matrix.to/#/\(address)")))
-            _ = title.waitForExistence(timeout: 20)
-        }
-        XCTAssertTrue(title.exists, "the conversation does not open")
-        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen("Danach 30 \(stamp)", app) }, "it does not open at the end")
+        // From the other one's profile, wherever "Direkt" is. The button is there once the app is signed in and
+        // knows the conversation. (A link by `XCUIApplication.open` starts the app anew on a device.)
+        let app = launchOnProfile(stage), enter = app.buttons["profile.dm.open"]
+        XCTAssertTrue(enter.waitForExistence(timeout: 120), "void: no way into the conversation on the profile")
+        enter.tap()
+        XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 60), "void: the conversation does not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen("Danach 30 \(stamp)", app) }, "void: it does not open at the end")
 
         // Up by hand, until the link stands in the lower half and the preview waits for its page.
         let height = app.frame.height, link = "Link \(stamp)"
@@ -362,17 +359,17 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: RedDotsRig.isPad ? 0.7 : 0.5, dy: points > 0 ? 0.35 : 0.7))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: points)), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        let bar = try XCTUnwrap(cell(link, app), "the link is not on screen")
-        XCTAssertEqual(bar.midY, height * 0.6, accuracy: height * 0.15, "the link is not in the lower half")
+        let bar = try XCTUnwrap(cell(link, app), "void: the link is not on screen")
+        XCTAssertEqual(bar.midY, height * 0.6, accuracy: height * 0.15, "void: the link is not in the lower half")
         var place = try rows(app, stamp), rests = false
         for _ in 0..<5 where !rests {
             let now = try rows(app, stamp)
             (rests, place) = (now.isSame(as: place), now)
         }
-        XCTAssertTrue(rests, "the list does not come to rest")
-        let reader = try XCTUnwrap(place.reader, "no message at the top of the screen")
-        XCTAssertLessThan(reader.top, bar.minY - 100, "the reader's message is not above the link")
-        XCTAssertTrue(page.isAskedFor, "nothing asked for the page, so no preview waits")
+        XCTAssertTrue(rests, "void: the list does not come to rest")
+        let reader = try XCTUnwrap(place.reader, "void: no message at the top of the screen")
+        XCTAssertLessThan(reader.top, bar.minY - 100, "void: the reader's message is not above the link")
+        XCTAssertTrue(page.isAskedFor, "void: nothing asked for the page, so no preview waits")
         attach(app, "dm-place-before")
 
         page.answer()
