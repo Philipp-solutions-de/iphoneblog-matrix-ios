@@ -44,11 +44,15 @@ final class DirectMessages: ObservableObject {
     @Published private(set) var yes: [String: String] = [:]
 
     var isOn: Bool { answer != nil }
-    /// The open requests this account has not declined on any device.
+    /// The open requests this account has not declined on any device, none from someone it blocked.
     var requests: [DirectMessagesAnswer.Received] {
-        answer?.received.filter { !marks.hidden.contains($0.id) || takenBack.contains($0.id) } ?? []
+        answer?.received.filter { !blocked.contains($0.from) && (!marks.hidden.contains($0.id) || takenBack.contains($0.id)) } ?? []
     }
     var waiting: [DirectMessagesAnswer.Sent] { answer?.waiting(at: host?.now() ?? .now) ?? [] }
+
+    /// Who this account blocked, in any client. The server leaves their invitations out too, but the
+    /// app asks it only when something moved here.
+    private var blocked: Set<String> = []
 
     /// Every room known as a conversation, also while direct messages are off.
     private var rooms: Set<String> = []
@@ -129,6 +133,7 @@ final class DirectMessages: ObservableObject {
         marks = .init()
         unsent = .init()
         takenBack = []
+        blocked = []
         yes = [:]
         nextYes = .distantPast
         publish()
@@ -269,6 +274,13 @@ final class DirectMessages: ObservableObject {
         // Also while direct messages are off: receipts there stay private (ReceiptRule).
         if host != nil { SharedStorage.conversations = rooms }
         keep()
+    }
+
+    func setBlocked(_ people: Set<String>) {
+        guard people != blocked else { return }
+        objectWillChange.send()
+        blocked = people
+        publish()
     }
 
     // MARK: Seen and declined

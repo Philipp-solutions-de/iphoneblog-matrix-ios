@@ -267,6 +267,19 @@ final class DirectMessagesTests: XCTestCase {
         XCTAssertFalse(model.hasNewRequest)
     }
 
+    /// Blocked in another client: the server is not asked again, for nothing moved on this device.
+    func testARequestFromSomeoneBlockedHasNoRowAndNoDot() async {
+        home.ask("!r:test")
+        let model = await looked()
+        XCTAssertTrue(model.hasNewRequest)
+        model.setBlocked([other])
+        XCTAssertEqual(model.requests, [])
+        XCTAssertFalse(model.hasNewRequest)
+        model.setBlocked([])
+        XCTAssertEqual(model.requests.map(\.id), ["!r:test"], "unblocked while it is still open")
+        XCTAssertTrue(model.hasNewRequest)
+    }
+
     func testSeenWithoutANetworkGoesOutLaterAlsoAfterARestart() async throws {
         home.ask("!r:test")
         let model = await looked()

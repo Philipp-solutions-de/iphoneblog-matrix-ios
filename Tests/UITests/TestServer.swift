@@ -418,6 +418,14 @@ struct TestServer {
         return try XCTUnwrap(result["room_id"] as? String, "the server refused the request")
     }
 
+    /// The server's answer to an empty request, which makes no room anywhere: whether it has direct
+    /// messages on for this account (hub#234).
+    func hasDirectMessages() throws -> Bool {
+        let answer = try Self.call(base, "/_matrix/client/v3/createRoom", method: "POST", token: token,
+                                   body: ["de.iphoneblog.dm": [String: String](), "room_version": "none"])
+        return try XCTUnwrap(answer["errcode"] as? String, "no refusal: \(answer)") == "DE.IPHONEBLOG.DM_TEXT"
+    }
+
     /// The yes to a request, with the line the server writes for it.
     func accept(_ room: String) throws {
         try join(room)
