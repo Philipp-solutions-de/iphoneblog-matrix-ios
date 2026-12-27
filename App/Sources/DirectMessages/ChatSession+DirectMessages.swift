@@ -64,6 +64,7 @@ extension ChatSession {
 
     /// What the chat views and the tab show of them.
     private func showDirectMessages() {
+        directMessages.setBlocked(mentions.blocked)
         let infos = partners.reduce(into: [String: ConversationInfo]()) { infos, partner in
             infos[partner.key] = .init(name: partner.value.name, isWritable: directMessages.conversation(partner.key)?.writable ?? true,
                                              yesID: directMessages.yes[partner.key])
