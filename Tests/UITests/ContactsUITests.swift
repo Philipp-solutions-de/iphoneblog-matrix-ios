@@ -38,7 +38,12 @@ final class ContactsUITests: XCTestCase {
         app.alerts.buttons["Trotzdem senden"].tap()
         let sent = try XCTUnwrap(me.message(in: room, containing: stamp), "the message did not go out after Trotzdem senden")
         XCTAssertEqual(sent["body"] as? String, body, "the message did not go out as written")
-        XCTAssertFalse((composer.value as? String ?? "").contains(stamp), "the composer kept the sent text")
+        // The server can have the message a moment before the app hears so and empties the field.
+        let emptied = NSPredicate { element, _ in
+            !(((element as? XCUIElement)?.value as? String) ?? "").contains(stamp)
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: emptied, evaluatedWith: composer)], timeout: 10), .completed,
+                       "the composer kept the sent text")
     }
 
     /// "Kontaktdaten an <Name> senden…" from a person's profile: choose, type the number and another

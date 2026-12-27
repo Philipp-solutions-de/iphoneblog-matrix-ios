@@ -166,9 +166,37 @@ final class SendQueueUITests: XCTestCase {
         for word in words {
             composer(scene.app).tap()
             composer(scene.app).typeText(body(word, scene.rig))
-            scene.app.buttons["room-send_button"].firstMatch.tap()
+            tapSend(scene.app)
             XCTAssertTrue(text(body(word, scene.rig), scene.app).waitForExistence(timeout: 15), "\(word) does not show after sending")
         }
+    }
+
+    /// One tap on the part of the send button that lies free. Without a keyboard on screen the
+    /// connection banner slides over the button (ios#610), and a tap at that moment met its
+    /// "Nochmal" instead; so the banner has to stand still, or be away, for two seconds first.
+    private func tapSend(_ app: XCUIApplication) {
+        let button = app.buttons["room-send_button"].firstMatch
+        let banner = bannerAtRest(app)
+        guard !banner.isEmpty, banner.contains(CGPoint(x: button.frame.midX, y: button.frame.midY)) else { return button.tap() }
+        let top = banner.maxY, bottom = button.frame.maxY
+        XCTAssertGreaterThan(bottom, top + 4, "the banner covers the whole send button")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: button.frame.midX, dy: (top + bottom) / 2)).tap()
+    }
+
+    /// Where the banner stands once it has not moved for two seconds; empty when there is none.
+    private func bannerAtRest(_ app: XCUIApplication) -> CGRect {
+        let banner = app.descendants(matching: .any)["connection.banner"].firstMatch
+        let end = Date().addingTimeInterval(20)
+        // One look for both: between `exists` and `frame` the banner may go.
+        func look() -> CGRect { (try? banner.snapshot())?.frame ?? .zero }
+        var frame = look(), since = Date()
+        while Date().timeIntervalSince(since) < 2, Date() < end {
+            usleep(200_000)
+            let now = look()
+            if now != frame { (frame, since) = (now, Date()) }
+        }
+        return frame
     }
 
     /// On the server within 75 s, in this order, and 10 s later still once each.
