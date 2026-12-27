@@ -337,8 +337,13 @@ final class RichMessagesUITests: XCTestCase {
         UIPasteboard.general.items = [[UTType.gif.identifier: try gifData(), UTType.jpeg.identifier: try stillJPEG()]]
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 10))
-        composer.tap()
-        composer.typeKey("v", modifierFlags: .command)
+        // Through "Einsetzen", as a member does. The simulator loses ⌘ keys of XCUITest now and then
+        // (EmojiCodeUITests.press): on 2026-12-27 both tries showed no sign that the app began to
+        // paste. That a paste always takes the GIF is ComposerPasteTests' part.
+        composer.press(forDuration: 1.2)
+        let paste = app.menuItems.matching(NSPredicate(format: "label IN %@", ["Einsetzen", "Paste"])).firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 10), "no paste in the composer's menu")
+        paste.tap()
         XCTAssertTrue(app.buttons["composer.attachment"].firstMatch.waitForExistence(timeout: 60), "the pasted GIF is not in the strip")
         attach(app, "gif-paste-strip")
         app.buttons["room-send_button"].firstMatch.tap()
