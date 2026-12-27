@@ -261,10 +261,18 @@ final class ReaderPlaceTests: XCTestCase {
     // MARK: A message comes while rows come on screen
 
     /// How the rows on screen are drawn, commit by commit, for a second after `change`: how far two lie over each
-    /// other at most, whether they still do at the end, and how often one was on its way to its place.
-    private func drawn(_ change: () -> Void) async throws -> (over: CGFloat, atTheEnd: CGFloat, onTheirWay: Int) {
-        var over: CGFloat = 0, last: CGFloat = 0, onTheirWay = 0
+    /// other at most, whether they still do at the end, how often one was on its way to its place, and how far the
+    /// reader's message was drawn from its own.
+    private func drawn(reader: Int? = nil, _ change: () -> Void) async throws -> (over: CGFloat, atTheEnd: CGFloat, onTheirWay: Int, moved: CGFloat) {
+        var over: CGFloat = 0, last: CGFloat = 0, onTheirWay = 0, moved: CGFloat = 0
+        // Above the screen's bottom edge, as drawn; a new cell has no drawn layer before its first commit.
+        let distance = { [unowned self] () -> CGFloat? in
+            table.subviews.first { !$0.isHidden && ($0 as? TimelineItemCell)?.item?.identifier.eventID == "$\(reader ?? 0)" }
+                .map { ($0.layer.presentation() ?? $0.layer).frame.maxY - (table.layer.presentation() ?? table.layer).bounds.minY }
+        }
+        let place = distance()
         let look = { [unowned self] in
+            if let place { moved = max(moved, distance().map { abs($0 - place) } ?? .infinity) }
             let rows = table.subviews.filter { $0 is TimelineItemCell && !$0.isHidden }.compactMap { cell in cell.layer.presentation().map { (now: $0.frame, goal: cell.frame) } }
                 .filter { $0.now.height > 0 && $0.now.intersects(table.bounds) }.sorted { $0.now.minY < $1.now.minY }
             last = zip(rows, rows.dropFirst()).map { $0.now.maxY - $1.now.minY }.max() ?? 0
@@ -279,7 +287,7 @@ final class ReaderPlaceTests: XCTestCase {
         change()
         for _ in 0..<100 { try await wait(0.01) }
         look()
-        return (over, last, onTheirWay)
+        return (over, last, onTheirWay, moved)
     }
 
     /// Further back, a message comes in the same update in which others get shorter and taller, so that rows come on
@@ -297,6 +305,34 @@ final class ReaderPlaceTests: XCTestCase {
             XCTAssertEqual(table.numberOfRows(inSection: 1), 81 + step)
             XCTAssertLessThanOrEqual(seen.over, 1, "message \(181 + step): rows lay over each other")
             XCTAssertLessThanOrEqual(seen.atTheEnd, 1, "message \(181 + step): rows still lie over each other")
+        }
+    }
+
+    /// As it happens every day: a message comes, and in the same update one row on screen gets taller (a reaction, an edit,
+    /// a thread card) or lower again (a reaction taken back). The reader's message is drawn in its place at every commit.
+    func testAMessageAndARowThatChangesMoveNobody() async throws {
+        try await read(at: .middle)
+        for step in 0..<8 {
+            table.contentOffset.y += 23
+            try await wait()
+            let reader = try place().number, row = try place(below: 1 + step / 2 % 4).number
+            var lines = short(101...188)
+            if !step.isMultiple(of: 2) {
+                lines[row] = 4
+                store.show(Array(101...(180 + step)), lines: lines, block: 101)
+                try await wait()
+            }
+            lines[row] = step.isMultiple(of: 2) ? 4 : 1
+            let was = try XCTUnwrap(height(of: row))
+            let seen = try await drawn(reader: reader) { store.show(Array(101...(181 + step)), lines: lines, block: 101) }
+            let what = "message \(181 + step), row \(row) \(step.isMultiple(of: 2) ? "taller" : "lower")"
+            XCTAssertGreaterThan(abs((height(of: row) ?? was) - was), 20, "\(what): it did not change")
+            XCTAssertLessThanOrEqual(seen.moved, 2, "\(what): the reader's message was drawn elsewhere")
+            XCTAssertLessThanOrEqual(seen.over, 1, "\(what): rows lay over each other")
+            XCTAssertLessThanOrEqual(seen.atTheEnd, 1, "\(what): rows still lie over each other")
+            // Short again for the next.
+            store.show(Array(101...(181 + step)), lines: short(101...188), block: 101)
+            try await wait()
         }
     }
 
