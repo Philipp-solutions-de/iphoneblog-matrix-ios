@@ -306,6 +306,8 @@ nonisolated extension ChatThreadRoots.Page {
             let last = Date(timeIntervalSince1970: time / 1000)
             times.append(last)
             guard bundled.count > 0 else { continue }
+            // The list names only the newest replier: a card shows one face until its own
+            // replies are read (ChatThreadActivity, asked again until they come, ios#608).
             threads[event.id] = .init(count: bundled.count, last: last, repliers: [bundled.latest?.sender].compactMap(\.self))
         }
         // Not the last one's time alone: one reply with a wrong date would claim too much.

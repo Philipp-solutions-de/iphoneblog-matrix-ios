@@ -46,8 +46,26 @@ final class ChatThreadActivity: ObservableObject {
     /// Fetches the newest repliers of one thread (room, root) from the server.
     /// Nil when the server did not answer: then nothing changes (a failed fetch once stored 0,
     /// and the row read "Noch keine Antworten" under three repliers, Thorsten 2026-11-17).
-    var fetchRepliers: ((String, String) async -> Fetched?)?
+    var fetchRepliers: ((String, String) async -> Fetched?)? {
+        didSet { if fetchRepliers != nil { askMissing() } }
+    }
     private var fetched: [String: Int] = [:]
+    /// **The cards whose repliers did not come** (ios#608), key → the count they were asked
+    /// for: a fetch with no answer, or a card on screen before the lists started (no
+    /// `fetchRepliers` yet). One queue asks them all again with AskAgain, not one loop per card;
+    /// the first answer for a card takes it out.
+    private(set) var missing: [String: Int] = [:]
+    private var asking: Task<Void, Never>?
+    /// How a pause between two tries passes; tests make it short.
+    var waitToAskAgain: (Duration) async -> Void = ChatThreadActivity.waitInForeground
+
+    /// A pause, and after it no try while the app is in the background.
+    static func waitInForeground(_ pause: Duration) async {
+        try? await Task.sleep(for: pause)
+        while !Task.isCancelled, UIApplication.shared.applicationState == .background {
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
     /// Counts the sign-outs: an answer still on its way at one is not the next account's.
     private(set) var signIn = 0
     private var markChecked: [String: Date] = [:]
@@ -97,6 +115,9 @@ final class ChatThreadActivity: ObservableObject {
         markAskedFor = [:]
         involved = [:]
         lastRecheck = .distantPast
+        missing = [:]
+        asking?.cancel()
+        asking = nil
         fetchRepliers = nil
     }
 
@@ -127,8 +148,12 @@ final class ChatThreadActivity: ObservableObject {
     /// `hint` is the timeline's own count; a change in it means a new reply to fetch.
     func loadRepliers(roomID: String, rootEventID: String, hint: Int) {
         let key = Self.key(roomID, rootEventID)
-        guard fetched[key] != hint, let fetchRepliers else {
+        guard fetched[key] != hint else {
             refreshReadMark(roomID: roomID, rootEventID: rootEventID)
+            return
+        }
+        guard let fetchRepliers else {
+            missing[key] = hint // asked once the lists have started
             return
         }
         fetched[key] = hint
@@ -138,12 +163,44 @@ final class ChatThreadActivity: ObservableObject {
             let answer = await fetchRepliers(roomID, rootEventID)
             guard asked == signIn else { return }
             guard let result = answer else {
-                fetched[key] = nil // try again when the row next appears
+                fetched[key] = nil // and again when the row next appears
+                missing[key] = hint
+                askMissing()
                 return
             }
+            missing[key] = nil
             store(result, key: key)
             await ChatReads.refresh(roomID: roomID, root: rootEventID)
         }
+    }
+
+    /// Starts the one queue for the cards in `missing`, unless it runs.
+    private func askMissing() {
+        guard asking == nil, !missing.isEmpty, fetchRepliers != nil else { return }
+        let asked = signIn
+        asking = Task { [weak self] in
+            guard let self else { return }
+            await AskAgain.until(afterFailure: true, wait: waitToAskAgain,
+                                 isOver: { self.signIn != asked || self.fetchRepliers == nil || self.missing.isEmpty }) {
+                await self.askMissingOnce(asked)
+            }
+            if signIn == asked { asking = nil }
+        }
+    }
+
+    /// One round over the cards still missing; true when none is left.
+    private func askMissingOnce(_ asked: Int) async -> Bool {
+        for (key, hint) in missing {
+            guard let fetchRepliers, asked == signIn else { return true }
+            guard let (roomID, rootEventID) = Self.split(key) else { missing[key] = nil; continue }
+            guard let result = await fetchRepliers(roomID, rootEventID), asked == signIn else { continue }
+            guard missing[key] != nil else { continue } // a row's own fetch came first
+            missing[key] = nil
+            fetched[key] = hint
+            store(result, key: key)
+            await ChatReads.refresh(roomID: roomID, root: rootEventID)
+        }
+        return missing.isEmpty
     }
 
     private func store(_ result: Fetched, key: String) {
