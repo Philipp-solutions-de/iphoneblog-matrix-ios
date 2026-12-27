@@ -1,0 +1,248 @@
+//
+// Copyright 2026 Philipp Solutions. SPDX-License-Identifier: AGPL-3.0-only
+//
+// **The reader's place** (ios#555, ios#566, ios#604). Whoever has scrolled back reads the message at the
+// top of the screen, and that one stays where it is, whatever happens to other rows: one gets its link
+// preview or its thread card, one is measured only now and is not as tall as guessed, some come, some
+// vanish. The table itself holds its visual bottom, so everything above a row that changes moved with it.
+//
+// There is no list of causes and no time limit. After each layout the table asks: do the rows below the
+// reader take another height than before? If so the list goes back to its place in the same layout, before
+// any frame shows it. A move without such a change is a move, whoever made it (a finger, VoiceOver, a
+// keyboard, the app), and where the list rests after it is the new place.
+//
+// Nothing is held at the newest messages (that end stays by itself), while the list moves, and while a
+// jump keeps its own message (ChatJump).
+
+import UIKit
+
+/// The timeline's table: it lets the reader's place have a word in each of its layouts.
+final class ChatTimelineTable: UITableView {
+    private(set) lazy var place = ChatPlace(table: self)
+
+    override func layoutSubviews() {
+        place.layOut { super.layoutSubviews() }
+    }
+}
+
+@MainActor
+final class ChatPlace {
+    typealias Item = TimelineItemIdentifier.UniqueID
+    private typealias Source = UITableViewDiffableDataSource<TimelineTableViewController.TimelineSection, Item>
+
+    /// A message on screen: where its top edge lies in the table's content, and how far that is above the
+    /// screen's bottom edge. (The table is upside down: `maxY` is the visual top.)
+    private struct Row {
+        let item: Item
+        var edge: CGFloat
+        var distance: CGFloat
+    }
+
+    private weak var table: ChatTimelineTable?
+    /// What covers the timeline at the visual top.
+    var top: @MainActor () -> CGFloat = { 0 }
+    /// Only messages hold a place. The loading row, a date and the "Neu" line go elsewhere as others load.
+    var isMessage: @MainActor (Item) -> Bool = { _ in true }
+    /// Something else keeps the list where it is (ChatJump).
+    var isTaken: @MainActor () -> Bool = { false }
+
+    /// The reader's message, then those below it, then those above it: when the first has vanished the
+    /// next one still there holds the place. Empty: nothing is held.
+    private var rows: [Row] = []
+    /// The list has not moved since `rows` was looked for; it can be empty all the same, at the end.
+    private var isKnown = false
+    /// The table as it stood then.
+    private var offset: CGFloat = 0, size = CGSize.zero, content: CGFloat = 0, inset = UIEdgeInsets.zero
+    /// The rows did not come to rest within `limit` corrections; so many turns in a row.
+    private var restless = 0
+    private var isLayingOut = false
+
+    /// Putting the list back brings other rows on screen, which are measured in turn. So many times at
+    /// most in one layout; then the frame is drawn as it is, and the next turn goes on.
+    static let limit = 4
+    /// So many turns in a row; then the list stays where it is.
+    static let patience = 10
+    /// Within this distance from its end the list stands at the end, as for "Zum Ende springen".
+    private static let nearEnd: CGFloat = 80
+
+    init(table: ChatTimelineTable) {
+        self.table = table
+        // Right before Core Animation lays out and commits (order 2,000,000): no frame shows what is put
+        // back here, and what changes only in that commit is put back in the table's layout.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+                                                          true, 1_999_999) { [weak self] observer, _ in
+            MainActor.assumeIsolated {
+                guard let self, self.table != nil else { return CFRunLoopObserverInvalidate(observer) }
+                self.turnEnds()
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    /// The list goes elsewhere on purpose. Where it comes to rest is the next place.
+    func letGo() { (rows, isKnown) = ([], false) }
+
+    // MARK: In a layout
+
+    func layOut(_ layOut: () -> Void) {
+        guard !isLayingOut, let table, !rows.isEmpty else { return layOut() }
+        follow(table)
+        hold(table, layOut)
+    }
+
+    /// The timeline adds, removes or reloads rows. UIKit then shifts the list as it sees fit; that is no
+    /// move of anybody's, so the list is back in its place before anything else can move it. What UIKit
+    /// shifts later, in the layouts of an animated change, is put back in those.
+    func rowsChange(_ change: () -> Void) {
+        guard !isLayingOut, let table, !rows.isEmpty else { return change() }
+        follow(table)
+        isLayingOut = true
+        change()
+        isLayingOut = false
+        hold(table) { table.layoutIfNeeded() }
+    }
+
+    /// The list needs no other help to stay where it is.
+    var isHeld: Bool { !rows.isEmpty }
+
+    private func hold(_ table: ChatTimelineTable, _ layOut: () -> Void) {
+        guard !rows.isEmpty else { return layOut() }
+        isLayingOut = true
+        defer {
+            isLayingOut = false
+            // Where the list was put here is no move either.
+            if table.contentOffset.y != offset { (offset, isKnown) = (table.contentOffset.y, false) }
+        }
+        UIView.performWithoutAnimation {
+            layOut()
+            for _ in 0..<Self.limit {
+                guard let goal = goal(table) else { return settled(table) }
+                // UIKit's own slide back to the oldest message, when what it now takes for the list's
+                // end has come nearer: it would go on for 0.3 s and carry the message with it.
+                if table.isScrollAnimating { table.stopScrollingAndZooming() }
+                table.contentOffset.y = goal
+                layOut()
+            }
+            if goal(table) == nil { settled(table) } else { restless += 1 }
+        }
+    }
+
+    /// The reader's message is in its place, with the rows as tall as they are now. A move later in the
+    /// same turn is again one of its own.
+    private func settled(_ table: ChatTimelineTable) {
+        restless = 0
+        guard let row = rows.first(where: { edge(of: $0.item, table) != nil }), let edge = edge(of: row.item, table), edge != row.edge else { return }
+        offset = table.contentOffset.y
+        // Right to the pixel, not to the point: many small steps would add up.
+        let exact = edge - row.distance, place = abs(exact - offset) <= 0.5 ? exact : offset
+        rows = rows.compactMap { row in
+            self.edge(of: row.item, table).map { Row(item: row.item, edge: $0, distance: $0 - place) }
+        }
+    }
+
+    /// Before the rows are laid out: a move since the last layout is its own, whoever made it. The rows
+    /// that come on screen with it are measured only in the layout.
+    private func follow(_ table: ChatTimelineTable) {
+        guard !table.isTracking, !table.isDecelerating, !isTaken(), table.bounds.width == size.width else { return letGo() }
+        guard let row = rows.first(where: { edge(of: $0.item, table) != nil }), let edge = edge(of: row.item, table) else { return }
+        // Rows were measured since. If the list's end has come nearer than the reader's place, UIKit puts
+        // the list back to it by itself, and that is the rows' doing.
+        if edge != row.edge, !limits(table).contains(offset) { return }
+        // On its way somewhere, and no row's doing.
+        if table.isScrollAnimating { return letGo() }
+        let moved = table.contentOffset.y - offset
+        guard moved != 0 else { return }
+        offset = table.contentOffset.y
+        if edge == row.edge {
+            for index in rows.indices { rows[index].distance -= moved }
+        } else {
+            // Whoever sent it there knows the rows as they are now (VoiceOver asks for them first).
+            rows = rows.compactMap { row in self.edge(of: row.item, table).map { Row(item: row.item, edge: $0, distance: $0 - offset) } }
+        }
+        // From here on a message on screen counts, not one the move has taken away.
+        rows = rows.filter { (0...line(table)).contains($0.distance) }
+        if rows.isEmpty { rows = messages(at: table.indexPathsForRows(in: table.bounds) ?? [], table) }
+        if rows.isEmpty { letGo() }
+    }
+
+    /// Where the table has to stand; nil when it stands there.
+    private func goal(_ table: ChatTimelineTable) -> CGFloat? {
+        guard let row = rows.first(where: { edge(of: $0.item, table) != nil }), let edge = edge(of: row.item, table) else {
+            letGo()
+            return nil
+        }
+        let limits = limits(table), goal = min(max(edge - row.distance, limits.lowerBound), limits.upperBound)
+        return abs(goal - table.contentOffset.y) > 0.5 ? goal : nil
+    }
+
+    /// Where the list can rest.
+    private func limits(_ table: ChatTimelineTable) -> ClosedRange<CGFloat> {
+        let inset = table.adjustedContentInset
+        return -inset.top...max(-inset.top, table.contentSize.height - table.bounds.height + inset.bottom)
+    }
+
+    /// The bar's lower edge, from the screen's bottom.
+    private func line(_ table: ChatTimelineTable) -> CGFloat { table.bounds.height - top() + 1 }
+
+    private func edge(of item: Item, _ table: ChatTimelineTable) -> CGFloat? {
+        guard let path = (table.dataSource as? Source)?.indexPath(for: item), path.section < table.numberOfSections,
+              path.row < table.numberOfRows(inSection: path.section) else { return nil }
+        return table.rectForRow(at: path).maxY
+    }
+
+    // MARK: At the end of a turn
+
+    private func turnEnds() {
+        guard let table else { return }
+        guard table.window != nil, !table.isTracking, !table.isDecelerating, !table.isScrollAnimating, !isTaken() else { return letGo() }
+        if restless > 0, restless < Self.patience, !rows.isEmpty {
+            // Asks for the next turn, and in it for a layout; nothing waits for it.
+            return DispatchQueue.main.async { [weak table] in table?.setNeedsLayout() }
+        }
+        restless = 0
+        let first = rows.first
+        guard !isKnown || table.contentOffset.y != offset || table.contentSize.height != content || table.bounds.size != size
+            // The end, and the bar at the top, can come nearer or go further away under a list at rest.
+            || table.adjustedContentInset != inset
+            || first.map({ edge(of: $0.item, table) != $0.edge }) ?? false else { return }
+        // Rows can come, vanish or be measured without a layout of the table's.
+        layOut { table.layoutIfNeeded() }
+        guard restless == 0 else { return }
+        remember()
+    }
+
+    /// The timeline has put the list somewhere on purpose, in the same turn in which a row may change: what
+    /// is on screen now is the reader's place.
+    func take() {
+        guard let table, !rows.isEmpty else { return remember() }
+        layOut { table.layoutIfNeeded() } // a move of its own (`follow`)
+    }
+
+    private func remember() {
+        guard let table else { return letGo() }
+        let old = rows.first
+        rows = []
+        let paths = table.indexPathsForVisibleRows ?? [] // which can measure
+        (offset, size, content, inset) = (table.contentOffset.y, table.bounds.size, table.contentSize.height, table.adjustedContentInset)
+        isKnown = true
+        guard table.window != nil else { return }
+        rows = messages(at: paths, table)
+        // The same place as before, to the pixel (`settled`).
+        if let old, let first = rows.first, old.item == first.item, abs(old.distance - first.distance) <= 0.5 {
+            for index in rows.indices { rows[index].distance += old.distance - first.distance }
+        }
+    }
+
+    /// The messages among these rows, the reader's first; none at the end of the list.
+    private func messages(at paths: [IndexPath], _ table: ChatTimelineTable) -> [Row] {
+        guard let source = table.dataSource as? Source, table.contentOffset.y > -table.adjustedContentInset.top + Self.nearEnd else { return [] }
+        let shown = paths.sorted().compactMap { path -> Row? in
+            guard let item = source.itemIdentifier(for: path), isMessage(item) else { return nil }
+            let edge = table.rectForRow(at: path).maxY
+            return Row(item: item, edge: edge, distance: edge - table.contentOffset.y)
+        }
+        // The topmost that starts below the bar; of one taller than the screen its top edge, wherever that is.
+        guard let first = shown.lastIndex(where: { $0.distance <= line(table) }) ?? shown.indices.last else { return [] }
+        return shown[...first].reversed() + shown[(first + 1)...]
+    }
+}

@@ -1,0 +1,583 @@
+@testable import IBChatKit
+import SwiftUI
+import UIKit
+import XCTest
+
+/// Whoever has scrolled back keeps their place: the message at the top of the screen stays where it is,
+/// whatever changes its height, comes or goes below or above it, on screen or not (ios#555, ios#566,
+/// ios#604). The timeline's own table in its SwiftUI wrapper, with rows a test changes as the view model
+/// would. Nothing here asks the table for rows off the screen but `measureAll`, which does it on purpose,
+/// as VoiceOver and a UI test's look at the screen do.
+@MainActor
+final class ReaderPlaceTests: XCTestCase {
+    private final class Store: TimelineViewModelType {
+        override func process(viewAction: TimelineViewAction) {
+            switch viewAction {
+            case .scrolledToFocussedItem: state.timelineState.focussedEvent?.appearance = .hasAppeared
+            case .hasSwitchedTimeline: state.timelineState.isSwitchingTimelines = false
+            default: break
+            }
+        }
+
+        /// One update of the timeline, oldest first. A number in `lines` has that many lines; else every
+        /// third has nine, and the others one. From `block` on they are one sender's in a row: only the
+        /// first has the name and the picture, the others are about half as tall.
+        func show(_ messages: [Int], lines: [Int: Int] = [:], block: Int = .max, switching: Bool = false, loading: Bool = false, loadingNewer: Bool = false) {
+            var rows: [RoomTimelineItemProtocol] = messages.map { number in
+                let count = lines[number] ?? (number.isMultiple(of: 3) ? 9 : 1)
+                return TextRoomTimelineItem(id: .event(uniqueID: .init("row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
+                                            timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(number)), isOutgoing: false,
+                                            isEditable: false, canBeRepliedTo: true, sender: .init(id: "@anna:example.org"),
+                                            content: .init(body: "Nachricht \(number)" + (1..<count).map { "\nZeile \($0)" }.joined()))
+            }
+            if loading { rows.insert(PaginationIndicatorRoomTimelineItem(position: .start), at: 0) }
+            if loadingNewer { rows.append(PaginationIndicatorRoomTimelineItem(position: .end)) }
+            if switching { state.timelineState.isSwitchingTimelines = true }
+            state.timelineState.itemsDictionary = .init(uniqueKeysWithValues: rows.map { row in
+                let number = Int(row.id.uniqueID.value.dropFirst("row-".count)) ?? 0
+                let style: TimelineGroupStyle = number < block ? .single : number == block ? .first : number == messages.last ? .last : .middle
+                // A row that is there already changes in place (TimelineViewModel.updateViewState).
+                guard let old = state.timelineState.itemsDictionary[row.id.uniqueID] else { return (row.id.uniqueID, .init(item: row, groupStyle: style)) }
+                old.groupStyle = style
+                old.type = .init(item: row)
+                return (row.id.uniqueID, old)
+            })
+        }
+    }
+
+    private struct NoEmoji: EmojiProviderProtocol {
+        func categories(searchString: String?) async -> [EmojiCategory] { [] }
+        func frequentlyUsedSystemEmojis() -> [String] { [] }
+        func markEmojiAsFrequentlyUsed(_ emoji: String) { }
+    }
+
+    /// What covers the timeline's visual bottom, handed in as the app does: set on the table itself, the
+    /// next update of the view puts it back.
+    private final class Cover: ObservableObject {
+        @Published var bottom: CGFloat?
+    }
+
+    private struct Timeline: View {
+        @ObservedObject var cover: Cover
+        let context: TimelineViewModel.Context
+        var body: some View {
+            TimelineViewRepresentable().environmentObject(context).environment(\.chatTimelineBottomInset, cover.bottom)
+        }
+    }
+
+    private var cover = Cover()
+    private var window: UIWindow!
+    private var store: Store!
+    private var list: UIView!
+    private var table: UITableView!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        try await open(.live)
+    }
+
+    private func open(_ kind: TimelineKind) async throws {
+        window?.isHidden = true
+        let map = MapTilerConfiguration(baseURL: try XCTUnwrap(URL(string: "https://example.org")), apiKey: nil, lightStyleID: "", darkStyleID: "")
+        store = Store(initialViewState: TimelineViewState(timelineKind: kind, allowedGalleryItemTypes: nil, roomID: "!place:example.org",
+                                                          timelineState: TimelineState(), ownUserID: "@me:example.org",
+                                                          hideTimelineMedia: false, isViewSourceEnabled: false, areThreadsEnabled: true,
+                                                          linkPreviewsEnabled: false, jumpToReadMarkerEnabled: false, hasPredecessor: false,
+                                                          emojiProvider: NoEmoji(), mapTilerConfiguration: map,
+                                                          bindings: .init(reactionsCollapsed: [:])))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        window = UIWindow(windowScene: scene)
+        // In a view of its own: the scene sets the size of a window's root view, and a test turns the list.
+        let root = UIViewController(), list = UIHostingController(rootView: Timeline(cover: cover, context: store.context))
+        window.rootViewController = root
+        window.isHidden = false
+        root.addChild(list)
+        list.view.frame = root.view.bounds
+        list.view.autoresizingMask = []
+        root.view.addSubview(list.view)
+        list.didMove(toParent: root)
+        self.list = list.view
+        func find(_ view: UIView) -> UITableView? { view as? UITableView ?? view.subviews.lazy.compactMap(find).first }
+        try await until("the table") { find(window) != nil }
+        table = try XCTUnwrap(find(window))
+    }
+
+    override func tearDown() async throws {
+        window.isHidden = true
+        window = nil
+        store = nil
+        list = nil
+        table = nil
+        try await super.tearDown()
+    }
+
+    private func wait(_ seconds: Double = 0.5) async throws { try await Task.sleep(for: .seconds(seconds)) }
+
+    /// Waits for what has to come, 10 s at most: on a busy Mac half a second is not enough. Never there
+    /// after that, the test is red. What must not happen gets a fixed wait.
+    private func until(_ what: String, line: UInt = #line, _ isThere: () -> Bool) async throws {
+        let clock = ContinuousClock(), start = clock.now
+        var came = isThere()
+        while !came, clock.now - start < .seconds(10) {
+            try await wait(0.05)
+            came = isThere()
+        }
+        XCTContext.runActivity(named: "Waited \(clock.now - start): \(what)") { _ in }
+        XCTAssertTrue(came, "after 10 s still not: \(what)", line: line)
+    }
+
+    /// The table has taken the update: that many rows, the loading row among them.
+    private func arrived(_ rows: Int, line: UInt = #line) async throws {
+        try await until("\(rows) rows in the table", line: line) {
+            table.numberOfSections > 1 && table.numberOfRows(inSection: 1) == rows && !store.state.timelineState.isSwitchingTimelines
+        }
+    }
+
+    /// Where a message starts on screen; nil when its cell is not there.
+    private func top(of number: Int) -> CGFloat? {
+        table.layoutIfNeeded()
+        return table.visibleCells.first { ($0 as? TimelineItemCell)?.item?.identifier.eventID == "$\(number)" }
+            .map { $0.convert($0.bounds, to: window).minY }
+    }
+
+    private func shown() -> [String] {
+        table.visibleCells.compactMap { ($0 as? TimelineItemCell)?.item?.identifier.eventID }
+    }
+
+    /// Asks for the place of every row, as VoiceOver and a UI test's look at the screen do: only
+    /// then does the table measure those it has not shown. Returns the height of them all.
+    @discardableResult
+    private func measureAll() -> CGFloat {
+        var height: CGFloat = 0
+        for section in 0..<table.numberOfSections {
+            for row in 0..<table.numberOfRows(inSection: section) { height += table.rectForRow(at: IndexPath(row: row, section: section)).height }
+        }
+        table.layoutIfNeeded()
+        return height
+    }
+
+    // MARK: Watching
+
+    /// What the screen showed of one message, frame by frame, without asking the table for anything: only
+    /// its cell is looked at, after every commit of the run loop (Core Animation commits at order 2,000,000).
+    private final class Watch {
+        var furthest: CGFloat = 0
+        var frames = 0
+        var stop: () -> Void = { }
+    }
+
+    private func watch(_ place: (number: Int, top: CGFloat)) -> Watch {
+        let watch = Watch()
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+                                                          true, 2_000_002) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window else { return }
+                let cell = self.table.subviews.first { !$0.isHidden && ($0 as? TimelineItemCell)?.item?.identifier.eventID == "$\(place.number)" }
+                watch.frames += 1
+                watch.furthest = max(watch.furthest, cell.map { abs($0.convert($0.bounds, to: window).minY - place.top) } ?? .infinity)
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        watch.stop = { CFRunLoopObserverInvalidate(observer) }
+        return watch
+    }
+
+    /// `change`, and for the time after it no frame shows the reader's message anywhere else.
+    /// `below`: not the first message but one so many further down, which a move of a line or two leaves on
+    /// screen to say how far it went; all of them stay as long as only a row below them changes.
+    private func stays(for seconds: Double = 1, below: Int = 0, _ what: String, line: UInt = #line, _ change: () async throws -> Void) async throws {
+        let before = try place(below: below), watch = watch(before)
+        defer { watch.stop() }
+        try await change()
+        try await wait(seconds)
+        XCTAssertGreaterThan(watch.frames, 0, "nothing was watched", line: line)
+        XCTAssertLessThanOrEqual(watch.furthest, 2, "\(what): the message moved, at some moment by \(watch.furthest) points", line: line)
+        XCTAssertEqual(try XCTUnwrap(top(of: before.number), "\(what): the message is gone", line: line), before.top, accuracy: 2, what, line: line)
+    }
+
+    // MARK: A message comes, or a jump has led somewhere
+
+    /// The red run of ios#555: the room with a message taller than the screen, a jump to it, older
+    /// messages are asked for as it lands, and the real heights come after the 1.5 s in which the jump
+    /// holds its message.
+    func testTheLongMessageStaysWhenOlderOnesLoad() async throws {
+        store.show(Array(101...136), lines: [112: 90], switching: true)
+        try await arrived(36)
+        try await wait()
+        measureAll()
+        store.state.timelineState.focussedEvent = .init(eventID: "$112", appearance: .immediate)
+        try await until("the jump has landed") { store.state.timelineState.focussedEvent?.appearance == .hasAppeared && top(of: 112) != nil }
+        let place = try XCTUnwrap(top(of: 112), "the jump did not reach its message: \(shown())")
+        store.show(Array(101...136), lines: [112: 90], loading: true)
+        try await arrived(37)
+        store.show(Array(101...136), lines: [112: 90])
+        try await arrived(36)
+        store.show(Array(91...136), lines: [112: 90], loading: true)
+        try await arrived(47)
+        store.show(Array(91...136), lines: [112: 90])
+        try await arrived(46)
+        try await wait(2)
+        let late = top(of: 112)
+        measureAll()
+        try await wait()
+        XCTAssertEqual(try XCTUnwrap(top(of: 112), "the message is gone from the screen"), place, accuracy: 2,
+                       "at the landing \(place), before all were measured \(late.map { "\($0)" } ?? "gone"), height \(height(of: 112) ?? 0), rows \(shown())")
+    }
+
+    /// At the end of the list a new message comes into view, right above the composer.
+    func testAtTheEndANewMessageComesIntoView() async throws {
+        try await read(at: .end)
+        let end = table.contentOffset.y
+        store.show(Array(101...181), lines: short(101...181), block: 101)
+        try await arrived(81)
+        try await wait(1)
+        XCTAssertNotNil(top(of: 181), "the new message is not on screen: \(shown())")
+        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2)
+    }
+
+    /// Two short ones arrive, and later the table measures them for whoever asks (C35). On the iPad the
+    /// list went on sliding for 0.3 s after that, so it is watched for a second.
+    func testTwoNewMessagesMoveNobodyInTheMiddle() async throws { try await twoNewMessages(.middle) }
+    func testTwoNewMessagesMoveNobodyAtTheBeginning() async throws { try await twoNewMessages(.beginning) }
+
+    private func twoNewMessages(_ spot: Spot) async throws {
+        try await read(at: spot)
+        try await stays("as they arrived") {
+            store.show(Array(101...182), lines: short(101...182), block: 101)
+            try await arrived(82)
+        }
+        try await stays("as they were measured") { measureAll() }
+    }
+
+    // MARK: A row changes its height
+
+    /// A link preview on screen, below what the reader reads: from its grey bar to its picture (ios#604).
+    func testAPreviewThatGrowsOnScreenMovesNobody() async throws {
+        try await read(at: .middle)
+        try await previewGrows()
+    }
+
+    func testAPreviewThatGrowsInAThreadMovesNobody() async throws {
+        try await open(.thread(rootEventID: "$101"))
+        try await read(at: .middle)
+        try await previewGrows()
+    }
+
+    private func previewGrows() async throws {
+        let rows = messagesOnScreen()
+        let row = try XCTUnwrap(rows.sorted().dropFirst(3).first)
+        let old = try XCTUnwrap(height(of: row))
+        try await stays("as the preview grew") {
+            try grow(row, to: 15)
+            try await until("the row has grown") { height(of: row) ?? .infinity > old + 200 }
+        }
+    }
+
+    /// The same for whoever stands at the end: the end stays.
+    func testAPreviewThatGrowsAtTheEndLeavesTheEnd() async throws {
+        try await read(at: .end)
+        let end = table.contentOffset.y, old = try XCTUnwrap(height(of: 178))
+        try grow(178, to: 15)
+        try await until("the row has grown") { height(of: 178) ?? 0 > old + 200 }
+        try await wait(1)
+        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2)
+        XCTAssertNotNil(top(of: 180), "the newest message has left the screen")
+    }
+
+    /// Many rows on screen, one after the other, turn by turn: every one of them holds, and the table
+    /// comes to rest.
+    func testManyRowsThatGrowOneAfterTheOtherMoveNobody() async throws {
+        try await read(at: .middle)
+        let first = try place().number
+        let rows = messagesOnScreen().filter { $0 > first }.sorted(by: >)
+        XCTAssertGreaterThan(rows.count, 8)
+        try await stays("while they grew") {
+            for row in rows {
+                try grow(row, to: 3)
+                try await wait(0.02)
+            }
+        }
+        let offset = table.contentOffset.y
+        try await wait(0.5)
+        XCTAssertEqual(table.contentOffset.y, offset, "the table does not come to rest")
+    }
+
+    /// Thread cards come late, to every second row (ios#566): those on screen grow at once and push others
+    /// off, which the table goes on counting without their cards. They come back one by one as the list
+    /// moves on in small steps, without a finger: it moves by those steps and by nothing else.
+    func testCardsMoveNobodyInTheMiddle() async throws { try await cards(.middle) }
+    func testCardsMoveNobodyAtTheBeginning() async throws { try await cards(.beginning) }
+
+    private func cards(_ spot: Spot) async throws {
+        try await read(at: spot)
+        try await stays(for: 2.5, "as the cards came") {
+            for row in stride(from: 102, through: 180, by: 2) { try grow(row, to: 3) }
+        }
+        for step in 1...6 {
+            let number = try XCTUnwrap(messagesOnScreen().sorted().dropFirst(3).first), before = try XCTUnwrap(top(of: number))
+            table.contentOffset.y -= 40
+            try await wait(0.2)
+            XCTAssertEqual(try XCTUnwrap(top(of: number), "the message is gone"), before - 40, accuracy: 2, "step \(step)")
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(messagesOnScreen().filter { $0.isMultiple(of: 2) }.compactMap(height).min()), 60, "a row has no card")
+    }
+
+    /// One card to a row off the screen, and an update of the timeline, which makes the table forget the
+    /// heights it knows. Later it measures them all.
+    func testACardAndAnUpdateMoveNobodyInTheMiddle() async throws { try await card(.middle) }
+    func testACardAndAnUpdateMoveNobodyAtTheBeginning() async throws { try await card(.beginning) }
+
+    private func card(_ spot: Spot) async throws {
+        try await read(at: spot)
+        let row = try XCTUnwrap(messagesOnScreen().max()) + 3
+        try await stays("as the card came") {
+            var lines = short(101...180)
+            lines[row] = 3
+            store.show(Array(101...180), lines: lines, block: 101, loading: true)
+            try await arrived(81)
+        }
+        try await stays("as the row was measured") { measureAll() }
+        XCTAssertGreaterThan(table.rectForRow(at: IndexPath(row: 180 - row, section: 1)).height, 60, "the row did not grow, so this proves nothing")
+    }
+
+    /// The keyboard opens in the same turn in which a row has grown: the list runs on under it, and the
+    /// message at the top stays.
+    func testTheKeyboardRightAfterAChangeMovesNobody() async throws {
+        try await covered(by: 60)
+        try await read(at: .middle)
+        let row = try XCTUnwrap(messagesOnScreen().sorted().dropFirst(3).first), old = try XCTUnwrap(height(of: row))
+        XCTAssertEqual(table.contentInset.top, 60, "the composer is not there, so this proves nothing")
+        try await stays("as the keyboard opened") {
+            try grow(row, to: 15)
+            try await covered(by: 380)
+        }
+        XCTAssertEqual(table.contentInset.top, 380, "the keyboard has not stayed, so this proves nothing")
+        XCTAssertGreaterThan(try XCTUnwrap(height(of: row)), old + 200, "the row did not grow, so this proves nothing")
+        try await stays("as the keyboard closed") { try await covered(by: 60) }
+    }
+
+    /// The same at the end: the newest message stands right above the keyboard.
+    func testTheKeyboardRightAfterAChangeKeepsTheEnd() async throws {
+        try await covered(by: 60)
+        try await read(at: .end)
+        XCTAssertEqual(table.contentInset.top, 60, "the composer is not there, so this proves nothing")
+        XCTAssertEqual(table.contentOffset.y, -60, accuracy: 2, "not at the end, so this proves nothing")
+        let old = try XCTUnwrap(height(of: 178))
+        try grow(178, to: 15)
+        try await covered(by: 380)
+        try await wait(1)
+        XCTAssertGreaterThan(try XCTUnwrap(height(of: 178)), old + 200, "the row did not grow, so this proves nothing")
+        XCTAssertEqual(table.contentInset.top, 380, "the keyboard has not stayed, so this proves nothing")
+        XCTAssertEqual(table.contentOffset.y, -380, accuracy: 2)
+    }
+
+    /// Something above the composer takes room (a connection banner, ios#610) while the reader stands near
+    /// the end: now they are not at the end any more, and a row that grows moves nobody.
+    func testAwayFromTheEndByTheInsetARowThatGrowsMovesNobody() async throws {
+        try await read(fromTheEnd: 40, covered: 60, then: 140)
+        // By two lines, and the third message is watched: without the hold it moves by them, and is still
+        // there to say so.
+        let row = try XCTUnwrap(messagesOnScreen().sorted().dropFirst(3).first), old = try XCTUnwrap(height(of: row))
+        try await stays(below: 2, "as the row grew") { try grow(row, to: 3) }
+        XCTAssertGreaterThan(try XCTUnwrap(height(of: row)), old + 20, "the row did not grow, so this proves nothing")
+    }
+
+    /// The other way round: that goes away, and the reader stands at the end, which stays.
+    func testBackAtTheEndByTheInsetTheEndStays() async throws {
+        try await read(fromTheEnd: 120, covered: 140, then: 60)
+        let offset = table.contentOffset.y, old = try XCTUnwrap(height(of: 177))
+        try grow(177, to: 3)
+        try await wait(1)
+        XCTAssertGreaterThan(try XCTUnwrap(height(of: 177)), old + 20, "the row did not grow, so this proves nothing")
+        XCTAssertEqual(table.contentOffset.y, offset, accuracy: 2)
+    }
+
+    /// The reader rests so far from the end; then only the inset changes, and the list does not move.
+    private func read(fromTheEnd distance: CGFloat, covered inset: CGFloat, then other: CGFloat) async throws {
+        try await covered(by: inset)
+        try await read(at: .end)
+        let end = table.adjustedContentInset.top
+        table.contentOffset.y = distance - end
+        try await wait()
+        XCTAssertEqual(table.contentInset.top, inset, "the inset has not stayed, so this proves nothing")
+        XCTAssertEqual(table.contentOffset.y, distance - end, accuracy: 0.5, "the list has not stayed, so this proves nothing")
+        try await covered(by: other)
+        try await wait()
+        XCTAssertEqual(table.adjustedContentInset.top - end, other - inset, accuracy: 0.5, "the inset is another, so this proves nothing")
+        XCTAssertEqual(table.contentOffset.y, distance - end, accuracy: 0.5, "the list moved with the inset, so this proves nothing")
+    }
+
+    private func covered(by inset: CGFloat, line: UInt = #line) async throws {
+        cover.bottom = inset
+        try await until("the inset \(inset)", line: line) { table.contentInset.top == inset }
+    }
+
+    // MARK: Rows come and go
+
+    /// Older messages load in front of the reader who scrolls back, with the loading row on screen.
+    func testOlderMessagesMoveNobody() async throws {
+        store.show(Array(101...180), lines: short(101...180), block: 101, switching: true, loading: true)
+        try await arrived(81)
+        try await scroll(to: .beginning)
+        try await stays("as the older ones came") {
+            store.show(Array(61...180), lines: short(61...180), block: 61, loading: true)
+            try await arrived(121)
+        }
+        try await stays("as they were measured") { measureAll() }
+    }
+
+    /// Around a linked message, newer ones load below the reader. The page after them is asked for before they
+    /// are in the list: the loading row stands at the end before and after (ios#615).
+    func testNewerMessagesMoveNobodyWhileTheNextOnesLoad() async throws { try await newerMessages(nextLoads: true) }
+    /// The loading row goes as they come.
+    func testNewerMessagesMoveNobodyAsTheLoadingRowGoes() async throws { try await newerMessages(nextLoads: false) }
+
+    private func newerMessages(nextLoads: Bool) async throws {
+        store.state.timelineState.isLive = false
+        store.show(Array(101...180), lines: short(101...180), block: 101, switching: true, loadingNewer: true)
+        try await arrived(81)
+        try await scroll(to: .middle)
+        try await stays("as the newer ones came") {
+            store.show(Array(101...190), lines: short(101...190), block: 101, loadingNewer: nextLoads)
+            try await arrived(nextLoads ? 91 : 90)
+        }
+        try await stays("as they were measured") { measureAll() }
+    }
+
+    /// Messages below the reader vanish (deleted, or their sender is blocked).
+    func testMessagesThatVanishBelowMoveNobody() async throws {
+        try await read(at: .middle)
+        let first = try place().number
+        try await stays("as they vanished") {
+            let left = (101...180).filter { ![first + 2, first + 3, 178].contains($0) }
+            store.show(left, lines: short(101...180), block: 101)
+            try await arrived(77)
+        }
+        try await stays("as the rest was measured") { measureAll() }
+    }
+
+    /// The reader's top message itself vanishes: the next one keeps its place.
+    func testTheNextMessageStaysWhenTheTopOneVanishes() async throws {
+        try await read(at: .middle)
+        let first = try place().number
+        let next = first + 1, before = try XCTUnwrap(top(of: next))
+        store.show((101...180).filter { $0 != first && $0 != first + 4 }, lines: short(101...180), block: 101)
+        try await arrived(78)
+        try await wait(1)
+        XCTAssertEqual(try XCTUnwrap(top(of: next), "the next message is gone"), before, accuracy: 2)
+        measureAll()
+        try await wait(1)
+        XCTAssertEqual(try XCTUnwrap(top(of: next), "the next message is gone"), before, accuracy: 2)
+    }
+
+    // MARK: Nothing pulls the reader back
+
+    /// Moved without a finger right after a row grew (VoiceOver, a keyboard): that is the new place.
+    func testAMoveRightAfterAChangeStays() async throws {
+        try await read(at: .middle)
+        let number = try place().number + 4
+        try grow(number - 1, to: 15)
+        try await wait(0.1)
+        let before = try XCTUnwrap(top(of: number))
+        table.contentOffset.y -= 120
+        try await wait(1)
+        XCTAssertEqual(try XCTUnwrap(top(of: number), "the message is gone"), before - 120, accuracy: 2)
+    }
+
+    /// The same with a move onto rows the table has not measured since the last update.
+    func testAMoveOntoRowsNotMeasuredYetStays() async throws {
+        try await read(at: .middle)
+        var lines = short(101...180)
+        for number in 101...180 { lines[number] = 3 }
+        store.show(Array(101...180), lines: lines, block: 101, loading: true)
+        try await arrived(81)
+        try await wait()
+        let number = try XCTUnwrap(messagesOnScreen().sorted().dropLast(2).last), before = try XCTUnwrap(top(of: number))
+        table.contentOffset.y -= 300
+        try await wait(1)
+        XCTAssertEqual(try XCTUnwrap(top(of: number), "the message is gone"), before - 300, accuracy: 2)
+    }
+
+    /// VoiceOver asks where the rows are, which measures them, and moves the list by what it hears, in
+    /// one turn: the message stands where it was sent to.
+    func testAMoveRightAfterTheRowsWereMeasuredStays() async throws {
+        try await read(at: .middle)
+        var lines = short(101...180)
+        for number in 101...180 { lines[number] = 3 }
+        store.show(Array(101...180), lines: lines, block: 101, loading: true)
+        try await arrived(81)
+        try await wait()
+        let number = try XCTUnwrap(messagesOnScreen().max()) + 6, path = IndexPath(row: 180 - number, section: 1)
+        let old = table.contentOffset.y, before = table.rectForRow(at: path).maxY
+        for row in 0..<81 { _ = table.rectForRow(at: IndexPath(row: row, section: 1)) }
+        let goal = table.rectForRow(at: path).maxY - table.bounds.height / 2
+        XCTAssertGreaterThan(table.rectForRow(at: path).maxY - before, 100, "no row was measured, so this proves nothing")
+        XCTAssertGreaterThan(abs(goal - old), 100, "no move, so this proves nothing")
+        table.contentOffset.y = goal
+        try await wait(1)
+        XCTAssertEqual(try XCTUnwrap(top(of: number), "the message is gone"), table.convert(table.bounds, to: window).midY, accuracy: 2)
+    }
+
+    /// A row grows and in the same moment the list is sent to another message: it arrives.
+    func testAJumpRightAfterAChangeArrives() async throws {
+        try await read(at: .middle)
+        try grow(try place().number + 3, to: 15)
+        store.state.timelineState.focussedEvent = .init(eventID: "$120", appearance: .animated)
+        try await until("the jump has landed") { store.state.timelineState.focussedEvent?.appearance == .hasAppeared && top(of: 120) != nil }
+        try await wait(2.5)
+        XCTAssertEqual(try XCTUnwrap(top(of: 120), "the message is gone"), window.bounds.midY, accuracy: 80)
+    }
+
+    // MARK: Where the reader stands
+
+    private enum Spot { case beginning, middle, end }
+
+    private func short(_ messages: ClosedRange<Int>) -> [Int: Int] { Dictionary(uniqueKeysWithValues: messages.map { ($0, 1) }) }
+
+    /// Eighty short messages of one sender, all measured, and the reader at the spot.
+    private func read(at spot: Spot) async throws {
+        store.show(Array(101...180), lines: short(101...180), block: 101, switching: true)
+        try await arrived(80)
+        try await scroll(to: spot)
+    }
+
+    private func scroll(to spot: Spot) async throws {
+        try await wait()
+        measureAll()
+        if spot != .end {
+            let highest = table.contentSize.height - table.bounds.height + table.adjustedContentInset.bottom
+            let goal = spot == .beginning ? highest : highest / 2
+            for part in 1...8 {
+                table.contentOffset.y = goal * CGFloat(part) / 8
+                table.layoutIfNeeded()
+            }
+        }
+        try await wait(1)
+    }
+
+    private func messagesOnScreen() -> [Int] {
+        shown().compactMap { Int($0.dropFirst()) }.filter { number in
+            top(of: number).map { $0 >= window.safeAreaInsets.top - 1 && $0 < window.bounds.height - 60 } ?? false
+        }
+    }
+
+    /// The first message from the screen's top that starts on it.
+    private func place(below: Int = 0) throws -> (number: Int, top: CGFloat) {
+        let tops = messagesOnScreen().compactMap { number in top(of: number).map { (number, $0) } }
+        return try XCTUnwrap(tops.sorted { $0.1 < $1.1 }.dropFirst(below).first)
+    }
+
+    private func height(of number: Int) -> CGFloat? {
+        table.layoutIfNeeded()
+        return table.visibleCells.first { ($0 as? TimelineItemCell)?.item?.identifier.eventID == "$\(number)" }?.bounds.height
+    }
+
+    /// The row's message changes in place, as a loaded picture or a thread card does.
+    private func grow(_ number: Int, to lines: Int) throws {
+        let row = try XCTUnwrap(store.state.timelineState.itemsDictionary.values.first { $0.identifier.eventID == "$\(number)" })
+        guard case .text(let item) = row.type else { return XCTFail("no text") }
+        row.type = .text(TextRoomTimelineItem(id: item.id, timestamp: item.timestamp, isOutgoing: false, isEditable: false,
+                                              canBeRepliedTo: true, sender: item.sender,
+                                              content: .init(body: "Nachricht \(number)" + (1..<lines).map { "\nZeile \($0)" }.joined())))
+    }
+}
