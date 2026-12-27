@@ -15,6 +15,7 @@ final class SessionNews {
     private let store = ChatNewsStore.shared
     let sender: ReadSender
     private let loader: ChatNewsLoader
+    private let invites: InviteReceipts
     private let elsewhere: ReadElsewhereSource
     private let hint: ReadHint
     private let told = PassthroughSubject<Void, Never>()
@@ -40,7 +41,20 @@ final class SessionNews {
         loader = ChatNewsLoader(userID: session.userID, store: store, api: { [weak session] method, path, body in
             guard let session else { throw CancellationError() }
             return try await session.api(method, path, body: body)
-        }, status: MatrixREST.status, threadFlags: { [weak session] in session?.threadMarks.take(roomID: $0, content: $1) })
+        }, status: MatrixREST.status, defaults: .standard, threadFlags: { [weak session] in session?.threadMarks.take(roomID: $0, content: $1) })
+        invites = InviteReceipts(rooms: { Array(store.rooms.values) }, wasInvited: { [weak session] join in
+            guard let session else { throw CancellationError() }
+            do {
+                let path = ChatNewsLoader.memberPath(room: join.roomID, event: join.eventID)
+                let answer = try JSONSerialization.jsonObject(with: await session.api("GET", path)) as? [String: Any]
+                return ChatNewsFeed.wasInvited(answer?["event"] as? [String: Any] ?? [:]) ?? false
+            } catch let error where [400, 403, 404].contains(MatrixREST.status(of: error)) { return false }
+        }, send: { [weak session] join, scope in
+            guard let session else { throw CancellationError() }
+            do {
+                try await session.send(.init(scope, eventID: join.eventID, time: join.date), roomID: join.roomID, isPrivate: true)
+            } catch where ChatSession.isRefusal(error) {} // and will be the next time
+        }, changed: { [weak session] in session?.countsAsk.moved() })
         let told = told
         let path = "/_matrix/client/v3/user/\(MatrixREST.segment(session.userID))/account_data/\(ReadHint.eventType)"
         hint = ReadHint(stored: { [weak session] in
@@ -160,6 +174,7 @@ final class SessionNews {
         watches = []
         retry?.cancel()
         loader.stop()
+        invites.stop()
         elsewhere.setInFront(false)
         hint.setInFront(false)
     }
@@ -178,7 +193,12 @@ final class SessionNews {
             }
             let asked = store.timesBehind
             if await loader.refresh(), !store.caughtUp(asked: asked) { return update() } // away meanwhile
-            guard loader.isIncomplete || isStuck else { return failures = 0 }
+            guard loader.isIncomplete || isStuck else {
+                failures = 0
+                // Last: the marks' own requests are through, those of the first screen before them.
+                if isStarted { await invites.look() }
+                return
+            }
             retry?.cancel()
             retry = nil
             tryAgainLater()

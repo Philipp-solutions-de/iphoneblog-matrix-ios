@@ -21,6 +21,7 @@ final class CuttableProxy {
     /// A request the test answers itself, and what it answers.
     struct Request { let method: String, path: String, body: [String: Any] }
     struct Answer { var status = 200, json: [String: Any] = [:] }
+    private var counted: [String: Int] = [:]
 
     struct Failed: Error { let why: String }
 
@@ -60,6 +61,9 @@ final class CuttableProxy {
     /// For an endpoint the test server does not have. `answer` runs off the proxy's queue, so it may
     /// ask the server itself. HTTP/1.1 without pipelining, as the app's URLSession talks.
     func answer(_ prefix: String, with answer: @escaping (Request) -> Answer) { queue.sync { answered.append((prefix, answer)) } }
+    /// Requests whose text contains `part` are counted from now on, from 0.
+    func count(_ part: String) { queue.sync { counted[part] = 0 } }
+    func counts(of part: String) -> Int { queue.sync { counted[part] ?? 0 } }
     /// The network is back.
     func restore() { queue.sync { isCut = false; refused = []; failing = []; delayed = [] } }
     func stop() { queue.sync { closeAll(); listener.cancel() } }
@@ -84,6 +88,10 @@ final class CuttableProxy {
         from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isDone, error in
             guard let self else { return }
             if isRequest, let data, refused.contains(where: { data.range(of: Data($0.utf8)) != nil }) { refusedCount += 1; close(id); return }
+            if isRequest, let data, !counted.isEmpty {
+                let text = String(decoding: data, as: UTF8.self)
+                for part in counted.keys { counted[part, default: 0] += text.components(separatedBy: part).count - 1 }
+            }
             if isRequest, let data, failing.contains(where: { data.range(of: Data($0.utf8)) != nil }) {
                 let body = #"{"errcode":"M_UNKNOWN","error":"the test's proxy"}"#
                 let answer = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"

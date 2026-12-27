@@ -34,6 +34,8 @@ extension ChatSession {
             return events
         }, eventTime: { [weak self] roomID, eventID in
             guard let self else { return nil }
+            // The receipt on the join of a room not read yet (InviteReceipts): the marks know its time.
+            if let room = ChatNewsStore.shared.rooms[roomID], room.joinEvent == eventID, let joined = room.joined { return joined }
             do {
                 let data = try await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(eventID))")
                 let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]

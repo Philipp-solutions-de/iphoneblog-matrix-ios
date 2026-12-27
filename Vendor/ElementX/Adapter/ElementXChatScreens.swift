@@ -60,6 +60,7 @@ final class ElementXChatScreens: ChatScreenProviding {
         // The last account's read state, on disk and in memory (ios#378, ios#412).
         ReadState.shared.forgetAll()
         ReadSender.forgetAll()
+        ChatNewsLoader.forgetJoins()
         ChatNewsStore.shared.forget()
         ChatThreadSeen.forgetAll()
         // Signed out: no flag of the last account stays, and nothing writes for it.

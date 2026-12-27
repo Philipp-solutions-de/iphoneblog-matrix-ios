@@ -413,6 +413,24 @@ one waits while a thread mention in the room is unread, because it would mark th
 does not take the server's counts instead: they follow push rules, and the app turns
 `.m.rule.message` off for members who want no message pushes.
 
+**An invitation does not count as something new** (ios#571). For Synapse it is a notification of
+the room, and in a room this account never read, the push's number and, once summed, the room's
+own count hold it. The app leaves one private unthreaded receipt on this account's join
+(`InviteReceipts`), where Synapse starts to count in a room without one and where the marks start
+too, so nothing after the join is read. It goes out once per room, after the marks' first requests.
+Synapse says what came before the join only with a timeline event, not with the room's state: with
+more posts since than the marks load first, one `/context` request asks for it.
+Where posts came before it, a second one follows after Synapse's next summing: Synapse keeps the
+count it gave out until the room's next post or receipt. While the app is closed after the join, the
+icon keeps the push's number until the app has run once.
+
+**A new name or picture is not a join** (ios#599). Both are member events, and nothing from before the
+join counts as new. Synapse says what was before such an event only for one of the timeline; for an
+older one, from the room's state, just that something was (`replaces_state` without `prev_content`).
+`ChatNewsFeed` takes that one for the join for the time being (`wasInvited` nil) and asks (`/context`,
+which does say it) only where the answer decides something: not everything up to that event is read.
+The answer never changes, so the device keeps it per member event (`chatkit.joins`) until sign-out.
+
 **The timeline shows no one else's read receipts:** no avatars under the newest message and no
 "Gelesen von" (Philip, 2026-11-20; the website shows none). The app's own receipts go out as
 before, public: Element X ties both to `sharePresence`, so only the display is cut

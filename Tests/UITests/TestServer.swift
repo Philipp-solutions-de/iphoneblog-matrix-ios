@@ -455,6 +455,13 @@ struct TestServer {
         _ = try Self.call(base, "/_matrix/client/v3/join/\(Self.encode(room))", method: "POST", token: token, body: [:])
     }
 
+    /// This account's join in the room, while it has the name it joined with.
+    func joinEvent(in room: String) throws -> String {
+        let event = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/state/m.room.member/\(Self.encode(userID))?format=event",
+                                  method: "GET", token: token, body: nil)
+        return try XCTUnwrap(event["event_id"] as? String, "not in the room")
+    }
+
     /// Leaves a room (ios#556: what a left room leaves behind).
     func leave(_ room: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/leave", method: "POST", token: token, body: [:])
