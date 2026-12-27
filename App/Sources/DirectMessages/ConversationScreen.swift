@@ -18,6 +18,8 @@ struct ConversationScreen: View {
     @ObservedObject var router: Router
     /// On the iPad's card, which has no bar: what the card lifts its content by (CardChat).
     var card: CGFloat?
+    /// On a card, over a list: the way back stands before the name. "Für dich" has its list beside it.
+    var goesBack = false
     @ObservedObject private var steps = ChatSteps.shared
     @State private var focused: String?
     @State private var confirmsLeaving = false
@@ -29,6 +31,7 @@ struct ConversationScreen: View {
             if let card {
                 VStack(spacing: 0) {
                     HStack {
+                        if goesBack { PageBackButton(id: "direct.back") }
                         title
                         Spacer()
                         menu.font(.system(size: 20))
@@ -39,6 +42,7 @@ struct ConversationScreen: View {
                     timeline
                 }
                 .background(Theme.background)
+                .background { if goesBack { InteractiveBackSwipe() } }
                 .modifier(CardChat(cardLift: card))
             } else {
                 timeline

@@ -30,7 +30,7 @@ final class DirectMessagesNotOnUITests: DirectMessagesTestCase {
             let asked = try roomsAsked(log, from: offset, by: rig.member.userID)
             XCTAssertEqual(asked.count, 1, "start \(start): asked more than once:\n" + asked.joined(separator: "\n"))
             XCTAssertTrue(asked.allSatisfy { $0.contains(" 400 \"POST") || $0.contains(" 403 \"POST") }, "a room was made:\n" + asked.joined(separator: "\n"))
-            XCTAssertFalse(tab("Direkt", app).exists || find(app, "one.direct").exists, "a way in to \"Direkt\"")
+            XCTAssertFalse(find(app, "foyer.direct").exists || find(app, "one.direct").exists, "a way in to \"Direkt\"")
             attach(app, "dm-not-on-\(start)")
             if RedDotsRig.isPad { try expectTheWholeBar(app) }
         }

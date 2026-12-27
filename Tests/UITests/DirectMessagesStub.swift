@@ -7,7 +7,13 @@ final class DirectMessagesStub {
 
     private let rig: RedDotsRig
     private let lock = NSLock()
-    private let enabled: Bool
+    /// The server's word on whether they are on; `none`: an error, no word at all.
+    enum Word { case on, off, none }
+    private var says: Word
+    var word: Word {
+        get { locked { says } }
+        set { locked { says = newValue } }
+    }
     private var refusal: (status: Int, json: [String: Any])?
     private var requests: [[String: Any]] = []
     /// The rooms in which someone waits for a yes.
@@ -15,7 +21,7 @@ final class DirectMessagesStub {
 
     init(_ rig: RedDotsRig, enabled: Bool = true) {
         self.rig = rig
-        self.enabled = enabled
+        says = enabled ? .on : .off
     }
 
     func attach(to proxy: CuttableProxy) {
@@ -83,7 +89,11 @@ final class DirectMessagesStub {
             return .init(status: 400, json: ["errcode": "M_UNSUPPORTED_ROOM_VERSION"])
         }
         locked { requests.append(request) }
-        guard enabled else { return .init(status: 403, json: ["errcode": "M_FORBIDDEN"]) }
+        switch word {
+        case .on: break
+        case .off: return .init(status: 403, json: ["errcode": "M_FORBIDDEN"])
+        case .none: return .init(status: 500)
+        }
         let noText = CuttableProxy.Answer(status: 400, json: ["errcode": "DE.IPHONEBLOG.DM_TEXT", "text": 140, "lapse_days": 14, "again_days": 30])
         guard let to = request["to"] as? String else { return noText }
         if let refusal = locked({ refusal }) { return .init(status: refusal.status, json: refusal.json) }

@@ -645,11 +645,12 @@ final class RouterTests: XCTestCase {
 
                 let pad = talks(wide: true)
                 pad.open(place, from: origin)
-                XCTAssertEqual(pad.tab, .direct)
-                XCTAssertTrue(pad.hasDirects, "a tab that is not in the bar")
-                XCTAssertEqual(pad.places.directSelection, .conversation("!talk", eventID: event))
+                XCTAssertEqual(pad.tab, .foyer)
+                XCTAssertEqual(pad.places.foyerSelection, .directs)
+                XCTAssertEqual(pad.places.foyerPath, [.direct(.conversation("!talk", eventID: event))])
+                XCTAssertEqual(pad.places.chatPath, [])
                 XCTAssertTrue(pad.isOnScreen(roomID: "!talk", threadRootEventID: nil))
-                pad.tab = .foyer
+                pad.tab = .threads
                 XCTAssertFalse(pad.isOnScreen(roomID: "!talk", threadRootEventID: nil), "read behind another tab")
             }
         }
@@ -657,14 +658,18 @@ final class RouterTests: XCTestCase {
 
     /// A row of "Für dich" opens it on top of that list, so back returns there.
     func testARowOfFuerDichOpensAConversationThere() {
-        let router = talks()
-        router.tab = .forYou
-        router.open(.room("!talk"), from: .forYou)
-        XCTAssertEqual(router.tab, .forYou)
-        XCTAssertEqual(router.places.forYouPath, [.room("!talk")])
-        XCTAssertEqual(router.places.chatPath, [])
-        router.closeConversation("!talk")
-        XCTAssertEqual(router.places.forYouPath, [])
+        for wide in [false, true] {
+            let router = talks(wide: wide)
+            if wide { router.chooseInFoyer(.room("!a")) }
+            router.tab = .forYou
+            router.open(.room("!talk"), from: .forYou)
+            XCTAssertEqual(router.tab, .forYou)
+            XCTAssertEqual(router.places.forYouPath, [.room("!talk")])
+            XCTAssertEqual(router.places.chatPath, [])
+            XCTAssertEqual(router.places.foyerSelection, wide ? .room("!a") : nil, "the Foyer moved behind \"Für dich\"")
+            router.closeConversation("!talk")
+            XCTAssertEqual(router.places.forYouPath, [])
+        }
     }
 
     /// The tile, a row, and a push for the conversation already open: it does not stack twice.
@@ -678,6 +683,47 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.places.chatPath, [.directs, .direct(.conversation("!talk", eventID: "$m"))])
         router.closeConversation("!talk")
         XCTAssertEqual(router.places.chatPath, [.directs])
+    }
+
+    /// The same over the row in the Foyer's sidebar; a tap on the row leads back to the list.
+    func testDirektInTheFoyer() {
+        let router = talks(wide: true)
+        router.tab = .foyer
+        router.openDirects()
+        XCTAssertEqual(router.places.foyerSelection, .directs)
+        router.openDirect(.conversation("!talk", eventID: nil))
+        XCTAssertEqual(router.places.foyerPath, [.direct(.conversation("!talk", eventID: nil))])
+        router.open(.message(roomID: "!talk", eventID: "$m"), from: .outside)
+        XCTAssertEqual(router.places.foyerPath, [.direct(.conversation("!talk", eventID: "$m"))])
+        router.openDirects()
+        XCTAssertEqual(router.places.foyerPath, [])
+        XCTAssertFalse(router.isOnScreen(roomID: "!talk", threadRootEventID: nil))
+        router.openDirect(.conversation("!talk", eventID: nil))
+        router.closeConversation("!talk")
+        XCTAssertEqual(router.places.foyerSelection, .directs)
+        XCTAssertEqual(router.places.foyerPath, [])
+    }
+
+    /// A room before "Direkt" and one after it: "Direkt" is no last room, and leaves nothing on the next.
+    func testARoomBeforeAndAfterDirektInTheFoyer() {
+        let router = talks(wide: true)
+        router.tab = .foyer
+        router.chooseInFoyer(.room("!a"))
+        let thread = Router.ThreadRoute(roomID: "!a", rootEventID: "$root")
+        router.places.foyerThread = thread
+        router.openDirects()
+        XCTAssertNil(router.places.foyerThread, "a room's thread beside \"Direkt\"")
+        XCTAssertEqual(router.currentRoomID, "!a")
+        router.openDirect(.conversation("!talk", eventID: nil))
+        XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: nil), "read under a conversation")
+        router.chooseInFoyer(.room("!b"))
+        XCTAssertEqual(router.places.foyerPath, [])
+        XCTAssertTrue(router.isOnScreen(roomID: "!b", threadRootEventID: nil))
+        // A thread linked in a conversation opens over its room, not over or beside the conversation.
+        router.openDirect(.conversation("!talk", eventID: nil))
+        router.open(.thread(thread))
+        XCTAssertEqual(router.places.foyerSelection, .room("!a"))
+        XCTAssertEqual(router.places.foyerPath, [.thread(thread)])
     }
 
     /// There are no threads in a conversation: a push for a reply in one opens the conversation.
@@ -709,70 +755,107 @@ final class RouterTests: XCTestCase {
 
     func testAnAnsweredRequestOnTheIPad() {
         let router = talks(wide: true)
+        router.tab = .foyer
+        router.openDirects()
+        router.openDirect(.requests)
+        XCTAssertTrue(router.showsRequests)
         router.openDirect(.request("r2"))
+        XCTAssertFalse(router.showsRequests, "seen behind an open card")
         router.replaceRequest(with: nil)
-        XCTAssertEqual(router.places.directSelection, .requests)
+        XCTAssertEqual(router.places.foyerPath, [.direct(.requests)])
+        // Answered while the reader is elsewhere: no tab comes to the front.
+        router.tab = .forYou
         router.replaceRequest(with: "!talk")
-        XCTAssertEqual(router.places.directSelection, .conversation("!talk", eventID: nil))
+        XCTAssertEqual(router.places.foyerPath, [.direct(.conversation("!talk", eventID: nil))])
+        XCTAssertEqual(router.tab, .forYou)
+        router.tab = .foyer
+        router.chooseInFoyer(.room("!a"))
+        router.replaceRequest(with: nil)
+        XCTAssertEqual(router.places.foyerSelection, .room("!a"), "nothing to replace")
     }
 
-    /// The iPad's tab and the iPhone's tile are one place: turning the iPad keeps what is open there.
+    /// The Foyer's row and #one's tile are one place: a window that turns into the other layout and
+    /// back keeps what is open there, and the room from before is the last one still.
     func testDirektTurnsWithTheIPad() {
-        let talk = Router.DirectRoute.conversation("!talk", eventID: nil)
-        for (open, path) in [(nil, [.directs]), (talk, [.directs, .direct(talk)]), (.requests, [.directs, .direct(.requests)]),
-                             (.request("r"), [.directs, .direct(.requests), .direct(.request("r"))])] as [(Router.DirectRoute?, [Router.ChatRoute])] {
+        let talk = Router.ChatRoute.direct(.conversation("!talk", eventID: nil))
+        for path in [[], [talk], [.direct(.requests)], [.direct(.requests), .direct(.request("r"))]] as [[Router.ChatRoute]] {
             let router = talks(wide: true)
-            router.hasDirects = true
+            router.tab = .foyer
+            router.chooseInFoyer(.room("!a"))
             router.openDirects()
-            if let open { router.openDirect(open) }
+            for case .direct(let step) in path { router.openDirect(step) }
             router.wide = false
             XCTAssertEqual(router.tab, .chat)
-            XCTAssertEqual(router.places.chatPath, path)
-            XCTAssertEqual(router.isOnScreen(roomID: "!talk", threadRootEventID: nil), open == talk)
-            XCTAssertEqual(router.showsRequests, open == .requests)
+            XCTAssertEqual(router.places.chatPath, [.directs] + path)
+            XCTAssertNil(router.places.foyerSelection, "open in both layouts")
+            XCTAssertEqual(router.isOnScreen(roomID: "!talk", threadRootEventID: nil), path == [talk])
+            XCTAssertEqual(router.showsRequests, path == [.direct(.requests)])
             router.wide = true
-            XCTAssertEqual(router.tab, .direct)
-            XCTAssertEqual(router.places.directSelection, open)
+            XCTAssertEqual(router.tab, .foyer)
+            XCTAssertEqual(router.places.foyerSelection, .directs)
+            XCTAssertEqual(router.places.foyerPath, path)
             XCTAssertEqual(router.places.chatPath, [], "still open under #one")
+            XCTAssertEqual(router.isOnScreen(roomID: "!talk", threadRootEventID: nil), path == [talk])
+            XCTAssertEqual(router.currentRoomID, "!a")
         }
+        // Closed in the iPhone's layout: the Foyer opens the last room, not "Direkt" again.
+        let closed = talks(wide: true)
+        closed.tab = .foyer
+        closed.chooseInFoyer(.room("!a"))
+        closed.openDirects()
+        closed.wide = false
+        closed.places.chatPath = []
+        closed.wide = true
+        closed.openFirstFoyerRoom(in: [.init(id: "!b", name: "b", topic: nil, locked: false), .init(id: "!a", name: "a", topic: nil, locked: false)])
+        XCTAssertEqual(closed.places.foyerSelection, .room("!a"))
         // From another tab nothing comes to the front.
         let router = talks()
-        router.hasDirects = true
-        router.openDirect(talk)
+        router.openDirect(.conversation("!talk", eventID: nil))
         router.tab = .forYou // not the Blog: the first wide layout of a launch opens the Mediathek for it
         router.wide = true
         XCTAssertEqual(router.tab, .forYou)
-        XCTAssertEqual(router.places.directSelection, talk)
+        XCTAssertEqual(router.places.foyerPath, [talk])
     }
 
-    /// On and off while the app runs: the tab in front stays, but for "Direkt" itself.
+    /// On and off while the app runs: the tab in front stays, and what is open under "Direkt" goes.
     func testDirectMessagesComeAndGo() {
         for tab in [Router.Tab.blog, .foyer, .threads, .forYou, .mediathek] {
             let router = talks(wide: true)
+            router.chooseInFoyer(.room("!a"))
             router.tab = tab
             router.hasDirects = true
-            XCTAssertEqual(router.tab, tab)
             router.hasDirects = false
             XCTAssertEqual(router.tab, tab)
+            XCTAssertEqual(router.places.foyerSelection, .room("!a"))
         }
-        let pad = talks(wide: true)
-        pad.openDirect(.requests)
-        pad.tabBeforeSearch = .direct
-        pad.hasDirects = false
-        XCTAssertEqual(pad.tab, .foyer)
-        XCTAssertEqual(pad.tabBeforeSearch, .foyer, "back from the search to a tab that is gone")
-        XCTAssertNil(pad.places.directSelection)
-        let phone = talks()
-        phone.openDirect(.requests)
-        phone.hasDirects = true
-        phone.hasDirects = false
-        XCTAssertEqual(phone.places.chatPath, [])
-        XCTAssertEqual(phone.tab, .chat)
+        for wide in [true, false] {
+            let router = talks(wide: wide)
+            router.hasDirects = true
+            if wide { router.chooseInFoyer(.room("!a")) }
+            router.openDirect(.conversation("!talk", eventID: nil))
+            router.hasDirects = false
+            XCTAssertEqual(router.tab, wide ? .foyer : .chat)
+            XCTAssertEqual(router.places, Router.Places(), "still open")
+            XCTAssertFalse(router.isOnScreen(roomID: "!talk", threadRootEventID: nil))
+            guard wide else { continue }
+            // The Foyer opens the room from before (FoyerTab asks for it once nothing is open).
+            router.openFirstFoyerRoom(in: [.init(id: "!b", name: "b", topic: nil, locked: false), .init(id: "!a", name: "a", topic: nil, locked: false)])
+            XCTAssertEqual(router.places.foyerSelection, .room("!a"))
+        }
     }
 
-    func testDirektAsTheLastTab() {
-        XCTAssertEqual(Router.launchTab(saved: .direct, wide: true, member: true, directs: true), .direct)
-        XCTAssertEqual(Router.launchTab(saved: .direct, wide: true, member: true), .foyer, "not in the bar yet")
-        XCTAssertEqual(Router.launchTab(saved: .direct, wide: false, member: true, directs: true), .chat)
+    /// One beta had "Direkt" as a tab and kept it as the last one: the Foyer, on the iPhone #one.
+    func testDirektAsTheLastTab() throws {
+        for (wide, tab) in [(true, Router.Tab.foyer), (false, .chat)] {
+            let name = "direkt-last-tab-\(wide)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            defaults.set("direct", forKey: Router.lastTabKey)
+            let router = Router(defaults: defaults, remembersTab: true)
+            router.isMember = true
+            router.wide = wide
+            router.openSignedInLaunch()
+            XCTAssertEqual(router.tab, tab)
+        }
     }
 }

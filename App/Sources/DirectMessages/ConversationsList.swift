@@ -52,7 +52,7 @@ struct ConversationsList: View {
     let session: ChatSession
     @ObservedObject var direct: DirectMessages
     @ObservedObject var model: ForYouModel
-    @ObservedObject var router: Router
+    let router: Router
     @ObservedObject private var rooms: RoomListModel
     @ObservedObject private var steps = ChatSteps.shared
 
@@ -112,7 +112,7 @@ struct ConversationsList: View {
                 if direct.hasNewRequest { NewsDot() }
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink3)
             }
-            .modifier(EntryRow(isOpen: isRequestOpen))
+            .modifier(EntryRow())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -123,22 +123,6 @@ struct ConversationsList: View {
     }
 
     private var asking: String { DirectMessagesTexts.asking(direct.requests.map { direct.name(of: $0.from) }) }
-
-    private var isRequestOpen: Bool {
-        guard router.wide else { return false }
-        return switch router.places.directSelection {
-        case .requests?, .request?: true
-        default: false
-        }
-    }
-
-    private func isOpen(_ entry: ConversationEntry) -> Bool {
-        guard router.wide else { return false }
-        switch router.places.directSelection {
-        case .conversation(let id, _)?, .sent(let id)?: return id == entry.id
-        default: return false
-        }
-    }
 
     private func row(_ entry: ConversationEntry) -> some View {
         let isTalk = entry.kind == .conversation
@@ -175,13 +159,13 @@ struct ConversationsList: View {
                     }
                 }
             }
-            .modifier(EntryRow(isOpen: isOpen(entry)))
+            .modifier(EntryRow())
         }
         .buttonStyle(.plain)
         .contextMenu { if isTalk { menu(entry, step: step) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(entry, step: step))
-        .accessibilityAddTraits(isOpen(entry) ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(isTalk ? "conversations.row" : "conversations.waiting")
     }
 
@@ -213,15 +197,11 @@ struct ConversationsList: View {
     }
 }
 
-/// The spacing of a row, and the teal ground of the one open beside the list (iPad).
 private struct EntryRow: ViewModifier {
-    let isOpen: Bool
-
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, Theme.Space.page)
             .padding(.vertical, 10)
-            .background(isOpen ? Theme.teal.opacity(0.14) : .clear)
             .contentShape(Rectangle())
     }
 }
