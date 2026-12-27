@@ -99,6 +99,8 @@ final class ReadingRuleTableTests: XCTestCase {
         .init(row: "A3 the same, then up and back", list: .init(new: 60, opensAt: .firstNew), reads: 160,
               steps: [.lands, .rest, .drag(-400), .slips(-3000), .rest, .dragUpAndBack(400)]),
         .init(row: "A3 the reader flings past all of them", list: .init(new: 60, opensAt: .firstNew), reads: 160, steps: [.lands, .rest, .drag(-3000)]),
+        .init(row: "A5 opened at the end, and a tug before the first look", list: .init(new: 60), reads: 0, steps: [.drag(10)]),
+        .init(row: "A5 the same, then up and back", list: .init(new: 60), reads: 160, steps: [.drag(10), .dragUpAndBack(400)]),
         .init(row: "A6 60 come while the reader is further up, and they scroll down past them", list: .init(new: 5), reads: 165, steps: [.rest, .drag(300), .comes(60), .rest, .drag(-3000)]),
         .init(row: "A6 further up, new ones come", list: .init(new: 5), reads: 105, steps: [.rest, .drag(300), .comes(3), .rest]),
         .init(row: "A7 the button to the end", list: .init(new: 60, opensAt: .firstNew), reads: 160, steps: [.lands, .rest, .button, .rest]),
