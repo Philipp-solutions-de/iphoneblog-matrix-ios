@@ -10,6 +10,8 @@ final class UnansweredListUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = true
+        // Für dich: the thread is looked for once it is read, and then stands below everything unread.
+        TestServer.startWithAllRead()
     }
 
     func testNeverAnswered() throws {
