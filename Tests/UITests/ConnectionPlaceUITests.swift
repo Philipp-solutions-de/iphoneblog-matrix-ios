@@ -252,6 +252,10 @@ final class ConnectionPlaceUITests: XCTestCase {
         let jump = app.buttons["room.jumpToEnd"].firstMatch
         let isAtTheEnd = { (self.frame(newest, app)?.maxY ?? .infinity) <= self.composer(place, app).frame.minY }
         XCTAssertTrue(waitUntil(timeout: 30) { jump.exists || isAtTheEnd() }, "\(place): neither at the first new message nor at the end")
+        // Opened before the server had named the first new message, it stands at the end under "Zum ersten Neuen" and
+        // goes there by itself once the answer is here (ios#587). Until then the end is not where it rests.
+        let late = app.buttons.matching(identifier: "room.firstNew")
+        _ = waitUntil(timeout: 30) { late.count == 0 }
         sleep(4) // the light on the first new message has faded, the list stands still
         if jump.exists { jump.tap() }
         XCTAssertTrue(waitUntil(timeout: 30, isAtTheEnd),
