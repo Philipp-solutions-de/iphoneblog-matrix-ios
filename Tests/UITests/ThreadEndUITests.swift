@@ -89,6 +89,9 @@ final class ThreadEndUITests: XCTestCase {
     /// 40 replies, all read, in "Für dich" because one of them names the reader.
     private func longThread(pictureAfter: Int? = nil) throws -> (XCUIApplication, XCUIElement, String, String) {
         guard !room.isEmpty else { throw XCTSkip("no test homeserver configured") }
+        // The thread is read and stands below everything unread, and the list builds only the rows
+        // near the screen: what earlier tests left unread would push it out of reach.
+        TestServer.startWithAllRead()
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         defer { me.signOut(); anna.signOut() }
         let label = "Ende \(Int.random(in: 10000...99999))"
