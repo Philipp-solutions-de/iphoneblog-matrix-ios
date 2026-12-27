@@ -17,6 +17,9 @@ final class PreviewPage {
         picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).pngData { context in
             UIColor.systemTeal.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+            // Apple's loader leaves out a picture of one colour only.
+            UIColor.white.setFill()
+            for x in stride(from: 0, to: 600, by: 100) { context.fill(CGRect(x: x, y: 0, width: 30, height: 400)) }
         }
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
