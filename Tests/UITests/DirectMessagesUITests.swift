@@ -401,7 +401,9 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         func find(_ node: XCUIElementSnapshot, _ cell: CGRect?) -> CGRect? {
             let cell = node.elementType == .cell ? node.frame : cell
             if let cell, cell.height > 0, [node.label, node.value as? String ?? ""].contains(where: { $0.contains(text) }) { return cell }
-            return node.children.lazy.compactMap { find($0, cell) }.first
+            // Not `lazy.compactMap(…).first`: that looks twice for what it finds, on every level again.
+            for child in node.children { if let found = find(child, cell) { return found } }
+            return nil
         }
         return find(try app.snapshot(), nil)
     }
