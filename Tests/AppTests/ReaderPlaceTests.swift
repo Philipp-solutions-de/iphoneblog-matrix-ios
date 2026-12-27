@@ -261,8 +261,8 @@ final class ReaderPlaceTests: XCTestCase {
     // MARK: A message comes while rows come on screen
 
     /// How the rows on screen are drawn, commit by commit, for a second after `change`: how far two lie over each
-    /// other at most, whether they still do at the end, how often one was on its way to its place, and how far the
-    /// reader's message was drawn from its own.
+    /// other at most, whether they still do at the end, how often one slid to its place, and how far the reader's
+    /// message was drawn from its own: infinitely far when it was not there, at the start or later.
     private func drawn(reader: Int? = nil, _ change: () -> Void) async throws -> (over: CGFloat, atTheEnd: CGFloat, onTheirWay: Int, moved: CGFloat) {
         var over: CGFloat = 0, last: CGFloat = 0, onTheirWay = 0, moved: CGFloat = 0
         // Above the screen's bottom edge, as drawn; a new cell has no drawn layer before its first commit.
@@ -272,12 +272,15 @@ final class ReaderPlaceTests: XCTestCase {
         }
         let place = distance()
         let look = { [unowned self] in
-            if let place { moved = max(moved, distance().map { abs($0 - place) } ?? .infinity) }
-            let rows = table.subviews.filter { $0 is TimelineItemCell && !$0.isHidden }.compactMap { cell in cell.layer.presentation().map { (now: $0.frame, goal: cell.frame) } }
+            if reader != nil { moved = max(moved, place.flatMap { place in distance().map { abs($0 - place) } } ?? .infinity) }
+            let rows = table.subviews.filter { $0 is TimelineItemCell && !$0.isHidden }.compactMap { cell in
+                cell.layer.presentation().map { (now: $0.frame, goal: cell.frame, slides: (cell.layer.animationKeys() ?? []).contains { $0.hasPrefix("position") }) }
+            }
                 .filter { $0.now.height > 0 && $0.now.intersects(table.bounds) }.sorted { $0.now.minY < $1.now.minY }
             last = zip(rows, rows.dropFirst()).map { $0.now.maxY - $1.now.minY }.max() ?? 0
             over = max(over, last)
-            if rows.contains(where: { abs($0.now.minY - $0.goal.minY) > 1 }) { onTheirWay += 1 }
+            // A look can fall between the layout and its commit: there a row is off its place without sliding.
+            if rows.contains(where: { $0.slides && abs($0.now.minY - $0.goal.minY) > 1 }) { onTheirWay += 1 }
         }
         let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true, 2_000_002) { _, _ in
             MainActor.assumeIsolated { look() }
@@ -363,17 +366,21 @@ final class ReaderPlaceTests: XCTestCase {
     /// is held, and nothing slides.
     func testAMessageSlidesInOnlyAtTheEnd() async throws {
         try await read(at: .end)
-        let end = table.contentOffset.y
+        // Not where the list rests: that is a point past its end.
+        let end = -table.adjustedContentInset.top
         for (number, away) in [(181, 0.0), (182, 79), (183, 81), (184, 200)] {
             table.contentOffset.y = end + away
             try await wait()
-            let seen = try await drawn { store.show(Array(101...number), lines: short(101...number), block: 101) }
+            XCTAssertEqual(table.contentOffset.y, end + away, accuracy: away == 0 ? 1 : 0.5) // the list goes on from 0 to -1
+            let seen = try await drawn(reader: try place().number) { store.show(Array(101...number), lines: short(101...number), block: 101) }
             XCTAssertEqual(table.numberOfRows(inSection: 1), number - 100)
             if away < 80 {
                 XCTAssertGreaterThan(seen.onTheirWay, 0, "\(away) points from the end the message did not slide in")
             } else {
                 XCTAssertEqual(seen.onTheirWay, 0, "\(away) points from the end rows slid")
             }
+            // At the end the new message pushes the others up.
+            if away > 0 { XCTAssertLessThanOrEqual(seen.moved, 2, "\(away) points from the end the reader's message was drawn elsewhere") }
             XCTAssertLessThanOrEqual(seen.over, 1, "\(away) points from the end rows lay over each other")
         }
     }
