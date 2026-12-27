@@ -62,7 +62,7 @@ extension ChatSession {
                 return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             }
             guard round < Self.serverCountsTries, !Task.isCancelled, !stopped else { return nil }
-            wait = Self.serverCountsRetry(after: apiPause.until.timeIntervalSinceNow, previous: wait)
+            wait = Self.serverCountsRetry(after: apiPause.end(for: RequestPause.address("GET", path)).timeIntervalSinceNow, previous: wait)
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return nil }
         }
