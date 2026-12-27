@@ -22,7 +22,18 @@ final class DirectMessagesServerUITests: DirectMessagesTestCase {
             return Person(login: "dm\(number)", name: try XCTUnwrap(server.displayName()), server: server)
         }
         addTeardownBlock { @MainActor in XCUIApplication().terminate() }
-        return (try person(number * 2 - 1), try person(number * 2))
+        let pair = (asker: try person(number * 2 - 1), asked: try person(number * 2))
+        // A repeat starts as the first try did: nobody blocked.
+        for one in [pair.asker, pair.asked] { try one.server.setAccountData("m.ignored_user_list", ["ignored_users": [String: Any]()]) }
+        return pair
+    }
+
+    /// Their conversation, with nothing unread from a try before.
+    private func conversation(_ asker: Person, _ asked: Person) throws -> String {
+        let room = try asker.server.askOnServer(asked.server.userID, text: "Hallo?")
+        try asked.server.join(room)
+        try asked.server.readToNewest(in: room, isPrivate: true)
+        return room
     }
 
     /// The app, signed in as this person.
@@ -143,8 +154,7 @@ final class DirectMessagesServerUITests: DirectMessagesTestCase {
 
     func testABlockedPersonIsNoLongerHeard() throws {
         let (asker, asked) = try pair(3)
-        let room = try asker.server.askOnServer(asked.server.userID, text: "Hallo?")
-        try asked.server.join(room)
+        let room = try conversation(asker, asked)
         try asker.server.send("Bist du da?", in: room)
         let app = launch(asked, ["IPHONEBLOG_START_PROFILE": asker.server.userID])
         let block = app.buttons["profile.block"]
@@ -168,8 +178,7 @@ final class DirectMessagesServerUITests: DirectMessagesTestCase {
     /// server still counts the message from before.
     func testABlockFromElsewhereTakesTheNumber() throws {
         let (asker, asked) = try pair(6)
-        let room = try asker.server.askOnServer(asked.server.userID, text: "Hallo?")
-        try asked.server.join(room)
+        let room = try conversation(asker, asked)
         try asker.server.send("Bist du da?", in: room)
         let app = launch(asked)
         expectBadges(app, "foryou=1 icon=1 direct=1", "a message", timeout: 120)
@@ -194,8 +203,7 @@ final class DirectMessagesServerUITests: DirectMessagesTestCase {
     /// And with the conversation open: the blocked one's messages go, one's own and the field stay.
     func testABlockFromElsewhereLeavesTheOpenConversation() throws {
         let (asker, asked) = try pair(8)
-        let room = try asker.server.askOnServer(asked.server.userID, text: "Hallo?")
-        try asked.server.join(room)
+        let room = try conversation(asker, asked)
         try asker.server.send("Bist du da?", in: room)
         try asked.server.send("Ja, gerade eben.", in: room)
         let app = launch(asked)
