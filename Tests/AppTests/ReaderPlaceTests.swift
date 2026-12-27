@@ -1,4 +1,5 @@
 @testable import IBChatKit
+import MatrixRustSDK
 import SwiftUI
 import UIKit
 import XCTest
@@ -21,9 +22,17 @@ final class ReaderPlaceTests: XCTestCase {
 
         /// One update of the timeline, oldest first. A number in `lines` has that many lines; else every
         /// third has nine, and the others one. From `block` on they are one sender's in a row: only the
-        /// first has the name and the picture, the others are about half as tall.
-        func show(_ messages: [Int], lines: [Int: Int] = [:], block: Int = .max, switching: Bool = false, loading: Bool = false, loadingNewer: Bool = false) {
+        /// first has the name and the picture, the others are about half as tall. `yes`: in a conversation of
+        /// two, the yes to the request.
+        func show(_ messages: [Int], lines: [Int: Int] = [:], block: Int = .max, yes: Int? = nil, switching: Bool = false, loading: Bool = false,
+                  loadingNewer: Bool = false) {
             var rows: [RoomTimelineItemProtocol] = messages.map { number in
+                if number == yes {
+                    return EmoteRoomTimelineItem(id: .event(uniqueID: .init("row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
+                                                 timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(number)), isOutgoing: false,
+                                                 isEditable: false, canBeRepliedTo: true, sender: .init(id: "@anna:example.org"),
+                                                 content: .init(body: "hat deine Anfrage angenommen."))
+                }
                 let count = lines[number] ?? (number.isMultiple(of: 3) ? 9 : 1)
                 return TextRoomTimelineItem(id: .event(uniqueID: .init("row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
                                             timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(number)), isOutgoing: false,
@@ -468,6 +477,96 @@ final class ReaderPlaceTests: XCTestCase {
         measureAll()
         try await wait(1)
         XCTAssertEqual(try XCTUnwrap(top(of: next), "the next message is gone"), before, accuracy: 2)
+    }
+
+    // MARK: A conversation of two
+
+    /// The yes to the request is a line in the middle, not a message with a name. It has an event of its own
+    /// and stays where it is as others load, so it holds the reader's place like any message.
+    func testTheYesToARequestHoldsThePlace() async throws {
+        try await conversation()
+        // The request, its first message, just off the screen.
+        table.contentOffset.y -= try XCTUnwrap(height(of: 101))
+        try await wait()
+        let first = try place().number
+        XCTAssertEqual(first, 102, "the yes is not the first on screen, so this proves nothing")
+        let old = try XCTUnwrap(height(of: 105))
+        try await stays("as a row grew") {
+            try grow(105, to: 15)
+            try await until("the row has grown") { height(of: 105) ?? 0 > old + 200 }
+        }
+        try await stays("as two messages came") {
+            store.show(Array(101...182), lines: short(101...182).merging([105: 15]) { $1 }, block: 103, yes: 102)
+            try await arrived(82)
+        }
+        try await stays("as they were measured") { measureAll() }
+    }
+
+    /// The app learns only after the messages that this is a conversation: the yes, until then somebody's
+    /// text with a name, becomes its line and has another height.
+    func testTheYesThatBecomesItsLineMovesNobody() async throws {
+        try await conversation(isKnown: false)
+        let old = try XCTUnwrap(height(of: 102))
+        XCTAssertEqual(try place().number, 101)
+        try await stays("as the yes became a line") {
+            know()
+            try await until("the yes is a line") { abs((height(of: 102) ?? old) - old) > 10 }
+        }
+    }
+
+    /// The way back ends at the request: the loading row above the reader goes as the first messages come.
+    func testTheStartOfAConversationMovesNobody() async throws {
+        try beAConversation()
+        addTeardownBlock { @MainActor in ChatConversations.shared.reset() }
+        know()
+        store.show(Array(103...180), lines: short(103...180), block: 103, switching: true, loading: true)
+        try await arrived(79)
+        try await scroll(to: .beginning)
+        try await stays("as the request came") {
+            store.show(Array(101...180), lines: short(101...180), block: 103, yes: 102)
+            try await arrived(80)
+        }
+        try await stays("as it was measured") { measureAll() }
+    }
+
+    /// The reader at the start of a conversation: the request (101), the yes (102), and 78 messages.
+    private func conversation(isKnown: Bool = true) async throws {
+        try beAConversation()
+        addTeardownBlock { @MainActor in ChatConversations.shared.reset() }
+        if isKnown { know() }
+        store.show(Array(101...180), lines: short(101...180), block: 103, yes: 102, switching: true)
+        try await arrived(80)
+        try await scroll(to: .beginning)
+    }
+
+    private func know() {
+        ChatConversations.shared.set(["!place:example.org": .init(name: "Anna", isWritable: true, theirYes: "Anna hat deine Anfrage angenommen.\nIhr könnt euch jetzt schreiben.",
+                                                                  myYes: "", yesID: "$102")])
+    }
+
+    /// The yes is one by its event's content, as the timeline's factory finds it.
+    private func beAConversation() throws {
+        let json = #"{"content":{"msgtype":"m.emote","body":"hat deine Anfrage angenommen.","de.iphoneblog.dm_accepted":true}}"#
+        try XCTSkipUnless(ChatConversations.isYes(json: json), "built without direct messages")
+        let item = EventTimelineItem(isRemote: true, eventOrTransactionId: .eventId(eventId: "$102"), sender: "@anna:example.org", senderProfile: .pending,
+                                     forwarder: nil, forwarderProfile: nil, isOwn: false, isEditable: false, content: .callInvite, reactions: [],
+                                     eventTypeRaw: nil, timestamp: 0, localSendState: nil, editSendState: nil, redactionSendState: nil,
+                                     redactionReason: nil, localCreatedAt: nil, readReceipts: [:], origin: nil, canBeRepliedTo: true, lazyProvider: Source(json))
+        ChatConversations.note(EventTimelineItemProxy(item: item, uniqueID: .init("row-102")))
+        XCTAssertTrue(ChatConversations.isYes("$102", in: "!place:example.org"))
+    }
+
+    private final class Source: LazyTimelineItemProvider, @unchecked Sendable {
+        private let json: String
+
+        init(_ json: String) {
+            self.json = json
+            super.init(noHandle: .init())
+        }
+
+        required init(unsafeFromHandle handle: UInt64) { fatalError("not from the SDK") }
+
+        override func debugInfo() -> EventTimelineItemDebugInfo { .init(model: "", originalJson: json, latestEditJson: nil) }
     }
 
     // MARK: Nothing pulls the reader back
