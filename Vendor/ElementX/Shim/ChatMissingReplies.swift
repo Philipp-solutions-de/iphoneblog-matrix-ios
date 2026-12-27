@@ -310,9 +310,11 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
                 while UIApplication.shared.applicationState == .background, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 guard !Task.isCancelled else { return }
                 self?.asked = self?.asked ?? .now
+                let signIn = ChatThreadActivity.shared.signIn
                 let fetched = await ChatThreadActivity.shared.fetchRepliers?(roomID, root)
-                guard let self, !isClosed, !Task.isCancelled else { return }
-                if let fetched { return await answered(fetched.log) }
+                // An answer for the account that has signed out meanwhile is none.
+                guard let self, !isClosed, !Task.isCancelled, signIn == ChatThreadActivity.shared.signIn else { return }
+                if let fetched { return await answered(fetched) }
                 hasFailed = true
                 try? await Task.sleep(for: min(Self.grace * round, .seconds(30)))
             }
@@ -368,13 +370,13 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     }
 
     /// The server has named them. Until the first new one is known too, the thread goes on waiting.
-    private func answered(_ replies: [ChatThreadCount.Reply]) async {
+    private func answered(_ fetched: ChatThreadActivity.Fetched) async {
         let wasIncomplete = isIncomplete
-        log = replies
+        log = fetched.log
         // Or nobody knew where the new ones begin when it opened (ios#564).
         let hasGap = wasIncomplete || !missing.isEmpty || ChatVisits.shared.visits[place]?.rule.arrival == .fallback
         if hasOwnItems { load() }
-        if hasGap { await findFirstNew() }
+        if hasGap { await findFirstNew(in: fetched) }
         guard !Task.isCancelled else { return }
         isAnswered = true
     }
@@ -382,8 +384,8 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
     /// To the first new reply, as when more comes than fits (ChatVisit.go). Not when the reader has
     /// touched the list, also not while this was asked, and not away from a reply a link named: there
     /// "Zum ersten Neuen" shows the way (C23). With nothing new that goes away.
-    private func findFirstNew() async {
-        let start = await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root)
+    private func findFirstNew(in fetched: ChatThreadActivity.Fetched) async {
+        let start = await ChatThreadActivity.shared.start(roomID: place.roomID, rootEventID: root, answer: fetched)
         guard !isClosed, !Task.isCancelled, ChatVisits.shared.visits[place] != nil else { return }
         if start == .end {
             _ = ChatVisits.shared.change(place) { $0.hasNothingNew() }

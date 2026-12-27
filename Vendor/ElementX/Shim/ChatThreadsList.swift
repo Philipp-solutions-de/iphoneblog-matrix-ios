@@ -49,7 +49,7 @@ final class ChatThreadActivity: ObservableObject {
     var fetchRepliers: ((String, String) async -> Fetched?)?
     private var fetched: [String: Int] = [:]
     /// Counts the sign-outs: an answer still on its way at one is not the next account's.
-    private var signIn = 0
+    private(set) var signIn = 0
     private var markChecked: [String: Date] = [:]
     /// The newest reply each thread's receipt was looked up for, for the badge (#275).
     private var markAskedFor: [String: Date] = [:]
@@ -182,20 +182,24 @@ final class ChatThreadActivity: ObservableObject {
 
     /// Where the thread opens: at the oldest new reply (issue 240). Its replies are
     /// fetched fresh, so one that came in since the row loaded counts, else the ones known. The
-    /// fetch gets two seconds; the thread should not wait longer to open.
-    func start(roomID: String, rootEventID: String) async -> ChatReadStart.Start {
+    /// fetch gets two seconds; the thread should not wait longer to open. With the server's `answer` at
+    /// hand nothing is fetched: asked again it could come too late, and then what the marks knew before
+    /// counted, "nothing new", and the thread's end read replies nobody had seen.
+    func start(roomID: String, rootEventID: String, answer: Fetched? = nil) async -> ChatReadStart.Start {
+        let asked = signIn
         _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
         let known = ChatNewsStore.shared.opening(roomID: roomID, root: rootEventID)
         if case .firstNew(let eventID) = known { return .at(eventID) }
         let key = Self.key(roomID, rootEventID)
-        var log = threads[key]?.replyLog, isFresh = false
-        if let fetchRepliers {
-            let asked = signIn
-            if let answer = await ChatOpeningWait.answer(within: .seconds(2), { await fetchRepliers(roomID, rootEventID) }), let result = answer,
-               asked == signIn {
-                log = result.log
-                isFresh = true
-                store(result, key: key)
+        var log = threads[key]?.replyLog, isFresh = false, fetched = answer
+        if fetched == nil, let fetchRepliers {
+            fetched = await ChatOpeningWait.answer(within: .seconds(2), { await fetchRepliers(roomID, rootEventID) }) ?? nil
+        }
+        if let fetched, asked == signIn {
+            log = fetched.log
+            isFresh = true
+            store(fetched, key: key)
+            if answer == nil {
                 _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
             }
         }
@@ -209,7 +213,9 @@ final class ChatThreadActivity: ObservableObject {
         case .unknown:
             // The first new reply lies before those fetched. The marks page back to it; just after a
             // launch they are still on their way.
-            return await ChatOpeningWait.answer(within: .seconds(4)) { await ChatReadStart.known(roomID: roomID, root: rootEventID) } ?? .notFound
+            return await ChatOpeningWait.answer(within: .seconds(4)) {
+                await ChatReadStart.known(roomID: roomID, root: rootEventID, hasNews: true)
+            } ?? .notFound
         }
     }
 
