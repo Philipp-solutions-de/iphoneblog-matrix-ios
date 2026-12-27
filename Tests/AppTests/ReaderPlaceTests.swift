@@ -321,7 +321,8 @@ final class ReaderPlaceTests: XCTestCase {
         XCTAssertTrue(table.isScrollAnimating, "the list does not glide there")
         try await until("the second jump has landed") { !table.isScrollAnimating && top(of: 130) != nil }
         let place = try XCTUnwrap(top(of: 130))
-        XCTAssertEqual(place + (height(of: 130) ?? 0) / 2, table.bounds.height / 2, accuracy: 2, "not in the middle")
+        let middle = table.convert(CGPoint(x: 0, y: table.bounds.midY), to: nil).y
+        XCTAssertEqual(place + (height(of: 130) ?? 0) / 2, middle, accuracy: 2, "not in the middle")
         try await wait(2.5)
         XCTAssertEqual(try XCTUnwrap(top(of: 130), "the message is gone from the screen"), place, accuracy: 2)
         XCTAssertNil(top(of: 112))
