@@ -255,7 +255,17 @@
          
          await timelineController.sendReadReceipt(for: lastVisibleItemID)
      }
-@@ -899,6 +945,7 @@
+@@ -769,7 +815,8 @@
+         
+         if case let .sendingFailed(.unknown(reason)) = eventTimelineItem.properties.deliveryStatus {
+             // A missing target only costs the retry/remove actions, the reason is still worth showing.
+-            displayAlert(.sendingFailed(reason: reason, itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
++            // iphoneblog: in our words, never the server's (ChatSendFailure).
++            displayAlert(.sendingFailed(reason: ChatSendFailure.explain(reason), itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
+         } else if case let .sendingFailed(.verifiedUser(failure)) = eventTimelineItem.properties.deliveryStatus {
+             guard let sendHandle = timelineController.sendHandle(for: itemID) else {
+                 MXLog.error("Cannot find send handle for \(itemID).")
+@@ -899,6 +946,7 @@
      // MARK: - Timeline Item Building
      
      private func buildTimelineViews(timelineItems: [RoomTimelineItemProtocol], isSwitchingTimelines: Bool = false) {
@@ -263,7 +273,7 @@
          var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
          
          timelineItems.filter { $0 is RedactedRoomTimelineItem }.forEach { timelineItem in
-@@ -948,6 +995,9 @@
+@@ -948,6 +996,9 @@
              state.timelineState.isSwitchingTimelines = true
          }
          
@@ -273,7 +283,7 @@
          updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
          
          state.timelineState.itemsDictionary = timelineItemsDictionary
-@@ -979,6 +1029,11 @@
+@@ -979,6 +1030,11 @@
              return false
          }
          
@@ -285,7 +295,7 @@
          return eventTimelineItem.sender == otherEventTimelineItem.sender
              && eventTimelineItem.properties.reactions.isEmpty // Reactions break the grouping.
              && otherEventTimelineItem.timestamp.timeIntervalSince(eventTimelineItem.timestamp) < 5 * 60 // As does the passage of time.
-@@ -998,7 +1053,8 @@
+@@ -998,7 +1054,8 @@
          let oldDictionary = state.timelineState.itemsDictionary
          guard !oldDictionary.isEmpty,
                !newTimelineItems.isEmpty,
@@ -295,7 +305,7 @@
              return
          }
          
-@@ -1067,12 +1123,17 @@
+@@ -1067,12 +1124,17 @@
          switch pillContext.data.type {
          case let .user(id):
              let isOwnMention = id == state.ownUserID
