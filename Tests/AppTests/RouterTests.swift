@@ -622,6 +622,73 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(thread.mention, "$m")
     }
 
+    // MARK: "Aufholen" over the tabs
+
+    /// The stack, opened from its way in, with a card's room on top.
+    private func catchingUp(wide: Bool) -> Router {
+        let router = Router()
+        router.wide = wide
+        router.blogRoomID = "!blog"
+        router.tab = wide ? .foyer : .chat
+        router.openCatchUp()
+        router.catchUpPath = [.room("!a")]
+        return router
+    }
+
+    /// It opened under "Aufholen", where nobody saw it. On top of it, back leads to the room and to the card.
+    func testAThreadInARoomOfTheStackOpensOnTopOfIt() {
+        for wide in [false, true] {
+            let router = catchingUp(wide: wide)
+            let before = router.places
+            router.open(.thread(.init(roomID: "!a", rootEventID: "$root")))
+            XCTAssertTrue(router.catchUpOpen)
+            XCTAssertEqual(router.catchUpPath, [.room("!a"), .thread(.init(roomID: "!a", rootEventID: "$root"))])
+            XCTAssertEqual(router.places, before, "something opened under the stack")
+            XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"), "it is on screen and does not read")
+            XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: nil), "the room under the thread reads")
+
+            // The thread's title leads to its room, the one below; another room goes on top.
+            router.open(.message(roomID: "!a", eventID: "$root"))
+            XCTAssertEqual(router.catchUpPath, [.room("!a")])
+            XCTAssertTrue(router.isOnScreen(roomID: "!a", threadRootEventID: nil))
+            router.open(.room("!b"))
+            XCTAssertEqual(router.catchUpPath, [.room("!a"), .room("!b")])
+            XCTAssertEqual(router.places, before)
+        }
+    }
+
+    /// A notification closes the stack and opens its place as always; what is on screen stays.
+    func testANotificationClosesTheStack() {
+        for wide in [false, true] {
+            for place in [Router.Place.thread(.init(roomID: "!b", rootEventID: "$r")), .message(roomID: "!b", eventID: "$m"), .room("!b")] {
+                let router = catchingUp(wide: wide), plain = Router()
+                plain.wide = wide
+                plain.tab = router.tab
+                plain.open(place, from: .outside)
+                router.open(place, from: .outside)
+                XCTAssertFalse(router.catchUpOpen, "\(place) opened under the stack")
+                XCTAssertEqual(router.catchUpPath, [])
+                XCTAssertEqual(router.tab, plain.tab)
+                XCTAssertEqual(router.places, plain.places)
+            }
+            let router = catchingUp(wide: wide)
+            router.open(.message(roomID: "!a", eventID: "$m"), from: .outside)
+            XCTAssertTrue(router.catchUpOpen)
+            XCTAssertEqual(router.catchUpPath, [.room("!a")])
+        }
+    }
+
+    /// Articles and their discussions belong to the Blog tab: the stack closes for them.
+    func testADiscussionClosesTheStack() {
+        for place in [Router.Place.thread(.init(roomID: "!blog", rootEventID: "$r")), .discussion(rootEventID: "$r")] {
+            let router = catchingUp(wide: false)
+            router.open(place)
+            XCTAssertFalse(router.catchUpOpen)
+            XCTAssertEqual(router.tab, .blog)
+            XCTAssertEqual(router.places.blogPath, [.thread(rootEventID: "$r")])
+        }
+    }
+
     // MARK: Conversations of two (hub#234)
 
     private func talks(wide: Bool = false) -> Router {

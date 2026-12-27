@@ -691,6 +691,9 @@ final class Router: ObservableObject {
     ///
     /// The Blog room has no room screen: its rooms and messages open the Blog tab's list, its
     /// threads the article's discussion there.
+    ///
+    /// While "Aufholen" is open it covers every tab: a room or a thread opened in it goes on top of
+    /// it, so back leads down to the same card; for everything else it closes first (`catchUpPath(to:)`).
     func open(_ place: Place, from origin: Origin = .screen) {
         // A push or a link wins over the launch's tab, even where it opens that same tab.
         launchPick = nil
@@ -701,6 +704,17 @@ final class Router: ObservableObject {
             return pushForYou(place)
         }
         let outside = origin == .outside
+        if catchUpOpen {
+            // From outside only what is on screen there already: it stays, moved to the message.
+            if let path = catchUpPath(to: place), !outside || path == catchUpPath {
+                catchUpPath = path
+                if case .message(let roomID, let eventID) = place {
+                    ChatScreens.provider(for: tab).focus(roomID: roomID, eventID: eventID, isNews: outside)
+                }
+                return
+            }
+            closeCatchUp()
+        }
         // From "Für dich" the place goes on top of it, so back returns to "Für dich" (2026-12-06:
         // back from a thread landed in the room; issue 214: from a discussion in the Blog tab).
         if !outside, tab == .forYou, let route = forYouRoute(place, from: origin) {
@@ -718,6 +732,20 @@ final class Router: ObservableObject {
             tab = .blog
             places.blogPath = [.thread(rootEventID: root)]
         }
+    }
+
+    /// The stack of an open "Aufholen" with `place` on top: back at it where it is in the stack
+    /// already, since a room's title in its thread leads to that room. Nil for what belongs to the
+    /// Blog tab.
+    private func catchUpPath(to place: Place) -> [ChatRoute]? {
+        let route: ChatRoute
+        switch place {
+        case .room(let roomID) where roomID != blogRoomID, .message(let roomID, _) where roomID != blogRoomID: route = .room(roomID)
+        case .thread(let thread) where thread.roomID != blogRoomID: route = .thread(thread)
+        default: return nil
+        }
+        if let open = catchUpPath.firstIndex(of: route) { return Array(catchUpPath[...open]) }
+        return catchUpPath + [route]
     }
 
     /// `place` in a conversation of two, nil for everything else. A conversation has no threads: a

@@ -227,21 +227,48 @@ final class CatchUpUITests: XCTestCase {
         return Int(part.dropFirst("foryou=".count))
     }
 
-    /// A long thread shows its newest replies and opens in full; back leads to the same card.
+    /// A long thread shows its newest replies and opens in full; back leads to the same card. So does
+    /// back from a room's card, step by step, when a thread was opened in the room. That thread is
+    /// read, the room under it is not.
     func testALongThreadOpensInFullAndComesBackToItsCard() throws {
         let rig = try RedDotsRig(self, room: "Lang")
+        // The last of three cards: the newest news comes first.
+        let short = try rig.anna.send("Kurzer Faden \(rig.stamp)", in: rig.room)
+        _ = try rig.anna.send("Kurz eins \(rig.stamp)", in: rig.room, thread: short)
+        let last = try rig.anna.send("Kurz zwei \(rig.stamp)", in: rig.room, thread: short)
         let root = try rig.anna.send("Langer Faden \(rig.stamp)", in: rig.room)
         try rig.member.readReceipt(root, in: rig.room, thread: "main")
         for n in 1...20 { _ = try rig.anna.send("Antwort \(n) \(rig.stamp)", in: rig.room, thread: root) }
+        _ = try rig.anna.send("Neu im Raum \(rig.stamp)", in: rig.room)
         let app = launchIntoStack(rig)
-        XCTAssertTrue(waitForPosition("1 von 1", app))
+        XCTAssertTrue(waitForPosition("1 von 3", app), "not 1 von 3: \(position(app))")
+        app.buttons["catchup.open"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS '2 Antworten'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the room did not open, or not with its threads")
+        XCTAssertTrue(rig.isNew(last, root: short), "the room read its thread")
+        row.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen("Kurz zwei \(rig.stamp)", app) }, "the thread is not on screen")
+        attach(app, "catchup-thread-over-room")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(last, root: short) }, "the thread on screen is not read")
+        let later = try rig.anna.send("Spaeter im Raum \(rig.stamp)", in: rig.room)
+        sleep(5)
+        XCTAssertTrue(rig.isNew(later), "the room under the thread read a post nobody saw")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isOnScreen("Neu im Raum \(rig.stamp)", app) && !self.card(app).exists },
+                      "back does not lead into the room")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(card(app).waitForExistence(timeout: 10), "back does not lead to the room's card")
+        XCTAssertEqual(position(app), "1 von 3")
+
+        app.buttons["catchup.leave"].tap()
+        XCTAssertTrue(waitForPosition("2 von 3", app), "not 2 von 3: \(position(app))")
         XCTAssertTrue(app.staticTexts["catchup.more"].waitForExistence(timeout: 20), "the card does not say what is not on it")
         attach(app, "catchup-card-long")
         app.buttons["catchup.open"].tap()
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(card(app).waitForExistence(timeout: 10), "back does not lead to the card")
-        XCTAssertEqual(position(app), "1 von 1")
+        XCTAssertEqual(position(app), "2 von 3")
     }
 
     /// C56: "Gelesen" reads what the card showed, not a post that arrived while it was up.
