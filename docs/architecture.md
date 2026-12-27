@@ -431,6 +431,14 @@ older one, from the room's state, just that something was (`replaces_state` with
 which does say it) only where the answer decides something: not everything up to that event is read.
 The answer never changes, so the device keeps it per member event (`chatkit.joins`) until sign-out.
 
+**"Keine Verbindung" stands above the input field** (ios#610). In a room, a thread and an article's
+discussion the banner is part of the composer's block (`ChatComposerNoticePlace`,
+`Vendor/ElementX/Shim/ChatComposerNotice.swift`), whose measured height is the timeline's bottom inset: the
+newest message stays in sight above it, and the text of a reader further up does not move. A post under the banner is not on screen and
+stays new; when the banner goes, `ChatVisit` looks again. The banner never slides: on its way in "Nochmal" passed over the
+send button and took its tap. The app hands the view in (`ChatComposerNotice.view`); while such a field is on screen `MainView` shows no banner above the tab
+bar. On the iPad a thread beside its room has the banner, the room does not (`chatNoticeIsBeside`).
+
 **The timeline shows no one else's read receipts:** no avatars under the newest message and no
 "Gelesen von" (Philip, 2026-11-20; the website shows none). The app's own receipts go out as
 before, public: Element X ties both to `sharePresence`, so only the display is cut

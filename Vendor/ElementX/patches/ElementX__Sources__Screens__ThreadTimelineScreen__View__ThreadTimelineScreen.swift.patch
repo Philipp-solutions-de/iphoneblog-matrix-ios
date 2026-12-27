@@ -27,7 +27,7 @@
              .navigationBarTitleDisplayMode(.inline)
              .toolbar { toolbar }
              .toolbarBackground(.visible, for: .navigationBar) // Fix the toolbar's background.
-@@ -39,16 +47,17 @@
+@@ -39,16 +47,18 @@
                  }
                  .padding(.top, 13)
              }
@@ -45,12 +45,13 @@
                          .padding(.top, 8)
 -                        .background(Color.compound.bgCanvasDefault.ignoresSafeArea())
 +                        .modifier(ChatComposerGround())
++                        .modifier(ChatComposerNoticePlace()) // iPhoneBlog: "Keine Verbindung" (ios#610)
 +                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
 +                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
                          .environmentObject(timelineContext)
                          .environment(\.timelineContext, timelineContext)
                          // Make sure the reply header honours the hideTimelineMedia setting too.
-@@ -80,6 +89,7 @@
+@@ -80,6 +90,7 @@
      private var toolbar: some ToolbarContent {
          // .principal + .primaryAction works better than .navigation leading + trailing
          // as the latter disables interaction in the action button for rooms with long names
@@ -58,7 +59,7 @@
          ToolbarItem(placement: .principal) {
              RoomHeaderView(roomName: L10n.commonThread,
                             roomSubtitle: context.viewState.roomTitle,
-@@ -90,6 +100,7 @@
+@@ -90,6 +101,7 @@
                  // There is no action but the iOS 26 designs have it looking like a button.
              }
          }

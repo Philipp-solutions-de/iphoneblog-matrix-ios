@@ -157,6 +157,7 @@ struct FoyerTab: View {
                 // button was cut off at the card's top edge (#423). The room, without a bar,
                 // goes above that edge itself (CardChat).
                 .modifier(WideCard(liftsBar: true, barLift: 0))
+                .environment(\.chatNoticeIsBeside, router.places.foyerThread != nil)
                 if let thread = router.places.foyerThread {
                     // Room 55, thread 45 (Thorsten, 2026-12-10), each a card.
                     threadColumn(thread)

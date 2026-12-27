@@ -20,6 +20,8 @@ final class ElementXChatScreens: ChatScreenProviding {
         ChatKitTheme.apply(.app)
         // The app's one layout rule (LayoutMode, ios#389), so ChatKit's iPad looks follow it.
         ChatKitLayout.isWide = { LayoutMode.of(idiom: LayoutMode.idiom, sizeClass: $0).isWide }
+        // "Keine Verbindung" above the input field of a room or a thread (ios#610).
+        ChatComposerNotice.shared.view = { AnyView(ConnectionBanner(aboveInput: true) { ConnectionStatus.shared.retryNow() }) }
         ChatOpenTrace.onFirstMessages = { Task { @MainActor in StartTrace.firstMessages() } }
         // "Link kopieren": the app's readable link (ChatLink), not matrix.to.
         ChatKitLinks.message = { roomID, alias, eventID in ChatLink.url(roomID: roomID, alias: alias, eventID: eventID) }
