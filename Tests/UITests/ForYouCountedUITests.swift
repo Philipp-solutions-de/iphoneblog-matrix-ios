@@ -66,6 +66,31 @@ final class ForYouCountedUITests: XCTestCase {
         XCTAssertFalse(row(rig, app).exists && row(rig, app).label.contains("ungelesen"), "the row is back after a restart")
     }
 
+    /// While only the list of notifications fails, and has for a while, a new post is still counted
+    /// and "Als gelesen markieren" still reads it (ios#614): each failure paused all of the app's
+    /// own calls for longer.
+    func testAListThatKeepsFailingHoldsNothingElseBack() throws {
+        let rig = try RedDotsRig(self, room: "Alleinkaputt")
+        try rig.member.readToNewest(in: rig.room)
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        proxy.refuse(list)
+
+        let app = launch(rig, proxy)
+        XCTAssertTrue(app.staticTexts["debug.badges"].waitForExistence(timeout: 120), "not signed in")
+        XCTAssertTrue(waitUntil(timeout: 90) { proxy.refusals >= 5 }, "the list was asked only \(proxy.refusals) times")
+        let post = try rig.anna.send("Trotzdem \(rig.stamp)", in: rig.room, mention: rig.member.userID)
+        XCTAssertTrue(waitUntil(timeout: 15) { self.badges(app) == "foryou=1 icon=1" }, "tab and icon: \(badges(app))")
+        let entry = row(rig, app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "no row for what the server counts")
+        entry.press(forDuration: 1.0)
+        let read = app.buttons["Als gelesen markieren"]
+        XCTAssertTrue(read.waitForExistence(timeout: 5), "no Als gelesen markieren")
+        read.tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { rig.isRead(post) }, "no receipt on the server")
+        XCTAssertTrue(waitUntil(timeout: 15) { self.badges(app) == "foryou=0 icon=0" }, "tab and icon: \(badges(app))")
+    }
+
     /// "Alle gelesen" reads the list's entries and the rows only the server counts. The list is
     /// refused after its first entry is in, so the second room's row comes from the counts alone.
     func testMarkAllReadTakesTheCountedRowsToo() throws {

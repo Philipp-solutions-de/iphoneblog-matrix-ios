@@ -256,11 +256,12 @@ final class ChatSession: ObservableObject, ChatHost {
     }
 
     /// Before a first read is asked for again (ios#578): at least `pause`, and as long as the app is
-    /// in the background or its own requests are paused after an error. Over at once when the
+    /// in the background or its own requests are paused after an error; who asks again has failed,
+    /// so the others go first (`RequestPause.isPausedForRepeats`). Over at once when the
     /// session ends or the caller is cancelled; both ask nothing after it.
     func waitToAskAgain(_ pause: Duration) async {
         let until = ContinuousClock.now + pause
-        while !stopped, !Task.isCancelled, ContinuousClock.now < until || !inForeground || apiPause.isPaused() {
+        while !stopped, !Task.isCancelled, ContinuousClock.now < until || !inForeground || apiPause.isPausedForRepeats() {
             try? await Task.sleep(for: .milliseconds(250))
         }
     }
