@@ -46,8 +46,8 @@ struct FoyerTab: View {
         .accessibilityLabel("Aufholen, " + summary)
     }
 
-    /// "Direkt" (hub#234): a row like a room's, set off from them by a line in the room below it. With
-    /// what it opened on top, a tap leads back to its list, as a room's row leads back to the room.
+    /// "Direkt" (hub#234): a row like a room's, set off from them by the space below it. With what it
+    /// opened on top, a tap leads back to its list, as a room's row leads back to the room.
     private var directRow: some View {
         let chosen = router.places.foyerSelection == .directs, below: CGFloat = 12
         return Button { router.openDirects() } label: {
@@ -58,15 +58,7 @@ struct FoyerTab: View {
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 0, leading: railOnly ? 8 : 22, bottom: below, trailing: railOnly ? 8 : 14))
         .listRowSeparator(.hidden)
-        .listRowBackground(
-            VStack(spacing: 0) {
-                FoyerRow.ground(chosen: chosen)
-                Rectangle().fill(Color(.separator))
-                    .frame(height: 1 / 3)
-                    .padding(.horizontal, 14)
-                    .frame(height: below)
-            }
-        )
+        .listRowBackground(FoyerRow.ground(chosen: chosen).padding(.bottom, below))
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 

@@ -520,7 +520,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = launch(stage)
-        expectBadges(app, "foryou=3 icon=3 direct=3", "three messages, and a request without a number", timeout: 120)
+        expectBadges(app, "foryou=3 icon=3 direct=3 one=dot", "three messages, and a request without a number: a dot on the Foyer", timeout: 120)
         XCTAssertTrue(isWide(app), "sideways the iPad has no tabs of its own")
         turned(app, "dm-ipad-foyer-landscape")
         openConversations(app)
@@ -542,6 +542,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
             XCTAssertTrue(waitUntil(timeout: 20) { title.exists && title.isHittable }, "\(name): the conversation is gone")
             XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isOnScreen(last, app) }, "\(name): another place in it")
             XCTAssertTrue(waitUntil(timeout: 20) { (composer.value as? String)?.contains("Halb fertig") == true }, "\(name): the draft is gone")
+            expectBadges(app, "foryou=0 icon=0", dot: true, "\(name): the request's dots")
             turned(app, "dm-ipad-conversation-\(name)")
         }
         XCTAssertTrue(isWide(app))
@@ -568,7 +569,8 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         let rooms = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'foyer.room.'"))
         showDirekt(app)
         XCTAssertTrue(rooms.firstMatch.waitForExistence(timeout: 60), "no rooms")
-        XCTAssertLessThan(direkt(app).frame.maxY, rooms.firstMatch.frame.minY, "not above the rooms")
+        // The space between them belongs to the row of "Direkt".
+        XCTAssertLessThanOrEqual(direkt(app).frame.maxY, rooms.firstMatch.frame.minY, "not above the rooms")
         rooms.firstMatch.tap()
         let composer = app.textViews["room-message_composer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 60), "the room does not open")
