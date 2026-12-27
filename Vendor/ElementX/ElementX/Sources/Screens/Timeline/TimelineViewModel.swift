@@ -814,7 +814,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         
         if case let .sendingFailed(.unknown(reason)) = eventTimelineItem.properties.deliveryStatus {
             // A missing target only costs the retry/remove actions, the reason is still worth showing.
-            displayAlert(.sendingFailed(reason: reason, itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
+            // iphoneblog: in our words, never the server's (ChatSendFailure).
+            displayAlert(.sendingFailed(reason: ChatSendFailure.explain(reason), itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
         } else if case let .sendingFailed(.verifiedUser(failure)) = eventTimelineItem.properties.deliveryStatus {
             guard let sendHandle = timelineController.sendHandle(for: itemID) else {
                 MXLog.error("Cannot find send handle for \(itemID).")

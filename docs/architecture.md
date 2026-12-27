@@ -442,6 +442,12 @@ switches it on again. `SendQueueKeeper` does so when the network or the app is b
 for two seconds, at every start, with the next message, and else after 2, 4, 8 … 60 s. Until then the
 message shows as being sent, not as sent. One the server refused is not tried again (ios#606).
 
+**A message the server refuses says so.** Element X's failure sign sits in the bubble our rows do not
+have, so a refused message looked sent. The row shows "Senden fehlgeschlagen" under it
+(`ChatSendFailedMark`); a tap opens Element X's own choice, "Erneut versuchen" and "Nachricht
+entfernen", and a refused reply is not in the thread's number (ios#530). The choice gives the reason in our
+words, never the server's: those go to the log (`ChatSendFailure.explain`).
+
 **An emoji by its code.** After ":" and two small letters the composer's ＠ list offers up to six
 emoji; a whole code, `:sweat_smile:`, becomes its emoji at the typed closing colon (hub#147). The rules
 and their order are the web chat's (`src/emojicode.ts` there), in `Vendor/ElementX/Shim/EmojiCodes.swift`,

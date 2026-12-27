@@ -36,18 +36,18 @@ struct TimelineItemRowStylerView<Content: View>: View {
         return nil
     }
 
-    /// The thread's messages after the root, as the timeline holds them now (sent and sending).
-    private var threadReplies: [TimelineItemIdentifier.UniqueID] {
+    /// The thread's messages after the root, as the timeline holds them now (sent, sending and refused).
+    private var threadReplies: [RoomTimelineItemViewState] {
         guard let threadRootID else { return [] }
-        return context.viewState.timelineState.itemViewStates.compactMap { item in
-            guard case .event = item.identifier, item.identifier.eventID != threadRootID else { return nil }
-            if case .state = item.type { return nil }
-            return item.id
+        return context.viewState.timelineState.itemViewStates.filter { item in
+            guard case .event = item.identifier, item.identifier.eventID != threadRootID else { return false }
+            if case .state = item.type { return false }
+            return true
         }
     }
 
     private var isFirstThreadReply: Bool {
-        threadRootID != nil && threadReplies.first == timelineItem.id.uniqueID
+        threadRootID != nil && threadReplies.first?.id == timelineItem.id.uniqueID
     }
 
     private var isFocussed: Bool {
@@ -397,8 +397,12 @@ struct TimelineItemRowStylerView<Content: View>: View {
             }
         }
 
-        // Sending, failed and read receipts on your last message, as Element X shows them.
-        if timelineItem.isOutgoing {
+        // Refused by the server: the mark and the way to send it again (ChatSendFailure).
+        // Else sending and read receipts on your last message, as Element X shows them.
+        if timelineItem.isOutgoing, ChatSendFailure.isRefused(adjustedDeliveryStatus) {
+            ChatSendFailedMark { context.send(viewAction: .itemSendInfoTapped(itemID: timelineItem.id)) }
+                .disabled(isMessageSelectionActive)
+        } else if timelineItem.isOutgoing {
             TimelineItemStatusView(timelineItem: timelineItem, adjustedDeliveryStatus: adjustedDeliveryStatus)
                 .environmentObject(context)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -416,7 +420,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(style.colors.line).frame(height: 1).padding(.top, 12)
             ThreadRootCount(roomID: context.viewState.roomID, rootEventID: threadRootID ?? "",
-                            loaded: threadReplies.count)
+                            loaded: ChatSendFailure.count(threadReplies.map(\.type)))
                 .font(style.fonts.dayDivider)
                 .foregroundStyle(style.colors.ink3)
                 .padding(.horizontal, style.metrics.page)
