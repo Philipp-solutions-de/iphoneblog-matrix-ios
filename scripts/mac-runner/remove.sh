@@ -5,6 +5,10 @@
 #   scripts/mac-runner/remove.sh --delete-user   the same, then delete the user `ci` and its home
 #   --machine mbp                                the label setup.sh used (default mac-studio)
 #
+# A helper Mac (docs/mac-runner.md, "Helper Macs") has no gh with admin rights: helper.sh remove
+# runs the root part directly, with a remove token from Thorsten in a file or none at all; without
+# one the runner stays listed on GitHub as offline until Thorsten deletes it there.
+#
 # Run it as the Mac's admin user, not with sudo. It unregisters the runner with your `gh` login
 # and asks for your password once. CI goes on: build.yml sends every job to GitHub's runner as
 # soon as this one is gone. The home folders setup.sh closed stay closed; the modes they had are
@@ -68,6 +72,9 @@ if [[ -f "$support/home-modes" ]]; then
     sed 's/^/  /' "$support/home-modes"
 fi
 rm -rf "$support"
+# The hooks setup.sh installed, a helper Mac's own command, and a pause left behind.
+rm -rf /usr/local/libexec/ci-runner
+rm -f /usr/local/bin/ci-helfer /Users/Shared/ci-runner-hold
 rm -f /var/log/ci-runner-pf.log /var/log/ci-runner-xcode.log /var/log/ci-runner-power.log /var/log/ci-runner-game.log /var/log/ci-runner-studio.log
 
 if [[ "$delete_user" == "yes" ]] && dscl . -read "/Users/$user" UniqueID >/dev/null 2>&1; then

@@ -45,6 +45,16 @@ if ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
     stop_runner; xcodebuild -runFirstLaunch; log "first launch done"
 fi
 
+# A helper Mac runs test shards built on our Macs, so it must have their Xcode exactly
+# (docs/mac-runner.md, "Helper Macs"): setup.sh --helper writes that version here.
+wanted="/Library/Application Support/ci-runner/xcode-version"
+if [ -s "$wanted" ]; then
+    have="$(xcodebuild -version | head -1 | cut -d' ' -f2)"
+    if [ "$have" != "$(cat "$wanted")" ]; then
+        stop_runner; log "Xcode $have, but this Mac needs Xcode $(cat "$wanted")"; exit 1
+    fi
+fi
+
 sdk="$(xcodebuild -showsdks 2>/dev/null | sed -nE 's/.*-sdk iphonesimulator([0-9.]+).*/\1/p' | tail -1)"
 if [ -z "$sdk" ]; then stop_runner; log "no iOS simulator SDK"; exit 1; fi
 if ! xcrun simctl list runtimes 2>/dev/null | grep -q "^iOS $sdk "; then

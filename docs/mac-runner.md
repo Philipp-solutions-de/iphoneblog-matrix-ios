@@ -615,3 +615,69 @@ the user `ci` and its home as well. The home folders stay closed; the script pri
 they had. Developer mode (`DevToolsSecurity`) stays on. The Mac Studio's Xcode sync is separate:
 `scripts/mac-runner/xcode-sync.sh --remove` there; left in place, it finds no runner on a
 MacBook Pro without one and does nothing.
+
+## Helper Macs
+
+A team member's Mac can lend CI its spare time: one line in Terminal, the one-time code from
+Thorsten, the Mac's own password, done. `scripts/mac-runner/helper.sh` checks the Mac, says in a
+few German lines what it sets up and how to remove it, and then runs `setup.sh --helper` from a
+fixed commit. Everything above applies (the user `ci`, the network wall, closed homes, Xcode
+upkeep, the simulator hooks, on a laptop the power switch), with these differences:
+
+- **Its own label only.** The runner carries the label `helper` and none of the default labels
+  (`config.sh --no-default-labels`), so it takes no job for `[self-hosted, macOS]`; with them it
+  would take one at once. Its name is `helper-<6 hex digits>`, derived from the hardware UUID:
+  the same on every run, different per Mac, and without the Mac's own name. `pick-runner.sh` does
+  not send work to `helper` yet. That is a second step, after one green trial run on each Mac.
+  Pull requests from forks go to GitHub's runners as before.
+- **One instance at `nice`.** nice 20 on every core, from the LaunchDaemon (`Nice`,
+  `LowPriorityIO`) for everything the runner starts, and `lower-priority.sh` every 5 s for what
+  launchd and XPC start outside its tree (simulators, the build service, the compilers).
+  `background` was too slow for a test shard (2026-11-27).
+- **Pauses.** On a laptop: only on power (`power-switch.sh`), and Game Mode stops the runner at
+  once. On a desktop: Game Mode stops it at once (`studio-switch.sh`). `ci-helfer pause`
+  creates `/Users/Shared/ci-runner-hold`: a laptop finishes its job first, a desktop stops at
+  once. These two rules apply only on a helper Mac (`xcode-version` in the support folder); the
+  Mac Studio and the MacBook Pro keep theirs.
+- **Exactly our Xcode.** Shards run products another Mac built (`test-without-building`) and
+  `ci-xcode.sh` compares only the major version, so nothing shows that products of one 27.x run
+  with another. `helper.sh` names the version (`xcode_version`) and refuses any other; `setup.sh`
+  writes it to `xcode-version`, and `xcode-upkeep.sh` stops the runner while the Mac has another.
+  When our Macs move to a new Xcode, change `xcode_version` and give the helpers the new line.
+- **Nothing for signing or uploads:** no Apple intermediates, no Ruby, no keys.
+- **Not on our own Macs.** `helper.sh` refuses on a Mac that already has a runner of ours.
+
+**The line.** Thorsten makes the one-time code (valid for one hour) and sends it with the line,
+`<commit>` being a reviewed commit on `main`:
+
+```bash
+gh api -X POST repos/Philipp-solutions-de/iphoneblog-matrix-ios/actions/runners/registration-token --jq .token
+```
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Philipp-solutions-de/iphoneblog-matrix-ios/<commit>/scripts/mac-runner/helper.sh | CI_HELFER_REF=<commit> sh
+```
+
+`... | CI_HELFER_REF=<commit> sh -s -- --dry-run` checks and prints what it would do and changes
+nothing. The code is read from the terminal without echo and lives only in a file of mode 600,
+deleted at the end. A second run changes nothing and asks for no code once the runner is
+registered; an aborted run is continued by running the line again.
+
+**What the owner does first:** install Xcode (the version above) from the App Store with their
+own Apple ID; opening it is not needed. The Mac needs Apple silicon, macOS 26.6 or later,
+16 GB of memory (below that it stops; at 16 GB it warns that a test run fills the Mac), about
+40 GB free plus 9 GB while the iOS runtime is still missing, and an admin user. Time: the
+script about 5 minutes; then `de.iphoneblog.ci-runner.xcode` loads the iOS runtime (8.3 GB,
+about an hour) and the runner comes online. As root that download failed on the MacBook Pro, so
+`helper.sh` waits up to five minutes to see it begin and otherwise names the way by hand:
+Xcode › Settings › Components › iOS.
+
+**Afterwards**, on that Mac: `ci-helfer status` (one sentence: ready, busy, paused, or what is
+missing), `ci-helfer pause`, `ci-helfer resume`, `ci-helfer remove`. Removal runs `remove.sh`
+and deletes the user `ci` as well; with a remove code from Thorsten (the command above with
+`remove-token`) it also unregisters the runner, without one the runner stays listed on GitHub
+as offline until Thorsten deletes it there.
+
+**Not tested without a real helper Mac:** the runtime download as root, the pf wall on another
+network, a Mac with 16 GB, the first real job, removal end to end. `test-helper.sh` covers the
+checks, the dry run and the commands; it changes nothing.

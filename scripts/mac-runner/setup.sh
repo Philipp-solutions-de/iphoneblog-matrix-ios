@@ -16,6 +16,11 @@
 #   MacBook Pro   --count 2 --slots 1 --priority normal   (Thorsten, 2026-12-01, -03 and -04)
 #   Mac Studio    --count 1 --slots 1 --priority normal   (Thorsten, 2026-12-05: "1 runner only")
 #
+# --helper sets up a team member's Mac (docs/mac-runner.md, "Helper Macs"), started by helper.sh:
+# one instance at nice 20, the label `helper` and none of the runner's default labels (so it
+# takes no job for [self-hosted, macOS]), a name of its own per Mac, the registration token from
+# --token-file instead of gh, and nothing for signing (no Apple intermediates, no Ruby).
+#
 # Run it as the Mac's admin user, not with sudo: it fetches the registration token with your
 # `gh` login, then asks for your password once (sudo) for the rest. Every step checks first, so
 # a second run changes nothing and a broken first run can simply be repeated.
@@ -44,16 +49,23 @@ slot_count=""
 priority=""
 as_root=no
 token_file=""
+given_token=""
+helper=no
 while (( $# )); do
     case "$1" in
+    --helper) helper=yes; shift ;;
+    --token-file) given_token="$2"; shift 2 ;;
     --machine) machine="$2"; shift 2 ;;
     --count) runner_count="$2"; shift 2 ;;
     --slots) slot_count="$2"; shift 2 ;;
     --priority) priority="$2"; shift 2 ;;
     --as-root) as_root=yes; token_file="$2"; shift 2 ;;
-    *) echo "usage: $0 [--machine <label>] [--count <n>] [--slots <n>] [--priority nice|normal|background]" >&2; exit 1 ;;
+    *) echo "usage: $0 [--machine <label>] [--count <n>] [--slots <n>] [--priority nice|normal|background] [--helper --token-file <file>]" >&2; exit 1 ;;
     esac
 done
+if [[ "$helper" == yes ]]; then
+    machine=helper runner_count=1 slot_count=1 priority=nice
+fi
 # The Mac Studio keeps one instance: with two, its load sat at 500 to 820 with 21 GB of swap and
 # Thorsten's own builds were killed (2026-12-04). docs/mac-runner.md "How many jobs at once".
 [[ -n "$runner_count" ]] || if [[ "$machine" == mac-studio ]]; then runner_count=1; else runner_count=2; fi
@@ -74,7 +86,13 @@ nice) priority_keys="<key>ProcessType</key><string>Standard</string>
 normal) priority_keys="<key>ProcessType</key><string>Standard</string>" ;;
 esac
 labels="$machine"
-slot_name()  { if [[ "$1" == 1 ]]; then echo "$machine"; else echo "$machine-$1"; fi; }
+# A helper Mac's name: helper-<six hex digits of its hardware UUID>, the same on every run and
+# different on every Mac, without the Mac's own name (the repository is public).
+name_base="$machine"
+if [[ "$helper" == yes ]]; then
+    name_base="helper-$(ioreg -rd1 -c IOPlatformExpertDevice | sed -nE 's/.*"IOPlatformUUID" = "([^"]+)".*/\1/p' | shasum -a 256 | cut -c1-6)"
+fi
+slot_name()  { if [[ "$1" == 1 ]]; then echo "$name_base"; else echo "$name_base-$1"; fi; }
 slot_dir()   { if [[ "$1" == 1 ]]; then echo "/Users/$user/actions-runner"; else echo "/Users/$user/actions-runner-$1"; fi; }
 slot_label() { if [[ "$1" == 1 ]]; then echo de.iphoneblog.ci-runner; else echo "de.iphoneblog.ci-runner-$1"; fi; }
 runner_version="2.338.2"
@@ -88,7 +106,8 @@ if [[ "$as_root" != yes ]]; then
     [[ -d /Applications/Xcode.app ]] || { echo "No /Applications/Xcode.app." >&2; exit 1; }
     # Homebrew's Ruby for the TestFlight job's fastlane (docs/mac-runner.md, "TestFlight"):
     # macOS's Ruby 2.6 is too old for the Bundler in Gemfile.lock. Homebrew as you, not root.
-    if [[ -x /opt/homebrew/bin/brew && ! -x /opt/homebrew/opt/ruby/bin/ruby ]]; then
+    # Not on a helper Mac: it never uploads.
+    if [[ "$helper" == no && -x /opt/homebrew/bin/brew && ! -x /opt/homebrew/opt/ruby/bin/ruby ]]; then
         /opt/homebrew/bin/brew install ruby
     fi
     free_gib=$(( $(df -k /System/Volumes/Data | awk 'NR==2 {print $4}') / 1024 / 1024 ))
@@ -103,8 +122,12 @@ if [[ "$as_root" != yes ]]; then
     missing=no surplus=no
     for slot in $(seq 1 "$runner_count"); do [[ -f "$(slot_dir "$slot")/.runner" ]] || missing=yes; done
     for slot in $(seq $((runner_count + 1)) 9); do [[ ! -f "/Library/LaunchDaemons/$(slot_label "$slot").plist" ]] || surplus=yes; done
-    # Prints nothing: each token goes straight into a file only root and you can read.
-    if [[ "$missing" == yes ]]; then
+    # Prints nothing: each token goes straight into a file only root and you can read. A helper
+    # Mac has no gh with admin rights: helper.sh hands over the one-time code in a file.
+    if [[ "$missing" == yes && -n "$given_token" ]]; then
+        cat "$given_token" > "$token_file"
+        [[ -s "$token_file" ]] || { echo "No registration token in $given_token." >&2; exit 1; }
+    elif [[ "$missing" == yes ]]; then
         gh api -X POST "repos/$repo/actions/runners/registration-token" --jq .token > "$token_file"
         [[ -s "$token_file" ]] || { echo "No registration token (gh login with admin on $repo?)." >&2; exit 1; }
     fi
@@ -114,7 +137,11 @@ if [[ "$as_root" != yes ]]; then
         trap 'rm -f "$token_file" "$token_file.remove"' EXIT
     fi
     echo "Now sudo asks for your Mac password."
-    sudo "$0" --as-root "$token_file" --machine "$machine" --count "$runner_count" --slots "$slot_count" --priority "$priority"
+    if [[ "$helper" == yes ]]; then
+        sudo "$0" --as-root "$token_file" --helper
+    else
+        sudo "$0" --as-root "$token_file" --machine "$machine" --count "$runner_count" --slots "$slot_count" --priority "$priority"
+    fi
     exit 0
 fi
 
@@ -168,10 +195,12 @@ DevToolsSecurity -status | grep -q enabled || DevToolsSecurity -enable
 # ships only the roots, nobody signs in as `ci` for Xcode to add them, and these Macs held only
 # the first WWDR certificate, expired in 2023. Pinned by SHA-256; docs/mac-runner.md "Signing".
 step "Apple signing intermediates"
+[[ "$helper" == no ]] || echo "none on a helper Mac: it signs nothing"
 for cert in AppleWWDRCAG3:dcf21878c77f4198e4b4614f03d696d89c66c66008d4244e1b99161aac91601f \
             AppleWWDRCAG4:ea4757885538dd8cb59ff4556f676087d83c85e70902c122e42c0808b5bce14c \
             AppleWWDRCAG5:53fd008278e5a595fe1e908ae9c5e5675f26243264a5a6438c023e3ce2870760 \
             AppleWWDRCAG6:bdd4ed6e74691f0c2bfd01be0296197af1379e0418e2d300efa9c3bef642ca30; do
+    [[ "$helper" == no ]] || break
     name="${cert%%:*}" sha="${cert#*:}"
     if security find-certificate -a -Z /Library/Keychains/System.keychain |
         grep -qi "^SHA-256 hash: $sha$"; then
@@ -288,6 +317,14 @@ hooks=/usr/local/libexec/ci-runner
 install -d -m 755 -o root -g wheel "$hooks"
 install -m 755 -o root -g wheel "$here/simulator-slot.sh" "$hooks/job-started.sh"
 install -m 755 -o root -g wheel "$here/simulator-slot.sh" "$hooks/job-completed.sh"
+# A helper Mac's own command for status, pause, resume and removal (helper.sh), with the removal
+# beside it, and the Xcode version our Macs build with, which xcode-upkeep.sh then holds it to.
+if [[ "$helper" == yes ]]; then
+    install -m 755 -o root -g wheel "$here/remove.sh" "$hooks/remove.sh"
+    install -d -m 755 -o root -g wheel /usr/local/bin
+    install -m 755 -o root -g wheel "$here/helper.sh" /usr/local/bin/ci-helfer
+    printf '%s\n' "$(sed -n 's/^xcode_version="\(.*\)"$/\1/p' "$here/helper.sh")" > "$support/xcode-version"
+fi
 # The Mac Studio's simulators are shared with the owner's Claude sessions: 3 slots in all, slot 1
 # for CI and 2 and 3 for the sessions' build.sh (the owner, 2026-12-07). With the shared
 # directory the hooks take slot 1 and ignore --slots; without it (the MacBook Pro) they keep
@@ -319,9 +356,13 @@ for slot in $(seq 1 "$runner_count"); do
     if [[ ! -f "$dir/.runner" ]]; then
         [[ -s "$token_file" ]] || { echo "No registration token." >&2; exit 1; }
         token="$(cat "$token_file")"
+        # A helper Mac carries only its own label: with the defaults (self-hosted, macOS, ARM64)
+        # it would take every job sent to [self-hosted, macOS] at once.
+        default_labels=()
+        [[ "$helper" == no ]] || default_labels=(--no-default-labels)
         (cd "$dir" && sudo -u "$user" -H ./config.sh --unattended --replace \
             --url "https://github.com/$repo" --token "$token" \
-            --name "$name" --labels "$labels" --work _work)
+            --name "$name" --labels "$labels" ${default_labels[@]+"${default_labels[@]}"} --work _work)
         unset token
     else
         echo "$name: registered"

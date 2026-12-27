@@ -32,6 +32,9 @@ daemons() { # "system/<label> <plist>" for every walled-off instance
     return 0
 }
 game_on() { # "Game mode is on." Anything else, a missing Xcode included, counts as off.
+    # On a helper Mac (setup.sh --helper writes xcode-version) the pause of helper.sh, the hold
+    # file, counts as Game Mode too.
+    if [ -f "$dir/xcode-version" ] && [ -e /Users/Shared/ci-runner-hold ]; then return 0; fi
     "$gpc" game-mode status 2>/dev/null | head -1 | tr -d '\033' | grep -Eq '^Game mode is (\[[0-9;]*m)?on'
 }
 loaded() { # true while any instance is loaded

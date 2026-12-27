@@ -50,9 +50,16 @@ gate_closed() {
     [ -f "$gate" ] && [ "$(head -1 "$gate")" = closed ] || return 1
     [ -n "$(sed -n 2p "$gate" | tr ' ' '\n' | grep -vx active | grep .)" ]
 }
-if gate_closed; then
+# On a helper Mac laptop (setup.sh --helper writes xcode-version) macOS Game Mode stops the
+# runners at once, as on the Mac Studio (studio-switch.sh). The MacBook Pro keeps its rules.
+gpc=/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl
+game_on() {
+    [ -f "$dir/xcode-version" ] || return 1
+    "$gpc" game-mode status 2>/dev/null | head -1 | tr -d '\033' | grep -Eq '^Game mode is (\[[0-9;]*m)?on'
+}
+if gate_closed || game_on; then
     rm -f "$dir/idle-on-battery"
-    why="gate closed ($(sed -n 2p "$gate"))"
+    if game_on; then why="Game Mode on"; else why="gate closed ($(sed -n 2p "$gate"))"; fi
     services | while read -r target plist; do
         if launchctl print "$target" >/dev/null 2>&1; then
             launchctl bootout "$target" && log "$why: $target stopped"
