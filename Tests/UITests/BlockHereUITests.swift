@@ -70,6 +70,14 @@ final class BlockHereUITests: XCTestCase {
             try notTested(card != nil, "no card with the thread's four replies under its first post", app)
             card!.tap()
         }
+        if isPad, place["IPHONEBLOG_START_DISCUSSION"] != nil {
+            // Signed in after its start, the wide window goes to the Mediathek once (Router.wide); the
+            // discussion stays open in the Blog tab.
+            let mediathek = app.tab("Mediathek")
+            try notTested(mediathek.waitForExistence(timeout: 120), "no wide window", app)
+            sleep(2)
+            app.tab("Blog").tap()
+        }
         try notTested(text("Von Zwei \(stamp)").waitForExistence(timeout: 120), "the post to block was never on screen", app)
         // iPad: the block is set on the server (the account's ignore list), as a block from
         // another device is; the profile path is the iPhone's. The blocked post going away is the

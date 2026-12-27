@@ -86,7 +86,7 @@ final class ReadPositionUITests: XCTestCase {
         for n in 11...40 { try other.send("Faden \(n) \(stamp)", in: room, thread: root) }
 
         let app = launch(room: room, tab: "foryou")
-        let forYou = app.tabBars.buttons["Für dich"]
+        let forYou = app.tab("Für dich")
         XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
         forYou.tap()
         let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", start)).firstMatch
@@ -119,7 +119,7 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(waitFor(30) { self.visible(app, "Marke", 30, stamp) }, "Zum Ende springen did not show the newest, \(shown(app, "Marke", stamp))")
         XCTAssertTrue(waitFor(30) { (try? me.receiptsCover(last, in: room, thread: nil)) == true }, "no receipt for the newest")
         // Leave: another tab; the room goes out of sight.
-        let tab = app.tabBars.buttons["Für dich"]
+        let tab = app.tab("Für dich")
         XCTAssertTrue(tab.waitForExistence(timeout: 30), "no Für dich tab")
         tab.tap()
         XCTAssertTrue(waitFor(30) { (try? me.fullyRead(in: room)) == last },

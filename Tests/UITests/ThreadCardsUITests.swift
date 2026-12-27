@@ -331,7 +331,7 @@ final class ThreadCardsUITests: XCTestCase {
 
             // The device gets the messages, and nobody opens the room.
             var app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou"], fresh: true)
-            XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
+            XCTAssertTrue(app.tab("Für dich").waitForExistence(timeout: 120), "not signed in")
             sleep(10)
             app.terminate()
 
