@@ -9,7 +9,7 @@ are. Apple's texts quoted here were read on 2026-11-16.
 | Apple asks | Answer | Where |
 |---|---|---|
 | In-app purchase (3.1.1) | None. #one is sold on the website; the app has no price, buy button or link to buy anywhere in its code, and the Blog tab's web view sells nothing (iphoneblog-wordpress `docs/app-view.md`, "No purchase in the app"). A free app beside a paid web service, 3.1.3(f) | review notes |
-| User content (1.2) | Report a message or a person (mailed to the moderation contact ao@iphoneblog.de), block a person; no word filter (Thorsten, 2026-11-16: added only if review refuses for its lack) | `App/Sources/Moderation/`, server module (infra) |
+| User content (1.2) | Report a message or a person (mailed to the moderation contact ao@iphoneblog.de), block a person, in a conversation of two as in every room; no word filter (Thorsten, 2026-11-16: added only if review refuses for its lack) | `App/Sources/Moderation/`, server module (infra) |
 | Display name | Ich → Konto → Anzeigename ändern → the website's `/konto/name/`, which holds the name alone. `/konto/` itself, with the subscription, stays closed in the app (3.1.3(f)) | `NameChange.swift`, `BlogLinks.isPurchase`, iphoneblog-wordpress |
 | Account deletion (5.1.1(v)) | Ich → Konto → Konto löschen → the website's `/konto/loeschen/` | `AccountDeletionView.swift`, iphoneblog-wordpress |
 | Privacy manifest | `PrivacyInfo.xcprivacy` in the app, the notification extension and ChatKit | below |
@@ -166,8 +166,15 @@ to #one without In-App Purchase. Until Apple grants it the app shows no link and
 articles, readable without an account; every article has a discussion, which is its comment
 section; #one is the publication's paid content (#one articles, videos, the podcast), sold on
 the website. The members' room exists to talk about that news, a side effect of the content,
-not a product of its own (Thorsten, 2026-11-17). There are no direct messages (2026-11-16).
-**The risk** is still that room: Apple may count it as real-time person-to-person. If Apple refuses, the app stays as it is (3.1.3(f), no link).
+not a product of its own (Thorsten, 2026-11-17). From 1.2 on members can also write to each other in
+twos ("Direkt", hub#234), but only once the other one has said yes to a request; that comes with the
+membership and is not sold on its own.
+**The risk** is that room, and since 1.2 "Direkt" more than the room: Apple's page rules out apps that
+"facilitate real-time, person-to-person services" (read 2026-12-27). Its examples are tutoring, medical
+consultations, real estate tours and fitness training, services one person gives another, which
+messages between members are not. But "there are no direct messages" was the plain answer to that point
+until 1.1.1, and it is gone; what is left is that the primary functionality is the publication. So
+the request names them. If Apple refuses, the app stays as it is (3.1.3(f), no link).
 **A second risk** since 2026-11-21: the developer account is Thorsten's, while the website and
 its Stripe account are Alex's, and Apple's terms speak of the developer's own website. The
 request says so openly (paragraph "Who publishes"), and Alex's signed authorization is ready if
@@ -197,7 +204,8 @@ Apple asks.
 >
 > **What is bought outside the app.** #one, the publication's paid content: #one articles,
 > videos and the podcast. Members can also talk about the news in a members' discussion room
-> that comes with it. Readers buy and manage #one
+> that comes with it, and write to each other in twos once the other member has agreed to it. Neither is
+> sold separately, and the app has no way to offer or pay for a service between members. Readers buy and manage #one
 > only on the publication's website, iphoneblog.de, paid through Stripe. Members sign in to the app with the
 > same iphoneblog.de account to reach what they bought. The app offers no In-App Purchase and
 > will not.
@@ -294,7 +302,11 @@ on www.
 
 `fastlane/metadata/review_information/notes.txt` (English). Its last line points App Review to
 the contact entered by hand under App Review Information: a phone number in this public file
-would publish it. Before submitting, add a line on the word filter if it is on by then. The
+would publish it. Before submitting, add a line on the word filter if it is on by then. **Before
+submitting 1.2, add direct messages** ("Direkt", hub#234), also while the live chat server has them
+off: guideline 2.5.19 forbids "hidden, dormant, or undocumented features" (read 2026-12-27), and they
+are in the build. The notes then say what they are (a request of one sentence, a conversation only
+after a yes, report and block as everywhere), whether they are on, and how the reviewer sees them. The
 paragraph "PUBLISHER (5.2.1)" says that Thorsten publishes for the publication under a written
 agreement; Alex's signed brand authorization (iphoneblog-wordpress `docs/work/app-go-live.md`,
 step 1) is uploaded to App Review only if Apple asks.

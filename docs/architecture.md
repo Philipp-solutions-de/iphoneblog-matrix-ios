@@ -488,8 +488,9 @@ creation event the server marks. Only a yes makes it a conversation. A no is hid
 devices (`de.iphoneblog.dm_seen`), never a leave, which the other one would see. They stand under "Direkt" with the requests on top: a tile in #one, in the
 iPad's wide layout a tab after Threads (`Router.hasDirects`; turning the window moves what is open from one to the other). An
 unread conversation also has one row in Für dich, whose number the tile only repeats. They are never in
-Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. The feature is on in the beta app only: `DIRECT_MESSAGES` in `brand/` is a compile condition, and
-a build without it has `DirectMessagesOff` in their place, checked by `scripts/check-release-clean.sh`. Other direct rooms
+Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. Both apps have the feature built in, and
+show nothing of it until the server says it is on for this account; they ask at every start and then once a day. `DIRECT_MESSAGES` in `brand/`
+is a compile condition: a build with "off" has `DirectMessagesOff` in their place, and `scripts/check-release-clean.sh` checks either. Other direct rooms
 stay out of #one, Threads and Für dich.
 
 **One search for blog and #one** (ADR-0010 in the WordPress repository, Thorsten 2026-11-21).

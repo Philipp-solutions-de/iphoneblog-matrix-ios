@@ -57,13 +57,20 @@ final class DirectMessages: ObservableObject {
     private var unsent = DirectMessagesMarks()
     /// Declined before, shown again because its sender was to be asked: the answer to it is the way.
     private var takenBack: Set<String> = []
-    /// The server's word that they are on, and when it was asked: kept for a day.
+    /// The server's word that they are on, and when it was asked: kept for a day, and over a start
+    /// only until the server has answered again.
     private var limits: DirectMessagesAnswer.Limits?
     private var askedAt: Date?
+    /// Whether it has answered since this start.
+    private var hasAskedHere = false
     /// The revision the answer belongs to; nil: ask in any case.
     private var answeredRevision: Int?
     private var nextTry = Date.distantPast
     private var failures = 0
+    /// The question whether they are on waits on its own: without an answer to it the last one
+    /// holds, and new requests still come.
+    private var nextSwitch = Date.distantPast
+    private var switchFailures = 0
     /// The next question for a yes that is still missing.
     private var nextYes = Date.distantPast
     private var asking: Task<Void, Never>?
@@ -88,6 +95,7 @@ final class DirectMessages: ObservableObject {
         yes = kept.yes
         limits = kept.limits
         askedAt = kept.askedAt
+        hasAskedHere = false
         answer = kept.answer
         publish()
     }
@@ -95,6 +103,7 @@ final class DirectMessages: ObservableObject {
     func setInFront(_ inFront: Bool) {
         self.inFront = inFront && host != nil
         nextTry = .distantPast
+        nextSwitch = .distantPast
         nextYes = .distantPast
         answeredRevision = nil
         guard self.inFront, looking == nil else { return }
@@ -127,13 +136,14 @@ final class DirectMessages: ObservableObject {
 
     // MARK: Looking
 
-    /// One look for what is new. The server is asked whether they are on once a day, and for the
+    /// One look for what is new. The server is asked whether they are on at every start of the app and
+    /// then once a day, so turned on or off shows with the next start at the latest, and for the
     /// rooms when something moved, at the start, and again after no answer.
     func look() async {
         guard let host else { return }
         guard let isMember = host.isMember() else { return }
         guard isMember else { return turnOff() }
-        if mustAskSwitch, host.now() >= nextTry { await askSwitch() }
+        if mustAskSwitch, host.now() >= nextSwitch { await askSwitch() }
         guard limits != nil, self.host != nil else { return }
         let elsewhere = await host.marks()
         guard self.host != nil else { return }
@@ -165,7 +175,7 @@ final class DirectMessages: ObservableObject {
     private static let switchLasts: TimeInterval = 86_400
 
     private var mustAskSwitch: Bool {
-        guard let askedAt, let host else { return true }
+        guard hasAskedHere, let askedAt, let host else { return true }
         return host.now().timeIntervalSince(askedAt) >= Self.switchLasts || host.now() < askedAt
     }
 
@@ -174,7 +184,10 @@ final class DirectMessages: ObservableObject {
         let answer = await host.server.isOn()
         guard self.host != nil else { return }
         switch answer {
-        case .noAnswer: return failed()
+        case .noAnswer:
+            switchFailures += 1
+            nextSwitch = pause(after: switchFailures)
+            return
         case .off:
             turnOff()
             askedAt = host.now()
@@ -183,7 +196,8 @@ final class DirectMessages: ObservableObject {
             self.answer?.limits = limits
             askedAt = host.now()
         }
-        failures = 0
+        hasAskedHere = true
+        switchFailures = 0
         keep()
     }
 
@@ -216,7 +230,11 @@ final class DirectMessages: ObservableObject {
 
     private func failed() {
         failures += 1
-        nextTry = (host?.now() ?? .now).addingTimeInterval(min(300, 5 * pow(2, Double(failures - 1))))
+        nextTry = pause(after: failures)
+    }
+
+    private func pause(after failures: Int) -> Date {
+        (host?.now() ?? .now).addingTimeInterval(min(300, 5 * pow(2, Double(failures - 1))))
     }
 
     private func take(_ look: DirectMessagesServer.Look, limits: DirectMessagesAnswer.Limits) {
