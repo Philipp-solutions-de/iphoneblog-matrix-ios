@@ -35,6 +35,15 @@ extension ChatSession {
         return nil
     }
 
+    /// The newest message of a conversation of two. A reply in a thread, sent from Element, is one of
+    /// its messages (hub#234).
+    func newestInConversation(_ roomID: String) async -> (eventID: String, date: Date)? {
+        if let room = ChatNewsStore.shared.rooms[roomID],
+           let known = (room.posts + room.threads.flatMap(\.replies)).max(by: { $0.date < $1.date }) { return (known.id, known.date) }
+        let filter = #"{"types":["m.room.message"]}"#.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return await messagePage("/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/messages?dir=b&limit=1&filter=\(filter)")?.events.lazy.compactMap(Self.message).first
+    }
+
     private nonisolated static let newestMessagePages = 10
 
     private func messagePage(_ path: String) async -> (events: [[String: Any]], end: String?)? {

@@ -111,7 +111,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                                                        ownUserID: roomProxy.ownUserID,
                                                        hideTimelineMedia: hideTimelineMedia,
                                                        isViewSourceEnabled: userSettings.app.viewSourceEnabled,
-                                                       areThreadsEnabled: userSettings.app.threadsEnabled,
+                                                       areThreadsEnabled: userSettings.app.threadsEnabled && ChatConversations.hasThreads(roomProxy.id), // iphoneblog: hub#234
                                                        linkPreviewsEnabled: userSettings.app.linkPreviewsEnabled,
                                                        jumpToReadMarkerEnabled: userSettings.app.jumpToReadMarkerEnabled,
                                                        hasPredecessor: roomProxy.predecessorRoom != nil,
@@ -616,7 +616,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     func viewInRoomTimeline(eventID: String) async {
         switch await roomProxy.loadOrFetchEventDetails(for: eventID) {
         case .success(let event):
-            let threadRootEventID: String? = if userSettings.app.threadsEnabled {
+            let threadRootEventID: String? = if state.areThreadsEnabled { // iphoneblog: not in a conversation of two (hub#234)
                 event.threadRootEventId()
             } else {
                 nil
@@ -637,6 +637,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             .store(in: &cancellables)
         
         userSettings.app.threadsEnabledPublisher
+            .map { [roomID = roomProxy.id] in $0 && ChatConversations.hasThreads(roomID) } // iphoneblog: hub#234
             .weakAssign(to: \.state.areThreadsEnabled, on: self)
             .store(in: &cancellables)
         
@@ -1026,6 +1027,11 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         
         // State events aren't rendered as messages so shouldn't be grouped.
         if eventTimelineItem is StateRoomTimelineItem || otherEventTimelineItem is StateRoomTimelineItem {
+            return false
+        }
+        
+        // iphoneblog: the yes to a request is a line in the middle, so what follows names its sender (hub#234).
+        if [eventTimelineItem, otherEventTimelineItem].contains(where: { ChatConversations.isYes($0.id.eventID, in: roomProxy.id) }) {
             return false
         }
         

@@ -1,0 +1,12 @@
+--- a/ElementX/Sources/Screens/FilePreviewScreen/TimelineMediaPreviewModels.swift
++++ b/ElementX/Sources/Screens/FilePreviewScreen/TimelineMediaPreviewModels.swift
+@@ -73,6 +73,9 @@
+         dataSource.currentItem
+     }
+     
++    /// iphoneblog: a conversation of two takes no reason with a deletion (hub#234).
++    var asksReason = true
++    
+     /// All of the available actions for the current item.
+     var currentItemActions: TimelineItemMenuActions?
+     

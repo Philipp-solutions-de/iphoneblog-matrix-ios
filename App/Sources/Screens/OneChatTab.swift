@@ -313,6 +313,10 @@ func chatRouteScreen(_ route: Router.ChatRoute, screens: ChatScreenProviding, se
                        roomName: session.oneRooms.first { $0.id == current }?.name)
     case .discussion(let root):
         DiscussionView(route: .thread(rootEventID: root), session: session, router: router)
+    case .directs:
+        DirectsScreen(session: session, router: router)
+    case .direct(let direct):
+        DirectScreen(route: direct, session: session, router: router)
     case .chat, .videos:
         EmptyView()
     }

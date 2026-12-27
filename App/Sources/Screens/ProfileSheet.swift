@@ -37,6 +37,16 @@ struct ProfileSheet: View {
                 Text(MentionsModel.shownID(person.userID))
                     .font(.footnote)
                     .foregroundStyle(Theme.ink3)
+                #if DIRECT_MESSAGES
+                if isOther, !ImportedAuthor.isImported(person.userID), !SharedStorage.bots.contains(person.userID) {
+                    DirectMessageButton(userID: person.userID, name: displayName, direct: session.directMessages) {
+                        path = ["request"]
+                    } open: { route in
+                        dismiss()
+                        router.openDirect(route)
+                    }
+                }
+                #endif
                 if canShare {
                     Button {
                         path = ["share"]
@@ -71,11 +81,17 @@ struct ProfileSheet: View {
                     Button("Fertig") { dismiss() }
                 }
             }
-            .navigationDestination(for: String.self) { _ in
-                ContactShareView(recipientID: person.userID, recipientName: displayName, session: session) {
-                    dismiss()
-                    router.notice = "Kontaktdaten an \(displayName) gesendet."
-                }
+            .navigationDestination(for: String.self) { page in
+                #if DIRECT_MESSAGES
+                if page == "request" {
+                    RequestSheet(userID: person.userID, name: displayName, direct: session.directMessages) { path = [] } done: {
+                        dismiss()
+                        router.notice = "Anfrage an \(displayName) gesendet."
+                    }
+                } else { contacts }
+                #else
+                contacts
+                #endif
             }
         }
         // The sharing form needs the whole height; the profile alone fits in half.
@@ -98,6 +114,13 @@ struct ProfileSheet: View {
             if isOther { blocked = (try? await moderation.ignoredUsers())?.contains(person.userID) ?? false }
             if person.shareNow, canShare { path = ["share"] }
             name = try? await session.client.getProfile(userId: person.userID).displayName
+        }
+    }
+
+    private var contacts: some View {
+        ContactShareView(recipientID: person.userID, recipientName: displayName, session: session) {
+            dismiss()
+            router.notice = "Kontaktdaten an \(displayName) gesendet."
         }
     }
 

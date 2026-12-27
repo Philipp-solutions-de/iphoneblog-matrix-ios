@@ -70,7 +70,7 @@ struct SessionModeration: ModerationBackend {
     /// The blog's comments and Für dich follow a block at once, Für dich's notifications from
     /// before it included (ios#490, ios#492).
     func ignore(userID: String) async throws {
-        try await session.client.ignoreUser(userId: userID)
+        try await Self.block(reading: session.readConversations(with: userID)) { try await session.client.ignoreUser(userId: userID) }
         session.mentions.blockedChanged(userID, blocked: true)
         await refreshBlockedComments()
     }
@@ -79,6 +79,22 @@ struct SessionModeration: ModerationBackend {
         session.mentions.blockedChanged(userID, blocked: false)
         await refreshBlockedComments()
     }
+
+    /// **Read first, then block** (hub#234, C127): the server refuses a receipt in a conversation with
+    /// someone blocked. The block never waits for it: one that fails or takes long does not count.
+    @MainActor
+    static func block(reading: [() async -> Void], patience: Duration = .seconds(3), _ block: () async throws -> Void) async throws {
+        var isRead = reading.isEmpty
+        let work = Task {
+            for read in reading { await read() }
+            isRead = true
+        }
+        let end = ContinuousClock.now + patience
+        while !isRead, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
+        try await block()
+        if !isRead { work.cancel() }
+    }
+
     func ignoredUsers() async throws -> [String] { try await session.client.ignoredUsers() }
 
     /// The public comment lists follow the ignore list (DiscussionStore.blocked, ios#490).

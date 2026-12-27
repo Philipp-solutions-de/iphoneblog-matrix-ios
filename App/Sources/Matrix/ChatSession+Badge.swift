@@ -27,10 +27,11 @@ extension ChatSession {
                 before = unread
             }
         // @Published tells before the new value is in place; the next turn has it.
-        stepsWatch = Publishers.CombineLatest3(ChatSteps.shared.$settings, rooms.$channelIDs, $blogRoomID)
-            .map { ForYouSteps(settings: $0, rooms: $1, blog: $2) }
-            .removeDuplicates()
+        stepsWatch = Publishers.CombineLatest4(ChatSteps.shared.$settings, rooms.$channelIDs, $blogRoomID, directMessages.$conversationIDs)
+            .combineLatest(mentions.$blocked)
             .receive(on: RunLoop.main)
+            .compactMap { [weak self] _ in self?.forYouSteps }
+            .removeDuplicates()
             .sink { [weak self] _ in
                 guard let self, !self.stopped else { return }
                 self.mentions.stepsChanged()
@@ -38,7 +39,10 @@ extension ChatSession {
             }
     }
 
-    var forYouSteps: ForYouSteps { .init(settings: ChatSteps.shared.settings, rooms: rooms.channelIDs, blog: blogRoomID) }
+    var forYouSteps: ForYouSteps {
+        .init(settings: ChatSteps.shared.settings, rooms: rooms.channelIDs, blog: blogRoomID, conversations: directMessages.conversationIDs,
+              blocked: directMessages.conversations(with: mentions.blocked))
+    }
 
     private func showBadge(_ items: [MentionsModel.Mention]) {
         let server = serverCounts.map { forYouSteps.counts($0, highlights: serverHighlights) }

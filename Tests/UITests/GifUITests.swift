@@ -35,39 +35,19 @@ final class GifUITests: XCTestCase {
         let app = try openChannel()
         let caption = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", tag)).firstMatch
         XCTAssertTrue(caption.waitForExistence(timeout: 60), "the GIF's caption is not in the channel")
-        // Wait for this GIF to play, not for any picture to load. In rc1 the test took another
-        // test's still picture while this one was out of its reach, and two shots of a still
-        // picture are equal: right after testGifFromLibraryIsSentUnchanged the same account's two
-        // GIFs draw as one picture group, whose tiles (chat.pictureGroup.picture) hide the
-        // `timeline-image.loaded` marker. So both kinds count, and this GIF is known by what it
-        // does: uploadGIF's frames are one colour each, 8 colours for 0.1 s, so a square at its
-        // centre is one colour and another one a moment later. A placeholder is one colour but
-        // never changes; every other picture in the channel has more than one colour. Squares of
-        // the screen are compared, not the marker (a clear 1×1 pt view: rc1's shots were 910 bytes).
-        let pictures = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier == 'timeline-image.loaded' OR identifier == 'chat.pictureGroup.picture'"))
+        // The GIF stands right above its caption, alone or as a tile in a picture group (right after
+        // testGifFromLibraryIsSentUnchanged). It is looked for on the screen, not through the
+        // pictures' elements: in a group the squares cut out at their centres showed no single
+        // colour, and the test was red while its recording showed the GIF playing.
         var first = UIImage(), second = UIImage()
         let plays = waitUntil(timeout: 60) {
-            let squares = pictures.allElementsBoundByIndex.filter(\.isHittable).map {
-                CGRect(x: $0.frame.midX - 30, y: $0.frame.midY - 30, width: 60, height: 60)
-            }
-            // The screen, not `app`: right after the library test the app element's frame can
-            // read empty for a while, and XCTest then refuses its screenshot (rc2, local class run).
-            let shotA = XCUIScreen.main.screenshot()
-            usleep(350_000)
-            let shotB = XCUIScreen.main.screenshot()
-            for square in squares {
-                let a = self.crop(shotA, to: square), b = self.crop(shotB, to: square)
-                if self.isOneColour(a), self.isOneColour(b), a.pngData() != b.pngData() {
-                    (first, second) = (a, b)
-                    return true
-                }
-            }
-            return false
+            guard let (a, b) = self.shotsAbove(caption) else { return false }
+            (first, second) = (a, b)
+            return self.showsTwoFrames(a, b)
         }
         attach(first, "gif-frame-a")
         attach(second, "gif-frame-b")
-        XCTAssertTrue(plays, "the GIF does not move (no picture in the channel showed two of its frames)")
+        XCTAssertTrue(plays, "the GIF does not move (above its caption no square changed from one of its colours to another)")
     }
 
     func testGifFromLibraryIsSentUnchanged() throws {
@@ -108,22 +88,72 @@ final class GifUITests: XCTestCase {
         add(attachment)
     }
 
-    /// Whether a picture is one colour: drawn into 8 × 8 pixels, no channel differs by more than 6.
-    private func isOneColour(_ image: UIImage) -> Bool {
-        guard let cg = image.cgImage else { return false }
-        var pixels = [UInt8](repeating: 0, count: 8 * 8 * 4)
-        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(data: buffer.baseAddress, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
-                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            context.draw(cg, in: CGRect(x: 0, y: 0, width: 8, height: 8))
-            return true
+    /// Two shots, 0.35 s apart, of the 130 pt that end with the caption: a group's tile (about
+    /// 85 pt) fits, the picture of the message before does not. Nil while the caption moves, or a
+    /// picture scrolling by would look like a change of colour. The screen, not `app`: right after
+    /// the library test the app element's frame can read empty, and XCTest refuses its screenshot.
+    private func shotsAbove(_ caption: XCUIElement) -> (UIImage, UIImage)? {
+        guard let before = try? caption.snapshot().frame, !before.isEmpty else { return nil }
+        let shotA = XCUIScreen.main.screenshot()
+        usleep(350_000)
+        let shotB = XCUIScreen.main.screenshot()
+        guard let after = try? caption.snapshot().frame, after == before else { return nil }
+        let screen = CGRect(origin: .zero, size: shotA.image.size)
+        let area = CGRect(x: 0, y: before.maxY - 130, width: screen.width, height: 130).intersection(screen)
+        guard area.height >= 40 else { return nil }
+        return (crop(shotA, to: area), crop(shotB, to: area))
+    }
+
+    /// Whether a square of 40 pt is one strong colour in `a` and another one in `b`. uploadGIF's
+    /// frames are one colour each, 8 colours for 0.1 s. A still picture keeps its colour, a
+    /// placeholder is grey, and the library's GIF has stripes narrower than the square.
+    private func showsTwoFrames(_ a: UIImage, _ b: UIImage) -> Bool {
+        guard let a = Cells(a), let b = Cells(b), a.columns == b.columns, a.rows == b.rows,
+              a.columns >= 4, a.rows >= 4 else { return false }
+        for row in 0...(a.rows - 4) {
+            for column in 0...(a.columns - 4) {
+                if let old = a.colour(column, row), let new = b.colour(column, row),
+                   zip(old, new).contains(where: { abs($0 - $1) > 60 }) { return true }
+            }
         }
-        guard drawn else { return false }
-        for channel in 0..<3 {
-            let values = stride(from: channel, to: pixels.count, by: 4).map { Int(pixels[$0]) }
-            if (values.max() ?? 0) - (values.min() ?? 0) > 6 { return false }
+        return false
+    }
+
+    /// A picture as cells of 10 × 10 pt, each with its mean colour.
+    private struct Cells {
+        let columns: Int, rows: Int
+        private var pixels: [UInt8]
+
+        init?(_ image: UIImage) {
+            guard let cg = image.cgImage else { return nil }
+            columns = Int(image.size.width / 10)
+            rows = Int(image.size.height / 10)
+            guard columns > 0, rows > 0 else { return nil }
+            pixels = [UInt8](repeating: 0, count: columns * rows * 4)
+            let (width, height) = (columns, rows)
+            let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                context.interpolationQuality = .high
+                context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            guard drawn else { return nil }
         }
-        return true
+
+        /// The colour of the 4 × 4 cells from here; nil if they are not one colour, or a grey one.
+        func colour(_ column: Int, _ row: Int) -> [Int]? {
+            let cells = (0..<16).map { cell -> [Int] in
+                let start = ((row + cell / 4) * columns + column + cell % 4) * 4
+                return (0..<3).map { Int(pixels[start + $0]) }
+            }
+            for channel in 0..<3 {
+                let values = cells.map { $0[channel] }
+                if (values.max() ?? 0) - (values.min() ?? 0) > 12 { return nil }
+            }
+            return (cells[0].max() ?? 0) - (cells[0].min() ?? 0) > 100 ? cells[0] : nil
+        }
     }
 
     /// `rect` (in points) cut out of a screenshot of the whole screen.

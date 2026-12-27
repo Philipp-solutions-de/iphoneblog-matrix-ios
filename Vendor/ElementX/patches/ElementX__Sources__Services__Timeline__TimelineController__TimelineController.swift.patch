@@ -1,6 +1,6 @@
 --- a/ElementX/Sources/Services/Timeline/TimelineController/TimelineController.swift
 +++ b/ElementX/Sources/Services/Timeline/TimelineController/TimelineController.swift
-@@ -129,6 +129,10 @@
+@@ -129,14 +129,42 @@
          }
      }
      
@@ -9,9 +9,11 @@
 +    }
 +    
      func sendReadReceipt(for itemID: TimelineItemIdentifier) async {
-         let receiptType: MatrixRustSDK.ReceiptType = userSettings.account.sharePresence ? .read : .readPrivate
+-        let receiptType: MatrixRustSDK.ReceiptType = userSettings.account.sharePresence ? .read : .readPrivate
++        // iphoneblog: nobody sees when a conversation of two was read (hub#234).
++        let receiptType: MatrixRustSDK.ReceiptType = userSettings.account.sharePresence && !ChatConversations.contains(roomProxy.id) ? .read : .readPrivate
          
-@@ -136,7 +140,30 @@
+         guard let eventID = itemID.eventID else {
              return
          }
          
@@ -43,7 +45,17 @@
      }
      
      func processItemAppearance(_ itemID: TimelineItemIdentifier) async {
-@@ -340,6 +367,14 @@
+@@ -217,7 +245,8 @@
+     func redact(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, reason: String?) async {
+         MXLog.info("Send redaction in \(roomID)")
+         
+-        switch await activeTimeline.redact(eventOrTransactionID, reason: reason) {
++        // iphoneblog: a conversation of two takes no reason (hub#234)
++        switch await activeTimeline.redact(eventOrTransactionID, reason: ChatConversations.deletionReason(reason, in: roomID)) {
+         case .success:
+             MXLog.info("Finished redacting message")
+         case .failure(let error):
+@@ -340,6 +369,14 @@
      
      // MARK: - Sending
      
@@ -51,14 +63,14 @@
 +    /// timeline in front, so a thread's message goes into the thread.
 +    func sendMessageEventContent(_ content: RoomMessageEventContentWithoutRelation) async -> Result<Void, TimelineProxyError> {
 +        // The posting notice first, as for every other message (TimelineProxy).
-+        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
++        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
 +        return await activeTimeline.sendMessageEventContent(content)
 +    }
 +    
      func sendMessage(_ message: String,
                       html: String?,
                       inReplyToEventID: String?,
-@@ -495,6 +530,9 @@
+@@ -495,6 +532,9 @@
      
      /// The cancellable used to update the timeline items.
      private var updateTimelineItemsCancellable: AnyCancellable?
@@ -68,7 +80,7 @@
      /// The controller is switching the `activeTimelineItemProvider`.
      private var isSwitchingTimelines = false
      
-@@ -503,6 +541,13 @@
+@@ -503,6 +543,13 @@
      private func configureActiveTimelineItemProvider() {
          updateTimelineItemsCancellable = nil
          
@@ -82,7 +94,7 @@
          isSwitchingTimelines = true
          
          // Inform the world that the initial items are loading from the store
-@@ -516,15 +561,112 @@
+@@ -516,15 +563,112 @@
              }
              
              return (activeTimelineProvider.itemProxies, activeTimelineProvider.paginationState)
@@ -196,7 +208,7 @@
      private func updateTimelineItems(itemProxies: [TimelineItemProxy], paginationState: TimelinePaginationState) async {
          let isNewTimeline = isSwitchingTimelines
          isSwitchingTimelines = false
-@@ -570,6 +712,10 @@
+@@ -570,6 +714,10 @@
              return newTimelineItems
          }.value
          
@@ -207,7 +219,7 @@
          // Check if we need to add anything to the top of the timeline.
          switch paginationState.backward {
          case .paginating:
-@@ -602,6 +748,11 @@
+@@ -602,6 +750,11 @@
              let timelineItem = timelineItemFactory.buildTimelineItem(for: eventTimelineItem, isDM: isDM)
              
              if let messageTimelineItem = timelineItem as? EventBasedMessageTimelineItemProtocol {
@@ -219,3 +231,12 @@
                  // Avoid fetching this over and over again as it changes states if it keeps failing to load
                  // Errors will be handled again on appearance
                  fetchEventDetails(for: messageTimelineItem,
+@@ -761,6 +914,8 @@
+     var isItemCollapsible: Bool {
+         if case let .event(eventItem) = self {
+             switch eventItem.content {
++            case .roomMembership(_, _, .invited, _): // iphoneblog: the first message of a conversation (hub#234)
++                return false
+             case .profileChange, .roomMembership, .state:
+                 return true
+             default:

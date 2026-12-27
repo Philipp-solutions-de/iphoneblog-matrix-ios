@@ -133,6 +133,8 @@ final class ReadOnlySeenTests: XCTestCase {
         window.isHidden = false
         try await Task.sleep(for: .seconds(0.5))
         func find(_ view: UIView) -> UITableView? { view as? UITableView ?? view.subviews.lazy.compactMap(find).first }
+        // The first list of a run takes longer on a busy Mac: 5 s more at most.
+        for _ in 0..<100 where find(window) == nil { try await Task.sleep(for: .milliseconds(50)) }
         table = try XCTUnwrap(find(window))
         store.show(1...20, switching: true)
         try await until("the room's end is not read") { store.reads.last == 20 }
@@ -194,6 +196,31 @@ final class ReadOnlySeenTests: XCTestCase {
         XCTAssertTrue(shown.contains(all), "the list did not move: \(shown)")
         store.holdsLanding = false
         try await staysAtTheFirstNewPost(of: all)
+    }
+
+    /// The room has gone to its first new post, and before anybody has looked, a row there grows (a link
+    /// preview). The top post stays, so the lower ones leave the screen: nobody saw them, they stay new.
+    func testPostsThatAGrowingRowPushesOffTheScreenStayNew() async throws {
+        let store = try XCTUnwrap(store)
+        let all = 20 + 3 * fitting
+        var before: [Int] = [], reads: [Int] = [], old: CGFloat = 0
+        store.onArrival = {
+            // After it was put there (settleStart takes two turns), before the visit looks (200 ms at rest).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in
+                (before, reads, old) = (shown, store.reads, height(of: 22) ?? 0)
+                store.grow(22, to: fitting * 3 / 4) // about half a screen, on every device
+            }
+        }
+        store.show(1...all)
+        try await until("the row did not grow") { !before.isEmpty }
+        try await Task.sleep(for: .seconds(2.5))
+        let after = shown
+        XCTAssertEqual(reads.max(), 20, "read before the row grew, so this shows nothing: \(reads)")
+        XCTAssertTrue(after.contains(21), "it is not at the first new post: \(before) -> \(after)")
+        XCTAssertGreaterThan(try XCTUnwrap(height(of: 22), "post 22 is gone"), old + table.bounds.height / 3, "the row did not grow, so this shows nothing")
+        XCTAssertLessThan(try XCTUnwrap(after.last), try XCTUnwrap(before.last) - 3, "nothing was pushed off, so this shows nothing: \(before) -> \(after)")
+        XCTAssertLessThanOrEqual(try XCTUnwrap(store.reads.max()), try XCTUnwrap(after.last), "posts nobody saw are read")
+        XCTAssertGreaterThan(try XCTUnwrap(store.reads.max()), 20, "what is on screen is not read: \(store.reads)")
     }
 
     /// The connection banner lies between the messages and the input field (ios#610). A post that it covers is
@@ -261,6 +288,10 @@ final class ReadOnlySeenTests: XCTestCase {
     private var shown: [Int] {
         table.layoutIfNeeded()
         return table.visibleCells.compactMap { ($0 as? TimelineItemCell)?.item?.identifier.eventID.flatMap { Int($0.dropFirst()) } }.sorted()
+    }
+
+    private func height(of number: Int) -> CGFloat? {
+        table.visibleCells.first { ($0 as? TimelineItemCell)?.item?.identifier.eventID == "$\(number)" }?.bounds.height
     }
 
     private func staysAtTheFirstNewPost(of all: Int) async throws {

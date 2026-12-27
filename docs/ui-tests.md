@@ -54,6 +54,14 @@ same environment would see, calls `SharedApp.drop()` at its end. State on the se
 Each launch logs its reason (`SharedApp: launch, another environment: …`, key names only, never values). At the end of the run the log says how many launches there were and how many tests reused the
 running app (`SharedApp: … launches, … tests reused`).
 
+## An endpoint the test server does not have
+
+`CuttableProxy.answer(prefix) { request in … }` answers requests below a path in the test's own
+process; everything else still goes to the test homeserver. `DirectMessagesStub` plays the server's
+part in direct messages that way (hub#234): it answers `createRoom` and `join`, and makes the real rooms
+and invitations on the test homeserver. A build with
+`DIRECT_MESSAGES="off"` in `brand/` skips these tests, all but the one that nothing shows.
+
 ## Quiet
 
 A UI test that plays a video or an episode would play it through the speakers of the Mac it

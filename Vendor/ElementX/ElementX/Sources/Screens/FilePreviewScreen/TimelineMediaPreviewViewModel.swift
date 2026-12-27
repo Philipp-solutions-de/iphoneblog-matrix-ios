@@ -230,6 +230,7 @@ class TimelineMediaPreviewViewModel: TimelineMediaPreviewViewModelType {
     }
     
     private func rebuildCurrentItemActions() {
+        state.asksReason = !ChatConversations.contains(timelineViewModel.context.viewState.roomID) // iphoneblog: hub#234
         let timelineContext = timelineViewModel.context
         state.currentItemActions = state.currentItem.mediaItem.flatMap { mediaItem in
             TimelineItemMenuActionProvider(timelineItem: mediaItem.timelineItem,

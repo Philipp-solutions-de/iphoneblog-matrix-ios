@@ -46,7 +46,7 @@ class TypingMembersObservableObject: ObservableObject {
 /// Also this TableViewController uses a **flipped tableview**
 class TimelineTableViewController: UIViewController {
     private let coordinator: TimelineViewRepresentable.Coordinator
-    private let tableView = UITableView(frame: .zero, style: .plain)
+    private let tableView = ChatTimelineTable(frame: .zero, style: .plain) // iPhoneBlog: keeps the reader's place (ChatPlace)
     
     var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>() {
         didSet {
@@ -141,7 +141,7 @@ class TimelineTableViewController: UIViewController {
     var hideTimelineMedia = false {
         didSet {
             guard let snapshot = dataSource?.snapshot() else { return }
-            dataSource?.applySnapshotUsingReloadData(snapshot)
+            tableView.place.rowsChange { _ in dataSource?.applySnapshotUsingReloadData(snapshot) } // iPhoneBlog
         }
     }
     
@@ -193,7 +193,7 @@ class TimelineTableViewController: UIViewController {
     private var hasAppearedOnce = false
     
     /// iPhoneBlog: a jump to one message, which stands in the middle and lights up (hub#164).
-    private lazy var jump = ChatJump(tableView: tableView, hasCards: !coordinator.context.viewState.timelineKind.isThread) { [weak self] eventID in
+    private lazy var jump = ChatJump(tableView: tableView) { [weak self] eventID in
         guard let self, let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key else { return nil }
         return dataSource?.indexPath(for: key)
     } bars: { [weak self] in
@@ -238,6 +238,11 @@ class TimelineTableViewController: UIViewController {
         // The tableview is flipped to display the newest items at the bottom.
         tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
         view.addSubview(tableView)
+        
+        // iPhoneBlog: what the reader reads stays in its place (ChatPlace).
+        tableView.place.top = { [weak self] in self.map { max($0.topOverlayInset, $0.view.safeAreaInsets.top) } ?? 0 }
+        tableView.place.isMessage = { [weak self] in self?.timelineItemsDictionary[$0]?.identifier.eventID != nil }
+        tableView.place.isTaken = { [weak self] in self?.jump.isHolding == true }
         
         // iPhoneBlog: the first messages' loading sign (updateFirstPageSign).
         firstPageSign.hidesWhenStopped = true
@@ -516,7 +521,7 @@ class TimelineTableViewController: UIViewController {
             nil
         }
         
-        dataSource.apply(snapshot, animatingDifferences: animated)
+        tableView.place.rowsChange { isHeld in dataSource.apply(snapshot, animatingDifferences: animated && !isHeld) } // iPhoneBlog
         
         let isFilledAnew = isSwitchingTimelines || !hasMessages // iPhoneBlog
         let hadMessages = hasMessages // iPhoneBlog
@@ -527,7 +532,7 @@ class TimelineTableViewController: UIViewController {
         } else if isFilledAnew, goesBackToFocus() {
             // iPhoneBlog: it stands where the reader found it.
         } else if let layout {
-            restoreLayout(layout)
+            if !tableView.place.isHeld { restoreLayout(layout) } // iPhoneBlog
         } else if isSwitchingTimelines {
             // iPhoneBlog: with the room's first posts no way of the reader's; later, a message they
             // sent from around another post (ios#587).
@@ -641,7 +646,7 @@ class TimelineTableViewController: UIViewController {
             let inset = tableView.adjustedContentInset
             let highest = max(-inset.top, tableView.contentSize.height - tableView.bounds.height + inset.bottom)
             tableView.contentOffset.y = min(max(tableView.contentOffset.y - delta, -inset.top), highest)
-            jump.placed()
+            tableView.place.take()
         }
         settle()
         DispatchQueue.main.async { settle() }

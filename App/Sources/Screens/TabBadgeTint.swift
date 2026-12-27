@@ -9,19 +9,19 @@ struct TabBadgeTint: UIViewRepresentable {
     let isOne: Bool
     /// The counts shown: a change repaints, as the iPad's bar draws a new badge in its own red.
     var counts = ""
-    /// The iPad: Threads has a mark, chat news and so red (ios#551).
-    var threadsMarked = false
+    /// The iPad: the Foyer or Threads has a mark, chat news and so red (ios#551).
+    var chatMarked = false
 
     func makeUIView(context: Context) -> TintView { TintView() }
 
     func updateUIView(_ view: TintView, context: Context) {
         view.isOne = isOne
-        view.threadsMarked = threadsMarked
+        view.chatMarked = chatMarked
         view.apply()
     }
 
     final class TintView: UIView {
-        var isOne = false, threadsMarked = false
+        var isOne = false, chatMarked = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -58,14 +58,14 @@ struct TabBadgeTint: UIViewRepresentable {
                 }
                 // The iPad's floating tab bar at the top draws its own badges, red, and takes no
                 // appearance: paint them teal where they stand (Thorsten, 2026-12-10).
-                // Teal there but for Threads: the iPad has no #one tab, and the Mediathek shows no
+                // Teal there but for the chat's: the iPad has no #one tab, and the Mediathek shows no
                 // count (Thorsten, 2026-12-10: never iOS's own red). Again over the next seconds, as the
                 // bar draws a badge late and animates it in.
                 if LayoutMode.onPad {
                     for delay in [0.0, 0.3, 0.8, 1.6, 3.0] {
                         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak window] in
                             guard let self, let window else { return }
-                            Self.paintBadges(in: window, colour: colour, threads: threadsMarked ? UIColor(Theme.oneRed) : colour)
+                            Self.paintBadges(in: window, colour: colour, chat: chatMarked ? UIColor(Theme.oneRed) : colour)
                         }
                     }
                 }
@@ -77,10 +77,14 @@ struct TabBadgeTint: UIViewRepresentable {
             UIColor(title == Self.oneTitle ? Theme.oneAccent : Theme.badge)
         }
 
-        /// Every badge in the window: its fill in our colour, the one on Threads in `threads`.
-        static func paintBadges(in window: UIView, colour: UIColor, threads: UIColor) {
+        private static let chatTitles = ["Foyer", "Threads"]
+
+        /// Every badge in the window: its fill in our colour, those of the chat (the Foyer's and
+        /// Threads') in `chat`.
+        static func paintBadges(in window: UIView, colour: UIColor, chat: UIColor) {
             for badge in badges(in: window) {
-                paintFill(of: badge, colour: title(beside: badge)?.hasPrefix("Threads") == true ? threads : colour)
+                let title = title(beside: badge) ?? ""
+                paintFill(of: badge, colour: chatTitles.contains(where: title.hasPrefix) ? chat : colour)
             }
         }
 

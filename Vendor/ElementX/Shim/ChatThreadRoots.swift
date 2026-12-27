@@ -246,14 +246,14 @@ final class ChatThreadRoots: ObservableObject {
         return page
     }
 
-    /// The rows draw their new cards. Not under a scrolling finger, and the message the reader
-    /// looks at stays in its place.
+    /// The rows draw their new cards. Not under a scrolling finger: only a list that rests holds the
+    /// message the reader looks at (ChatPlace).
     private func show() {
         guard showing == nil else { return }
         showing = Task {
             for _ in 0..<50 where ChatJump.isScrolling { try? await Task.sleep(for: .milliseconds(100)) }
             showing = nil
-            ChatJump.keepPlaces { self.objectWillChange.send() }
+            objectWillChange.send()
         }
     }
 

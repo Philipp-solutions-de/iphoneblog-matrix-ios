@@ -356,6 +356,9 @@ final class AppModel: ObservableObject {
         forgetAccount(userID: session.userID)
     }
 
+    /// Talks to the server, which can take its time; a test gives a slow one (SessionLostTests).
+    var detachPush: @MainActor () async -> Void = { await PushCenter.shared.detach() }
+
     /// The server no longer knows this session (revoked in the sign-in service, or the server
     /// was reset), as AuthGuard established: MAS refused the refresh token, or the token kept
     /// being refused while MAS answered. Signs out on this device, without calling the server,
@@ -371,7 +374,7 @@ final class AppModel: ObservableObject {
         let stored = store.load()
         forgetAccount(userID: session.userID)
         router.notice = String(localized: "Du wurdest abgemeldet. Bitte melde dich wieder an.")
-        await PushCenter.shared.detach()
+        await detachPush()
         await session.stop()
         if let stored { MatrixClientFactory.deleteStore(storeID: stored.storeID) }
     }
@@ -388,6 +391,8 @@ final class AppModel: ObservableObject {
         contacts.forget(userID: userID)
         WarmStart.forget(for: userID)
         StepsKept.forget(userID: userID)
+        DirectMessages.forget(userID: userID)
+        SharedStorage.sharedRooms = []
         RoomShortcuts.clear()
         pendingClient = nil
         for screens in ChatScreens.all { screens.reset() }

@@ -5,7 +5,7 @@ import UIKit
 import XCTest
 
 /// Rows that grow while the reader looks at them (thread cards that come late, hub#198) leave the
-/// top message on screen in its place. A real table, flipped as the timeline's is.
+/// top message on screen in its place (ChatPlace). The timeline's table with rows of its own.
 @MainActor
 final class KeepPlaceTests: XCTestCase {
     private final class Model: ObservableObject {
@@ -27,13 +27,12 @@ final class KeepPlaceTests: XCTestCase {
     }
 
     private var window: UIWindow!
-    private var table: UITableView!
+    private var table: ChatTimelineTable!
     private typealias Section = TimelineTableViewController.TimelineSection
     private typealias Item = TimelineItemIdentifier.UniqueID
     private var source: UITableViewDiffableDataSource<Section, Item>!
     private let model = Model()
     private var jump: ChatJump!
-    private var hasCards = true
     /// Which row on screen grows later, counted from the bottom.
     private var late: Int?
     /// The furthest any frame would have shown the top row from its place while the rows grew;
@@ -47,7 +46,7 @@ final class KeepPlaceTests: XCTestCase {
         let controller = UIViewController()
         // Clear of the status bar and the home bar: their insets came at any moment of a test,
         // wherever the window stood.
-        table = UITableView(frame: CGRect(x: 0, y: 100, width: 390, height: 700))
+        table = ChatTimelineTable(frame: CGRect(x: 0, y: 100, width: 390, height: 700))
         table.transform = CGAffineTransform(scaleX: 1, y: -1)
         // The composer, as the timeline has it (TimelineTableViewController.applyBottomInset).
         table.contentInset.top = 62
@@ -87,7 +86,7 @@ final class KeepPlaceTests: XCTestCase {
         table.contentOffset.y = offset
         table.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(300))
-        jump = ChatJump(tableView: table, hasCards: hasCards) { _ in nil } bars: { (0, 0) }
+        jump = ChatJump(tableView: table) { _ in nil } bars: { (0, 0) }
         let before = tops(), top = try XCTUnwrap(before.filter { $0.value >= 0 }.min { $0.value < $1.value })
         model.grown = true
         // What each frame would show: the state after every commit of the run loop (Core
@@ -100,7 +99,8 @@ final class KeepPlaceTests: XCTestCase {
             }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
-        if keeping { ChatJump.keepPlaces { model.objectWillChange.send() } } else { model.objectWillChange.send() }
+        if !keeping { table.place.isTaken = { true } }
+        model.objectWillChange.send()
         try await Task.sleep(for: .milliseconds(500))
         if let late {
             model.late = Int(try XCTUnwrap(source.itemIdentifier(for: IndexPath(row: XCTUnwrap(table.indexPathsForVisibleRows?.first).row + late, section: 0))).value)
@@ -139,26 +139,51 @@ final class KeepPlaceTests: XCTestCase {
     }
 
     /// The table moves to rows it has not measured yet: they get their real height in the same turn,
-    /// and the move stays all the same.
+    /// and what it was sent to stays where it was sent.
     func testAMoveToRowsNotMeasuredYetStays() async throws {
-        table.layoutIfNeeded()
-        table.contentOffset.y = 1200
-        table.layoutIfNeeded()
+        // On the way every row is measured as it is now; asked for later, the table gives that height
+        // until the row is on screen again (ios#566), so asking changes nothing.
+        for offset in stride(from: CGFloat(0), through: 3000, by: 300) {
+            table.contentOffset.y = offset
+            table.layoutIfNeeded()
+        }
         jump = ChatJump(tableView: table) { _ in nil } bars: { (0, 0) }
         model.grown = true
-        ChatJump.keepPlaces { model.objectWillChange.send() }
+        model.objectWillChange.send()
         try await Task.sleep(for: .milliseconds(500))
-        let rows = try XCTUnwrap(table.indexPathsForVisibleRows)
-        let item = try XCTUnwrap(source.itemIdentifier(for: rows[rows.count / 2]))
+        // Two screens away: no row there has a cell, so every second one grows only as it comes.
+        let goal = table.contentOffset.y - 1800
+        let landing = try XCTUnwrap(table.indexPathsForRows(in: CGRect(x: 0, y: goal, width: 390, height: table.bounds.height)))
+        XCTAssertFalse(landing.contains { table.cellForRow(at: $0) != nil }, "a row there has a cell already, the test shows nothing")
+        let old = landing.map { table.rectForRow(at: $0).height }
+        XCTAssertLessThan(try XCTUnwrap(old.max()), 80, "a row there has grown already, the test shows nothing: \(old)")
+        // The topmost that starts on the screen after the move.
+        let item = try XCTUnwrap(landing.last { table.rectForRow(at: $0).maxY <= goal + table.bounds.height }.flatMap(source.itemIdentifier))
         func top() throws -> CGFloat {
             table.contentOffset.y + table.bounds.height - table.rectForRow(at: try XCTUnwrap(source.indexPath(for: item))).maxY
         }
-        let before = try top(), height = table.contentSize.height
-        // Further than the rows the table and the hold keep ready beside the screen.
-        table.contentOffset.y -= 600
+        table.contentOffset.y = goal
+        let sent = try top()
         try await Task.sleep(for: .milliseconds(500))
-        XCTAssertNotEqual(table.contentSize.height, height, "no row got a new height, the test shows nothing")
-        XCTAssertEqual(try top() - before, -600, accuracy: 1)
+        let new = table.visibleCells.map(\.frame.height)
+        XCTAssertGreaterThan(new.filter { $0 > 80 }.count, 2, "the rows did not grow, the test shows nothing: \(old) -> \(new)")
+        XCTAssertEqual(try top(), sent, accuracy: 1)
+    }
+
+    /// Rows are added and in the same turn the list is moved on purpose: the rows move nobody, the move stays.
+    func testAMoveRightAfterRowsWereAddedStays() async throws {
+        let moved = Task {
+            try await Task.sleep(for: .milliseconds(700))
+            var snapshot = source.snapshot()
+            snapshot.insertItems([Item("1001"), Item("1002"), Item("1003")], beforeItem: Item("0"))
+            snapshot.deleteItems([Item("5"), Item("7")])
+            table.place.rowsChange { _ in source.apply(snapshot, animatingDifferences: false) }
+            XCTAssertEqual(table.numberOfRows(inSection: 0), 101, "the rows are not there yet, the test shows nothing")
+            table.contentOffset.y += 200
+        }
+        let by = try await growth(from: 1200, keeping: true)
+        try await moved.value
+        XCTAssertEqual(try XCTUnwrap(by, "the top row has left the screen"), 200, accuracy: 1)
     }
 
     /// The timeline puts its first unread message in its place (settleStart) and a row below grows
@@ -170,19 +195,12 @@ final class KeepPlaceTests: XCTestCase {
             model.late = Int(try XCTUnwrap(source.itemIdentifier(for: IndexPath(row: row, section: 0))).value)
             model.objectWillChange.send()
             table.contentOffset.y += 200
-            jump.placed()
+            table.place.take()
         }
         let by = try await growth(from: 1200, keeping: true)
         try await moved.value
         XCTAssertTrue(table.visibleCells.contains { abs($0.frame.height - 70) < 1 || $0.frame.height > 110 }, "no row grew later")
         XCTAssertEqual(try XCTUnwrap(by, "the top row has left the screen"), 200, accuracy: 1)
-    }
-
-    /// A thread's rows get no cards, so its timeline is left alone.
-    func testAThreadIsNotHeld() async throws {
-        hasCards = false
-        let moved = try await growth(from: 1200, keeping: true)
-        XCTAssertNil(moved)
     }
 
     /// The test's own check: without the hold, the rows that grow push it away.
@@ -199,7 +217,7 @@ final class KeepPlaceTests: XCTestCase {
             var snapshot = source.snapshot()
             snapshot.insertItems([Item("1001")], beforeItem: Item("0"))
             snapshot.appendItems([Item("2001"), Item("2003")])
-            await source.apply(snapshot, animatingDifferences: false)
+            table.place.rowsChange { _ in source.apply(snapshot, animatingDifferences: false) } // as the timeline does
         }
         let moved = try await growth(from: 1200, keeping: true)
         try await added.value
@@ -220,7 +238,9 @@ final class KeepPlaceTests: XCTestCase {
         XCTAssertGreaterThan(table.contentOffset.y, 0, "still on its way")
         XCTAssertTrue(ChatJump.isScrolling, "the cards wait for it (ChatThreadRoots)")
         model.grown = true
-        ChatJump.keepPlaces { model.objectWillChange.send() }
+        model.objectWillChange.send()
+        // Until it is there, 5 s at most; then it stays there.
+        for _ in 0..<100 where ChatJump.isScrolling { try await Task.sleep(for: .milliseconds(50)) }
         try await Task.sleep(for: .milliseconds(1500))
         XCTAssertEqual(table.contentOffset.y, -table.adjustedContentInset.top, accuracy: 1)
     }

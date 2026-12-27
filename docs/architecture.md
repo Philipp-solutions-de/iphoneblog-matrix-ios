@@ -295,8 +295,16 @@ runs once the channel shows messages, one page and then older ones as far back a
 scrolls (at most 20 pages per start), again after 5 minutes for the news and after a day in
 full; never per message. A page is about 1 KB per thread, a sixth of that compressed. The list
 is kept on the device per account (without a connection the count is the last known one) and
-forgotten at sign-out. Cards that come late leave the reader's top message where it is
-(`ChatJump.keepPlaces`). Unread is what
+forgotten at sign-out. Cards that come late leave the reader's top message where it is, like
+every other row that changes its height, comes or goes (`Shim/ChatPlace.swift`): the timeline's
+table looks after each layout whether the message has moved, and puts the list back before a frame
+shows it, at most four times per layout. It holds nothing at the newest messages, while the list
+moves, and while a jump holds its own message. Every change of the rows goes through
+`ChatPlace.rowsChange`; a change made past it is taken for a move by the reader. A new message slides
+in only at the newest messages: while a place is held the table would slide rows that come on screen
+over the ones that stand (ios#566). One case is left
+as it is: nothing is held within 80 points of the end, so when a banner or the composer moves the
+end away and a row changes in the very same turn, that one change can still move the reader. Unread is what
 this account's read receipts leave unread, on any device and on the web (`ReadState`,
 hub#54): opening a thread reads nothing by itself, the receipts its timeline sends for the
 replies on screen do. Never "opened on this device", which the web cannot see. The receipts
@@ -514,9 +522,18 @@ Under Ich › Mitteilungen each #one room has "Alle / Nur Erwähnungen / Aus" as
 for replies in threads one takes part in need thread subscriptions (MSC4306), experimental and
 off on the server.
 
-**No direct messages.** The app offers no way to start one (a tap on a person opens nothing),
-and direct rooms stay out of #one, Threads and Für dich; the server refuses to create
-them (Thorsten, 2026-11-16).
+**Direct messages** (hub#234, "Erst fragen"; `App/Sources/DirectMessages`). A member asks another one
+with one sentence from their profile: an ordinary Matrix invitation, the sentence its reason, whose room's
+creation event the server marks. Only a yes makes it a conversation. A no is hidden on this account's own
+devices (`de.iphoneblog.dm_seen`), never a leave, which the other one would see. They stand under "Direkt" with the requests on top: a tile in #one, in the
+iPad's wide layout a row in the Foyer's sidebar above the rooms (`Router.hasDirects`). Both open the same list, with what a
+row of it opened on top; turning the window moves that from one to the other. A waiting request also puts a dot on the tab, "one"
+or "Foyer". An
+unread conversation also has one row in Für dich, whose number the tile only repeats. They are never in
+Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. Both apps have the feature built in, and
+show nothing of it until the server says it is on for this account; they ask at every start and then once a day. `DIRECT_MESSAGES` in `brand/`
+is a compile condition: a build with "off" has `DirectMessagesOff` in their place, and `scripts/check-release-clean.sh` checks either. Other direct rooms
+stay out of #one, Threads and Für dich.
 
 **One search for blog and #one** (ADR-0010 in the WordPress repository, Thorsten 2026-11-21).
 The magnifier in the Blog tab's bar and on the #one hub opens one search as a sheet:

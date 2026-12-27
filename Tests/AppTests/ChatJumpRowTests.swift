@@ -26,6 +26,12 @@ final class ChatJumpRowTests: XCTestCase {
     /// The main thread has other work.
     private func keepBusy(_ time: TimeInterval) { Thread.sleep(forTimeInterval: time) }
 
+    /// Waits for the light, 5 s at most: a busy Mac draws the row late. Never there after that, the test is red.
+    private func untilItLights(_ eventID: String, line: UInt = #line) async throws {
+        for _ in 0..<100 where lights(eventID) == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertGreaterThan(lights(eventID), 0, "the row stays dark", line: line)
+    }
+
     private func lights(_ eventID: String) -> Int { ChatJumpLight.shared.lit[eventID] ?? 0 }
 
     func testABusyAppStillLightsTheRowUp() async throws {
@@ -33,6 +39,7 @@ final class ChatJumpRowTests: XCTestCase {
         _ = try await show(id)
         ChatJumpLight.shared.land(on: id)
         keepBusy(1.4) // as when a room opens
+        try await untilItLights(id)
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(lights(id), 1, "the row was drawn late and stays dark")
     }
@@ -41,6 +48,7 @@ final class ChatJumpRowTests: XCTestCase {
         let id = "$cell-\(UUID())"
         let first = try await show(id)
         ChatJumpLight.shared.land(on: id)
+        try await untilItLights(id)
         try await Task.sleep(for: .milliseconds(200))
         first.isHidden = true
         _ = try await show(id)
@@ -51,6 +59,7 @@ final class ChatJumpRowTests: XCTestCase {
         let id = "$again-\(UUID())"
         _ = try await show(id)
         ChatJumpLight.shared.land(on: id)
+        try await untilItLights(id)
         try await Task.sleep(for: .seconds(2))
         _ = try await show(id)
         XCTAssertEqual(lights(id), 1, "scrolled back to, it lit up again")

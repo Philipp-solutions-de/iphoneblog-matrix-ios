@@ -132,6 +132,8 @@ final class SessionNews {
     /// A room (`root` nil) or a thread comes off Stumm: what came meanwhile is read, before the step
     /// shows (C61). Where older posts do not come in time, nothing is.
     func leaveStumm(_ roomID: String, root: String?) async {
+        // The counting holds only #one's rooms.
+        if session.directMessages.isConversation(roomID) { return await session.readConversation(roomID) }
         await store.completeForLeavingStumm(roomID: roomID, root: root)
         await sender.offStumm(roomID: roomID, root: root)
     }
@@ -141,7 +143,7 @@ final class SessionNews {
     private func showThreadsMark() {
         // Not before the Blog room is known: a reply under an article is no thread of a room (ios#578).
         guard !session.isBlogUnknown else { return }
-        let rooms = Set(session.rooms.rooms.filter { !$0.isDirect }.map(\.id))
+        let rooms = Set(session.rooms.rooms.filter { !$0.isDirect }.map(\.id)).subtracting(session.directMessages.conversationIDs)
         let mark = store.threadsMark(in: rooms) ?? (session.forYou.threads.contains(where: session.forYou.isUnread) ? .dot : .none)
         if session.router.threadsMark != mark { session.router.threadsMark = mark }
     }

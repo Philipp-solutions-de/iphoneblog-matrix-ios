@@ -31,6 +31,7 @@ struct RoomSummary: Identifiable, Equatable {
     /// The newest message: when (ms), who, what. "Gerade aktiv" on the #one hub sorts and shows them.
     var lastActivity: UInt64?
     var lastSender: String?
+    var lastSenderID: String?
     var lastLine: String?
 }
 
@@ -159,6 +160,7 @@ final class RoomListModel: ObservableObject {
             }
             if case let .remote(timestamp, sender, _, profile, content) = await room.latestEvent() {
                 summary.lastActivity = timestamp
+                summary.lastSenderID = sender
                 if case let .ready(displayName, _, _, _, _) = profile { summary.lastSender = displayName }
                 let deleted = DeletedAccountsStore.shared.accounts
                 summary.lastSender = DeletedAccounts.shownName(sender, given: summary.lastSender, deleted: deleted)
