@@ -52,15 +52,16 @@ final class DirectMessages: ObservableObject {
 
     /// Who this account blocked, in any client. The server leaves their invitations out too, but the
     /// app asks it only when something moved here.
-    private var blocked: Set<String> = []
+    @Published private var blocked: Set<String> = []
 
     /// Every room known as a conversation, also while direct messages are off.
     private var rooms: Set<String> = []
-    private var marks = DirectMessagesMarks()
+    /// Published, as all that `requests` comes from: a no here or on another device takes its row at once.
+    @Published private var marks = DirectMessagesMarks()
     /// What of `marks` has not gone out yet.
     private var unsent = DirectMessagesMarks()
     /// Declined before, shown again because its sender was to be asked: the answer to it is the way.
-    private var takenBack: Set<String> = []
+    @Published private var takenBack: Set<String> = []
     /// The server's word that they are on, and when it was asked: kept for a day, and over a start
     /// only until the server has answered again.
     private var limits: DirectMessagesAnswer.Limits?
@@ -278,7 +279,6 @@ final class DirectMessages: ObservableObject {
 
     func setBlocked(_ people: Set<String>) {
         guard people != blocked else { return }
-        objectWillChange.send()
         blocked = people
         publish()
     }

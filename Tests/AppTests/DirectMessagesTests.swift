@@ -406,6 +406,29 @@ final class DirectMessagesTests: XCTestCase {
         XCTAssertFalse(second.hasNewRequest)
     }
 
+    /// The list "Direkt" shows a request that was seen until the model says that something changed: a no
+    /// moves no dot and no number, here or on another device.
+    func testANoToASeenRequestRedrawsTheList() async throws {
+        home.ask("!r:test")
+        home.ask("!r2:test", from: "@mia:test")
+        let model = await looked()
+        model.markSeen()
+        XCTAssertFalse(model.hasNewRequest)
+        try await until("seen on the server") { writtenMarks.seen == ["!r:test", "!r2:test"] }
+        var redraws = 0
+        let watch = model.objectWillChange.sink { redraws += 1 }
+        defer { watch.cancel() }
+        model.decline(try XCTUnwrap(model.requests.first { $0.id == "!r:test" }))
+        XCTAssertEqual(model.requests.map(\.id), ["!r2:test"])
+        XCTAssertGreaterThan(redraws, 0, "declined here, and the list keeps the row")
+
+        redraws = 0
+        synced = .init(seen: ["!r:test", "!r2:test"], hidden: ["!r:test", "!r2:test"])
+        await model.look()
+        XCTAssertEqual(model.requests, [])
+        XCTAssertGreaterThan(redraws, 0, "declined on another device, and the list keeps the row")
+    }
+
     /// Without a network the no counts here at once and goes out later.
     func testDeclinedWithoutANetwork() async throws {
         home.ask("!r:test")
