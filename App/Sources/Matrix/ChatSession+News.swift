@@ -74,6 +74,9 @@ final class SessionNews {
         loader.hintAnswered = { [hint] in if let ts = ReadHint.ts($0) { hint.answered(ts) } }
         told.sink { [weak self] in self?.update() }.store(in: &watches)
         sender.leftWaiting = { [weak self] in self?.tryAgainLater() }
+        // Until the next change of the room list nothing else would ask, and a thread that does not
+        // know its first new reply reads nothing (ios#626).
+        loader.leftOpen = { [weak self] in self?.tryAgainLater() }
     }
 
     /// This device's own state goes on top of the server's, and every change of it shows at once.

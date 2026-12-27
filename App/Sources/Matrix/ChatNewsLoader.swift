@@ -24,6 +24,8 @@ final class ChatNewsLoader {
     private let threadFlags: (_ roomID: String, _ content: [String: Any]) -> Void
     /// An answer brought the account's hint (ReadHint).
     var hintAnswered: ((_ content: [String: Any]) -> Void)?
+    /// A room or thread opened and not all it needs could be asked for (`want`).
+    var leftOpen: () -> Void = { }
 
     private var feed: ChatNewsFeed
     private var position: String?
@@ -93,6 +95,7 @@ final class ChatNewsLoader {
         await work()
         isRunning = false
         if again { await refresh() }
+        if isIncomplete, !stopped { leftOpen() }
     }
 
     func stop() { stopped = true }
