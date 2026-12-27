@@ -13,7 +13,7 @@ final class ChatNewsLoaderTests: XCTestCase {
     @MainActor
     private final class Server {
         struct Refusal: Error { let status: Int }
-        /// "POST sync", "threads", "replies", "messages", "event", "GET read_base", "PUT read_base" → answers in turn; the last one stays.
+        /// "POST sync", "threads", "replies", "messages", "event", "context", "GET read_base", "PUT read_base" → answers in turn; the last one stays.
         var answers: [String: [Result<[String: Any], Error>]] = [:]
         var log: [String] = []
         var bodies: [[String: Any]] = []
@@ -30,6 +30,7 @@ final class ChatNewsLoaderTests: XCTestCase {
             if path.contains("/relations/") { return "replies" }
             if path.contains("/messages?") { return "messages" }
             if path.contains("/event/") { return "event" }
+            if path.contains("/context/") { return "context" }
             return method + " " + path
         }
 
@@ -71,9 +72,9 @@ final class ChatNewsLoaderTests: XCTestCase {
     private var flags: [String: [String]] = [:]
     private var dots: [ChatNewsStore.Place] = []
 
-    private func loader() -> ChatNewsLoader {
+    private func loader(_ defaults: UserDefaults? = nil) -> ChatNewsLoader {
         ChatNewsLoader(userID: me, store: store, api: { [server] in try await server.api($0, $1, $2) },
-                       status: { ($0 as? Server.Refusal)?.status }, clock: { Date(timeIntervalSince1970: 999) },
+                       status: { ($0 as? Server.Refusal)?.status }, clock: { Date(timeIntervalSince1970: 999) }, defaults: defaults,
                        threadFlags: { [unowned self] room, content in flags[room] = content["roots"] as? [String] })
     }
 
@@ -143,6 +144,36 @@ final class ChatNewsLoaderTests: XCTestCase {
         XCTAssertEqual(store.mark(roomID: room), .dot)
         XCTAssertEqual(store.newCount(roomID: room, root: nil), 1)
         XCTAssertLessThanOrEqual(server.log.count { $0 == "messages" }, 2, "posts are asked for, not every join")
+    }
+
+    /// ios#599: a new name before more posts than are loaded first. Two requests, and at the next start none.
+    func testANewNameIsLookedIntoOnce() async throws {
+        let suite = "joins-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func member(_ n: Int, before: String? = nil, replaces: Int) -> [String: Any] {
+            var unsigned: [String: Any] = ["replaces_state": "$\(replaces)"]
+            if let before { unsigned["prev_content"] = ["membership": before] }
+            return ["event_id": "$\(n)", "sender": me, "type": "m.room.member", "state_key": me, "origin_server_ts": n * 1000,
+                    "content": ["membership": "join"], "unsigned": unsigned]
+        }
+        server.timeline = .init(events: [event(20), event(60), event(100), event(110)])
+        var first = sync([event(100), event(110)], pos: "1", base: 5)
+        first["rooms"] = [room: ["timeline": [event(100), event(110)], "initial": true, "limited": true, "prev_batch": "2",
+                                 "required_state": [member(90, replaces: 30)]] as [String: Any]]
+        server.answers = ["POST sync": [.success(first)], "threads": [.success(threads([]))],
+                          "context": [.success(["event": member(90, before: "join", replaces: 30)]), .success(["event": member(30, before: "invite", replaces: 10)])]]
+        await loader(defaults).refresh()
+        XCTAssertEqual(server.log.count { $0 == "context" }, 2)
+        XCTAssertTrue(server.paths.contains { $0.contains("/context/%2490?limit=0&filter=") }, "\(server.paths)")
+        XCTAssertEqual(store.rooms[room]?.joined, Date(timeIntervalSince1970: 30))
+
+        server.log = []
+        await loader(defaults).refresh()
+        XCTAssertEqual(server.log.count { $0 == "context" }, 0, "\(server.log)")
+        XCTAssertEqual(store.rooms[room]?.joined, Date(timeIntervalSince1970: 30))
+
+        ChatNewsLoader.forgetJoins(in: defaults)
+        XCTAssertFalse(defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("chatkit.joins") }, "signed out: nothing stays")
     }
 
     func testAPageWithoutAPostIsNotTheEnd() async {
