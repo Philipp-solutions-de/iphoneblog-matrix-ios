@@ -85,8 +85,7 @@ final class DirectMessagesTests: XCTestCase {
     func testTheSwitchIsAskedOnceADay() async {
         let model = await looked()
         await model.look()
-        await looked().look()
-        XCTAssertEqual(home.count("/createRoom"), 1, "also after a restart")
+        XCTAssertEqual(home.count("/createRoom"), 1)
         now += 86_400
         home.onAnswer = (500, [:])
         await model.look()
@@ -98,6 +97,41 @@ final class DirectMessagesTests: XCTestCase {
         now += 60
         await model.look()
         XCTAssertEqual(home.count("/createRoom"), 3, "off is kept for a day too")
+    }
+
+    /// Turned off, or on, shows with the next start and not only a day later.
+    func testTheSwitchIsAskedAtEveryStart() async {
+        home.asked("!g:test", membership: "join")
+        _ = await looked()
+        home.onAnswer.0 = 403
+        let off = model()
+        XCTAssertTrue(off.isOn, "the last answer shows until the server has spoken")
+        await off.look()
+        XCTAssertFalse(off.isOn)
+        await off.look()
+        XCTAssertEqual(home.count("/createRoom"), 2, "once a start")
+        home.onAnswer.0 = 400
+        let on = await looked()
+        XCTAssertTrue(on.isOn)
+        XCTAssertTrue(on.isConversation("!g:test"))
+        XCTAssertEqual(home.count("/createRoom"), 3)
+        XCTAssertEqual(home.bodies("/createRoom").map { $0["room_version"] as? String }, ["none", "none", "none"])
+    }
+
+    /// A start without an answer keeps the last one, still reads the requests, and asks again.
+    func testAStartWithoutAnAnswerAsksAgain() async {
+        _ = await looked()
+        home.ask("!r:test")
+        home.onAnswer = (429, ["errcode": "M_LIMIT_EXCEEDED"])
+        let model = await looked()
+        XCTAssertTrue(model.isOn)
+        XCTAssertEqual(model.requests.map(\.id), ["!r:test"])
+        await model.look()
+        XCTAssertEqual(home.count("/createRoom"), 2, "not at once")
+        now += 5
+        await model.look()
+        XCTAssertEqual(home.count("/createRoom"), 3)
+        XCTAssertTrue(model.isOn)
     }
 
     func testOnlyMembersAsk() async {
