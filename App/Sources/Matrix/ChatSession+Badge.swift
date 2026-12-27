@@ -43,16 +43,30 @@ extension ChatSession {
     private func showBadge(_ items: [MentionsModel.Mention]) {
         let server = serverCounts.map { forYouSteps.counts($0, highlights: serverHighlights) }
         let unread = ForYouBadge.count(server: server, notifications: items, hidden: mentions.hiddenUnread)
-        // The same numbers per conversation: the list leaves out the rooms not in them (ios#556).
+        // The same numbers per conversation, for the list's rows (hub#205); a room not in them has
+        // none (ios#556).
         forYou.setCounted(server.map { ForYouBadge.perTimeline(server: $0, notifications: items, hidden: mentions.hiddenUnread) })
         if router.forYouBadge != unread { router.forYouBadge = unread }
         setIconBadge(unread)
     }
 
-    /// The server's counts of every room and thread, in one request (CountsAsk says when).
+    /// The server's counts of every room and thread, in one request (CountsAsk says when). A failed
+    /// one tries again, up to `serverCountsTries` times: when the only request failed (a refused call
+    /// before it pauses every call, `api`), the tab and the rows kept the list's numbers until the
+    /// list moved again (hub#205).
     func askServerCounts() async -> [String: Any]? {
-        guard let path = ReadPushCounts.syncPath(rooms: nil), let data = try? await api("GET", path) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let path = ReadPushCounts.syncPath(rooms: nil) else { return nil }
+        var wait: TimeInterval = 1
+        for round in 1...Self.serverCountsTries {
+            if let data = try? await api("GET", path) {
+                return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+            guard round < Self.serverCountsTries, !Task.isCancelled, !stopped else { return nil }
+            wait = Self.serverCountsRetry(after: apiPause.until.timeIntervalSinceNow, previous: wait)
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return nil }
+        }
+        return nil
     }
 
     func takeServerCounts(fromSync json: [String: Any]) {
@@ -63,6 +77,14 @@ extension ChatSession {
         ChatNewsStore.shared.refresh()
         // The same answer names each room's newest event (hub#148).
         hiddenNews.look(fromSync: json)
+    }
+
+    nonisolated static let serverCountsTries = 6
+
+    /// The wait before the next try: past the calls' pause, and at least twice the last wait,
+    /// at most a minute.
+    nonisolated static func serverCountsRetry(after paused: TimeInterval, previous: TimeInterval) -> TimeInterval {
+        min(60, max(paused + 0.5, previous * 2))
     }
 
     /// Each room's unread mentions of this account (highlights only), for the room list.

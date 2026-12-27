@@ -139,8 +139,11 @@ struct MePageView: View {
 
     @ViewBuilder private var notifications: some View {
         SettingsGroup {
-            SettingsRow(label: "Neue Artikel", detail: "Wenn iPhoneBlog einen Artikel veröffentlicht") {
+            // Its rule names the Blog room, which a first sign-in may not know yet (ios#578).
+            SettingsRow(label: "Neue Artikel", detail: session.isBlogUnknown ? "Geht, sobald der Server antwortet."
+                            : "Wenn iPhoneBlog einen Artikel veröffentlicht") {
                 Toggle("Neue Artikel", isOn: Binding(get: { prefs.newArticles }, set: prefs.setNewArticles)).labelsHidden()
+                    .disabled(session.blogRoomID == nil)
             }
             // A reply names whom it answers, so it arrives as a mention: one rule, one switch
             // (Alex O., 2026-12-04: two rows moved together).

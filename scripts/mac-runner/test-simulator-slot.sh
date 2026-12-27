@@ -81,12 +81,14 @@ check "device: each slot records its own holder's simulator" '[[ "$(cat "$sh/2/d
 # build.sh's way (scripts/session-slot.sh): take the slot with no simulator yet, then name it
 # after the slot. Two runs at once get two slots and two names.
 session "$s1" give >/dev/null; session "$s2" give >/dev/null
-names="$(for i in 1 2; do bash -c '
+# `wait` with the two pids: on Ubuntu 26.04 a bare one in here never came back, it repeated
+# "wait: pid … is not a child of this shell" until the job's limit.
+names="$(runs=(); for i in 1 2; do bash -c '
     cd "$1" && . scripts/session-slot.sh
     session_slot_take "" "test $2" 2>/dev/null
     session_slot_device "UDID-RUN-$2"
     echo "$SESSION_SLOT_NUMBER $(cat "$3/$SESSION_SLOT_NUMBER/device")"
-    sleep 3' run "$here/../.." "$i" "$sh" 2>/dev/null & done; wait)"
+    sleep 3' run "$here/../.." "$i" "$sh" 2>/dev/null & runs+=($!); done; wait "${runs[@]}")"
 check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]'
 check "two runs: both slots given back on exit" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
 session "$s1" take >/dev/null; session "$s2" take >/dev/null
@@ -165,7 +167,7 @@ check "take without a slot (CI): the fallback name, anywhere" '[[ "$out" == "|pe
 out="$(take_run "store" "iPhone 17 Pro Max" "" "" "iPhone 17 Pro Max" anywhere)"
 check "take in a slot: never anywhere, the slot's own on the newest runtime" '[[ "$out" == "2|iPhone 17 Pro Max (slot 2)|UDID[iPhone 17 Pro Max (slot 2)|]|"* ]]'
 # Two runs at once (build.sh and perf.sh, say): two slots, two simulators.
-names="$(TAKE_HOLD=3 take_run "ui" "iPhone 17 Pro" "" "" "iPhone 17 Pro" & TAKE_HOLD=3 take_run "perf" "iPhone 17 Pro" "" "" "perf-iphone-17-pro" anywhere & wait)"
+names="$(TAKE_HOLD=3 take_run "ui" "iPhone 17 Pro" "" "" "iPhone 17 Pro" & u=$!; TAKE_HOLD=3 take_run "perf" "iPhone 17 Pro" "" "" "perf-iphone-17-pro" anywhere & wait "$u" $!)"
 check "take: two runs at once, two slots and two simulators" '[[ "$(cut -d"|" -f1,2 <<<"$names" | sort | paste -sd , -)" == "2|iPhone 17 Pro (slot 2),3|iPhone 17 Pro (slot 3)" ]]'
 check "take: both slots given back" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
 

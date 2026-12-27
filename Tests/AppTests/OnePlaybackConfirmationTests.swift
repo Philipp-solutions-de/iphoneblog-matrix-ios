@@ -186,6 +186,71 @@ final class OnePlaybackConfirmationTests: XCTestCase {
         XCTAssertEqual(source.loads, 2)
         XCTAssertFalse(model.playbackConfirmed)
     }
+
+    // MARK: An expired token (ios#579)
+
+    /// The WordPress route answering 401 to the old token and the list to "new".
+    private func expiredRoute(_ refresh: @escaping TokenRetry.Refresh) -> LiveEpisodesSource {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ExpiredTokenStub.self]
+        // The list that gets through is kept on disk; a later run must not find it.
+        addTeardownBlock { LiveEpisodesSource(token: { nil }).clearCache() }
+        return LiveEpisodesSource(token: { "old" }, refresh: refresh, http: URLSession(configuration: config))
+    }
+
+    /// No answer to the refresh is a connection problem: the episodes stay, the one that is held
+    /// goes on, nobody is told to sign out, and the next load that gets through confirms again.
+    func testNoAnswerToTheRefreshKeepsTheEpisodes() async throws {
+        await model.load()
+        await model.loadPopular()
+        let episode = try XCTUnwrap(model.episodes.first)
+        let held = EpisodePlayers.shared.player(for: episode)
+        source.route = expiredRoute { _ in .noAnswer }
+        await model.load()
+        await model.loadPopular()
+        XCTAssertEqual(model.error, .offline)
+        XCTAssertFalse(model.refused)
+        XCTAssertFalse(model.episodes.isEmpty, "the kept list went")
+        XCTAssertFalse(model.popular.isEmpty, "the list by plays went")
+        XCTAssertFalse(source.cleared, "the kept page went from disk")
+        XCTAssertTrue(EpisodePlayers.shared.player(for: episode) === held, "the held episode was stopped")
+        XCTAssertEqual(model.notice, "Keine Verbindung. Die Videos laden, sobald das Netz wieder da ist.")
+        source.route = expiredRoute { _ in .fresh("new") }
+        await model.load()
+        XCTAssertNil(model.error)
+        XCTAssertTrue(model.playbackConfirmed, "the refreshed token did not bring the list")
+    }
+
+    /// The sign-in server refused the refresh: the end, as before.
+    func testARefusedRefreshForgetsTheEpisodes() async throws {
+        await model.load()
+        let episode = try XCTUnwrap(model.episodes.first)
+        let held = EpisodePlayers.shared.player(for: episode)
+        source.route = expiredRoute { _ in .refused }
+        await model.load()
+        XCTAssertEqual(model.error, .signedOut)
+        XCTAssertTrue(model.episodes.isEmpty)
+        XCTAssertTrue(source.cleared)
+        XCTAssertFalse(EpisodePlayers.shared.player(for: episode) === held, "the held episode goes on")
+        XCTAssertEqual(model.notice, "Deine Anmeldung gilt für die Videos nicht mehr. Melde dich in Ich ab und wieder an.")
+    }
+}
+
+/// Refuses every token but "new", as the route does with an expired one.
+private final class ExpiredTokenStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let accepted = request.value(forHTTPHeaderField: "Authorization") == "Bearer new"
+        let list = Bundle.main.url(forResource: "episodes-fixture", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
+        let response = HTTPURLResponse(url: request.url!, statusCode: accepted ? 200 : 401, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: accepted ? list ?? Data() : Data(#"{"code":"one_token","message":"Expired token"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 /// The first page kept on disk, and a route the test swaps.

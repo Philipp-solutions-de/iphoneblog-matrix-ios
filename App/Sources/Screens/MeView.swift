@@ -133,18 +133,22 @@ struct MeView: View {
             do {
                 try await session.setAvatar(jpeg: jpeg, image: square) { uploadProgress = $0 }
                 router.notice = "Profilbild gespeichert."
-            } catch let error as URLError where [.notConnectedToInternet, .networkConnectionLost, .timedOut].contains(error.code) {
-                router.notice = "Keine Verbindung. Dein altes Profilbild bleibt."
             } catch {
-                router.notice = "Das Profilbild ließ sich nicht speichern. Dein altes bleibt."
+                router.notice = Self.uploadNotice(for: error)
             }
         }
     }
 
+    /// What a picture that could not be set says.
+    static func uploadNotice(for error: Error) -> String {
+        ConnectionStatus.isNetwork(error) ? "Keine Verbindung. Dein altes Profilbild bleibt."
+            : "Das Profilbild ließ sich nicht speichern. Dein altes bleibt."
+    }
+
     private var profile: some View {
         HStack(spacing: 14) {
-            // The picture is the person's own (testers: "Profilbilder lassen sich nicht setzen");
-            // the name stays the blog's.
+            // The picture is the person's own (testers could not set one); the name
+            // stays the blog's.
             PhotosPicker(selection: $pickedPhoto, matching: .images) {
                 ZStack {
                     if let avatar = session.avatar {

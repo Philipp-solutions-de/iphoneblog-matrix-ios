@@ -53,25 +53,29 @@ extension ChatSession {
 
     // MARK: Fresh tokens for our own routes (#328)
 
-    /// A fresh access token after one of our own routes refused `refused`: the SDK refreshes it
-    /// on one of its own requests (the user directory, as AuthGuard's probe). Callers at the same
-    /// time share that request (`refreshing`). Nil when no new token came.
-    func refreshedToken(after refused: String) async -> String? {
-        if let now = try? client.session().accessToken, now != refused { return now }
-        if refreshing == nil {
-            refreshing = Task { [client, userID] in
-                _ = try? await client.searchUsers(searchTerm: MentionsModel.localpart(userID), limit: 1)
-            }
+    /// A fresh access token after one of our own routes refused `refused`. AuthGuard's check makes
+    /// the SDK refresh it, and tells a refusal from a server that is away. Callers at the same time
+    /// share one check.
+    func refreshedToken(after refused: String) async -> TokenRetry.Refreshed {
+        if let now = try? client.session().accessToken, now != refused { return .fresh(now) }
+        let verdict = await authGuard.check()
+        return Self.refreshed(after: refused, now: try? client.session().accessToken, verdict: verdict)
+    }
+
+    /// `now`: the token after the check. One check that ends in `.refused` proves nothing yet: a
+    /// sign-in server that restarts looks the same. AuthGuard asks again and ends the session if
+    /// it stays so.
+    nonisolated static func refreshed(after refused: String, now: String?, verdict: AuthGuard.Verdict) -> TokenRetry.Refreshed {
+        if let now, now != refused { return .fresh(now) }
+        switch verdict {
+        case .valid, .invalid: return .refused
+        case .refused, .unreachable: return .noAnswer
         }
-        await refreshing?.value
-        refreshing = nil
-        guard let now = try? client.session().accessToken, now != refused else { return nil }
-        return now
     }
 
     /// `refreshedToken(after:)` for the sources that run off the main actor.
     nonisolated var tokenRefresh: TokenRetry.Refresh {
-        { [weak self] refused in await self?.refreshedToken(after: refused) }
+        { [weak self] refused in await self?.refreshedToken(after: refused) ?? .refused }
     }
 
     /// What AuthGuard asks: one SDK request that refreshes the token when due (the user

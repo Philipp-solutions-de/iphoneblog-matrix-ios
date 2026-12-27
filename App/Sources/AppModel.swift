@@ -23,7 +23,12 @@ final class AppModel: ObservableObject {
                 DiscussionStore.shared.refresh = session.tokenRefresh
                 // The people this account blocked leave the public comment lists too (ios#490).
                 Task { await SessionModeration(session: session).refreshBlockedComments() }
-                // Playback progress goes to the account's progress service (ADR-0001 §7).
+                // Playback progress goes to the account's progress service (ADR-0001 §7). Another
+                // account's episode stops first and saves its place there (ios#594).
+                if PlaybackProgress.shared.owner != session.userID {
+                    EpisodePlayers.shared.stopAll()
+                    PlaybackProgress.shared.use(session.userID)
+                }
                 ProgressSync.shared.account = { [weak session] in session?.progressAccount() }
                 Task { await ProgressSync.shared.sync() }
                 // The episode list from the start (the kept page at once, then the route), so
@@ -152,6 +157,9 @@ final class AppModel: ObservableObject {
         }
         // UI tests of the signed-out app start without the session a member test left behind.
         if TestSwitches.isOn("IPHONEBLOG_SIGNED_OUT") {
+            // Its warm start too, as a sign-out in the app forgets it: else the next test's
+            // "first" sign-in starts with #one known (ios#578's slow sign-in test, red once).
+            if let stored = store.load() { WarmStart.forget(for: stored.userID) }
             store.delete()
             state = .signedOut
             return
@@ -349,6 +357,8 @@ final class AppModel: ObservableObject {
     func sessionLost(_ lost: ChatSession) async {
         guard case .signedIn(let session) = state, session === lost else { return }
         log.error("session lost: the server refused the token")
+        // Before the router is cleared: a lookup that answers meanwhile must not reach it (ios#578).
+        session.markEnding()
         authErrorHandle = nil
         // The screen changes first: stopping sync and removing the pusher talk to a server that
         // no longer accepts the token and may take their time doing so.
@@ -379,6 +389,9 @@ final class AppModel: ObservableObject {
         AvatarStore.shared.reset()
         DeletedAccountsStore.shared.reset()
         state = .signedOut
+        // Which sign-in the server offers, for the next one: asked only at launch before, so a
+        // test server's password form never showed after a sign-out (ios#578's second account).
+        Task { await probeServer() }
     }
 
     static var oauthConfiguration: OAuthConfiguration {
@@ -403,13 +416,31 @@ final class AppModel: ObservableObject {
     /// A client without a session, kept until sign-in finishes.
     private func freshClient() async throws -> (client: Client, storeID: String) {
         if let pendingClient { return pendingClient }
-        let storeID = UUID().uuidString
-        let client = try await MatrixClientFactory.makeClient(homeserverURL: homeserverURL,
-                                                              storeID: storeID,
-                                                              sessionDelegate: KeychainSessionDelegate(store: store, storeID: storeID))
-        pendingClient = (client, storeID)
-        return (client, storeID)
+        // One build at a time (ios#578): the probe after a sign-out and a sign-in tapped meanwhile
+        // share it, so the login and its callback use the same client.
+        let made = try await clientBuild.value { [homeserverURL, store] in
+            let storeID = UUID().uuidString
+            let client = try await MatrixClientFactory.makeClient(homeserverURL: homeserverURL,
+                                                                  storeID: storeID,
+                                                                  sessionDelegate: KeychainSessionDelegate(store: store, storeID: storeID))
+            return PendingClient(client: client, storeID: storeID)
+        }
+        // Another client was taken meanwhile: that one stays, this one's store goes.
+        if let pendingClient {
+            if pendingClient.storeID != made.storeID { MatrixClientFactory.deleteStore(storeID: made.storeID) }
+            return pendingClient
+        }
+        pendingClient = (made.client, made.storeID)
+        return (made.client, made.storeID)
     }
+
+    /// A client built for a sign-in, before it has a session.
+    private struct PendingClient: @unchecked Sendable {
+        let client: Client
+        let storeID: String
+    }
+
+    private let clientBuild = SharedBuild<PendingClient>()
 
     private func persist(_ client: Client, storeID: String) throws {
         do {

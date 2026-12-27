@@ -22,6 +22,9 @@ final class SessionNews {
     private var inFront = true, isStarted = false
     private var retry: Task<Void, Never>?
     private var failures = 0
+    /// Back from an outage: the server's counts are asked for again once the waiting receipts are
+    /// out. Their request gives up after some tries (askServerCounts, hub#205).
+    private var asksCounts = false
 
     init(session: ChatSession) {
         self.session = session
@@ -106,6 +109,7 @@ final class SessionNews {
             .sink { [weak self] in
                 self?.store.isBehind = true
                 self?.failures = 0
+                self?.asksCounts = true
                 self?.update()
             }
             .store(in: &watches)
@@ -121,6 +125,8 @@ final class SessionNews {
     /// "Threads" lists every room's threads but direct messages'. Until the server has answered:
     /// the threads you take part in, as "Für dich" knows them.
     private func showThreadsMark() {
+        // Not before the Blog room is known: a reply under an article is no thread of a room (ios#578).
+        guard !session.isBlogUnknown else { return }
         let rooms = Set(session.rooms.rooms.filter { !$0.isDirect }.map(\.id))
         let mark = store.threadsMark(in: rooms) ?? (session.forYou.threads.contains(where: session.forYou.isUnread) ? .dot : .none)
         if session.router.threadsMark != mark { session.router.threadsMark = mark }
@@ -164,7 +170,12 @@ final class SessionNews {
         retry = nil
         Task {
             let isStuck = await sender.sendWaiting()
-            if await loader.refresh() { store.isBehind = false }
+            if asksCounts, !isStuck {
+                asksCounts = false
+                session.countsAsk.moved()
+            }
+            let asked = store.timesBehind
+            if await loader.refresh(), !store.caughtUp(asked: asked) { return update() } // away meanwhile
             guard loader.isIncomplete || isStuck else { return failures = 0 }
             retry?.cancel()
             retry = nil

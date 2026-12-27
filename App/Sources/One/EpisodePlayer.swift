@@ -72,6 +72,8 @@ final class EpisodePlayer: ObservableObject {
     private var timeObserver: Any?
     private var rateObserver: NSKeyValueObservation?
     private let progress: PlaybackProgress
+    /// Whose places these are (`record`).
+    private let owner: String?
     private let captionURL: URL?
     /// The file to play, found when playing starts: an episode's by the network, a card video's
     /// from its manifest, which changes while the encode goes on.
@@ -103,6 +105,7 @@ final class EpisodePlayer: ObservableObject {
         self.episode = episode
         self.videoID = videoID
         self.progress = progress
+        owner = progress.owner
         captionURL = captions
         self.resolveFile = resolveFile
         Self.all.add(player)
@@ -302,6 +305,8 @@ final class EpisodePlayer: ObservableObject {
     /// PlaybackProgress hands it to ProgressSync, which sends at most every 15 s.
     func record() {
         guard duration > 0, position > 0 else { return }
+        // Another account signed in since: this place is not theirs (ios#594).
+        guard owner == progress.owner || !PlaybackProgress.syncs(videoID) else { return }
         progress.record(videoID, position: position, duration: duration)
     }
 

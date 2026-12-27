@@ -6,6 +6,9 @@ import Foundation
 /// ADR-0001, §7; spec-ios.md "Progress"). Keyed by the episode's video_id, or
 /// `podcast-<post_id>`. An article card's video (`card-…`) is not #one and stays here.
 ///
+/// The #one places belong to the account (ios#594): another one on this device starts empty, and
+/// one that comes back finds its own again (`use`).
+///
 /// One rule for every client (iphoneblog-wordpress docs/chat.md, "Playback progress"): a start
 /// counts from 5 s, "Gesehen" from 95 %, a finished episode keeps position 0.
 @MainActor
@@ -35,9 +38,22 @@ final class PlaybackProgress: ObservableObject {
     /// ProgressSync listens here: false for a routine change (sent at most every 15 s), true
     /// for pause, seek, the end and closing (sent at once).
     var flushHook: ((Bool) -> Void)?
+    /// The account the places belong to: the last one signed in, also after it signed out. Signed
+    /// out, no #one episode can start; what a closing player still saves is that account's. Nil
+    /// before the first sign-in, and at the first start with a version that knows owners.
+    private(set) var owner: String?
+    /// The other accounts' places, until they come back.
+    private var others: [String: Kept]
+    private struct Kept: Codable {
+        var entries: [String: Entry] = [:]
+        var pending: Set<String> = []
+    }
+
     private let defaults: UserDefaults
     private let now: () -> Date
     private static let key = "one.playback"
+    private static let ownerKey = "one.playback.owner"
+    private static let othersKey = "one.playback.others"
     private static let pendingKey = "one.playback.pending"
     /// Set once every entry from before sync was marked pending, so the first sync uploads them.
     private static let seededKey = "one.playback.seeded"
@@ -47,16 +63,23 @@ final class PlaybackProgress: ObservableObject {
         self.now = now
         entries = (defaults.data(forKey: Self.key)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
         pending = Set(defaults.stringArray(forKey: Self.pendingKey) ?? [])
+        owner = defaults.string(forKey: Self.ownerKey)
+        others = (defaults.data(forKey: Self.othersKey)).flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
         #if DEBUG
         if TestSwitches.isOn("IPHONEBLOG_PLAYBACK_RESET") {
             entries = [:]
             pending = []
+            owner = nil
+            others = [:]
+            saveAccounts()
             save()
             // And the captions back to their default, off.
             defaults.removeObject(forKey: CaptionsSetting.key)
         }
         // UI tests: IPHONEBLOG_PLAYBACK_SEED="video_id=position/duration;…" sets progress before launch.
         if let seed = TestSwitches.value("IPHONEBLOG_PLAYBACK_SEED"), !seed.isEmpty {
+            owner = nil // For whoever the test signs in as.
+            saveAccounts()
             for item in seed.split(separator: ";") {
                 let parts = item.split(separator: "=")
                 guard parts.count == 2, case let numbers = parts[1].split(separator: "/"), numbers.count == 2,
@@ -101,6 +124,29 @@ final class PlaybackProgress: ObservableObject {
         guard let entry = entries[videoID] else { return nil }
         if entry.finished { return "Gesehen" }
         return entry.resumeLabel
+    }
+
+    // MARK: - Accounts
+
+    /// `user` signed in. Another account's places go aside with what is unsent, and `user` gets
+    /// their own back. Places without an owner become `user`'s; of two for one episode the newer stays.
+    func use(_ user: String) {
+        guard user != owner else { return }
+        let here = Kept(entries: entries.filter { Self.syncs($0.key) }, pending: pending)
+        var theirs = others.removeValue(forKey: user) ?? Kept()
+        if let owner {
+            others[owner] = here
+        } else {
+            for (key, entry) in here.entries where entry.at ?? 0 > theirs.entries[key]?.at ?? -1 {
+                theirs.entries[key] = entry
+                if here.pending.contains(key) { theirs.pending.insert(key) } else { theirs.pending.remove(key) }
+            }
+        }
+        entries = entries.filter { !Self.syncs($0.key) }.merging(theirs.entries) { _, new in new }
+        pending = theirs.pending
+        owner = user
+        saveAccounts()
+        save()
     }
 
     // MARK: - Sync
@@ -154,5 +200,11 @@ final class PlaybackProgress: ObservableObject {
     private func save() {
         if let data = try? JSONEncoder().encode(entries) { defaults.set(data, forKey: Self.key) }
         defaults.set(pending.sorted(), forKey: Self.pendingKey)
+    }
+
+    private func saveAccounts() {
+        defaults.set(owner, forKey: Self.ownerKey)
+        if others.isEmpty { defaults.removeObject(forKey: Self.othersKey) }
+        else if let data = try? JSONEncoder().encode(others) { defaults.set(data, forKey: Self.othersKey) }
     }
 }

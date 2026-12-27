@@ -190,6 +190,17 @@ struct TestServer {
         return nil
     }
 
+    /// What `sender` wrote among the room's newest 30 events, oldest first.
+    func bodies(in room: String, from sender: String, type: String = "m.text") throws -> [String] {
+        let page = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/messages?dir=b&limit=30",
+                                 method: "GET", token: token, body: nil)
+        return (page["chunk"] as? [[String: Any]] ?? []).reversed().compactMap { event in
+            guard event["sender"] as? String == sender, let content = event["content"] as? [String: Any],
+                  content["msgtype"] as? String == type else { return nil }
+            return content["body"] as? String
+        }
+    }
+
     /// One of this user's account data entries, or nil.
     func accountData(_ type: String) throws -> [String: Any]? {
         let result = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/account_data/\(type)", method: "GET",
@@ -402,6 +413,21 @@ struct TestServer {
         _ = try Self.call(base, "/_matrix/client/v3/join/\(Self.encode(room))", method: "POST", token: token, body: [:])
     }
 
+    /// Leaves a room (ios#556: what a left room leaves behind).
+    func leave(_ room: String) throws {
+        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/leave", method: "POST", token: token, body: [:])
+    }
+
+    /// Reads the room up to its newest event, as a client that opened it once leaves it. Synapse
+    /// counts this account's own invite as a notification of the room, a few seconds after the
+    /// join (seen on 1.165): without this a mention counts 2 there.
+    func readToNewest(in room: String) throws {
+        let page = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/messages?dir=b&limit=1",
+                                 method: "GET", token: token, body: nil)
+        let newest = try XCTUnwrap(((page["chunk"] as? [[String: Any]])?.first)?["event_id"] as? String)
+        try readReceipt(newest, in: room, thread: nil)
+    }
+
     /// Whether this account's own receipts mark the event read, as the web chat and the app judge
     /// it (ReadState): a receipt of the event's thread ("main" for the room's
     /// timeline) or an unthreaded one, at an event no older than it.
@@ -471,11 +497,6 @@ struct TestServer {
     func invite(_ user: String, to room: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/invite", method: "POST", token: token,
                           body: ["user_id": user])
-    }
-
-    /// Leaves a room.
-    func leave(_ room: String) throws {
-        _ = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/leave", method: "POST", token: token, body: [:])
     }
 
     /// Removes someone from a room, as the server's access sweep does.

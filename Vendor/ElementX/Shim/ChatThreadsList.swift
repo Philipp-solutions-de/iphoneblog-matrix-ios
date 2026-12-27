@@ -319,6 +319,10 @@ struct ChatThreadEntry: Identifiable, Equatable {
     var isMine = true
     /// The newest reply's event, for "Gelesen" (a threaded read receipt on it).
     var latestEventID: String?
+    /// From the device, while the server's list cannot be had (ChatThreadsKept), with the name the
+    /// thread had then.
+    var isKept = false
+    var keptName: String?
 }
 
 @MainActor
@@ -336,10 +340,27 @@ final class ChatThreadsListModel: ObservableObject {
     @Published private(set) var shownDownTo = Date.distantFuture
     /// Every thread of every room is here.
     @Published private(set) var isComplete = false
+    /// Rooms whose first page failed or is overdue: what they have is not known.
+    @Published private(set) var isMissingRooms = false
+    /// Rooms that were ever among them: their kept rows stand in as far as the list is not loaded.
+    private var standingIn: Set<String> = []
+    /// What the list on screen was last loaded for; nil while none is open.
+    private var rowsWanted: Int?
+    private var isRetrying = false
+    /// The device showed rooms the server had not confirmed: its first answer says which the reader is
+    /// still in.
+    private var mustAskJoined = false
+    private var isAskingJoined = false
+    /// Rooms the server says the reader is not in, while the SDK's store still has them as joined.
+    private var left: Set<String> = []
+    private var networkWatch: AnyCancellable?
+    private var joinedWatch: AnyCancellable?
     /// Loading more for the open list.
     @Published private var loadsRunning = 0
     var isLoadingMore: Bool { loadsRunning > 0 }
     private var itemsByRoom: [String: [ThreadListItem]] = [:]
+    /// Each room's newest reply per thread: the SDK's list names the last one that came in.
+    private var newestReplies: [String: ChatThreadNewest] = [:]
     /// Names and pictures the SDK's thread list does not carry yet (lazy-loaded members, as the
     /// Blog bot showed as "@iphoneblog:iphoneblog.de", Philip 2026-11-17): from the room member,
     /// else the profile. Looked up once per person.
@@ -373,6 +394,7 @@ final class ChatThreadsListModel: ObservableObject {
     private var roomsWatch: AnyCancellable?
     private var hiddenWatch: AnyCancellable?
     private var newsWatch: AnyCancellable?
+    private var deletedWatch: AnyCancellable?
 
     /// A room's canonical alias, for its readable link ("Link teilen").
     func canonicalAlias(of roomID: String) -> String? {
@@ -385,6 +407,9 @@ final class ChatThreadsListModel: ObservableObject {
         ChatThreadPins.shared.attach(client)
         ChatThreadHidden.shared.attach(client)
         pager.changed = { [weak self] roomID in self?.pageCame(roomID) }
+        pager.beforeTimes = { roomIDs in
+            for _ in 0..<20 where !roomIDs.isSubset(of: ChatNewsStore.shared.rooms.keys) { try? await Task.sleep(for: .milliseconds(100)) }
+        }
         // Just after a sign-in the list can start before the sync has brought any room (ios#561): it
         // starts again as soon as one is known that it does not have.
         roomsWatch = ChatNewsStore.shared.$rooms.map { Set($0.keys) }.removeDuplicates()
@@ -409,7 +434,32 @@ final class ChatThreadsListModel: ObservableObject {
         // So is one started since.
         newsWatch = ChatNewsStore.shared.$rooms.map { $0.mapValues { $0.threads.map(\.root) } }.removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.pagePinned() }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                learnTimes()
+                pagePinned()
+                Task { await self.retryMissing() }
+            }
+        // Rooms the reader left go, or were taken out of, as soon as the sync says so.
+        joinedWatch = ChatThreadPins.shared.$pinnableRooms.map { _ in () }
+            .merge(with: ChatNewsStore.shared.$rooms.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.dropLeftRooms() }
+        // No network at all: what the device knows shows at once. Back again: what is missing is asked for.
+        networkWatch = ChatKitNetwork.isOffline.removeDuplicates()
+            .sink { [weak self] isOffline in
+                guard let self else { return }
+                pager.isOffline = isOffline
+                if !isOffline { Task { await self.retryMissing(isBack: true) } }
+            }
+        // A deleted reply no longer holds its thread up.
+        deletedWatch = ChatNewsStore.shared.$rooms.map { $0.mapValues(ChatNewsStore.deletedReplies) }.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .scan((old: [String: Set<String>](), new: [String: Set<String>]())) { ($0.new, $1) }
+            .sink { [weak self] deleted in
+                guard let self else { return }
+                for roomID in services.keys where deleted.old[roomID] ?? [] != deleted.new[roomID] ?? [] { reload(roomID: roomID) }
+            }
         // A thread marked "ungelesen" here or on the web counts in the Threads row.
         marksWatch = ChatThreadMarks.shared.$marked.dropFirst().removeDuplicates()
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
@@ -448,7 +498,8 @@ final class ChatThreadsListModel: ObservableObject {
         ChatThreadActivity.shared.fetchRepliers = { [weak self] room, root in
             await self?.repliers(roomID: room, rootEventID: root)
         }
-        let rooms = client.rooms().filter { $0.membership() == .joined }
+        if !left.isEmpty { await askJoined() }
+        let rooms = client.rooms().filter { $0.membership() == .joined && !left.contains($0.id()) }
         var new: [String: ChatThreadServicePages] = [:]
         for room in rooms {
             let roomID = room.id()
@@ -461,10 +512,8 @@ final class ChatThreadsListModel: ObservableObject {
             if services[roomID] == nil {
                 let service = room.threadListService()
                 services[roomID] = service
-                handles[roomID] = service.subscribeToItemsUpdates(listener: ThreadItemsListener { [weak self] in
-                    Task { @MainActor in self?.reload(roomID: roomID) }
-                })
-                new[roomID] = ChatThreadServicePages(service)
+                handles[roomID] = listen(to: service, roomID: roomID)
+                new[roomID] = pages(of: service, roomID: roomID)
             }
             Task { await self.loadParticipated(roomID: roomID) }
         }
@@ -503,22 +552,146 @@ final class ChatThreadsListModel: ObservableObject {
         rebuild()
     }
 
+    private func newest(_ roomID: String) -> ChatThreadNewest {
+        if let known = newestReplies[roomID] { return known }
+        let new = ChatThreadNewest()
+        newestReplies[roomID] = new
+        return new
+    }
+
+    private func pages(of service: ThreadListService, roomID: String) -> ChatThreadServicePages {
+        let newest = newest(roomID)
+        return ChatThreadServicePages(service, newest: newest, times: ChatThreadTimes(newest) {
+            ChatNewsStore.shared.date(roomID: roomID, root: $0, reply: $1)
+        } fetch: { [client] in
+            await ChatThreadRoots.Page.load(client: client, roomID: roomID, from: $0)
+        } isCalm: { [weak self] in
+            self?.isScrolling != true
+        })
+    }
+
+    /// The list is under a finger or running out: times that come late wait, so that no row goes
+    /// away under it.
+    var isScrolling = false {
+        didSet { if oldValue, !isScrolling { learnTimes() } }
+    }
+
+    /// The dots' data may know times the lists left out.
+    private func learnTimes() {
+        guard !isScrolling else { return }
+        for roomID in services.keys where pager.learnTimes(roomID) { pageCame(roomID) }
+    }
+
+    private func listen(to service: ThreadListService, roomID: String) -> TaskHandle {
+        service.subscribeToItemsUpdates(listener: ThreadItemsListener { [weak self] updates in
+            Task { @MainActor in
+                guard let self else { return }
+                self.newest(roomID).take(updates)
+                self.reload(roomID: roomID)
+            }
+        })
+    }
+
     private func reload(roomID: String) {
         let items = services[roomID]?.items() ?? [], roots = Set(items.map(\.rootEvent.eventId))
         if let room = newer[roomID], room.list.isWhole { newerItems[roomID] = room.service.items() }
-        itemsByRoom[roomID] = items + (newerItems[roomID] ?? []).filter { !roots.contains($0.rootEvent.eventId) }
+        let newest = newest(roomID), deleted = ChatNewsStore.shared.deletedReplies(roomID: roomID)
+        itemsByRoom[roomID] = (items + (newerItems[roomID] ?? []).filter { !roots.contains($0.rootEvent.eventId) })
+            .map { newest.corrected($0, deleted: deleted) }
         rebuild()
         pagePinned()
     }
 
     private func pageCame(_ roomID: String) {
+        if pager.isMissing(roomID) {
+            standingIn.insert(roomID)
+            mustAskJoined = true
+        } else if pager.isAtEnd(roomID) {
+            standingIn.remove(roomID)
+        }
         reload(roomID: roomID)
         syncPaging()
+        if mustAskJoined, pager.hasStarted(roomID), !pager.isMissing(roomID) { Task { await askJoined() } }
+    }
+
+    // MARK: Rooms the reader is no longer in
+
+    private func dropLeftRooms() {
+        drop(services.keys.filter { (try? client.getRoom(roomId: $0)).map { $0.membership() != .joined } ?? false })
+    }
+
+    /// The SDK's store may not know that the access ended while the device was away, and a new sync does
+    /// not name the rooms that are gone. The server also lists the threads of a room one has left. So
+    /// the server is asked, once at the first contact after rows from the device were shown.
+    private func askJoined() async {
+        guard !isAskingJoined else { return }
+        isAskingJoined = true
+        defer { isAskingJoined = false }
+        guard let session = try? client.session(),
+              let request = MatrixREST.request(homeserver: client.homeserver(), path: "/_matrix/client/v3/joined_rooms",
+                                               token: session.accessToken, timeout: 15),
+              let answer = try? await MatrixREST.send(request), answer.status == 200,
+              let body = try? JSONDecoder().decode(JoinedRooms.self, from: answer.data) else { return }
+        mustAskJoined = false
+        let joined = Set(body.joined_rooms)
+        left = Set(client.rooms().map { $0.id() }).subtracting(joined)
+        drop(services.keys.filter { !joined.contains($0) })
+    }
+
+    private func drop(_ roomIDs: [String]) {
+        guard !roomIDs.isEmpty else { return }
+        for roomID in roomIDs {
+            handles.removeValue(forKey: roomID)?.cancel()
+            newer.removeValue(forKey: roomID)?.handle.cancel()
+            services[roomID] = nil
+            itemsByRoom[roomID] = nil
+            newerItems[roomID] = nil
+            newestReplies[roomID] = nil
+            roomInfo[roomID] = nil
+            participated[roomID] = nil
+            pinsSearched[roomID] = nil
+            standingIn.remove(roomID)
+            pager.remove(roomID)
+        }
+        // The last room as well: the device keeps nothing of them.
+        ChatThreadsKept.shared.drop(Set(roomIDs))
+        syncPaging()
+        rebuild()
+    }
+
+    private struct JoinedRooms: Decodable {
+        let joined_rooms: [String] // swiftlint:disable:this identifier_name
+    }
+
+    /// The server has answered for the marks, so the threads it did not name before can be had now.
+    /// `isBack`: the device has its network again.
+    private func retryMissing(isBack: Bool = false) async {
+        guard !isRetrying, isBack || !ChatNewsStore.shared.rooms.isEmpty else { return }
+        isRetrying = true
+        if mustAskJoined { await askJoined() }
+        let missing = services.keys.filter(pager.isMissing)
+        guard !missing.isEmpty else { return isRetrying = false }
+        await withTaskGroup(of: Void.self) { group in
+            for roomID in missing {
+                group.addTask { await self.pager.pageInTime(roomID) }
+                group.addTask { await self.loadParticipated(roomID: roomID) }
+            }
+        }
+        isRetrying = false
+        if let rowsWanted { await load(rows: rowsWanted) }
+    }
+
+    /// The list left the screen.
+    func closed() {
+        isScrolling = false
+        rowsWanted = nil
     }
 
     private func syncPaging() {
         if shownDownTo != pager.shownDownTo { shownDownTo = pager.shownDownTo }
         if isComplete != pager.isComplete { isComplete = pager.isComplete }
+        let isMissing = services.keys.contains(where: pager.isMissing)
+        if isMissingRooms != isMissing { isMissingRooms = isMissing }
     }
 
     // MARK: Every thread (hub#214)
@@ -547,6 +720,7 @@ final class ChatThreadsListModel: ObservableObject {
 
     /// Asks the rooms for more until `rows` threads can show.
     func load(rows: Int) async {
+        rowsWanted = rows
         loadsRunning += 1
         pagePinned()
         await pager.load(rows: rows) {
@@ -620,10 +794,7 @@ final class ChatThreadsListModel: ObservableObject {
     private func loadNewer(_ roomID: String) async -> Bool {
         if newer[roomID] == nil {
             guard let service = try? client.getRoom(roomId: roomID)?.threadListService() else { return false }
-            let handle = service.subscribeToItemsUpdates(listener: ThreadItemsListener { [weak self] in
-                Task { @MainActor in self?.reload(roomID: roomID) }
-            })
-            newer[roomID] = (ChatThreadNewer(ChatThreadServicePages(service)), service, handle)
+            newer[roomID] = (ChatThreadNewer(pages(of: service, roomID: roomID)), service, listen(to: service, roomID: roomID))
         }
         let roots = startedSince(roomID: roomID).union(missingPins(roomID: roomID))
             .union((newerItems[roomID] ?? []).map(\.rootEvent.eventId)).subtracting((services[roomID]?.items() ?? []).map(\.rootEvent.eventId))
@@ -692,6 +863,9 @@ final class ChatThreadsListModel: ObservableObject {
                                               latestEventID: latest?.eventId))
             }
         }
+        for roomID in standingIn {
+            result += ChatThreadsKept.shared.entries(roomID, loaded: loadedRoots(roomID), downTo: pager.downTo(roomID))
+        }
         // Pinned threads first, the newest pin on top; then the rest by their newest message.
         let pins = ChatThreadPins.shared
         entries = result.sorted { a, b in
@@ -706,10 +880,14 @@ final class ChatThreadsListModel: ObservableObject {
         }
         // "Für dich" names the threads you are in; a row asks for its own when it appears
         // (rowAppeared), so a long list does not send a request per thread.
-        for entry in entries where entry.isMine && articleTitles[entry.rootEventID] == nil { rowAppeared(entry) }
+        for entry in entries where entry.isMine && !entry.isKept && articleTitles[entry.rootEventID] == nil { rowAppeared(entry) }
+        ChatThreadsKept.shared.keep(entries, answered: Set(services.keys.filter(pager.hasStarted)),
+                                    joined: hasLoaded && !services.isEmpty ? Set(services.keys) : nil) {
+            ChatKitThreadNames.shared.name(roomID: $0.roomID, rootEventID: $0.rootEventID) ?? $0.keptName
+        }
         let hidden = ChatThreadHidden.shared
         let unread = entries.filter {
-            ChatThreadSeen.showsUnread($0) && !hidden.isHidden(roomID: $0.roomID, rootEventID: $0.rootEventID)
+            !$0.isKept && ChatThreadSeen.showsUnread($0) && !hidden.isHidden(roomID: $0.roomID, rootEventID: $0.rootEventID)
         }
         ChatThreadActivity.shared.update(activity, unreadInvolved: unread.count,
                                          involved: Dictionary(unread.map { ($0.id, $0.lastActivity) }, uniquingKeysWith: { a, _ in a }))
@@ -816,7 +994,7 @@ final class ChatThreadsListModel: ObservableObject {
 
     /// An article's thread shows the article's title.
     func rowAppeared(_ entry: ChatThreadEntry) {
-        if articleTitles[entry.rootEventID] == nil { lookUpArticle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+        if !entry.isKept, articleTitles[entry.rootEventID] == nil { lookUpArticle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     }
 
     private func lookUpArticle(roomID: String, rootEventID: String) {
@@ -882,9 +1060,9 @@ final class ChatThreadsListModel: ObservableObject {
 }
 
 private final class ThreadItemsListener: ThreadListEntriesListener, @unchecked Sendable {
-    let onChange: () -> Void
-    init(_ onChange: @escaping () -> Void) { self.onChange = onChange }
-    func onUpdate(diff: [ThreadListUpdate]) { onChange() }
+    let onChange: ([ThreadListUpdate]) -> Void
+    init(_ onChange: @escaping ([ThreadListUpdate]) -> Void) { self.onChange = onChange }
+    func onUpdate(diff: [ThreadListUpdate]) { onChange(diff) }
 }
 
 // MARK: - Unread, as a thread row shows it
@@ -898,6 +1076,7 @@ public enum ChatThreadSeen {
     public static func forgetAll() {
         ChatThreadActivity.shared.reset()
         ChatThreadRoots.shared.forget()
+        ChatThreadsKept.shared.forget()
         ChatMissingReplies.reset()
     }
 
@@ -910,10 +1089,10 @@ public enum ChatThreadSeen {
 
     /// The row's mark: the rule's answer (ChatNews), whether you wrote in the thread or not. Until
     /// the server has answered for the room: your thread with a newer reply from someone else, or
-    /// one marked "ungelesen".
+    /// one marked "ungelesen". Nothing for a row from the device: the thread may be read since.
     static func mark(_ entry: ChatThreadEntry) -> ChatNews.Mark {
         ChatNewsStore.shared.mark(roomID: entry.roomID, root: entry.rootEventID)
-            ?? (isMarked(entry) || (entry.isMine && isUnread(entry)) ? .dot : .none)
+            ?? (isMarked(entry) || (entry.isMine && !entry.isKept && isUnread(entry)) ? .dot : .none)
     }
 
     static func showsUnread(_ entry: ChatThreadEntry) -> Bool { mark(entry) != .none }
@@ -947,12 +1126,15 @@ nonisolated enum ChatThreadSections {
     static func isFoldable(_ kind: Kind) -> Bool { kind != .recent }
 
     /// What the list says when it has no thread to show.
-    enum Hint: Equatable { case noThreads, allMuted }
+    enum Hint: Equatable { case noThreads, allMuted, noConnection }
 
     /// Nothing while more may come. `isEmpty`: no section has a thread, folded or not; `hasLeftOut`:
-    /// threads of muted rooms are there and not listed.
-    static func hint(isEmpty: Bool, isComplete: Bool, hasLeftOut: Bool) -> Hint? {
-        guard isEmpty, isComplete else { return nil }
+    /// threads of muted rooms are there and not listed. `isMissingRooms`: some rooms gave no answer,
+    /// and the device knows nothing of them either (ios#596).
+    static func hint(isEmpty: Bool, isComplete: Bool, hasLeftOut: Bool, isMissingRooms: Bool = false) -> Hint? {
+        guard isEmpty else { return nil }
+        if isMissingRooms { return .noConnection }
+        guard isComplete else { return nil }
         return hasLeftOut ? .allMuted : .noThreads
     }
 
@@ -1158,13 +1340,18 @@ struct ChatThreadsListView: View {
             if !model.hasLoaded || (shown.isEmpty && model.isLoadingMore) {
                 ProgressView()
             } else {
-                switch ChatThreadSections.hint(isEmpty: shown.isEmpty, isComplete: model.isComplete, hasLeftOut: !model.entries.isEmpty) {
+                switch ChatThreadSections.hint(isEmpty: shown.isEmpty, isComplete: model.isComplete, hasLeftOut: !model.entries.isEmpty,
+                                               isMissingRooms: model.isMissingRooms) {
                 case .noThreads:
                     ContentUnavailableView(ChatKitStrings.noThreadsTitle, systemImage: "bubble.left.and.text.bubble.right",
                                            description: Text(ChatKitStrings.noThreadsText))
                 case .allMuted:
                     ContentUnavailableView(ChatKitStrings.allThreadsMutedTitle, systemImage: ChatStep.muted.symbol,
                                            description: Text(ChatKitStrings.allThreadsMutedText))
+                case .noConnection:
+                    ContentUnavailableView(ChatKitStrings.noConnectionTitle, systemImage: "wifi.slash",
+                                           description: Text(ChatKitStrings.threadsNoConnectionText))
+                        .accessibilityIdentifier("threads.noConnection")
                 case nil:
                     EmptyView()
                 }
@@ -1189,6 +1376,8 @@ struct ChatThreadsListView: View {
             }
         }
         .onAppear { marks.refresh?() }
+        .onScrollPhaseChange { _, phase in model.isScrolling = phase != .idle }
+        .onDisappear { model.closed() }
     }
 
     /// One section: a header with its count (that folds it, where the section folds), its threads
@@ -1199,7 +1388,7 @@ struct ChatThreadsListView: View {
     private func section(_ kind: ChatThreadSections.Kind, title: String, items: [ChatThreadEntry], open: Binding<Bool>,
                          first: Bool = false) -> some View {
         let hasMore = kind != .pinned && !model.isComplete
-        if !items.isEmpty || (hasMore && (kind == .recent ? model.hasLoaded && !model.isLoadingMore : model.hasMutedThreads)) {
+        if !items.isEmpty || (hasMore && (kind == .recent ? model.hasLoaded && !model.isLoadingMore && !model.isMissingRooms : model.hasMutedThreads)) {
             let limit = limits[kind] ?? ChatThreadSections.pageSize(kind)
             if ChatThreadSections.isFoldable(kind) {
                 Button {
@@ -1467,7 +1656,7 @@ struct ChatThreadRow: View {
     private var room: String { entry.isDirect ? entry.roomName : ChatKitStrings.channel(entry.roomName) }
 
     var body: some View {
-        let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID)
+        let name = threadNames.name(roomID: entry.roomID, rootEventID: entry.rootEventID) ?? entry.keptName
         let starter = UserIDText.name(entry.rootSender.displayName, userID: entry.rootSender.id)
         let pin = isPinned ? "Angeheftet · " : ""
         ChatThreadCard(density: compact ? .compact : .detailed,

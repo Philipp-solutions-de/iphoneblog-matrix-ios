@@ -240,7 +240,7 @@ private struct EpisodePage: View {
                                  overSheet: notesOpen || commentsOpen ? $fullOverSheet : nil)
             } else {
                 Button { player.play() } label: {
-                    EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0)
+                    EpisodePoster(episode: episode, entry: progress.entry(episode.videoID), showsNew: false, corner: 0, full: true)
                         .overlay {
                             PlayMark(symbol: "play.fill", waits: !episode.isArticleVideo)
                                 .font(.system(size: 26, weight: .bold))

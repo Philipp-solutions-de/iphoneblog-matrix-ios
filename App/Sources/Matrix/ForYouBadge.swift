@@ -40,8 +40,9 @@ enum ForYouBadge {
         return perTimeline(server: server, notifications: notifications, hidden: hidden).values.reduce(0, +)
     }
 
-    /// The same number per timeline, each at least 0. Every room the server answered for has its
-    /// own timeline here, at 0 too, so a room without one is a room the account has left.
+    /// The same number per timeline, each at least 0: what the list's rows show, so they add up to
+    /// the tab (hub#205). Every room the server answered for has its own timeline here, at 0 too, so
+    /// a room without one is a room the account has left.
     static func perTimeline(server: ReadPushCounts.Counts, notifications: [MentionsModel.Mention],
                             hidden: [MentionsModel.Mention] = []) -> [ReadPushCounts.Timeline: Int] {
         var hiddenUnread: [ReadPushCounts.Timeline: Int] = [:]

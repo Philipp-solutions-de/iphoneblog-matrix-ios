@@ -1,4 +1,4 @@
-import IBChatKit
+@testable import IBChatKit
 import XCTest
 
 /// A jump to one message (hub#164): it stands in the middle of the visible part, a taller one
@@ -51,23 +51,63 @@ final class ChatJumpTests: XCTestCase {
 
     // MARK: The light
 
+    /// Two lists, as a room and its thread side by side.
+    private let room = ObjectIdentifier(NSString.self), thread = ObjectIdentifier(NSArray.self)
+
     func testTheLightComesOnceForTheMessageJumpedTo() {
         let light = ChatJumpLight(), now = Date()
-        XCTAssertFalse(ChatJumpLight.lights(light.landing, eventID: "$a", seen: nil, now: now), "a light before any jump")
+        XCTAssertNil(light.begins(on: "$a", in: room, at: now), "a light before any jump")
         light.land(on: "$a", at: now)
-        XCTAssertTrue(ChatJumpLight.lights(light.landing, eventID: "$a", seen: nil, now: now))
-        XCTAssertFalse(ChatJumpLight.lights(light.landing, eventID: "$b", seen: nil, now: now), "another message lights up")
-        XCTAssertFalse(ChatJumpLight.lights(light.landing, eventID: "$a", seen: light.landing?.number, now: now), "it lights up twice")
+        XCTAssertEqual(light.begins(on: "$a", in: room, at: now), now)
+        XCTAssertNil(light.begins(on: "$b", in: room, at: now), "another message lights up")
     }
 
     /// The row is drawn anew when the reader scrolls back to it later; a second jump lights again.
     func testScrollingBackDoesNotLightAgainButASecondJumpDoes() {
+        let light = ChatJumpLight(), now = Date(), later = now.addingTimeInterval(5)
+        light.land(on: "$a", at: now)
+        _ = light.begins(on: "$a", in: room, at: now)
+        XCTAssertNil(light.begins(on: "$a", in: room, at: later))
+        light.land(on: "$a", at: later)
+        XCTAssertEqual(light.begins(on: "$a", in: room, at: later), later)
+    }
+
+    /// On a busy device the row was drawn 1.4 s after it should light, and stayed dark (ios#584).
+    func testARowDrawnLateStillLightsUp() {
+        let light = ChatJumpLight(), now = Date(), drawn = now.addingTimeInterval(1.5)
+        light.land(on: "$a", at: now)
+        light.land(on: "$b", at: drawn)
+        XCTAssertEqual(light.begins(on: "$a", in: room, at: drawn), drawn)
+        XCTAssertNil(light.begins(on: "$a", in: room, at: drawn.addingTimeInterval(5)), "it lights up again")
+    }
+
+    /// Nobody saw it, and the reader has long gone elsewhere.
+    func testARowNeverDrawnDoesNotLightUpMuchLater() {
         let light = ChatJumpLight(), now = Date()
         light.land(on: "$a", at: now)
-        let first = light.landing?.number
-        XCTAssertFalse(ChatJumpLight.lights(light.landing, eventID: "$a", seen: nil, now: now.addingTimeInterval(5)))
-        light.land(on: "$a", at: now.addingTimeInterval(5))
-        XCTAssertTrue(ChatJumpLight.lights(light.landing, eventID: "$a", seen: first, now: now.addingTimeInterval(5)))
+        XCTAssertNil(light.begins(on: "$a", in: room, at: now.addingTimeInterval(30)))
+    }
+
+    /// The table can give a message another cell while it is lit: the light goes on there and does
+    /// not begin again (ios#584).
+    func testAnotherCellGoesOnWithTheSameLight() {
+        let light = ChatJumpLight(), now = Date()
+        light.land(on: "$a", at: now)
+        XCTAssertEqual(light.begins(on: "$a", in: room, at: now), now)
+        XCTAssertEqual(light.begins(on: "$a", in: room, at: now.addingTimeInterval(0.4)), now)
+    }
+
+    func testTwoListsWithTheSameMessageBothLightUp() {
+        let light = ChatJumpLight(), now = Date(), next = now.addingTimeInterval(0.4)
+        light.land(on: "$a", at: now)
+        XCTAssertEqual(light.begins(on: "$a", in: room, at: now), now)
+        XCTAssertEqual(light.begins(on: "$a", in: thread, at: next), next)
+    }
+
+    func testTheLightComesStaysAndGoes() {
+        for (time, strength) in [(-0.1, 0), (0, 0), (0.075, 0.5), (0.15, 1), (0.75, 1), (1.25, 0.5), (1.75, 0), (3, 0)] {
+            XCTAssertEqual(ChatJumpLight.strength(after: time), strength, accuracy: 0.001, "after \(time) s")
+        }
     }
 
     // MARK: What is a jump
@@ -111,15 +151,40 @@ final class ChatJumpTests: XCTestCase {
         XCTAssertFalse(start.didOpen("$unread"))
     }
 
+    /// While a room opens the app gets a second room ready, and that room's start ended the first
+    /// room's opening: its second ask went to the middle and lit up, as a jump (ios#582).
+    func testASecondRoomsStartEndsNoOpening() {
+        let start = ChatReadStart()
+        _ = start.start("$roomA")
+        XCTAssertTrue(start.didOpen("$roomA"))
+        _ = start.start("$roomB")
+        XCTAssertTrue(start.didOpen("$roomA"), "the second room's start ended the first room's opening")
+        XCTAssertTrue(start.didOpen("$roomB"))
+        XCTAssertTrue(start.didOpen("$roomA"), "the second room's opening ended the first room's")
+        start.settled("$roomA")
+        XCTAssertTrue(start.didOpen("$roomB"), "the first room's landing ended the second room's opening")
+        // Going to the first room's message after it settled is a jump, and a jump to another
+        // message still ends every opening (testAJumpElsewhereEndsAnOpening): no ask names its
+        // table, so a jump cannot tell its own room's opening from another's.
+        XCTAssertFalse(start.didOpen("$roomA"), "going to it after it settled is a jump")
+    }
+
+    /// A link to the message a room opened on is a jump, also while the room still settles.
+    func testALinkToTheStartIsAJump() {
+        let start = ChatReadStart()
+        _ = start.start("$unread")
+        XCTAssertTrue(start.didOpen("$unread"))
+        XCTAssertEqual(start.link("$unread"), "$unread")
+        XCTAssertFalse(start.didOpen("$unread"))
+    }
+
     /// New messages that come into view together light up together, each once (ios#551, C21).
     func testSeveralNewMessagesLightUpTogether() {
         let light = ChatJumpLight(), now = Date()
         light.land(on: "$a", at: now)
         light.land(on: "$b", at: now)
         for id in ["$a", "$b"] {
-            let landing = light.landing(on: id)
-            XCTAssertTrue(ChatJumpLight.lights(landing, eventID: id, seen: nil, now: now), id)
-            XCTAssertFalse(ChatJumpLight.lights(landing, eventID: id, seen: landing?.number, now: now), "\(id) lights up twice")
+            XCTAssertEqual(light.begins(on: id, in: room, at: now), now, id)
         }
         XCTAssertNil(light.landing(on: "$c"))
     }

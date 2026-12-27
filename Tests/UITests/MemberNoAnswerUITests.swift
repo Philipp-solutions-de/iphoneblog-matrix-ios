@@ -23,6 +23,123 @@ final class MemberNoAnswerUITests: XCTestCase {
         XCTAssertTrue(hub(app).waitForExistence(timeout: 60), "#one never opened for the member after Nochmal")
     }
 
+    /// The questions about #one answer 30 s late after a first sign-in (ios#578): the app leaves the
+    /// signed-out screen as soon as the sign-in has worked, with #one still loading, and never says
+    /// there is no access. Before, the signed-out screen stayed until the lookups answered (59 s).
+    func testASlowSignInLeavesTheSignedOutScreenAtOnce() throws {
+        let proxy = try proxied()
+        signOut()
+        // 20 s: slow, but under the app's 30 s request timeout. A 30 s hold never answers in time,
+        // and the test passed only while an earlier test's warm start was left behind.
+        for part in Self.aboutOne { proxy.delay(part, by: 20) }
+        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": proxy.url], fresh: true)
+        let launched = Date()
+        let loading = app.otherElements["one.membershipLoading"]
+        var leftAfter: Double?
+        watch(app, "slow sign-in, signed-out screen", for: 10, until: {
+            if leftAfter == nil, !signedOut(app), loading.exists || hub(app).exists {
+                leftAfter = Date().timeIntervalSince(launched)
+            }
+            return leftAfter != nil
+        })
+        attach(app, "after-sign-in")
+        XCTAssertNotNil(leftAfter, "10 s after the launch, half the lookups' hold, the app still shows no signed-in #one (signed out \(signedOutSeconds) s)")
+        // The lookups answer: #one opens, and nobody was told there is no access meanwhile.
+        watch(app, "slow sign-in, lookups answer", for: 90, until: { hub(app).exists })
+        XCTAssertEqual(gateSeconds, 0, "a member is told there is no access")
+        XCTAssertTrue(hub(app).exists, "#one never opened for the member")
+    }
+
+    /// A link into the Blog room opened at a first sign-in while the lookups hang (ios#578): the
+    /// app knows which room is the Blog only from its lookup, so the link waits for it and opens
+    /// the discussion, not a chat room or "Diesen Raum kannst du nicht öffnen".
+    func testALinkIntoTheBlogAtAFirstSlowSignInOpensTheDiscussion() throws {
+        let proxy = try proxied()
+        let other = try TestServer.signIn(2)
+        defer { other.signOut() }
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"]), root = try XCTUnwrap(env["IPHONEBLOG_TEST_ARTICLE_ROOT"])
+        try other.join(room) // the Blog room is public; the second person is not in it yet
+        let marker = "langsam\(Int.random(in: 1000...9999))"
+        let reply = try other.send("Antwort \(marker)", in: room, thread: root)
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~$")
+        let link = Brand.homeserverURL.trimmingCharacters(in: ["/"]) + "/#/" + [room, reply].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }
+            .joined(separator: "/")
+        signOut()
+        // 20 s: slow, but under the app's 30 s request timeout, so the lookups do answer late.
+        for part in Self.aboutOne { proxy.delay(part, by: 20) }
+        // As DiscussionUITests opens such a link: the blog from the fixture, no start tab of its own.
+        let fixture = env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793"
+        let app = TestApp.launch(["IPHONEBLOG_HOMESERVER": proxy.url, "IPHONEBLOG_OPEN_URL": link,
+                                  "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1", "IPHONEBLOG_BLOG_API": "\(fixture)/api",
+                                  "IPHONEBLOG_NO_PUSH_PROMPT": "1"], fresh: true)
+        // Late is fine while it says so; lost is not.
+        let opened = app.staticTexts["discussion.header"].waitForExistence(timeout: 90)
+        attach(app, "first-sign-in-blog-link")
+        XCTAssertTrue(opened, "the link did not open the discussion")
+        let shown = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
+        XCTAssertTrue(shown.waitForExistence(timeout: 30), "the linked reply does not show")
+    }
+
+    /// The session ends while the lookups still hang, then another account signs in (ios#578): the
+    /// first account's late answers leave nothing behind. The second account, in no #one room,
+    /// keeps its own "Kein Zugang zu #one" and never gets the first one's #one. The first session
+    /// ends from the server: while #one loads, the iPhone offers no "Abmelden" (no Ich tab).
+    func testASessionEndingWhileTheLookupsHangLeavesNothingForTheNextAccount() throws {
+        if UIDevice.current.userInterfaceIdiom == .pad { throw XCTSkip("signs in again through the iPhone's #one tab") }
+        let proxy = try proxied()
+        let tester = try TestServer.signIn(1)
+        let admin = try TestServer.signIn(0)
+        let first = "erst\(Int.random(in: 100_000..<999_999))", second = "zweit\(Int.random(in: 100_000..<999_999))"
+        let firstPassword = UUID().uuidString, secondPassword = UUID().uuidString
+        try admin.createUser(first, password: firstPassword, displayName: "Erstes Konto")
+        try admin.createUser(second, password: secondPassword, displayName: "Zweites Konto")
+        // The first account is a member: in the #one space and its channel.
+        let member = try TestServer.signIn(user: first, password: firstPassword)
+        let space = try tester.resolve(try XCTUnwrap(env["IPHONEBLOG_ONE_ALIAS"]))
+        let channel = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        for room in [space, channel] {
+            try tester.invite(member.userID, to: room)
+            try member.join(room)
+        }
+        signOut()
+        // 25 s: under the app's 30 s request timeout, so the first account's lookups do answer,
+        // late, and its retries keep asking.
+        for part in Self.aboutOne { proxy.delay(part, by: 25) }
+        let started = Date()
+        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": proxy.url,
+                                  "IPHONEBLOG_DEV_USER": first, "IPHONEBLOG_DEV_PASSWORD": firstPassword], fresh: true)
+        XCTAssertTrue(app.otherElements["one.membershipLoading"].waitForExistence(timeout: 30), "the member is not signed in with #one loading")
+        member.signOutEverywhere()
+        // The second account's questions answer at once; the first account's stay held.
+        proxy.restore()
+        let signIn = app.buttons["one.signIn"]
+        XCTAssertTrue(waitUntil(timeout: 90) {
+            if !signIn.exists, app.tabBars.buttons["one"].exists { app.tabBars.buttons["one"].tap() }
+            return signIn.exists
+        }, "the app did not sign out when the session ended")
+        signIn.tap()
+        let user = app.textFields["signIn.username"]
+        XCTAssertTrue(user.waitForExistence(timeout: 20), "no sign-in form")
+        user.tap()
+        user.typeText(second)
+        let secret = app.secureTextFields["signIn.password"]
+        secret.tap()
+        secret.typeText(secondPassword)
+        app.buttons["signIn.submit"].tap()
+        let gate = app.staticTexts["Kein Zugang zu #one"]
+        XCTAssertTrue(gate.waitForExistence(timeout: 60), "the second account is not told it has no #one")
+        attach(app, "second-account-own-answer")
+        // Past the first account's late answers and its first retries (2 to 40 s after its look).
+        var tookOver = false
+        while Date().timeIntervalSince(started) < 150 {
+            if hub(app).exists { tookOver = true; break }
+            usleep(500_000)
+        }
+        attach(app, "second-account-after-first-answers")
+        XCTAssertFalse(tookOver, "the second account got the first account's #one")
+        XCTAssertTrue(gate.exists, "the second account lost its own answer about #one")
+    }
+
     /// The sync and the questions about #one break for a while right after a sign-in, as on a
     /// train: every such request fails until the network is back.
     func testASignInWithABrokenSync() throws {

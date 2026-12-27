@@ -75,7 +75,14 @@ struct AudioEpisodePage: View {
             // The blog's picture holds the square cover in the middle of a wide field: zoomed.
             Rectangle().fill(Theme.surface)
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { if let poster = episode.poster { CachedPoster(url: poster) } }
+                .overlay {
+                    if let poster = episode.poster {
+                        // The small copy at once and offline, the full picture over it once loaded:
+                        // the small one's middle is 370 pixels for a square of up to 1,210.
+                        CachedPoster(url: poster)
+                        HeroPoster(url: poster)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
                 .frame(maxWidth: .infinity)

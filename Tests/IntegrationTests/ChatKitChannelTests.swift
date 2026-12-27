@@ -21,9 +21,14 @@ final class ChatKitChannelTests: XCTestCase {
         guard case .signedIn(let session) = model.state else {
             return XCTFail("not signed in: \(model.errorMessage ?? "no message")")
         }
+        // A first sign-in shows the app before the Blog room is looked up (ios#578). It is one of the
+        // rooms asked about below: without it that check says nothing.
+        let until = Date().addingTimeInterval(30)
+        while session.blogRoomID == nil, Date() < until { try await Task.sleep(for: .milliseconds(100)) }
+        let blogRoomID = try XCTUnwrap(session.blogRoomID, "the Blog room is not known")
 
         let room = "!not-a-room:localhost"
-        let rooms = [room, session.blogRoomID].compactMap { $0 }
+        let rooms = [room, blogRoomID]
         for roomID in rooms {
             XCTAssertEqual(ChatTextOnly.isTextOnly(roomID), session.isTextOnly(roomID: roomID), roomID)
             XCTAssertEqual(ChatMentionScope.isDiscussionRoom(roomID), session.isDiscussionRoom(roomID: roomID), roomID)

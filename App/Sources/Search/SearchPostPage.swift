@@ -23,6 +23,15 @@ struct SearchPostPage: View {
             .navigationTitle("Beitrag")
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("search.post")
+            // The system share sheet with the page's public address (iphoneblog#219); on iPad it
+            // stands at the button. No address yet, no button.
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if let share = web.share {
+                        BlogShareButton(share: share, id: "search.post.share")
+                    }
+                }
+            }
             .onAppear {
                 web.openDiscussion = { [weak router] article in router?.places.searchPath.append(.discussion(article)) }
                 web.commentsFooter = { [weak router] article, resized in

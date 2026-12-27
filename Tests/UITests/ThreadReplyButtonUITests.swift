@@ -21,11 +21,15 @@ final class ThreadReplyButtonUITests: XCTestCase {
 
         // The buttons sit on a sender's name line. The room opens at its end, where the last
         // messages may all continue one sender, and the tree can hold a row that is not drawn
-        // (frame 0), so take a name line that is on screen, scrolling up to one if needed.
+        // (frame 0), so take a name line that is on screen, scrolling up to one if needed. It stands
+        // below the room bar: between the bar's buttons one of a line's two can be tapped while the
+        // other is covered.
         let threads = app.buttons.matching(identifier: "row-thread")
         XCTAssertTrue(threads.firstMatch.waitForExistence(timeout: 30), "no thread button on a message")
+        let bar = app.buttons["one.roomBar.back"]
+        let barBottom = bar.exists ? bar.frame.maxY : 0 // the iPad has none over the messages
         func onScreen(_ query: XCUIElementQuery) -> [XCUIElement] {
-            query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+            query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable && $0.frame.minY >= barBottom }
         }
         var visible = onScreen(threads)
         for _ in 0..<6 where visible.isEmpty {

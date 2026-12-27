@@ -1,7 +1,7 @@
 import XCTest
 
-/// After the app was in the background, new messages show without killing it (testers: "die App
-/// aktualisiert sich nicht, ich muss sie abschiessen"). Sync stops in the background and starts
+/// After the app was in the background, new messages show without killing it (testers
+/// had to). Sync stops in the background and starts
 /// again in front (ChatSession.enterForeground).
 final class SyncResumeUITests: XCTestCase {
     override func setUp() {

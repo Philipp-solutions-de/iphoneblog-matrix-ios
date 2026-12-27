@@ -138,8 +138,9 @@ struct CachedPoster: View {
     }
 }
 
-/// The Mediathek carousel's full pictures: fetched once, decoded off the main thread and kept, so a
-/// card and its reflection share one and a card that comes back has it in its first frame. An
+/// The full pictures, for the Mediathek carousel, an episode's page and the lock screen: fetched
+/// once, decoded off the main thread and kept, so a card and its reflection share one and a card
+/// that comes back has it in its first frame. An
 /// `AsyncImage` in each fetched the picture again whenever the card came back and left the
 /// decoding to the main thread, in the middle of a swipe (hub#155).
 @MainActor

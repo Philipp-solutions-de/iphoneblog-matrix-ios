@@ -14,14 +14,27 @@ import MatrixRustSDK
 protocol ChatThreadPages: AnyObject {
     /// How many threads are loaded.
     var count: Int { get }
-    /// The newest reply of the thread that is furthest back; nil while nothing is loaded.
+    /// The newest reply of the thread that is furthest back; nil while nothing is loaded. Threads
+    /// whose time is not known yet are left out here.
     var oldest: Date? { get }
+    /// The newest reply the first page named; nil while its time is not known.
     var newest: Date? { get }
     var roots: Set<String> { get }
     var isAtEnd: Bool { get }
     func next() async throws
     /// Back to nothing loaded; the next page is the newest again.
     func restart() async
+    /// The list does not say when some replies were written, and `loadTimes` can ask (ChatThreadTimes).
+    var needsTimes: Bool { get }
+    func loadTimes() async
+    /// Takes those known by now from elsewhere; whether there were any.
+    func learnTimes() -> Bool
+}
+
+extension ChatThreadPages {
+    var needsTimes: Bool { false }
+    func loadTimes() async {}
+    func learnTimes() -> Bool { false }
 }
 
 @MainActor
@@ -45,40 +58,71 @@ final class ChatThreadPager {
         var hasStarted = false
         var isBeginning = false
         var top: Date?
+        /// The first page had no thread.
+        var wasEmpty = false
         var running: Task<Bool, Never>?
+
+        /// How far it is loaded is not known yet.
+        @MainActor var lacksTimes: Bool { hasStarted && (pages.needsTimes || downTo == nil && pages.count > 0) }
     }
 
     private var rooms: [String: Room] = [:]
     private let patience: Duration
     private var isInUse = false
+    private var loadingTimes: Task<Void, Never>?
+    private var timesWanted: [String] = []
 
     /// Rows older than this wait: a room that is not loaded so far down could have a thread between
     /// them. It only moves down, so a row on screen never goes away again.
     private(set) var shownDownTo = Date.distantFuture
     /// A room's page came, failed or is overdue.
     var changed: (_ roomID: String) -> Void = { _ in }
+    /// Before these rooms are asked for times: the red dots' data may be about to bring them.
+    var beforeTimes: (_ roomIDs: Set<String>) async -> Void = { _ in }
+
+    /// The device itself has no network: nobody waits for an answer. The page is asked for all the
+    /// same and counts when it comes.
+    var isOffline = false {
+        didSet {
+            guard isOffline, !oldValue else { return }
+            let waiting = rooms.filter { !$0.value.isLate && $0.value.running != nil }.keys
+            for roomID in waiting { rooms[roomID]?.isLate = true }
+            settle()
+            for roomID in waiting { changed(roomID) }
+        }
+    }
 
     init(patience: Duration = ChatThreadPager.patience) { self.patience = patience }
+
+    /// The reader is no longer in the room.
+    func remove(_ roomID: String) {
+        rooms[roomID] = nil
+        settle()
+    }
 
     /// All of them at once: a room that ends before the next is known would count as the whole list.
     func add(_ new: [String: ChatThreadPages]) {
         for (roomID, pages) in new where rooms[roomID] == nil { rooms[roomID] = Room(pages: pages) }
-        // Nobody has looked yet: the new rooms count from the start.
-        if !isInUse { shownDownTo = .distantFuture }
         settle()
     }
 
     /// No room has more.
     var isComplete: Bool { rooms.values.allSatisfy(\.isAtEnd) }
     func isAtEnd(_ roomID: String) -> Bool { rooms[roomID]?.isAtEnd ?? true }
+    /// Its first page came.
+    func hasStarted(_ roomID: String) -> Bool { rooms[roomID]?.hasStarted ?? false }
+    /// Its first page failed or is overdue.
+    func isMissing(_ roomID: String) -> Bool { rooms[roomID].map { !$0.hasStarted && $0.isLate } ?? false }
+    /// Every thread with a newer reply than this is loaded; nil while that is not known.
+    func downTo(_ roomID: String) -> Date? { rooms[roomID]?.downTo }
     /// The newest reply when the room's first page came: only a thread with a later one can be
     /// missing from its list.
     func top(_ roomID: String) -> Date? { rooms[roomID]?.top }
 
     /// Of the threads known otherwise, by their newest reply, those started since the room was loaded.
     func startedSince(_ roomID: String, known: [String: Date]) -> Set<String> {
-        guard let room = rooms[roomID], room.hasStarted else { return [] }
-        return Set(known.filter { $0.value > room.top ?? .distantPast }.keys)
+        guard let room = rooms[roomID], room.hasStarted, let top = room.top ?? (room.wasEmpty ? .distantPast : nil) else { return [] }
+        return Set(known.filter { $0.value > top }.keys)
     }
 
     /// The room's first page, asked for again after a failure: cards elsewhere need it too, not only
@@ -112,7 +156,11 @@ final class ChatThreadPager {
     /// page still counts when it comes.
     @discardableResult
     func pageInTime(_ roomID: String) async -> Bool {
-        if let answer = await ChatOpeningWait.answer(within: patience, { await self.page(roomID) }) { return answer }
+        if isOffline {
+            Task { await page(roomID) }
+        } else if let answer = await ChatOpeningWait.answer(within: patience, { await self.page(roomID) }) {
+            return answer
+        }
         rooms[roomID]?.isLate = true
         settle()
         changed(roomID)
@@ -139,6 +187,7 @@ final class ChatThreadPager {
         if isDone, !room.hasStarted {
             room.hasStarted = true
             room.top = room.pages.newest
+            room.wasEmpty = room.pages.count == 0
         }
         // A new reply lifts the oldest thread, and the room is still loaded as far as before.
         room.downTo = [room.downTo, room.pages.oldest].compactMap { $0 }.min()
@@ -147,10 +196,56 @@ final class ChatThreadPager {
         changed(roomID)
     }
 
+    func learnTimes(_ roomID: String) -> Bool {
+        guard rooms[roomID]?.pages.learnTimes() == true else { return false }
+        timesCame(roomID)
+        return true
+    }
+
+    /// Times the room's list had left out are known now.
+    private func timesCame(_ roomID: String) {
+        guard var room = rooms[roomID], room.hasStarted else { return }
+        room.top = room.top ?? room.pages.newest
+        room.downTo = [room.downTo, room.pages.oldest].compactMap { $0 }.min()
+        rooms[roomID] = room
+        settle()
+    }
+
+    /// Asks for them, for a list somebody looks at: two rooms at a time, and it shows meanwhile.
+    private func loadTimes() async {
+        while let loadingTimes { await loadingTimes.value }
+        func wanted() -> [String] { rooms.filter { $0.value.pages.needsTimes }.keys.sorted() }
+        guard !wanted().isEmpty else { return }
+        let task = Task { @MainActor in
+            await beforeTimes(Set(wanted()))
+            timesWanted = wanted()
+            async let one: Void = workOnTimes()
+            async let two: Void = workOnTimes()
+            _ = await (one, two)
+        }
+        loadingTimes = task
+        await task.value
+        loadingTimes = nil
+    }
+
+    private func workOnTimes() async {
+        while let roomID = timesWanted.popLast() {
+            guard let pages = rooms[roomID]?.pages, pages.needsTimes else { continue }
+            _ = await ChatOpeningWait.answer(within: patience) { @MainActor in
+                await pages.loadTimes()
+                self.timesCame(roomID)
+                self.changed(roomID)
+                return true
+            }
+        }
+    }
+
     private func settle() {
         guard !rooms.isEmpty else { return }
-        let waiting = rooms.values.filter { !$0.isAtEnd && !$0.isLate }.map { $0.downTo ?? .distantFuture }
-        shownDownTo = min(shownDownTo, waiting.max() ?? .distantPast)
+        let waiting = rooms.values.filter { !$0.isAtEnd && !$0.isLate && !$0.lacksTimes }.map { $0.downTo ?? .distantFuture }
+        let line = waiting.max() ?? .distantPast
+        // Nobody has looked yet: no row to keep.
+        shownDownTo = isInUse ? min(shownDownTo, line) : line
     }
 
     /// Asks for pages until `rows` rows can show, and only the rooms that keep one of them back.
@@ -160,6 +255,7 @@ final class ChatThreadPager {
         isInUse = true
         var failed = Set<String>()
         for _ in 0..<Self.pageLimit {
+            await loadTimes()
             let due = due(rows: rows, times: times()).subtracting(failed)
             guard !due.isEmpty else { return }
             await withTaskGroup(of: String?.self) { group in
@@ -176,7 +272,9 @@ final class ChatThreadPager {
         let last = times.count >= rows && rows > 0 ? times[rows - 1] : nil
         return Set(rooms.filter { _, room in
             guard !room.isAtEnd else { return false }
-            guard let last, let downTo = room.downTo else { return true }
+            // The times could not be had: more pages would not say more.
+            guard let downTo = room.downTo else { return !room.lacksTimes }
+            guard let last else { return true }
             return downTo > last
         }.keys)
     }
@@ -220,16 +318,37 @@ final class ChatThreadNewer {
 @MainActor
 final class ChatThreadServicePages: ChatThreadPages {
     let service: ThreadListService
-    init(_ service: ThreadListService) { self.service = service }
+    private let newestReplies: ChatThreadNewest
+    private let times: ChatThreadTimes
+    /// The first page's replies as they came: a later one says nothing about what is missing.
+    private var first: [(root: String, reply: String)]?
+
+    init(_ service: ThreadListService, newest: ChatThreadNewest, times: ChatThreadTimes) {
+        self.service = service
+        self.times = times
+        newestReplies = newest
+    }
 
     var count: Int { service.items().count }
-    var oldest: Date? { dates.min() }
-    var newest: Date? { dates.max() }
-    var roots: Set<String> { Set(service.items().map(\.rootEvent.eventId)) }
-    private var dates: [Date] {
-        service.items().map { Date(timeIntervalSince1970: TimeInterval(($0.latestEvent ?? $0.rootEvent).timestamp) / 1000) }
+    var oldest: Date? { service.items().compactMap { newestReplies.date($0) }.min() }
+    var newest: Date? {
+        let dates = (first ?? []).map { newestReplies.date($0.reply, root: $0.root) }
+        return dates.contains(nil) ? nil : dates.compactMap(\.self).max()
     }
+    var roots: Set<String> { Set(service.items().map(\.rootEvent.eventId)) }
     var isAtEnd: Bool { service.paginationState() == .idle(endReached: true) }
-    func next() async throws { try await service.paginate() }
-    func restart() async { await service.reset() }
+    var needsTimes: Bool { times.isMissing(service.items()) }
+    func next() async throws {
+        try await service.paginate()
+        let items = service.items()
+        times.took(items)
+        if first == nil { first = items.compactMap { item in item.latestEvent.map { (item.rootEvent.eventId, $0.eventId) } } }
+    }
+    func loadTimes() async { await times.load(service.items()) }
+    func learnTimes() -> Bool { times.learn() }
+    func restart() async {
+        times.restart()
+        first = nil
+        await service.reset()
+    }
 }

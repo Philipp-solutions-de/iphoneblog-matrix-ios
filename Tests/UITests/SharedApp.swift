@@ -94,6 +94,12 @@ enum SharedApp {
         return env.map { "\($0.key)=\($0.value)" }.joined(separator: "\n") + "\n" + app.launchArguments.joined(separator: " ")
     }
 
+    /// Opens a start place in the running app by the start link, as a reused app is (ios#587: a
+    /// sign-in at launch forgets the launch's start room).
+    static func open(_ app: XCUIApplication, start: [String: String]) {
+        if let link = link(start.filter { $0.key.hasPrefix(startPrefix) }) { app.open(link) }
+    }
+
     private static func link(_ start: [String: String]) -> URL? {
         var link = URLComponents()
         link.scheme = scheme

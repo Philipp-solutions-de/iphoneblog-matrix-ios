@@ -7,8 +7,9 @@ name: Nightly iPad tests
 #
 # **Three slots, as in nightly.yml:** GitHub delivers this repository's schedules 7 to 12 hours
 # late, so the first slot that arrives runs and the later ones skip. Each slot sits 2.5 hours
-# after one of nightly.yml's, behind its full run. A run skips when main already passed an iPad
-# run, or when an iPad run started in the last 20 hours: one run a day at most.
+# after one of nightly.yml's, behind its full run. scripts/ci-ipad-due.py decides: a slot skips
+# when the iPad tests passed on main's commit or ran in the last 20 hours, and the run's page
+# says so.
 on:
   schedule:
     - cron: "47 21 * * *"   # 21:47 UTC
@@ -36,32 +37,21 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       run: ${{ steps.due.outputs.run }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Test the decision
+        run: scripts/test-ci-ipad-due.sh
+
       - id: due
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          # A hand start always runs.
-          if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          head="$(gh api "repos/$GH_REPO/commits/main" --jq .sha)"
-          last="$(gh run list --workflow ipad-nightly.yml --branch main --limit 20 \
-            --json headSha,conclusion --jq '[.[] | select(.conclusion == "success")][0].headSha // ""')"
-          if [[ "$head" == "$last" ]]; then
-            echo "main ($head) already passed an iPad run; nothing to test" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          since="$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
-          recent="$(gh run list --workflow ipad-nightly.yml --branch main --limit 20 \
-            --json createdAt,conclusion,url,databaseId \
-            --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .createdAt >= \"$since\" and .conclusion != \"cancelled\" and .conclusion != \"skipped\")][0].url // \"\"")"
-          if [[ -n "$recent" ]]; then
-            echo "an iPad run started in the last 20 hours ($recent); this slot skips" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          echo "run=true" >> "$GITHUB_OUTPUT"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/ci-ipad-due.py >> "$GITHUB_OUTPUT"
 
   # The job id is `test` on purpose: the Macs' runner hook takes a simulator slot only for the
   # jobs `test` and `perf` (scripts/mac-runner/simulator-slot.sh, docs/mac-runner.md "Simulator
@@ -176,17 +166,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       issues: write
     steps:
+      # A job that no Mac took within GitHub's 24 hours fails without a runner: no test was red.
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create ipad-failure --color B60205 --description "Nightly iPad run is red" 2>/dev/null || true
+          what="$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[] | select(.name == "iPad tests")
+            | if (.steps | length) == 0 then "No Mac took the job, so no test ran."
+              else "Failed step: " + ([.steps[] | select(.conclusion == "failure") | .name][0] // "unknown") end')" || what=""
           open="$(gh issue list --label ipad-failure --state open --json number --jq '.[0].number')"
           if [ -n "$open" ]; then
-            gh issue comment "$open" --body "Still red: $RUN_URL"
+            gh issue comment "$open" --body "Still red: $RUN_URL${what:+ ($what)}"
           else
-            gh issue create --title "Nightly iPad run failed" --label ipad-failure --body "$RUN_URL"
+            gh issue create --title "Nightly iPad run failed" --label ipad-failure --body "$RUN_URL${what:+ ($what)}"
           fi

@@ -51,7 +51,17 @@
              timelineInteractionHandler.handlePasteOrDrop(providers)
          case .handlePollAction(let pollAction):
              handlePollAction(pollAction)
-@@ -313,11 +323,33 @@
+@@ -302,6 +312,9 @@
+             state.timelineState.focussedEvent = .init(eventID: eventID, appearance: .immediate)
+         case .failure(let error):
+             MXLog.error("Failed to focus on event \(eventID)")
++            // iPhoneBlog: the room gives the post up at once, and a move it made by itself fails
++            // quietly (ios#587, ChatVisits.failedToGo).
++            guard ChatVisits.shared.failedToGo(roomID: roomProxy.id, to: eventID) else { return }
+             
+             if case .eventNotFound = error {
+                 displayErrorToast(L10n.errorMessageNotFound)
+@@ -313,11 +326,33 @@
      
      func stopLiveLocationSharing() async {
          await userSession.liveLocationService.stopLiveLocation(roomID: roomProxy.id)
@@ -85,7 +95,7 @@
          let memberDetails: ManageRoomMemberDetails = if let memberProxy = roomProxy.membersPublisher.value.first(where: { $0.userID == sender.id }) {
              .memberDetails(roomMember: .init(withProxy: memberProxy))
          } else {
-@@ -391,6 +423,8 @@
+@@ -391,6 +426,8 @@
              actionsSubject.send(.displayLocationPicker)
          case .poll:
              actionsSubject.send(.displayNewPollForm)
@@ -94,7 +104,7 @@
          }
      }
      
-@@ -456,7 +490,6 @@
+@@ -456,7 +493,6 @@
      private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
          state.pinnedEventIDs = roomInfo.pinnedEventIDs
          state.isDM = roomInfo.isDM
@@ -102,7 +112,7 @@
          
          if let powerLevels = roomInfo.powerLevels {
              state.canCurrentUserSendMessage = powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted)
-@@ -476,6 +509,10 @@
+@@ -476,6 +512,10 @@
                  
                  switch callback {
                  case .updatedTimelineItems(let updatedItems, let isSwitchingTimelines):
@@ -113,7 +123,7 @@
                      buildTimelineViews(timelineItems: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                      reconcileSelection(with: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                      prepareIncomingReactionEffects(in: updatedItems)
-@@ -498,6 +535,8 @@
+@@ -498,6 +538,8 @@
                      }
                  case .messageSentOrEdited:
                      actionsSubject.send(.composer(action: .clear))
@@ -122,7 +132,7 @@
                  }
              }
              .store(in: &cancellables)
-@@ -550,7 +589,9 @@
+@@ -550,7 +592,9 @@
                      if case .media(.mediaFilesScreen) = timelineController.timelineKind,
                         let item = actionMenuInfo.item as? EventBasedMessageTimelineItemProtocol {
                          actionsSubject.send(.displayMediaDetails(item: item))
@@ -133,7 +143,7 @@
                          self.state.bindings.actionMenuInfo = actionMenuInfo
                      }
                  case .showRedactConfirmation(let itemID):
-@@ -584,9 +625,9 @@
+@@ -584,9 +628,9 @@
      }
      
      private func setupUserSettingsSubscriptions() {
@@ -146,7 +156,7 @@
          
          userSettings.app.viewSourceEnabledPublisher
              .weakAssign(to: \.state.isViewSourceEnabled, on: self)
-@@ -644,38 +685,34 @@
+@@ -644,47 +688,43 @@
      }
      
      private func paginateBackwards() {
@@ -195,19 +205,22 @@
 +                succeeded = false
              default:
                  break
-             }
-@@ -684,7 +721,9 @@
-                 focusLive()
+-            }
+-            
+-            if state.timelineState.paginationState.forward == .endReached {
+-                focusLive()
              }
              
 -            paginateForwardsTask = nil
++            // iphoneblog: at the end the table goes live, once the reader stands there (ios#569). Here the
++            // state mostly came too late, and a reader further up would have been taken to the end.
 +            return succeeded
 +        } lookAgain: { [weak self] in
 +            self?.state.timelineState.pageChecks += 1
          }
      }
      
-@@ -719,6 +758,11 @@
+@@ -719,6 +759,11 @@
      
      private func sendReadReceiptIfNeeded(for lastVisibleItemID: TimelineItemIdentifier) async {
          guard appMediator.appState == .active else { return }
@@ -219,7 +232,7 @@
          
          await timelineController.sendReadReceipt(for: lastVisibleItemID)
      }
-@@ -899,6 +943,7 @@
+@@ -899,6 +944,7 @@
      // MARK: - Timeline Item Building
      
      private func buildTimelineViews(timelineItems: [RoomTimelineItemProtocol], isSwitchingTimelines: Bool = false) {
@@ -227,17 +240,17 @@
          var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
          
          timelineItems.filter { $0 is RedactedRoomTimelineItem }.forEach { timelineItem in
-@@ -947,6 +992,9 @@
-         if isSwitchingTimelines {
+@@ -948,6 +994,9 @@
              state.timelineState.isSwitchingTimelines = true
          }
-+        
+         
 +        // iphoneblog: pictures sent together as one group (Shim/ChatPictureGroupView.swift, ios#480).
 +        ChatPictureGroupLayout.apply(to: timelineItemsDictionary, items: timelineItems, enabled: state.timelineKind != .pinned)
-         
++        
          updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
          
-@@ -998,7 +1046,8 @@
+         state.timelineState.itemsDictionary = timelineItemsDictionary
+@@ -998,7 +1047,8 @@
          let oldDictionary = state.timelineState.itemsDictionary
          guard !oldDictionary.isEmpty,
                !newTimelineItems.isEmpty,
@@ -247,7 +260,7 @@
              return
          }
          
-@@ -1067,12 +1116,17 @@
+@@ -1067,12 +1117,17 @@
          switch pillContext.data.type {
          case let .user(id):
              let isOwnMention = id == state.ownUserID

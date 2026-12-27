@@ -46,6 +46,46 @@ final class EveryThreadUITests: XCTestCase {
         XCTAssertTrue(row(mine, app).exists, "the one before it is gone")
     }
 
+    /// Old threads with a new reply, away from the room's last posts. A thread just read stands where
+    /// its newest reply puts it, not where it began; also once the old replies load with the room's
+    /// earlier pages, and after the next start (ios#575).
+    func testAThreadJustReadKeepsItsPlace() throws {
+        let rig = try RedDotsRig(self, room: "Reihenfolge")
+        func title(_ n: Int) -> String { String(format: "Faden %02d %d", n, rig.stamp) }
+        let old = try (1...4).map { n in
+            let root = try rig.anna.send(title(n), in: rig.room)
+            for reply in 1...3 { try rig.anna.send("Alte Antwort \(reply)", in: rig.room, thread: root) }
+            return root
+        }
+        for n in 5...12 { try rig.anna.send("Antwort", in: rig.room, thread: rig.anna.send(title(n), in: rig.room)) }
+        for n in 1...60 { try rig.anna.send("Zwischendurch \(n)", in: rig.room) }
+        // Everything so far counts as read (C53).
+        try rig.member.setAccountData("de.iphoneblog.read_base", ["ts": Int(Date().timeIntervalSince1970 * 1000) + 1])
+        let replies = try old.map { try rig.anna.send("Neue Antwort", in: rig.room, thread: $0) }
+        for n in 61...99 { try rig.anna.send("Zwischendurch \(n)", in: rig.room) }
+        // Read, the room opens at its end and loads its earlier pages from there.
+        try rig.member.readReceipt(rig.anna.send("Zwischendurch 100", in: rig.room), in: rig.room, thread: "main")
+        let expected = ([4, 3, 2, 1] + (5...12).reversed()).map(title)
+
+        let app = openThreads(rig)
+        XCTAssertTrue(row(title(4), app).waitForExistence(timeout: 60), "the thread with the newest reply is not listed")
+        for n in 1...4 {
+            row(title(n), app).tap()
+            XCTAssertTrue(waitUntil(timeout: 40) { rig.isRead(replies[n - 1], root: old[n - 1]) }, "thread \(n) was open and is not read")
+            closeThread(app)
+        }
+        checkOrder(expected, app, "read one after the other")
+        loadOldReplies(rig, app)
+        checkOrder(expected, app, "the room's earlier pages loaded")
+
+        app.terminate()
+        let again = openThreads(rig)
+        XCTAssertTrue(row(title(4), again).waitForExistence(timeout: 60), "the thread is not listed after the restart")
+        checkOrder(expected, again, "after a restart")
+        loadOldReplies(rig, again)
+        checkOrder(expected, again, "after a restart, the room's earlier pages loaded")
+    }
+
     func testNamingMyThreadPinsItOnce() throws {
         let rig = try RedDotsRig(self, room: "Benennen")
         let root = try rig.member.send("Mein Start \(rig.stamp)", in: rig.room)
@@ -81,6 +121,68 @@ final class EveryThreadUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no alert")
         field.typeText(text)
         app.alerts.buttons["Sichern"].firstMatch.tap()
+    }
+
+    /// Back to the list the thread was opened from; beside it on a wide iPad.
+    private func closeThread(_ app: XCUIApplication) {
+        for button in [app.navigationBars.buttons["BackButton"], app.buttons["thread.back"], app.buttons["Thread schließen"]] where button.exists && button.isHittable {
+            button.tap()
+            return
+        }
+    }
+
+    /// Opens the room, goes up to its first posts and comes back to "Threads".
+    private func loadOldReplies(_ rig: RedDotsRig, _ app: XCUIApplication) {
+        showRooms(rig, app)
+        let room = rig.roomEntry(app)
+        XCTAssertTrue(room.waitUntilHittable(timeout: 30), "the room is not listed")
+        room.tap()
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "the room did not open")
+        let first = "Faden 01 \(rig.stamp)"
+        for _ in 0..<30 {
+            if RedDotsRig.isOnScreen(first, app) { break }
+            app.swipeDown(velocity: .fast)
+        }
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isOnScreen(first, app) }, "the room's first posts did not load")
+        showRooms(rig, app)
+        rig.threadsEntry(app).tap()
+    }
+
+    /// Where the rooms are listed: the hub, on the iPad the Foyer.
+    private func showRooms(_ rig: RedDotsRig, _ app: XCUIApplication) {
+        if RedDotsRig.isPad {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Foyer'")).firstMatch.tap()
+            return
+        }
+        for _ in 0..<3 where !app.buttons["one.threads"].exists && !app.descendants(matching: .any)["one.coverflow"].exists {
+            app.tabBars.buttons["one"].tap()
+            sleep(1)
+        }
+        rig.showRooms(app)
+    }
+
+    /// The rows from the top of the list as far as the screen shows them, four at least.
+    private func checkOrder(_ expected: [String], _ app: XCUIApplication, _ when: String, line: UInt = #line) {
+        XCTAssertTrue(row(expected[0], app).waitForExistence(timeout: 30), "no list, \(when)", line: line)
+        // One look at the whole screen: the times in the rows change meanwhile.
+        func rows() -> [String] {
+            guard let root = try? app.snapshot() else { return [] }
+            var rows: [(top: CGFloat, title: String)] = []
+            func walk(_ node: XCUIElementSnapshot) {
+                if node.elementType == .button, root.frame.contains(node.frame), let title = expected.first(where: { node.label.contains($0) }) {
+                    rows.append((node.frame.minY, title))
+                }
+                node.children.forEach(walk)
+            }
+            walk(root)
+            return rows.sorted { $0.top < $1.top }.map(\.title)
+        }
+        var seen: [String] = []
+        // The dots of the threads just read go first.
+        waitUntil(timeout: 15) { seen = rows(); return seen.count >= 4 && seen == Array(expected.prefix(seen.count)) }
+        attach(app, "order, \(when)")
+        XCTAssertGreaterThanOrEqual(seen.count, 4, "too few rows, \(when)", line: line)
+        XCTAssertEqual(seen, Array(expected.prefix(seen.count)), when, line: line)
     }
 
     private func openThreads(_ rig: RedDotsRig) -> XCUIApplication {

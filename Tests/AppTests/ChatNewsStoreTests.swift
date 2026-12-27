@@ -39,6 +39,17 @@ final class ChatNewsStoreTests: XCTestCase {
         return store
     }
 
+    /// Asked while the posts came in, answered after the app had left (C36, ios#597).
+    func testAnAnswerAskedForBeforeTheAppWasAwayDoesNotCatchUp() {
+        let store = ChatNewsStore(around: .init())
+        let early = store.timesBehind
+        store.isBehind = true
+        XCTAssertFalse(store.caughtUp(asked: early))
+        XCTAssertTrue(store.isBehind, "what came since is still missing")
+        XCTAssertTrue(store.caughtUp(asked: store.timesBehind))
+        XCTAssertFalse(store.isBehind)
+    }
+
     func testARoomTheServerHasNotAnsweredForHasNoAnswer() {
         let store = store([event(10)])
         XCTAssertEqual(store.mark(roomID: room), .dot)

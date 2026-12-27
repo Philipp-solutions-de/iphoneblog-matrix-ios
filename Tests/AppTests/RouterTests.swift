@@ -73,6 +73,16 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.places.forYouPath, [])
     }
 
+    /// A row listed before the Blog room was known says "a room" (ios#578): it opens the discussion.
+    func testARowFromBeforeTheBlogRoomWasKnownOpensItsDiscussion() {
+        var row = mention("$reply", place: .room(roomID: "!blog", name: "Blog"))
+        XCTAssertEqual(row.chatPlace(blogRoomID: "!blog"), .discussion(rootEventID: "$reply"))
+        XCTAssertEqual(row.chatPlace(blogRoomID: "!other"), .message(roomID: "!blog", eventID: "$reply"))
+        row = MentionsModel.Mention(id: "$reply", roomID: "!blog", place: row.place, senderID: "@a:x", senderName: "A",
+                                    body: "hallo", date: Date(), threadRoot: "$article", unread: true)
+        XCTAssertEqual(row.chatPlace(blogRoomID: "!blog"), .discussion(rootEventID: "$article"))
+    }
+
     /// Everything a "Für dich" row opens goes on top of the list, so back returns to it (issue
     /// 214): a thread in the Blog room as its discussion, a room message as the room at that
     /// message, a room as it was left. Each counts as on screen for read receipts there.

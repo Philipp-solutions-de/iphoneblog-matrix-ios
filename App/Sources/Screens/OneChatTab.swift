@@ -426,7 +426,7 @@ struct OneRoomView: View {
         .onChange(of: current, initial: true) { _, id in show(id) }
         // The back button pushed onto the screens above this one.
         .navigationTitle("Foyer")
-        // No bar above the pills (2026-12-07: "remove the top line"): the pills sit right under
+        // No bar above the pills (decided 2026-12-07): the pills sit right under
         // the status bar, the open one naming the room; search is in the Suche tab, the hub one
         // tap on the "one" tab away.
         .toolbar(.hidden, for: .navigationBar)
@@ -479,7 +479,7 @@ private struct RoomBar: View {
     private static let backSize: CGFloat = 44
     private static let spacing: CGFloat = 8
     /// The other rooms' pills: up to 96 when there is room, down to an icon-only 48, so the open
-    /// pill and three others fit on an iPhone (2026-12-08: "four pills, make it fit").
+    /// pill and three others fit on an iPhone (decided 2026-12-08).
     private static let inactive: ClosedRange<CGFloat> = 48...96
     private static let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
     private static let badgeFont = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
@@ -501,7 +501,7 @@ private struct RoomBar: View {
     }
 
     /// Label and padding of a room's open pill, without its count. The open pill has no icon
-    /// (2026-12-08: "remove the icon for the active pill"): its name says which room it is.
+    /// (decided 2026-12-08): its name says which room it is.
     private static func labelWidth(_ room: ChatSession.OneRoom) -> CGFloat {
         14 + textWidth("#\(room.name)", font) + 14
     }
@@ -579,7 +579,7 @@ private struct RoomBar: View {
     // MARK: Views
 
     var body: some View {
-        // Back at the row's left (2026-12-08: "the back button in the pills row, at the left"),
+        // Back at the row's left (decided 2026-12-08),
         // as Mail puts it beside its category pills; the pills scroll beside it.
         HStack(spacing: 0) {
             backButton
@@ -613,7 +613,7 @@ private struct RoomBar: View {
     }
 
     /// The system's back button as iOS 26 draws it in a navigation bar: a 44 pt glass circle with
-    /// the backward chevron, larger than the pills (2026-12-08: "the original iOS back button").
+    /// the backward chevron, larger than the pills (decided 2026-12-08).
     private var backButton: some View {
         Button { dismiss() } label: {
             Image(systemName: "chevron.backward")
@@ -851,8 +851,8 @@ private struct LensHold: UIGestureRecognizerRepresentable {
 }
 
 /// A pill: its icon and, beside it, its label, both laid out anew on every frame from one value,
-/// `unfolded` (0 closed, 1 open), which the pill's spring moves (2026-12-07: "how and when the
-/// text appears makes no sense yet"). The pill's width and the label's room come from it
+/// `unfolded` (0 closed, 1 open), which the pill's spring moves (2026-12-07: before, the
+/// text appeared at the wrong moment). The pill's width and the label's room come from it
 /// together, so the old pill's label folds away while the new one's unfolds, with the widths;
 /// the text fades in whole over the last 30 % only, never before the pill has room for it. (An
 /// implicit width animation next to a per-frame label slot drifted apart: the label slid over the
@@ -896,11 +896,11 @@ private struct PillLayout<Icon: View, Label: View>: View, Animatable {
 
 
 
-/// The glass band behind the status bar and the room pills (#225). Testers, 2026-12-08 (#257):
-/// "Mehr Transparenz beim Glas hinter den Pills. Das Glas soll auch weiter nach unten gehen.
-/// Nicht an den Pills enden." So a thin material, which lets the messages show through, fully
-/// there only behind the status bar, thinning over the pills and fading out `fadeBelow` under
-/// them instead of ending at their lower edge. Reduce Transparency turns the material solid.
+/// The glass band behind the status bar and the room pills (#225). Testers asked for more
+/// transparency behind the pills, and for glass that goes on below them (#257, 2026-12-08).
+/// So a thin material, which lets the messages show through, fully there only behind the status
+/// bar, thinning over the pills and fading out `fadeBelow` under them instead of ending at their
+/// lower edge. Reduce Transparency turns the material solid.
 struct RoomBarGlass: View {
     /// How far below the pill row the band fades out.
     static let fadeBelow: CGFloat = 48

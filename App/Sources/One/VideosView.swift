@@ -3,7 +3,7 @@ import SwiftUI
 
 /// All episodes, newest first (spec-ios.md "Videos"): poster with duration and progress,
 /// "Folge N", the title, and "Weiter ab m:ss", "Gesehen" or the date. A filter on top: Video,
-/// Audio, one of them always chosen (2026-12-08: "„Alle“ weg", "a hard choice"), and since
+/// Audio, one of them always chosen, no "Alle" (decided 2026-12-08), and since
 /// hub#153 "Gespeichert", what the member kept for later, last saved first.
 struct VideosView: View {
     @ObservedObject var episodes: EpisodesModel
@@ -38,8 +38,8 @@ struct VideosView: View {
 
     var body: some View {
         List {
-            // Video or Audio, a hard choice in the system's segmented control (2026-12-08:
-            // "a clear picker between A and B"); no "Alle".
+            // Video or Audio, a hard choice in the system's segmented control
+            // (decided 2026-12-08); no "Alle".
             // On the iPad "Sortieren" stands at the filter's right: the bar's trailing place is
             // under the profile picture there (MainView's overlay, ios#487).
             HStack(spacing: 12) {
@@ -229,7 +229,7 @@ enum EpisodeOrder: String, CaseIterable, Identifiable {
     }
 }
 
-/// The list's filter, in the order asked for on 2026-12-05 ("Erst „alle“").
+/// The list's filter, in the order asked for on 2026-12-05: "Alle" first.
 enum EpisodeFilter: String, CaseIterable, Identifiable {
     case all, video, podcast, saved
     var id: String { rawValue }
@@ -250,8 +250,8 @@ enum EpisodeFilter: String, CaseIterable, Identifiable {
         case .all, .video: "Noch keine Videos."
         }
     }
-    /// The screen's title: "Alle" holds videos and podcasts, so it says both (#bugs, 2026-12-06:
-    /// "beim Filter „Alle“ in der Überschrift nur „Videos“. Das ergibt keinen Sinn").
+    /// The screen's title: "Alle" holds videos and podcasts, so "Videos" alone was
+    /// wrong (2026-12-06).
     /// Since hub#87 (2026-12-10) the page is called "#one" whatever the filter shows; the
     /// segments say which.
     var heading: String { "#one" }

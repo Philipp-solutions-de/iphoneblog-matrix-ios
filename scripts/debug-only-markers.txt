@@ -32,3 +32,5 @@ IPHONEBLOG_REMEMBER_TAB
 IPHONEBLOG_THREAD_LIST_LATE
 # ChatScreens.swift (ChatKit): the UI test of the room spinner's label (ios#540)
 IPHONEBLOG_SLOW_CHAT_SCREEN
+# ChatRowTrace.swift: where a list's rows are drawn, for the UI tests (hub#203)
+IPHONEBLOG_ROW_TRACE

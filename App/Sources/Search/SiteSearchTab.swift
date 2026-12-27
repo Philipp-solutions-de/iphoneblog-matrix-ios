@@ -42,9 +42,9 @@ struct TabViewSearch: ViewModifier {
     func body(content: Content) -> some View {
         if enabled, #available(iOS 26, *) {
             // The field is the search tab's own (SiteSearchTabScreen), not the tab view's: on the
-            // tab view it showed at the top of Blog, Für dich and Ich too (2026-12-08: "nur die
-            // Lupe rechts unten"). In the search tab's content the system still puts it in the
-            // bar's place when the round button is chosen.
+            // tab view it showed at the top of Blog, Für dich and Ich too, where only
+            // the round button belongs (decided 2026-12-08). In the search tab's content the system
+            // still puts it in the bar's place when the round button is chosen.
             content
                 .tabViewSearchActivation(.searchTabSelection)
         } else if enabled {

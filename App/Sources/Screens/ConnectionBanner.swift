@@ -1,3 +1,4 @@
+import IBChatKit
 import Network
 import SwiftUI
 
@@ -38,6 +39,7 @@ final class ConnectionStatus: ObservableObject {
     private let monitor = NWPathMonitor()
 
     private init() {
+        ChatKitNetwork.isOffline.send(state == .offline)
         monitor.pathUpdateHandler = { [weak self] path in
             let isOffline = path.status != .satisfied
             Task { @MainActor in self?.setOffline(isOffline) }
@@ -48,6 +50,7 @@ final class ConnectionStatus: ObservableObject {
     private func setOffline(_ isOffline: Bool) {
         guard isOffline != offline else { return }
         offline = isOffline
+        ChatKitNetwork.isOffline.send(state == .offline)
         if !isOffline {
             weakRequests = false
             cameBack += 1

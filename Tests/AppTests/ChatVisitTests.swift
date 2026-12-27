@@ -62,9 +62,26 @@ final class ChatVisitTests: XCTestCase {
 
     func testWithoutAPlaceTheFirstNewPostAloneIsNotTheEnd() {
         var visit = ChatVisitRule(arrival: .fallback)
-        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28").reads, "more is new below")
-        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: nil, firstNew: "$28").reads, "the end is not loaded")
+        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28").reads, "replies are missing")
+        XCTAssertNil(visit.look(rows: rows(newest: 30), visible: screen, newest: nil, firstNew: "$28", lacksNothing: true).reads, "the end is not loaded")
         XCTAssertEqual(visit.arrival, .fallback)
+    }
+
+    /// By hand to where the button leads: from there on it reads the same way (hub#203, B22).
+    func testScrolledUpToTheFirstNewPostWhatShowsIsRead() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        touch(&visit, end: "$40")
+        leaveEnd(&visit)
+        XCTAssertNil(visit.look(rows: rows(newest: 34), visible: screen, newest: "$40", firstNew: "$28", lacksNothing: true).reads, "it stands above the screen")
+        let look = visit.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28", lacksNothing: true)
+        XCTAssertEqual(look.reads, "$30")
+        XCTAssertEqual(look.startsAt, "$28", "the line goes above it")
+        XCTAssertEqual(visit.arrival, .readPosition, "no way to it to offer any more")
+        visit.scrolled()
+        XCTAssertEqual(visit.look(rows: rows(newest: 34), visible: screen, newest: "$40", firstNew: "$31", lacksNothing: true).reads, "$34")
+
+        var found = ChatVisitRule(arrival: .search)
+        XCTAssertNil(found.look(rows: rows(newest: 30), visible: screen, newest: "$40", firstNew: "$28", lacksNothing: true).reads, "a search result (C26)")
     }
 
     // C26
@@ -216,16 +233,18 @@ final class ChatVisitTests: XCTestCase {
     /// However far the rows move while they are measured, the list still stands where it opened.
     func testItStandsWhereItOpenedUntilTheReaderMoves() {
         var visit = ChatVisitRule(arrival: .readPosition, target: "$5")
-        XCTAssertFalse(visit.isWhereItOpened, "on its way")
         visit.leaves() // a list that has no place yet shows its end first
+        XCTAssertFalse(visit.staysAt("$5"), "on its way")
         visit.placed()
+        XCTAssertTrue(visit.staysAt("$5"), "put there, and the landing not told yet")
+        XCTAssertFalse(visit.staysAt("$4"), "it goes to another post")
         visit.landed(on: "$5")
-        XCTAssertTrue(visit.isWhereItOpened)
+        XCTAssertTrue(visit.staysAt("$5"))
         visit.timeline(holds: ids(1...40), isSwapping: false)
         _ = visit.look(rows: rows(newest: 11), visible: screen, newest: "$40")
-        XCTAssertTrue(visit.isWhereItOpened, "older posts came")
+        XCTAssertTrue(visit.staysAt("$5"), "older posts came")
         visit.scrolled()
-        XCTAssertFalse(visit.isWhereItOpened, "a finger moved it")
+        XCTAssertFalse(visit.staysAt("$5"), "a finger moved it")
     }
 
     /// "Zum Ende springen", a tap on the status bar, a jump to another post.
@@ -234,19 +253,19 @@ final class ChatVisitTests: XCTestCase {
         visit.placed()
         visit.landed(on: "$5")
         visit.leaves()
-        XCTAssertFalse(visit.isWhereItOpened)
+        XCTAssertFalse(visit.staysAt("$5"))
 
         // Between the place and the first look, which only then calls it landed.
         var early = ChatVisitRule(arrival: .readPosition, target: "$5")
         early.placed()
         early.leaves()
         early.landed(on: "$5")
-        XCTAssertFalse(early.isWhereItOpened)
+        XCTAssertFalse(early.staysAt("$5"))
 
         early.goes(to: "$9", as: .readPosition)
         early.placed()
         early.landed(on: "$9")
-        XCTAssertTrue(early.isWhereItOpened, "asked to go to the first new post again")
+        XCTAssertTrue(early.staysAt("$9"), "asked to go to the first new post again")
     }
 
     // MARK: The reader goes to the end before the landing was noted (C28, C30)
@@ -258,7 +277,7 @@ final class ChatVisitTests: XCTestCase {
             var visit = ChatVisitRule(arrival: arrival, target: "$5")
             visit.goesToEnd()
             XCTAssertNil(visit.target)
-            XCTAssertFalse(visit.isWhereItOpened)
+            XCTAssertFalse(visit.staysAt("$5"))
             XCTAssertEqual(visit.look(rows: rows(newest: 22), visible: screen, newest: "$40"), .init(), "on the way")
             visit.timeline(holds: ids(1...40), isSwapping: true)
             XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "\(arrival)")
@@ -349,6 +368,7 @@ final class ChatVisitTests: XCTestCase {
     /// The marks hear of a reading a moment later: until then they still name what was just read.
     func testReachingTheEndIsNotUndoneByMarksThatLagBehind() {
         var visit = ChatVisitRule()
+        visit.scrolled()
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
         XCTAssertEqual(visit.readAtEnd, "$100")
@@ -366,7 +386,8 @@ final class ChatVisitTests: XCTestCase {
     func testOnlyAListThatStoodAtTheEndGoesBack() {
         var visit = ChatVisitRule()
         _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
-        visit.scrolled()
+        touch(&visit, end: "$40")
+        leaveEnd(&visit)
         XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100")
 
         var lost = ChatVisitRule(arrival: .fallback)
@@ -375,6 +396,79 @@ final class ChatVisitTests: XCTestCase {
             XCTAssertNil(look.goesTo)
             XCTAssertNil(look.reads)
         }
+    }
+
+    /// The list was in the reader's hand when 60 posts came: it stays, and they stay new (ios#583).
+    func testATugWhileMoreComeThanFitReadsNothing() {
+        var visit = ChatVisitRule()
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        for _ in 0..<2 {
+            touch(&visit, end: "$40")
+            XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41"),
+                           .init(seen: ["$100", "$99", "$98", "$97", "$96", "$95"]))
+        }
+        XCTAssertEqual(visit.arrival, .fallback, "Zum ersten Neuen shows")
+        touch(&visit, end: "$100")
+        leaveEnd(&visit)
+        XCTAssertEqual(visit.look(rows: rows(newest: 100), visible: screen, newest: "$100", firstNew: "$41").reads, "$100", "C31")
+    }
+
+    /// The place is not known, and all there is stands on the screen or nearly: a drag reads it, also when
+    /// the first new post is just above the screen.
+    func testATugInAShortPlaceMovesNobody() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        _ = visit.look(rows: rows(newest: 7), visible: screen, newest: "$7", firstNew: "$1", isWhole: true)
+        touch(&visit, end: "$7")
+        XCTAssertEqual(visit.look(rows: rows(newest: 7), visible: screen, newest: "$7", firstNew: "$1", isWhole: true).reads, "$7")
+    }
+
+    /// Posts pushed the end down, and the reader only brings it back (ios#583).
+    func testAnEndPushedAwayAndBroughtBackReadsNothing() {
+        for isLookedAt in [false, true] {
+            for (up, reads) in [(0, nil), (24, nil), (25, "$40")] as [(CGFloat, String?)] {
+                var visit = ChatVisitRule(arrival: .fallback)
+                _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+                if isLookedAt { _ = visit.look(rows: rows(newest: 40, end: 760), visible: screen, newest: "$40") }
+                visit.scrolled()
+                visit.touches(end: "$40", endBottom: 760, visible: screen)
+                visit.moves(endBottom: 760 + up, overscroll: -500, visible: screen)
+                XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, reads, "\(up) further, looked at: \(isLookedAt)")
+            }
+        }
+    }
+
+    /// A tap on a quoted post takes the list up without a finger on it. From there down to the end is a way.
+    func testBackToTheEndAfterAJumpReadsAll() {
+        var visit = ChatVisitRule(arrival: .fallback)
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        visit.leaves()
+        XCTAssertNil(visit.look(rows: rows(newest: 20), visible: screen, newest: "$40").reads)
+        visit.scrolled()
+        visit.touches(end: "$40", endBottom: 2700, visible: screen)
+        visit.moves(endBottom: 2600, overscroll: -500, visible: screen)
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").reads, "$40", "C31")
+    }
+
+    /// The end was read, and nobody was away since: the list has all that came after it.
+    func testTheListFollowsAnEndThatWasRead() {
+        var visit = ChatVisitRule()
+        XCTAssertFalse(visit.followsEnd)
+        _ = visit.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+        XCTAssertTrue(visit.followsEnd)
+        for lose: (inout ChatVisitRule) -> Void in [{ $0.fellBehind() }, { $0.fellBehind(mayMove: false) }, { $0.grew() }, { $0.cannotTell() },
+                                                    { $0.timeline(holds: ["$90", "$91"], isSwapping: false) }] {
+            var lost = visit
+            lose(&lost)
+            XCTAssertFalse(lost.followsEnd)
+            _ = lost.look(rows: rows(newest: 40), visible: screen, newest: "$40")
+            XCTAssertFalse(lost.followsEnd, "the same end once more tells nothing about what came")
+        }
+        visit.timeline(holds: ["$40", "$41"], isSwapping: false)
+        XCTAssertTrue(visit.followsEnd)
+        var touched = visit
+        touched.scrolled()
+        touched.fellBehind(mayMove: false)
+        XCTAssertFalse(touched.isUntouched, "a list that was moved stays")
     }
 
     // MARK: How long a room waits
@@ -419,6 +513,19 @@ final class ChatVisitTests: XCTestCase {
         XCTAssertTrue(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(1)), "they do, the list has only a part")
         XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: true, now: start + .seconds(2)))
         XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(3)), "over until the next time")
+    }
+
+    /// The marks have their answer before the list is looked at, which has only a part (ios#597).
+    func testAnAnswerBeforeTheFirstLookStillWaitsForTheRest() {
+        var catchUp = ChatCatchUp(wasAway: true)
+        let start = ContinuousClock.now
+        XCTAssertTrue(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start), "the first part counts as seen")
+        XCTAssertTrue(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(1)))
+        XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: true, now: start + .seconds(2)))
+        XCTAssertFalse(catchUp.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(3)), "over until the next time")
+        var other = ChatCatchUp(wasAway: true)
+        XCTAssertFalse(other.isWaiting(isBehind: false, holdsNewest: true, now: start), "nothing came meanwhile")
+        XCTAssertFalse(other.isWaiting(isBehind: false, holdsNewest: false, now: start + .seconds(1)))
     }
 
     func testWaitingForWhatCameEnds() {

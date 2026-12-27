@@ -86,6 +86,8 @@ final class PushCenter: NSObject, ObservableObject {
             if let eventID, let router = session?.router, !router.isOnScreen(roomID: roomID, threadRootEventID: threadRoot) {
                 ChatScreens.provider(for: router.chatTab()).focus(roomID: roomID, threadRootEventID: threadRoot, eventID: eventID, isNews: true)
             }
+            // The extension takes the root from the event's thread relation.
+            session?.noteThreadRoot(threadRoot, in: roomID)
             session?.router.open(.thread(.init(roomID: roomID, rootEventID: threadRoot)), from: .outside)
         } else if let eventID {
             session?.router.open(.message(roomID: roomID, eventID: eventID), from: .outside)

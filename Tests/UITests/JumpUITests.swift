@@ -23,7 +23,8 @@ final class JumpUITests: XCTestCase {
         try reply("Zurück zu lang \(stamp)", to: try XCTUnwrap(ids[12]), in: room, as: other)
         try reply("Zurück zu kurz \(stamp)", to: try XCTUnwrap(ids[22]), in: room, as: other)
 
-        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
+        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
+                                  "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_READ_START_WAIT": "40"])
         XCTAssertTrue(app.textViews["room-message_composer"].waitForExistence(timeout: 120), "the room did not open")
         if app.windows.firstMatch.frame.width > 700 {
             // The iPad's Foyer shows its first room while the new one is not in the list yet.
@@ -31,6 +32,12 @@ final class JumpUITests: XCTestCase {
             XCTAssertTrue(entry.waitForExistence(timeout: 60), "the new room is not in the Foyer")
             entry.tap()
         }
+
+        // All posts are new: the room opens on the first one, as for a reader, and the quotes stand
+        // at its end. Opened at the end instead, the list goes to the first new post by itself.
+        let toEnd = app.buttons["room.jumpToEnd"]
+        XCTAssertTrue(toEnd.waitForExistence(timeout: 60), "the room did not open on its first new post")
+        toEnd.tap()
 
         // The light behind a new post, and behind the one jumped to, is no part of the row: dark,
         // before and after it, the quote's element keeps the row's margin (VoiceOver's frame).

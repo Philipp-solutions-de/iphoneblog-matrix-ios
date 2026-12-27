@@ -58,7 +58,7 @@ final class ThreadsUITests: XCTestCase {
     /// root reads "6 Antworten" and opens the thread, with the count under the root. Its own
     /// thread, written just before, so the messages other tests add never bury it.
     /// Five quick replies from one person, three of them with an HTML body, all show in the
-    /// thread (#allgemein, 2026-11-23: "5 Antworten" over a thread that showed two, the two
+    /// thread (2026-11-23: "5 Antworten" over a thread that showed two, the two
     /// without formatted_body).
     func testFormattedRepliesAllShowInTheThread() throws {
         let other = try TestServer.signIn(2)

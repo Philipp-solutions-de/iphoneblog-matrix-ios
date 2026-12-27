@@ -10,8 +10,8 @@ enum Theme {
 
     // **The #one tint**, retired (Thorsten, 2026-12-04: "zu viel rot"): inside the #one tab the
     // teals stay teal; the #one red is only the tab's title "#one" and its tab in the tab bar.
-    // Until 2026-12-04 every teal turned red there (2026-11-20: "Alles was #one ist ist in dem
-    // Rot-ton"); the trait stays, so the switch is one line.
+    // Until 2026-12-04 every teal turned red there (decided 2026-11-20);
+    // the trait stays, so the switch is one line.
 
     // **The four brand colours** (ios#464, Thorsten 2026-12-18: "Colors are defined in the
     // iphoneblog design system"): teal #149791 light / #1B9791 dark for everything, red #DA505A
@@ -44,7 +44,7 @@ enum Theme {
     static let coralText = coral
     static let coralButton = coral
     static let coralSoft = dynamic(light: 0xFDECED, dark: 0x2E1819)
-    /// The #one tab's own red (#306, test chat 2026-12-09: "no teal on the #one tab"): the
+    /// The #one tab's own red (#306, decided 2026-12-09: no teal on that tab): the
     /// highlight behind rooms with new posts, their counts, the tab's badge in the tab bar, the
     /// Videos list's top lines (#302). The brand red (#DA505A light, #EB686E dark).
     static let oneAccent = coral

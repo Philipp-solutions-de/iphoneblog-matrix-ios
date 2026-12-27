@@ -55,20 +55,15 @@ nonisolated public enum ComposerText {
         let ns = html as NSString
         var result = "", rest = Substring(body)
         for match in regex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            let link = ns.substring(with: match.range(at: 1)).replacingOccurrences(of: "&amp;", with: "&")
-            let name = unescape(ns.substring(with: match.range(at: 2)).replacingOccurrences(of: #"<[^>]+>"#, with: "",
-                                                                                              options: .regularExpression))
+            let link = HTMLEntities.decode(ns.substring(with: match.range(at: 1)))
+            let name = HTMLEntities.decode(ns.substring(with: match.range(at: 2)).replacingOccurrences(of: #"<[^>]+>"#, with: "",
+                                                                                                       options: .regularExpression),
+                                           nbsp: " ")
             guard !name.isEmpty, let found = rest.range(of: name) else { continue }
             result += String(rest[..<found.lowerBound]) + "[\(name)](\(link))"
             rest = rest[found.upperBound...]
         }
         return result + String(rest)
-    }
-
-    private static func unescape(_ text: String) -> String {
-        text.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     /// `formatted_body` for the composer's inline markdown: mentions and links as <a>, **bold**,

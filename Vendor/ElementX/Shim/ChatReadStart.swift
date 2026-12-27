@@ -28,10 +28,13 @@ public final class ChatReadStart: @unchecked Sendable {
     /// Of these, the first unread messages. Only they go to the top; a reply a link named is a
     /// jump like any other (ChatJump).
     private var unread: Set<String> = []
-    /// The first unread message a screen is opening on, until the table knows that it stands there
-    /// (settled). It asks again when the timeline changes in between, and that is no jump either.
-    /// No clock ends this: on a busy device the second ask came more than a second later (ios#551).
-    private var settling: String?
+    /// The first unread messages screens are opening on, until the table knows that it stands
+    /// there (settled). It asks again when the timeline changes in between, and that is no jump
+    /// either. No clock ends this: on a busy device the second ask came more than a second later
+    /// (ios#551). One per opening, as `opening` and `unread`: the start of a second room the app
+    /// gets ready meanwhile ended the first room's opening, and its second ask went to the middle
+    /// as a jump (ios#582).
+    private var settling: Set<String> = []
     /// Per room, the main-timeline events the reader's receipts named since the room opened.
     private var seen: [String: [String]] = [:]
 
@@ -129,6 +132,61 @@ public final class ChatReadStart: @unchecked Sendable {
         return start(asked: asked ?? .notFound, known: ChatNewsStore.shared.opening(roomID: roomID, root: nil))
     }
 
+    // MARK: A late answer (ios#587)
+
+    /// How long after it opened a room that did not find its place goes on asking: as long as a
+    /// thread waits for a missing answer. Who read at the end for longer is not moved.
+    public nonisolated static let lateLimit: Duration = .seconds(20)
+
+    /// A room that opened at its end without its place asks again, past the patience of its opening.
+    /// Nil: no answer within `limit`, or the room closed (the task is cancelled, and the lookup with it).
+    @MainActor
+    public static func late(client: Client, roomID: String, ownUserID: String, within limit: Duration) async -> Start? {
+        guard isOn, limit > .zero else { return nil }
+        let working = Task { await lookUp(client: client, roomID: roomID, ownUserID: ownUserID) }
+        return await withTaskCancellationHandler {
+            await ChatOpeningWait.answer(within: limit) { await working.value }
+        } onCancel: {
+            working.cancel()
+        }
+    }
+
+    /// What a room that opened at its end without its place does when the answer comes.
+    public enum Late: Equatable, Sendable {
+        /// Nothing to do: no answer and the marks know no first new post either, or the reader has
+        /// the list. "Zum ersten Neuen" stays. Marks that learned the first new post meanwhile count
+        /// as the answer (`goes`), as the room's start trusts them.
+        case stays
+        /// Nothing is new after all: the button goes.
+        case nothingNew
+        /// To the first new post, once.
+        case goes(String)
+        /// The first new post already stands whole on screen: no move, the "Neu" line goes above it.
+        case shows(String)
+    }
+
+    /// The marks are asked fresh at the moment of moving: another device may have read meanwhile,
+    /// and the late answer then names an old post.
+    /// - Parameters:
+    ///   - mayMove: the room is in front, the app active, and the reader neither writes nor has
+    ///     opened anything from it (the list's own touches are the visit rule's).
+    ///   - isShown: whether a post stands whole on screen.
+    public static func late(answer: Start?, known: ChatNews.Opening?, mayMove: Bool, isShown: (String) -> Bool) -> Late {
+        let first: String
+        if known == .end { return .nothingNew }
+        if case .firstNew(let eventID) = known {
+            first = eventID
+        } else {
+            switch answer {
+            case .at(let eventID): first = eventID
+            case .end: return .nothingNew
+            case .notFound, nil: return .stays
+            }
+        }
+        if isShown(first) { return .shows(first) }
+        return mayMove ? .goes(first) : .stays
+    }
+
     /// The server's answer counts; without one, what is known of the room.
     public static func start(asked: Start, known: ChatNews.Opening?) -> Start {
         asked == .notFound && known == .end ? .end : asked
@@ -215,7 +273,7 @@ public final class ChatReadStart: @unchecked Sendable {
         lock.lock()
         opening.insert(eventID)
         unread.insert(eventID)
-        settling = nil
+        settling.remove(eventID)
         lock.unlock()
         return eventID
     }
@@ -225,7 +283,7 @@ public final class ChatReadStart: @unchecked Sendable {
     public func link(_ eventID: String) -> String {
         lock.lock()
         opening.insert(eventID)
-        settling = nil
+        settling.remove(eventID)
         lock.unlock()
         return eventID
     }
@@ -243,11 +301,13 @@ public final class ChatReadStart: @unchecked Sendable {
         defer { lock.unlock() }
         opening.remove(eventID)
         if unread.remove(eventID) != nil {
-            settling = eventID
+            settling.insert(eventID)
             return true
         }
-        if settling != eventID { settling = nil }
-        return settling != nil
+        if settling.contains(eventID) { return true }
+        // A jump to another message ends the openings (ChatJumpTests.testAJumpElsewhereEndsAnOpening).
+        settling.removeAll()
+        return false
     }
 
     /// The opening is over: the table has been told that it stands there, or the reader's finger
@@ -255,13 +315,13 @@ public final class ChatReadStart: @unchecked Sendable {
     public func settled(_ eventID: String) {
         lock.lock()
         defer { lock.unlock() }
-        if settling == eventID { settling = nil }
+        settling.remove(eventID)
     }
 
     func isSettling(_ eventID: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return settling == eventID
+        return settling.contains(eventID)
     }
 
     // MARK: Seen this visit (the Neu divider, ChatRoomCoordinator.moveFullyRead)

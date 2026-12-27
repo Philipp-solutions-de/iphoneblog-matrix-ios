@@ -44,6 +44,10 @@ final class StepsModel {
     /// The read after #one's rooms changed, waiting for them to settle (`roomsChanged`).
     private var roomsRead: Task<Void, Never>?
     var roomsSettle: Duration = .seconds(1)
+    /// Between the first two tries of the start's read; then twice as long each time, at most 15 s.
+    var firstReadPause: Duration = .seconds(1)
+    /// The session's wait (`ChatSession.waitToAskAgain`); the tests have no session.
+    private var waitToAskAgain: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     /// The server side, with the order that protects the account (backup first).
     private var writer: StepsWriter?
 
@@ -90,6 +94,7 @@ final class StepsModel {
             .dropFirst()
             .sink { [weak self] _ in self?.roomsChanged() }
             .store(in: &watches)
+        waitToAskAgain = { [weak session] in await session?.waitToAskAgain($0) }
         attach(host: host, writer: writer)
     }
 
@@ -145,7 +150,17 @@ final class StepsModel {
     private func read() async {
         guard let host, let writer else { return }
         // The rules first, then the backup question (StepsWriter: two devices).
-        guard let fresh = await writer.readFresh(), !Task.isCancelled else { return } // C88: nothing changes
+        var answer = await writer.readFresh()
+        // The start's read is asked again until it is answered: no step can be chosen before it, and
+        // one failed request pauses all of the app's own for a while (RequestPause, ios#578).
+        var pause = firstReadPause
+        while answer == nil, !hasRead, !Task.isCancelled {
+            await waitToAskAgain(pause)
+            pause = min(pause * 2, .seconds(15))
+            guard !Task.isCancelled else { return }
+            answer = await writer.readFresh()
+        }
+        guard let fresh = answer, !Task.isCancelled else { return } // C88: nothing changes
         rules = fresh.rules
         data = fresh.steps
         await host.reloadHidden()
@@ -303,12 +318,12 @@ final class StepsModel {
 
     private func wayBack() {
         guard let host, let writer else { return }
+        // It goes back once, for every room: not before the Blog room is known (ios#578).
+        guard let blog = host.blogRoomID() else { return ChatStepNotice.shared.didFail() }
         writing += 1
         refreshing?.cancel()
         Task { [weak self] in
-            var rooms = host.oneRooms()
-            if let blog = host.blogRoomID() { rooms.append(blog) }
-            let ok = await writer.wayBack(rooms: rooms)
+            let ok = await writer.wayBack(rooms: host.oneRooms() + [blog])
             guard let self else { return }
             self.writing -= 1
             if !ok { ChatStepNotice.shared.didFail() }
