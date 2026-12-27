@@ -209,28 +209,136 @@ final class ReaderPlaceTests: XCTestCase {
     /// The red run of ios#555: the room with a message taller than the screen, a jump to it, older
     /// messages are asked for as it lands, and the real heights come after the 1.5 s in which the jump
     /// holds its message.
-    func testTheLongMessageStaysWhenOlderOnesLoad() async throws {
+    func testTheLongMessageStaysWhenOlderOnesLoad() async throws { try await jump(to: 112, lines: [112: 90]) }
+
+    /// Most jumps go to a short message, in the middle of the screen,
+    func testAShortMessageStaysWhenOlderOnesLoad() async throws { try await jump(to: 113) }
+
+    /// and some to one that just fits.
+    func testAMessageThatFitsStaysWhenOlderOnesLoad() async throws { try await jump(to: 112, lines: [112: 27]) }
+
+    private func jump(to number: Int, lines: [Int: Int] = [:]) async throws {
+        store.show(Array(101...136), lines: lines, switching: true)
+        try await arrived(36)
+        try await wait()
+        measureAll()
+        store.state.timelineState.focussedEvent = .init(eventID: "$\(number)", appearance: .immediate)
+        try await until("the jump has landed") { store.state.timelineState.focussedEvent?.appearance == .hasAppeared && top(of: number) != nil }
+        let place = try XCTUnwrap(top(of: number), "the jump did not reach its message: \(shown())")
+        store.show(Array(101...136), lines: lines, loading: true)
+        try await arrived(37)
+        store.show(Array(101...136), lines: lines)
+        try await arrived(36)
+        store.show(Array(91...136), lines: lines, loading: true)
+        try await arrived(47)
+        store.show(Array(91...136), lines: lines)
+        try await arrived(46)
+        try await wait(2)
+        let late = top(of: number)
+        measureAll()
+        try await wait()
+        XCTAssertEqual(try XCTUnwrap(top(of: number), "the message is gone from the screen"), place, accuracy: 2,
+                       "at the landing \(place), before all were measured \(late.map { "\($0)" } ?? "gone"), height \(height(of: number) ?? 0), rows \(shown())")
+    }
+
+    /// A jump has just landed on the long message and holds it.
+    private func landed() async throws -> (top: CGFloat, offset: CGFloat) {
         store.show(Array(101...136), lines: [112: 90], switching: true)
         try await arrived(36)
         try await wait()
         measureAll()
         store.state.timelineState.focussedEvent = .init(eventID: "$112", appearance: .immediate)
         try await until("the jump has landed") { store.state.timelineState.focussedEvent?.appearance == .hasAppeared && top(of: 112) != nil }
-        let place = try XCTUnwrap(top(of: 112), "the jump did not reach its message: \(shown())")
+        return (try XCTUnwrap(top(of: 112), "the jump did not reach its message: \(shown())"), table.contentOffset.y)
+    }
+
+    /// When rows come in, UIKit glides the list by itself. While a jump holds its message it does not begin to: the
+    /// glide went on after the last correction, and the message stood a few points or a whole screen elsewhere.
+    func testTheListDoesNotGlideWhileAJumpHoldsItsMessage() async throws {
+        let place = try await landed()
+        var glides = 0
+        let sizes = table.observe(\.contentSize) { table, _ in MainActor.assumeIsolated { glides += table.isScrollAnimating ? 1 : 0 } }
+        let moves = table.observe(\.contentOffset) { table, _ in MainActor.assumeIsolated { glides += table.isScrollAnimating ? 1 : 0 } }
+        defer { sizes.invalidate(); moves.invalidate() }
         store.show(Array(101...136), lines: [112: 90], loading: true)
         try await arrived(37)
-        store.show(Array(101...136), lines: [112: 90])
-        try await arrived(36)
         store.show(Array(91...136), lines: [112: 90], loading: true)
         try await arrived(47)
-        store.show(Array(91...136), lines: [112: 90])
-        try await arrived(46)
         try await wait(2)
-        let late = top(of: 112)
-        measureAll()
-        try await wait()
-        XCTAssertEqual(try XCTUnwrap(top(of: 112), "the message is gone from the screen"), place, accuracy: 2,
-                       "at the landing \(place), before all were measured \(late.map { "\($0)" } ?? "gone"), height \(height(of: 112) ?? 0), rows \(shown())")
+        XCTAssertEqual(glides, 0, "the list glides")
+        XCTAssertEqual(try XCTUnwrap(top(of: 112), "the message is gone from the screen"), place.top, accuracy: 2)
+    }
+
+    /// Whoever moves the list while a jump holds its message gets where they go, also when a row changes on the way:
+    /// without a finger, as VoiceOver turns a page,
+    func testAMoveWithoutAFingerDuringTheHoldArrives() async throws {
+        let goal = try await landed().offset + 600
+        var slid: Bool?
+        let sizes = table.observe(\.contentSize, options: [.old, .new]) { table, change in
+            guard change.oldValue != change.newValue else { return }
+            MainActor.assumeIsolated { slid = slid ?? table.isScrollAnimating }
+        }
+        defer { sizes.invalidate() }
+        // Without VoiceOver the table may turn no page: then the same move is made here, after its question.
+        _ = table.accessibilityScroll(.down)
+        table.setContentOffset(CGPoint(x: table.contentOffset.x, y: goal), animated: true)
+        for _ in 0..<500 where table.contentOffset.y < goal - 540 { try await wait(0.002) }
+        try grow(111, to: 20)
+        try await until("the row has grown") { slid != nil }
+        XCTAssertEqual(slid, true, "setup: the move was over before the row changed")
+        try await wait(2.5)
+        XCTAssertEqual(table.contentOffset.y, goal, accuracy: 2)
+    }
+
+    /// to the end with "Zum Ende springen",
+    func testTheWayToTheEndDuringTheHoldArrives() async throws {
+        let start = try await landed().offset
+        store.state.timelineState.scrollToBottomPublisher.send(())
+        for _ in 0..<500 where table.contentOffset.y == start { try await wait(0.002) }
+        XCTAssertTrue(table.isScrollAnimating, "the list does not glide there")
+        store.show(Array(101...137), lines: [112: 90])
+        try await arrived(37)
+        try await wait(2.5)
+        XCTAssertEqual(table.contentOffset.y, -table.adjustedContentInset.top, accuracy: 2)
+    }
+
+    /// to the oldest message with a tap on the status bar,
+    func testATapOnTheStatusBarDuringTheHoldArrives() async throws {
+        let start = try await landed().offset
+        XCTAssertEqual(table.delegate?.scrollViewShouldScrollToTop?(table), false)
+        for _ in 0..<500 where table.contentOffset.y == start { try await wait(0.002) }
+        XCTAssertTrue(table.isScrollAnimating, "the list does not glide there")
+        try await wait(2.5)
+        XCTAssertNotNil(top(of: 101), "not at the oldest message: \(shown())")
+        XCTAssertNil(top(of: 112))
+    }
+
+    /// to another message with a second jump,
+    func testASecondJumpDuringTheHoldArrives() async throws {
+        let start = try await landed().offset
+        store.state.timelineState.focussedEvent = .init(eventID: "$130", appearance: .animated)
+        for _ in 0..<500 where table.contentOffset.y == start { try await wait(0.002) }
+        XCTAssertTrue(table.isScrollAnimating, "the list does not glide there")
+        try await until("the second jump has landed") { !table.isScrollAnimating && top(of: 130) != nil }
+        let place = try XCTUnwrap(top(of: 130))
+        XCTAssertEqual(place + (height(of: 130) ?? 0) / 2, table.bounds.height / 2, accuracy: 2, "not in the middle")
+        try await wait(2.5)
+        XCTAssertEqual(try XCTUnwrap(top(of: 130), "the message is gone from the screen"), place, accuracy: 2)
+        XCTAssertNil(top(of: 112))
+    }
+
+    /// and with a finger.
+    func testAFingerDuringTheHoldGetsWhereItGoes() async throws {
+        let start = try await landed().offset
+        table.delegate?.scrollViewWillBeginDragging?(table)
+        table.contentOffset.y = start + 300
+        try await wait(0.1)
+        let there = try place()
+        XCTAssertNotEqual(there.number, 112, "setup: the list did not move")
+        try grow(112, to: 100)
+        try await until("the row has grown") { height(of: 112) ?? 0 > 2500 }
+        try await wait(2.5)
+        XCTAssertEqual(try XCTUnwrap(top(of: there.number), "the message is gone from the screen"), there.top, accuracy: 2)
     }
 
     /// At the end of the list a new message comes into view, right above the composer.
