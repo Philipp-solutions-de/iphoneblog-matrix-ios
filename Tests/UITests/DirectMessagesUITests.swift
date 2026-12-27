@@ -141,9 +141,8 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         attach(app, "dm-conversation")
         expectBadges(app, "foryou=0 icon=0", "one's own yes")
         if isWide(app) {
-            let list = find(app, "conversations.row"), title = find(app, "conversation.title")
-            XCTAssertTrue(list.waitForExistence(timeout: 20), "no list beside the conversation")
-            XCTAssertGreaterThan(title.frame.minX, list.frame.maxX - 1, "the conversation covers the list")
+            XCTAssertTrue(direkt(app).isSelected, "the sidebar does not say where this is")
+            XCTAssertGreaterThan(find(app, "conversation.title").frame.minX, direkt(app).frame.maxX, "the conversation covers the sidebar")
         }
         backToList(app)
         XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 20))
@@ -216,7 +215,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertTrue(rows.firstMatch.label.contains("2 ungelesene Nachrichten"), rows.firstMatch.label)
         attach(app, "dm-news")
         backToDirekt(app)
-        if !isWide(app) { openConversations(app) }
+        openConversations(app)
         let row = find(app, "conversations.row")
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         XCTAssertTrue(row.label.contains("2 ungelesene Nachrichten"), row.label)
@@ -449,8 +448,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         let third = try stage.stub.ask("Drei")
         expectBadges(app, "foryou=0 icon=0", dot: true, "a third one, behind the open card")
         assertStays(for: 6, "a request behind another screen is seen") { !stage.stub.marks("seen").contains(third) }
-        // The iPad has the list beside it, and "Anfragen" on top of that.
-        if isWide(app) { requests.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        backToList(app)
         XCTAssertTrue(waitUntil(timeout: 20) { stage.stub.marks("seen").contains(third) }, "back on the cards it is not seen")
         expectBadges(app, "foryou=0 icon=0", "all seen")
     }
@@ -509,10 +507,10 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         assertStays(for: 10, "a conversation's thread is listed") { !row(inside).exists }
     }
 
-    // MARK: The iPad's tab
+    // MARK: The iPad
 
     /// Turned with a conversation open, upright and sideways: it stays open with what is typed, and
-    /// "Direkt" stays the place in front, as a tab or, in a window too narrow for the tabs, in #one.
+    /// "Direkt" stays the place in front, in the Foyer or, in a window too narrow for the tabs, in #one.
     func testAConversationStaysOpenAsTheIPadTurns() throws {
         try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's app does not turn")
         let stage = try stage()
@@ -524,8 +522,9 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         let app = launch(stage)
         expectBadges(app, "foryou=3 icon=3 direct=3", "three messages, and a request without a number", timeout: 120)
         XCTAssertTrue(isWide(app), "sideways the iPad has no tabs of its own")
-        turned(app, "dm-ipad-tab-landscape")
+        turned(app, "dm-ipad-foyer-landscape")
         openConversations(app)
+        turned(app, "dm-ipad-direkt-landscape")
         let title = find(app, "conversation.title"), last = "Zeile 3 \(stage.rig.stamp)"
         XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 20))
         find(app, "conversations.row").tap()
@@ -546,13 +545,61 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
             turned(app, "dm-ipad-conversation-\(name)")
         }
         XCTAssertTrue(isWide(app))
+        backToList(app)
+        XCTAssertTrue(find(app, "conversations.requests").waitForExistence(timeout: 20), "the way back does not lead to the list")
         find(app, "conversations.requests").tap()
-        XCTAssertTrue(app.staticTexts["request.text"].waitForExistence(timeout: 20), "the request does not open beside the list")
+        XCTAssertTrue(app.staticTexts["request.text"].waitForExistence(timeout: 20), "the request does not open")
         expectBadges(app, "foryou=0 icon=0", "seen")
         turned(app, "dm-ipad-request-landscape")
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(waitUntil(timeout: 20) { app.staticTexts["request.text"].isHittable && app.frame.width < app.frame.height }, "upright the request is gone")
         turned(app, "dm-ipad-request-portrait")
+    }
+
+    /// "Direkt" among the rooms: a room before it, the row in the list and in the rail of icons, a room
+    /// after it.
+    func testDirektAmongTheRoomsOfTheFoyer() throws {
+        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone has the tile")
+        let stage = try stage()
+        let room = try stage.stub.haveConversation(text)
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch(stage)
+        let rooms = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'foyer.room.'"))
+        showDirekt(app)
+        XCTAssertTrue(rooms.firstMatch.waitForExistence(timeout: 60), "no rooms")
+        XCTAssertLessThan(direkt(app).frame.maxY, rooms.firstMatch.frame.minY, "not above the rooms")
+        rooms.firstMatch.tap()
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 60), "the room does not open")
+        XCTAssertFalse(direkt(app).isSelected)
+
+        openConversations(app)
+        XCTAssertTrue(waitUntil(timeout: 20) { self.direkt(app).isSelected && !rooms.firstMatch.isSelected }, "two rows are chosen")
+        let row = find(app, "conversations.row")
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "no conversation")
+        row.tap()
+        XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 60), "the conversation does not open")
+        direkt(app).tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "a tap on the row does not lead back to the list")
+        rooms.firstMatch.tap()
+        XCTAssertTrue(waitUntil(timeout: 20) { !row.exists && composer.exists }, "the room does not open after \"Direkt\"")
+
+        try stage.rig.anna.send("Neu \(stage.rig.stamp)", in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "one message")
+        XCTAssertEqual(direkt(app).label, "Direkt, 1 ungelesene Nachricht")
+        turned(app, "dm-ipad-row")
+        app.buttons["Räume einklappen"].tap()
+        // The rail is kept across starts.
+        addTeardownBlock { @MainActor in
+            let unfold = app.buttons["Räume ausklappen"]
+            if app.state == .runningForeground, unfold.exists { unfold.tap() }
+        }
+        XCTAssertTrue(waitUntil(timeout: 10) { self.direkt(app).isHittable && self.direkt(app).frame.maxX < 120 }, "not in the rail")
+        XCTAssertEqual(direkt(app).label, "Direkt, 1 ungelesene Nachricht")
+        turned(app, "dm-ipad-rail")
+        direkt(app).tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the rail's icon does not open the list")
     }
 
     /// Upright, the bar of a small iPad has no room for every entry: those it hides open through its
@@ -573,7 +620,8 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'foryou.room' AND label CONTAINS %@", stage.name)).firstMatch
                 .waitForExistence(timeout: 20), "\(size): \"Für dich\" does not open")
             attach(app, "dm-upright-foryou-\(size)")
-            if isWide(app) { tapEntry("Direkt", app, size) } else { openConversations(app) }
+            if isWide(app) { tapEntry("Foyer", app, size) }
+            openConversations(app)
             XCTAssertTrue(waitUntil(timeout: 20) { self.find(app, "conversations.row").isHittable }, "\(size): \"Direkt\" does not open")
             attach(app, "dm-upright-direkt-\(size)")
         }
@@ -615,6 +663,31 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
 
     // MARK: Off
 
+    /// The app starts with the server's last word, and the new one is off, with a conversation open: it
+    /// closes and "Direkt" goes. On the iPad a room takes its place.
+    func testTheServerSwitchesOffWithAConversationOpen() throws {
+        let stage = try stage()
+        _ = try stage.stub.haveConversation(text)
+        var app = launch(stage)
+        openConversations(app)
+        XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 60), "no conversation")
+        stage.stub.word = .none
+        app = launch(stage)
+        openConversations(app)
+        find(app, "conversations.row").tap()
+        let title = find(app, "conversation.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 60), "the conversation does not open")
+        stage.stub.word = .off
+        // Back in front the app asks again at once.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(waitUntil(timeout: 90) { !title.exists && !self.direkt(app).exists }, "still there with the switch off")
+        if isWide(app) {
+            XCTAssertTrue(app.textViews["room-message_composer"].firstMatch.waitForExistence(timeout: 30), "no room in its place")
+        }
+        attach(app, "dm-switched-off")
+    }
+
     func testReceivingRequestsCanBeTurnedOff() throws {
         let stage = try stage()
         let app = launch(stage, ["IPHONEBLOG_START_TAB": "me"])
@@ -653,7 +726,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         app = stage.rig.launch(through: stage.proxy)
         XCTAssertTrue(stage.rig.roomEntry(app).waitForExistence(timeout: 60), "no rooms")
         sleep(5)
-        XCTAssertFalse(tab("Direkt", app).exists || find(app, "one.direct").exists, "a way in to \"Direkt\"")
+        XCTAssertFalse(find(app, "foyer.direct").exists || find(app, "one.direct").exists, "a way in to \"Direkt\"")
         attach(app, "dm-off-one")
 
         app = launch(stage, ["IPHONEBLOG_START_TAB": "me"])

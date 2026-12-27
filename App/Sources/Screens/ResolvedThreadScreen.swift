@@ -27,7 +27,6 @@ struct ResolvedThreadScreen: View {
     var onCard = false
     /// The Foyer's thread column: the ✕ at the header's end, in place of the way back.
     var close: (() -> Void)?
-    @Environment(\.dismiss) private var dismiss
     @State private var checked: String?
     /// Whether the reader may name this thread now (ThreadNames' rule): only then the menu names it.
     @State private var mayRename = false
@@ -102,19 +101,7 @@ struct ResolvedThreadScreen: View {
     /// The menu writes push rules and names under the thread's root, so it waits for the check.
     private var isChecked: Bool { checked == thread.rootEventID }
 
-    private var backButton: some View {
-        Button { dismiss() } label: {
-            Image(systemName: "chevron.backward")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Color.primary)
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .modifier(BackButtonSurface())
-        .accessibilityLabel("Zurück")
-        .accessibilityIdentifier("thread.back")
-    }
+    private var backButton: some View { PageBackButton(id: "thread.back") }
 
     /// The thread's header in an iPad card of the Foyer (hub#165): the title and, at its right
     /// end, the thread menu, 16 points clear of the card's edge; before it the way back (a thread
@@ -170,6 +157,26 @@ struct ResolvedThreadScreen: View {
         guard atMention, let eventID = ChatNewsStore.shared.newMention(roomID: thread.roomID, root: thread.rootEventID,
                                                                        listed: thread.mention) else { return }
         screens.focus(roomID: thread.roomID, threadRootEventID: thread.rootEventID, eventID: eventID, isNews: true)
+    }
+}
+
+/// The way back in a page without the navigation bar.
+struct PageBackButton: View {
+    let id: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.backward")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .modifier(BackButtonSurface())
+        .accessibilityLabel("Zurück")
+        .accessibilityIdentifier(id)
     }
 }
 

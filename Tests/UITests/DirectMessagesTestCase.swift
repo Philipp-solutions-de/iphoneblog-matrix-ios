@@ -12,11 +12,11 @@ class DirectMessagesTestCase: XCTestCase {
         return label.exists ? label.label : ""
     }
 
-    /// The numbers, and with `dot` a waiting request's dots: on "Direkt", and in the iPhone's layout on
-    /// "one" above it (one setting in the app). The layout is known only once the app has started.
+    /// The numbers, and with `dot` a waiting request's dots: on "Direkt", and on "one" above it, the
+    /// iPad's Foyer (one setting in the app).
     func expectBadges(_ app: XCUIApplication, _ numbers: String, dot: Bool = false, _ why: String, timeout: TimeInterval = 60) {
-        func expected() -> String { numbers + (dot ? " direct=dot" + (self.isWide(app) ? "" : " one=dot") : "") }
-        XCTAssertTrue(waitUntil(timeout: timeout) { self.badges(app) == expected() }, "\(why): \(badges(app)), not \(expected())")
+        let expected = numbers + (dot ? " direct=dot one=dot" : "")
+        XCTAssertTrue(waitUntil(timeout: timeout) { self.badges(app) == expected }, "\(why): \(badges(app)), not \(expected)")
     }
 
     func tab(_ name: String, _ app: XCUIApplication) -> XCUIElement {
@@ -29,17 +29,17 @@ class DirectMessagesTestCase: XCTestCase {
         RedDotsRig.isPad && (tab("Foyer", app).exists || { $0.exists && $0.frame.maxY < 100 }(tab("Für dich", app)))
     }
 
-    /// The iPad's tab, in the iPhone's layout the tile on the hub.
-    func direkt(_ app: XCUIApplication) -> XCUIElement { isWide(app) ? tab("Direkt", app) : find(app, "one.direct") }
+    /// The row in the Foyer's sidebar, in the iPhone's layout the tile on the hub.
+    func direkt(_ app: XCUIApplication) -> XCUIElement { find(app, isWide(app) ? "foyer.direct" : "one.direct") }
 
     /// Back from another tab to where "Direkt" is, as it was left.
-    func backToDirekt(_ app: XCUIApplication) { tab(isWide(app) ? "Direkt" : "one", app).tap() }
+    func backToDirekt(_ app: XCUIApplication) { tab(isWide(app) ? "Foyer" : "one", app).tap() }
 
     /// On the iPhone the tile lies under the cover flow.
     func showDirekt(_ app: XCUIApplication, timeout: TimeInterval = 120) {
         XCTAssertTrue(waitUntil(timeout: timeout) { !self.badges(app).isEmpty }, "the app did not start")
         for _ in 0..<8 where !(direkt(app).waitForExistence(timeout: 10) && direkt(app).isHittable) {
-            if !isWide(app) { app.swipeUp() }
+            if isWide(app) { backToDirekt(app) } else { app.swipeUp() }
         }
         XCTAssertTrue(direkt(app).isHittable, "no way in to \"Direkt\"")
     }
@@ -50,9 +50,9 @@ class DirectMessagesTestCase: XCTestCase {
         if !isWide(app) { XCTAssertTrue(app.navigationBars.staticTexts["Direkt"].waitForExistence(timeout: 10), "the list has no title") }
     }
 
-    /// Out of what a row opened, back to the list; the iPad has it beside it.
+    /// Out of what a row opened, back to the list; the iPad's card has no bar.
     func backToList(_ app: XCUIApplication) {
-        if !isWide(app) { app.navigationBars.buttons.firstMatch.tap() }
+        (isWide(app) ? app.buttons["direct.back"] : app.navigationBars.buttons.firstMatch).tap()
     }
 
     /// "Für dich", for its row of a conversation.

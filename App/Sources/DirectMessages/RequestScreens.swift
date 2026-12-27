@@ -26,7 +26,7 @@ struct RequestsScreen: View {
                 cards
             }
         }
-        .requestTitle(direct.requests.count == 1 ? "Anfrage" : "Anfragen", wide: router.wide)
+        .directTitle(direct.requests.count == 1 ? "Anfrage" : "Anfragen", wide: router.wide)
         // One that arrives while this is in front is on screen too; one behind a card, a conversation
         // or another tab, or with the app away, waits until this is back.
         .onChange(of: direct.hasNewRequest && router.showsRequests && scenePhase == .active, initial: true) { _, isSeen in
@@ -81,7 +81,7 @@ struct RequestScreen: View {
                 RequestClosed()
             }
         }
-        .requestTitle("Anfrage", wide: router.wide)
+        .directTitle("Anfrage", wide: router.wide)
     }
 }
 
@@ -266,7 +266,7 @@ struct SentRequestScreen: View {
         Group {
             if let sent { waiting(sent) } else { RequestClosed() }
         }
-        .requestTitle(sent.map { direct.name(of: $0.to) } ?? "Anfrage", wide: router.wide)
+        .directTitle(sent.map { direct.name(of: $0.to) } ?? "Anfrage", wide: router.wide)
         // Accepted while this is open: the conversation takes its place.
         .onChange(of: direct.isConversation(id)) { _, isOpen in if isOpen { router.replaceRequest(with: id) } }
     }
@@ -317,24 +317,6 @@ struct SentRequestScreen: View {
             if error == .gone { router.notice = error.message(name: name) } else { self.error = error.message(name: name) }
         }
         isWorking = false
-    }
-}
-
-private extension View {
-    /// In the bar on iPhone; on the iPad's card, which has no bar, above the content.
-    @ViewBuilder func requestTitle(_ title: String, wide: Bool) -> some View {
-        if wide {
-            VStack(spacing: 0) {
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .accessibilityAddTraits(.isHeader)
-                self
-            }
-            .background(Theme.background)
-            .modifier(CardChat())
-        } else {
-            navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        }
     }
 }
 #endif

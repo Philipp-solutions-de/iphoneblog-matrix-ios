@@ -48,12 +48,6 @@ struct DirectScreen: View {
     var body: some View { EmptyView() }
 }
 
-struct DirectTab: View {
-    let router: Router
-    let session: ChatSession
-    var body: some View { EmptyView() }
-}
-
 struct ConversationScreen: View {
     let roomID: String
     let eventID: String?

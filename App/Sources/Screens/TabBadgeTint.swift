@@ -9,7 +9,7 @@ struct TabBadgeTint: UIViewRepresentable {
     let isOne: Bool
     /// The counts shown: a change repaints, as the iPad's bar draws a new badge in its own red.
     var counts = ""
-    /// The iPad: Threads or "Direkt" has a mark, chat news and so red (ios#551).
+    /// The iPad: the Foyer or Threads has a mark, chat news and so red (ios#551).
     var chatMarked = false
 
     func makeUIView(context: Context) -> TintView { TintView() }
@@ -77,11 +77,10 @@ struct TabBadgeTint: UIViewRepresentable {
             UIColor(title == Self.oneTitle ? Theme.oneAccent : Theme.badge)
         }
 
-        /// "Direkt" is empty in a build without direct messages.
-        private static let chatTitles = ["Threads", DirectMessagesTexts.title].filter { !$0.isEmpty }
+        private static let chatTitles = ["Foyer", "Threads"]
 
-        /// Every badge in the window: its fill in our colour, those of the chat (Threads and
-        /// "Direkt") in `chat`.
+        /// Every badge in the window: its fill in our colour, those of the chat (the Foyer's and
+        /// Threads') in `chat`.
         static func paintBadges(in window: UIView, colour: UIColor, chat: UIColor) {
             for badge in badges(in: window) {
                 let title = title(beside: badge) ?? ""

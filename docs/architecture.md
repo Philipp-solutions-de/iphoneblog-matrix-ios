@@ -492,7 +492,9 @@ off on the server.
 with one sentence from their profile: an ordinary Matrix invitation, the sentence its reason, whose room's
 creation event the server marks. Only a yes makes it a conversation. A no is hidden on this account's own
 devices (`de.iphoneblog.dm_seen`), never a leave, which the other one would see. They stand under "Direkt" with the requests on top: a tile in #one, in the
-iPad's wide layout a tab after Threads (`Router.hasDirects`; turning the window moves what is open from one to the other). An
+iPad's wide layout a row in the Foyer's sidebar above the rooms (`Router.hasDirects`). Both open the same list, with what a
+row of it opened on top; turning the window moves that from one to the other. A waiting request also puts a dot on the tab, "one"
+or "Foyer". An
 unread conversation also has one row in Für dich, whose number the tile only repeats. They are never in
 Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. Both apps have the feature built in, and
 show nothing of it until the server says it is on for this account; they ask at every start and then once a day. `DIRECT_MESSAGES` in `brand/`
