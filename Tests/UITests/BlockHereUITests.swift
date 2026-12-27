@@ -1,10 +1,10 @@
 import XCTest
 
-/// A block made in the app with a thread, a room or an article's comments open (the person's
-/// profile over it) takes the blocked person's post away; the others' posts stay or come back
-/// within seconds, and stay (ios#616: an open thread went blank until it was opened again).
-/// Lifting the block brings the post back. Each attachment says how long the others' posts were
-/// away.
+/// A block made in the app with a thread or an article's comments open (the person's profile
+/// over it) takes the blocked person's post away; the others' posts stay or come back within
+/// seconds, and stay (ios#616: an open thread went blank until it was opened again). Lifting the
+/// block brings the post back. Each attachment says how long the others' posts were away. The
+/// open room's case (checkBlock with thread nil) is ios#627 and gets its test there.
 final class BlockHereUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -12,11 +12,6 @@ final class BlockHereUITests: XCTestCase {
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         try checkBlock(in: room, thread: { three, stamp in try three.send("Blockfaden \(stamp)", in: room) },
                        start: { root in ["IPHONEBLOG_START_THREAD": "\(room)|\(root!)"] })
-    }
-
-    func testABlockFromTheOpenRoomKeepsTheOthersMessages() throws {
-        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        try checkBlock(in: room, thread: nil, start: { _ in ["IPHONEBLOG_START_ROOM": room] })
     }
 
     func testABlockFromAnArticlesCommentsKeepsTheOthers() throws {
@@ -42,8 +37,7 @@ final class BlockHereUITests: XCTestCase {
         try two.send("Von Zwei \(stamp)", in: room, thread: root)
 
         // iPhone: the person's link opens the profile over the screen at the start. iPad: the
-        // wide window starts in a thread's room, whose card opens the thread; the name over the
-        // post then opens the profile.
+        // wide window starts in a thread's room, whose card opens the thread.
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         var place = ["IPHONEBLOG_START_TAB": "chat"].merging(start(root)) { _, new in new }
         if !isPad { place["IPHONEBLOG_OPEN_URL"] = "https://matrix.to/#/\(two.userID)" }
@@ -52,37 +46,40 @@ final class BlockHereUITests: XCTestCase {
         let shows = { text("Bleibt 0 \(stamp)").exists && text("Bleibt 2 \(stamp)").exists }
         let block = app.buttons["profile.block"]
         if isPad, place["IPHONEBLOG_START_THREAD"] != nil {
-            // The thread's card stands right under its first post, the room's newest.
+            // The room may open at an older read position: to its end first, then on until the
+            // thread's first post can be tapped. Its card stands right under it.
+            let jump = app.buttons["room.jumpToEnd"]
+            if jump.waitForExistence(timeout: 15) { jump.tap(); sleep(2) }
             let first = text("Blockfaden \(stamp)")
             try XCTSkipUnless(first.waitForExistence(timeout: 120), "not tested: the thread's first post is not in the room")
+            for _ in 0..<8 where !first.isHittable { app.swipeUp(); sleep(1) }
+            try XCTSkipUnless(first.isHittable, "not tested: the thread's first post is not on screen")
             let cards = app.buttons.matching(identifier: "thread-row")
-            _ = waitUntil(20) { cards.allElementsBoundByIndex.contains { $0.frame.minY >= first.frame.maxY - 4 } }
-            let card = cards.allElementsBoundByIndex.filter { $0.frame.minY >= first.frame.maxY - 4 }.min { $0.frame.minY < $1.frame.minY }
+            _ = waitUntil(20) { cards.allElementsBoundByIndex.contains { $0.isHittable && $0.frame.minY >= first.frame.maxY - 4 } }
+            let card = cards.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY >= first.frame.maxY - 4 }.min { $0.frame.minY < $1.frame.minY }
             try XCTSkipUnless(card != nil, "not tested: no card of the thread in the room")
             card!.tap()
         }
         try XCTSkipUnless(text("Von Zwei \(stamp)").waitForExistence(timeout: 120), "not tested: the post to block was never on screen")
+        // iPad: the block is set on the server (the account's ignore list), as a block from
+        // another device is; the profile path is the iPhone's. The blocked post going away is the
+        // sign that the block arrived.
         if isPad {
-            // The name over the post opens the profile; it is hidden from accessibility, so the
-            // test taps a little higher each time until the profile shows.
-            sleep(1)
-            for up in [14.0, 24, 34, 44] where !block.exists {
-                let post = text("Von Zwei \(stamp)")
-                app.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: post.frame.minX + 24, dy: post.frame.minY - up)).tap()
-                _ = block.waitForExistence(timeout: 3)
-            }
+            sleep(2)
+            try XCTSkipUnless(shows(), "not tested: the others' posts were not on screen before the block")
+            shot(app, "616-before")
+            try me.setAccountData("m.ignored_user_list", ["ignored_users": [two.userID: [String: Any]()]])
+        } else {
+            try XCTSkipUnless(block.waitForExistence(timeout: 30), "not tested: no profile over the screen")
+            try XCTSkipUnless(shows(), "not tested: the others' posts were not on screen before the block")
+            shot(app, "616-before")
+            block.tap()
+            let confirm = app.alerts.buttons["Blockieren"]
+            try XCTSkipUnless(confirm.waitForExistence(timeout: 10), "not tested: no confirmation")
+            confirm.tap()
+            let done = app.buttons["Fertig"]
+            if done.waitForExistence(timeout: 10) { done.tap() }
         }
-        try XCTSkipUnless(block.waitForExistence(timeout: 30), "not tested: no profile over the screen")
-        try XCTSkipUnless(shows(), "not tested: the others' posts were not on screen before the block")
-        shot(app, "616-before")
-
-        block.tap()
-        let confirm = app.alerts.buttons["Blockieren"]
-        try XCTSkipUnless(confirm.waitForExistence(timeout: 10), "not tested: no confirmation")
-        confirm.tap()
-        let done = app.buttons["Fertig"]
-        if done.waitForExistence(timeout: 10) { done.tap() }
         let blocked = Date()
         try XCTSkipUnless(waitUntil(30) { !text("Von Zwei \(stamp)").exists }, "not tested: the blocked post never went")
         shot(app, "616-right-after")
@@ -100,7 +97,7 @@ final class BlockHereUITests: XCTestCase {
         let liftTook = Date().timeIntervalSince(lifted)
         shot(app, "616-lifted")
 
-        let result = "r616 backWithin15s=\(back) after=\(String(format: "%.1f", away))s showsAfter30s=\(stays) "
+        let result = "r616 \(isPad ? "server-block" : "profile-block") backWithin15s=\(back) after=\(String(format: "%.1f", away))s showsAfter30s=\(stays) "
             + "liftReturns=\(returns) othersAfterLift=\(othersAfterLift) liftTook=\(String(format: "%.1f", liftTook))s"
         let note = XCTAttachment(string: result)
         note.name = result
