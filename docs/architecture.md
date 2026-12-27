@@ -721,7 +721,11 @@ Folgen writes this rule:
 Off deletes the rule. An underride, not an override: a user's override runs before the server's
 own overrides, so on Synapse it took the highlight off a mention in the thread; after them a
 mention keeps its highlight, and reactions, edits and notices stay quiet. A room set to "Aus"
-(an override) silences its followed threads too. The app reads the followed threads back from
+(an override) silences its followed threads too. The Blog room has a silent `room` rule of the app's
+own, which comes before every underride: there a followed discussion rings only through the two
+overrides `StepRules` adds, on the choice and at every start. The app writes that `room` rule itself
+(`StepRules.silenceBlog`), because the SDK's `setRoomNotificationMode` also deletes every other rule that names the
+room, followed discussions with them (ios#567). The app reads the followed threads back from
 the rules' conditions (`NotificationPrefs.followedThreads`), so a rule the web wrote counts.
 
 **Saved videos** ("Gespeichert", hub#153). #one videos and Wochenrückblicke kept for later, a

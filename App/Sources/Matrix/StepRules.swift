@@ -97,6 +97,16 @@ enum StepRules {
         list(rules, "room").contains { id($0) == room && !notifies($0) }
     }
 
+    /// The Blog room's own silence: its `room` rule, where the account has neither that nor the room
+    /// off. This one request and no other: the SDK's `setRoomNotificationMode` deletes every rule that
+    /// names the room, so a discussion followed on the web was followed no more once the app came
+    /// (ios#567).
+    static func silenceBlog(_ blog: String, rules: Rules) -> Request? {
+        if (rules["room"] ?? []).contains(where: { id($0) == blog }) { return nil }
+        if list(rules, "override").contains(where: { id($0) == blog && !notifies($0) }) { return nil }
+        return .put(kind: "room", id: blog, body: silent, after: nil)
+    }
+
     // MARK: Writing (contract 2: new before old)
 
     enum Request: Equatable {
@@ -145,7 +155,7 @@ enum StepRules {
         case .stumm:
             data.rooms.insert(room)
             change.stepsFirst = true
-            change.requests.append(.put(kind: "room", id: room, body: #"{"actions":[]}"#, after: nil))
+            change.requests.append(.put(kind: "room", id: room, body: silent, after: nil))
             drop("underride", alle(room)); drop("underride", alleThreads(room)); drop("override", room)
             // Set to Stumm again: nothing is let back in.
             dropLifted()
@@ -262,7 +272,7 @@ enum StepRules {
                 data.rooms.insert(room)
                 change.stepsFirst = true
                 if !list(rules, "room").contains(where: { id($0) == room && !notifies($0) }) {
-                    change.requests.append(.put(kind: "room", id: room, body: #"{"actions":[]}"#, after: nil))
+                    change.requests.append(.put(kind: "room", id: room, body: silent, after: nil))
                 }
                 change.requests.append(.delete(kind: "override", id: room))
             }
@@ -352,6 +362,8 @@ enum StepRules {
 
     // MARK: Bodies
 
+    /// A `room` rule that says nothing; mentions come before it and still ring.
+    static let silent = #"{"actions":[]}"#
     static let ring: [Any] = ["notify", ["set_tweak": "sound", "value": "default"]]
 
     static func alleBody(_ room: String) -> String {
