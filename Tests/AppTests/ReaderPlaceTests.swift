@@ -334,10 +334,11 @@ final class ReaderPlaceTests: XCTestCase {
         table.delegate?.scrollViewWillBeginDragging?(table)
         table.contentOffset.y = start + 300
         try await wait(0.1)
-        let there = try place()
-        XCTAssertNotEqual(there.number, 112, "setup: the list did not move")
+        // Which message is the first on screen depends on the text's size, and CI's rows are taller.
+        XCTAssertEqual(table.contentOffset.y, start + 300, accuracy: 2, "the list is not where the finger took it")
+        let there = try place(), old = try XCTUnwrap(height(of: 112))
         try grow(112, to: 100)
-        try await until("the row has grown") { height(of: 112) ?? 0 > 2500 }
+        try await until("the row has grown") { height(of: 112) ?? 0 > old + 100 }
         try await wait(2.5)
         XCTAssertEqual(try XCTUnwrap(top(of: there.number), "the message is gone from the screen"), there.top, accuracy: 2)
     }
