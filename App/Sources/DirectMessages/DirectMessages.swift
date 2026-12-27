@@ -70,6 +70,9 @@ final class DirectMessages: ObservableObject {
     private var hasAskedHere = false
     /// The revision the answer belongs to; nil: ask in any case.
     private var answeredRevision: Int?
+    /// The rooms the answer was asked about. The room list names a new one a moment after the store
+    /// that `revision` comes from, so a room that was missing from the question asks once more.
+    private var askedRooms: Set<String> = []
     private var nextTry = Date.distantPast
     private var failures = 0
     /// The question whether they are on waits on its own: without an answer to it the last one
@@ -130,6 +133,7 @@ final class DirectMessages: ObservableObject {
         limits = nil
         askedAt = nil
         answeredRevision = nil
+        askedRooms = []
         rooms = []
         marks = .init()
         unsent = .init()
@@ -161,7 +165,8 @@ final class DirectMessages: ObservableObject {
         }
         if !unsent.isEmpty { await writeMarks() }
         let revision = await host.revision()
-        if answer == nil || revision != answeredRevision, host.now() >= nextTry { await refresh(revision) }
+        let isNew = !host.otherRooms().isSubset(of: askedRooms)
+        if answer == nil || revision != answeredRevision || isNew, host.now() >= nextTry { await refresh(revision) }
         await loadYes()
     }
 
@@ -222,11 +227,13 @@ final class DirectMessages: ObservableObject {
             guard let self, let host, let limits else { return }
             let revision = if let revision { revision } else { await host.revision() }
             let ours = rooms.union(answer?.sent.map(\.id) ?? [])
-            let look = await host.server.look(at: host.otherRooms().union(ours), known: rooms, lapseDays: limits.lapseDays)
+            let asked = host.otherRooms().union(ours)
+            let look = await host.server.look(at: asked, known: rooms, lapseDays: limits.lapseDays)
             guard self.host != nil, self.limits != nil else { return }
             guard let look else { return failed() }
             take(look, limits: limits)
             answeredRevision = revision
+            askedRooms = asked
         }
         asking = task
         await task.value

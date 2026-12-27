@@ -13,6 +13,8 @@ final class DirectMessagesTests: XCTestCase {
     private var home = DirectMessagesHomeserver()
     private var isMember: Bool? = true
     private var revision = 0
+    /// Rooms the room list does not name yet, though the device's store has them.
+    private var unlisted: Set<String> = []
     /// What the last sync left on this device of `de.iphoneblog.dm_seen`.
     private var synced = DirectMessagesMarks()
     private var now = Date(timeIntervalSince1970: 10)
@@ -23,7 +25,7 @@ final class DirectMessagesTests: XCTestCase {
     private func model(isBuiltIn: Bool = true) -> DirectMessages {
         let model = DirectMessages(isBuiltIn: isBuiltIn)
         model.attach(.init(server: home.server, isMember: { [unowned self] in isMember },
-                           otherRooms: { [unowned self] in Set(home.rooms.filter { $0.value.members[me]?.membership == "join" }.keys) },
+                           otherRooms: { [unowned self] in Set(home.rooms.filter { $0.value.members[me]?.membership == "join" }.keys).subtracting(unlisted) },
                            revision: { [unowned self] in revision }, marks: { [unowned self] in synced }, name: { _ in "Rico" },
                            now: { [unowned self] in now }))
         return model
@@ -185,6 +187,20 @@ final class DirectMessagesTests: XCTestCase {
         await model.look()
         XCTAssertEqual(home.count("/sync"), 2)
         XCTAssertEqual(model.requests, [.init(id: "!r:test", from: other, text: "Hallo")])
+    }
+
+    /// The store, and with it the revision, had the conversation before the room list did: the first
+    /// question left it out, and nothing moves afterwards.
+    func testAConversationTheRoomListNamesLaterIsAskedFor() async {
+        home.asked("!g:test", membership: "join")
+        unlisted = ["!g:test"]
+        let model = await looked()
+        XCTAssertFalse(model.isConversation("!g:test"))
+        unlisted = []
+        await model.look()
+        XCTAssertTrue(model.isConversation("!g:test"))
+        await model.look()
+        XCTAssertEqual(home.count("/sync"), 2, "asked once more, not every time")
     }
 
     /// The next account asks for itself: nothing of the last one's answer is left.
