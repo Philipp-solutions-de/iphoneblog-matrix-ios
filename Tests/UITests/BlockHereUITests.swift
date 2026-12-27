@@ -33,6 +33,9 @@ final class BlockHereUITests: XCTestCase {
         let unblock = { try? me.setAccountData("m.ignored_user_list", ["ignored_users": [String: Any]()]) }
         addTeardownBlock { unblock(); me.signOut(); two.signOut(); three.signOut() }
         unblock()
+        // The Blog room is public; the other two join it to comment (a room they are in already
+        // stays as it is).
+        try two.join(room); try three.join(room)
         let stamp = Int.random(in: 100_000...999_999)
         let root = try thread?(three, stamp)
         for n in 0..<3 { try three.send("Bleibt \(n) \(stamp)", in: room, thread: root) }
@@ -49,16 +52,26 @@ final class BlockHereUITests: XCTestCase {
         let shows = { text("Bleibt 0 \(stamp)").exists && text("Bleibt 2 \(stamp)").exists }
         let block = app.buttons["profile.block"]
         if isPad, place["IPHONEBLOG_START_THREAD"] != nil {
-            let card = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "thread-row", "\(stamp)")).firstMatch
-            try XCTSkipUnless(card.waitForExistence(timeout: 120), "not tested: no card of the thread in the room")
-            card.tap()
+            // The thread's card stands right under its first post, the room's newest.
+            let first = text("Blockfaden \(stamp)")
+            try XCTSkipUnless(first.waitForExistence(timeout: 120), "not tested: the thread's first post is not in the room")
+            let cards = app.buttons.matching(identifier: "thread-row")
+            _ = waitUntil(20) { cards.allElementsBoundByIndex.contains { $0.frame.minY >= first.frame.maxY - 4 } }
+            let card = cards.allElementsBoundByIndex.filter { $0.frame.minY >= first.frame.maxY - 4 }.min { $0.frame.minY < $1.frame.minY }
+            try XCTSkipUnless(card != nil, "not tested: no card of the thread in the room")
+            card!.tap()
         }
         try XCTSkipUnless(text("Von Zwei \(stamp)").waitForExistence(timeout: 120), "not tested: the post to block was never on screen")
         if isPad {
+            // The name over the post opens the profile; it is hidden from accessibility, so the
+            // test taps a little higher each time until the profile shows.
             sleep(1)
-            let post = text("Von Zwei \(stamp)")
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: post.frame.minX + 24, dy: post.frame.minY - 14)).tap()
+            for up in [14.0, 24, 34, 44] where !block.exists {
+                let post = text("Von Zwei \(stamp)")
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: post.frame.minX + 24, dy: post.frame.minY - up)).tap()
+                _ = block.waitForExistence(timeout: 3)
+            }
         }
         try XCTSkipUnless(block.waitForExistence(timeout: 30), "not tested: no profile over the screen")
         try XCTSkipUnless(shows(), "not tested: the others' posts were not on screen before the block")
