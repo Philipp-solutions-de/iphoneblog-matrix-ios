@@ -71,13 +71,20 @@ if [[ -f "$support/home-modes" ]]; then
     echo "Home folders before setup.sh (restore with chmod if you want them open again):"
     sed 's/^/  /' "$support/home-modes"
 fi
+# Delete only a user setup.sh made: marked user-created, or, on our own Macs set up before the
+# mark, with the RealName it gives.
+ours=no
+if [[ -f "$support/user-created" ]] ||
+    dscl . -read "/Users/$user" RealName 2>/dev/null | grep -qx '[[:space:]]*CI runner'; then ours=yes; fi
 rm -rf "$support"
 # The hooks setup.sh installed, a helper Mac's own command, and a pause left behind.
 rm -rf /usr/local/libexec/ci-runner
 rm -f /usr/local/bin/ci-helfer /Users/Shared/ci-runner-hold
 rm -f /var/log/ci-runner-pf.log /var/log/ci-runner-xcode.log /var/log/ci-runner-power.log /var/log/ci-runner-game.log /var/log/ci-runner-studio.log
 
-if [[ "$delete_user" == "yes" ]] && dscl . -read "/Users/$user" UniqueID >/dev/null 2>&1; then
+if [[ "$delete_user" == "yes" && "$ours" == no ]] && dscl . -read "/Users/$user" UniqueID >/dev/null 2>&1; then
+    echo "The user $user was not created by setup.sh; it stays."
+elif [[ "$delete_user" == "yes" ]] && dscl . -read "/Users/$user" UniqueID >/dev/null 2>&1; then
     dseditgroup -o edit -d "$user" -t user _developer 2>/dev/null || true
     dscl . -delete "/Users/$user"
     dscl . -delete "/Groups/$user" 2>/dev/null || true

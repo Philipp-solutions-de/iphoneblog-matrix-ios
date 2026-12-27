@@ -91,6 +91,7 @@ jobs:
         run: |
           scripts/mac-runner/test-pick-runner.sh
           scripts/mac-runner/test-helper.sh
+          shellcheck scripts/mac-runner/helper.sh scripts/mac-runner/test-helper.sh
           scripts/test-ci-superseded.sh
           scripts/test-ui-shards.sh
       # Before anything is built. The names are free text: they reach the shell only through the

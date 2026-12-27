@@ -10,6 +10,7 @@ ref=0123456789abcdef0123456789abcdef01234567
 good=(CI_HELFER_TEST_ARCH=arm64 CI_HELFER_TEST_MACOS=26.6 CI_HELFER_TEST_RAM_GB=32
       CI_HELFER_TEST_XCODE=27.3 CI_HELFER_TEST_FREE_GB=60 CI_HELFER_TEST_RUNTIME=no
       CI_HELFER_TEST_ADMIN=yes CI_HELFER_TEST_REGISTERED=no CI_HELFER_TEST_INSTALLED=no
+      CI_HELFER_TEST_CI_USER=none
       CI_HELFER_REF=$ref)
 
 # expect <exit code> <text the output must hold, or !text it must not> <description> -- <args> [-- <env>]
@@ -20,7 +21,7 @@ expect() {
     (( $# )) && shift
     env=("$@")
     got=0
-    out="$(env -i PATH="$PATH" "${good[@]}" ${env[@]+"${env[@]}"} ${TEST_SH:-sh} "$here/helper.sh" ${args[@]+"${args[@]}"} 2>&1 </dev/null)" || got=$?
+    out="$(env -i PATH="$PATH" "${good[@]}" ${env[@]+"${env[@]}"} "${TEST_SH:-sh}" "$here/helper.sh" ${args[@]+"${args[@]}"} 2>&1 </dev/null)" || got=$?
     local ok=yes
     [[ "$got" == "$code" ]] || ok=no
     if [[ "$want" == !* ]]; then grep -qF -- "${want#!}" <<<"$out" && ok=no
@@ -53,6 +54,10 @@ expect 1 "kein Administrator"               "a standard user stops"             
 expect 1 "Es wurde nichts verändert"        "every stop says nothing changed"                       -- --dry-run -- CI_HELFER_TEST_ADMIN=no
 expect 1 "Kein Apple-Chip"                  "all gaps at once: the chip"                            -- --dry-run -- CI_HELFER_TEST_ARCH=x86_64 CI_HELFER_TEST_XCODE=none
 expect 1 "Xcode fehlt"                      "all gaps at once: Xcode"                               -- --dry-run -- CI_HELFER_TEST_ARCH=x86_64 CI_HELFER_TEST_XCODE=none
+expect 1 "schon einen Benutzer „ci“"      "a foreign user ci stops it before the password"        -- --dry-run -- CI_HELFER_TEST_CI_USER=foreign
+expect 0 "!schon einen Benutzer"            "our own user ci from an aborted run goes on"           -- --dry-run -- CI_HELFER_TEST_CI_USER=ours
+expect 0 "chmod go-rwx"                     "it says the other users' folders get closed"           -- --dry-run
+expect 0 "bleibt auch nach dem Entfernen"   "and that they stay closed after removal"               -- --dry-run
 expect 1 "schon ein anderer Runner"         "one of our own Macs is never touched"                  -- --dry-run -- CI_HELFER_TEST_REGISTERED=yes
 expect 0 "schon angemeldet"                 "a second run asks no code again"                       -- --dry-run -- CI_HELFER_TEST_REGISTERED=yes CI_HELFER_TEST_INSTALLED=yes
 expect 0 "!Einmal-Code"                     "a second run: no code prompt"                          -- --dry-run -- CI_HELFER_TEST_REGISTERED=yes CI_HELFER_TEST_INSTALLED=yes
@@ -74,9 +79,14 @@ check 'default_labels=\(--no-default-labels\)'           "a helper registers wit
 check 'machine=helper runner_count=1 slot_count=1 priority=nice' "a helper: label helper, one instance, nice 20"
 check '"\$helper" == no && -x /opt/homebrew/bin/brew'       "a helper gets no Ruby"
 check '\[\[ "\$helper" == no \]\] \|\| break'                 "a helper gets no signing certificates"
-[[ "$(sed -n 's/^xcode_version="\(.*\)"$/\1/p' "$here/helper.sh")" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] &&
-    echo "ok    helper.sh names one Xcode version setup.sh can read" ||
-    { echo "FAIL  helper.sh: xcode_version"; fails=$((fails + 1)); }
+check 'helper" == yes && ! -f "\$support/user-created"'   "a helper never takes over a user ci it did not create"
+check 'touch "\$support/user-created"'                     "setup.sh marks the user it creates"
+if grep -qF '"$delete_user" == "yes" && "$ours" == no' "$here/remove.sh" &&
+    grep -qF 'ours=no' "$here/remove.sh"; then echo "ok    remove.sh: deletes only a user setup.sh created"
+else echo "FAIL  remove.sh: deletes only a user setup.sh created"; fails=$((fails + 1)); fi
+if [[ "$(sed -n 's/^xcode_version="\(.*\)"$/\1/p' "$here/helper.sh")" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "ok    helper.sh names one Xcode version setup.sh can read"
+else echo "FAIL  helper.sh: xcode_version"; fails=$((fails + 1)); fi
 
 (( fails == 0 )) || { echo "$fails failed"; exit 1; }
 echo "all passed"

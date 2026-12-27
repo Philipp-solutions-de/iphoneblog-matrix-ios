@@ -150,6 +150,14 @@ step() { printf '\n== %s\n' "$*"; }
 # 1. The user. dscl rather than sysadminctl, because sysadminctl wants a password and this
 # account must have none: nobody signs in as `ci`, launchd starts its one process.
 step "user $user"
+# A user of that name that this script did not make is someone else's: never take it over on a
+# helper Mac. user-created marks ours, and remove.sh deletes only such a user. (Our own Macs'
+# users predate the mark; remove.sh knows them by the RealName set below.)
+mkdir -p "$support"
+if dscl . -read "/Users/$user" UniqueID >/dev/null 2>&1 && [[ "$helper" == yes && ! -f "$support/user-created" ]]; then
+    echo "A user $user exists that this script did not create; refusing to take it over." >&2
+    exit 1
+fi
 if ! dscl . -read "/Users/$user" UniqueID >/dev/null 2>&1; then
     id_=600
     while dscl . -search /Users UniqueID "$id_" | grep -q . ||
@@ -158,6 +166,7 @@ if ! dscl . -read "/Users/$user" UniqueID >/dev/null 2>&1; then
     dscl . -create "/Groups/$user" PrimaryGroupID "$id_"
     dscl . -create "/Groups/$user" RealName "CI runner"
     dscl . -create "/Users/$user"
+    touch "$support/user-created"
     dscl . -create "/Users/$user" UniqueID "$id_"
     dscl . -create "/Users/$user" PrimaryGroupID "$id_"
     dscl . -create "/Users/$user" RealName "CI runner"

@@ -21,7 +21,7 @@
 #
 # For the tests (test-helper.sh) every fact about the Mac can be given in the environment:
 # CI_HELFER_TEST_ARCH, _MACOS, _RAM_GB, _XCODE ("none" for no Xcode), _FREE_GB, _RUNTIME (yes/no),
-# _ADMIN (yes/no), _REGISTERED (yes/no), _INSTALLED (yes/no).
+# _ADMIN (yes/no), _REGISTERED (yes/no), _INSTALLED (yes/no), _CI_USER (none, ours or foreign).
 set -eu
 
 repo="Philipp-solutions-de/iphoneblog-matrix-ios"
@@ -79,11 +79,27 @@ admin() {
     if id -Gn | tr ' ' '\n' | grep -qx admin; then echo yes; else echo no; fi
 }
 # The runner's LaunchDaemon is written only after config.sh registered it (setup.sh).
-registered() { echo "${CI_HELFER_TEST_REGISTERED:-$([ -f /Library/LaunchDaemons/de.iphoneblog.ci-runner.plist ] && echo yes || echo no)}"; }
+registered() {
+    if [ -n "${CI_HELFER_TEST_REGISTERED:-}" ]; then echo "$CI_HELFER_TEST_REGISTERED"
+    elif [ -f /Library/LaunchDaemons/de.iphoneblog.ci-runner.plist ]; then echo yes
+    else echo no; fi
+}
 # setup.sh --helper writes the Xcode version only on a helper Mac. A runner without it is one of
 # our own Macs' runners, which this script must never touch.
 other_runner() { [ "$(registered)" = yes ] && [ "$(installed)" != yes ]; }
-installed() { echo "${CI_HELFER_TEST_INSTALLED:-$([ -f "$support/xcode-version" ] && echo yes || echo no)}"; }
+installed() {
+    if [ -n "${CI_HELFER_TEST_INSTALLED:-}" ]; then echo "$CI_HELFER_TEST_INSTALLED"
+    elif [ -f "$support/xcode-version" ]; then echo yes
+    else echo no; fi
+}
+# A user "ci" on this Mac: none, ours (setup.sh left user-created when it made it) or foreign.
+# setup.sh never takes over a foreign one, and remove.sh never deletes it.
+ci_user() {
+    if [ -n "${CI_HELFER_TEST_CI_USER:-}" ]; then echo "$CI_HELFER_TEST_CI_USER"
+    elif ! dscl . -read /Users/ci UniqueID >/dev/null 2>&1; then echo none
+    elif [ -f "$support/user-created" ]; then echo ours
+    else echo foreign; fi
+}
 # a.b[.c] >= x.y?
 at_least() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$2" ]; }
 
@@ -141,6 +157,9 @@ check() {
     need="$job_gb"
     if [ "$rt" = yes ]; then say "  ✓ iOS-Laufzeit ist da"; else need=$(( job_gb + runtime_gb )); say "  · iOS-Laufzeit fehlt noch, sie wird nach der Einrichtung geladen (etwa 8 GB, rund eine Stunde)."; fi
     if [ "$f" -ge "$need" ]; then say "  ✓ $f GB frei"; else say "  ✗ Nur $f GB frei, gebraucht werden etwa $need GB. Bitte erst Platz schaffen."; blocks=1; fi
+    if [ "$(ci_user)" = foreign ]; then
+        say "  ✗ Auf diesem Mac gibt es schon einen Benutzer „ci“, den nicht diese Einrichtung angelegt hat. Er wird nicht übernommen; bitte Thorsten Bescheid geben."; blocks=1
+    fi
     if [ "$(admin)" = yes ]; then say "  ✓ Dein Benutzer darf Administrator-Aufgaben"; else say "  ✗ Dein Benutzer ist kein Administrator. Bitte mit einem Admin-Benutzer ausführen."; blocks=1; fi
     return "$blocks"
 }
@@ -149,7 +168,9 @@ summary() {
     say ""
     say "Das richtet die Einrichtung ein:"
     say "  • einen versteckten Benutzer „ci“ ohne Admin-Rechte und ohne Passwort, der nur Testläufe der iPhoneBlog-App ausführt"
-    say "  • eine Netzsperre: „ci“ erreicht das Internet, aber nicht dein Heimnetz; die anderen Benutzerordner werden für fremde Benutzer gesperrt"
+    say "  • eine Netzsperre: „ci“ erreicht das Internet, aber nicht dein Heimnetz"
+    say "  • die Ordner aller Benutzer dieses Macs werden für andere Benutzer geschlossen (chmod go-rwx), auch deiner;"
+    say "    das bleibt auch nach dem Entfernen so (die alten Rechte werden dann angezeigt)"
     say "  • einen GitHub-Runner mit niedrigster Priorität; am Laptop nur am Netzteil, Pause im Spielmodus; keine Schlüssel, keine Uploads"
     say "  • den Befehl „ci-helfer“: ci-helfer status | pause | resume | remove"
     say "Wieder loswerden: „ci-helfer remove“ entfernt alles, auch den Benutzer „ci“."

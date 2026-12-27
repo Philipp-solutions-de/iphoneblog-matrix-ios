@@ -646,6 +646,12 @@ upkeep, the simulator hooks, on a laptop the power switch), with these differenc
   When our Macs move to a new Xcode, change `xcode_version` and give the helpers the new line.
 - **Nothing for signing or uploads:** no Apple intermediates, no Ruby, no keys.
 - **Not on our own Macs.** `helper.sh` refuses on a Mac that already has a runner of ours.
+- **Never someone else's `ci`.** `setup.sh` marks the user it creates (`user-created` in the
+  support folder). On a helper Mac it refuses a user `ci` without that mark, and `helper.sh`
+  says so before the password. `remove.sh` deletes only a marked user, or on our own Macs, set
+  up before the mark, one with the RealName "CI runner".
+- **Other users' folders** on that Mac are closed to other users (`chmod go-rwx`), as on ours;
+  the summary before the password says so, and that removal leaves them closed.
 
 **The line.** Thorsten makes the one-time code (valid for one hour) and sends it with the line,
 `<commit>` being a reviewed commit on `main`:
