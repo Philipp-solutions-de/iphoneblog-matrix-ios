@@ -37,10 +37,8 @@ extension ChatSession {
                 return await mentions.name(of: person, session: self)
             },
             openRequests: { open in Task { await RequestPushes.sweep(open: open, shelf: DeliveredPushes()) } }))
-        // Blocked in another client too: the marks of that person's messages go (C127).
-        ignoredHandle = client.subscribeToIgnoredUsers(listener: IgnoredListener { [weak self] users in
-            Task { @MainActor in self?.mentions.setBlocked(Set(users)) }
-        })
+        // Blocked in another client too: the marks of that person's messages go (C127), through
+        // the app's one list (BlockedPeople, ios#609), which MentionsModel.blocked follows.
         router.isConversation = { [weak self] in self?.directMessages.isConversation($0) == true }
         // @Published tells before the new value is in place; the next turn has it.
         directMessagesWatch = directMessages.objectWillChange.map { _ in () }
@@ -147,9 +145,4 @@ extension ChatSession {
     }
 }
 
-private final class IgnoredListener: IgnoredUsersListener, @unchecked Sendable {
-    let onChange: ([String]) -> Void
-    init(_ onChange: @escaping ([String]) -> Void) { self.onChange = onChange }
-    func call(ignoredUserIds: [String]) { onChange(ignoredUserIds) }
-}
 #endif

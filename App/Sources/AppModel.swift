@@ -21,8 +21,6 @@ final class AppModel: ObservableObject {
             if case .signedIn(let session) = state {
                 DiscussionStore.shared.token = { [weak session] in try? session?.client.session().accessToken }
                 DiscussionStore.shared.refresh = session.tokenRefresh
-                // The people this account blocked leave the public comment lists too (ios#490).
-                Task { await SessionModeration(session: session).refreshBlockedComments() }
                 // Playback progress goes to the account's progress service (ADR-0001 §7). Another
                 // account's episode stops first and saves its place there (ios#594).
                 if PlaybackProgress.shared.owner != session.userID {
@@ -42,7 +40,7 @@ final class AppModel: ObservableObject {
                 }
             } else {
                 DiscussionStore.shared.token = { nil }
-                DiscussionStore.shared.setBlocked([])
+                BlockedPeople.fanOut([])
                 // Signed out, progress stays on the device.
                 ProgressSync.shared.account = { nil }
             }

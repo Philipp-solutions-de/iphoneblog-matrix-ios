@@ -143,6 +143,8 @@ protocol ChatScreenProviding: AnyObject {
     /// The accounts their owners deleted (DeletedAccounts): "Gelöschtes Konto" and the letter
     /// avatar, whatever name the SDK gives.
     func setDeletedAccounts(_ ids: Set<String>)
+    /// The people this account blocked, on every change (BlockedPeople, ios#609).
+    func setBlockedAccounts(_ ids: Set<String>)
     /// The account's own display name, for own rows that have no profile in the room yet, such
     /// as the first comment of a discussion while it is sent (ios#456).
     func setOwnProfile(userID: String, displayName: String?)

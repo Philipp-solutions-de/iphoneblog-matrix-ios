@@ -72,9 +72,9 @@ final class CatchUpLoader {
     private let title: @MainActor (_ roomID: String, _ root: String?) -> String?
     private let roomName: @MainActor (String) -> String
     /// The people this account blocked: their posts are not on a card, as in the timelines.
+    /// Read for every card, so a block from another device counts on the next one (ios#609).
     private let blocked: @MainActor () async -> Set<String>
     private let me: String
-    private var blockedNow: Set<String>?
     private var cards: [ChatNewsStore.Place: CatchUpCard] = [:]
 
     init(api: @escaping API, store: ChatNewsStore, name: @escaping @MainActor (String) async -> String,
@@ -107,11 +107,10 @@ final class CatchUpLoader {
                 events = Self.chunk(try await api("GET", "/_matrix/client/v3\(room)/messages?dir=b&limit=40&filter=\(filter)"))
                     .filter { PushText.threadRoot(ofContent: $0["content"] as? [String: Any] ?? [:]) == nil }
             }
-            if blockedNow == nil { blockedNow = await blocked() }
-            let hidden = blockedNow ?? []
+            let hidden = await blocked()
             if let sender = rootEvent?["sender"] as? String, hidden.contains(sender) { rootEvent = nil }
             var card = await build(group, newestFirst: events.filter { Self.isShown($0) && !hidden.contains($0["sender"] as? String ?? "") },
-                                   root: rootEvent)
+                                   root: rootEvent, hidden: hidden)
             if let fresh = cards[group.id], fresh == card { card = fresh }
             cards[group.id] = card
             return card
@@ -139,7 +138,7 @@ final class CatchUpLoader {
         return (new, before)
     }
 
-    private func build(_ group: CatchUpGroup, newestFirst events: [[String: Any]], root: [String: Any]?) async -> CatchUpCard {
+    private func build(_ group: CatchUpGroup, newestFirst events: [[String: Any]], root: [String: Any]?, hidden: Set<String>) async -> CatchUpCard {
         let selected = Self.select(newestFirst: events, mineOnly: group.mineOnly) { event in
             let post = ChatNews.Post(id: event["event_id"] as? String ?? "", sender: event["sender"] as? String ?? "",
                                      date: Self.date(event), root: group.root)
@@ -160,14 +159,15 @@ final class CatchUpLoader {
         return CatchUpCard(
             title: name ?? root.map { Self.articleTitle($0) ?? Self.text($0) } ?? roomName(group.roomID),
             roomName: group.root == nil ? nil : roomName(group.roomID),
-            before: await lines(Array(before.prefix(2).reversed()), of: group, known: known),
-            new: await lines(shown, of: group, known: known),
+            before: await lines(Array(before.prefix(2).reversed()), of: group, known: known, hidden: hidden),
+            new: await lines(shown, of: group, known: known, hidden: hidden),
             more: max(0, total - shown.count),
             mentions: mentions)
     }
 
     /// Every name on the card is known before it is drawn, so nothing on it moves later.
-    private func lines(_ events: [[String: Any]], of group: CatchUpGroup, known: [String: [String: Any]]) async -> [CatchUpCard.Line] {
+    private func lines(_ events: [[String: Any]], of group: CatchUpGroup, known: [String: [String: Any]],
+                       hidden: Set<String>) async -> [CatchUpCard.Line] {
         // The answered posts that are not here yet, all asked at once.
         let asked = Set(events.compactMap(ChatPost.quotedID)).subtracting(known.keys).map { id in
             (id, Task { try? await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(group.roomID))/event/\(MatrixREST.segment(id))") })
@@ -180,7 +180,7 @@ final class CatchUpLoader {
         for event in events {
             guard var post = await post(event) else { continue }
             // Without the post it answers when that is gone, or its author is blocked.
-            if let quoted = ChatPost.quotedID(event).flatMap({ known[$0] }), !(blockedNow ?? []).contains(quoted["sender"] as? String ?? ""),
+            if let quoted = ChatPost.quotedID(event).flatMap({ known[$0] }), !hidden.contains(quoted["sender"] as? String ?? ""),
                let answered = await self.post(quoted) {
                 post.setQuote(answered, senderName: await name(answered.senderID))
             }

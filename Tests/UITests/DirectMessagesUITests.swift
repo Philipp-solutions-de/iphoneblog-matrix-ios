@@ -806,6 +806,55 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertTrue(note.label.contains("empfängt keine Anfragen"), note.label)
     }
 
+    /// A block from "Direkt" (her request's "Ablehnen und blockieren") and one from her profile
+    /// show at once in all three places: her post's mark in the room list, Für dich's number and
+    /// Direkt's request, through the app's one list of blocked people (ios#609).
+    func testABlockFromDirektShowsAtOnceEverywhere() throws { try blockShowsAtOnce(fromProfile: false) }
+    func testABlockFromTheProfileShowsAtOnceEverywhere() throws { try blockShowsAtOnce(fromProfile: true) }
+
+    private func blockShowsAtOnce(fromProfile: Bool) throws {
+        let stage = try stage()
+        _ = try stage.rig.anna.send("Erwähnung \(text)", in: stage.rig.room, mention: stage.rig.member.userID)
+        try stage.stub.ask(text)
+        let app = launch(stage)
+        let entry = stage.rig.roomEntry(app)
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isMarked(entry) }, "no mark for her post: the test proves nothing")
+        XCTAssertTrue(waitUntil(timeout: 60) { self.badges(app).hasPrefix("foryou=1 ") && self.badges(app).contains("direct=") },
+                      "before the block: \(badges(app))")
+        openConversations(app)
+        let requests = find(app, "conversations.requests")
+        XCTAssertTrue(requests.waitForExistence(timeout: 30), "no request")
+        requests.tap()
+        if fromProfile {
+            app.buttons["request.person"].tap()
+            let block = app.buttons["profile.block"]
+            XCTAssertTrue(block.waitForExistence(timeout: 60), "the profile did not open")
+            block.tap()
+            XCTAssertTrue(app.alerts.buttons["Blockieren"].waitForExistence(timeout: 10), "no question before blocking")
+            app.alerts.buttons["Blockieren"].tap()
+            XCTAssertTrue(waitUntil(timeout: 20) { (try? stage.rig.member.accountData("m.ignored_user_list"))
+                .flatMap { $0["ignored_users"] as? [String: Any] }?[stage.rig.anna.userID] != nil }, "not blocked on the server")
+            app.buttons["Fertig"].firstMatch.tap()
+        } else {
+            let decline = app.buttons["request.decline"]
+            XCTAssertTrue(decline.waitForExistence(timeout: 10), "no Ablehnen")
+            decline.tap()
+            let block = app.buttons["decline.block"]
+            XCTAssertTrue(block.waitForExistence(timeout: 10), "no Ablehnen und blockieren")
+            block.tap()
+        }
+        let way = fromProfile ? "profile" : "Direkt"
+        // At once: no reload, no new start, no waiting for the next sync to bring the list.
+        XCTAssertTrue(waitUntil(timeout: 10) { self.badges(app).hasPrefix("foryou=0 icon=0") && !self.badges(app).contains("direct=") },
+                      "\(way): Für dich or Direkt still count her: \(badges(app))")
+        if fromProfile { XCTAssertTrue(waitUntil(timeout: 10) { !requests.exists || !self.find(app, "request.person").exists }, "profile: the request stays") }
+        attach(app, "dm-block-\(way)-direkt")
+        if isWide(app) { tab("Foyer", app).tap() } else { tab("one", app).tap(); tab("one", app).tap() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 20), "\(way): the room list did not come back")
+        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isClear(entry) }, "\(way): her post still marks the room: \(entry.label)")
+        attach(app, "dm-block-\(way)-rooms")
+    }
+
     /// Off on the server, or built without them: the app is as it was, also with an invitation open.
     func testOffShowsNothing() throws {
         let stage = try stage(enabled: false)

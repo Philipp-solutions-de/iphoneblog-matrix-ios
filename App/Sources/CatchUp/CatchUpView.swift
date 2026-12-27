@@ -106,7 +106,7 @@ struct CatchUpView: View {
                                 ChatPosts.preload((card.before + card.new).map(\.post))
                             }
                     }
-                    CatchUpStackCard(group: group, loader: loader, decide: decide, open: { open(group) })
+                    CatchUpStackCard(group: group, loader: loader, blocked: session.blocked, decide: decide, open: { open(group) })
                         .id(group.id)
                 }
                 .padding(.horizontal, Theme.Space.page)
@@ -145,6 +145,8 @@ struct CatchUpView: View {
 struct CatchUpStackCard: View {
     let group: CatchUpGroup
     let loader: CatchUpLoader
+    /// A block or unblock while the card is open: it is built again without, or with, them (ios#609).
+    @ObservedObject var blocked: BlockedPeople
     let decide: (CatchUpWalk.Outcome) -> Void
     let open: () -> Void
     @State private var card: CatchUpCard?
@@ -200,6 +202,7 @@ struct CatchUpStackCard: View {
         .accessibilityAction(named: "Gelesen") { decide(.read) }
         .accessibilityAction(named: "Ungelesen lassen") { decide(.leftUnread) }
         .task(id: group.id) { await load() }
+        .onChange(of: blocked.ids) { Task { await load(again: true) } }
     }
 
     private func load(again: Bool = false) async {

@@ -90,7 +90,7 @@ extension ChatSession {
         case 503: throw SiteSearchError.down
         default: throw SiteSearchError.failed
         }
-        let blocked = Set((try? await client.ignoredUsers()) ?? []).union(mentions.blocked), bots = SharedStorage.bots, me = userID
+        let blocked = blocked.ids, bots = SharedStorage.bots, me = userID
         return try MemberSearch.page(data, term: term) { person in
             !ContactShare.canShare(with: person, me: me) || blocked.contains(person) || bots.contains(person)
                 || DeletedAccounts.isDeleted(person) || ImportedAuthor.isImported(person)

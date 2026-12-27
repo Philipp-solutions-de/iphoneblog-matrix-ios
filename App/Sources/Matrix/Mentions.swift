@@ -56,7 +56,7 @@ final class MentionsModel: ObservableObject {
     /// **Blocked people's notifications are hidden, older ones too** (ios#492, App Review 1.2).
     /// Matrix's ignore list stops new messages from them, but `GET /notifications` still lists
     /// what arrived before the block, and the server's counts still hold its unread ones. The
-    /// list leaves them out at once (`blockedChanged`, from SessionModeration), and their unread
+    /// list leaves them out at once (`blockedChanged`, from BlockedPeople), and their unread
     /// ones come off the server's count (`hiddenUnread`, ForYouBadge).
     private(set) var hiddenUnread: [Mention] = []
     private var all: [Mention] = []
@@ -69,6 +69,7 @@ final class MentionsModel: ObservableObject {
     private var watch: AnyCancellable?
     private var readWatch: AnyCancellable?
     private var conversationWatch: AnyCancellable?
+    private var blockedWatch: AnyCancellable?
     private var loading: Task<Void, Never>?
     private let log = Logger(subsystem: Brand.bundleID, category: "mentions")
 
@@ -90,6 +91,10 @@ final class MentionsModel: ObservableObject {
         // (ios#412; before, every receipt reloaded the list 1 s and 3 s later).
         readWatch = ReadState.shared.$revision.dropFirst().removeDuplicates()
             .sink { [weak self] _ in self?.applyReadState() }
+        // The app's one list of blocked people, from here or another device (ios#609).
+        blockedWatch = session.blocked.$ids.dropFirst().removeDuplicates()
+            .sink { [weak self] ids in self?.blockedChanged(ids) }
+        blocked = session.blocked.ids
         reload()
     }
 
@@ -198,17 +203,11 @@ final class MentionsModel: ObservableObject {
         publish()
     }
 
-    /// A block set or lifted on this device: the list follows at once, then the server's list.
-    func blockedChanged(_ userID: String, blocked isBlocked: Bool) {
-        if isBlocked { blocked.insert(userID) } else { blocked.remove(userID) }
-        publish()
-        reload()
-    }
-
-    /// The whole list, from the sync: blocked or unblocked in any client.
-    func setBlocked(_ users: Set<String>) {
-        guard users != blocked else { return }
-        blocked = users
+    /// A block set or lifted, here or on another device: the list follows at once, then the
+    /// server's list.
+    private func blockedChanged(_ ids: Set<String>) {
+        guard ids != blocked else { return }
+        blocked = ids
         publish()
         reload()
     }
@@ -274,9 +273,6 @@ final class MentionsModel: ObservableObject {
                 from = page.nextToken
                 if from == nil || fresh.contains(where: { !$0.unread }) { break }
             }
-            // The ignore list from the SDK's account data, read with every load so a block set on
-            // another device shows here too; unreadable, the last one stays.
-            if let ignored = try? await session.client.ignoredUsers() { blocked = Set(ignored) }
             guard !Task.isCancelled else { return true }
             all = result
             publish()
