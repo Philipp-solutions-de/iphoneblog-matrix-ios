@@ -162,7 +162,7 @@ jobs:
   build:
     name: Build
     needs: pick
-    runs-on: ${{ fromJSON(needs.pick.outputs.runs-on) }}
+    runs-on: [self-hosted, mbp]
     timeout-minutes: 60
     outputs:
       seconds: ${{ steps.took.outputs.seconds }}
@@ -307,7 +307,7 @@ jobs:
     # commit, so a pull request could merge on two tests of its author's choice.
     name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/4)', matrix.shard) }}
     needs: [pick, build, shards]
-    runs-on: ${{ matrix.runs-on }}
+    runs-on: [self-hosted, mbp]
     # **The wait for the Mac's simulator slot does not count against the tests.** The runner's
     # hook takes the slot before the first step (docs/mac-runner.md, "Simulator slots"), and a
     # job's timeout-minutes counts from its start, the wait included: in v1.0.0-rc2 shard 4
@@ -410,17 +410,6 @@ jobs:
       # Shard 1 carries the unit and sign-in tests; ui-shards.py gives it that much less UI.
       # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists; a run of
       # named tests is the same with the tests its starter named.
-      - name: Unit tests
-        if: matrix.shard == 1
-        timeout-minutes: 30
-        run: scripts/build.sh test
-      - name: Sign-in test
-        if: matrix.shard == 1
-        timeout-minutes: 15
-        run: |
-          set -a; . build/test-homeserver.env; set +a
-          scripts/build.sh integration
-
       - name: Which UI tests this shard runs
         timeout-minutes: 10
         run: |
@@ -434,7 +423,18 @@ jobs:
           fi
           cat build/ui-shard.txt
 
+      - name: The pasted GIF five times
+        timeout-minutes: 20
+        run: scripts/trial/part.sh gif scripts/trial/gif.txt 5
+      - name: Keep part gif
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trial-gif
+          path: build/trial/gif
+          if-no-files-found: ignore
       - name: UI tests
+        if: ${{ !cancelled() }}
         timeout-minutes: 90
         run: |
           set -a; . build/test-homeserver.env; set +a

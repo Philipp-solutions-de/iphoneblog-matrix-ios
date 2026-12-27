@@ -424,7 +424,7 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # launch the app at all ("does not have a process ID").
         set_test_args UITests
         run ui "${test_args[@]}" -resultBundlePath build/ui.xcresult \
-            -retry-tests-on-failure -test-iterations 2 ${only[@]+"${only[@]}"} "$(test_verb)"
+            $([[ -n "${UI_REPEAT:-}" ]] && echo "-test-iterations $UI_REPEAT" || echo "-retry-tests-on-failure -test-iterations 2") ${only[@]+"${only[@]}"} "$(test_verb)"
         ;;
     *)
         echo "usage: scripts/build.sh resolve|build|test|launch-check|integration|ui" >&2; exit 2 ;;
