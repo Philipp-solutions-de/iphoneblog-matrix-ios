@@ -161,6 +161,61 @@ final class StepsServerTests: XCTestCase {
         XCTAssertNotNil(back.steps.back)
     }
 
+    // MARK: A followed article discussion (ios#567)
+
+    /// The unread notifications the server counts in one thread. Each request differs: Synapse keeps
+    /// the answer to an identical one for a while.
+    func unread(_ account: Account, _ room: String, _ root: String) async throws -> Int {
+        let filter: [String: Any] = ["room": ["rooms": [room], "not_rooms": ["!\(UUID().uuidString):x"],
+                                              "timeline": ["limit": 1, "unread_thread_notifications": true]]]
+        let query = MatrixREST.segment(String(decoding: Self.json(filter), as: UTF8.self))
+        let data = try await Self.call(account.base, "GET", "/_matrix/client/v3/sync?timeout=0&filter=\(query)", token: account.token, body: nil)
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let joined = ((json?["rooms"] as? [String: Any])?["join"] as? [String: Any])?[room] as? [String: Any]
+        let threads = joined?["unread_thread_notifications"] as? [String: [String: Int]]
+        return threads?[root]?["notification_count"] ?? 0
+    }
+
+    func say(_ account: Account, _ room: String, _ text: String, root: String? = nil) async throws -> String {
+        var content: [String: Any] = ["msgtype": "m.text", "body": text, "m.mentions": [String: Any]()]
+        if let root { content["m.relates_to"] = ["rel_type": "m.thread", "event_id": root] }
+        let path = "/_matrix/client/v3/rooms/\(MatrixREST.segment(room))/send/m.room.message/\(UUID().uuidString)"
+        let data = try await Self.call(account.base, "PUT", path, token: account.token, body: Self.json(content))
+        return try XCTUnwrap((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["event_id"] as? String)
+    }
+
+    /// Followed on the web, then the app's first start: its silence for the Blog room, then the
+    /// repairs. A comment there counts; one in another discussion does not.
+    func testACommentInAFollowedDiscussionNotifies() async throws {
+        let readers = try await freshAccount(devices: 1), writers = try await freshAccount(devices: 1)
+        let reader = try XCTUnwrap(readers.first), other = try XCTUnwrap(writers.first)
+        let made = try await Self.call(other.base, "POST", "/_matrix/client/v3/createRoom", token: other.token, body: Self.json(["preset": "public_chat"]))
+        let blog = try XCTUnwrap((try JSONSerialization.jsonObject(with: made) as? [String: Any])?["room_id"] as? String)
+        _ = try await Self.call(reader.base, "POST", "/_matrix/client/v3/join/\(MatrixREST.segment(blog))", token: reader.token, body: Data("{}".utf8))
+        // Off for every account, as the app and the web chat set it once.
+        _ = try await Self.call(reader.base, "PUT", "/_matrix/client/v3/pushrules/global/underride/.m.rule.message/enabled",
+                                token: reader.token, body: Data(#"{"enabled":false}"#.utf8))
+        let followed = try await say(other, blog, "Artikel eins"), quiet = try await say(other, blog, "Artikel zwei")
+        try await put(reader, "underride", StepRules.thread(blog, followed), StepRules.threadBody(blog, followed))
+
+        let w = writer(reader)
+        let first = try await read(w)
+        let silence = try XCTUnwrap(StepRules.silenceBlog(blog, rules: first.rules))
+        let silenced = await w.send(silence)
+        XCTAssertTrue(silenced)
+        _ = try await say(other, blog, "vor der Reparatur", root: followed)
+        let before = try await unread(reader, blog, followed)
+        XCTAssertEqual(before, 0, "the thread's rule alone is silent in the Blog room")
+
+        let result = await start(w, me: reader.userID)
+        XCTAssertNotNil(result, "the start failed")
+        _ = try await say(other, blog, "danach", root: followed)
+        _ = try await say(other, blog, "anderswo", root: quiet)
+        let after = try await unread(reader, blog, followed), elsewhere = try await unread(reader, blog, quiet)
+        XCTAssertEqual(after, 1, "a comment in the followed discussion")
+        XCTAssertEqual(elsewhere, 0, "the other discussions stay quiet")
+    }
+
     // MARK: Two devices
 
     /// Both start at once; B is held back before its backup PUT, A between every rule it writes.

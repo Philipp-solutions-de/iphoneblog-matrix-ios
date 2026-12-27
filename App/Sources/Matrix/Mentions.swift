@@ -549,13 +549,6 @@ final class NotificationPrefs: ObservableObject {
         var defaultsSet = true
         let settings = await session.client.getNotificationSettings()
         if let blog = session.blogRoomID {
-            // Every reply in the Blog room would ring otherwise.
-            do {
-                let current = try await settings.getRoomNotificationSettings(roomId: blog, isEncrypted: false, isOneToOne: false)
-                if current.isDefault { try await settings.setRoomNotificationMode(roomId: blog, mode: .mentionsAndKeywordsOnly) }
-            } catch {
-                if !ChatSession.isRefusal(error) { defaultsSet = false }
-            }
             // New articles ring by default, once; after that the switch decides.
             // Builds up to 72 kept one flag for the device; it counts for the account signed in now,
             // so a switch someone turned off stays off.
@@ -611,6 +604,16 @@ final class NotificationPrefs: ObservableObject {
            let rules = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["global"] as? [String: Any] {
             hasRules = true
             takeThreads(rules: rules, read: number)
+            // Every reply in the Blog room would ring otherwise. Before `roomModes`, whose change makes
+            // StepsModel read again and give the followed discussions their overrides (ios#567).
+            if let blog = session.blogRoomID,
+               let silence = StepRules.silenceBlog(blog, rules: StepRules.rules(fromGlobal: rules)) {
+                do {
+                    _ = try await session.api("PUT", "/_matrix/client/v3/pushrules/global/\(silence.path)", body: Data(StepRules.silent.utf8))
+                } catch {
+                    if !Self.refused(error) { defaultsSet = false }
+                }
+            }
             // The rooms the rows show (the #one list), and the channels the space gave: the
             // list and the space come from different calls, and a row whose room was not read
             // showed "Nur Erwähnungen" whatever its rule.
