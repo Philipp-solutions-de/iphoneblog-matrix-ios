@@ -271,8 +271,11 @@ final class UnansweredListUITests: XCTestCase {
         if fromTheFirst {
             XCTAssertFalse(button, "\(what): a way to a reply that is on screen")
             XCTAssertLessThan(low, count, "\(what): replies below the screen are read")
-            // The test sees half a row more or less than the app.
-            XCTAssertEqual(low, last.last ?? 0, accuracy: 1, "\(what): on screen \(range(last))")
+            // Not what is on screen at the end: once the app has read, the line "Neu" comes in above the first new
+            // reply and moves the others down. The test sees half a row more or less than the app.
+            let furthest = trace.furthestRest(of: replies, from: app.frame.minY + 100, to: field.minY)
+            note("\(what): the list rested down to Neu \(furthest) with the first new reply in view")
+            XCTAssertEqual(low, furthest, accuracy: 1, "\(what): rested down to Neu \(furthest), at the end on screen \(range(last))")
         }
         XCTAssertTrue(unseen.isEmpty, "\(what): read up to Neu \(low), of these on screen for less than 200 ms of rest: \(named(unseen))")
         if fromTheFirst, low < count {

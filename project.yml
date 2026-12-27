@@ -379,7 +379,7 @@ targets:
   AppTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests/AppTests]
+    sources: [Tests/AppTests, Tests/UITests/RowTrace.swift]
     dependencies:
       - target: App
       - package: MatrixRustSDK
