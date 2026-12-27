@@ -300,7 +300,9 @@ every other row that changes its height, comes or goes (`Shim/ChatPlace.swift`):
 table looks after each layout whether the message has moved, and puts the list back before a frame
 shows it, at most four times per layout. It holds nothing at the newest messages, while the list
 moves, and while a jump holds its own message. Every change of the rows goes through
-`ChatPlace.rowsChange`; a change made past it is taken for a move by the reader. One case is left
+`ChatPlace.rowsChange`; a change made past it is taken for a move by the reader. A new message slides
+in only at the newest messages: while a place is held the table would slide rows that come on screen
+over the ones that stand (ios#566). One case is left
 as it is: nothing is held within 80 points of the end, so when a banner or the composer moves the
 end away and a row changes in the very same turn, that one change can still move the reader. Unread is what
 this account's read receipts leave unread, on any device and on the web (`ReadState`,

@@ -93,11 +93,14 @@ final class ChatPlace {
     /// The timeline adds, removes or reloads rows. UIKit then shifts the list as it sees fit; that is no
     /// move of anybody's, so the list is back in its place before anything else can move it. What UIKit
     /// shifts later, in the layouts of an animated change, is put back in those.
-    func rowsChange(_ change: () -> Void) {
-        guard !isLayingOut, let table, !rows.isEmpty else { return change() }
+    ///
+    /// `change` learns whether the place is held; then it does not animate. The table slides a row that comes
+    /// on screen in from where it was before the list was put back, over the rows that stand (ios#566).
+    func rowsChange(_ change: (_ isHeld: Bool) -> Void) {
+        guard !isLayingOut, let table, !rows.isEmpty else { return change(false) }
         follow(table)
         isLayingOut = true
-        change()
+        change(!rows.isEmpty)
         isLayingOut = false
         hold(table) { table.layoutIfNeeded() }
     }

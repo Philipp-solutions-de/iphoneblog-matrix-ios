@@ -141,7 +141,7 @@ class TimelineTableViewController: UIViewController {
     var hideTimelineMedia = false {
         didSet {
             guard let snapshot = dataSource?.snapshot() else { return }
-            tableView.place.rowsChange { dataSource?.applySnapshotUsingReloadData(snapshot) } // iPhoneBlog
+            tableView.place.rowsChange { _ in dataSource?.applySnapshotUsingReloadData(snapshot) } // iPhoneBlog
         }
     }
     
@@ -521,7 +521,7 @@ class TimelineTableViewController: UIViewController {
             nil
         }
         
-        tableView.place.rowsChange { dataSource.apply(snapshot, animatingDifferences: animated) } // iPhoneBlog
+        tableView.place.rowsChange { isHeld in dataSource.apply(snapshot, animatingDifferences: animated && !isHeld) } // iPhoneBlog
         
         let isFilledAnew = isSwitchingTimelines || !hasMessages // iPhoneBlog
         let hadMessages = hasMessages // iPhoneBlog

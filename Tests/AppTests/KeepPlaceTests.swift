@@ -177,7 +177,7 @@ final class KeepPlaceTests: XCTestCase {
             var snapshot = source.snapshot()
             snapshot.insertItems([Item("1001"), Item("1002"), Item("1003")], beforeItem: Item("0"))
             snapshot.deleteItems([Item("5"), Item("7")])
-            table.place.rowsChange { source.apply(snapshot, animatingDifferences: false) }
+            table.place.rowsChange { _ in source.apply(snapshot, animatingDifferences: false) }
             XCTAssertEqual(table.numberOfRows(inSection: 0), 101, "the rows are not there yet, the test shows nothing")
             table.contentOffset.y += 200
         }
@@ -217,7 +217,7 @@ final class KeepPlaceTests: XCTestCase {
             var snapshot = source.snapshot()
             snapshot.insertItems([Item("1001")], beforeItem: Item("0"))
             snapshot.appendItems([Item("2001"), Item("2003")])
-            table.place.rowsChange { source.apply(snapshot, animatingDifferences: false) } // as the timeline does
+            table.place.rowsChange { _ in source.apply(snapshot, animatingDifferences: false) } // as the timeline does
         }
         let moved = try await growth(from: 1200, keeping: true)
         try await added.value
