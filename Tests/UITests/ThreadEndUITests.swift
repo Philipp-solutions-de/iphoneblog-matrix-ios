@@ -58,7 +58,7 @@ final class ThreadEndUITests: XCTestCase {
         for _ in 1...6 where picture(app) == nil { drag(app, by: 300); sleep(1) }
         sleep(2)
         let near = "Antwort \(place) \(label)"
-        let before = try XCTUnwrap(frame(app, near), "not scrolled to the picture")
+        let before = try XCTUnwrap(textTop(app, near), "not scrolled to the picture")
         XCTAssertNil(newestOnScreen(app, "Antwort 40 \(label)"), "not scrolled up")
 
         try XCTUnwrap(picture(app), "no picture").tap()
@@ -68,14 +68,14 @@ final class ThreadEndUITests: XCTestCase {
         close.tap()
         XCTAssertTrue(waitFor(10) { self.field(app).isHittable }, "the picture did not close")
         sleep(2)
-        XCTAssertEqual(try XCTUnwrap(frame(app, near), "gone after the picture").minY, before.minY, accuracy: 1, "after the picture")
+        XCTAssertEqual(try XCTUnwrap(textTop(app, near), "gone after the picture"), before, accuracy: 1, "after the picture")
 
         tab(app, "Blog").tap()
         sleep(3)
         tab(app, "Für dich").tap()
         XCTAssertTrue(field(app).waitForExistence(timeout: 10), "the thread is not there any more")
         sleep(3)
-        XCTAssertEqual(try XCTUnwrap(frame(app, near), "gone after the other tab").minY, before.minY, accuracy: 1, "after another tab")
+        XCTAssertEqual(try XCTUnwrap(textTop(app, near), "gone after the other tab"), before, accuracy: 1, "after another tab")
         attach(app, "back again")
     }
 
@@ -159,6 +159,20 @@ final class ThreadEndUITests: XCTestCase {
             if node.frame.minX >= threadMinX, node.frame.height > 0, node.frame.height < 160,
                (node.label + " " + (node.value as? String ?? "")).contains(text),
                node.frame.height < found?.height ?? .infinity { found = node.frame }
+            node.children.forEach(walk)
+        }
+        walk(root)
+        return found
+    }
+
+    /// Where the reply's text starts, to be compared with another look: the text itself, not the stand-in
+    /// that begins with the sender's name and can be as tall (`RowsOnScreen`).
+    private func textTop(_ app: XCUIApplication, _ text: String) -> CGFloat? {
+        guard let root = try? app.snapshot() else { return nil }
+        var found: CGFloat?
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.frame.minX >= threadMinX, node.frame.height > 0,
+               [node.label, node.value as? String ?? ""].contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines) == text }) { found = node.frame.minY }
             node.children.forEach(walk)
         }
         walk(root)
