@@ -18,6 +18,8 @@ final class ReadOnlySeenTests: XCTestCase {
             didSet { if !holdsLanding { state.timelineState.focussedEvent?.appearance = .hasAppeared } }
         }
         private var shown = 1...1
+        /// The posts with more than one line, by their number of lines.
+        private var lines: [Int: Int] = [:]
         private var line: AnyCancellable?
 
         func followLine() { line = ChatVisits.shared.lineMoved.sink { [weak self] _ in self.map { $0.show($0.shown) } } }
@@ -42,11 +44,29 @@ final class ReadOnlySeenTests: XCTestCase {
             let rows: [RoomTimelineItemProtocol] = posts.flatMap { number -> [RoomTimelineItemProtocol] in
                 let post = TextRoomTimelineItem(id: .event(uniqueID: .init("row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
                                                 timestamp: Reads.date(number), isOutgoing: false, isEditable: false, canBeRepliedTo: true,
-                                                sender: .init(id: "@anna:example.org"), content: .init(body: "Beitrag \(number)"))
+                                                sender: .init(id: "@anna:example.org"), content: .init(body: text(number)))
                 return line == "$\(number)" ? [ReadMarkerRoomTimelineItem(id: .virtual(uniqueID: .init("neu"))), post] : [post]
             }
             if switching { state.timelineState.isSwitchingTimelines = true }
-            state.timelineState.itemsDictionary = .init(uniqueKeysWithValues: rows.map { ($0.id.uniqueID, .init(item: $0, groupStyle: .single)) })
+            state.timelineState.itemsDictionary = .init(uniqueKeysWithValues: rows.map { row in
+                // A row that is there already changes in place, as in the app (TimelineViewModel.updateViewState):
+                // its cell on screen goes on showing that object.
+                guard let old = state.timelineState.itemsDictionary[row.id.uniqueID] else { return (row.id.uniqueID, .init(item: row, groupStyle: .single)) }
+                old.type = .init(item: row)
+                return (row.id.uniqueID, old)
+            })
+        }
+
+        private func text(_ number: Int) -> String {
+            "Beitrag \(number)" + (1..<(lines[number] ?? 1)).map { "\nZeile \($0)" }.joined()
+        }
+
+        /// A post's row grows in place, as with a loaded link preview.
+        func grow(_ number: Int, to count: Int) {
+            lines[number] = count
+            guard let row = state.timelineState.itemsDictionary[.init("row-\(number)")], case .text(let old) = row.type else { return XCTFail("no post \(number)") }
+            row.type = .text(TextRoomTimelineItem(id: old.id, timestamp: old.timestamp, isOutgoing: false, isEditable: false, canBeRepliedTo: true,
+                                                  sender: old.sender, content: .init(body: text(number))))
         }
     }
 
@@ -160,6 +180,31 @@ final class ReadOnlySeenTests: XCTestCase {
         try await staysAtTheFirstNewPost(of: all)
     }
 
+    /// The room has gone to its first new post, and before anybody has looked, a row there grows (a link
+    /// preview). The top post stays, so the lower ones leave the screen: nobody saw them, they stay new.
+    func testPostsThatAGrowingRowPushesOffTheScreenStayNew() async throws {
+        let store = try XCTUnwrap(store)
+        let all = 20 + 3 * fitting
+        var before: [Int] = [], reads: [Int] = [], old: CGFloat = 0
+        store.onArrival = {
+            // After it was put there (settleStart takes two turns), before the visit looks (200 ms at rest).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in
+                (before, reads, old) = (shown, store.reads, height(of: 22) ?? 0)
+                store.grow(22, to: fitting * 3 / 4) // about half a screen, on every device
+            }
+        }
+        store.show(1...all)
+        try await until("the row did not grow") { !before.isEmpty }
+        try await Task.sleep(for: .seconds(2.5))
+        let after = shown
+        XCTAssertEqual(reads.max(), 20, "read before the row grew, so this shows nothing: \(reads)")
+        XCTAssertTrue(after.contains(21), "it is not at the first new post: \(before) -> \(after)")
+        XCTAssertGreaterThan(try XCTUnwrap(height(of: 22), "post 22 is gone"), old + table.bounds.height / 3, "the row did not grow, so this shows nothing")
+        XCTAssertLessThan(try XCTUnwrap(after.last), try XCTUnwrap(before.last) - 3, "nothing was pushed off, so this shows nothing: \(before) -> \(after)")
+        XCTAssertLessThanOrEqual(try XCTUnwrap(store.reads.max()), try XCTUnwrap(after.last), "posts nobody saw are read")
+        XCTAssertGreaterThan(try XCTUnwrap(store.reads.max()), 20, "what is on screen is not read: \(store.reads)")
+    }
+
     // MARK: -
 
     /// More posts than the screen shows.
@@ -168,6 +213,10 @@ final class ReadOnlySeenTests: XCTestCase {
     private var shown: [Int] {
         table.layoutIfNeeded()
         return table.visibleCells.compactMap { ($0 as? TimelineItemCell)?.item?.identifier.eventID.flatMap { Int($0.dropFirst()) } }.sorted()
+    }
+
+    private func height(of number: Int) -> CGFloat? {
+        table.visibleCells.first { ($0 as? TimelineItemCell)?.item?.identifier.eventID == "$\(number)" }?.bounds.height
     }
 
     private func staysAtTheFirstNewPost(of all: Int) async throws {
