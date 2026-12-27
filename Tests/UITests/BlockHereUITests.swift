@@ -51,37 +51,47 @@ final class BlockHereUITests: XCTestCase {
             let jump = app.buttons["room.jumpToEnd"]
             if jump.waitForExistence(timeout: 15) { jump.tap(); sleep(2) }
             let first = text("Blockfaden \(stamp)")
-            try XCTSkipUnless(first.waitForExistence(timeout: 120), "not tested: the thread's first post is not in the room")
-            for _ in 0..<8 where !first.isHittable { app.swipeUp(); sleep(1) }
-            try XCTSkipUnless(first.isHittable, "not tested: the thread's first post is not on screen")
-            let cards = app.buttons.matching(identifier: "thread-row")
-            _ = waitUntil(20) { cards.allElementsBoundByIndex.contains { $0.isHittable && $0.frame.minY >= first.frame.maxY - 4 } }
-            let card = cards.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY >= first.frame.maxY - 4 }.min { $0.frame.minY < $1.frame.minY }
-            try XCTSkipUnless(card != nil, "not tested: no card of the thread in the room")
+            try notTested(first.waitForExistence(timeout: 120), "the thread's first post is not in the room", app)
+            // A post's text sits inside its row's own element, so it is never "hittable": on screen
+            // is judged by its frame. A card off screen has no finite frame.
+            let screen = app.windows.firstMatch.frame
+            func shown(_ e: XCUIElement) -> Bool { e.exists && e.frame.minY.isFinite && screen.contains(CGPoint(x: e.frame.midX, y: e.frame.midY)) }
+            for _ in 0..<4 where !shown(first) { app.swipeUp(); sleep(1) }
+            try notTested(shown(first), "the thread's first post is not on screen", app)
+            // The thread's own card: it says four replies (the seeded threads have more) and is the
+            // first such card under its first post (earlier runs' threads stand above it).
+            let own = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS '4 Antworten'"))
+            func ownBelow() -> XCUIElement? {
+                own.allElementsBoundByIndex.filter { !$0.frame.minY.isFinite || $0.frame.minY >= first.frame.maxY - 4 }
+                    .min { ($0.frame.minY.isFinite ? $0.frame.minY : .greatestFiniteMagnitude) < ($1.frame.minY.isFinite ? $1.frame.minY : .greatestFiniteMagnitude) }
+            }
+            if !waitUntil(30, { ownBelow() != nil }) { app.swipeUp(); sleep(1) }
+            let card = ownBelow()
+            try notTested(card != nil, "no card with the thread's four replies under its first post", app)
             card!.tap()
         }
-        try XCTSkipUnless(text("Von Zwei \(stamp)").waitForExistence(timeout: 120), "not tested: the post to block was never on screen")
+        try notTested(text("Von Zwei \(stamp)").waitForExistence(timeout: 120), "the post to block was never on screen", app)
         // iPad: the block is set on the server (the account's ignore list), as a block from
         // another device is; the profile path is the iPhone's. The blocked post going away is the
         // sign that the block arrived.
         if isPad {
             sleep(2)
-            try XCTSkipUnless(shows(), "not tested: the others' posts were not on screen before the block")
+            try notTested(shows(), "the others' posts were not on screen before the block", app)
             shot(app, "616-before")
             try me.setAccountData("m.ignored_user_list", ["ignored_users": [two.userID: [String: Any]()]])
         } else {
-            try XCTSkipUnless(block.waitForExistence(timeout: 30), "not tested: no profile over the screen")
-            try XCTSkipUnless(shows(), "not tested: the others' posts were not on screen before the block")
+            try notTested(block.waitForExistence(timeout: 30), "no profile over the screen", app)
+            try notTested(shows(), "the others' posts were not on screen before the block", app)
             shot(app, "616-before")
             block.tap()
             let confirm = app.alerts.buttons["Blockieren"]
-            try XCTSkipUnless(confirm.waitForExistence(timeout: 10), "not tested: no confirmation")
+            try notTested(confirm.waitForExistence(timeout: 10), "no confirmation", app)
             confirm.tap()
             let done = app.buttons["Fertig"]
             if done.waitForExistence(timeout: 10) { done.tap() }
         }
         let blocked = Date()
-        try XCTSkipUnless(waitUntil(30) { !text("Von Zwei \(stamp)").exists }, "not tested: the blocked post never went")
+        try notTested(waitUntil(30) { !text("Von Zwei \(stamp)").exists }, "the blocked post never went", app)
         shot(app, "616-right-after")
         let back = waitUntil(15, shows)
         let away = Date().timeIntervalSince(blocked)
@@ -104,6 +114,18 @@ final class BlockHereUITests: XCTestCase {
         note.lifetime = .keepAlways
         add(note)
         XCTAssertTrue(back && stays && returns && othersAfterLift, result)
+    }
+
+    /// A precondition that fails skips the test as "not tested", with a picture and the view tree of
+    /// that moment, so the skip says what the screen showed.
+    private func notTested(_ ok: Bool, _ why: String, _ app: XCUIApplication) throws {
+        if ok { return }
+        shot(app, "not-tested")
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "not-tested view tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+        throw XCTSkip("not tested: \(why)")
     }
 
     private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
