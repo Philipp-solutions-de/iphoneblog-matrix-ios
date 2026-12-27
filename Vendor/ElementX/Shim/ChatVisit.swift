@@ -346,6 +346,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             dropped = nil
         }
         let stood = isAtEnd, isTouched = hasMoved, isPlaceKnown = arrival != .fallback, isAskedFor = way == .underWay
+        let isFirstLook = lastSeen.isEmpty
         lastSeen = Set(seen)
         isAtEnd = atEnd
         if atEnd {
@@ -389,8 +390,10 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             return Look(goesTo: firstNew)
         }
         // Nobody moved the list, and it has passed new posts: more came in below, or rows changed their height.
-        // They were not on screen, so nothing is read, wherever it stands now.
-        if !stood || !atEnd, !isTouched, !isAskedFor, isPlaceKnown, let firstNew, !rows.contains(where: { $0.id == firstNew }),
+        // They were not on screen, so nothing is read, wherever it stands now. Nor, at the first look, by a move
+        // that never took the end out of sight, unless the list had landed at its place (ios#630).
+        let isUnseen = isFirstLook && place == nil && (!atEnd || !wentToEnd(isWhole: isWhole))
+        if !stood || !atEnd, !isTouched || isUnseen, !isAskedFor, isPlaceKnown, let firstNew, !rows.contains(where: { $0.id == firstNew }),
            place.map(seen.contains) != true {
             guard atEnd, isUntouched else {
                 cannotTell()
