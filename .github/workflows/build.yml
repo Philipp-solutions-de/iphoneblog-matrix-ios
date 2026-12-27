@@ -120,7 +120,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
-          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          # TRIAL (throwaway branch ai/hosted-trial, never merged): every job on GitHub's xcode-27.
+          MAC_RUNNER: "off"
           # "on" puts TestFlight on the MacBook Pro again (docs/mac-runner.md, "TestFlight").
           TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
@@ -146,7 +147,7 @@ jobs:
             workflow_dispatch:*) case "$INPUT_TESTS" in smoke|only) tests="$INPUT_TESTS" ;; *) tests=full ;; esac ;;
           esac
           [[ "$FULL_LABEL" == true ]] && tests=full
-          if [[ "$tests" == full ]]; then shards='[1, 2, 3, 4]'; else shards='[1]'; fi
+          if [[ "$tests" == full ]]; then shards='[1, 2, 3, 4, 5, 6]'; else shards='[1]'; fi
           { echo "tests=$tests"; echo "shards=$shards"; } >> "$GITHUB_OUTPUT"
           echo "Tests: $tests" >> "$GITHUB_STEP_SUMMARY"
       - name: Were the last main build's tests red?
@@ -305,7 +306,7 @@ jobs:
   test:
     # Named tests must not carry the name the ruleset asks for: a run reports on the branch's
     # commit, so a pull request could merge on two tests of its author's choice.
-    name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/4)', matrix.shard) }}
+    name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/6)', matrix.shard) }}
     needs: [pick, build, shards]
     runs-on: ${{ matrix.runs-on }}
     # **The wait for the Mac's simulator slot does not count against the tests.** The runner's
@@ -320,6 +321,9 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
+      # TRIAL: at most three macOS jobs at once, so two of the free plan's five stay free for
+      # TestFlight uploads.
+      max-parallel: 3
       # [1] on a smoke run or for named tests: one job, one simulator; [1, 2, 3, 4] on a full run.
       matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}
     env:
@@ -430,7 +434,7 @@ jobs:
           elif [[ "$TESTS" == only ]]; then
             scripts/ui-shards.py build/ui-tests.json --only "$UI_NAMES" > build/ui-shard.txt
           else
-            scripts/ui-shards.py build/ui-tests.json 4 "$SHARD" --preload 360 > build/ui-shard.txt
+            scripts/ui-shards.py build/ui-tests.json 6 "$SHARD" --preload 360 > build/ui-shard.txt
           fi
           cat build/ui-shard.txt
 
