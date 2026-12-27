@@ -87,3 +87,5 @@ StartTabUITests/testRelaunchOpensTheRoomTappedInTheFoyer
 StartTabUITests/testTheFoyerOpensALastRoomTheKeptListLacks
 # "Thread mit Neuem" stands below the app's tabs in the Foyer's card (hub#221)
 RoomButtonsUITests/testThreadsWithNewsStandsBelowTheRoomBar
+# Without a connection and with no thread kept, the Threads list says why it is empty (ios#596)
+OfflineThreadUITests/testWithoutANetworkAndWithoutKnownThreadsTheListSaysSo
