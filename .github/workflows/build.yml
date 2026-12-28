@@ -91,6 +91,7 @@ jobs:
         run: |
           scripts/mac-runner/test-pick-runner.sh
           scripts/test-ci-superseded.sh
+          scripts/test-ci-release-first.sh
           scripts/test-ui-shards.sh
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
@@ -114,6 +115,15 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/ci-superseded.py wait
+      # While a release run (a tag v…) waits for the Macs, other runs wait here, on GitHub's free
+      # Ubuntu runner, at most 40 minutes, and queue for a Mac after it. main, a release run
+      # itself and a fork's pull request never wait; nothing is cancelled; in doubt it goes on
+      # (docs/mac-runner.md, "A release run goes first").
+      - name: A release run goes first
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: scripts/ci-release-first.py wait
       - name: Pick
         id: pick
         env:
