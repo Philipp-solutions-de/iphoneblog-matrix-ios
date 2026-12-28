@@ -336,6 +336,17 @@ To prove signing on a Mac without an upload, run "Signing check" on `main` with 
 gh workflow run signing-check.yml -R Philipp-solutions-de/iphoneblog-matrix-ios -f runner=mbp
 ```
 
+## GitHub's Mac
+
+GitHub's hosted Mac image `xcode-27` takes one job of this repository at a time. A second job
+gets no runner, and GitHub cancels it after 15 minutes ("The job was not acquired by Runner of
+type hosted even after multiple attempts"): on 2026-12-28 every performance run that started
+beside another `xcode-27` job ended that way. So the performance run waits first, on the free
+Ubuntu runner, in its job "Wait a minute for later pushes" (`scripts/ci-hosted-mac.py perf`),
+while another job waits for or runs on `xcode-27`, a release run waits or runs, or an older
+measurement waits. After 90 minutes it is skipped, and the job summary says why; it is not red.
+Nothing is cancelled. The checks: `scripts/test-ci-hosted-mac.sh`.
+
 ## Priority
 
 Set per Mac by `setup.sh --priority` (Thorsten, 2026-12-01 and 2026-12-04); the decided value,

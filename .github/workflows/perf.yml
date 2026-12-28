@@ -31,7 +31,10 @@ jobs:
     # A run with a later run of the same branch behind it, or for a closed pull request, gives
     # way (docs/mac-runner.md, "Runs that merge"). On Ubuntu: free for this public repository.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Up to 90 minutes for GitHub's Mac (below), on the free Ubuntu runner.
+    timeout-minutes: 100
+    outputs:
+      go: ${{ steps.hosted.outputs.go }}
     permissions:
       contents: read
       actions: write        # ci-superseded.py cancels its own run
@@ -45,10 +48,20 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/ci-superseded.py wait
+      # **One job at a time on GitHub's Mac** (docs/mac-runner.md, "GitHub's Mac"): a second
+      # job there gets no runner and is cancelled after 15 minutes. So the measurement queues
+      # only while no other job waits for or runs on xcode-27, no release run waits or runs and
+      # no older measurement waits; after 90 minutes it is skipped, with the reason, not red.
+      - name: Wait for GitHub's Mac
+        id: hosted
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/ci-hosted-mac.py perf >> "$GITHUB_OUTPUT"
 
   perf:
     name: Performance tests
     needs: superseded
+    if: needs.superseded.outputs.go != 'false'
     runs-on: xcode-27
     # About 60 minutes for a full run; up to 75 more when the regressed tests run twice more.
     timeout-minutes: 140

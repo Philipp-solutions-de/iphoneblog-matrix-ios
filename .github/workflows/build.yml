@@ -95,6 +95,7 @@ jobs:
           scripts/test-ci-release-first.sh
           scripts/test-ui-shards.sh
           scripts/test-tests-ran.sh
+          scripts/test-ci-hosted-mac.sh
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
