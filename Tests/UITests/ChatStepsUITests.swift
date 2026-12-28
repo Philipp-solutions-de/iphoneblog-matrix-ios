@@ -58,6 +58,45 @@ final class ChatStepsUITests: XCTestCase {
         XCTAssertTrue(waitUntil { header.value as? String == "Du folgst" }, "the thread is not back")
     }
 
+    /// Muted by mistake and undone (C61, ios#673): the marks and "Aufholen" are back, and the server has
+    /// no receipt for what nobody saw. For a room with its thread, then for the thread alone.
+    func testC61UndoneRightAwayNothingIsRead() throws {
+        let rig = try RedDotsRig(self, room: "Versehen")
+        let title = "Fadenstart \(rig.stamp)"
+        let root = try rig.anna.send(title, in: rig.room)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        let reply = try rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root)
+        let post = try rig.anna.send("Neu im Raum \(rig.stamp)", in: rig.room)
+
+        let app = rig.launch()
+        let room = rig.roomEntry(app), threads = rig.threadsEntry(app), undo = app.buttons["step.notice.undo"]
+        let catchUp = app.buttons[RedDotsRig.isPad ? "foyer.catchup" : "one.catchup"]
+        XCTAssertTrue(waitUntil(60) { RedDotsRig.isMarked(room) && RedDotsRig.isMarked(threads) && catchUp.exists }, "no marks to start with")
+
+        choose("Stumm", in: app) { room.press(forDuration: 1.0) }
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Rückgängig after muting the room")
+        undo.tap()
+        XCTAssertTrue(waitUntil(20) { RedDotsRig.isMarked(room) && RedDotsRig.isMarked(threads) }, "undone, and the marks are gone: \(room.label), \(threads.label)")
+        XCTAssertTrue(waitUntil(20) { catchUp.exists }, "undone, and Aufholen has nothing new")
+        XCTAssertTrue(waitUntil(20) { (try? rig.member.pushRules("room"))?.keys.contains(rig.room) == false }, "the server still has the room on Stumm")
+        keep(app, "room-undone")
+
+        threads.tap()
+        let row = row(title, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not listed")
+        choose("Stumm", in: app) { row.press(forDuration: 1.2) }
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Rückgängig after muting the thread")
+        undo.tap()
+        XCTAssertTrue(waitUntil(20) { row.exists }, "undone, and the thread is not listed")
+        XCTAssertTrue(waitUntil(20) { RedDotsRig.isMarked(row) }, "undone, and the thread is not new: \(row.label), \(String(describing: row.value))")
+        keep(app, "thread-undone")
+
+        // A receipt the app sent would be there by now; the account's own receipts, as a fresh sync has them.
+        sleep(3)
+        XCTAssertTrue(waitUntil(5) { rig.isNew(post) }, "the room's post is read on the server")
+        XCTAssertTrue(waitUntil(5) { rig.isNew(reply, root: root) }, "the thread's reply is read on the server")
+    }
+
     /// The thread's card in its room: a long press has the steps, not the message's menu.
     func testTheCardInTheRoomHasTheSteps() throws {
         let me = try TestServer.signIn(1)
