@@ -383,6 +383,14 @@ in its summary, first the one that was running, and as the annotation "Not run",
 weekly report puts into its issue next to "red". The launch check's first failed try stays
 visible as its own step, marked failed, beside the second.
 
+**The performance run waits for room** there (`scripts/ci-hosted-mac.py perf`, in its job "Wait
+a minute for later pushes", on the free Ubuntu runner): while two of our jobs wait for or run on
+`xcode-27`, a release run waits or runs, or an older measurement still waits. A release never
+waits. After 90 minutes the measurement is skipped, and the job summary says why; it is not red.
+Nothing is cancelled. Two is our own limit, not GitHub's: its capacity varies and the real limit
+is unknown; a live upload that gets no Mac in 15 minutes is started again (docs/releasing.md).
+The checks: `scripts/test-ci-hosted-mac.sh`.
+
 ## Priority
 
 Set per Mac by `setup.sh --priority` (Thorsten, 2026-12-01 and 2026-12-04); the decided value,
