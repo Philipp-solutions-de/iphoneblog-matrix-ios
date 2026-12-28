@@ -35,6 +35,9 @@ final class SwipeUITests: XCTestCase {
     /// of the screen's width.
     private func swipe(_ app: XCUIApplication, on row: XCUIElement, from: CGFloat, by: CGFloat,
                        velocity: XCUIGestureVelocity = .fast) {
+        // A drag at the screen's lower edge is the system's: on an iPad it shrinks the app's window,
+        // for the tests after this one too.
+        XCTAssertLessThan(row.frame.midY, app.frame.height - 60, "the message is not on screen")
         let start = row.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * by, dy: 0)),
                     withVelocity: velocity, thenHoldForDuration: 0.05)
@@ -110,9 +113,12 @@ final class SwipeUITests: XCTestCase {
         swipe(app, on: row, from: 0.3, by: 0.3, velocity: .slow)
         XCTAssertTrue(quote.waitForExistence(timeout: 5), "the row did not open again")
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
-        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 60)))
+        // Slowly, with a stop: a fling carries the iPad's long page further than the way back.
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 60)),
+                     withVelocity: .slow, thenHoldForDuration: 0.1)
         XCTAssertTrue(quote.waitForNonExistence(timeout: 5), "a scroll did not close the row")
-        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -200)))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -200)),
+                     withVelocity: .slow, thenHoldForDuration: 0.1)
         sleep(1)
 
         swipe(app, on: row, from: 0.3, by: 0.3, velocity: .slow)
