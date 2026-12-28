@@ -81,7 +81,8 @@ final class StartAsksAgainTests: XCTestCase {
         let (server, user, password) = try Self.testServer()
         let token = try await Self.signInDirectly(server, user: user, password: password)
         defer { Task { await Self.signOutDirectly(server, token: token) } }
-        let list = try XCTUnwrap(DeletedAccountsStore.statePath(room: try await Self.blogRoom(server, token: token), key: ""))
+        let blog = try await Self.blogRoom(server, token: token)
+        let list = try XCTUnwrap(DeletedAccountsStore.statePath(room: blog, key: ""))
         let gone = "@gone-\(UUID().uuidString.lowercased()):test"
         let proxy = try CuttableProxy(to: server)
         defer { proxy.stop() }
