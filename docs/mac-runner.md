@@ -563,6 +563,25 @@ reads "on" all the time and the Studio never runs CI; it was forced on until 202
 `/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl game-mode set auto`.
 Log: `/var/log/ci-runner-studio.log`.
 
+**A Mac on pause: `MACS_PAUSED`.** A game in a window is no game to macOS: Game Mode stays off and
+the Studio's runner online (2026-12-28). Then Thorsten sets the repository variable
+`MACS_PAUSED` to the Macs that take no job now, by label (`mac-studio`, or `mbp,mac-studio`);
+only he sets and clears it:
+
+```bash
+gh variable set MACS_PAUSED --body mac-studio -R Philipp-solutions-de/iphoneblog-matrix-ios
+gh variable delete MACS_PAUSED -R Philipp-solutions-de/iphoneblog-matrix-ios
+```
+
+While it is set, `pick-runner.sh` sends no job to a paused Mac and none to the shared
+`[self-hosted, macOS]`, which reaches it too: the build and every shard go to the other Mac by
+its own label and wait there; a helper Mac still takes its shard, and the shard that runs again
+after a helper goes there too (output `ours`). With both Macs paused, the run goes to GitHub. The
+beta never leaves the MacBook Pro for the Mac Studio: with the MacBook Pro paused it goes to
+GitHub's Mac. The iPad nightly run and the isolation check leave a paused Mac out as well.
+Empty or unset: as before. A job already queued for a Mac stays there; the switch counts from the
+next run. Tests: `test-pick-runner.sh`.
+
 ## Runs that merge
 
 A run gives way to a later one (Thorsten, 2026-12-03: abort a run a minute old or younger in

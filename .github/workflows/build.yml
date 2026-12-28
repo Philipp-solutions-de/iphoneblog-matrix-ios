@@ -149,6 +149,7 @@ jobs:
           MAC_RUNNER: ${{ vars.MAC_RUNNER }}
           # "on" puts TestFlight on the MacBook Pro again (docs/mac-runner.md, "TestFlight").
           TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
+          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
         run: |
           scripts/mac-runner/pick-runner.sh >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
@@ -318,6 +319,7 @@ jobs:
     outputs:
       matrix: ${{ steps.shards.outputs.matrix }}
       helper: ${{ steps.shards.outputs.helper }}
+      ours: ${{ steps.shards.outputs.ours }}
     permissions:
       contents: read
       actions: read         # ci-release-first.py reads the other runs
@@ -353,6 +355,7 @@ jobs:
             (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
             (inputs.nightly || github.ref != 'refs/heads/main')))
             && vars.HELPER_SHARDS || '' }}
+          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
@@ -689,7 +692,8 @@ jobs:
       matrix:
         include:
           - shard: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}').include[0].shard }}
-            runs-on: [self-hosted, macOS]
+            # Our Macs, or the one not paused (MACS_PAUSED): never a paused Mac.
+            runs-on: ${{ fromJSON(needs.shards.outputs.ours || '["self-hosted","macOS"]') }}
             where: again
     env: *shard-env
     permissions:
@@ -745,6 +749,7 @@ jobs:
           REPO: ${{ github.repository }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
           TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
+          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
         run: |
           scripts/mac-runner/pick-runner.sh upload >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
           cat reason.txt

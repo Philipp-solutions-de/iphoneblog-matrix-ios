@@ -39,6 +39,11 @@
 #                  Mac take the last shard of a full run (docs/mac-runner.md, "A helper Mac's
 #                  shard"); EVENT_NAME must be pull_request or workflow_dispatch (build.yml
 #                  keeps hand runs on main and tags away)
+#   MACS_PAUSED    the repository variable: Macs that take no job now, by label ("mac-studio";
+#                  Thorsten's switch, 2026-12-28: a game Game Mode does not see keeps the Mac
+#                  Studio's runner online). Their jobs go to the other Mac by its own label, never
+#                  to the shared `[self-hosted, macOS]`; with every Mac paused, to GitHub. The beta
+#                  never leaves the MacBook Pro for another Mac. Empty: as before.
 #   STATUS_TOKEN   a token that may read the repository's runners (Administration: read)
 #   RUNNERS_JSON   test hook: a file holding the API's answer instead of asking GitHub
 set -euo pipefail
@@ -47,9 +52,30 @@ hosted='"xcode-27"'
 mac='["self-hosted","macOS"]'
 first="${FIRST:-mbp}"
 second="${SECOND:-mac-studio}"
+read -r -a macs <<<"${MACS:-mbp mac-studio}"
+uploader="$first"   # the TestFlight upload's Mac: a pause never moves it to another one
+
+# A paused Mac drops out of the list; the first and second Macs are taken from what is left, and
+# the shared label names the one Mac left, or GitHub when none is.
+paused=" $(tr ',' ' ' <<<"${MACS_PAUSED:-}") "
+is_paused() { [[ "$paused" == *" $1 "* ]]; }
+left=()
+for m in "${macs[@]}"; do is_paused "$m" || left+=("$m"); done
+if (( ${#left[@]} < ${#macs[@]} )); then
+    macs=(${left[@]+"${left[@]}"})
+    is_paused "$first" && first="${macs[0]:-}"
+    if is_paused "$second" || [[ "$second" == "$first" ]]; then
+        second=""
+        for m in ${macs[@]+"${macs[@]}"}; do [[ "$m" == "$first" ]] || { second="$m"; break; }; done
+    fi
+    case "${#macs[@]}" in
+    0) mac="$hosted" ;;
+    1) mac="[\"self-hosted\",\"${macs[0]}\"]" ;;
+    esac
+    echo "paused (MACS_PAUSED):$paused; jobs for our Macs go to ${mac}" >&2
+fi
 first_on="[\"self-hosted\",\"$first\"]"
 second_on="[\"self-hosted\",\"$second\"]"
-read -r -a macs <<<"${MACS:-mbp mac-studio}"
 
 title() { # label → what the reason calls it
     case "$1" in mbp) echo "the MacBook Pro" ;; mac-studio) echo "the Mac Studio" ;; *) echo "the Mac $1" ;; esac
@@ -102,6 +128,7 @@ if [[ "${1:-}" == shards ]]; then
         done
         echo "matrix={\"include\":[$out]}"
         echo "helper=$helper"
+        echo "ours=$mac"   # our Macs' shared label, or the one Mac not paused (MACS_PAUSED)
     }
     if [[ "${WHERE:-}" != mac ]]; then
         echo "hosted: every shard on GitHub" >&2
@@ -145,17 +172,18 @@ if [[ "${1:-}" == upload ]]; then
     [[ -n "${STATUS_TOKEN:-}" || -n "${RUNNERS_JSON:-}" ]] ||
         upload "$hosted" "upload on GitHub's Mac: no MAC_RUNNER_STATUS_TOKEN, so the MacBook Pro's state is unknown"
     json="$(runners_json)" || upload "$hosted" "upload on GitHub's Mac: GitHub's runner API did not answer"
-    state="$(state_of "$first" "$json")"
-    if (( $(free_of "$first" "$json") > 0 )); then
-        upload "$first_on" "upload on $(title "$first"): $state"
+    ! is_paused "$uploader" || upload "$hosted" "upload on GitHub's Mac: $(title "$uploader") is paused (MACS_PAUSED)"
+    state="$(state_of "$uploader" "$json")"
+    if (( $(free_of "$uploader" "$json") > 0 )); then
+        upload "[\"self-hosted\",\"$uploader\"]" "upload on $(title "$uploader"): $state"
     fi
-    upload "$hosted" "upload on GitHub's Mac: $(title "$first") is $state, no instance free for it now"
+    upload "$hosted" "upload on GitHub's Mac: $(title "$uploader") is $state, no instance free for it now"
 fi
 
 testflight="$hosted"
 answer() { # where, runs-on, reason
     echo "$3" >&2
-    [[ "$testflight" == "$hosted" ]] || echo "TestFlight on $(title "$first")" >&2
+    [[ "$testflight" == "$hosted" ]] || echo "TestFlight on $(title "$uploader")" >&2
     echo "where=$1"; echo "runs-on=$2"; echo "testflight=$testflight"
     exit 0
 }
@@ -180,14 +208,15 @@ json="$(runners_json)" || answer hosted "$hosted" "hosted: GitHub's runner API d
 # back to GitHub's Mac when the Mac cannot sign. On 2026-12-04 codesign there answered
 # errSecInternalComponent (builds 510, 521): the Apple WWDR G3 intermediate was missing (setup.sh).
 if [[ "${TESTFLIGHT_ON_MAC:-}" == "on" ]]; then
-    [[ "$(state_of "$first" "$json")" != online* ]] || testflight="$first_on"
+    is_paused "$uploader" || [[ "$(state_of "$uploader" "$json")" != online* ]] ||
+        testflight="[\"self-hosted\",\"$uploader\"]"
 fi
 
 # While any Mac is online, busy or not, the run goes to the Macs and a queued job waits there
 # rather than on GitHub, where a run takes over 100 minutes. Only when no Mac is online does
 # GitHub take it.
 any_online=no seen=""
-for m in "${macs[@]}"; do
+for m in ${macs[@]+"${macs[@]}"}; do
     state="$(state_of "$m" "$json")"
     seen="${seen:+$seen, }$(title "$m") is $state"
     [[ "$state" != online* ]] || any_online=yes

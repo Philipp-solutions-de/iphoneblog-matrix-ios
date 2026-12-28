@@ -49,14 +49,16 @@ jobs:
         env:
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
           REPO: ${{ github.repository }}
+          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: a paused Mac takes no job
         run: |
           machines='[]'
           if [[ -n "$STATUS_TOKEN" ]]; then
             machines="$(curl -fsS -m 20 -H "Authorization: Bearer $STATUS_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/$REPO/actions/runners?per_page=100" |
-              jq -c '[.runners[] | select(.status == "online") | .labels[].name
-                      | select(. == "mbp" or . == "mac-studio")] | unique')"
+              jq -c --arg paused " ${MACS_PAUSED//,/ } " '[.runners[] | select(.status == "online") | .labels[].name
+                      | select(. == "mbp" or . == "mac-studio")
+                      | . as $label | select($paused | contains(" " + $label + " ") | not)] | unique')"
           fi
           echo "machines=$machines" >> "$GITHUB_OUTPUT"
           echo "Online Macs: $machines" >> "$GITHUB_STEP_SUMMARY"
