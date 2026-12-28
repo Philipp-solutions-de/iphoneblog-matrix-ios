@@ -120,6 +120,19 @@ final class ChatMissingRepliesTests: XCTestCase {
 
     // MARK: What may be read before the server has named the replies
 
+    /// The line about missing replies stands above the first one after the gap (ios#640).
+    func testTheLineStandsAtTheGap() {
+        let rows = [reply("root", 1), .line, reply("a", 2), .line, reply("c", 4), reply("d", 5), reply(nil, 6)]
+        let date = { Date(timeIntervalSince1970: $0) }
+        XCTAssertNil(Rule.afterGap(rows, root: "root", unknownBefore: nil, missing: []), "nothing is missing")
+        XCTAssertEqual(Rule.afterGap(rows, root: "root", unknownBefore: "c", missing: []), "c")
+        XCTAssertEqual(Rule.afterGap(rows, root: "root", unknownBefore: nil, missing: [date(4.5), date(3)]), "c", "the oldest gap")
+        XCTAssertEqual(Rule.afterGap(rows, root: "root", unknownBefore: "d", missing: [date(1.5)]), "a", "the upper one of two")
+        // The first message is no reply, and one on its way has no place yet.
+        XCTAssertEqual(Rule.afterGap(rows, root: "root", unknownBefore: nil, missing: [date(0)]), "a")
+        XCTAssertNil(Rule.afterGap(rows, root: "root", unknownBefore: nil, missing: [date(5.5)]), "nothing sent stands after it")
+    }
+
     private func hold(_ isIncomplete: Bool = true, reachedEnd: Bool = false, hasFailed: Bool = false, waited: Int = 1) -> ChatMissingRepliesRule.Hold {
         ChatMissingRepliesRule.hold(isIncomplete: isIncomplete, reachedEnd: reachedEnd, hasFailed: hasFailed, waited: .seconds(waited))
     }

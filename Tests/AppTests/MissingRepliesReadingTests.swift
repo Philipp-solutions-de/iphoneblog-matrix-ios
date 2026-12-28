@@ -60,6 +60,91 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 160, "the reader's own way to the end does not read")
     }
 
+    // MARK: The line that says so (ios#640)
+
+    private var line: ChatMissingRepliesLines.Line? { ChatMissingRepliesLines.shared.lines[place] }
+
+    /// Slow is not refused.
+    func testNoLineWhileTheServerIsOnlySlow() async {
+        server.answer = .silent
+        open(141...160, at: .end)
+        await rest()
+        XCTAssertNil(line)
+        server.answer = .names(1...160)
+        await until("the answer") { self.hold == .no }
+        await rest()
+        XCTAssertNil(line)
+    }
+
+    /// Nothing is missing, so nothing is said, whatever the server refuses.
+    func testNoLineInAThreadWithoutAGap() async {
+        server.answer = .refused
+        open(81...103, at: .end)
+        await until("the second refusal") { self.server.asked > 1 }
+        await rest()
+        XCTAssertNil(line)
+    }
+
+    /// Refused: the line at the gap. "Nochmal" asks at once and once, and changes nothing about what is read.
+    /// With the replies the line goes.
+    func testTheLineStaysUntilTheRepliesAreThere() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the line") { self.line == .init(above: "$141", isAsking: false) }
+        look()
+        XCTAssertEqual(hold, .cannotTell)
+
+        server.answer = .silent
+        let asked = server.asked
+        replies?.retry()
+        await until("the question") { self.line?.isAsking == true && self.server.asked > asked }
+        XCTAssertEqual(server.asked, asked + 1)
+        replies?.retry()
+        await rest()
+        XCTAssertEqual(server.asked, asked + 1, "asked again before the answer")
+        XCTAssertEqual(hold, .cannotTell, "\"Nochmal\" changes what may be read")
+        XCTAssertEqual(read, 0)
+
+        // The app's own tries go on.
+        server.answer = .refused
+        await until("the refusal") { self.line?.isAsking == false }
+        await until("a try by itself") { self.server.asked > asked + 1 }
+
+        // Reading on to the end brings nothing back.
+        upAndBack()
+        XCTAssertEqual(read, 160)
+        own.show(141...161)
+        XCTAssertEqual(line?.above, "$141", "the replies before are still missing")
+
+        server.answer = .names(1...161)
+        await until("no line") { self.line == nil }
+    }
+
+    /// Named, but refused: "Nochmal" gets them. The line goes with the last one missing.
+    func testTheLineStandsAboveTheReplyAfterAHole() async {
+        server.answer = .names(1...160)
+        server.refusesRows = true
+        open(Array(81...100) + Array(141...160), at: .end)
+        await until("the line") { self.line == .init(above: "$141", isAsking: false) }
+
+        server.refusesRows = false
+        server.holdsRows = true
+        replies?.retry()
+        await until("the replies on their way") { self.server.isLoadingRows }
+        XCTAssertEqual(line, .init(above: "$141", isAsking: true))
+        server.holdsRows = false
+        await until("no line") { self.line == nil }
+        XCTAssertEqual(shown, Array(81...160))
+    }
+
+    func testTheLineGoesWithTheThread() async {
+        server.answer = .refused
+        open(141...160, at: .notFound)
+        await until("the line") { self.line != nil }
+        replies?.close()
+        XCTAssertNil(line)
+    }
+
     /// A5: at the end, more come than fit, and only the last of them: to the first, unread.
     func testA5ToTheFirstOfThoseThatCame() async {
         open(81...100, at: .end)
@@ -313,12 +398,14 @@ final class MissingRepliesReadingTests: XCTestCase {
     /// The last replies, the newest ending at 500.
     private var rows: [ChatVisitRule.Row] { shown.suffix(12).reversed().enumerated().map { .init(id: "$\($1)", bottom: 500 - CGFloat($0) * 40) } }
 
-    private func open(_ numbers: ClosedRange<Int>, at start: ChatReadStart.Start) {
+    private func open(_ numbers: ClosedRange<Int>, at start: ChatReadStart.Start) { open(Array(numbers), at: start) }
+
+    private func open(_ numbers: [Int], at start: ChatReadStart.Start) {
         own.show(numbers)
         ChatVisits.shared.open(place, start: start)
         let server = server
         replies = ChatMissingReplies(roomID: room, root: root, own: own) { _ in
-            Around(server)
+            server.refusesRows ? nil : Around(server)
         }
     }
 
@@ -379,6 +466,8 @@ private final class Server {
     /// The rows of the missing replies are on their way until this is false.
     var holdsRows = false
     private(set) var isLoadingRows = false
+    /// It names the replies and gives none of them.
+    var refusesRows = false
     let rows = Provider()
 
     func list() async -> ChatThreadActivity.Fetched? {
@@ -435,7 +524,7 @@ private extension TimelineItemProxy {
 private final class Provider: TimelineItemProviderProtocol {
     private let items = CurrentValueSubject<[TimelineItemProxy], Never>([])
 
-    func show(_ numbers: ClosedRange<Int>) { items.send(numbers.map(TimelineItemProxy.reply)) }
+    func show(_ numbers: some Sequence<Int>) { items.send(numbers.map(TimelineItemProxy.reply)) }
 
     var updatePublisher: AnyPublisher<([TimelineItemProxy], TimelinePaginationState), Never> {
         items.map { ($0, .initial) }.eraseToAnyPublisher()

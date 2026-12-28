@@ -455,6 +455,12 @@ stays new; when the banner goes, `ChatVisit` looks again. The banner never slide
 send button and took its tap. The app hands the view in (`ChatComposerNotice.view`); while such a field is on screen `MainView` shows no banner above the tab
 bar. On the iPad a thread beside its room has the banner, the room does not (`chatNoticeIsBeside`).
 
+**A thread says that the server refuses its older replies** (ios#640). "Ältere Antworten fehlen noch" with
+"Nochmal" stands above the first reply after the gap (`ChatMissingRepliesLine`,
+`Vendor/ElementX/Shim/ChatMissingReplies.swift`), only when replies are missing there and a request for them
+has failed: a slow answer shows nothing. "Nochmal" asks at once and is off while the server is asked; the
+app's own tries go on, and the line goes with the answer. It changes nothing about what counts as read.
+
 **The timeline shows no one else's read receipts:** no avatars under the newest message and no
 "Gelesen von" (Philip, 2026-11-20; the website shows none). The app's own receipts go out as
 before, public: Element X ties both to `sharePresence`, so only the display is cut
