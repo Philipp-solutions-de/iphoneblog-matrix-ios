@@ -460,6 +460,8 @@ bar. On the iPad a thread beside its room has the banner, the room does not (`ch
 `Vendor/ElementX/Shim/ChatMissingReplies.swift`), only when replies are missing there and a request for them
 has failed: a slow answer shows nothing. "Nochmal" asks at once and is off while the server is asked; the
 app's own tries go on, and the line goes with the answer. It changes nothing about what counts as read.
+Often only the newest reply is filled in, because the list of threads names it. Whether others are missing
+before it then says that list's count (`ChatNews.Thread.Counted`); without a count that settles it there is no line.
 
 **The timeline shows no one else's read receipts:** no avatars under the newest message and no
 "Gelesen von" (Philip, 2026-11-20; the website shows none). The app's own receipts go out as

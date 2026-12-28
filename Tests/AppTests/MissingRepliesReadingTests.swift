@@ -137,6 +137,65 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(shown, Array(81...160))
     }
 
+    /// As after a while away: the thread's own copy ends where it was read, the newest reply alone is
+    /// filled in, because the list of threads names it. That list counts, and the count says that more came.
+    func testTheLineStandsAboveTheOnlyReplyFilledIn() async {
+        marksKnow([(100, 100), (160, 160)])
+        server.rows.show([160])
+        server.answer = .refused
+        open(81...100, at: .notFound)
+        await until("the line") { self.line == .init(above: "$160", isAsking: false) }
+        XCTAssertEqual(shown, Array(81...100) + [160])
+        look()
+        XCTAssertEqual(hold, .cannotTell)
+        XCTAssertEqual(read, 0)
+
+        server.answer = .names(1...160)
+        await until("no line") { self.line == nil }
+        await until("the replies") { self.shown == Array(81...160) }
+    }
+
+    /// The one new reply is filled in, and nothing is missing.
+    func testNoLineAboveTheOnlyNewReply() async {
+        marksKnow([(100, 100), (101, 101)])
+        server.rows.show([101])
+        server.answer = .refused
+        open(81...100, at: .notFound)
+        await until("the second refusal") { self.shown.last == 101 && self.server.asked > 1 }
+        await rest()
+        XCTAssertNil(line)
+    }
+
+    /// Counted for the first time after the app's start: only a thread that is here from its first message
+    /// on says what is missing. In a longer one older replies may come by scrolling back.
+    func testTheFirstCountSaysItWhereTheThreadIsHereFromTheStart() async {
+        marksKnow([(60, 160)])
+        server.rows.show([160])
+        server.answer = .refused
+        open([0, 99, 100], at: .notFound)
+        await until("the line") { self.line == .init(above: "$160", isAsking: false) }
+    }
+
+    func testNoLineAfterTheFirstCountOfALongerThread() async {
+        marksKnow([(160, 160)])
+        server.rows.show([160])
+        server.answer = .refused
+        open(81...100, at: .notFound)
+        await until("the second refusal") { self.shown.last == 160 && self.server.asked > 1 }
+        await rest()
+        XCTAssertNil(line, "nobody knows whether one is missing")
+    }
+
+    /// The sync brought all of a thread's replies, only its first message is not here: that is no reply.
+    func testNoLineWhenOnlyTheFirstMessageIsMissing() async {
+        marksKnow([(3, 143)])
+        server.answer = .refused
+        open(141...143, at: .notFound)
+        await until("the second refusal") { self.server.asked > 1 }
+        await rest()
+        XCTAssertNil(line)
+    }
+
     func testTheLineGoesWithTheThread() async {
         server.answer = .refused
         open(141...160, at: .notFound)
@@ -388,6 +447,23 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(ChatNewsStore.shared.opening(roomID: room, root: root), .end)
     }
 
+    /// What the list of threads said, one answer after the other: all replies, and the newest one's number.
+    private func marksKnow(_ answers: [(count: Int, newest: Int)]) {
+        let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
+                                     "origin_server_ts": 0, "content": ["membership": "join"]]
+        var feed = ChatNewsFeed(userID: "@me:test")
+        feed.setReadBase(Date(timeIntervalSince1970: 1))
+        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": [[String: Any]](), "required_state": [member]]]])
+        for answer in answers {
+            let time = Int(Reads.date(answer.newest).timeIntervalSince1970 * 1000)
+            let latest: [String: Any] = ["event_id": "$\(answer.newest)", "type": "m.room.message", "sender": "@anna:test", "origin_server_ts": time,
+                                         "content": ["msgtype": "m.text", "body": "Antwort", "m.relates_to": ["rel_type": "m.thread", "event_id": root]]]
+            _ = feed.threads(["chunk": [["event_id": root, "unsigned": ["m.relations": ["m.thread": ["count": answer.count, "latest_event": latest]]]]]], room: room)
+        }
+        ChatNewsStore.shared.show(feed, rooms: [room])
+        XCTAssertEqual(ChatNewsStore.shared.rooms[room]?.threads.first?.counted?.replies, answers.last?.count)
+    }
+
     // MARK: The screen
 
     private var rule: ChatVisitRule? { ChatVisits.shared.visits[place]?.rule }
@@ -507,7 +583,9 @@ private final class Reads: ChatReadStateProviding {
 
 private extension TimelineItemProxy {
     static func reply(_ number: Int) -> TimelineItemProxy {
-        let item = EventTimelineItem(isRemote: true, eventOrTransactionId: .eventId(eventId: "$\(number)"), sender: "@anna:test", senderProfile: .pending,
+        // 0 is the thread's first message.
+        let id = number == 0 ? "$root" : "$\(number)"
+        let item = EventTimelineItem(isRemote: true, eventOrTransactionId: .eventId(eventId: id), sender: "@anna:test", senderProfile: .pending,
                                      forwarder: nil, forwarderProfile: nil, isOwn: false, isEditable: false, content: .callInvite, reactions: [],
                                      eventTypeRaw: nil, timestamp: Timestamp(Reads.date(number).timeIntervalSince1970 * 1000), localSendState: nil,
                                      editSendState: nil, redactionSendState: nil, redactionReason: nil, localCreatedAt: nil, readReceipts: [:],

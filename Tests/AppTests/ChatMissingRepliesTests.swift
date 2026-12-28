@@ -133,6 +133,20 @@ final class ChatMissingRepliesTests: XCTestCase {
         XCTAssertNil(Rule.afterGap(rows, root: "root", unknownBefore: nil, missing: [date(5.5)]), "nothing sent stands after it")
     }
 
+    func testTheServersCountSaysWhetherRepliesAreMissing() {
+        func isShort(_ shown: Int, newest: TimeInterval = 9, root: Bool = true, counted: Int?, latest: TimeInterval = 9, short: Bool = false) -> Bool? {
+            Rule.isShort(shown: shown, newest: Date(timeIntervalSince1970: newest), hasRoot: root,
+                         counted: counted.map { .init(replies: $0, latest: Date(timeIntervalSince1970: latest), isShort: short) })
+        }
+        XCTAssertNil(isShort(2, counted: nil), "not counted")
+        XCTAssertEqual(isShort(2, counted: 81), true)
+        XCTAssertEqual(isShort(2, counted: 2), false, "one new reply, and it is here")
+        XCTAssertNil(isShort(20, root: false, counted: 200), "older ones come by scrolling back")
+        XCTAssertEqual(isShort(20, root: false, counted: 200, short: true), true)
+        XCTAssertNil(isShort(20, root: false, counted: 5, latest: 3), "counted before they came")
+        XCTAssertEqual(isShort(200, root: false, counted: 200, short: true), false, "all of them are here by now")
+    }
+
     private func hold(_ isIncomplete: Bool = true, reachedEnd: Bool = false, hasFailed: Bool = false, waited: Int = 1) -> ChatMissingRepliesRule.Hold {
         ChatMissingRepliesRule.hold(isIncomplete: isIncomplete, reachedEnd: reachedEnd, hasFailed: hasFailed, waited: .seconds(waited))
     }

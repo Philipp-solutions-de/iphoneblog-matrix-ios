@@ -96,10 +96,27 @@ public nonisolated struct ChatNews: Sendable {
         /// Replies may be missing among those not read: only the newest is known, from the list of
         /// threads. It settles the dot; not the number, nor where the thread opens.
         public var isPartial: Bool
+        /// What the server's list of threads said of it last.
+        public var counted: Counted?
+
+        public nonisolated struct Counted: Equatable, Sendable {
+            /// All its replies, and when the newest of them was written.
+            public var replies: Int
+            public var latest: Date
+            /// More came since the list before than the replies known here: some are missing for certain,
+            /// where `isPartial` says that they may be.
+            public var isShort: Bool
+
+            public init(replies: Int, latest: Date, isShort: Bool = false) {
+                self.replies = replies
+                self.latest = latest
+                self.isShort = isShort
+            }
+        }
 
         public init(root: String, replies: [Post], isMarkedUnread: Bool = false,
                     step: ChatSteps.ThreadStep = .init(step: .normal, throughRoom: false), own: ChatStep = .normal,
-                    serverCount: Int? = nil, isPartial: Bool = false) {
+                    serverCount: Int? = nil, isPartial: Bool = false, counted: Counted? = nil) {
             self.root = root
             self.replies = replies
             self.isMarkedUnread = isMarkedUnread
@@ -107,6 +124,7 @@ public nonisolated struct ChatNews: Sendable {
             self.own = own
             self.serverCount = serverCount
             self.isPartial = isPartial
+            self.counted = counted
         }
     }
 

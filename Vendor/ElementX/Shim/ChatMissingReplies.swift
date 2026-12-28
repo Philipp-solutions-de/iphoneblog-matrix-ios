@@ -98,6 +98,17 @@ public nonisolated enum ChatMissingRepliesRule {
         return nil
     }
 
+    /// Whether replies are missing for certain, by the server's count of them; nil when that does not say.
+    /// - Parameters:
+    ///   - shown: how many replies the thread has here, and when the newest of them was written.
+    ///   - hasRoot: the thread is here from its first message on: nothing comes by scrolling back.
+    public static func isShort(shown: Int, newest: Date?, hasRoot: Bool, counted: ChatNews.Thread.Counted?) -> Bool? {
+        guard let counted else { return nil }
+        // Counted before the newest one came, it says nothing about those that came with it.
+        if counted.replies <= shown, newest.map({ $0 <= counted.latest }) ?? true { return false }
+        return counted.isShort || hasRoot && counted.replies > shown ? true : nil
+    }
+
     /// The replies the thread lacks, newest first. What is older than its oldest reply comes by
     /// scrolling back; once the root is there, nothing does. An empty thread is still loading.
     public static func missing(_ known: [Known], in own: [Row], root: String) -> [Known] {
@@ -399,13 +410,28 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
         ChatMissingRepliesLines.shared.show(line, in: place)
     }
 
-    /// The oldest reply here, when at least the thread's first message is missing before it. It stays so
-    /// when the reader reads on to the end: the replies before are still not here.
+    /// While the server has not named the replies: the oldest one here, when the thread's own copy begins
+    /// among new ones; else the oldest one filled in, when more are missing for certain. It stays so when
+    /// the reader reads on to the end: the replies before are still not here.
     private func firstAfterGap() -> String? {
-        let items = own.itemProxies
-        let first = items.lazy.compactMap { if case .event(let event) = $0 { event.id.eventID } else { nil } }.first
-        gap = !isAnswered && first != root && (beginsAmongNew(items) || gap == first) ? first : nil
+        gap = isAnswered ? nil : findGap()
         return gap
+    }
+
+    private func findGap() -> String? {
+        let items = own.itemProxies, ownIDs = Self.ids(items)
+        let shown = itemProxies.compactMap { item -> (id: String, date: Date)? in
+            guard case .event(let event) = item, let id = event.id.eventID, id != root else { return nil }
+            return (id, Self.date(event))
+        }
+        let counted = ChatNewsStore.shared.rooms[place.roomID]?.threads.first { $0.root == root }?.counted
+        let isShort = ChatMissingRepliesRule.isShort(shown: shown.count + here.withoutRow.count, newest: shown.map(\.date).max(),
+                                                     hasRoot: ownIDs.contains(root), counted: counted)
+        guard isShort != false else { return nil }
+        if !ownIDs.contains(root), let first = shown.first?.id, beginsAmongNew(items) || gap == first { return first }
+        // The marks knew it, not what lies before it.
+        let filled = shown.first { !ownIDs.contains($0.id) && before?.ids.contains($0.id) != true }?.id
+        return isShort == true || gap == filled ? filled : nil
     }
 
     /// The sync brought the last of many replies: a scroll from before says nothing about them.

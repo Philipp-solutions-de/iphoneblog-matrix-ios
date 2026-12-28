@@ -154,7 +154,7 @@ public nonisolated struct ChatNewsFeed {
     /// `/threads?include=all`.
     public mutating func threads(_ json: [String: Any], room id: String) -> [Need] {
         guard rooms[id] != nil else { return [] }
-        var listed: [(root: String, latest: Date, isWhole: Bool)] = []
+        var listed: [(root: String, latest: Date, count: Int?, isWhole: Bool)] = []
         for event in json["chunk"] as? [[String: Any]] ?? [] {
             let about = ((event["unsigned"] as? [String: Any])?["m.relations"] as? [String: Any])?["m.thread"] as? [String: Any]
             guard let root = event["event_id"] as? String, let latest = about?["latest_event"] as? [String: Any],
@@ -164,14 +164,21 @@ public nonisolated struct ChatNewsFeed {
             let isKnown = known?.isPartial == false && known?.replies.contains { $0.id == latest["event_id"] as? String } == true
                 && (holes[id] == nil || unlisted[id].map { date <= $0 } ?? true)
             add(latest, to: id, root: root)
-            listed.append((root, date, isKnown || about?["count"] as? Int == 1))
+            let count = about?["count"] as? Int
+            listed.append((root, date, count, isKnown || count == 1))
         }
         resolveTimes(id)
         guard let room = rooms[id].map(Self.beforeAnyJoin) else { return [] }
-        for (root, latest, isWhole) in listed {
+        for (root, latest, count, isWhole) in listed {
             guard let index = room.threads.firstIndex(where: { $0.root == root }) else { continue }
             let isUnread = latest > news.readDate(root: root, in: room)
             rooms[id]?.threads[index].isPartial = !isWhole && isUnread
+            rooms[id]?.threads[index].counted = count.map { count in
+                let thread = room.threads[index]
+                guard !isWhole, isUnread, let before = thread.counted else { return .init(replies: count, latest: latest) }
+                let known = thread.replies.filter { $0.kind == .message && !$0.isDeleted && $0.date > before.latest }.count
+                return .init(replies: count, latest: latest, isShort: before.isShort || count > before.replies + known)
+            }
         }
         guard let next = json["next_batch"] as? String else { unlisted[id] = nil; return [] }
         // Nothing older can be new: read by one receipt for all, before my join, or quiet for long.
@@ -206,6 +213,7 @@ public nonisolated struct ChatNewsFeed {
     private mutating func isComplete(_ id: String, _ root: String) {
         guard let index = rooms[id]?.threads.firstIndex(where: { $0.root == root }) else { return }
         rooms[id]?.threads[index].isPartial = false
+        rooms[id]?.threads[index].counted?.isShort = false
     }
 
     /// `/notifications?only=highlight`, the newest first.
