@@ -109,6 +109,7 @@ final class SessionNews {
                 self?.elsewhere.dotsChanged()
                 self?.showThreadsMark()
                 if let self { self.session.countsAsk.arrived(self.store.followedNews) }
+                Task { [weak self] in await self?.sender.marksChanged() }
             }
             .store(in: &watches)
         session.forYou.objectWillChange.receive(on: DispatchQueue.main)
@@ -173,6 +174,7 @@ final class SessionNews {
     func stop() {
         isStarted = false
         watches = []
+        sender.forgetStarts()
         retry?.cancel()
         loader.stop()
         invites.stop()
