@@ -296,9 +296,12 @@ added since. The checks: `scripts/test-tests-ran.sh`.
 
 With the repository variable `HELPER_SHARDS` set to `on` (Thorsten's switch; off otherwise), an
 idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes the
-last shard of a **pull request's** full run on our Macs. Never the build, a TestFlight upload, a
-smoke run, a hosted run, a fork's pull request, or a run of `main`, a tag or the nightly: a helper
-job that hangs in the queue must never hold main's concurrency group.
+last shard of a full run on our Macs: a pull request's, the nightly run's (its own concurrency
+group, `nightly-build-…`) or a hand run's on a branch. Never the build, a TestFlight upload, a
+smoke run, a hosted run, a fork's pull request, a push (`main`, tags, releases), the weekly run,
+or a hand run on `main` (it uploads without waiting for a helper): a helper job that hangs in
+the queue must never hold main's concurrency group. The nightly run's report counts the helper's
+shard like any other.
 
 - **Read rights only.** The shard runs in its own job, "Tests (N/4) on a helper Mac", with the
   test shard's own steps (a YAML alias, not a copy), `permissions: contents: read`, no secrets,

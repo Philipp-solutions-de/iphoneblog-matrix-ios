@@ -36,8 +36,9 @@
 #   WHERE          shards only: what "Pick a runner" answered (mac or hosted)
 #   SHARDS         shards only: their numbers as a JSON list, or how many (default 4)
 #   HELPER         shards only: "on" (the repository variable HELPER_SHARDS) lets an idle helper
-#                  Mac take the last shard of a pull request's full run (docs/mac-runner.md,
-#                  "A helper Mac's shard"); EVENT_NAME must be pull_request
+#                  Mac take the last shard of a full run (docs/mac-runner.md, "A helper Mac's
+#                  shard"); EVENT_NAME must be pull_request or workflow_dispatch (build.yml
+#                  keeps hand runs on main and tags away)
 #   STATUS_TOKEN   a token that may read the repository's runners (Administration: read)
 #   RUNNERS_JSON   test hook: a file holding the API's answer instead of asking GitHub
 set -euo pipefail
@@ -116,7 +117,7 @@ if [[ "${1:-}" == shards ]]; then
     # and idle and HELPER is on. Only a test shard: no build, no TestFlight, no smoke run that a
     # pull request waits on. Its runner carries only the label `helper`, named helper-<6 hex>.
     helper=0
-    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" == pull_request ]] && (( n >= 2 )); then
+    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" =~ ^(pull_request|workflow_dispatch)$ ]] && (( n >= 2 )); then
         helper="$(jq -r '[.runners[] | select((.name | test("^helper-[0-9a-f]{6}$")) and .status == "online" and (.busy | not))] | if length > 0 then 1 else 0 end' <<<"$json")"
     fi
     n_ours=$((n - helper))
