@@ -94,33 +94,82 @@ struct OneHubView: View {
         .background(Theme.background)
         .navigationTitle("#one")
         .navigationBarTitleDisplayMode(.inline)
-        // The root keeps a navigation bar, with "#one" in it. Hidden here and
-        // shown on the next screen, the bar made the back button jump to the screen's edge when a
-        // back swipe was let go (Philip, 2026-11-20); with a bar on both it moves as the system's.
-        .modifier(OneHubTitleBar())
         .task { await episodes.load() }
         .refreshable { await episodes.load() }
     }
 }
 
 /// "#one" large on the left, as Music and Podcasts name their tabs (Thorsten, 2026-12-04: design A),
-/// now on every tab (#200), here on the hub and on the iPad's Mediathek. Not `.tabTitle`: this
-/// title carries the debug menu. A title, not a button: no glass capsule behind it (iOS 26).
+/// now on every tab (#200), here on the hub. Not `.tabTitle`: this title carries the debug menu.
+///
+/// It stands in the navigation bar, as on every tab, except under a room: a bar belongs to no page, and a
+/// room has none, so it came over the whole width, over the room, as a back swipe began (hub#239). Under an
+/// open room the title is part of the hub's page, at the same place, and moves with it. Under every other
+/// page the bar stays: without it that page's back button jumped to the screen's edge when a back swipe was
+/// let go (Philip, 2026-11-20).
 struct OneHubTitleBar: ViewModifier {
+    /// The first page over the hub; nil: the hub is in front.
+    let page: Router.ChatRoute?
+    /// The iPad's Mediathek has no title.
+    let isWide: Bool
+    @State private var isUnderRoom = false
+    @State private var change: Task<Void, Never>?
+
+    private var inPage: Bool { !isWide && isUnderRoom }
+    private var inBar: Bool { !isWide && !isUnderRoom }
+
+    /// The title changes places only when nothing moves: under a room that covers the hub, and on the hub at
+    /// rest. As a page comes or goes, the bar's own change would show.
+    private func follow(from old: Router.ChatRoute?, to new: Router.ChatRoute?) {
+        change?.cancel()
+        guard old != new, new == nil || new == .chat else { return isUnderRoom = new == .chat }
+        change = Task {
+            // Longer than the system takes to slide a page in or out.
+            guard (try? await Task.sleep(for: .seconds(0.8))) != nil else { return }
+            isUnderRoom = new == .chat
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if inPage { OneHubTitle().modifier(OneHubTitlePlace()) }
+            }
+            .toolbar(inBar ? .visible : .hidden, for: .navigationBar)
+            .toolbar {
+                if inBar {
+                    if #available(iOS 26.0, *) {
+                        ToolbarItem(placement: .topBarLeading) { OneHubTitle() }.sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarLeading) { OneHubTitle() }
+                    }
+                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                }
+            }
+            .onChange(of: page, initial: true) { follow(from: $0, to: $1) }
+    }
+}
+
+/// The title in the page, where the system's bar has it: that is 44 points high, and since iOS 26 has 10
+/// more below its items.
+private struct OneHubTitlePlace: ViewModifier {
+    private var below: CGFloat { if #available(iOS 26.0, *) { 10 } else { 0 } }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.bottom, below)
+            .background(Theme.background.ignoresSafeArea(edges: .top))
+    }
+}
+
+private struct OneHubTitle: View {
     #if DEBUG
     @AppStorage(CoverFlowStyle.key) private var coverflowStyle = CoverFlowStyle.standard.rawValue
     #endif
 
-    func body(content: Content) -> some View {
-        content.toolbar {
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarLeading) { title }.sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarLeading) { title }
-            }
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-        }
-    }
+    var body: some View { title }
 
     private var title: some View {
         // The one red word in the tab (Thorsten, 2026-12-04): everything else is teal.
