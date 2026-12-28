@@ -140,7 +140,7 @@ SHARD_NUMBERS="[1]" shards "[$mbp]"    "smoke, both idle"         WHERE=mac SHAR
 SHARD_NUMBERS="[1]" shards "[$studio]" "smoke, MBP one busy"      WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-busy.json"
 SHARD_NUMBERS="[1]" shards "[$any]"    "smoke, MBP one busy, Studio offline" WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/busy-off.json"
 SHARD_NUMBERS="[1]" shards "[$gh]"   "smoke, hosted"          WHERE=hosted SHARDS="[1]" RUNNERS_JSON="$tmp/both-idle.json"
-helper='["self-hosted","helper"]'
+helper='["helper"]'
 shards "[$mbp,$studio,$any,$helper]" "helper idle, HELPER on: the last shard"  WHERE=mac HELPER=on EVENT_NAME=pull_request RUNNERS_JSON="$tmp/helper-idle.json"
 shards "[$mbp,$studio,$any,$any]"    "helper idle, HELPER off: none"           WHERE=mac RUNNERS_JSON="$tmp/helper-idle.json"
 shards "[$mbp,$studio,$any,$any]"    "push to main: never a helper"            WHERE=mac HELPER=on EVENT_NAME=push RUNNERS_JSON="$tmp/helper-idle.json"

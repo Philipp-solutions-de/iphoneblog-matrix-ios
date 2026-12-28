@@ -93,7 +93,7 @@ if [[ "${1:-}" == shards ]]; then
         # A helper Mac's shard goes to `helper=` instead: its own job, without write rights.
         local i=0 out="" r helper=""
         for r in "$@"; do
-            if [[ "$r" == '["self-hosted","helper"]' ]]; then
+            if [[ "$r" == '["helper"]' ]]; then
                 helper="{\"include\":[{\"shard\":${numbers[$i]},\"runs-on\":$r,\"where\":\"helper\"}]}"
             else
                 out="${out:+$out,}{\"shard\":${numbers[$i]},\"runs-on\":$r}"
@@ -128,7 +128,10 @@ if [[ "${1:-}" == shards ]]; then
     echo "mac: simulator slot free: $(title "$first") $here, $(title "$second") $there; $((n_ours - here - there)) shard(s) to the first free instance on either Mac" >&2
     matrix $(for i in $(seq 1 "$n"); do
         if (( i <= here )); then echo "$first_on"; elif (( i <= here + there )); then echo "$second_on"
-        elif (( i > n_ours )); then echo '["self-hosted","helper"]'; else echo "$mac"; fi
+        # `helper` alone: a helper Mac carries only that label, not self-hosted or macOS, so
+        # none of our other Mac jobs can land there (2026-12-28: asked with self-hosted, the
+        # trial run's shard found no runner).
+        elif (( i > n_ours )); then echo '["helper"]'; else echo "$mac"; fi
     done)
     exit 0
 fi
