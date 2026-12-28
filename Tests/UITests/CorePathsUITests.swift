@@ -20,8 +20,14 @@ final class CorePathsUITests: XCTestCase {
         out.terminate()
     }
 
-    /// Types into a field once it has the keyboard. A tap on the password field right after the
-    /// name can land while the AutoFill bar is still settling, and the text then goes nowhere.
+    /// Types into a field once it has the keyboard. Why more than one tap: in the first local run
+    /// (28 Dec) the screen recording shows the sign-in sheet moving up by about 18 points when iOS's
+    /// "Passwords" bar appears above the keyboard, a moment after the first letters of the name.
+    /// The tap on the password field fell into that move and hit the gap between the fields; the
+    /// name field kept the keyboard. Nothing lay over the field and the view was not rebuilt. A
+    /// person taps where the field is once it has moved, so this is the test's timing, not the
+    /// app's. The form shows only on servers without the blog sign-in (test servers); the App
+    /// Store app signs in in the browser.
     private func type(_ text: String, into field: XCUIElement) {
         let focused = NSPredicate(format: "hasKeyboardFocus == true")
         for _ in 0..<3 where !focused.evaluate(with: field) {
