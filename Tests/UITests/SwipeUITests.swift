@@ -229,6 +229,65 @@ final class SwipeUITests: XCTestCase {
         }
     }
 
+    /// The first button starts at the left edge of the message column, as in Apple Mail, and the whole
+    /// row moves, the sender's name too (hub#210): in the channel and inside a thread, in light and
+    /// dark; on an iPad beside the sidebar, held upright and sideways.
+    func testTheSwipesButtonsStartAtTheColumnsEdge() throws {
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
+        defer { me.signOut(); other.signOut() }
+        try? other.join(room)
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try other.send("Randthread \(stamp)", in: room)
+        // Two people in turn: each message shows its sender's name.
+        for (place, thread) in [("Thread", root), ("Raum", nil)] {
+            _ = try me.send("Davor \(place) \(stamp)", in: room, thread: thread)
+            let event = try other.send("Rand \(place) \(stamp): Der Knopf beginnt am linken Rand, wie in Mail.", in: room, thread: thread)
+            _ = try other.react("👍", to: event, in: room)
+        }
+
+        for appearance in ["light", "dark"] {
+            for (place, start) in [("Thread", ["IPHONEBLOG_START_THREAD": "\(room)|\(root)"]), ("Raum", ["IPHONEBLOG_START_ROOM": room])] {
+                let app = TestApp.launch(start.merging(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_APPEARANCE": appearance]) { $1 })
+                if place == "Thread" { try waitForTheThread(app, last: "Rand Raum \(stamp)") }
+                for side in pad ? [UIDeviceOrientation.portrait, .landscapeLeft] : [.portrait] {
+                    XCUIDevice.shared.orientation = side
+                    let name = "\(place)-\(appearance)\(side == .portrait ? "" : "-quer")"
+                    let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Rand \(place) \(stamp)")).firstMatch
+                    XCTAssertTrue(row.waitForExistence(timeout: 120), "\(name): the message is not on screen")
+                    sleep(3)
+                    let before = row.frame
+                    let middle = CGPoint(x: before.midX, y: before.midY)
+                    let column = try XCTUnwrap(app.tables.allElementsBoundByIndex.map(\.frame).first { $0.contains(middle) }, "\(name): no list around the message")
+                    // The name on the message's own row: the lowest one above it.
+                    let names = app.descendants(matching: .any).matching(identifier: "row.senderName").allElementsBoundByIndex
+                    let sender = try XCTUnwrap(names.filter { column.contains($0.frame) && $0.frame.minY < before.midY }.max { $0.frame.minY < $1.frame.minY },
+                                               "\(name): no sender's name on the row")
+                    let senderBefore = sender.frame.minX
+
+                    let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+                    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: place == "Thread" ? 90 : 150, dy: 0)),
+                               withVelocity: .slow, thenHoldForDuration: 0.05)
+                    let first = place == "Thread" ? quoteButton(app) : threadButton(app)
+                    XCTAssertTrue(first.waitForExistence(timeout: 5), "\(name): a short swipe left no button")
+                    sleep(1)
+                    attach(app, "swipe-edge-\(name)")
+                    print("D210 \(name) column \(column) first \(first.frame) quote \(quoteButton(app).frame) row \(before) -> \(row.frame) sender \(senderBefore) -> \(sender.frame.minX)")
+                    XCTAssertEqual(first.frame.minX, column.minX, accuracy: 1.5, "\(name): the first button does not start at the column's edge")
+                    XCTAssertGreaterThan(sender.frame.minX, senderBefore + 50, "\(name): the sender's name did not move with the row")
+                    XCTAssertLessThan(quoteButton(app).frame.maxX, sender.frame.minX, "\(name): a button lies over the row")
+                    app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: quoteButton(app).frame.maxX + 90, dy: first.frame.midY)).tap()
+                    XCTAssertTrue(first.waitForNonExistence(timeout: 5), "\(name): a tap did not close the row")
+                }
+                XCUIDevice.shared.orientation = .portrait
+                app.terminate()
+            }
+        }
+    }
+
     func testSwipeLeftOffersReactions() throws {
         let (app, row) = try openChannel()
         swipe(app, on: row, from: 0.9, by: -0.6)

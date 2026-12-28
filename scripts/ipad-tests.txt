@@ -95,6 +95,8 @@ OfflineThreadUITests/testWithoutANetworkAndWithoutKnownThreadsTheListSaysSo
 SwipeUITests/testSwipeRightOpensTheThread
 SwipeUITests/testSwipeRightQuotesInsideAThread
 SwipeUITests/testSwipeButtonsLeaveTheReactionsFree
+# Its buttons start at the message column's edge, beside the sidebar (hub#210)
+SwipeUITests/testTheSwipesButtonsStartAtTheColumnsEdge
 DirectMessagesUITests/testASwipeFromTheCardsEdgeLeadsBackToTheList
 
 # The green dot: at messages without moving a row, on a person's card, nothing where the server says no (hub#237)

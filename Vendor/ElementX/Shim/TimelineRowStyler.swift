@@ -20,6 +20,8 @@ struct TimelineItemRowStylerView<Content: View>: View {
     @State private var taps = ChatRowTaps()
     /// Where the reaction button is, for its popover (Shim/QuickReactions.swift).
     @State private var reactButtonFrame = CGRect.zero
+    /// The message recognises the swipe, the row moves (Shim/MessageSwipe.swift).
+    @State private var swipe = MessageSwipeLink()
 
     let timelineItem: EventBasedTimelineItemProtocol
     let adjustedDeliveryStatus: TimelineItemDeliveryStatus?
@@ -140,6 +142,18 @@ struct TimelineItemRowStylerView<Content: View>: View {
             .padding(.horizontal, style.metrics.page)
             .padding(.top, showsSender ? style.metrics.groupSpacing : style.metrics.messageSpacing)
             .padding(.bottom, 2)
+            // Right: open the thread or quote (swipeActions); left: the message's menu with its
+            // reaction bar (Alex's request). The whole row moves, so the buttons start at the edge of
+            // the message column, as in Apple Mail (hub#210), and never lie over a reaction (hub#240).
+            // MessageSwipe keeps the screen's left edge free for swipe-back.
+            .messageSwipe(swipe, isEnabled: { isSwipeable }, rightActions: { swipeActions }) {
+                CompoundIcon(\.reactionAdd)
+                    .foregroundColor(style.colors.ink2)
+                    .accessibilityHidden(true)
+                    .padding(.trailing, style.metrics.page)
+            } swipedLeft: {
+                context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
+            }
             // A message the reader jumped to, and each new one, lights up once (ChatJump, ChatVisit).
             // Element X's lasting green band read as a status.
             .modifier(ChatJumpFlash(eventID: timelineItem.id.eventID, list: ObjectIdentifier(context)))
@@ -266,26 +280,15 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
-    /// The message with what hangs under it, its reactions and its thread's card: they move together,
-    /// so the swipe's buttons, taller than a short message, never lie over them (hub#240).
+    private var isSwipeable: Bool { !isMessageSelectionActive && timelineItem.canBeRepliedTo }
+
+    /// The message with what hangs under it, its reactions and its thread's card: a swipe starts on each.
     private var swipedMessage: some View {
         VStack(alignment: .leading, spacing: 4) {
             messageWithActions
             supplements
         }
-        // Right: open the thread or quote (swipeActions); left: the message's menu with its
-        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
-        // swipe-back.
-        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
-                      rightActions: { swipeActions },
-                      // Up to the sender's name, not over it, or into the space above a follow-up message.
-                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
-            CompoundIcon(\.reactionAdd)
-                .foregroundColor(style.colors.ink2)
-                .accessibilityHidden(true)
-        } swipedLeft: {
-            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
-        }
+        .messageSwipePan(swipe, isEnabled: { isSwipeable })
     }
 
     private var messageWithActions: some View {

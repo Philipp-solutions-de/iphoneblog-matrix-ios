@@ -14,6 +14,10 @@
 // the icons and buttons fade in over it.
 // The swipe takes the whole row width, also the empty space beside a short message (approved
 // 2026-11-20); taps and the long press stay on the message itself.
+// Two views share the work (hub#210): the message recognises the pan (messageSwipePan), the whole
+// row moves (messageSwipe), picture and name too, and its buttons fill the gap from the edge of
+// the message column, as in Mail. The pan needs a frame as wide as the row; on the row itself that
+// frame made every element in it, a quote's for example, as wide as the screen for VoiceOver.
 
 import Compound
 import SwiftUI
@@ -30,6 +34,14 @@ struct MessageSwipeAction: Identifiable {
     let width: CGFloat
     let run: () -> Void
 }
+
+/// Leads the message's pan to its row.
+final class MessageSwipeLink {
+    fileprivate var handle: ((UIPanGestureRecognizer, CGPoint) -> Void)?
+}
+
+/// The row's own space, in which the pan says where the finger is.
+private nonisolated let messageSwipeRow = "messageSwipe.row"
 
 struct MessageSwipe<Trailing: View>: ViewModifier {
     private let actionThreshold = 50.0
@@ -51,12 +63,11 @@ struct MessageSwipe<Trailing: View>: ViewModifier {
     @RowState private var openAt: CGFloat?
     private let feedback = UIImpactFeedbackGenerator(style: .medium)
 
+    let link: MessageSwipeLink
     let isEnabled: () -> Bool
     /// The first is the one a full swipe runs; none, and the row does not move right. Asked for
     /// only while the row is swiped or open.
     let rightActions: () -> [MessageSwipeAction]
-    /// How far the buttons may reach above a message too low for them.
-    let roomAbove: CGFloat
     let trailing: () -> Trailing
     let swipedLeft: () -> Void
 
@@ -65,16 +76,14 @@ struct MessageSwipe<Trailing: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         let xOffset = xOffset
-        content
-            // Full width for the pan alone: the message's own tap and long press sit inside, on
-            // its own area, so a tap beside a short message still does nothing.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            // While open, a tap on the message closes the row instead of opening the thread.
+        link.handle = handle
+        return content
+            // While open, a tap on the row closes it instead of opening the thread; a swipe back too.
             .overlay {
                 if openAt != nil {
                     Color.clear.contentShape(Rectangle())
                         .onTapGesture { MessageSwipeOpenRow.shared.close() }
+                        .modifier(MessageSwipePan(link: link, isEnabled: isEnabled))
                         .accessibilityHidden(true)
                 }
             }
@@ -85,29 +94,27 @@ struct MessageSwipe<Trailing: View>: ViewModifier {
                     buttons(rightActions(), xOffset: xOffset).animation(spring, value: xOffset)
                 }
             }
+            // Nothing over a row at rest: a view waiting there, even an invisible one, gives every
+            // element in the row the row's frame for VoiceOver (ChatJumpFlash saw the same).
             .overlay(alignment: .trailing) {
-                trailing()
-                    .frame(maxWidth: labelWidth)
-                    .opacity(max(0, -xOffset) / actionThreshold)
-                    .offset(x: reduceMotion ? 0 : labelWidth - min(max(0, -xOffset), labelWidth))
+                if xOffset < 0 {
+                    trailing()
+                        .frame(maxWidth: labelWidth)
+                        .opacity(-xOffset / actionThreshold)
+                        .offset(x: reduceMotion ? 0 : labelWidth - min(-xOffset, labelWidth))
+                }
             }
-            // The buttons are taller than a one-line message: over the name above it.
-            .zIndex(xOffset > 0 ? 1 : 0)
-            .gesture(HorizontalPan(edgeMargin: horizontalPanEdgeMargin, isEnabled: isEnabled) { pan, location in
-                handle(pan, at: location)
-            })
+            .coordinateSpace(.named(messageSwipeRow))
     }
 
     private func buttons(_ actions: [MessageSwipeAction], xOffset: CGFloat) -> some View {
         let reveal = reveal(actions)
         return GeometryReader { proxy in
-            let frame = MessageSwipeMath.buttonFrame(rowHeight: proxy.size.height, touchY: drag?.touchY ?? openAt ?? 0, roomAbove: roomAbove)
             MessageSwipeButtons(actions: actions,
-                                width: (reduceMotion ? reveal : xOffset) - MessageSwipeMath.gap,
+                                width: reduceMotion ? reveal : xOffset,
+                                labelY: MessageSwipeMath.labelY(rowHeight: proxy.size.height, touchY: drag?.touchY ?? openAt ?? 0),
                                 isFull: drag?.passedThreshold == true)
-                .frame(height: frame.height)
                 .opacity(reduceMotion ? min(1, xOffset / reveal) : 1)
-                .offset(y: frame.minY)
         }
     }
 
@@ -153,16 +160,35 @@ struct MessageSwipe<Trailing: View>: ViewModifier {
     }
 }
 
-/// The right swipe's buttons in the gap the message leaves. The first grows with the gap, and
-/// takes all of it once letting go would run it, as in Mail.
+/// The message's part: it recognises the pan, over the row's full width.
+private struct MessageSwipePan: ViewModifier {
+    let link: MessageSwipeLink
+    let isEnabled: () -> Bool
+
+    func body(content: Content) -> some View {
+        content
+            // Full width for the pan alone: the message's own tap and long press sit inside, on
+            // its own area, so a tap beside a short message still does nothing.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(HorizontalPan(edgeMargin: horizontalPanEdgeMargin, space: .named(messageSwipeRow), isEnabled: isEnabled) { pan, location in
+                link.handle?(pan, location)
+            })
+    }
+}
+
+/// The right swipe's buttons in the gap the row leaves, from the column's edge and as tall as the
+/// row. The first grows with the gap, and takes all of it once letting go would run it, as in Mail.
 private struct MessageSwipeButtons: View {
     let actions: [MessageSwipeAction]
     let width: CGFloat
+    /// The words stand where the finger is, also on a message taller than the screen.
+    let labelY: CGFloat
     let isFull: Bool
 
     var body: some View {
-        let others = actions.dropFirst().reduce(0) { $0 + $1.width + MessageSwipeMath.spacing }
-        HStack(spacing: MessageSwipeMath.spacing) {
+        let others = actions.dropFirst().reduce(0) { $0 + $1.width }
+        HStack(spacing: 0) {
             ForEach(isFull ? Array(actions.prefix(1)) : actions) { action in
                 Button {
                     MessageSwipeOpenRow.shared.close()
@@ -175,9 +201,11 @@ private struct MessageSwipeButtons: View {
                     .dynamicTypeSize(.large) // the button keeps its size
                     .fixedSize()
                     .foregroundStyle(.white)
+                    .frame(height: MessageSwipeMath.label)
+                    .padding(.top, labelY - MessageSwipeMath.label / 2)
                     .frame(width: action.id == actions[0].id ? max(action.width, width - (isFull ? 0 : others)) : action.width)
-                    .frame(maxHeight: .infinity)
-                    .background(action.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(action.color)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -225,9 +253,8 @@ nonisolated enum MessageSwipeMath {
     /// Letting go of a right swipe runs the first action, leaves the row open, or closes it.
     enum Outcome { case full, open, closed }
 
-    /// Between two buttons, and between the last one and the message.
-    static let spacing: CGFloat = 6
-    static let gap: CGFloat = 8
+    /// The height of a button's icon and word.
+    static let label: CGFloat = 36
     /// Half of a wide iPad row would be too far for a full swipe.
     static let widestRow: CGFloat = 480
 
@@ -242,7 +269,7 @@ nonisolated enum MessageSwipeMath {
 
     /// The gap an open row leaves for buttons of these widths.
     static func reveal(widths: [CGFloat]) -> CGFloat {
-        widths.isEmpty ? 0 : widths.reduce(0, +) + CGFloat(widths.count - 1) * spacing + gap
+        widths.reduce(0, +)
     }
 
     static func outcome(offset: CGFloat, width: CGFloat, reveal: CGFloat) -> Outcome {
@@ -253,23 +280,27 @@ nonisolated enum MessageSwipeMath {
         }
     }
 
-    /// The buttons' height and place on the message: as tall as it from 36 to 56 pt, at the finger
-    /// on a long message, and on a one-line message reaching up first, where the cell has room.
-    static func buttonFrame(rowHeight: CGFloat, touchY: CGFloat, roomAbove: CGFloat) -> (minY: CGFloat, height: CGFloat) {
-        let height = min(max(rowHeight, 36), 56)
-        guard rowHeight >= height else { return (-min(roomAbove, height - rowHeight), height) }
-        return (min(max(0, touchY - height / 2), rowHeight - height), height)
+    /// The middle of the buttons' words: at the finger, inside the row, and in a low row's middle.
+    static func labelY(rowHeight: CGFloat, touchY: CGFloat) -> CGFloat {
+        guard rowHeight > label else { return rowHeight / 2 }
+        return min(max(label / 2, touchY), rowHeight - label / 2)
     }
 }
 
 extension View {
-    func messageSwipe(isEnabled: @escaping () -> Bool,
+    /// On the row: it moves with the pan of `link`'s message.
+    func messageSwipe(_ link: MessageSwipeLink,
+                      isEnabled: @escaping () -> Bool,
                       rightActions: @escaping () -> [MessageSwipeAction],
-                      roomAbove: CGFloat,
                       trailing: @escaping () -> some View,
                       swipedLeft: @escaping () -> Void) -> some View {
-        modifier(MessageSwipe(isEnabled: isEnabled, rightActions: rightActions, roomAbove: roomAbove,
+        modifier(MessageSwipe(link: link, isEnabled: isEnabled, rightActions: rightActions,
                               trailing: trailing, swipedLeft: swipedLeft))
+    }
+
+    /// On the message inside that row: here a finger starts the swipe.
+    func messageSwipePan(_ link: MessageSwipeLink, isEnabled: @escaping () -> Bool) -> some View {
+        modifier(MessageSwipePan(link: link, isEnabled: isEnabled))
     }
 }
 
@@ -280,8 +311,10 @@ let horizontalPanEdgeMargin: CGFloat = 30
 /// Also the Threads list's swipe (ThreadRowSwipe).
 struct HorizontalPan: UIGestureRecognizerRepresentable {
     let edgeMargin: CGFloat
+    /// Where the finger's place is counted.
+    var space: NamedCoordinateSpace?
     let isEnabled: () -> Bool
-    /// The pan, and where the finger is in the row.
+    /// The pan, and where the finger is.
     let handle: (UIPanGestureRecognizer, CGPoint) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
@@ -295,7 +328,7 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        handle(recognizer, context.converter.localLocation)
+        handle(recognizer, space.map { context.converter.location(in: $0) } ?? context.converter.localLocation)
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
