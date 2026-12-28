@@ -8,6 +8,10 @@
 # and scripts/homeserver.sh's profiles, all without a real simulator or Synapse.
 #   scripts/mac-runner/test-simulator-slot.sh
 set -uo pipefail
+# GitHub sets CI=true on every runner, and session_slot_take takes no slot in CI: the checks of
+# a session's slot then all failed there and passed on a Mac (2026-12-26 to 28). The one check of
+# the CI case sets CI=true itself.
+unset CI
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 pids=()
