@@ -697,7 +697,7 @@ final class ChatVisit {
             .receive(on: DispatchQueue.main) // the inset is set while SwiftUI updates
             .sink { [weak self] _ in self?.look() }
         #if DEBUG
-        ChatRowTrace.start { [weak self] in
+        ChatRowTrace.start(table: { [weak self] in self?.tableView }) { [weak self] in
             guard let self, let tableView = self.tableView else { return nil }
             return tableView.visibleCells.compactMap { cell in
                 tableView.indexPath(for: cell).flatMap { self.item($0)?.identifier.eventID }.map { ($0, cell) }

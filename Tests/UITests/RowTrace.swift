@@ -8,6 +8,12 @@ struct RowTrace {
     /// Grows whenever a row moves.
     var size: UInt64 { (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0 }
 
+    /// The last places of the chat lists themselves (height, offset, insets, frame), for a failure message.
+    func lists(_ count: Int = 3) -> String {
+        let lines = ((try? String(contentsOfFile: path + ".list", encoding: .utf8)) ?? "").split(separator: "\n")
+        return lines.isEmpty ? "no list was built" : lines.suffix(count).joined(separator: " | ")
+    }
+
     /// How long each row rested in view, at its longest, in milliseconds: its middle between the bars, and
     /// not moving. A row that never was in view is not there.
     func longestRest(from top: CGFloat, to bottom: CGFloat, now: Date = .now) -> [String: Int] {
