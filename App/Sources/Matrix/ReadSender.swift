@@ -49,6 +49,21 @@ final class ReadSender {
         await during { await carryOut(reading, roomID: roomID, date: date, newest: newest, isPrivate: isPrivate) }
     }
 
+    /// What only the server counts (hub#205): a receipt on the newest message of a room's own (`root`
+    /// nil) or of a thread. The server says which one that is. The store can be behind the count
+    /// (ios#636): the newest it knows is then read already, or is an older one, and the number stays.
+    /// - Parameter newest: asks the server; nil when it does not answer, or there is no message.
+    /// - Returns: false when nobody could say what to read up to.
+    func readCounted(roomID: String, root: String?, newest: () async -> (eventID: String, date: Date)?) async -> Bool {
+        guard let newest = await newest() else { return false }
+        if let root {
+            await read(.thread(root), roomID: roomID, newest: newest)
+        } else {
+            await read(.seen(newest.eventID, root: nil), roomID: roomID, date: newest.date)
+        }
+        return true
+    }
+
     /// The room (`root` nil) or a thread is about to come off Stumm (C61). Returns once it is read
     /// here; the receipts go out meanwhile.
     func offStumm(roomID: String, root: String?) async {

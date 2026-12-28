@@ -270,6 +270,59 @@ final class ReadSenderTests: XCTestCase {
         XCTAssertEqual(log, ["begin 0", "end 1"])
     }
 
+    // MARK: What only the server counts (hub#205), with a store that is behind it (ios#636)
+
+    /// All the store knows is read, and the server counts $40, which the store has not heard of.
+    func testACountedRoomIsReadUpToTheServersNewestThoughTheStoreIsBehind() async {
+        await sender().read(.seen("$30", root: nil), roomID: room)
+        sent = []
+        let isRead = await sender().readCounted(roomID: room, root: nil) { [unowned self] in ("$40", at(40)) }
+        XCTAssertTrue(isRead)
+        XCTAssertEqual(sent, ["$40 main"], "the number on the tab and the icon stays")
+        XCTAssertEqual(notices, [])
+    }
+
+    /// The store knows a new message, but not the newest: a receipt on that one leaves the number.
+    func testACountedRoomIsNotReadOnlyUpToWhatTheStoreKnows() async {
+        let isRead = await sender().readCounted(roomID: room, root: nil) { [unowned self] in ("$40", at(40)) }
+        XCTAssertTrue(isRead)
+        XCTAssertEqual(sent, ["$40 main"])
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 0)
+    }
+
+    /// Of this room the store has somebody's join only, which is no message.
+    func testACountedRoomWithOnlyAJoinInTheStoreIsRead() async {
+        let other = "!b:x"
+        func join(_ who: String, _ second: Int) -> [String: Any] {
+            ["event_id": "$j\(second)", "sender": who, "type": "m.room.member", "state_key": who, "origin_server_ts": second * 1000,
+             "content": ["membership": "join"]]
+        }
+        var feed = ChatNewsFeed(userID: me)
+        feed.setReadBase(at(5))
+        _ = feed.sync(["rooms": [other: ["initial": true, "timeline": [join(anna, 10)], "required_state": [join(me, 0)]]]])
+        store.show(feed, rooms: [other])
+        XCTAssertEqual(store.rooms[other]?.posts.map(\.id), ["$j10"], "the store holds something else: this proves nothing")
+        let isRead = await sender().readCounted(roomID: other, root: nil) { [unowned self] in ("$40", at(40)) }
+        XCTAssertTrue(isRead)
+        XCTAssertEqual(sent, ["$40 main"])
+    }
+
+    func testACountedThreadIsReadUpToTheServersNewestThoughTheStoreIsBehind() async {
+        await sender().read(.thread("$10"), roomID: room)
+        sent = []
+        let isRead = await sender().readCounted(roomID: room, root: "$10") { [unowned self] in ("$41", at(41)) }
+        XCTAssertTrue(isRead)
+        XCTAssertEqual(sent, ["$41 $10"])
+    }
+
+    /// Nobody can say what to read up to: nothing is read, and the caller says so.
+    func testACountedRoomStaysNewWhenTheServerDoesNotAnswer() async {
+        let isRead = await sender().readCounted(roomID: room, root: nil) { nil }
+        XCTAssertFalse(isRead)
+        XCTAssertEqual(sent, [])
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 3)
+    }
+
     func testAnotherAccountsReceiptsAreNotSent() async {
         answer = Offline()
         await sender().read(.seen("$20", root: nil), roomID: room)

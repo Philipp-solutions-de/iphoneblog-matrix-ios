@@ -344,13 +344,9 @@ final class ForYouModel: ObservableObject {
     /// it too. The caller asks for the server's counts again, so row, tab and icon go down together.
     /// - Returns: whether there was a message to put it on.
     private func readUncovered(_ conversation: Conversation, session: ChatSession) async -> Bool {
-        guard let newest = await session.newestMessage(roomID: conversation.roomID, root: conversation.threadRoot) else { return false }
-        if let root = conversation.threadRoot {
-            await session.news.sender.read(.thread(root), roomID: conversation.roomID, newest: newest)
-        } else {
-            await session.news.sender.read(.seen(newest.eventID, root: nil), roomID: conversation.roomID, date: newest.date)
+        await session.news.sender.readCounted(roomID: conversation.roomID, root: conversation.threadRoot) {
+            await session.newestMessage(roomID: conversation.roomID, root: conversation.threadRoot)
         }
-        return true
     }
 
     /// "Als ungelesen markieren": the thread's flag (ThreadMarks), or for a room's own messages the
