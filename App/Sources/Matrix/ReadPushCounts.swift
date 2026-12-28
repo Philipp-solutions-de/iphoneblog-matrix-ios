@@ -104,6 +104,8 @@ enum ReadPushCounts {
     /// Each request differs (`nonce` in `not_rooms`, which names no room): Synapse answers an
     /// identical /sync from its cache for about two minutes, and the second push in that time got
     /// the counts from before the read (ReadElsewherePushTests).
+    /// `set_presence=offline`: without a word Synapse takes a `/sync` for somebody who is active, and
+    /// this one goes out with the phone in the pocket (hub#237).
     /// `posts`: with each room's newest posts, that many, instead of its newest event (RingsOnce).
     static func syncPath(rooms: [String]?, posts: Int? = nil, nonce: String = UUID().uuidString) -> String? {
         var timeline: [String: Any] = ["limit": posts ?? 1, "unread_thread_notifications": true]
@@ -126,7 +128,7 @@ enum ReadPushCounts {
         guard let data = try? JSONSerialization.data(withJSONObject: filter, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8),
               let query = json.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
-        return "/_matrix/client/v3/sync?timeout=0&filter=" + query
+        return "/_matrix/client/v3/sync?timeout=0&set_presence=offline&filter=" + query
     }
 
     /// The server's counts for these rooms, with the account's token; nil without an answer.

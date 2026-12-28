@@ -35,6 +35,7 @@ final class ChatSession: ObservableObject, ChatHost {
     let notificationPrefs = NotificationPrefs()
     /// Requests and conversations of two (hub#234).
     let directMessages = DirectMessages()
+    let activePeople = ActivePeople()
     /// Stumm, Normal, Folgen (StepsModel, contract version 2).
     private let steps = StepsModel()
     let router: Router
@@ -307,6 +308,8 @@ final class ChatSession: ObservableObject, ChatHost {
         marksStarted = true
         news.start()
         directMessages.setInFront(inForeground)
+        startActivePeople()
+        activePeople.setInFront(inForeground)
     }
 
     /// The numbers alone, which cost no request.
@@ -421,6 +424,7 @@ final class ChatSession: ObservableObject, ChatHost {
         sending.pause()
         news.setInFront(false)
         directMessages.setInFront(false)
+        activePeople.setInFront(false)
         await BackgroundStop.run(stop: { await syncService?.stop() }, isInFront: { inForeground && !stopped },
                                  restart: { await syncService?.start() })
     }
@@ -437,6 +441,7 @@ final class ChatSession: ObservableObject, ChatHost {
         threadMarks.reload()
         news.setInFront(true)
         directMessages.setInFront(true)
+        activePeople.setInFront(true)
         // Another device may have switched a thread's notifications (hub#197).
         Task { await notificationPrefs.readThreads() }
     }
@@ -919,6 +924,7 @@ final class ChatSession: ObservableObject, ChatHost {
         // These two keep what they know on the device, and wrote it back after it was cleared.
         steps.detach()
         directMessages.stop()
+        activePeople.stop()
     }
 
     func stop() async {
@@ -929,6 +935,7 @@ final class ChatSession: ObservableObject, ChatHost {
         news.stop()
         finder.stop()
         directMessages.stop()
+        activePeople.stop()
         ignoredHandle?.cancel()
         readPushes.detach()
         articleReads.stop()

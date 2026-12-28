@@ -108,6 +108,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = ChatRowTrace.built += 1
+        #endif
         if isShownInHeader {
             if timelineItem.id.eventID.map(headerRoots.empty.contains) == true {
                 // No replies yet: the screen's empty note under the header says so (#320).
@@ -156,6 +159,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // column under a follow-up message does not, so the text wobbled (Philip, 2026-11-18).
             ChatAvatar(sender: timelineItem.sender, size: style.metrics.avatar, mediaProvider: context.mediaProvider)
                 .frame(width: style.metrics.avatar, height: style.metrics.avatar)
+                .activeDot(timelineItem.sender.id, size: style.metrics.avatar, on: style.colors.background)
                 // The picture's top on the name's: the header row is as tall as the react
                 // button (24), so the name sits 3 to 4 pt lower than the row's top (Thorsten,
                 // 2026-12-06: "nicht mit dem Benutzernamen aligned").
@@ -191,6 +195,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .foregroundStyle(isBot ? style.colors.bot : style.colors.ink)
                 .lineLimit(1)
                 .accessibilityHidden(true) // read by the accessibility modifier below
+                .activeWord(timelineItem.sender.id, name: UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                 #if DEBUG
                 // For UI tests (ThreadHeaderUITests): where the name starts, to line the text up with it.
                 .overlay {

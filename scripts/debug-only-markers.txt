@@ -36,3 +36,5 @@ IPHONEBLOG_SLOW_CHAT_SCREEN
 IPHONEBLOG_ROW_TRACE
 # PushCenter.swift: a tap on a push, for the UI tests (ios#659)
 IPHONEBLOG_TAP_PUSH
+# ActivePeople.swift: how often the app asks who is active, for the UI tests (hub#237)
+IPHONEBLOG_ACTIVE_EVERY

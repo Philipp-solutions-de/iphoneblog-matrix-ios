@@ -23,9 +23,9 @@ final class ReaderPlaceTests: XCTestCase {
         /// One update of the timeline, oldest first. A number in `lines` has that many lines; else every
         /// third has nine, and the others one. From `block` on they are one sender's in a row: only the
         /// first has the name and the picture, the others are about half as tall. `yes`: in a conversation of
-        /// two, the yes to the request.
+        /// two, the yes to the request. `senders`: who wrote, in turn.
         func show(_ messages: [Int], lines: [Int: Int] = [:], block: Int = .max, yes: Int? = nil, switching: Bool = false, loading: Bool = false,
-                  loadingNewer: Bool = false) {
+                  loadingNewer: Bool = false, senders: [TimelineItemSender] = [.init(id: "@anna:example.org")]) {
             var rows: [RoomTimelineItemProtocol] = messages.map { number in
                 if number == yes {
                     return EmoteRoomTimelineItem(id: .event(uniqueID: .init("row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
@@ -36,7 +36,7 @@ final class ReaderPlaceTests: XCTestCase {
                 let count = lines[number] ?? (number.isMultiple(of: 3) ? 9 : 1)
                 return TextRoomTimelineItem(id: .event(uniqueID: .init("row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
                                             timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(number)), isOutgoing: false,
-                                            isEditable: false, canBeRepliedTo: true, sender: .init(id: "@anna:example.org"),
+                                            isEditable: false, canBeRepliedTo: true, sender: senders[number % senders.count],
                                             content: .init(body: "Nachricht \(number)" + (1..<count).map { "\nZeile \($0)" }.joined()))
             }
             if loading { rows.insert(PaginationIndicatorRoomTimelineItem(position: .start), at: 0) }
@@ -58,6 +58,24 @@ final class ReaderPlaceTests: XCTestCase {
         func categories(searchString: String?) async -> [EmojiCategory] { [] }
         func frequentlyUsedSystemEmojis() -> [String] { [] }
         func markEmojiAsFrequentlyUsed(_ emoji: String) { }
+    }
+
+    /// Every person with a picture has the same red one, there at once. Without a provider such a row crashes.
+    private nonisolated struct Pictures: MediaProviderProtocol {
+        func imageFromSource(_ source: MediaSourceProxy?, size: CGSize?) -> UIImage? {
+            UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+                UIColor.red.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+            }
+        }
+
+        func loadImageDataFromSource(_ source: MediaSourceProxy) async -> Result<Data, MediaProviderError> { .failure(.failedRetrievingImage) }
+        func loadImageRetryingOnReconnection(_ source: MediaSourceProxy, size: CGSize?) -> Task<UIImage, Error> {
+            Task { throw MediaProviderError.failedRetrievingImage }
+        }
+
+        func loadThumbnailForSource(source: MediaSourceProxy, size: CGSize) async -> Result<Data, MediaProviderError> { .failure(.failedRetrievingThumbnail) }
+        func loadFileFromSource(_ source: MediaSourceProxy, filename: String?) async -> Result<MediaFileHandleProxy, MediaProviderError> { .failure(.failedRetrievingFile) }
     }
 
     /// What covers the timeline's visual bottom, handed in as the app does: set on the table itself, the
@@ -93,7 +111,8 @@ final class ReaderPlaceTests: XCTestCase {
                                                           hideTimelineMedia: false, isViewSourceEnabled: false, areThreadsEnabled: true,
                                                           linkPreviewsEnabled: false, jumpToReadMarkerEnabled: false, hasPredecessor: false,
                                                           emojiProvider: NoEmoji(), mapTilerConfiguration: map,
-                                                          bindings: .init(reactionsCollapsed: [:])))
+                                                          bindings: .init(reactionsCollapsed: [:])),
+                      mediaProvider: Pictures())
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         window = UIWindow(windowScene: scene)
         // In a view of its own: the scene sets the size of a window's root view, and a test turns the list.
@@ -366,6 +385,68 @@ final class ReaderPlaceTests: XCTestCase {
             try await arrived(82)
         }
         try await stays("as they were measured") { measureAll() }
+    }
+
+    // MARK: Somebody is active
+
+    private func isGreen(_ red: UInt8, _ green: UInt8, _ blue: UInt8) -> Bool { green > 130 && red < 100 && blue < 130 && Int(green) - Int(blue) > 60 }
+
+    /// How many points of the screen have the green of the dot.
+    private func green() throws -> Int {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let shot = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        let image = try XCTUnwrap(shot.cgImage), width = image.width, height = image.height
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return stride(from: 0, to: bytes.count, by: 4).filter { isGreen(bytes[$0], bytes[$0 + 1], bytes[$0 + 2]) }.count
+    }
+
+    /// The green dot (hub#237) comes and goes at every message of a person. The list hears nothing of it: no row
+    /// is built, made again, higher or elsewhere. With initials, with a picture, and at an author from Slack.
+    func testAGreenDotMovesAndBuildsNothing() async throws {
+        let anna = "@anna:example.org", ben = "@ben:example.org", slack = "@slack_max:example.org"
+        defer { ChatActive.shared.show([]) }
+        ChatActive.shared.show([])
+        store.show(Array(101...136), switching: true, senders: [.init(id: anna), .init(id: ben, displayName: "Ben", avatarURL: URL(string: "mxc://example.org/ben")), .init(id: slack)])
+        try await arrived(36)
+        try await scroll(to: .middle)
+        let cells = table.visibleCells, heights = cells.map(\.bounds.height), whole = measureAll(), offset = table.contentOffset
+        XCTAssertGreaterThan(messagesOnScreen().count, 2, "setup: not everybody is on screen")
+        XCTAssertEqual(try green(), 0, "a dot at somebody who is not active")
+
+        // Setting up and taking the picture build rows too, some of them later: only once a whole second went by
+        // without one does a row that is built count against the dot.
+        var built = ChatRowTrace.built, before = -1
+        for _ in 0..<20 where built != before {
+            before = built
+            try await wait(1)
+            built = ChatRowTrace.built
+        }
+        XCTAssertEqual(built, before, "setup: the rows are built again and again, with no dot in sight")
+        var each: [Int] = []
+        try await stays("as the dots came and went") {
+            for people in [[anna], [anna, ben], [ben], [], [anna, ben, slack], [], [anna], [ben]] as [Set<String>] {
+                let count = ChatRowTrace.built
+                ChatActive.shared.show(people)
+                try await wait(0.1)
+                each.append(ChatRowTrace.built - count)
+            }
+        }
+        XCTAssertEqual(ChatRowTrace.built, built, "a row was built again, at each change: \(each)")
+        XCTAssertGreaterThan(try green(), 20, "no dot at a picture")
+        ChatActive.shared.show([anna])
+        try await wait(0.2)
+        XCTAssertGreaterThan(try green(), 20, "no dot at initials")
+        XCTAssertTrue(zip(table.visibleCells, cells).allSatisfy { $0 === $1 } && table.visibleCells.count == cells.count, "other cells")
+        XCTAssertEqual(table.visibleCells.map(\.bounds.height), heights)
+        XCTAssertEqual(measureAll(), whole, "the list has another height")
+        XCTAssertEqual(table.contentOffset, offset)
+        ChatActive.shared.show([slack])
+        try await wait(0.2)
+        XCTAssertEqual(try green(), 0, "a dot over the badge of an author from Slack")
     }
 
     // MARK: A message comes while rows come on screen

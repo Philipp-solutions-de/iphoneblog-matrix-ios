@@ -96,3 +96,8 @@ SwipeUITests/testSwipeRightOpensTheThread
 SwipeUITests/testSwipeRightQuotesInsideAThread
 SwipeUITests/testSwipeButtonsLeaveTheReactionsFree
 DirectMessagesUITests/testASwipeFromTheCardsEdgeLeadsBackToTheList
+
+# The green dot: at messages without moving a row, on a person's card, nothing where the server says no (hub#237)
+ActivePeopleUITests/testTheDotComesAndGoesAndNothingMoves
+ActivePeopleUITests/testOnThePersonsCard
+ActivePeopleUITests/testWhereTheServerSaysNoThereIsNothing

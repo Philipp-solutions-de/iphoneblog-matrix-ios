@@ -208,6 +208,21 @@ struct TestServer {
         return result["errcode"] == nil ? result : nil
     }
 
+    /// One look at who is active, on a server with the green dot (hub#237), and what this account says of
+    /// itself with it. Each starts from nothing.
+    func activePeople(isActive: Bool = false) throws -> Set<String> {
+        let filter = #"{"room":{"rooms":[]},"account_data":{"types":[]},"presence":{"types":["m.presence"]}}"#
+        let sync = try Self.call(base, "/_matrix/client/v3/sync?timeout=\(Self.syncTimeout())&set_presence=\(isActive ? "online" : "offline")"
+            + "&filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")", method: "GET", token: token, body: nil)
+        let events = (sync["presence"] as? [String: Any])?["events"] as? [[String: Any]] ?? []
+        return Set(events.filter { ($0["content"] as? [String: Any])?["presence"] as? String == "online" }.compactMap { $0["sender"] as? String })
+    }
+
+    /// This account's client is gone.
+    func leaveActive() throws {
+        _ = try Self.call(base, "/_matrix/client/v3/presence/\(Self.encode(userID))/status", method: "PUT", token: token, body: ["presence": "offline"])
+    }
+
     /// Writes one of this user's account data entries, as the web chat does.
     func setAccountData(_ type: String, _ content: [String: Any]) throws {
         _ = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/account_data/\(type)", method: "PUT",

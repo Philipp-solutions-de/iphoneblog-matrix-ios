@@ -36,10 +36,13 @@ public struct ChatKitStyle {
         public var send: Color
         /// The marks for something new in the chat (NewsMark): red, on every surface.
         public var news: Color
+        /// The dot at a person who is active right now (ChatActive): green, on every surface.
+        public var active: Color
 
         public init(accent: Color, accentBright: Color, accentSoft: Color, highlight: Color, highlightSoft: Color,
                     ink: Color, ink2: Color, ink3: Color, background: Color, surface: Color, line: Color, avatars: [Color],
-                    bot: Color? = nil, send: Color? = nil, news: Color = .red) {
+                    bot: Color? = nil, send: Color? = nil, news: Color = .red, active: Color = .green) {
+            self.active = active
             self.news = news
             self.bot = bot ?? accent
             self.send = send ?? accent

@@ -76,6 +76,7 @@ struct ConversationScreen: View {
         Button { openProfile() } label: {
             HStack(spacing: 8) {
                 MemberAvatar(userID: person.id, name: person.name, roomID: roomID, size: 30)
+                    .activeDot(person.id, size: 30, on: Theme.background)
                 Text(person.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                 if steps.room(roomID) == .muted { ChatStepSign(step: .muted).foregroundStyle(Theme.ink3) }
             }
@@ -83,6 +84,7 @@ struct ConversationScreen: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([person.name, steps.room(roomID) == .muted ? ChatStepSign.spoken(.muted) : nil].compactMap(\.self).joined(separator: ", "))
+        .activeValue(person.id)
         .accessibilityHint("Öffnet das Profil")
         .accessibilityAddTraits([.isButton, .isHeader])
         .accessibilityIdentifier("conversation.title")

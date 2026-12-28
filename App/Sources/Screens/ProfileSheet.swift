@@ -38,6 +38,7 @@ struct ProfileSheet: View {
         NavigationStack(path: $path) {
             VStack(spacing: 14) {
                 MemberAvatar(userID: person.userID, name: displayName, size: 84)
+                    .activeDot(person.userID, size: 84, on: Theme.background)
                     .padding(.top, 24)
                 Text(displayName)
                     .font(.title2.weight(.semibold))
@@ -45,6 +46,7 @@ struct ProfileSheet: View {
                 Text(MentionsModel.shownID(person.userID))
                     .font(.footnote)
                     .foregroundStyle(Theme.ink3)
+                ActiveLine(userID: person.userID, active: session.activePeople)
                 #if DIRECT_MESSAGES
                 if session.isPersonToWriteTo(person.userID) {
                     DirectMessageButton(userID: person.userID, name: displayName, direct: session.directMessages) {

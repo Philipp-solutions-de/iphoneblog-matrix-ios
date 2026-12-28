@@ -549,6 +549,18 @@ show nothing of it until the server says it is on for this account; they ask at 
 is a compile condition: a build with "off" has `DirectMessagesOff` in their place, and `scripts/check-release-clean.sh` checks either. Other direct rooms
 stay out of #one, Threads and Für dich.
 
+**The green dot** (hub#237; `App/Sources/Active`). A dot at the bottom right of a person's picture says that
+they are active right now: at messages, on the profile sheet and in "Direkt". Nobody else has a sign, a grey
+one neither. The rules are the server's (infra `docs/presence.md`): who has the dot, and who sees whose.
+`ActivePeople` asks for one's own presence first, and only the server's own word in that answer is a yes.
+Without it there is no dot, no "Zeigen, wenn ich aktiv bin" (Ich › Privatsphäre) and no request but that
+question, once an hour. With it the app sends a short `/sync` once a minute that carries nothing but presence
+and says that this account is active, because the sliding sync has no presence. It does so only in front and
+in use: behind, or ten minutes after the last touch or key (`ActiveUse`), it says once that it is gone and
+asks nothing more. The pushes' `/sync` (`ReadPushCounts`) says `set_presence=offline`, for without a word
+Synapse takes it for somebody who is there. **A dot that comes or goes moves nothing**: every person is an
+observed object of their own (`ChatActive`), only the overlay on the picture reads it, and it takes no room.
+
 **One search for blog and #one** (ADR-0010 in the WordPress repository, Thorsten 2026-11-21).
 The magnifier in the Blog tab's bar and on the #one hub opens one search as a sheet:
 `GET <homeserver>/_iphoneblog/v1/search` with the Matrix token when signed in, none when not; the
