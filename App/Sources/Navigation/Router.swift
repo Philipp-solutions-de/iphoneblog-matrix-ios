@@ -892,6 +892,7 @@ final class Router: ObservableObject {
             switch catchUpPath.last {
             case .room(let id)?: return threadRootEventID == nil && id == roomID
             case .thread(let thread)?: return thread.roomID == roomID && thread.rootEventID == threadRootEventID
+            case .discussion(let root)?: return roomID == blogRoomID && root == threadRootEventID
             default: return false
             }
         }

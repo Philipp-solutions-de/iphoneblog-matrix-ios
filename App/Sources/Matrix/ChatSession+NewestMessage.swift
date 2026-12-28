@@ -2,8 +2,8 @@
 // Copyright 2026 Philipp Solutions. SPDX-License-Identifier: AGPL-3.0-only
 //
 // A conversation's newest message (hub#205): what a row of "Für dich" reads up to when the server
-// counts more than the list holds. The red dots' store first; where it has nothing of the room,
-// one request.
+// counts more than the list holds. Always from the server: the red dots' store can be behind its
+// count (ios#636).
 
 import Foundation
 import IBChatKit
@@ -12,10 +12,6 @@ extension ChatSession {
     /// The newest message of a room's own timeline (`root` nil) or of a thread; nil when there is
     /// none or the server did not answer.
     func newestMessage(roomID: String, root: String?) async -> (eventID: String, date: Date)? {
-        if let room = ChatNewsStore.shared.rooms[roomID] {
-            let known = root.map { root in room.threads.first { $0.root == root }?.replies.last } ?? room.posts.last
-            if let known { return (known.id, known.date) }
-        }
         let room = MatrixREST.segment(roomID)
         if let root {
             let path = "/_matrix/client/v1/rooms/\(room)/relations/\(MatrixREST.segment(root))/m.thread?dir=b&limit=1"

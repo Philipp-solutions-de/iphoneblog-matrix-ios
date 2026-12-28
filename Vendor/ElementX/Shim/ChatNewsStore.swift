@@ -65,6 +65,7 @@ public final class ChatNewsStore: ObservableObject {
         didSet {
             guard isBehind else { return }
             timesBehind += 1
+            answered(everything: false)
             fellBehind.send()
         }
     }
@@ -78,6 +79,15 @@ public final class ChatNewsStore: ObservableObject {
         guard asked == timesBehind else { return false }
         isBehind = false
         return true
+    }
+
+    /// The last answer left nothing open: a room without a mark has nothing new, it is not only that
+    /// nobody could say yet. False at the start, when an answer is missing, and after being away.
+    @Published public private(set) var knowsAll = false
+
+    /// What the last asking brought: everything, or not yet.
+    public func answered(everything: Bool) {
+        if knowsAll != everything { knowsAll = everything }
     }
 
     /// For an open thread, which then asks for its replies again (ChatMissingReplies).
@@ -125,6 +135,7 @@ public final class ChatNewsStore: ObservableObject {
     public func forget() {
         feed = nil
         isBehind = false
+        answered(everything: false)
         wants = nil
         answered = []
         marks = [:]

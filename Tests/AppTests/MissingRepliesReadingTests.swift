@@ -119,6 +119,45 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertEqual(read, 0)
     }
 
+    /// The thread stands at its first new reply, and those on screen are read before the server has
+    /// answered: its answer names one further down, and the list stays. It went there, and eight new
+    /// replies nobody had looked at yet were gone from the screen, read.
+    func testReadingDoesNotMoveTheListOn() async {
+        server.answer = .silent
+        open(141...160, at: .at("$101"))
+        _ = ChatVisits.shared.change(place) { $0.landed(on: "$101") }
+        state.upTo = 108
+        server.answer = .names(1...160)
+        await until("the answer") { self.hold == .no }
+        await rest()
+        XCTAssertNil(rule?.target, "the list goes on by itself")
+        XCTAssertEqual(ChatVisits.shared.visits[place]?.firstNew, "$101", "the Neu line has moved")
+        XCTAssertEqual(rule?.arrival, .readPosition)
+    }
+
+    /// The same after a scroll: the list stays, and as before nothing more is read until the reader goes on.
+    func testReadingOnAfterAScrollStaysAndReadsNothing() async {
+        server.answer = .silent
+        open(141...160, at: .at("$101"))
+        _ = ChatVisits.shared.change(place) { $0.landed(on: "$101") }
+        moveUpAndBack()
+        state.upTo = 108
+        server.answer = .names(1...160)
+        await until("the answer") { self.hold == .no }
+        await rest()
+        XCTAssertNil(rule?.target, "the list was moved")
+        XCTAssertEqual(rule?.arrival, .fallback)
+    }
+
+    /// Opened at the first new reply of those it knew, and the server names an earlier one: there.
+    func testAnEarlierFirstNewReplyMovesTheList() async {
+        server.answer = .silent
+        open(141...160, at: .at("$141"))
+        _ = ChatVisits.shared.change(place) { $0.landed(on: "$141") }
+        server.answer = .names(1...160)
+        await until("the first new reply") { self.rule?.target == "$101" }
+    }
+
     /// B14, touched: the list stays, and what the reader did before says nothing.
     func testB14TouchedStays() async {
         server.answer = .refused
@@ -362,15 +401,16 @@ private final class Server {
     }
 }
 
-/// Read up to reply 100.
+/// Read up to reply 100, until a test reads on.
 @MainActor
 private final class Reads: ChatReadStateProviding {
     nonisolated static func date(_ number: Int) -> Date { Date(timeIntervalSince1970: 1_790_000_000 + TimeInterval(number) * 60) }
 
+    var upTo = 100
     let changes = Empty<Void, Never>(completeImmediately: false).eraseToAnyPublisher()
-    func readUpTo(roomID: String, root: String?) -> Date? { Self.date(100) }
-    func isUnread(roomID: String, root: String?, date: Date) -> Bool { date > Self.date(100) }
-    func readEvent(roomID: String, root: String?) -> String? { "$100" }
+    func readUpTo(roomID: String, root: String?) -> Date? { Self.date(upTo) }
+    func isUnread(roomID: String, root: String?, date: Date) -> Bool { date > Self.date(upTo) }
+    func readEvent(roomID: String, root: String?) -> String? { "$\(upTo)" }
     func refresh(roomID: String, root: String?) async { }
     func noteEventTime(_ eventID: String, _ date: Date) { }
     func sending(roomID: String, root: String?, upTo: Date) -> ChatReadUndo { { _ in } }

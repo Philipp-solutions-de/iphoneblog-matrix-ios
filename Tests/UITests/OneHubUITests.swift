@@ -278,10 +278,12 @@ final class OneHubUITests: XCTestCase {
             pictures += pictures.filter { $0.minY < band.maxY && $0.maxY > band.minY }
                 .map { CGRect(x: $0.minX - 16, y: 0, width: $0.width + 32, height: band.maxY) }
         }
-        // Not the app's colours: the navigation bar with the red title "#one", the cover flow's
+        // Not the app's colours: the red title "#one", a navigation bar, the cover flow's
         // posters (their turned neighbours reach 30 pt past it), the episode's poster, and each
         // video row's picture (132 pt from the row's leading edge, with its margin).
         pictures += app.navigationBars.allElementsBoundByIndex.map { $0.frame.insetBy(dx: 0, dy: -8) }
+        pictures += app.descendants(matching: .any).matching(identifier: "tab.title.one").allElementsBoundByIndex
+            .map { $0.frame.insetBy(dx: -4, dy: -8) }
         pictures += app.descendants(matching: .any).matching(identifier: "one.coverflow").allElementsBoundByIndex
             .map { $0.frame.insetBy(dx: -4, dy: -34) }
         pictures += app.descendants(matching: .any).matching(identifier: "episode.play").allElementsBoundByIndex.map(\.frame)
@@ -812,6 +814,82 @@ final class OneHubUITests: XCTestCase {
                    withVelocity: .default, thenHoldForDuration: 0.1)
         XCTAssertTrue(tile.waitForExistence(timeout: 10), "a full back swipe does not return to #one")
         save(app, "backswipe-hub")
+    }
+
+    /// While the finger holds the back swipe halfway, the room keeps its whole page: its back button and
+    /// pills still stand at the top, beside #one's title. #one's title once was in the navigation bar, which
+    /// belongs to neither page: it came over the whole width, over the room, as the swipe began (hub#239).
+    func testAHeldBackSwipeLeavesTheRoomItsTop() throws {
+        // The iPad has the hub in a compact window only.
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let app = try launch(isPad ? ["IPHONEBLOG_FORCE_COMPACT_WIDTH": "1"] : [:])
+        let tile = app.buttons["one.room.Allgemein"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 120), "no Allgemein row")
+        XCTAssertTrue(app.descendants(matching: .any)["tab.title.one"].exists, "no title on #one")
+        tile.tap()
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "no room in Chat")
+        let back = app.buttons["one.roomBar.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "no back button over the room")
+        sleep(2)
+        // The button's upper part: a navigation bar covers that, and ends above the button's foot.
+        let button = CGRect(origin: back.frame.origin, size: CGSize(width: back.frame.width, height: 30)), width = app.frame.width
+        let rest = Self.drawn(XCUIScreen.main.screenshot(), in: button, width: width)
+        XCTAssertGreaterThan(rest, 0.02, "the back button is not seen at rest: nothing to compare with")
+        // The room's left edge follows the finger; pictures are taken while it holds.
+        let held = pictures(during: {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 3)
+        })
+        for (n, shot) in held.enumerated() { attach(shot, "held-swipe-\(n)") }
+        // Only the pictures in the middle of the hold: the first ones still show the room at rest.
+        let middle = held[(held.count / 2)..<max(held.count / 2, held.count * 4 / 5)]
+        XCTAssertGreaterThan(middle.count, 1, "too few pictures while the finger held: \(held.count)")
+        // Where the button stands then. The page starts a few points after the finger.
+        let place = button.offsetBy(dx: width * 0.37, dy: 0).insetBy(dx: -20, dy: 0)
+        let seen = middle.map { Self.drawn($0, in: place, width: width) }
+        XCTAssertGreaterThan(seen.min() ?? 0, rest / 4, "the room's top is covered while the swipe is held: \(seen), at rest \(rest)")
+    }
+
+    /// Pictures of the screen, one after the other, while `action` keeps this thread.
+    private func pictures(during action: () -> Void) -> [XCUIScreenshot] {
+        let lock = NSLock(), done = DispatchSemaphore(value: 0)
+        var shots: [XCUIScreenshot] = [], goesOn = true
+        DispatchQueue.global().async {
+            while lock.withLock({ goesOn }) {
+                let shot = XCUIScreen.main.screenshot()
+                lock.withLock { shots.append(shot) }
+                usleep(250_000)
+            }
+            done.signal()
+        }
+        action()
+        lock.withLock { goesOn = false }
+        _ = done.wait(timeout: .now() + 10)
+        return lock.withLock { shots }
+    }
+
+    /// The share of pixels in `area` (in points) that differ from the area's most frequent brightness.
+    private static func drawn(_ shot: XCUIScreenshot, in area: CGRect, width points: CGFloat) -> Double {
+        guard let whole = shot.image.cgImage else { return 0 }
+        let scale = CGFloat(whole.width) / points
+        guard let image = whole.cropping(to: CGRect(x: area.minX * scale, y: area.minY * scale,
+                                                    width: area.width * scale, height: area.height * scale)) else { return 0 }
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let counts = Dictionary(grouping: pixels, by: { $0 }).mapValues(\.count)
+        guard let ground = counts.max(by: { $0.value < $1.value })?.key else { return 0 }
+        return Double(pixels.filter { abs(Int($0) - Int(ground)) > 40 }.count) / Double(pixels.count)
+    }
+
+    private func attach(_ shot: XCUIScreenshot, _ name: String) {
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// The episode route is missing (beta's WordPress answered 404 `rest_no_route`, #316): the

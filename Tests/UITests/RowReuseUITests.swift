@@ -9,14 +9,19 @@ final class RowReuseUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// 30 messages, every second one with a link of its own; the list scrolls to the oldest and
-    /// back, so cells show other messages on the way. A link preview stays under the message with
-    /// that link: a cell that showed a link and now shows another message shows only its own.
+    /// An iPad shows more than half of a list made for an iPhone at once, so it gets twice as much:
+    /// scrolling has to bring rows that were not on screen at the start.
+    private let screens = UIDevice.current.userInterfaceIdiom == .pad ? 2 : 1
+
+    /// 30 messages (60 on an iPad), every second one with a link of its own; the list scrolls to
+    /// the oldest and back, so cells show other messages on the way. A link preview stays under the
+    /// message with that link: a cell that showed a link and now shows another message shows only
+    /// its own.
     func testLinkPreviewsStayWithTheirMessage() throws {
         let me = try TestServer.signIn(1)
         let stamp = Int(Date().timeIntervalSince1970)
         let room = try makeRoom("Links \(stamp)", me: me)
-        let count = 30
+        let count = 30 * screens
         for n in 1...count {
             if n % 2 == 0 {
                 try me.send("Zeile \(n) \(stamp) https://l\(n)-\(stamp).example.org/", in: room)
@@ -56,7 +61,7 @@ final class RowReuseUITests: XCTestCase {
             check("down \(i)")
         }
         attach(app, "link-rows")
-        XCTAssertGreaterThan(seen.count, 20, "the list did not scroll far enough to reuse cells: \(seen.sorted())")
+        XCTAssertGreaterThan(seen.count, 20 * screens, "the list did not scroll far enough to reuse cells: \(seen.sorted())")
     }
 
     /// Thread roots with 1, 2 or 3 replies between plain messages; after scrolling to the oldest
@@ -66,7 +71,8 @@ final class RowReuseUITests: XCTestCase {
         let stamp = Int(Date().timeIntervalSince1970)
         let room = try makeRoom("Faeden \(stamp)", me: me)
         var expected: [Int: Int] = [:]
-        for n in 1...24 {
+        let count = 24 * screens
+        for n in 1...count {
             let root = try me.send("Faden \(n) \(stamp)", in: room)
             if n % 2 == 0 {
                 let replies = n % 3 + 1
@@ -77,7 +83,7 @@ final class RowReuseUITests: XCTestCase {
 
         let app = launch(room: room)
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "room did not open")
-        XCTAssertTrue(waitFor(60) { self.cells(app, "Faden", stamp)[24] != nil }, "the newest root is not shown")
+        XCTAssertTrue(waitFor(60) { self.cells(app, "Faden", stamp)[count] != nil }, "the newest root is not shown")
         sleep(3) // the cards' counts load
 
         var checked = Set<Int>()
@@ -112,7 +118,7 @@ final class RowReuseUITests: XCTestCase {
             check("down \(i)")
         }
         attach(app, "thread-cards")
-        XCTAssertGreaterThan(checked.count, 5, "too few cards checked: \(checked.sorted())")
+        XCTAssertGreaterThan(checked.count, 5 * screens * screens, "too few cards checked: \(checked.sorted())")
     }
 
     // MARK: - Helpers
@@ -135,11 +141,19 @@ final class RowReuseUITests: XCTestCase {
     }
 
     /// The cells showing "<word> N <stamp>" between the header and the composer, from one
-    /// snapshot of the app, so text and cards come from the same moment of a moving list.
+    /// snapshot of the app, so text and cards come from the same moment of a moving list. The
+    /// composer's own place counts, not a distance from the window's edge: the newest row ends
+    /// right above it, and on an iPad that is closer to the edge than on an iPhone.
     private func cells(_ app: XCUIApplication, _ word: String, _ stamp: Int) -> [Int: Cell] {
         guard let root = try? app.snapshot() else { return [:] }
         let window = app.windows.firstMatch.frame
         let pattern = try? NSRegularExpression(pattern: "\\b\(word) (\\d+) \(stamp)")
+        func sendButton(_ node: XCUIElementSnapshot) -> CGRect? {
+            if node.identifier == "room-send_button", !node.frame.isEmpty { return node.frame }
+            for child in node.children { if let frame = sendButton(child) { return frame } }
+            return nil
+        }
+        guard let composerTop = sendButton(root)?.minY else { return [:] }
         func collect(_ node: XCUIElementSnapshot, _ cell: inout Cell) {
             cell.text += " " + node.label
             if let value = node.value as? String { cell.text += " " + value }
@@ -149,7 +163,7 @@ final class RowReuseUITests: XCTestCase {
         var found: [Int: Cell] = [:]
         func walk(_ node: XCUIElementSnapshot) {
             if node.elementType == .cell {
-                guard node.frame.minY > window.minY + 120, node.frame.maxY < window.maxY - 120 else { return }
+                guard node.frame.minY > window.minY + 120, node.frame.maxY <= composerTop else { return }
                 var cell = Cell(text: "", cards: [])
                 collect(node, &cell)
                 let text = cell.text

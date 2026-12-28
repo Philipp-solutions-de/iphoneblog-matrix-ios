@@ -108,6 +108,8 @@ struct DiscussionView: View {
     private func openArticle() {
         guard let link = page?.root.link, let url = URL(string: link) else { return }
         model.blogWeb.open(url)
+        // From a card of "Aufholen" it would open under the stack (hub#242).
+        router.closeCatchUp()
         router.tab = .blog
         router.places.blogPath = []
     }

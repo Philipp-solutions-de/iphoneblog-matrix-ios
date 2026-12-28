@@ -397,9 +397,22 @@ final class ChatMissingReplies: TimelineItemProviderProtocol {
             _ = ChatVisits.shared.change(place) { $0.cannotTell() }
             return
         }
+        guard !isReadOnTo(eventID) else { return }
         if !ChatVisits.shared.goesLate(place, to: eventID, from: [.readPosition, .fallback]) {
             _ = ChatVisits.shared.change(place) { $0.cannotTell() }
         }
+    }
+
+    /// The thread stands at the first new reply it opened at, untouched, and this one comes later: those
+    /// between were read here while the server was asked. The list stays; going on would take them off the
+    /// screen (ios#618). An earlier one the thread did not know of is still gone to.
+    private func isReadOnTo(_ eventID: String) -> Bool {
+        guard before == nil, let visit = ChatVisits.shared.visits[place], visit.rule.arrival == .readPosition,
+              visit.rule.isUntouched, let opened = visit.firstNew else { return false }
+        let dates = [opened, eventID].map { id in log.first { $0.eventID == id }?.date }
+        // The server names the newest replies only; one it does not name lies before those.
+        guard let first = dates[0] else { return true }
+        return dates[1].map { $0 >= first } ?? false
     }
 
     // MARK: The thread's items

@@ -62,7 +62,7 @@ final class UnansweredListUITests: XCTestCase {
 
     /// The reader goes up and back to the end themselves: that reads all (C31).
     func testTheReaderAtTheEndReadsAll() throws {
-        try open("at the end by hand", prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
+        try open("at the end by hand", unreadElsewhere: true, prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
             app.drag(by: 250)
             for _ in 1...3 { app.drag(by: -400) }
         }, readsAll: true)
@@ -83,7 +83,7 @@ final class UnansweredListUITests: XCTestCase {
 
     /// Up by hand, then "Zum Ende springen": the reader's own way to the end as well (C31).
     func testTheButtonToTheEndReadsAll() throws {
-        try open("to the end by the button", prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
+        try open("to the end by the button", unreadElsewhere: true, prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
             app.drag(by: 250)
             sleep(3)
             let button = app.buttons["Zum Ende springen"]
@@ -135,8 +135,11 @@ final class UnansweredListUITests: XCTestCase {
     }
 
     /// `count`: 80 are more than a screen shows, and more than one page of the thread.
+    /// `unreadElsewhere`: another thread has a reply the reader never saw. For its mark the app asks for the
+    /// room's history, and that fills this thread though its own list is refused. With all read elsewhere the
+    /// thread shows one reply and is too short to scroll (ios#640).
     /// `marks`: the second page of what the marks ask for, without which they know none of the replies.
-    private func open(_ what: String, staysOpen: Bool = false, count: Int = 80, after: Int = 30, prepare: (CuttableProxy) -> Void, shown: (CuttableProxy) -> Void,
+    private func open(_ what: String, staysOpen: Bool = false, count: Int = 80, after: Int = 30, unreadElsewhere: Bool = false, prepare: (CuttableProxy) -> Void, shown: (CuttableProxy) -> Void,
                       touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false, fromTheFirst: Bool = false, marks: HeldPage? = nil) throws {
         guard let base = env["IPHONEBLOG_TEST_HOMESERVER"], !base.isEmpty, let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
@@ -146,6 +149,9 @@ final class UnansweredListUITests: XCTestCase {
         addTeardownBlock { me.signOut(); anna.signOut() }
         let label = "Liste \(Int.random(in: 10000...99999))", trace = RowTrace()
         try XCUIApplication.makeOtherThread(me, anna, in: room)
+        if unreadElsewhere {
+            _ = try anna.send("Ungelesen \(label)", in: room, thread: try me.send("Ungelesener Thread", in: room))
+        }
         let root = try me.send(label, in: room)
         // Für dich keeps a thread that mentioned the reader, also once it is read. None of the new replies does.
         _ = try anna.send("Erste Antwort", in: room, mention: me.userID, thread: root)

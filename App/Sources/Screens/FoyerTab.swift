@@ -26,14 +26,15 @@ struct FoyerTab: View {
     /// The rooms the Foyer lists, in #one's order (`OneRoomList`).
     private var rooms: [ChatSession.OneRoom] { OneRoomList.rooms(session.oneRooms, in: .foyer) }
 
-    private func catchUpRow(_ summary: String) -> some View {
+    private func catchUpRow(_ wayIn: CatchUpWayIn) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "square.stack").font(.system(size: 17)).foregroundStyle(Theme.ink2).frame(width: 28)
+            Image(systemName: "square.stack").font(.system(size: 17)).foregroundStyle(wayIn.hasNews ? Theme.ink2 : Theme.ink3).frame(width: 28)
                 .accessibilityHidden(true)
             if !railOnly {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Aufholen").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text(summary).font(.system(size: 13)).foregroundStyle(Theme.ink3).lineLimit(1)
+                    // The line keeps its height while there is nothing to say.
+                    Text(wayIn.line ?? " ").font(.system(size: 13)).foregroundStyle(Theme.ink3).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -43,7 +44,7 @@ struct FoyerTab: View {
         .background(Theme.surface, in: CardShape.shape)
         .contentShape(CardShape.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Aufholen, " + summary)
+        .accessibilityLabel(wayIn.spoken)
     }
 
     /// "Direkt" (hub#234): a row like a room's, set off from them by the space below it. With what it
@@ -75,15 +76,19 @@ struct FoyerTab: View {
         WideListDetail(title: "Foyer", listWidth: railOnly ? 76 : 240, railOnly: $railOnly,
                        detailIsCard: false) {
             List {
-                // Aufholen (hub#202), the iPad's way in: above the rooms, only while something is new.
-                if let summary = CatchUpGroups.summary(CatchUpGroups.current(in: news, roomIDs: session.catchUpRoomIDs)) {
-                    Button { router.openCatchUp() } label: { catchUpRow(summary) }
-                        .buttonStyle(.plain)
-                        .listRowInsets(EdgeInsets(top: 6, leading: railOnly ? 8 : 14, bottom: 10, trailing: railOnly ? 8 : 14))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .accessibilityIdentifier("foyer.catchup")
+                // Aufholen (hub#202), the iPad's way in: above the rooms, always in its place (ios#639).
+                let catchUp = CatchUpGroups.wayIn(news, session.catchUpPlaces)
+                Group {
+                    if catchUp.hasNews {
+                        Button { router.openCatchUp() } label: { catchUpRow(catchUp) }.buttonStyle(.plain)
+                    } else {
+                        catchUpRow(catchUp)
+                    }
                 }
+                .listRowInsets(EdgeInsets(top: 6, leading: railOnly ? 8 : 14, bottom: 10, trailing: railOnly ? 8 : 14))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("foyer.catchup")
                 if router.hasDirects { directRow }
                 ForEach(rooms) { room in
                     let item = Router.FoyerItem.room(room.id)

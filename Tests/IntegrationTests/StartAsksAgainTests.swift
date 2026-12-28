@@ -3,8 +3,9 @@ import XCTest
 @testable import iphoneblog
 
 /// A start whose first answers break (ios#607): the notification registration, the bot list, the
-/// account's own name and picture and the Blog room's quiet rule are asked again until the server
-/// answers, not left missing until the next start; at sign-out the asking ends.
+/// account's own name and picture, the Blog room's quiet rule, the deleted accounts and the video
+/// list are asked again until the server answers, not left missing until the next start; at sign-out
+/// the asking ends.
 @MainActor
 final class StartAsksAgainTests: XCTestCase {
     private static let pusher = "/pushers/set"
@@ -72,6 +73,59 @@ final class StartAsksAgainTests: XCTestCase {
         proxy.restore()
         let quiet = await holds(within: 45) { await Self.isQuiet(blogID, session: session) }
         XCTAssertTrue(quiet, "every reply in the Blog room would ring until the next start")
+        await model.signOut()
+    }
+
+    /// Without the list of deleted accounts their messages show the old name.
+    func testTheDeletedAccountsAreAskedForAgain() async throws {
+        let (server, user, password) = try Self.testServer()
+        let token = try await Self.signInDirectly(server, user: user, password: password)
+        defer { Task { await Self.signOutDirectly(server, token: token) } }
+        let blog = try await Self.blogRoom(server, token: token)
+        let list = try XCTUnwrap(DeletedAccountsStore.statePath(room: blog, key: ""))
+        let gone = "@gone-\(UUID().uuidString.lowercased()):test"
+        let proxy = try CuttableProxy(to: server)
+        defer { proxy.stop() }
+        proxy.refuse([DeletedAccounts.stateType])
+        let store = SessionStore(service: "start-asks-again-tests.\(UUID().uuidString)")
+        defer { store.delete() }
+        let model = AppModel(homeserverURL: proxy.url, store: store)
+        await model.signIn(username: user, password: password)
+        guard case .signedIn = model.state else { return XCTFail("not signed in: \(model.errorMessage ?? "no message")") }
+        let broken = await holds(within: 30) { proxy.refusals(of: DeletedAccounts.stateType) >= 1 }
+        XCTAssertTrue(broken, "the start did not ask for the deleted accounts: this proves nothing")
+        // The first round is over: it asks every room, one after the other.
+        try await Task.sleep(for: .seconds(1))
+
+        proxy.answer(list) { _ in .init(json: ["accounts": [gone]]) }
+        proxy.restore()
+        let known = await holds(within: 45) { DeletedAccountsStore.shared.isDeleted(gone) }
+        XCTAssertTrue(known, "a deleted account would show under its old name")
+        await model.signOut()
+    }
+
+    /// The hub said "#one ist gerade nicht erreichbar." after one broken answer.
+    func testTheVideoListIsAskedForAgain() async throws {
+        let (server, user, password) = try Self.testServer()
+        let route = "/wp-json/iphoneblog/v1/one/episodes"
+        let proxy = try CuttableProxy(to: server)
+        defer { proxy.stop() }
+        proxy.refuse([route])
+        // The proxy is the blog, too.
+        setenv("IPHONEBLOG_BLOG_WEB", proxy.url, 1)
+        defer { unsetenv("IPHONEBLOG_BLOG_WEB") }
+        let store = SessionStore(service: "start-asks-again-tests.\(UUID().uuidString)")
+        defer { store.delete() }
+        let model = AppModel(homeserverURL: proxy.url, store: store)
+        await model.signIn(username: user, password: password)
+        guard case .signedIn(let session) = model.state else { return XCTFail("not signed in: \(model.errorMessage ?? "no message")") }
+        let failed = await holds(within: 30) { session.episodes.error != nil && proxy.refusals(of: route) >= 1 }
+        XCTAssertTrue(failed, "the list came past a proxy that broke its request")
+
+        proxy.answer(route) { _ in .init(json: ["total": 7, "episodes": [Any]()]) }
+        proxy.restore()
+        let loaded = await holds(within: 45) { session.episodes.error == nil && session.episodes.total == 7 }
+        XCTAssertTrue(loaded, "the hub says that #one cannot be reached until the app comes back to the front")
         await model.signOut()
     }
 

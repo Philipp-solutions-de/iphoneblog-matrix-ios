@@ -41,19 +41,50 @@ final class CatchUpTests: XCTestCase {
         groups.map { "\($0.roomID == a ? "a" : "b")\($0.root.map { ":" + $0 } ?? "")" }
     }
 
-    func testEmptyHasNoGroupsAndNoTile() {
+    func testEmptyHasNoGroups() {
         let store = store([a: [], b: [event(3)]])
         read[b] = [.main: 3]
         store.refresh()
-        let groups = CatchUpGroups.current(in: store, roomIDs: [a, b])
+        let groups = CatchUpGroups.current(in: store, .init(rooms: [a, b]))
         XCTAssertEqual(groups, [])
-        XCTAssertNil(CatchUpGroups.summary(groups), "with nothing new the tile is not there")
+        XCTAssertNil(CatchUpGroups.summary(groups))
         XCTAssertTrue(CatchUpWalk(groups: groups).isAtEnd)
+    }
+
+    /// The tile always stands (ios#639), and says "Nichts Neues" only when that is known.
+    func testTheWayInSaysNothingNewOnlyOnceEverythingIsAnswered() {
+        let empty = ChatNewsStore(around: .init())
+        empty.answered(everything: true)
+        XCTAssertEqual(CatchUpGroups.wayIn(empty, .init(rooms: [a])), .unknown, "no room is known yet")
+
+        let store = store([a: [], b: [event(3)]])
+        read[b] = [.main: 3]
+        store.refresh()
+        XCTAssertEqual(CatchUpGroups.wayIn(store, .init(rooms: [a, b])), .unknown, "an answer is still missing")
+        XCTAssertNil(CatchUpGroups.wayIn(store, .init(rooms: [a, b])).line)
+        store.answered(everything: true)
+        XCTAssertEqual(CatchUpGroups.wayIn(store, .init(rooms: [a, b])), .nothing)
+        XCTAssertEqual(CatchUpGroups.wayIn(store, .init(rooms: [])), .unknown, "the rooms are not listed yet")
+
+        store.isBehind = true
+        XCTAssertEqual(CatchUpGroups.wayIn(store, .init(rooms: [a, b])), .unknown, "away since: nobody asked")
+        XCTAssertTrue(store.caughtUp(asked: store.timesBehind))
+        XCTAssertEqual(CatchUpGroups.wayIn(store, .init(rooms: [a, b])), .unknown, "asked, but not all was answered")
+
+        let news = self.store([a: [event(10)]])
+        XCTAssertEqual(CatchUpGroups.wayIn(news, .init(rooms: [a])), .news("1 Raum"), "what is known to be new shows at once")
+    }
+
+    func testTheWayInOpensTheStackOnlyWithNewsAndIsReadOut() {
+        XCTAssertTrue(CatchUpWayIn.news("1 Raum").hasNews)
+        XCTAssertFalse(CatchUpWayIn.nothing.hasNews || CatchUpWayIn.unknown.hasNews)
+        XCTAssertEqual([CatchUpWayIn.news("1 Raum"), .nothing, .unknown].map(\.spoken),
+                       ["Aufholen, 1 Raum", "Aufholen, Nichts Neues", "Aufholen, wird geladen"])
     }
 
     func testARoomsOwnPostsAndEachThreadAreGroupsTheNewestFirst() {
         let store = store([a: [event(10), event(11), event(20, in: 10)], b: [event(30), event(31, in: 30)]])
-        let groups = CatchUpGroups.current(in: store, roomIDs: [a, b])
+        let groups = CatchUpGroups.current(in: store, .init(rooms: [a, b]))
         XCTAssertEqual(places(groups), ["b:$30", "b", "a:$10", "a"])
         XCTAssertEqual(CatchUpGroups.summary(groups), "2 Räume, 2 Threads")
     }
@@ -62,7 +93,7 @@ final class CatchUpTests: XCTestCase {
         muted = [b]
         hidden = ["$10"]
         let store = store([a: [event(10), event(20, in: 10)], b: [event(30)]])
-        XCTAssertEqual(places(CatchUpGroups.current(in: store, roomIDs: [a, b])), ["a"])
+        XCTAssertEqual(places(CatchUpGroups.current(in: store, .init(rooms: [a, b]))), ["a"])
     }
 
     /// A muted room is in the stack only by what means me, in its own posts and in its threads,
@@ -70,7 +101,7 @@ final class CatchUpTests: XCTestCase {
     func testAMutedRoomIsInTheStackOnlyByWhatMeansMe() {
         muted = [a]
         let store = store([a: [event(10, mention: true), event(11), event(20, in: 10, mention: true), event(21, in: 10)], b: [event(30)]])
-        let groups = CatchUpGroups.current(in: store, roomIDs: [a, b])
+        let groups = CatchUpGroups.current(in: store, .init(rooms: [a, b]))
         XCTAssertEqual(places(groups), ["b", "a:$10", "a"])
         XCTAssertEqual(groups.first { $0.roomID == a && $0.root == nil }?.mineOnly, ["$10"])
         XCTAssertEqual(groups.first { $0.root == "$10" }?.mineOnly, ["$20"])
@@ -78,7 +109,7 @@ final class CatchUpTests: XCTestCase {
         XCTAssertNil(groups.first { $0.roomID == b }?.mineOnly)
         muted = [a, b]
         let both = self.store([a: [event(10)], b: [event(30)]])
-        let none = CatchUpGroups.current(in: both, roomIDs: [a, b])
+        let none = CatchUpGroups.current(in: both, .init(rooms: [a, b]))
         XCTAssertEqual(none, [], "muted rooms without a mention")
         XCTAssertNil(CatchUpGroups.summary(none))
     }
@@ -87,7 +118,7 @@ final class CatchUpTests: XCTestCase {
         let store = store([a: [event(10), event(20, in: 10)]])
         read[a] = [.main: 10]
         store.refresh()
-        XCTAssertEqual(places(CatchUpGroups.current(in: store, roomIDs: [a])), ["a:$10"], "C12")
+        XCTAssertEqual(places(CatchUpGroups.current(in: store, .init(rooms: [a]))), ["a:$10"], "C12")
     }
 
     func testARoomMarkedUnreadIsAGroupWithoutNewPosts() {
@@ -95,12 +126,36 @@ final class CatchUpTests: XCTestCase {
         read[a] = [.main: 10]
         roomMarked = [a]
         store.refresh()
-        XCTAssertEqual(places(CatchUpGroups.current(in: store, roomIDs: [a])), ["a"], "C40")
+        XCTAssertEqual(places(CatchUpGroups.current(in: store, .init(rooms: [a]))), ["a"], "C40")
     }
 
     func testOnlyTheGivenRoomsCount() {
         let store = store([a: [event(10)], b: [event(20)]])
-        XCTAssertEqual(places(CatchUpGroups.current(in: store, roomIDs: [a])), ["a"])
+        XCTAssertEqual(places(CatchUpGroups.current(in: store, .init(rooms: [a]))), ["a"])
+    }
+
+    /// A comment under an article marks "Threads" (C49), and "Aufholen" said "Nichts Neues" (hub#242).
+    /// `b`: the Blog room, where an article is a post of the room and no news.
+    func testACommentUnderAnArticleIsInTheStackAndTheArticleIsNot() {
+        let store = store([a: [event(3)], b: [event(10), event(11), event(20, in: 10)]])
+        read[a] = [.main: 3]
+        store.refresh()
+        store.answered(everything: true)
+        let places = CatchUpGroups.Places(rooms: [a], threadsOf: [b])
+        XCTAssertEqual(store.threadsMark(in: [a, b]), .dot)
+        XCTAssertEqual(self.places(CatchUpGroups.current(in: store, places)), ["b:$10"])
+        XCTAssertEqual(CatchUpGroups.wayIn(store, places), .news("1 Thread"))
+        read[b] = [.thread("$10"): 20]
+        store.refresh()
+        XCTAssertEqual(store.threadsMark(in: [a, b]), ChatNews.Mark.none)
+        XCTAssertEqual(CatchUpGroups.wayIn(store, places), .nothing, "the new article alone is nothing to catch up on")
+    }
+
+    func testAnArticlesCardHasTheArticlesTitle() {
+        let article: [String: Any] = ["content": ["body": "Titel\nhttps://example.org/", "de.iphoneblog.article": ["title": "Titel"]]]
+        XCTAssertEqual(CatchUpLoader.articleTitle(article), "Titel")
+        XCTAssertNil(CatchUpLoader.articleTitle(event(1)))
+        XCTAssertNil(CatchUpLoader.articleTitle(["content": ["de.iphoneblog.article": ["title": ""]]]))
     }
 
     func testALotOfNewsIsOneGroupPerPlace() {
@@ -108,7 +163,7 @@ final class CatchUpTests: XCTestCase {
         for n in 10..<60 { events.append(event(n)) }
         for root in stride(from: 10, to: 40, by: 3) { events.append(event(root + 100, in: root)) }
         let store = store([a: events])
-        let groups = CatchUpGroups.current(in: store, roomIDs: [a])
+        let groups = CatchUpGroups.current(in: store, .init(rooms: [a]))
         XCTAssertEqual(groups.count, 11)
         XCTAssertEqual(CatchUpGroups.summary(groups), "1 Raum, 10 Threads")
     }
@@ -157,14 +212,14 @@ final class CatchUpTests: XCTestCase {
     func testARoomOnStummIsOutWithItsThreadsButALiftedThreadIsIn() {
         steps = .init(rooms: [b: .muted], threads: [ChatSteps.key(b, "$31"): .followed], lifted: [ChatSteps.key(b, "$31")])
         let store = store([a: [event(10)], b: [event(30), event(31), event(40, in: 30), event(41, in: 31, mention: true)]])
-        XCTAssertEqual(places(CatchUpGroups.current(in: store, roomIDs: [a, b])), ["b:$31", "a"])
+        XCTAssertEqual(places(CatchUpGroups.current(in: store, .init(rooms: [a, b]))), ["b:$31", "a"])
     }
 
     func testAThreadOnStummByItselfIsInOnlyWithAMention() {
         steps = .init(threads: [ChatSteps.key(a, "$10"): .muted, ChatSteps.key(a, "$12"): .muted])
         let store = store([a: [event(10), event(20, in: 10, mention: true), event(22, in: 10), event(11), event(21, in: 11),
                                event(12), event(23, in: 12)]])
-        let groups = CatchUpGroups.current(in: store, roomIDs: [a])
+        let groups = CatchUpGroups.current(in: store, .init(rooms: [a]))
         XCTAssertEqual(places(groups), ["a:$11", "a:$10", "a"], "$12, muted without a mention, is not there")
         XCTAssertEqual(groups.first { $0.root == "$10" }?.mineOnly, ["$20"])
     }
@@ -172,7 +227,7 @@ final class CatchUpTests: XCTestCase {
     func testWithMentionsAndAnswersOffAMutedPlaceIsNotThere() {
         steps = .init(rooms: [b: .muted], threads: [ChatSteps.key(a, "$10"): .muted], mentionsOn: false)
         let store = store([a: [event(10), event(20, in: 10, mention: true), event(11)], b: [event(30, mention: true), event(31, in: 30, mention: true)]])
-        XCTAssertEqual(places(CatchUpGroups.current(in: store, roomIDs: [a, b])), ["a"])
+        XCTAssertEqual(places(CatchUpGroups.current(in: store, .init(rooms: [a, b]))), ["a"])
     }
 
     func testTheCardOfAMutedPlaceShowsOnlyWhatMeansMe() {
@@ -188,6 +243,6 @@ final class CatchUpTests: XCTestCase {
     func testFolgenAndNormalAreIn() {
         steps = .init(rooms: [a: .followed], threads: [ChatSteps.key(b, "$30"): .followed])
         let store = store([a: [event(10)], b: [event(30), event(31, in: 30)]])
-        XCTAssertEqual(places(CatchUpGroups.current(in: store, roomIDs: [a, b])), ["b:$30", "b", "a"])
+        XCTAssertEqual(places(CatchUpGroups.current(in: store, .init(rooms: [a, b]))), ["b:$30", "b", "a"])
     }
 }

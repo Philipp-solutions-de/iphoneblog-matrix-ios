@@ -657,6 +657,15 @@ final class RouterTests: XCTestCase {
         }
     }
 
+    /// The comments under an article, opened from their card, are read as any thread there (hub#242).
+    func testCommentsOpenedFromACardAreOnScreen() {
+        let router = catchingUp(wide: false)
+        router.catchUpPath = [.discussion(rootEventID: "$root")]
+        XCTAssertTrue(router.isOnScreen(roomID: "!blog", threadRootEventID: "$root"), "they are on screen and do not read")
+        XCTAssertFalse(router.isOnScreen(roomID: "!blog", threadRootEventID: nil))
+        XCTAssertFalse(router.isOnScreen(roomID: "!a", threadRootEventID: "$root"))
+    }
+
     /// A notification closes the stack and opens its place as always; what is on screen stays.
     func testANotificationClosesTheStack() {
         for wide in [false, true] {

@@ -226,6 +226,7 @@ struct OneChatTab: View {
                         RulesNoticeSlot { router.presentedURL = LegalPage.rules.url }
                     }
                 }
+                .modifier(OneHubTitleBar(page: router.places.chatPath.first, isWide: layout.isWide))
                 .modifier(OneNavigationBar())
                 .navigationDestination(for: Router.ChatRoute.self) { route in
                     destination(route)

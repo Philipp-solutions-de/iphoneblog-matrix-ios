@@ -27,8 +27,13 @@ final class CatchUpUITests: XCTestCase {
         return Seed(rig: rig, root1: root1, root2: root2, reply1: reply1, reply2: reply2, post: post)
     }
 
-    /// The way in: the hub's tile on the iPhone, the row above the Foyer's rooms on the iPad.
+    /// The way in: the hub's tile on the iPhone, the row above the Foyer's rooms on the iPad. A button
+    /// only while something is new.
     private func tile(_ app: XCUIApplication) -> XCUIElement { app.buttons[RedDotsRig.isPad ? "foyer.catchup" : "one.catchup"] }
+    /// It, whatever it says.
+    private func wayIn(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: RedDotsRig.isPad ? "foyer.catchup" : "one.catchup").firstMatch
+    }
     private func position(_ app: XCUIApplication) -> String { app.staticTexts["catchup.position"].label }
     private func card(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["catchup.card"].firstMatch }
 
@@ -46,14 +51,100 @@ final class CatchUpUITests: XCTestCase {
         waitUntil(timeout: 20) { app.staticTexts["catchup.position"].exists && self.position(app) == text }
     }
 
+    // MARK: Its place (ios#639)
+
+    /// All that stands below "Aufholen", as one reading.
+    private func places(_ app: XCUIApplication, _ rig: RedDotsRig) -> [String: CGRect] {
+        var entries = ["Raum": rig.roomEntry(app)]
+        entries["Direkt"] = app.descendants(matching: .any).matching(identifier: RedDotsRig.isPad ? "foyer.direct" : "one.direct").firstMatch
+        // On the iPad "Threads" is a tab.
+        if !RedDotsRig.isPad { entries["Threads"] = rig.threadsEntry(app) }
+        return entries.compactMapValues { $0.exists ? $0.frame : nil }
+    }
+
+    /// The same, once everything is there and stands still.
+    private func settledPlaces(_ app: XCUIApplication, _ rig: RedDotsRig) -> [String: CGRect] {
+        var last: [String: CGRect] = [:]
+        let all = RedDotsRig.isPad ? 2 : 3
+        XCTAssertTrue(waitUntil(timeout: 60) {
+            let now = self.places(app, rig)
+            defer { last = now }
+            return now.count == all && now == last
+        }, "not everything below \"Aufholen\" is listed: \(last.keys.sorted())")
+        return last
+    }
+
+    /// A member with a thread and a conversation of two, everything read, who has had the app open.
+    private func stageAllRead(_ title: String) throws -> (rig: RedDotsRig, proxy: CuttableProxy) {
+        let rig = try RedDotsRig(self, room: title)
+        let root = try rig.anna.send("Faden \(rig.stamp)", in: rig.room)
+        let reply = try rig.anna.send("Antwort \(rig.stamp)", in: rig.room, thread: root)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        try rig.member.readReceipt(reply, in: rig.room, thread: root)
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        let stub = DirectMessagesStub(rig)
+        stub.attach(to: proxy)
+        _ = try stub.haveConversation("Hallo \(rig.stamp)")
+        return (rig, proxy)
+    }
+
+    /// A post arrives while the rooms are on screen: nothing moves.
+    func testANewPostMovesNothingBelowAufholen() throws {
+        try XCTSkipUnless(Brand.directMessages, "built without direct messages")
+        let (rig, proxy) = try stageAllRead("Fest")
+        let app = rig.launch(through: proxy)
+        XCTAssertTrue(rig.roomEntry(app).waitForExistence(timeout: 120), "the room is not listed")
+        let before = settledPlaces(app, rig)
+        XCTAssertFalse(tile(app).exists, "something is new already")
+        attach(app, "catchup-place-nothing-new")
+        _ = try rig.anna.send("Neu \(rig.stamp)", in: rig.room)
+        XCTAssertTrue(waitUntil(timeout: 60) { self.tile(app).exists && self.tile(app).label.contains("1 Raum") }, "the news did not arrive")
+        XCTAssertEqual(places(app, rig), before, "the news moved what stands below")
+        attach(app, "catchup-place-news")
+    }
+
+    /// Something came while the app was closed, and the server says so a while after the start: the
+    /// rooms stand where they are, and until then nothing claims that nothing is new.
+    func testNewsAfterTheStartMoveNothingBelowAufholen() throws {
+        try XCTSkipUnless(Brand.directMessages, "built without direct messages")
+        let (rig, proxy) = try stageAllRead("Start")
+        var app = rig.launch(through: proxy)
+        XCTAssertTrue(rig.roomEntry(app).waitForExistence(timeout: 120), "the room is not listed")
+        _ = settledPlaces(app, rig)
+        sleep(3)
+        app.terminate()
+        _ = try rig.anna.send("Neu \(rig.stamp)", in: rig.room)
+
+        proxy.delay("set_presence=offline", by: 25)
+        app = rig.launch(through: proxy)
+        XCTAssertTrue(rig.roomEntry(app).waitForExistence(timeout: 60), "the room is not listed")
+        let before = settledPlaces(app, rig)
+        XCTAssertFalse(tile(app).exists, "the news were there before the places were read: the test proves nothing")
+        attach(app, "catchup-place-start")
+        var claimed = false
+        XCTAssertTrue(waitUntil(timeout: 90) {
+            if self.wayIn(app).exists, self.wayIn(app).label.contains("Nichts Neues") { claimed = true }
+            return self.tile(app).exists && self.tile(app).label.contains("1 Raum")
+        }, "the news did not arrive")
+        XCTAssertFalse(claimed, "\"Nichts Neues\" before the server had answered")
+        XCTAssertEqual(places(app, rig), before, "the news moved what stands below")
+    }
+
     // MARK: Empty
 
-    func testWithNothingNewThereIsNoTileAndTheStackSaysSo() throws {
+    func testWithNothingNewTheTileSaysSoAndSoDoesTheStack() throws {
         let rig = try RedDotsRig(self, room: "Leer")
         do {
             let app = rig.launch()
             XCTAssertTrue(rig.roomEntry(app).waitForExistence(timeout: 120), "the room is not listed")
-            assertStays(for: 4, "a way in with nothing new") { !self.tile(app).exists }
+            XCTAssertTrue(waitUntil(timeout: 60) { self.wayIn(app).exists && self.wayIn(app).label == "Aufholen, Nichts Neues" },
+                          "the way in does not say that nothing is new: \(wayIn(app).exists ? wayIn(app).label : "not there")")
+            attach(app, "catchup-tile-empty")
+            wayIn(app).coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+            assertStays(for: 4, "a tap with nothing new opened something") {
+                !app.staticTexts["catchup.empty"].exists && self.wayIn(app).exists && !self.tile(app).exists
+            }
             app.terminate()
         }
         let app = rig.launch(extra: ["IPHONEBLOG_START_CATCHUP": "1"])
@@ -330,6 +421,71 @@ final class CatchUpUITests: XCTestCase {
         app.buttons["catchup.leave"].tap()
         XCTAssertTrue(app.staticTexts["catchup.end"].waitForExistence(timeout: 10))
         XCTAssertTrue(rig.isNew(reply, root: root), "\"Ungelesen lassen\" read the thread")
+    }
+
+    // MARK: Comments under articles (hub#242)
+
+    /// A comment under an article marks "Threads" (C49) and no room. "Aufholen" said "Nichts Neues" all
+    /// the while: it has a card for each article's comments, and none for the article itself. Once the
+    /// stack is read, "Threads" has no mark left.
+    func testWithEverythingInTheStackReadThreadsHasNoMark() throws {
+        let rig = try RedDotsRig(self, room: "Kommentare")
+        let blog = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
+        let writer = try TestServer.signIn(1)
+        addTeardownBlock { writer.signOut() }
+        // In the room before the articles: they, and the comments, came after the join.
+        for account in [rig.member, rig.anna, writer] { try account.join(blog) }
+        func article(_ title: String) throws -> String {
+            try writer.sendContent(["msgtype": "m.text", "body": "\(title)\nhttps://www.iphoneblog.de/test/",
+                                    "de.iphoneblog.article": ["title": title, "link": "https://www.iphoneblog.de/test/"]], in: blog)
+        }
+        let first = try article("Artikel eins \(rig.stamp)"), second = try article("Artikel zwei \(rig.stamp)")
+        let comment1 = try rig.anna.send("Kommentar eins \(rig.stamp)", in: blog, thread: first)
+        let comment2 = try rig.anna.send("Kommentar zwei \(rig.stamp)", in: blog, thread: second)
+        func isRead(_ comment: String, _ root: String) -> Bool { (try? rig.member.receiptsCover(comment, in: blog, thread: root)) == true }
+        func shows(_ text: String, _ app: XCUIApplication) -> Bool {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "\(text) \(rig.stamp)")).firstMatch
+                .waitForExistence(timeout: 30)
+        }
+
+        let fixture = env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793"
+        let app = rig.launch(extra: ["IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1", "IPHONEBLOG_BLOG_API": "\(fixture)/api"])
+        rig.showRooms(app)
+        XCTAssertTrue(waitUntil(timeout: 90) { RedDotsRig.isMarked(rig.threadsEntry(app)) }, "no mark on \"Threads\" for a comment (C49)")
+        XCTAssertTrue(RedDotsRig.isClear(rig.roomEntry(app)), "a room is marked for a comment under an article")
+        attach(app, "catchup-comments-way-in")
+        XCTAssertTrue(waitUntil(timeout: 30) { self.tile(app).exists },
+                      "\"Threads\" has a mark, and the way in says: \(wayIn(app).exists ? wayIn(app).label : "nothing")")
+        XCTAssertEqual(tile(app).label, "Aufholen, 2 Threads", "the articles count too, or not every comment")
+
+        tile(app).tap()
+        XCTAssertTrue(card(app).waitForExistence(timeout: 30), "the stack did not open")
+        XCTAssertTrue(waitForPosition("1 von 2", app), "not 1 von 2: \(position(app))")
+        XCTAssertTrue(shows("Kommentar zwei", app), "the newest comment is not on the first card")
+        XCTAssertEqual(app.descendants(matching: .any)["catchup.card.title"].firstMatch.label, "Artikel zwei \(rig.stamp)")
+        attach(app, "catchup-card-comments")
+
+        // Opened, they are the article's comments, over the stack, and read.
+        app.buttons["catchup.open"].tap()
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 30), "the comments did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { isRead(comment2, second) }, "the comment on screen is not read")
+        attach(app, "catchup-comments-open")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(card(app).waitForExistence(timeout: 10), "back does not lead to the card")
+        app.buttons["catchup.read"].tap()
+
+        XCTAssertTrue(waitForPosition("2 von 2", app), "not 2 von 2: \(position(app))")
+        XCTAssertTrue(shows("Kommentar eins", app), "the other comment is not on the second card")
+        XCTAssertFalse(isRead(comment1, first), "looking at the card read it")
+        app.buttons["catchup.read"].tap()
+        XCTAssertTrue(app.staticTexts["catchup.end"].waitForExistence(timeout: 10), "no end page")
+        XCTAssertTrue(waitUntil(timeout: 30) { isRead(comment1, first) }, "\"Gelesen\" did not reach the server")
+        app.buttons["catchup.done"].tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { self.wayIn(app).exists && self.wayIn(app).label == "Aufholen, Nichts Neues" },
+                      "the way in does not say that nothing is new: \(wayIn(app).exists ? wayIn(app).label : "not there")")
+        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isClear(rig.threadsEntry(app)) }, "\"Threads\" keeps its mark with everything read")
+        assertStays(for: 5, "the mark came back") { RedDotsRig.isClear(rig.threadsEntry(app)) }
+        attach(app, "catchup-comments-read")
     }
 
     // MARK: Pictures

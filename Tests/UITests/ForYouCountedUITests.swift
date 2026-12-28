@@ -93,7 +93,13 @@ final class ForYouCountedUITests: XCTestCase {
 
     /// "Alle gelesen" reads the list's entries and the rows only the server counts. The list is
     /// refused after its first entry is in, so the second room's row comes from the counts alone.
-    func testMarkAllReadTakesTheCountedRowsToo() throws {
+    func testMarkAllReadTakesTheCountedRowsToo() throws { try markAllRead() }
+
+    /// ios#636: the tap comes before the app's own store has heard of the new message, as it can
+    /// about a second after one came in. The store's request is held back until long after the tap.
+    func testMarkAllReadTakesTheCountedRowsBeforeTheStoreKnowsThem() throws { try markAllRead(holdingTheStoreFor: 40) }
+
+    private func markAllRead(holdingTheStoreFor seconds: Double = 0) throws {
         let rig = try RedDotsRig(self, room: "Gelistet")
         let second = try rig.anotherRoom(self, "Nurgezaehlt")
         try rig.member.readToNewest(in: rig.room)
@@ -108,6 +114,8 @@ final class ForYouCountedUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 30), "the list has no entry")
         let plain = try rig.anna.send("Danach \(rig.stamp)", in: rig.room)
         proxy.refuse(list)
+        if seconds > 0 { proxy.delay("set_presence=offline", by: seconds) }
+        let sent = Date()
         let counted = try rig.anna.send("Gezählt \(rig.stamp)", in: second.id, mention: rig.member.userID)
         XCTAssertTrue(waitUntil(timeout: 120) { self.badges(app) == "foryou=2 icon=2" }, "tab and icon: \(badges(app))")
         XCTAssertTrue(waitUntil(timeout: 10) { self.count(app) == "2 ungelesen" }, "above the list: \(count(app))")
@@ -120,6 +128,7 @@ final class ForYouCountedUITests: XCTestCase {
         let button = app.buttons["foryou.markAllRead"]
         XCTAssertTrue(button.waitForExistence(timeout: 10), "no Alle gelesen")
         button.tap()
+        if seconds > 0 { XCTAssertLessThan(Date().timeIntervalSince(sent), seconds, "the store may have known by the tap: the test proves nothing") }
         XCTAssertTrue(waitUntil(timeout: 30) { self.badges(app) == "foryou=0 icon=0" }, "tab and icon: \(badges(app))")
         XCTAssertTrue(waitUntil(timeout: 10) { self.count(app) == "Alles gelesen" }, "above the list: \(count(app))")
         XCTAssertFalse(row.exists && row.label.contains("ungelesen"), "the counted row still says unread")
