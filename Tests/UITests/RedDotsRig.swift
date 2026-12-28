@@ -105,6 +105,13 @@ struct RedDotsRig {
 
     static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
+    /// The same account signed in anew, as a second device: only what the server has counts there.
+    func secondDevice(_ test: XCTestCase) throws -> TestServer {
+        let device = try TestServer.signIn(user: login.name, password: login.password)
+        test.addTeardownBlock { device.signOut() }
+        return device
+    }
+
     // MARK: Marks
 
     /// The room where the rooms are listed: the hub's tile, on the iPad the Foyer's row.

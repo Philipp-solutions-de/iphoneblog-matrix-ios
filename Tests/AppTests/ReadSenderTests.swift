@@ -37,7 +37,8 @@ final class ReadSenderTests: XCTestCase {
 
     private func at(_ second: Double) -> Date { Date(timeIntervalSince1970: second) }
 
-    private func feed() -> ChatNewsFeed {
+    /// $10, $20 and $30 in the room, and $31 in $10; `only`: these of them.
+    private func feed(only: Set<Int> = [10, 20, 30, 31]) -> ChatNewsFeed {
         func event(_ n: Int, in root: Int? = nil) -> [String: Any] {
             var content: [String: Any] = ["body": "x"]
             if let root { content["m.relates_to"] = ["rel_type": "m.thread", "event_id": "$\(root)"] }
@@ -47,7 +48,8 @@ final class ReadSenderTests: XCTestCase {
         feed.setReadBase(at(5))
         let member: [String: Any] = ["event_id": "$0", "sender": me, "type": "m.room.member", "state_key": me, "origin_server_ts": 0,
                                      "content": ["membership": "join"]]
-        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": [event(10), event(20), event(30), event(31, in: 10)],
+        let posts = [(10, event(10)), (20, event(20)), (30, event(30)), (31, event(31, in: 10))].filter { only.contains($0.0) }.map(\.1)
+        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": posts,
                                         "required_state": [member]]]])
         return feed
     }
@@ -268,6 +270,133 @@ final class ReadSenderTests: XCTestCase {
         }
         await sender.read(.room, roomID: room)
         XCTAssertEqual(log, ["begin 0", "end 1"])
+    }
+
+    // MARK: A thread's first post, seen in its thread (C13, C14, ios#668)
+
+    /// The thread of $10 with its reply $31 on screen, as the visit reads it.
+    private func seeThread(_ sender: ReadSender, arrival: ChatNews.Arrival = .readPosition) async {
+        var visit = ChatVisitRule(arrival: arrival)
+        let look = visit.look(rows: [.init(id: "$31", bottom: 300), .init(id: "$10", bottom: 200)], visible: 100...700, newest: "$31")
+        for id in look.postsRead(inThread: "$10") {
+            await sender.read(.seen(id, root: "$10"), roomID: room, date: at(id == "$10" ? 10 : 31))
+        }
+    }
+
+    /// "Aufholen" as it stands: the places with news.
+    private var catchUp: String? { CatchUpGroups.summary(CatchUpGroups.current(in: store, .init(rooms: [room]))) }
+
+    func testAThreadsFirstPostAndItsReplyOnScreenAreBothRead() async {
+        let sender = sender()
+        await seeThread(sender)
+        XCTAssertEqual(Set(sent), ["$31 $10", "$10 main"])
+        await seeThread(sender)
+        await sender.marksChanged()
+        XCTAssertEqual(sent.count, 2, "covered already")
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 2, "$20 and $30 came after it and stay new")
+    }
+
+    /// "Aufholen" counts what the thread did not show, and nothing else.
+    func testC56AufholenKeepsTheRoomOnlyWhileSomethingInItIsNew() async {
+        XCTAssertEqual(catchUp, "1 Raum, 1 Thread")
+        await seeThread(sender())
+        XCTAssertEqual(catchUp, "1 Raum", "$20 and $30 are new")
+        await sender().read(.seen("$30", root: nil), roomID: room, date: at(30))
+        XCTAssertNil(catchUp)
+    }
+
+    func testAufholenIsEmptyOnceTheOnlyNewThreadWasOnScreen() async {
+        store.show(feed(only: [10, 31]), rooms: [room])
+        XCTAssertEqual(catchUp, "1 Raum, 1 Thread")
+        await seeThread(sender())
+        XCTAssertNil(catchUp)
+        XCTAssertEqual(store.mark(roomID: room), ChatNews.Mark.none)
+    }
+
+    /// The marks answer only after the post was seen: one receipt, then.
+    func testAFirstPostSeenBeforeTheMarksAreKnownIsReadOnceTheyAre() async {
+        store.show(feed(), rooms: [])
+        let sender = sender()
+        await sender.read(.seen("$10", root: "$10"), roomID: room, date: at(10))
+        await sender.marksChanged()
+        XCTAssertEqual(sent, [], "not known yet")
+        store.show(feed(), rooms: [room])
+        await sender.marksChanged()
+        XCTAssertEqual(sent, ["$10 main"])
+        await sender.marksChanged()
+        store.show(feed(only: [10, 20]), rooms: [room])
+        await sender.marksChanged()
+        XCTAssertEqual(sent, ["$10 main"], "once")
+    }
+
+    /// Nobody noted when it was sent: while the room is not known that is no reason to forget it.
+    func testAFirstPostSeenWithoutItsTimeIsReadOnceTheMarksAreKnown() async {
+        store.show(feed(), rooms: [])
+        let sender = sender()
+        await sender.read(.seen("$10", root: "$10"), roomID: room)
+        await sender.marksChanged()
+        XCTAssertEqual(sent, [])
+        store.show(feed(), rooms: [room])
+        await sender.marksChanged()
+        await sender.marksChanged()
+        XCTAssertEqual(sent, ["$10 main"])
+
+        // One the whole room does not have is forgotten.
+        await sender.read(.seen("$25", root: "$25"), roomID: room)
+        store.show(feed(only: [10]), rooms: [room])
+        await sender.marksChanged()
+        XCTAssertEqual(sent, ["$10 main"])
+    }
+
+    /// The timeline has the message before the marks do.
+    func testAFirstPostTheMarksHaveNotHeardOfYetIsReadWhenTheyHave() async {
+        store.show(feed(only: []), rooms: [room])
+        let sender = sender()
+        await sender.read(.seen("$10", root: "$10"), roomID: room, date: at(10))
+        XCTAssertEqual(sent, [])
+        store.show(feed(only: [10]), rooms: [room])
+        await sender.marksChanged()
+        XCTAssertEqual(sent, ["$10 main"])
+    }
+
+    func testC13AnOlderNewPostInTheRoomKeepsTheFirstPostNew() async {
+        for isKnown in [true, false] {
+            store.show(feed(), rooms: isKnown ? [room] : [])
+            let sender = sender()
+            await sender.read(.seen("$20", root: "$20"), roomID: room, date: at(20))
+            store.show(feed(), rooms: [room])
+            await sender.marksChanged()
+            XCTAssertEqual(sent, [], "$10 is new and was not seen; known: \(isKnown)")
+        }
+        XCTAssertEqual(store.newCount(roomID: room, root: nil), 3)
+    }
+
+    /// An older new post was certain: reading that one later does not read what was seen before.
+    func testAFirstPostIsForgottenOnceAnOlderNewOneIsCertain() async {
+        store.show(feed(), rooms: [])
+        let sender = sender()
+        await sender.read(.seen("$20", root: "$20"), roomID: room, date: at(20))
+        store.show(feed(), rooms: [room])
+        await sender.marksChanged()
+        await sender.read(.seen("$10", root: nil), roomID: room, date: at(10))
+        await sender.marksChanged()
+        XCTAssertEqual(sent, ["$10 main"])
+    }
+
+    func testAfterSignOutNoFirstPostIsReadAnyMore() async {
+        store.show(feed(), rooms: [])
+        let sender = sender()
+        await sender.read(.seen("$10", root: "$10"), roomID: room, date: at(10))
+        sender.forgetStarts()
+        store.show(feed(), rooms: [room])
+        await sender.marksChanged()
+        XCTAssertEqual(sent, [])
+    }
+
+    func testC23OpenedWhereNothingIsReadTheFirstPostStaysNew() async {
+        await seeThread(sender(), arrival: .fallback)
+        XCTAssertEqual(sent, [])
+        XCTAssertEqual(catchUp, "1 Raum, 1 Thread")
     }
 
     // MARK: What only the server counts (hub#205), with a store that is behind it (ios#636)

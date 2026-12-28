@@ -399,6 +399,110 @@ final class ChatNewsRoomAskTests: XCTestCase {
         XCTAssertEqual(store.changes(for: .seen("$3", root: "$3"), roomID: Self.room).receipts.map(\.eventID), ["$3"])
     }
 
+    // MARK: The same, until it is known (ios#668)
+
+    /// Sends what is read and shows it read here at once, as the app does.
+    private func reader(_ loader: ChatNewsLoader) -> (sender: ReadSender, sent: () -> [String]) {
+        let name = "ChatNewsRoomAskTests", defaults = UserDefaults(suiteName: name) ?? .standard
+        defaults.removePersistentDomain(forName: name)
+        let state = ReadState(defaults: defaults)
+        state.signIn(userID: Self.me, receipts: { _, _ in [] }, eventTime: { _, _ in nil })
+        store.around = .init(readUpTo: { state.readUpTo(roomID: $0, scope: $1) })
+        store.wants = { place in Task { await loader.want(place) } }
+        final class Log { var sent: [String] = [] }
+        let log = Log()
+        let sender = ReadSender(userID: Self.me, store: store, state: state, defaults: defaults,
+                                send: { _, receipt, _ in log.sent.append(receipt.eventID + (receipt.scope == .main ? " main" : "")) },
+                                isRefused: { _ in false }, clearRoomMark: { _ in }, clearThreadMark: { _, _ in })
+        return (sender, { log.sent })
+    }
+
+    private func see(_ n: Int, _ sender: ReadSender) async {
+        await sender.read(.seen("$\(n)", root: "$\(n)"), roomID: Self.room, date: Date(timeIntervalSince1970: Double(n)))
+        for _ in 0..<200 { await Task.yield() }
+    }
+
+    /// Only posts that cannot be new stand before $61, most of them not loaded.
+    private func quietRoom() {
+        server.ignored = [Self.bert]
+        server.add([Self.event(1), Self.event(2, by: Self.me)] + (3...60).map { Self.event($0, by: Self.bert) } + [Self.event(61)])
+    }
+
+    func testAFirstPostSeenWhilePostsAreMissingIsReadOnceTheyAreHere() async {
+        quietRoom()
+        let loader = loader(), (sender, sent) = reader(loader)
+        await loader.refresh()
+        XCTAssertEqual(server.count("messages"), 0)
+        server.failures["messages"] = URLError(.timedOut)
+        await see(61, sender)
+        await sender.marksChanged()
+        XCTAssertEqual(sent(), [], "what stands before it is not known")
+        XCTAssertEqual(mark, .dot)
+        server.failures = [:]
+        await loader.refresh()
+        await sender.marksChanged()
+        XCTAssertEqual(sent(), ["$61 main"])
+        XCTAssertEqual(mark, ChatNews.Mark.none)
+        let asked = server.count("messages")
+        await see(61, sender)
+        await loader.refresh()
+        await sender.marksChanged()
+        XCTAssertEqual(sent(), ["$61 main"], "once")
+        XCTAssertEqual(server.count("messages"), asked, "asked for once")
+    }
+
+    /// The missing posts bring an older new one.
+    func testC13AnOlderNewPostOnlyTheServerKnowsKeepsTheFirstPostNew() async {
+        server.ignored = [Self.bert]
+        server.add([Self.event(1), Self.event(2, by: Self.me), Self.event(3)] + (4...60).map { Self.event($0, by: Self.bert) } + [Self.event(61)])
+        let loader = loader(), (sender, sent) = reader(loader)
+        await loader.refresh()
+        await see(61, sender)
+        await sender.marksChanged()
+        XCTAssertEqual(sent(), [])
+        XCTAssertEqual(number, 2, "both are here now")
+    }
+
+    /// With an older new post known nothing is asked for: what is missing cannot change the answer.
+    func testAnOlderNewPostThatIsKnownAsksForNothing() async {
+        away(700)
+        let loader = loader(), (sender, sent) = reader(loader)
+        await loader.refresh()
+        await see(700, sender)
+        XCTAssertEqual(sent(), [])
+        XCTAssertEqual(server.count("messages"), 0, "\(server.log)")
+    }
+
+    /// The server never answers for what is missing: nothing is read, and it is not asked without end.
+    func testPostsThatCannotBeLoadedKeepTheFirstPostNew() async {
+        quietRoom()
+        let loader = loader(), (sender, sent) = reader(loader)
+        await loader.refresh()
+        server.failures["messages"] = URLError(.timedOut)
+        await see(61, sender)
+        let asked = server.count("messages")
+        for _ in 0..<5 { await see(61, sender); await sender.marksChanged() }
+        XCTAssertEqual(sent(), [])
+        XCTAssertEqual(mark, .dot)
+        XCTAssertEqual(server.count("messages"), asked, "\(server.log)")
+    }
+
+    /// C55: what was known before a gap does not count; an older new post came in it.
+    func testC13AfterAGapTheFirstPostStaysNew() async {
+        away(10, read: 10)
+        let loader = loader(), (sender, sent) = reader(loader)
+        await loader.refresh()
+        server.ignored = [Self.bert]
+        server.add([Self.event(20)] + (21...60).map { Self.event($0, by: Self.bert) } + [Self.event(61), Self.event(62, in: 61)])
+        await loader.refresh()
+        await see(61, sender)
+        await sender.marksChanged()
+        XCTAssertEqual(sent(), [])
+        XCTAssertEqual(mark, .dot)
+    }
+
+    // MARK: Seen before a gap
+
     /// Nothing known after the post seen can be new, but between the two something is missing.
     func testAPostSeenBeforeAGapIsReadAndNothingBehindIt() async {
         away(10, read: 8)

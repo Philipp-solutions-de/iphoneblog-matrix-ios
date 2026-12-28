@@ -49,6 +49,12 @@ final class ReadSender {
         await during { await carryOut(reading, roomID: roomID, date: date, newest: newest, isPrivate: isPrivate) }
     }
 
+    /// The marks changed.
+    func marksChanged() async { }
+
+    /// Sign-out.
+    func forgetStarts() { }
+
     /// What only the server counts (hub#205): a receipt on the newest message of a room's own (`root`
     /// nil) or of a thread. The server says which one that is. The store can be behind the count
     /// (ios#636): the newest it knows is then read already, or is an older one, and the number stays.
