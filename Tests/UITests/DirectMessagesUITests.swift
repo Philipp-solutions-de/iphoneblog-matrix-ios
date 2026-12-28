@@ -198,6 +198,29 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
 
     // MARK: The conversation
 
+    /// A core path (#643): in an accepted conversation the member writes, and the other one has
+    /// the message on the server.
+    func testAMessageInAnAcceptedConversationReachesTheOther() throws {
+        let stage = try stage()
+        let room = try stage.stub.haveConversation(text)
+        let app = launch(stage)
+        showDirekt(app)
+        openConversations(app)
+        let row = find(app, "conversations.row")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "no conversation")
+        row.tap()
+        let composer = app.textViews["room-message_composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 30), "the conversation has no composer")
+        composer.tap()
+        let message = "Direkt gesendet \(stage.rig.stamp)"
+        composer.typeText(message)
+        app.buttons["room-send_button"].tap()
+        let shown = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", message)).firstMatch
+        XCTAssertTrue(shown.waitForExistence(timeout: 10), "the message does not show in the conversation")
+        XCTAssertNotNil(try stage.rig.anna.message(in: room, containing: message), "the other one does not have the message")
+        attach(app, "dm-message-sent")
+    }
+
     /// One row in "Für dich", the same number everywhere, and all of it goes together.
     func testAConversationCountsOnce() throws {
         let stage = try stage()

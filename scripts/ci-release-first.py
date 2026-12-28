@@ -120,7 +120,7 @@ def wait():
     if why:
         return answer(False, why)
     limit, poll = int(env("MAX_WAIT", "2400")), int(env("POLL", "60"))
-    start = time.time()
+    start, slept = time.time(), False
     while True:
         try:
             waiting = [r for r in release_runs() if not on_a_mac(r)]
@@ -128,15 +128,16 @@ def wait():
             return answer(False, f"no answer from GitHub ({type(e).__name__}): goes on")
         waited = int(time.time() - start)
         if not waiting:
-            if waited:
+            if slept:
                 summary(f"Waited {waited // 60} min for a release run to reach the Macs.")
-            return answer(False, "no release run waits for a Mac" + (f" (waited {waited} s)" if waited else ""))
+            return answer(False, "no release run waits for a Mac" + (f" (waited {waited} s)" if slept else ""))
         if waited >= limit:
             line = f"Waited {waited // 60} min for {waiting[0]['head_branch']}; goes on now."
             summary(line)
             return answer(True, line)
         print(f"waiting for the release run {waiting[0]['head_branch']} to reach the Macs", file=sys.stderr)
         time.sleep(poll)
+        slept = True
 
 
 if __name__ == "__main__":
