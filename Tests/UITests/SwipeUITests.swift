@@ -145,6 +145,69 @@ final class SwipeUITests: XCTestCase {
         XCTAssertTrue(header.firstMatch.waitForNonExistence(timeout: 10), "swipe-back from the edge did not leave the thread")
     }
 
+    /// The swipe's buttons leave the reactions under the message free (hub#240): inside a thread and
+    /// in the channel, with one reaction and with several, on a short and on a long message.
+    func testSwipeButtonsLeaveTheReactionsFree() throws {
+        let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
+        defer { me.signOut(); other.signOut() }
+        try? other.join(room)
+        let stamp = Int(Date().timeIntervalSince1970)
+        let root = try other.send("Reaktionsthread \(stamp)", in: room)
+        // Two people in turn: each message shows its sender's name.
+        for (sender, name, keys) in [(other, "Eine", ["👍"]), (me, "Drei", ["👍", "👀", "🙌"]), (other, "Lang", ["👍"])] {
+            for (place, thread) in [("Thread", root), ("Raum", nil)] {
+                let more = name == "Lang" ? String(repeating: " und noch ein paar Worte dazu", count: 8) : ""
+                let event = try sender.send("\(name) \(place) \(stamp)\(more)", in: room, thread: thread)
+                for key in keys { _ = try other.react(key, to: event, in: room) }
+            }
+        }
+
+        for (place, start) in [("Thread", ["IPHONEBLOG_START_THREAD": "\(room)|\(root)"]), ("Raum", ["IPHONEBLOG_START_ROOM": room])] {
+            let app = TestApp.launch(start.merging(["IPHONEBLOG_START_TAB": "chat"]) { $1 })
+            if place == "Thread" {
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    // The wide window starts in the thread's room; its card there, the lowest one, opens it.
+                    XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Lang Raum \(stamp)"))
+                        .firstMatch.waitForExistence(timeout: 120), "the room does not show its end")
+                    sleep(2)
+                    let cards = app.buttons.matching(identifier: "thread-row").allElementsBoundByIndex.filter(\.isHittable)
+                    try XCTUnwrap(cards.max { $0.frame.minY < $1.frame.minY }, "no card of the thread in the room").tap()
+                }
+                XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 120), "the thread did not open")
+            }
+            for name in ["Eine", "Drei", "Lang"] {
+                let text = "\(name) \(place) \(stamp)"
+                let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+                XCTAssertTrue(row.waitForExistence(timeout: 120), "\"\(text)\" is not on screen")
+                sleep(2)
+                // At the message's last line, right above its reactions; far enough for the row to stay
+                // open, not for a full swipe.
+                let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 1)).withOffset(CGVector(dx: 0, dy: -6))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: place == "Thread" ? 90 : 150, dy: 0)),
+                           withVelocity: .slow, thenHoldForDuration: 0.05)
+                let quote = quoteButton(app)
+                XCTAssertTrue(quote.waitForExistence(timeout: 5), "\"\(text)\": no \"Zitieren\"")
+                sleep(1)
+                attach(app, "swipe-reactions-\(place)-\(name)")
+                let reactions = app.buttons.matching(NSPredicate(format: "label CONTAINS '👍' OR label CONTAINS '👀' OR label CONTAINS '🙌'"))
+                    .allElementsBoundByIndex.map(\.frame)
+                XCTAssertFalse(reactions.isEmpty, "\"\(text)\": no reaction on screen")
+                for button in [quote, threadButton(app)] where button.exists {
+                    for reaction in reactions {
+                        XCTAssertFalse(button.frame.insetBy(dx: 1, dy: 1).intersects(reaction),
+                                       "\"\(text)\": \(button.label) \(button.frame) lies over a reaction \(reaction)")
+                    }
+                }
+                // A tap beside the buttons closes the row, as in testShortSwipeRightOffersQuoteAndThread.
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: quote.frame.maxX + 40, dy: quote.frame.midY)).tap()
+                XCTAssertTrue(quote.waitForNonExistence(timeout: 5), "\"\(text)\": the row stayed open")
+            }
+            app.terminate()
+        }
+    }
+
     func testSwipeLeftOffersReactions() throws {
         let (app, row) = try openChannel()
         swipe(app, on: row, from: 0.9, by: -0.6)

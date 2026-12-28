@@ -130,8 +130,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 4) {
                     if showsSender { header }
-                    messageWithActions
-                    supplements
+                    swipedMessage
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -262,6 +261,28 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
+    /// The message with what hangs under it, its reactions and its thread's card: they move together,
+    /// so the swipe's buttons, taller than a short message, never lie over them (hub#240).
+    private var swipedMessage: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            messageWithActions
+            supplements
+        }
+        // Right: open the thread or quote (swipeActions); left: the message's menu with its
+        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
+        // swipe-back.
+        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
+                      rightActions: { swipeActions },
+                      // Up to the sender's name, not over it, or into the space above a follow-up message.
+                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
+            CompoundIcon(\.reactionAdd)
+                .foregroundColor(style.colors.ink2)
+                .accessibilityHidden(true)
+        } swipedLeft: {
+            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
+        }
+    }
+
     private var messageWithActions: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let replyDetails = timelineItem.properties.replyDetails {
@@ -317,19 +338,6 @@ struct TimelineItemRowStylerView<Content: View>: View {
         })
         .simultaneousGesture(TapGesture().onEnded { openThreadUnlessLink() }, including: isMedia ? .subviews : .all)
         .longPressWithFeedback(isEnabled: !isMessageSelectionActive) {
-            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
-        }
-        // Right: open the thread or quote (swipeActions); left: the message's menu with its
-        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
-        // swipe-back.
-        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
-                      rightActions: { swipeActions },
-                      // Up to the sender's name, not over it, or into the space above a follow-up message.
-                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
-            CompoundIcon(\.reactionAdd)
-                .foregroundColor(style.colors.ink2)
-                .accessibilityHidden(true)
-        } swipedLeft: {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
     }
