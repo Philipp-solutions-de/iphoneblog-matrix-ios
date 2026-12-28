@@ -46,6 +46,20 @@ final class StepsModel {
     /// server's state).
     private var writing = 0
     private var refreshing: Task<Void, Never>?
+    /// One choice of a step, until its write is through.
+    private final class Choice {
+        /// What the screen showed before it.
+        var before: ChatSteps.Settings?
+        /// The next choice for the same place: it decides what the screen shows.
+        var next: Choice?
+    }
+    /// The last choice for a place while it is open.
+    private var lastChoice: [String: Choice] = [:]
+    /// By room, the last choice for it or one of its threads while it is open; it ends when its write
+    /// is through.
+    private(set) var choosing: [String: Task<Void, Never>] = [:]
+    /// A write waits for the one before it, but not for good.
+    var longestWait: Duration = .seconds(30)
     /// The read after #one's rooms changed, waiting for them to settle (`roomsChanged`).
     private var roomsRead: Task<Void, Never>?
     var roomsSettle: Duration = .seconds(1)
@@ -148,6 +162,8 @@ final class StepsModel {
         roomsRead?.cancel()
         host = nil
         writer = nil
+        choosing = [:]
+        lastChoice = [:]
     }
 
     // MARK: Reading
@@ -265,28 +281,73 @@ final class StepsModel {
     /// choice may be open), and says so. One that leaves Stumm first lets the marks send their
     /// receipts (C61); if the step then fails, they stay (C97). A read under way is older than the
     /// choice and stops.
+    ///
+    /// The writes for a room and its threads go out one after the other, since each reads the rules
+    /// before it changes them: "Rückgängig" tapped while the muting is still on its way would
+    /// otherwise find nothing to undo, and the muting would have the last word.
     private func choose(_ place: (room: String, root: String?), leaving: Bool,
                         _ show: @escaping (inout ChatSteps.Settings) -> Void,
                         write: @escaping (StepsModel, String) async -> Bool) {
         guard let host, chatSteps.settings != nil else { return }
         writing += 1
         refreshing?.cancel()
-        Task { [weak self] in
+        let choice = Choice(), key = place.root.map { ChatSteps.key(place.room, $0) } ?? place.room
+        lastChoice[key]?.next = choice
+        lastChoice[key] = choice
+        let earlier = choosing[place.room], writer = writer
+        let task = Task { [weak self] in
             guard let self else { return }
             if leaving, let before = self.beforeLeavingStumm { await before(place.room, place.root) }
-            guard var settings = self.chatSteps.settings else { self.writing -= 1; return }
-            let before = settings
+            // Signed out while it waited or wrote: nothing of it is for the next account, whose steps
+            // the read shows.
+            guard self.writer === writer, var settings = self.chatSteps.settings else {
+                self.writing -= 1
+                return self.refresh()
+            }
+            choice.before = settings
             show(&settings)
             self.chatSteps.settings = settings
-            let ok = await write(self, host.userID)
+            if let earlier { await Self.wait(for: earlier, atMost: self.longestWait) }
+            let ok = self.writer === writer ? await write(self, host.userID) : true
             self.writing -= 1
-            if !ok, var now = self.chatSteps.settings {
-                Self.restore(place, from: before, into: &now)
-                self.chatSteps.settings = now
-                ChatStepNotice.shared.didFail()
-            }
+            if !ok, self.writer === writer { self.takeBack(choice, place) }
+            if self.lastChoice[key] === choice { self.lastChoice[key] = nil }
             self.refresh()
         }
+        choosing[place.room] = task
+        Task { [weak self] in
+            await task.value
+            if self?.choosing[place.room] == task { self?.choosing[place.room] = nil }
+        }
+    }
+
+    /// A choice the server did not take. After a newer one for the same place there is nothing to put
+    /// back and nothing to say: that one shows, and should it fail too, it goes back to before both.
+    private func takeBack(_ choice: Choice, _ place: (room: String, root: String?)) {
+        guard let before = choice.before, var now = chatSteps.settings else { return }
+        if let next = choice.next, next.before != nil {
+            next.before = before
+            return
+        }
+        Self.restore(place, from: before, into: &now)
+        guard now != chatSteps.settings else { return }
+        chatSteps.settings = now
+        if choice.next == nil { ChatStepNotice.shared.didFail() }
+    }
+
+    /// Until the task is through, or `limit` is over.
+    private static func wait(for task: Task<Void, Never>, atMost limit: Duration) async {
+        let (through, end) = AsyncStream<Void>.makeStream()
+        let limit = Task {
+            try? await Task.sleep(for: limit)
+            end.finish()
+        }
+        Task {
+            await task.value
+            end.finish()
+        }
+        for await _ in through {}
+        limit.cancel()
     }
 
     /// One place's step as it was before a choice: a room with its lifted threads, or a thread.

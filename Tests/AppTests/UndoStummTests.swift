@@ -8,6 +8,7 @@ import XCTest
 /// the marks and the receipts. Event `$n` is from second n.
 @MainActor
 final class UndoStummTests: StepRulesTestCase {
+    private typealias Gate = StepsModelTests.Gate
     private let anna = "@anna:x", thread = "$10"
     private let defaults = UserDefaults(suiteName: "UndoStummTests")! // swiftlint:disable:this force_unwrapping
     private var server: StepsWriterTests.Server!
@@ -22,6 +23,8 @@ final class UndoStummTests: StepRulesTestCase {
     private var hidden: Set<String> = []
     private var conversations: Set<String> = []
     private var roomMarked = false, markedThreads: Set<String> = [], counts: [String: Int] = [:]
+    /// Runs before a thread goes into the hidden list or out of it.
+    private var beforeHiding: (Bool) async -> Void = { _ in }
     private var sent: [String] = [], cleared: [String] = [], left: [String] = []
 
     /// What the reader sees of the room and its thread, and what the account holds for them.
@@ -43,6 +46,7 @@ final class UndoStummTests: StepRulesTestCase {
         StepsKept.forget(userID: me)
         defaults.removePersistentDomain(forName: "UndoStummTests")
         server = .init(rules: [:])
+        ChatStepNotice.shared.dismiss()
         notice = ChatStepNotice()
         notice.announce = { _ in }
         notice.duration = { 600 }
@@ -78,8 +82,8 @@ final class UndoStummTests: StepRulesTestCase {
     }
 
     /// The model on this server, wired to the marks as ChatSession does it.
-    private func start() async throws {
-        model = StepsModel(steps: steps)
+    private func attach() {
+        model = model ?? StepsModel(steps: steps)
         model.beforeLeavingStumm = { [unowned self] room, root in
             left.append(root ?? room)
             await store.completeForLeavingStumm(roomID: room, root: root)
@@ -88,12 +92,17 @@ final class UndoStummTests: StepRulesTestCase {
         let writer = StepsWriter(api: { [unowned self] method, path, body in
             try await server.call(method, path, body) { server.rules = self.apply([$0], to: server.rules) }
         }, userID: me, hidden: .init(set: { [unowned self] hide, room, root in
+            await beforeHiding(hide)
             if hide { hidden.insert(ChatSteps.key(room, root)) } else { hidden.remove(ChatSteps.key(room, root)) }
             return true
         }), build: "test", now: { Date(timeIntervalSince1970: 1) })
         let conversations = conversations
         model.attach(host: .init(userID: me, oneRooms: { [unowned self] in conversations.isEmpty ? [room] : [] }, blogRoomID: { nil },
                                  conversations: { conversations }, hidden: { [unowned self] in hidden }, reloadHidden: {}), writer: writer)
+    }
+
+    private func start() async throws {
+        attach()
         try await until("the first read") { self.steps.settings != nil }
         watch = steps.$settings.receive(on: DispatchQueue.main).sink { [unowned self] _ in store.refresh() }
         try await settle()
@@ -242,6 +251,197 @@ final class UndoStummTests: StepRulesTestCase {
         try await settle()
         XCTAssertEqual(picture.threadMark, .dot)
         return (picture, ruleIDs)
+    }
+
+    // MARK: Quick taps
+
+    /// Mutes the room and holds the write that does it.
+    private func muteHeld() async throws -> Gate {
+        let write = Gate()
+        server.before = { method, path in
+            if method == "PUT", path.contains("/pushrules/global/room/") { await write.hold() }
+        }
+        steps.choose(.muted, roomID: room)
+        try await until("the muting's write to be held") { write.isHolding }
+        return write
+    }
+
+    /// "Rückgängig" while the muting is still on its way: it shows at once, and it is the last word on
+    /// the server.
+    func testC61UndoneWhileTheMutingIsStillWritten() async throws {
+        try await start()
+        let before = picture, write = try await muteHeld()
+        notice.undo()
+        try await settle()
+        XCTAssertEqual(steps.room(room), .normal, "the undoing waits for the server")
+        write.open()
+        try await until("the muting's write to be through") { self.server.writes.contains { $0.hasPrefix("PUT") && $0.contains("/global/room/") } }
+        try await settle()
+        XCTAssertEqual(ruleIDs["room"] ?? [], [], "the server still has the room on Stumm")
+        XCTAssertEqual(stored.rooms, [])
+        XCTAssertEqual(picture, before)
+        assertNothingRead("Rückgängig")
+    }
+
+    /// The same for a thread by itself, whose Stumm is the hidden list.
+    func testC61AThreadUndoneWhileTheMutingIsStillWritten() async throws {
+        try await start()
+        let before = picture, write = Gate()
+        beforeHiding = { if $0 { await write.hold() } }
+        steps.choose(.muted, roomID: room, root: thread)
+        try await until("the muting's write to be held") { write.isHolding }
+        notice.undo()
+        try await settle()
+        write.open()
+        try await settle()
+        XCTAssertEqual(hidden, [], "the server still has the thread on Stumm")
+        XCTAssertEqual(picture, before)
+        assertNothingRead("Rückgängig")
+    }
+
+    /// And for one let back in while its room is muted.
+    func testC61AThreadInAMutedRoomUndoneWhileTheMutingIsStillWritten() async throws {
+        let (before, rules) = try await letBackIn(), write = Gate()
+        server.before = { method, path in
+            if method == "DELETE", path.contains("/pushrules/global/override/") { await write.hold() }
+        }
+        steps.choose(.muted, roomID: room, root: thread)
+        try await until("the muting's write to be held") { write.isHolding }
+        notice.undo()
+        try await settle()
+        write.open()
+        try await settle()
+        XCTAssertEqual(stored.lifted, [ChatSteps.key(room, thread)], "the server has the thread muted with its room")
+        XCTAssertEqual(ruleIDs, rules)
+        XCTAssertEqual(picture, before)
+        assertNothingRead("Rückgängig")
+    }
+
+    /// The server refuses a muting that is undone already: nothing to say, and nothing on screen moves.
+    func testARefusedMutingThatIsUndoneAlreadySaysNothing() async throws {
+        for undoingFails in [false, true] {
+            if undoingFails { model.detach() }
+            try await start()
+            let before = picture, write = try await muteHeld()
+            server.fail = { method, path in
+                undoingFails || (method == "PUT" && path.contains("/pushrules/global/room/")) ? StepsWriterTests.status(500) : nil
+            }
+            notice.undo()
+            try await settle()
+            var shown: [ChatStep] = []
+            let steps = steps.$settings.compactMap { [room] in $0?.room(room) }.sink { shown.append($0) }
+            write.open()
+            try await settle()
+            steps.cancel()
+            XCTAssertEqual(Set(shown), [.normal], "the undoing fails too: \(undoingFails)")
+            XCTAssertEqual(picture, before, "the undoing fails too: \(undoingFails)")
+            XCTAssertNil(ChatStepNotice.shared.current, "the undoing fails too: \(undoingFails)")
+            assertNothingRead("Rückgängig")
+            (server.fail, server.before) = ({ _, _ in nil }, nil)
+        }
+    }
+
+    /// The muting went through, the undoing did not: the room is on Stumm, and the reader is told.
+    func testARefusedUndoingGoesBackToStummAndSaysSo() async throws {
+        try await start()
+        steps.choose(.muted, roomID: room)
+        try await until("the room on Stumm") { self.stored.rooms == [self.room] && self.server.rules["room"]?.count == 1 }
+        try await settle()
+        server.fail = { method, _ in method == "DELETE" ? StepsWriterTests.status(500) : nil }
+        notice.undo()
+        try await until("the word that it failed") { ChatStepNotice.shared.current?.text == ChatStepNotice.failedText }
+        try await settle()
+        XCTAssertEqual(steps.room(room), .muted)
+        ChatStepNotice.shared.dismiss()
+    }
+
+    /// A write that hangs holds up the next one only so long.
+    func testAWriteThatHangsDoesNotBlockTheNextForGood() async throws {
+        try await start()
+        model.longestWait = .milliseconds(100)
+        let write = try await muteHeld()
+        steps.choose(.followed, roomID: room, root: thread)
+        try await until("the thread's own write") {
+            self.server.rules["underride"]?.contains { StepRules.id($0) == StepRules.thread(self.room, self.thread) } == true
+        }
+        XCTAssertEqual(ruleIDs["room"] ?? [], [], "the muting is through, so nothing hung")
+        write.open()
+        try await settle()
+        XCTAssertTrue(model.choosing.isEmpty, "finished ones are kept")
+    }
+
+    /// Signed out while an undoing waits for the muting: it is not written for the next account.
+    func testAWaitingWriteEndsWithTheSignOut() async throws {
+        try await start()
+        let write = try await muteHeld()
+        notice.undo()
+        try await settle()
+        model.detach()
+        XCTAssertTrue(model.choosing.isEmpty)
+        try await start()
+        let writes = server.writes.count
+        server.before = nil
+        write.open()
+        try await settle()
+        // The held call itself, and what that muting still sends.
+        XCTAssertFalse(server.writes.dropFirst(writes).contains { $0.hasPrefix("DELETE") }, "\(server.writes)")
+    }
+
+    /// Signed out while a muting is written, and it fails after the next sign-in: that one's steps stay
+    /// as they are, nothing is said, and its own read is shown.
+    func testARefusalAfterTheSignOutDoesNotTouchTheNextAccount() async throws {
+        try await start()
+        let write = try await muteHeld()
+        model.detach()
+        watch = nil
+        steps.reset()
+        server.rules = ["underride": [rule(StepRules.alle(room), notify: true), rule(StepRules.alleThreads(room), notify: true), threadRule(room, thread)]]
+        server.account = [:]
+        server.fail = { method, path in
+            method == "PUT" && path.contains("/pushrules/global/room/") ? StepsWriterTests.status(500) : nil
+        }
+        // What the phone knew of the next account; that it follows the thread too only its server says.
+        StepsKept.save(.init(rooms: [room: .followed]), userID: me)
+        attach()
+        try await settle()
+        XCTAssertEqual(steps.room(room), .followed)
+        var shown: [ChatStep?] = []
+        let watching = steps.$settings.sink { [room] in shown.append($0?.room(room)) }
+        write.open()
+        try await until("the next account's own read") { self.steps.thread(roomID: self.room, root: self.thread)?.step == .followed }
+        try await settle()
+        watching.cancel()
+        XCTAssertEqual(Set(shown), [.followed])
+        XCTAssertNil(ChatStepNotice.shared.current)
+    }
+
+    /// Off Stumm on purpose waits for older posts before the step shows. Signed out and in again
+    /// meanwhile, it does not show for the next account.
+    func testLeavingStummThatWaitsThroughASignOutDoesNotTouchTheNextAccount() async throws {
+        try await start()
+        steps.choose(.muted, roomID: room)
+        try await until("the room on Stumm") { self.stored.rooms == [self.room] && self.server.rules["room"]?.count == 1 }
+        try await settle()
+        let older = Gate()
+        model.beforeLeavingStumm = { _, _ in await older.hold() }
+        steps.choose(.normal, roomID: room)
+        try await until("the wait for older posts") { older.isHolding }
+        model.detach()
+        watch = nil
+        steps.reset()
+        // The next account has the room on Stumm too.
+        attach()
+        try await settle()
+        XCTAssertEqual(steps.room(room), .muted)
+        var shown: [ChatStep?] = []
+        let watching = steps.$settings.sink { [room] in shown.append($0?.room(room)) }
+        let writes = server.writes
+        older.open()
+        try await settle()
+        watching.cancel()
+        XCTAssertEqual(Set(shown), [.muted])
+        XCTAssertEqual(server.writes, writes, "written for the next account")
+        XCTAssertNotNil(steps.actions?.restoreEarlier, "the next account's own read is not shown")
     }
 
     // MARK: What stays as it is
