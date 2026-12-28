@@ -85,19 +85,7 @@ final class MessageMenuUITests: XCTestCase {
                                  arguments: TestApp.german + ["-chatkit.frequentlyUsedSystemEmojis", "<\(hex)>",
                                                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"],
                                  fresh: true)
-        if app.windows.firstMatch.frame.width > 700 {
-            // The iPad's Foyer shows its first room while the new one is not in the list yet.
-            let entry = app.descendants(matching: .any)["foyer.room.Emojis \(stamp)"].firstMatch
-            XCTAssertTrue(entry.waitForExistence(timeout: 60), "the new room is not in the Foyer")
-            entry.tap()
-        }
-        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", body)).firstMatch.waitForExistence(timeout: 60), "no message")
-        let header = app.buttons["row-react"].firstMatch
-        XCTAssertTrue(header.waitUntilHittable(timeout: 15), "no message header")
-        // Message text reports no frame: the long press goes on the line below its header.
-        let composer = app.textViews["room-message_composer"].firstMatch.frame
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: composer.minX + 60, dy: header.frame.maxY + 16)).press(forDuration: 1.2)
+        try openMenu(app, room: "Emojis \(stamp)", message: body)
         XCTAssertTrue(app.buttons["add-reaction"].firstMatch.waitUntilHittable(timeout: 15), "no button for all emoji")
 
         // The whole row from one snapshot: a query per button took longer than the rest.
@@ -124,6 +112,83 @@ final class MessageMenuUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(more.count, 3, "free space left in the row")
         XCTAssertEqual(more.prefix(2).map(\.label), ["Mit 😂 reagieren", "Reaktion mit 🔥 entfernen"])
         XCTAssertEqual(more.map(\.isSelected), more.indices.map { $0 == 1 }, "not only the given reaction is selected")
+    }
+
+    /// Every row of the menu starts on the same line and takes a tap over its whole width
+    /// (hub#247: "Link teilen" stood out of line). Light, dark and in the largest text;
+    /// "Link teilen" still opens the share sheet.
+    func testTheRowsOfTheMenuLineUp() throws {
+        let me = try TestServer.signIn(1)
+        addTeardownBlock { me.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let room = try me.createRoom("Menü \(stamp)")
+        try me.addChild(room, toSpace: try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost"), order: "z\(stamp)")
+        let body = "Eine Testnachricht \(stamp)"
+        _ = try me.send(body, in: room)
+
+        var crooked: [String] = []
+        for (name, appearance, size) in [("gross", "light", "AccessibilityXXXL"), ("dunkel", "dark", "L"), ("hell", "light", "L")] {
+            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room, "IPHONEBLOG_APPEARANCE": appearance],
+                                     arguments: TestApp.german + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"],
+                                     fresh: true)
+            try openMenu(app, room: "Menü \(stamp)", message: body)
+            let share = app.buttons["Link teilen"]
+            XCTAssertTrue(share.waitForExistence(timeout: 15), "no \"Link teilen\" in the menu")
+            sleep(1)
+            if size != "L" { app.swipeUp() }
+            attach(app, "menu-rows-\(name)")
+
+            let labels = ["Im Thread antworten", "Mit Zitat antworten", "Link kopieren", "Link teilen", "Text kopieren",
+                          "Text auswählen", "Bearbeiten", "Nachricht entfernen"]
+            var rows: [XCUIElementSnapshot] = []
+            func collect(_ element: XCUIElementSnapshot) {
+                if element.elementType == .button, labels.contains(element.label) { rows.append(element) }
+                element.children.forEach(collect)
+            }
+            collect(try app.snapshot())
+            XCTAssertEqual(Set(rows.map(\.label)), Set(labels), "\(name): not every row is there")
+            let width = rows.map(\.frame.width).max() ?? 0
+            XCTAssertTrue(rows.allSatisfy { $0.frame.height >= 44 && $0.frame.width >= width - 1 }, "\(name): a row does not take a tap over its width")
+            // The icons only: iOS reports the words of a button without their own place. They stand one
+            // icon and a gap further in, and MessageMenuTests checks that every icon takes the same space.
+            let edges = rows.compactMap { row in Self.icon(in: row).map { (row.label, $0.frame.minX) } }
+            XCTAssertEqual(edges.count, rows.count, "\(name): a row without its icon")
+            let least = edges.map(\.1).min() ?? 0, most = edges.map(\.1).max() ?? 0
+            if most - least > 0.5 {
+                crooked.append("\(name): " + edges.map { "\($0.0) \($0.1)" }.joined(separator: ", "))
+            }
+        }
+        XCTAssertEqual(crooked, [], "the rows do not start on one line")
+
+        let app = XCUIApplication()
+        app.buttons["Link teilen"].tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 20), "\"Link teilen\" opened no share sheet")
+        attach(app, "menu-rows-share")
+    }
+
+    private static func icon(in element: XCUIElementSnapshot) -> XCUIElementSnapshot? {
+        for child in element.children {
+            if child.elementType == .image { return child }
+            if let found = icon(in: child) { return found }
+        }
+        return nil
+    }
+
+    /// Opens the menu of `message`, the only one in the room the app was started in.
+    private func openMenu(_ app: XCUIApplication, room: String, message: String) throws {
+        if app.windows.firstMatch.frame.width > 700 {
+            // The iPad's Foyer shows its first room while the new one is not in the list yet.
+            let entry = app.descendants(matching: .any)["foyer.room.\(room)"].firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 60), "the new room is not in the Foyer")
+            entry.tap()
+        }
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", message)).firstMatch.waitForExistence(timeout: 60), "no message")
+        let header = app.buttons["row-react"].firstMatch
+        XCTAssertTrue(header.waitUntilHittable(timeout: 15), "no message header")
+        // Message text reports no frame: the long press goes on the line below its header.
+        let composer = app.textViews["room-message_composer"].firstMatch.frame
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: composer.minX + 60, dy: header.frame.maxY + 16)).press(forDuration: 1.2)
     }
 
     /// "Link kopieren" copies a readable link on the brand's chat host, not matrix.to; opened (as iOS
