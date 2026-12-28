@@ -443,9 +443,12 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         fi
         # A failed test runs once more: on CI's slow runners the simulator now and then fails to
         # launch the app at all ("does not have a process ID"). NO_RETRY=1: once only (the update
-        # test, ios#638, whose steps change what the next one finds).
+        # test, ios#638, whose steps change what the next one finds). UI_REPEAT=10 instead runs each
+        # test that many times, the app started anew each time and without the retry: the check that
+        # a release-gate test is green every time (#638).
         retry=(-retry-tests-on-failure -test-iterations 2)
         [[ "${NO_RETRY:-}" == 1 ]] && retry=()
+        [[ -n "${UI_REPEAT:-}" ]] && retry=(-test-iterations "$UI_REPEAT" -test-repetition-relaunch-enabled YES)
         set_test_args UITests
         run "$result" "${test_args[@]}" -resultBundlePath "build/$result.xcresult" \
             ${retry[@]+"${retry[@]}"} ${only[@]+"${only[@]}"} "$(test_verb)"
