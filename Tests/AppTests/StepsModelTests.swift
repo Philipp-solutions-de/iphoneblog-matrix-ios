@@ -111,7 +111,7 @@ final class StepsModelTests: StepRulesTestCase {
         model.refresh()
         try await until("the read to be held") { read.isHolding }
         record()
-        steps.actions?.setRoom(room, .muted)
+        steps.actions?.setRoom(room, .muted, false)
         try await until("the write to be held") { write.isHolding }
         XCTAssertEqual(steps.settings?.room(room), .muted, "the choice does not show at once")
 
@@ -133,8 +133,8 @@ final class StepsModelTests: StepRulesTestCase {
             if isRoomRule(method, path, other) { await second.hold() }
         }
         record()
-        steps.actions?.setRoom(room, .muted)
-        steps.actions?.setRoom(other, .muted)
+        steps.actions?.setRoom(room, .muted, false)
+        steps.actions?.setRoom(other, .muted, false)
         try await until("the second write to be held") { second.isHolding }
         try await until("the first write through") { self.server.rules["room"]?.contains { StepRules.id($0) == self.room } == true }
         try await settle()
@@ -159,8 +159,8 @@ final class StepsModelTests: StepRulesTestCase {
         server.fail = { [unowned self] method, path in
             isRoomRule(method, path, room) ? StepsWriterTests.status(500) : nil
         }
-        steps.actions?.setRoom(room, .muted)
-        steps.actions?.setRoom(other, .muted)
+        steps.actions?.setRoom(room, .muted, false)
+        steps.actions?.setRoom(other, .muted, false)
         try await until("the second write to be held") { second.isHolding }
         try await until("the refused one to go back") { self.steps.settings?.room(self.room) == .normal }
         XCTAssertEqual(steps.settings?.room(other), .muted, "the refusal took the other choice back too")
@@ -192,7 +192,7 @@ final class StepsModelTests: StepRulesTestCase {
         XCTAssertEqual(steps.settings?.room(talk), .followed)
         XCTAssertEqual(steps.settings?.room(room), .normal)
 
-        steps.actions?.setRoom(talk, .muted)
+        steps.actions?.setRoom(talk, .muted, false)
         try await until("the rule") { StepRules.isMutedConversation(talk, rules: server.rules) }
         try await settle()
         XCTAssertEqual(read, [talk])
@@ -200,7 +200,7 @@ final class StepsModelTests: StepRulesTestCase {
         XCTAssertEqual(server.rules.mapValues(\.count).filter { $0.value > 0 }, ["override": 1])
         XCTAssertNil(server.account[StepRules.StepsData.type])
 
-        steps.actions?.setRoom(talk, .followed)
+        steps.actions?.setRoom(talk, .followed, false)
         try await until("the rule to go") { !StepRules.isMutedConversation(talk, rules: server.rules) }
         try await settle()
         XCTAssertEqual(steps.settings?.room(talk), .followed)
@@ -302,7 +302,7 @@ final class StepsModelTests: StepRulesTestCase {
         server.before = { [unowned self] (method: String, path: String) async -> Void in
             if isRoomRule(method, path, room) { await write.hold() }
         }
-        steps.actions?.setRoom(room, .muted)
+        steps.actions?.setRoom(room, .muted, false)
         try await until("the write to be held") { write.isHolding }
         let reads = rooms.reads
         rooms.rooms = [room, other]

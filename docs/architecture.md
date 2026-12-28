@@ -637,7 +637,8 @@ leaves a muted room's threads out and folds a thread muted by itself away at its
 brings either back. A thread set to Stumm loses its pin, "Rückgängig" brings it back at its old
 place. Until the settings are read, every control is greyed out. The views never
 touch a push rule: they call `ChatSteps.choose`, and the app writes (`actions`). Choosing Stumm
-shows a short notice with "Rückgängig" (`ChatStepNotice`).
+shows a short notice with "Rückgängig" (`ChatStepNotice`). Leaving Stumm first reads what came
+meanwhile; "Rückgängig" (`isUndo`) reads nothing: everything is as before the muting (C61).
 
 `StepsModel` (App/Sources/Matrix) is the app's side: it reads the push rules, `de.iphoneblog.steps`
 and the hidden list, and writes a choice new before old (`StepRules`, pure and unit-tested).
