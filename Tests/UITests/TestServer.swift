@@ -390,6 +390,17 @@ struct TestServer {
         return try XCTUnwrap(result["room_id"] as? String, "createRoom failed")
     }
 
+    /// Lets someone remove others in this user's room: they get the member sheet (hub#241).
+    func makeModerator(_ userID: String, in room: String) throws {
+        let path = "/_matrix/client/v3/rooms/\(Self.encode(room))/state/m.room.power_levels"
+        var levels = try Self.call(base, path, method: "GET", token: token, body: nil)
+        var users = levels["users"] as? [String: Any] ?? [:]
+        users[userID] = 50
+        levels["users"] = users
+        let result = try Self.call(base, path, method: "PUT", token: token, body: levels)
+        XCTAssertNotNil(result["event_id"], "no moderator: \(result)")
+    }
+
     /// A conversation of two, as the server opens one after a yes (hub#234): marked in its creation,
     /// without a name; first the request, then the yes. Both are in it.
     func openConversation(with other: TestServer, request: String) throws -> String {

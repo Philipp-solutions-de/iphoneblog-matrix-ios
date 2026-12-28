@@ -88,6 +88,25 @@ extension ChatSession {
         return directMessages.hasNewRequest || conversations.contains(where: forYou.markedRooms.contains) ? .dot : .none
     }
 
+    // MARK: Starting one
+
+    /// Someone else with an account of their own here: no bot, nobody deleted or imported from Slack.
+    func isPersonToWriteTo(_ userID: String) -> Bool {
+        ContactShare.canShare(with: userID, me: self.userID) && !ImportedAuthor.isImported(userID)
+            && !SharedStorage.bots.contains(userID) && !DeletedAccounts.isDeleted(userID)
+    }
+
+    /// In the sheet of a member (hub#241), for those who moderate the room. Who cannot be written to
+    /// gets no row; the profile says why.
+    func messageOffer(to userID: String) async -> ChatMessageOffer? {
+        guard isPersonToWriteTo(userID), let offer = await directMessages.offerNow(for: userID) else { return nil }
+        return ChatMessageOffer(title: offer.title) { [weak self] in
+            guard let self else { return }
+            if let route = directMessages.route(to: offer) { return router.openDirect(route) }
+            router.profile = Router.Person(userID: userID, shareNow: false, asksNow: true)
+        }
+    }
+
     // MARK: Declining and blocking
 
     /// The other one learns nothing of any of the three. Blocked and reported by Matrix's own

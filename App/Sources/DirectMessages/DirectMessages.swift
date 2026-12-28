@@ -383,6 +383,31 @@ final class DirectMessages: ObservableObject {
         return .ask
     }
 
+    /// The same with the server's word on a request, for a place that leaves out whom one cannot write
+    /// to. The question costs one of the few rooms an account may create in a minute, so only the
+    /// sheet for moderators asks it unasked. Without an answer, or after too many questions, it is
+    /// offered: sending says what is wrong.
+    func offerNow(for userID: String) async -> DirectMessageOffer? {
+        guard isOn, !blocked.contains(userID), let offer = offer(for: userID) else { return nil }
+        guard offer == .ask else { return offer }
+        do { try await checkMayAsk(userID) } catch where ![.noAnswer, .tooMany].contains(error) {
+            // It may know more than this device did: a request or a conversation meanwhile.
+            let after = self.offer(for: userID)
+            return after == .ask ? nil : after
+        } catch {}
+        return .ask
+    }
+
+    /// Where an offer leads; nil for a request still to be written.
+    func route(to offer: DirectMessageOffer) -> Router.DirectRoute? {
+        switch offer {
+        case .ask: nil
+        case .waiting(let sent): .sent(sent.id)
+        case .answer(let request): route(toRequest: request.id)
+        case .conversation(let roomID): .conversation(roomID, eventID: nil)
+        }
+    }
+
     /// Before the sheet opens: whether this person may be asked now. A request of theirs that was
     /// declined here comes back, since the answer to it is the only way.
     func checkMayAsk(_ userID: String) async throws(DirectMessagesFailure) {

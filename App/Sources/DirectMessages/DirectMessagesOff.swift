@@ -27,6 +27,7 @@ extension ChatSession {
     var partners: [String: ForYouModel.Conversation.Person] { [:] }
     func attachDirectMessages() {}
     func readConversation(_ roomID: String) async {}
+    func messageOffer(to userID: String) async -> ChatMessageOffer? { nil }
     func readConversations(with userID: String) -> [() async -> Void] { [] }
 }
 

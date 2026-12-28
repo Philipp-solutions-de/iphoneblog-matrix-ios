@@ -95,6 +95,16 @@ enum DirectMessageOffer: Equatable {
     /// They asked this account.
     case answer(DirectMessagesAnswer.Received)
     case conversation(roomID: String)
+
+    /// The same words wherever writing to someone starts.
+    var title: String {
+        switch self {
+        case .ask: "Anfrage schreiben"
+        case .waiting: "Anfrage wartet"
+        case .answer: "Anfrage beantworten"
+        case .conversation: "Nachricht schreiben"
+        }
+    }
 }
 
 /// Why something did not work.

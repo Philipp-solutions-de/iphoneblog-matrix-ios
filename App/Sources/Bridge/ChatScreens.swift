@@ -54,6 +54,8 @@ protocol ChatHost: AnyObject {
     func openUser(userID: String)
     /// Opens "Kontaktdaten an <Name> senden" with this person straight away (a long press on the name).
     func shareContact(userID: String)
+    /// What the sheet of a member offers for writing to them; nil when they cannot be written to.
+    func messageOffer(to userID: String) async -> ChatMessageOffer?
     /// Opens a room by ID, for example a room link inside a message.
     func openRoom(roomID: String)
     /// Opens a web address the way the app wants (in-app Safari).

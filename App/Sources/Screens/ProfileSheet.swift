@@ -9,8 +9,16 @@ struct ProfileSheet: View {
     @ObservedObject var router: Router
     @Environment(\.dismiss) private var dismiss
     @State private var name: String?
-    @State private var path: [String] = []
-    @State private var detent: PresentationDetent = .medium
+    @State private var path: [String]
+    @State private var detent: PresentationDetent
+
+    init(person: Router.Person, session: ChatSession, router: Router) {
+        self.person = person
+        self.session = session
+        self.router = router
+        _path = State(initialValue: person.asksNow ? ["request"] : [])
+        _detent = State(initialValue: person.asksNow ? .large : .medium)
+    }
 
     private var displayName: String { DeletedAccounts.shownName(person.userID, given: name) }
     /// Another person, not oneself and not the room bot: block and report.
@@ -38,7 +46,7 @@ struct ProfileSheet: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.ink3)
                 #if DIRECT_MESSAGES
-                if isOther, !ImportedAuthor.isImported(person.userID), !SharedStorage.bots.contains(person.userID) {
+                if session.isPersonToWriteTo(person.userID) {
                     DirectMessageButton(userID: person.userID, name: displayName, direct: session.directMessages) {
                         path = ["request"]
                     } open: { route in
@@ -84,7 +92,9 @@ struct ProfileSheet: View {
             .navigationDestination(for: String.self) { page in
                 #if DIRECT_MESSAGES
                 if page == "request" {
-                    RequestSheet(userID: person.userID, name: displayName, direct: session.directMessages) { path = [] } done: {
+                    RequestSheet(userID: person.userID, name: displayName, direct: session.directMessages) {
+                        if person.asksNow { dismiss() } else { path = [] }
+                    } done: {
                         dismiss()
                         router.notice = "Anfrage an \(displayName) gesendet."
                     }

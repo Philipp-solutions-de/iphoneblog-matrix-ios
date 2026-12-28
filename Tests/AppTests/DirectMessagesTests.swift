@@ -568,6 +568,56 @@ final class DirectMessagesTests: XCTestCase {
         XCTAssertEqual(model.offer(for: other), .answer(.init(id: "!r:test", from: other, text: "Hallo")))
     }
 
+    /// The sheet of a member (hub#241) offers only what can be done now.
+    func testOfferedOnlyWhereOneCanWrite() async throws {
+        let model = await looked()
+        var offer = await model.offerNow(for: other)
+        XCTAssertEqual(offer, .ask)
+        XCTAssertEqual(offer?.title, "Anfrage schreiben")
+        for (status, code) in [(403, "DE.IPHONEBLOG.DM_OFF"), (404, "M_NOT_FOUND"), (429, "DE.IPHONEBLOG.DM_LATER"), (403, "M_FORBIDDEN")] {
+            home.refusal = (status, ["errcode": code])
+            offer = await model.offerNow(for: other)
+            XCTAssertNil(offer, code)
+        }
+        // Nobody said no: the request itself will say.
+        for (status, code) in [(502, ""), (429, "M_LIMIT_EXCEEDED")] {
+            home.refusal = (status, ["errcode": code])
+            offer = await model.offerNow(for: other)
+            XCTAssertEqual(offer, .ask, code)
+        }
+        home.refusal = nil
+        offer = await model.offerNow(for: me)
+        XCTAssertNil(offer, "oneself")
+        model.setBlocked([other])
+        offer = await model.offerNow(for: other)
+        XCTAssertNil(offer, "blocked")
+        model.setBlocked([])
+
+        // What this device knows already costs no question.
+        try await model.ask(other, text: "Hallo")
+        let asked = home.count("POST /_matrix/client/v3/createRoom")
+        offer = await model.offerNow(for: other)
+        XCTAssertEqual(offer?.title, "Anfrage wartet")
+        XCTAssertEqual(offer.flatMap(model.route), .sent("!new:test"))
+        XCTAssertEqual(home.count("POST /_matrix/client/v3/createRoom"), asked)
+    }
+
+    func testOfferedAsAMessageOnceThereIsAConversation() async throws {
+        home.ask("!r:test")
+        let model = await looked()
+        var offer = await model.offerNow(for: other)
+        XCTAssertEqual(offer?.title, "Anfrage beantworten")
+        XCTAssertEqual(offer.flatMap(model.route), .requests)
+        try await model.accept(try XCTUnwrap(model.requests.first))
+        offer = await model.offerNow(for: other)
+        XCTAssertEqual(offer?.title, "Nachricht schreiben")
+        XCTAssertEqual(offer.flatMap(model.route), .conversation("!r:test", eventID: nil))
+        // Blocked, not even that: the profile has the way to lift it.
+        model.setBlocked([other])
+        offer = await model.offerNow(for: other)
+        XCTAssertNil(offer)
+    }
+
     func testWithdrawnByTheOtherOneItIsGone() async {
         home.ask("!r:test")
         let model = await looked()
