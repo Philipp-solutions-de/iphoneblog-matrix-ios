@@ -233,6 +233,7 @@ final class SwipeUITests: XCTestCase {
     /// row moves, the sender's name too (hub#210): in the channel and inside a thread, in light and
     /// dark; on an iPad beside the sidebar, held upright and sideways.
     func testTheSwipesButtonsStartAtTheColumnsEdge() throws {
+        continueAfterFailure = true // each place and appearance is measured, and has its picture
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         defer { XCUIDevice.shared.orientation = .portrait }
