@@ -346,9 +346,12 @@ jobs:
           # branch: never a push (main, tags, releases), a tag, or a hand run on main, which
           # uploads to TestFlight without waiting for a helper. A helper job that hangs in the
           # queue must never hold main's concurrency group.
+          # A pull request's ref is refs/pull/<n>/merge: only a hand run must be on a branch
+          # (2026-12-28, the first trial run went past the helper; test-helper-jobs.py).
           HELPER: >-
-            ${{ startsWith(github.ref, 'refs/heads/') && (github.event_name == 'pull_request' ||
-            (github.event_name == 'workflow_dispatch' && (inputs.nightly || github.ref != 'refs/heads/main')))
+            ${{ (github.event_name == 'pull_request' ||
+            (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
+            (inputs.nightly || github.ref != 'refs/heads/main')))
             && vars.HELPER_SHARDS || '' }}
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
