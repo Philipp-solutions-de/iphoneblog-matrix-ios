@@ -507,6 +507,25 @@ runner".
 
 A cancelled or skipped later run does not count. An API error counts as "go on".
 
+## A release run goes first
+
+GitHub gives a free Mac instance to whichever job is waiting, with no rank, so a release run
+(a tag `v…`, a release candidate) stood behind every run queued before it: in rc6 its first
+shard waited 65 minutes for a simulator. The runners and labels stay as they are. Instead, other
+runs hold back before they queue for a Mac. `scripts/ci-release-first.py` decides; its tests,
+`scripts/test-ci-release-first.sh`, run in "Pick a runner".
+
+- **Pull requests, branch pushes and runs by hand** wait in "Pick a runner", on GitHub's free
+  Ubuntu runner, while a release run waits or runs and its test shards are not all on a Mac
+  yet. They wait 40 minutes at most, then queue as before.
+- **Never held back:** `main` (its beta upload goes first), a release run itself, a pull request
+  from a fork (it runs on GitHub's Macs) and any other event.
+- **The nightly runs** (`nightly.yml`, `ipad-nightly.yml`) skip while a release run waits or
+  runs, and their page says so. A night that did not test is not green.
+- **Nothing is cancelled.** A release run still waits for the jobs that are already running.
+- **In doubt it goes on:** if GitHub's API does not answer, or answers with something the script
+  does not read, the run goes on at once.
+
 ## Xcode
 
 The workflow wants Xcode `XCODE_MAJOR` (27). GitHub's image picks its newest 27.x, betas
