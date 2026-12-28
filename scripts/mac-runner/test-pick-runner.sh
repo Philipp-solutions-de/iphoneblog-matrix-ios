@@ -32,6 +32,10 @@ runners studio-busy.json mbp:offline:false mac-studio:online:true
 runners studio-off.json  mbp:online:false mbp-2:online:false mac-studio:offline:false
 runners busy-off.json    mbp:online:false mbp-2:online:true mac-studio:offline:false
 runners prefix.json      mbpx:online:false mac-studio-old:online:false
+runners helper-idle.json mbp:online:false mbp-2:online:false mac-studio:online:false helper-a1b2c3:online:false
+runners helper-busy.json mbp:online:false mbp-2:online:false mac-studio:online:false helper-a1b2c3:online:true
+runners helper-off.json  mbp:online:false mac-studio:online:false helper-a1b2c3:offline:false
+runners helper-fake.json mbp:online:false mac-studio:online:false helperx:online:false helper-zzzzzz:online:false
 fails=0
 mbp='["self-hosted","mbp"]' studio='["self-hosted","mac-studio"]' any='["self-hosted","macOS"]' gh='"xcode-27"'
 testflight() { # expected testflight runs-on, description, env...
@@ -61,9 +65,16 @@ shards() { # expected runs-on of shards 1-4, description, env...
     local out got
     out="$(env -i PATH="$PATH" REPO=Philipp-solutions-de/iphoneblog-matrix-ios "$@" \
         "$here/pick-runner.sh" shards 2>/dev/null)"
-    got="$(sed -n 's/^matrix=//p' <<<"$out" | jq -c '[.include[] | .["runs-on"]]' 2>/dev/null || true)"
+    # Both outputs together, in shard order: our matrix and the helper's shard.
+    local both
+    both="$( { sed -n 's/^matrix=//p' <<<"$out" | jq -c '.include[]'; sed -n 's/^helper=//p' <<<"$out" | jq -c '.include[]?'; } | jq -sc 'sort_by(.shard)' 2>/dev/null || true)"
+    got="$(jq -c '[.[] | .["runs-on"]]' <<<"$both" 2>/dev/null || true)"
     local numbers="${SHARD_NUMBERS:-[1,2,3,4]}"
-    if [[ "$got" == "$want" ]] && [[ "$(sed -n 's/^matrix=//p' <<<"$out" | jq -c '[.include[].shard]')" == "$numbers" ]]; then
+    # The helper label is never in the main matrix: that job may cancel runs.
+    if sed -n 's/^matrix=//p' <<<"$out" | grep -q helper; then
+        echo "FAIL shards: $what: the helper label is in the main matrix"; fails=$((fails + 1)); return
+    fi
+    if [[ "$got" == "$want" ]] && [[ "$(jq -c '[.[].shard]' <<<"$both")" == "$numbers" ]]; then
         echo "ok   shards: $what"
     else
         echo "FAIL shards: $what: want $want, got $got"; fails=$((fails + 1))
@@ -115,4 +126,15 @@ SHARD_NUMBERS="[1]" shards "[$mbp]"    "smoke, both idle"         WHERE=mac SHAR
 SHARD_NUMBERS="[1]" shards "[$studio]" "smoke, MBP one busy"      WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-busy.json"
 SHARD_NUMBERS="[1]" shards "[$any]"    "smoke, MBP one busy, Studio offline" WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/busy-off.json"
 SHARD_NUMBERS="[1]" shards "[$gh]"   "smoke, hosted"          WHERE=hosted SHARDS="[1]" RUNNERS_JSON="$tmp/both-idle.json"
+helper='["self-hosted","helper"]'
+shards "[$mbp,$studio,$any,$helper]" "helper idle, HELPER on: the last shard"  WHERE=mac HELPER=on EVENT_NAME=pull_request RUNNERS_JSON="$tmp/helper-idle.json"
+shards "[$mbp,$studio,$any,$any]"    "helper idle, HELPER off: none"           WHERE=mac RUNNERS_JSON="$tmp/helper-idle.json"
+shards "[$mbp,$studio,$any,$any]"    "push to main: never a helper"            WHERE=mac HELPER=on EVENT_NAME=push RUNNERS_JSON="$tmp/helper-idle.json"
+shards "[$mbp,$studio,$any,$any]"    "nightly (workflow_dispatch): never a helper" WHERE=mac HELPER=on EVENT_NAME=workflow_dispatch RUNNERS_JSON="$tmp/helper-idle.json"
+shards "[$mbp,$studio,$any,$any]"    "helper busy: none"                       WHERE=mac HELPER=on EVENT_NAME=pull_request RUNNERS_JSON="$tmp/helper-busy.json"
+shards "[$mbp,$studio,$any,$any]"    "helper offline: none"                    WHERE=mac HELPER=on EVENT_NAME=pull_request RUNNERS_JSON="$tmp/helper-off.json"
+shards "[$mbp,$studio,$any,$any]"    "names not helper-<6 hex>: none"          WHERE=mac HELPER=on EVENT_NAME=pull_request RUNNERS_JSON="$tmp/helper-fake.json"
+shards "[$gh,$gh,$gh,$gh]"           "hosted run (forks, the weekly run): never a helper" WHERE=hosted HELPER=on EVENT_NAME=pull_request RUNNERS_JSON="$tmp/helper-idle.json"
+SHARD_NUMBERS="[1]" shards "[$mbp]"  "smoke run: never a helper"               WHERE=mac HELPER=on EVENT_NAME=pull_request SHARDS="[1]" RUNNERS_JSON="$tmp/helper-idle.json"
+SHARD_NUMBERS="[1,2]" shards "[$mbp,$helper]" "two shards: the second to the helper" WHERE=mac HELPER=on EVENT_NAME=pull_request SHARDS="[1, 2]" RUNNERS_JSON="$tmp/helper-idle.json"
 (( fails == 0 )) || { echo "$fails failed"; exit 1; }

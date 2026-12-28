@@ -90,6 +90,9 @@ jobs:
       - name: Test the choice
         run: |
           scripts/mac-runner/test-pick-runner.sh
+          scripts/mac-runner/test-helper-watch.sh
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user --break-system-packages pyyaml
+          scripts/mac-runner/test-helper-jobs.py
           scripts/test-red-alone.sh
           scripts/test-ci-superseded.sh
           scripts/test-ci-release-first.sh
@@ -297,6 +300,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.shards.outputs.matrix }}
+      helper: ${{ steps.shards.outputs.helper }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -307,6 +311,12 @@ jobs:
         env:
           WHERE: ${{ needs.pick.outputs.where }}
           SHARDS: ${{ needs.pick.outputs.shards }}
+          # "on": an idle helper Mac takes the last shard of a full run (docs/mac-runner.md,
+          # "Helper Macs"); Thorsten's switch, off unless the repository variable says on.
+          # Only on a pull request: a helper job that hangs in the queue must never hold main's
+          # concurrency group (a release, the beta, the nightly run).
+          HELPER: ${{ github.event_name == 'pull_request' && vars.HELPER_SHARDS || '' }}
+          EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
         run: |
@@ -334,7 +344,7 @@ jobs:
       fail-fast: false
       # [1] on a smoke run or for named tests: one job, one simulator; [1, 2, 3, 4] on a full run.
       matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}
-    env:
+    env: &shard-env
       SHARD: ${{ matrix.shard }}
       TESTS: ${{ needs.pick.outputs.tests }}
       UI_NAMES: ${{ needs.pick.outputs.names }}
@@ -344,7 +354,8 @@ jobs:
       contents: read
       actions: write        # ci-superseded.py cancels its own run
       pull-requests: read
-    steps:
+    # The same steps run on a helper Mac (test-helper) and once more on ours (test-helper-again).
+    steps: &shard-steps
       # After the runner's hook, so the wait for the Mac's simulator slot does not count.
       - name: Start the clock
         run: echo "TESTS_STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -528,7 +539,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: logs-${{ matrix.shard }}
+          name: logs-${{ matrix.shard }}${{ matrix.where && format('-{0}', matrix.where) || '' }}
           path: |
             build/*.log
             build/red-alone.txt
@@ -536,6 +547,92 @@ jobs:
             build/shots
             build/crashes
           if-no-files-found: ignore
+
+  # **A helper Mac's shard** (docs/mac-runner.md, "A helper Mac's shard"): with HELPER_SHARDS on,
+  # an idle helper Mac takes the last shard of a pull request's full run. Its job runs the test
+  # shard's steps with read rights only and no secrets (scripts/mac-runner/test-helper-jobs.py
+  # checks that), so it cannot cancel its run, and it decides no check itself: test-helper-watch
+  # reads its state, then "Tests (N/4)" says green or red (test-helper-verdict) or, when no UI
+  # test ran there (never taken in 15 minutes, past its limit, gone, no simulator), runs the shard
+  # once on our Macs (test-helper-again). The matrices keep those names off a run without a
+  # helper: a skipped matrix job leaves no check.
+  test-helper:
+    name: Tests (${{ matrix.shard }}/4) on a helper Mac
+    needs: [pick, build, shards]
+    if: needs.shards.outputs.helper != ''
+    runs-on: ${{ matrix.runs-on }}
+    continue-on-error: true
+    timeout-minutes: 60
+    strategy:
+      matrix: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}') }}
+    env: *shard-env
+    permissions:
+      contents: read
+    steps: *shard-steps
+
+  test-helper-watch:
+    name: Watch the helper Mac's shard
+    needs: [shards]
+    if: needs.shards.outputs.helper != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+    outputs:
+      verdict: ${{ steps.watch.outputs.verdict }}
+      shard: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}').include[0].shard }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Watch
+        id: watch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHARD: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}').include[0].shard }}
+        run: |
+          scripts/mac-runner/helper-watch.py >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
+          cat reason.txt | tee -a "$GITHUB_STEP_SUMMARY"
+
+  test-helper-verdict:
+    name: Tests (${{ matrix.shard }}/4)
+    needs: [test-helper-watch]
+    if: >-
+      !cancelled() && (needs.test-helper-watch.outputs.verdict == 'green' ||
+      needs.test-helper-watch.outputs.verdict == 'red')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    strategy:
+      matrix:
+        shard: ['${{ needs.test-helper-watch.outputs.shard }}']
+    steps:
+      - name: Tested on a helper Mac
+        env:
+          VERDICT: ${{ needs.test-helper-watch.outputs.verdict }}
+        run: |
+          echo "Shard ${{ matrix.shard }} ran on a helper Mac: $VERDICT (job \"Tests (${{ matrix.shard }}/4) on a helper Mac\")." | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$VERDICT" = green ]
+
+  test-helper-again:
+    name: Tests (${{ matrix.shard }}/4)
+    needs: [pick, build, shards, test-helper-watch]
+    if: ${{ !cancelled() && needs.shards.outputs.helper != '' && needs.test-helper-watch.outputs.verdict != 'green' && needs.test-helper-watch.outputs.verdict != 'red' }}
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 240
+    strategy:
+      matrix:
+        include:
+          - shard: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}').include[0].shard }}
+            runs-on: [self-hosted, macOS]
+            where: again
+    env: *shard-env
+    permissions:
+      contents: read
+      actions: write        # ci-superseded.py cancels its own run
+      pull-requests: read
+    steps: *shard-steps
 
   # The ruleset "main: green CI before auto-merge" requires Tests (1/4) to (4/4). A smoke run has
   # only shard 1, so shards 2 to 4 report here, on Ubuntu, that the run did not need them.
