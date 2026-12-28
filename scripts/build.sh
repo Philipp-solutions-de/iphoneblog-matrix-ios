@@ -349,7 +349,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # come from another Mac, so #filePath can point at a checkout that is not here.
         export TEST_RUNNER_IPHONEBLOG_SOURCE_ROOT="$here"
         set_test_args iphoneblog
-        run test "${test_args[@]}" ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
+        # RESULT_NAME (red-alone.sh): another log than build/test.log, so the first one stays.
+        run "${RESULT_NAME:-test}" "${test_args[@]}" ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
         ;;
     launch-check)
         # **A simulator service that cannot launch apps names itself.** On 2026-12-21 one CI Mac's
@@ -427,7 +428,10 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         pass_to_tests TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 \
             TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS \
             TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG
-        rm -rf build/ui.xcresult
+        # RESULT_NAME (red-alone.sh): another log and result bundle than build/ui.*, so the
+        # first run's, with its failure screenshots, stays.
+        result="${RESULT_NAME:-ui}"
+        rm -rf "build/$result.xcresult"
         stamp "xcodebuild starts"
         # UI_ONLY=RichMessagesUITests (or Class/test) runs a part; UI_TESTS_FILE names a file with
         # one UITests/Class/test per line (a CI shard, scripts/ui-shards.py).
@@ -443,7 +447,7 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         retry=(-retry-tests-on-failure -test-iterations 2)
         [[ "${NO_RETRY:-}" == 1 ]] && retry=()
         set_test_args UITests
-        run ui "${test_args[@]}" -resultBundlePath build/ui.xcresult \
+        run "$result" "${test_args[@]}" -resultBundlePath "build/$result.xcresult" \
             ${retry[@]+"${retry[@]}"} ${only[@]+"${only[@]}"} "$(test_verb)"
         ;;
     *)

@@ -159,6 +159,14 @@ test also becomes an annotation ("Red test") on the run's page as it fails. In s
 sign-in and UI tests run after a red unit test as well, as long as the app launched; the red
 step keeps the job, and so the run, red.
 
+**A red test runs once more, alone**, at the end of its own job ("Red tests, once more alone",
+`scripts/red-alone.sh`): a rerun of the job could start only once the whole run had ended. A test
+that went green in xcodebuild's own retry counts as unsteady and is not run again; one that stayed
+red runs alone (`UNIT_ONLY` or `UI_ONLY`, into `build/alone-<n>.log`, the first logs and
+`ui.xcresult` stay) and is then "red alone" or "unsteady (green alone)". At most five a job. The
+verdicts go into the job summary, an annotation each, and `build/red-alone.txt` in the logs
+artifact. The job stays red either way; what may pass is the release gate's decision (#638).
+
 **A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
 (golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
 `build.sh` builds it the first time, on a new runtime, and when the recipe or a fixture photo
