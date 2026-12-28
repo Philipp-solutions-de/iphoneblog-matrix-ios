@@ -55,11 +55,26 @@ esac
 
 common=("${xcodebuild_common[@]}" "${simulator_signing[@]}")
 
+# **A red test shows at once** (#638). macOS's grep holds back what it writes into a pipe until
+# 4 KB or its end: in CI, where the log is a pipe, a UI shard's 114 result lines all came at
+# its last second, 70 minutes late (2026-12-27). --line-buffered passes each line on. In CI each
+# red test also becomes an annotation on the run's page, when it fails, not when the step ends.
+red_at_once() {
+    local line
+    while IFS= read -r line; do
+        printf '%s\n' "$line"
+        if [[ "${GITHUB_ACTIONS:-}" == true && "$line" =~ Test\ Case\ \'-\[([^]]+)\]\'\ failed ]]; then
+            echo "::error title=Red test::${BASH_REMATCH[1]} failed (log: build/$1.log)"
+        fi
+    done
+}
+
 run() {
-    local log="build/$1.log"; shift
+    local name="$1" log="build/$1.log"; shift
     set +e
     lower_start "$device"
-    lowprio xcodebuild "$@" 2>&1 | tee "$log" | grep -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) '
+    lowprio xcodebuild "$@" 2>&1 | tee "$log" |
+        grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) ' | red_at_once "$name"
     local status=${PIPESTATUS[0]}
     lower_stop
     set -e

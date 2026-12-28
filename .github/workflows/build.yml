@@ -404,24 +404,30 @@ jobs:
       # A simulator service that cannot launch apps fails here in about 2 minutes, with the
       # runner's name, instead of at the next step's limit (scripts/build.sh launch-check).
       - name: The simulator launches the app
+        id: launch
         timeout-minutes: 6
         run: scripts/build.sh launch-check
 
       # Shard 1 carries the unit and sign-in tests; ui-shards.py gives it that much less UI.
       # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists; a run of
       # named tests is the same with the tests its starter named.
+      # **A red test does not hide the others** (#638): the sign-in and UI tests run after a red
+      # unit test too, as long as the simulator launched the app. The red step still makes the
+      # job red, so the run stays red.
       - name: Unit tests
         if: matrix.shard == 1
         timeout-minutes: 30
         run: scripts/build.sh test
       - name: Sign-in test
-        if: matrix.shard == 1
+        if: ${{ matrix.shard == 1 && !cancelled() && steps.launch.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           set -a; . build/test-homeserver.env; set +a
           scripts/build.sh integration
 
       - name: Which UI tests this shard runs
+        id: enumerate
+        if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
         timeout-minutes: 10
         run: |
           scripts/build.sh enumerate-ui
@@ -435,6 +441,7 @@ jobs:
           cat build/ui-shard.txt
 
       - name: UI tests
+        if: ${{ !cancelled() && steps.enumerate.outcome == 'success' }}
         timeout-minutes: 90
         run: |
           set -a; . build/test-homeserver.env; set +a
