@@ -10,8 +10,8 @@ final class MessageSwipeTests: XCTestCase {
     private let quote = MessageSwipeMath.reveal(widths: [68])
 
     func testTheGapHoldsTheButtons() {
-        XCTAssertEqual(both, 92 + 6 + 68 + 8)
-        XCTAssertEqual(quote, 68 + 8)
+        XCTAssertEqual(both, 92 + 68)
+        XCTAssertEqual(quote, 68)
         XCTAssertEqual(MessageSwipeMath.reveal(widths: []), 0)
     }
 
@@ -61,16 +61,11 @@ final class MessageSwipeTests: XCTestCase {
                        MessageSwipeMath.offset(dx: -200, width: width, allowsRight: true))
     }
 
-    func testButtonsStayInReach() {
-        // One line under a follow-up message's space: up into it.
-        let line = MessageSwipeMath.buttonFrame(rowHeight: 22, touchY: 11, roomAbove: 16)
-        XCTAssertEqual(line.minY, -14)
-        XCTAssertEqual(line.height, 36)
-        // One line under the sender's name: no further up than the space there.
-        XCTAssertEqual(MessageSwipeMath.buttonFrame(rowHeight: 22, touchY: 11, roomAbove: 3).minY, -3)
-        // A long message: at the finger, inside the message.
-        XCTAssertEqual(MessageSwipeMath.buttonFrame(rowHeight: 800, touchY: 400, roomAbove: 16).minY, 372)
-        XCTAssertEqual(MessageSwipeMath.buttonFrame(rowHeight: 800, touchY: 2, roomAbove: 16).minY, 0)
-        XCTAssertEqual(MessageSwipeMath.buttonFrame(rowHeight: 800, touchY: 799, roomAbove: 16).minY, 744)
+    /// The buttons are as tall as the row; their words stand at the finger, inside the row.
+    func testTheButtonsWordsStandAtTheFinger() {
+        XCTAssertEqual(MessageSwipeMath.labelY(rowHeight: 800, touchY: 400), 400)
+        XCTAssertEqual(MessageSwipeMath.labelY(rowHeight: 800, touchY: 2), 18)
+        XCTAssertEqual(MessageSwipeMath.labelY(rowHeight: 800, touchY: 799), 782)
+        XCTAssertEqual(MessageSwipeMath.labelY(rowHeight: 30, touchY: 3), 15, "a low row: its middle")
     }
 }
