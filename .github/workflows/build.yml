@@ -709,18 +709,60 @@ jobs:
   # compiles and the tests run beside it; a red test then shows on this run and holds back the
   # next upload. When the last main build's tests were red, the upload waits for this run's own
   # tests instead (docs/mac-runner.md, "TestFlight").
-  # The Apple key lives in the environment `apple`, which only main may use: reviewed code,
-  # never a pull request, fork or other branch. The upload runs on the MacBook Pro while it is
-  # online, else on GitHub's Mac (pick-runner.sh; docs/mac-runner.md, "TestFlight").
-  testflight:
-    name: TestFlight (beta app)
+  # **Where the upload goes is decided right before it** (docs/mac-runner.md, "TestFlight"): the
+  # MacBook Pro while one of its instances is free now, else GitHub's Mac, the way back it takes
+  # when the MacBook Pro is offline. Decided at the pick, it waited behind a test shard that held
+  # the MacBook Pro's second instance for the Mac's simulator slot, up to 90 minutes
+  # (2026-12-28). No secret but the runner status token, no environment.
+  upload-where:
+    name: Where the upload goes
     needs: [pick, build]
-    if: >-
+    if: &beta-if >-
       vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
       needs.pick.outputs.last-main-tests != 'red'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      testflight: ${{ steps.where.outputs.testflight }}
+    steps: &upload-where-steps
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Where
+        id: where
+        env:
+          REPO: ${{ github.repository }}
+          STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
+          TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
+        run: |
+          scripts/mac-runner/pick-runner.sh upload >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
+          cat reason.txt
+          echo "TestFlight: $(tail -1 reason.txt)" >> "$GITHUB_STEP_SUMMARY"
+
+  upload-where-after-tests:
+    name: Where the upload goes (after the tests)
+    needs: [pick, build, test]
+    if: &beta-after-tests-if >-
+      vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
+      needs.pick.outputs.last-main-tests == 'red'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      testflight: ${{ steps.where.outputs.testflight }}
+    steps: *upload-where-steps
+
+  # The Apple key lives in the environment `apple`, which only main may use: reviewed code,
+  # never a pull request, fork or other branch. The upload runs on the MacBook Pro while one of
+  # its instances is free, else on GitHub's Mac (upload-where; docs/mac-runner.md, "TestFlight").
+  testflight:
+    name: TestFlight (beta app)
+    needs: [pick, build, upload-where]
+    if: *beta-if
     environment: apple
-    runs-on: ${{ fromJSON(needs.pick.outputs.testflight || '"xcode-27"') }}
+    runs-on: ${{ fromJSON(needs.upload-where.outputs.testflight || needs.pick.outputs.testflight || '"xcode-27"') }}
     timeout-minutes: 60
     env:
       BUNDLE_FROZEN: "true"
@@ -740,13 +782,10 @@ jobs:
 
   testflight-after-tests:
     name: TestFlight (beta app, after the tests; the last main build's were red)
-    needs: [pick, build, test]
-    if: >-
-      vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
-      needs.pick.outputs.last-main-tests == 'red'
+    needs: [pick, build, test, upload-where-after-tests]
+    if: *beta-after-tests-if
     environment: apple
-    runs-on: ${{ fromJSON(needs.pick.outputs.testflight || '"xcode-27"') }}
+    runs-on: ${{ fromJSON(needs.upload-where-after-tests.outputs.testflight || needs.pick.outputs.testflight || '"xcode-27"') }}
     timeout-minutes: 60
     env:
       BUNDLE_FROZEN: "true"

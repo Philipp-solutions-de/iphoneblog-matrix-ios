@@ -330,10 +330,14 @@ on the MacBook Pro: codesign answered `errSecInternalComponent` on the first res
 because the System keychain held only the Apple WWDR certificate that expired in 2023 and no G3
 intermediate (`setup.sh` installs G3 to G6 now, #142). Build 521 then uploaded from there.
 
-**Where the upload runs (with `TESTFLIGHT_ON_MAC=on`).** On the MacBook Pro while any of its instances is online, busy or not;
-GitHub's Mac only when it is offline, `MAC_RUNNER` is `off`, or the runner API does not answer
-(`pick-runner.sh`, output `testflight`). Thorsten decided this on 2026-12-04: it is his Mac, and
-the Apple key may live there. GitHub's Mac took 13 to 15 minutes for the upload, building the
+**Where the upload runs (with `TESTFLIGHT_ON_MAC=on`).** On the MacBook Pro first; GitHub's Mac
+when no instance of the MacBook Pro is free at the moment the upload is due, when it is offline,
+or when the runner API does not answer. The job "Where the upload goes" decides right before the
+upload (`pick-runner.sh upload`) and says in the run's summary where it went and why. Until
+2026-12-28 the pick decided at the start, "online, busy or not", and the beta waited up to 90
+minutes behind a test shard that held the MacBook Pro's second instance only to wait for the
+Mac's simulator slot. Thorsten decided on 2026-12-04 that the upload runs there: it is his Mac,
+and the Apple key may live there; the Mac Studio never uploads. GitHub's Mac took 13 to 15 minutes for the upload, building the
 app from scratch. The key and certificate stay in the environment `apple`, which only `main`
 may use; fastlane writes the key to the temp folder of the user `ci` and imports the
 certificate into a keychain there, which the next upload replaces. fastlane needs Homebrew's

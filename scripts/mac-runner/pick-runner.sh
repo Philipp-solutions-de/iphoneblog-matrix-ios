@@ -4,6 +4,10 @@
 #
 #   pick-runner.sh          job "Pick a runner": prints `where=mac|hosted` and `runs-on=<json>`
 #                           for "Build", and `testflight=<json>` for the TestFlight jobs
+#   pick-runner.sh upload   jobs "Where the upload goes", right before a TestFlight job: prints
+#                           `testflight=<json>`: the MacBook Pro while one of its instances is
+#                           free now, else GitHub's Mac (a shard waiting there for the Mac's
+#                           simulator slot held the beta up to 90 minutes, 2026-12-28)
 #   pick-runner.sh shards   job "Send the shards", after "Build": prints `matrix=<json>`, one
 #                           `runs-on` per test shard on our Macs or GitHub, and `helper=<json>`,
 #                           the shard a helper Mac takes (empty when none does)
@@ -126,6 +130,22 @@ if [[ "${1:-}" == shards ]]; then
         elif (( i > n_ours )); then echo '["self-hosted","helper"]'; else echo "$mac"; fi
     done)
     exit 0
+fi
+
+if [[ "${1:-}" == upload ]]; then
+    # The same switch and the same way back as the pick below: only with TESTFLIGHT_ON_MAC=on,
+    # and GitHub's Mac whenever the MacBook Pro cannot take the upload at once. An upload needs
+    # no simulator slot, so any free instance there will do.
+    upload() { echo "$2" >&2; echo "testflight=$1"; exit 0; }
+    [[ "${TESTFLIGHT_ON_MAC:-}" == on ]] || upload "$hosted" "upload on GitHub's Mac: TESTFLIGHT_ON_MAC is not on"
+    [[ -n "${STATUS_TOKEN:-}" || -n "${RUNNERS_JSON:-}" ]] ||
+        upload "$hosted" "upload on GitHub's Mac: no MAC_RUNNER_STATUS_TOKEN, so the MacBook Pro's state is unknown"
+    json="$(runners_json)" || upload "$hosted" "upload on GitHub's Mac: GitHub's runner API did not answer"
+    state="$(state_of "$first" "$json")"
+    if (( $(free_of "$first" "$json") > 0 )); then
+        upload "$first_on" "upload on $(title "$first"): $state"
+    fi
+    upload "$hosted" "upload on GitHub's Mac: $(title "$first") is $state, no instance free for it now"
 fi
 
 testflight="$hosted"
