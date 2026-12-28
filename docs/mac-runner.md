@@ -359,6 +359,30 @@ To prove signing on a Mac without an upload, run "Signing check" on `main` with 
 gh workflow run signing-check.yml -R Philipp-solutions-de/iphoneblog-matrix-ios -f runner=mbp
 ```
 
+## GitHub's Mac
+
+GitHub's hosted Mac image `xcode-27` runs the weekly full run, forks, every fallback, the
+performance run and the live upload. Its capacity for this repository varies and is not
+published: on 2026-12-28 two and four jobs ran there at once, and a third was refused beside two.
+A job that gets no runner within about 15 minutes is cancelled ("The job was not acquired by
+Runner of type hosted even after multiple attempts"). So a full run there sends at most two
+shards at once (`max-parallel`), and the weekly run has a `concurrency` group of its own, so it
+never holds a push to main, and with it the beta. There a fresh simulator takes 4 to 5 minutes to
+boot, so the step "The simulator launches the app" has 12 minutes on GitHub's Mac (6 on ours) and,
+there only, one more try after the simulator service restarts; the job summary says so. A weekly
+run that only lacked a runner, or whose simulator never launched the app, says so in its issue
+("Not tested: …"), not as a red test.
+
+**Ten shards on the weekly run** (#666): a UI test takes about 1.25 minutes there against 0.2 on
+our Macs, so a quarter of the suite ran into the 90-minute limit of "UI tests" with a third still
+to go (2026-12-28). The weekly run splits it in ten ("Tests (1/10)" …), about 46 tests and 57
+minutes each, five rounds of two, about six hours. Every other full run keeps four shards: the
+ruleset requires Tests (1/4) to (4/4).
+A shard stopped at a step's limit names the tests it never ran (`scripts/tests-not-run.py`):
+in its summary, first the one that was running, and as the annotation "Not run", which the
+weekly report puts into its issue next to "red". The launch check's first failed try stays
+visible as its own step, marked failed, beside the second.
+
 ## Priority
 
 Set per Mac by `setup.sh --priority` (Thorsten, 2026-12-01 and 2026-12-04); the decided value,

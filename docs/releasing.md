@@ -56,6 +56,9 @@ pull request ──▶ main ──●──────●──────●�
    build.yml builds and tests the tag, and only when every test is green builds the **live** app
    and uploads it to its TestFlight ("TestFlight (live app, release v1.0.0)"). The tag must be
    `v` plus `APP_VERSION` from `brand.env`; `scripts/release-version.sh` stops the run otherwise.
+   The live upload runs on GitHub's Mac image, whose capacity varies: if the job gets no runner
+   within 15 minutes, GitHub cancels it ("not acquired"); nothing is broken, start the job again
+   ("Re-run failed jobs").
 
    **A release candidate** is the same with `-rc<n>`: `v1.0.0-rc1`, `v1.0.0-rc2`, … Its live
    build carries the version it is a candidate for (1.0.0; Apple takes no "-rc"), so the
