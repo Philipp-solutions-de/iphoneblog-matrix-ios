@@ -43,6 +43,21 @@ grep -qF "Tests run (ui): 3 tests" "$tmp/summary" && ok "the count goes into the
 log "Test case 'AppTests.C/testFour()' passed on 'Clone 1 of iPhone 17 Pro' (0.100 seconds)"
 check "parallel runs' lines count too" 0 "1 tests, 1 passed" -- AppTests/C/testFour
 
+# A test that crashes the app has a start and no result (2026-12-28: "41 passed, 0 failed" over a red run).
+log "$(line AppTests A testOne passed)" "Test Case '-[AppTests.A testCrash]' started." "Assertion failed: boom" \
+    "Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches." \
+    "Failing tests:" "	A.testCrash()" "** TEST FAILED **"
+check "a crashed test counts as crashed" 0 "2 tests, 1 passed, 0 failed, 1 crashed" --
+check "and is named" 0 "crashed (started, no result): A/testCrash" --
+check "a filter on the crashed test matched it" 0 "2 tests" -- AppTests/A/testCrash
+log "Test Case '-[AppTests.A testCrash]' started." "Test Case '-[AppTests.A testNext]' started." \
+    "$(line AppTests A testNext passed)" "Test Case '-[AppTests.A testLast]' started."
+check "a start followed by the next start, and a start at the end, are crashes" 0 "3 tests, 1 passed, 0 failed, 2 crashed" --
+log "Test case 'AppTests.C/testFour()' started on 'Clone 1 of iPhone 17 Pro'" \
+    "Test case 'AppTests.C/testFive()' started on 'Clone 2 of iPhone 17 Pro'" \
+    "Test case 'AppTests.C/testFour()' passed on 'Clone 1 of iPhone 17 Pro' (0.100 seconds)"
+check "parallel: a start without a result is a crash" 0 "crashed (started, no result): C/testFive" --
+
 # build.sh's own run(), taken out of build.sh, with xcodebuild and the priority helpers stood in.
 sed -n '/^run() {$/,/^}$/p' "$here/build.sh" > "$tmp/run.sh"
 [[ -s "$tmp/run.sh" ]] || { echo "FAIL  run() not found in build.sh"; exit 1; }
