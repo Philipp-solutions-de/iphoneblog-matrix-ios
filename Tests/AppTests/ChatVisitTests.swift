@@ -18,6 +18,45 @@ final class ChatVisitTests: XCTestCase {
                        .init(seen: ["$40", "$39", "$38", "$37", "$36", "$35"], reads: "$40"))
     }
 
+    // MARK: A thread's first post (C14, ios#668)
+
+    func testAThreadsFirstPostOnScreenIsReadWithItsNewestReply() {
+        var visit = ChatVisitRule()
+        let look = visit.look(rows: rows(newest: 12, count: 3), visible: screen, newest: "$12")
+        XCTAssertEqual(look.postsRead(inThread: "$10"), ["$12", "$10"])
+        XCTAssertEqual(look.postsRead(inThread: nil), ["$12"], "a room's own posts")
+        var alone = ChatVisitRule()
+        XCTAssertEqual(alone.look(rows: rows(newest: 10, count: 1), visible: screen, newest: "$10").postsRead(inThread: "$10"), ["$10"], "once")
+    }
+
+    func testAThreadsFirstPostThatIsNotOnScreenIsNotRead() {
+        var visit = ChatVisitRule()
+        XCTAssertEqual(visit.look(rows: rows(newest: 40), visible: screen, newest: "$40").postsRead(inThread: "$10"), ["$40"], "far above")
+        var under = ChatVisitRule()
+        XCTAssertEqual(under.look(rows: rows(newest: 12, end: 250, count: 3), visible: screen, newest: "$12").postsRead(inThread: "$10"), ["$12"],
+                       "its end is under the bar")
+    }
+
+    /// C23, C26: where a look reads nothing, it does not read the first post either.
+    func testWhereNothingMayBeReadAThreadsFirstPostIsNotReadEither() {
+        // At the end without its place, and at a search hit with more replies below.
+        for (arrival, newest) in [(ChatNews.Arrival.fallback, "$12"), (.search, "$40")] {
+            var visit = ChatVisitRule(arrival: arrival)
+            let look = visit.look(rows: rows(newest: 12, count: 3), visible: screen, newest: newest)
+            XCTAssertEqual(look.seen, ["$12", "$11", "$10"])
+            XCTAssertEqual(look.postsRead(inThread: "$10"), [], "\(arrival)")
+        }
+        var visit = ChatVisitRule(arrival: .readPosition, target: "$11")
+        XCTAssertEqual(visit.look(rows: rows(newest: 12, count: 3), visible: screen, newest: "$12").postsRead(inThread: "$10"), [], "still on its way")
+    }
+
+    /// C27: opened from a reply's notification.
+    func testFromANotificationTheFirstPostOnScreenIsReadToo() {
+        var visit = ChatVisitRule(arrival: .notification, target: "$12")
+        visit.landed(on: "$12")
+        XCTAssertEqual(visit.look(rows: rows(newest: 12, count: 3), visible: screen, newest: "$12").postsRead(inThread: "$10"), ["$12", "$10"])
+    }
+
     // C22
     func testNothingIsReadBeforeThePlaceIsReached() {
         var visit = ChatVisitRule(arrival: .readPosition, target: "$5")

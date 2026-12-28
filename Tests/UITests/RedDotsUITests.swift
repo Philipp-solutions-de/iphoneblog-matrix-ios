@@ -52,6 +52,112 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(RedDotsRig.isClear(threads), "\"Threads\" keeps its mark")
     }
 
+    /// A new message and its first reply, both new and both on screen in the thread: with the reply the
+    /// message is read too, and nothing of the two is left anywhere, on another device either (ios#668).
+    func testC14ANewThreadReadFromThreadsReadsItsFirstPostToo() throws {
+        let (rig, root, reply, _) = try newThread("Neuer Faden")
+        var app = rig.launch(extra: ["IPHONEBLOG_EXPOSE_BADGES": "1"])
+        rig.showRooms(app)
+        XCTAssertTrue(waitUntil(timeout: 60) { self.catchUp(app).contains("1 Raum, 1 Thread") }, "to start with: \(catchUp(app))")
+        XCTAssertTrue(waitUntil(timeout: 20) { self.badges(app) == [1, 1] }, "the message mentions the member: \(badges(app))")
+        XCTAssertGreaterThan(try rig.secondDevice(self).notificationCount(in: rig.room), 0, "nothing counts to start with: this proves nothing")
+
+        openFromThreads(rig, app)
+        try assertBothRead(rig, app, root: root, reply: reply)
+        XCTAssertTrue(waitUntil(timeout: 20) { self.badges(app) == [0, 0] }, "tab and icon still count the message: \(badges(app))")
+        app = rig.launch()
+        XCTAssertTrue(waitUntil(timeout: 60) { self.catchUp(app).contains("Nichts Neues") }, "after a restart: \(catchUp(app))")
+        XCTAssertTrue(RedDotsRig.isClear(rig.roomEntry(app)), "the room's mark is back after a restart: \(rig.roomEntry(app).label)")
+    }
+
+    /// An older message nobody looked at stands in the room: the thread's first post stays new with it,
+    /// for a receipt on it would read both (C13).
+    func testC13AnOlderNewMessageStaysNewWhenAThreadIsReadFromThreads() throws {
+        let (rig, root, reply, before) = try newThread("Aelteres", older: true)
+        let older = try XCTUnwrap(before)
+        let app = rig.launch(extra: ["IPHONEBLOG_EXPOSE_BADGES": "1"])
+        rig.showRooms(app)
+        XCTAssertTrue(waitUntil(timeout: 60) { self.catchUp(app).contains("1 Raum, 1 Thread") }, "to start with: \(catchUp(app))")
+        XCTAssertTrue(waitUntil(timeout: 20) { self.badges(app) == [2, 2] }, "both messages mention the member: \(badges(app))")
+
+        openFromThreads(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen("Fadenstart \(rig.stamp)", app) }, "the first post is not on screen: this proves nothing")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(reply, root: root) }, "the reply was on screen and is not read")
+        assertStays(for: 8, "the room was read up to a message nobody saw") { rig.isNew(older) && rig.isNew(root) }
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { self.catchUp(app).contains("1 Raum") && !self.catchUp(app).contains("Thread") }, "\(catchUp(app))")
+        XCTAssertTrue(RedDotsRig.isMarked(rig.roomEntry(app)), "the room lost its mark")
+        XCTAssertEqual(badges(app), [2, 2], "tab and icon")
+        XCTAssertTrue(rig.isNew(older) && rig.isNew(root))
+        let device = try rig.secondDevice(self)
+        XCTAssertFalse(try device.receiptsCover(older, in: rig.room, thread: nil), "read on a second device")
+    }
+
+    /// A message without replies is on screen before the server has said what is new.
+    func testC14AFirstPostSeenBeforeTheMarksAreThereIsRead() throws {
+        let rig = try RedDotsRig(self, room: "Zu frueh")
+        let post = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room)
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        proxy.refuse("\"conn_id\":\"news\"")
+        let app = rig.launch(through: proxy, extra: ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(post)"])
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen("Fadenstart \(rig.stamp)", app) }, "the message is not on screen")
+        XCTAssertTrue(waitUntil(timeout: 30) { proxy.refusals(of: "\"conn_id\":\"news\"") > 0 }, "the marks were not asked for: this proves nothing")
+        assertStays(for: 5, "read though nobody knows what stands before it") { rig.isNew(post) }
+        proxy.restore()
+        XCTAssertTrue(waitUntil(timeout: 90) { rig.isRead(post) }, "the marks are there, and what was seen is not read")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isClear(rig.roomEntry(app)) }, "the room keeps its mark: \(rig.roomEntry(app).label)")
+    }
+
+    /// The same new thread, opened by a tap on the reply's notification (C27).
+    func testC27ANewThreadOpenedFromItsNotificationReadsItsFirstPostToo() throws {
+        let (rig, root, reply, _) = try newThread("Mitteilung")
+        let app = rig.launch(extra: ["IPHONEBLOG_OPEN_PUSH": "\(rig.room)|\(reply)|\(root)"])
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 120), "the notification did not open the thread")
+        try assertBothRead(rig, app, root: root, reply: reply)
+    }
+
+    /// A message by anna that mentions the member, with a reply; `older`: another one before it.
+    private func newThread(_ title: String, older: Bool = false) throws -> (rig: RedDotsRig, root: String, reply: String, older: String?) {
+        let rig = try RedDotsRig(self, room: title)
+        let before = older ? try rig.anna.send("Davor \(rig.stamp)", in: rig.room, mention: rig.member.userID) : nil
+        let root = try rig.anna.send("Fadenstart \(rig.stamp)", in: rig.room, mention: rig.member.userID)
+        return try (rig, root, rig.anna.send("Fadenantwort \(rig.stamp)", in: rig.room, thread: root), before)
+    }
+
+    private func openFromThreads(_ rig: RedDotsRig, _ app: XCUIApplication) {
+        rig.threadsEntry(app).tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Fadenstart \(rig.stamp)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not in \"Threads\"")
+        row.tap()
+    }
+
+    /// In the open thread; ends where the rooms are listed.
+    private func assertBothRead(_ rig: RedDotsRig, _ app: XCUIApplication, root: String, reply: String) throws {
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen("Fadenstart \(rig.stamp)", app) }, "the first post is not on screen: this proves nothing")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(reply, root: root) }, "the reply was on screen and is not read")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(root) }, "the first post was on screen and is not read")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 20) { RedDotsRig.isClear(rig.roomEntry(app)) }, "the room keeps its mark: \(rig.roomEntry(app).label)")
+        XCTAssertTrue(waitUntil(timeout: 20) { self.catchUp(app).contains("Nichts Neues") }, "\(catchUp(app))")
+        let device = try rig.secondDevice(self)
+        XCTAssertTrue(try device.receiptsCover(root, in: rig.room, thread: "main"), "a second device shows the message as new")
+        XCTAssertEqual(try device.notificationCount(in: rig.room), 0, "the server still counts it for a second device")
+    }
+
+    /// What "Aufholen" says.
+    private func catchUp(_ app: XCUIApplication) -> String {
+        let entry = app.descendants(matching: .any).matching(identifier: RedDotsRig.isPad ? "foyer.catchup" : "one.catchup").firstMatch
+        return entry.exists ? entry.label : "not listed"
+    }
+
+    /// The tab's number and the icon's (MainView's debug.badges).
+    private func badges(_ app: XCUIApplication) -> [Int] {
+        let numbers = app.descendants(matching: .any)["debug.badges"]
+        return numbers.exists ? numbers.label.split(separator: " ").compactMap { $0.split(separator: "=").last.flatMap { Int($0) } } : []
+    }
+
     /// The lists read nothing: neither the rooms nor "Threads" with its previews.
     func testC33LookingAtTheListsReadsNothing() throws {
         let rig = try RedDotsRig(self, room: "Liste")
