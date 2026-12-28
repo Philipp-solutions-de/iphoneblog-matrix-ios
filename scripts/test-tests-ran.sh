@@ -57,6 +57,14 @@ log "Test case 'AppTests.C/testFour()' started on 'Clone 1 of iPhone 17 Pro'" \
     "Test case 'AppTests.C/testFive()' started on 'Clone 2 of iPhone 17 Pro'" \
     "Test case 'AppTests.C/testFour()' passed on 'Clone 1 of iPhone 17 Pro' (0.100 seconds)"
 check "parallel: a start without a result is a crash" 0 "crashed (started, no result): C/testFive" --
+# A test over its time limit (build.sh, TEST_TIME_LIMIT): Xcode's own line, from the proof of
+# 2026-12-28 (a test that slept 300 s under a 60 s limit; the next one ran and passed).
+log "Test Case '-[UITests.HangProofUITests testAHangsPastTheLimit]' started." \
+    "Test Case '-[UITests.HangProofUITests testAHangsPastTheLimit]' exceeded execution time allowance of 1 Minute. The test may have hung; check Xcode's test report for additional diagnostics." \
+    "Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches." \
+    "$(line UITests HangProofUITests testBRunsAfterTheHang passed)"
+check "a test over its time limit is red and the next runs" 0 "2 tests, 1 passed, 0 failed, 1 crashed" --
+check "and is named for its time limit" 0 "over its time limit (hung?): HangProofUITests/testAHangsPastTheLimit" --
 
 # build.sh's own run(), taken out of build.sh, with xcodebuild and the priority helpers stood in.
 sed -n '/^run() {$/,/^}$/p' "$here/build.sh" > "$tmp/run.sh"
