@@ -38,7 +38,9 @@ final class StepsModel {
     /// screen: the marks send their receipts for it there (C61, the counting's
     /// `.offStumm(root:)`; `root` nil for a room). Nil until the counting is wired in.
     var beforeLeavingStumm: ((_ roomID: String, _ root: String?) async -> Void)?
-    /// Called when a conversation goes to Stumm: that reads it (C125).
+    /// Reads a conversation that went to Stumm (C125), once "Rückgängig" is off the screen and the
+    /// server has the step: a receipt cannot be taken back. Its dot and number go with the step, at
+    /// once. If the app ends before that, the conversation stays unread on the server.
     var mutesConversation: ((_ roomID: String) async -> Void)?
     /// Writes of our own still open: a fresh read then cleans up nothing (C105), and nothing is
     /// shown from a read until the last of them is through: a read from before a choice would put
@@ -265,7 +267,18 @@ final class StepsModel {
         }, setReportsFollowed: { on in
             SharedStorage.reportsFollowed = on
             steps.settings?.reportsFollowed = on
-        })
+        }, isConversation: { [weak self] in self?.host?.conversations().contains($0) == true },
+        conversationStaysMuted: { [weak self] in self?.staysMuted($0) })
+    }
+
+    private func staysMuted(_ room: String) {
+        guard let writer else { return }
+        Task { [weak self, writes = choosing[room]] in
+            await writes?.value
+            // Another account by now, or the server refused the step: nothing to read.
+            guard let self, self.writer === writer, chatSteps.settings?.room(room) == .muted else { return }
+            await mutesConversation?(room)
+        }
     }
 
     /// Whether this choice takes a room, or a thread by itself, off Stumm (C61). "Rückgängig" is not
@@ -365,7 +378,6 @@ final class StepsModel {
 
     private func writeRoom(_ room: String, to step: StepRules.Step, _ userID: String) async -> Bool {
         let isConversation = host?.conversations().contains(room) == true
-        if isConversation, step == .stumm { await mutesConversation?(room) }
         guard let writer, let fresh = await writer.readFresh() else { return false }
         rules = fresh.rules
         data = fresh.steps

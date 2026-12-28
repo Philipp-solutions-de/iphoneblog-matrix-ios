@@ -132,15 +132,25 @@ public final class ChatSteps: ObservableObject {
         public var setRoom: (_ roomID: String, _ step: ChatStep, _ isUndo: Bool) -> Void
         public var setThread: (_ roomID: String, _ root: String, _ step: ChatStep, _ isUndo: Bool) -> Void
         public var setReportsFollowed: (_ on: Bool) -> Void
+        /// Whether this is a conversation of two. The one who writes the step says so, not
+        /// `ChatConversations`, which knows a new one only once the room list has it: a conversation
+        /// muted before that would never be read.
+        public var isConversation: (_ roomID: String) -> Bool
+        /// A conversation of two was set to Stumm, and "Rückgängig" is no longer on offer.
+        public var conversationStaysMuted: (_ roomID: String) -> Void
         /// The way back to what the account had before its first step; nil: nothing was saved, or
         /// it is already back, and "Ich" has no row for it.
         public var restoreEarlier: (() -> Void)?
 
         public init(setRoom: @escaping (String, ChatStep, Bool) -> Void, setThread: @escaping (String, String, ChatStep, Bool) -> Void,
-                    setReportsFollowed: @escaping (Bool) -> Void, restoreEarlier: (() -> Void)? = nil) {
+                    setReportsFollowed: @escaping (Bool) -> Void, isConversation: @escaping (String) -> Bool = { _ in false },
+                    conversationStaysMuted: @escaping (String) -> Void = { _ in },
+                    restoreEarlier: (() -> Void)? = nil) {
             self.setRoom = setRoom
             self.setThread = setThread
             self.setReportsFollowed = setReportsFollowed
+            self.isConversation = isConversation
+            self.conversationStaysMuted = conversationStaysMuted
             self.restoreEarlier = restoreEarlier
         }
     }
@@ -162,9 +172,10 @@ public final class ChatSteps: ObservableObject {
         guard let before = room(roomID), before != step, let set = actions?.setRoom else { return }
         notice.dismiss()
         set(roomID, step, false)
-        if step == .muted {
-            notice.didMute(ChatConversations.contains(roomID) ? ChatStepNotice.conversationText : ChatStepNotice.roomText) { set(roomID, before, true) }
-        }
+        guard step == .muted else { return }
+        guard actions?.isConversation(roomID) == true else { return notice.didMute(ChatStepNotice.roomText, undo: { set(roomID, before, true) }) }
+        notice.didMute(ChatStepNotice.conversationText, undo: { set(roomID, before, true) },
+                       stands: { [weak self] in self?.actions?.conversationStaysMuted(roomID) })
     }
 
     public func choose(_ step: ChatStep, roomID: String, root: String) {

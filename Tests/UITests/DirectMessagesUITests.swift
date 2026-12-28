@@ -276,6 +276,53 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertFalse(row.label.contains("ungelesen"), row.label)
     }
 
+    /// Stumm by mistake: "Rückgängig" brings the number back, and the server never hears of a reading.
+    /// Only once the notice is gone, or not at all when the app ends before that, is it read there.
+    func testUndoingStummLeavesTheConversationUnread() throws {
+        let stage = try stage(), member = stage.rig.member
+        let room = try stage.stub.haveConversation(text)
+        let app = launch(stage)
+        openConversations(app)
+        let event = try stage.rig.anna.send("Vorher \(stage.rig.stamp)", in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "before")
+        let row = find(app, "conversations.row"), undo = app.buttons["step.notice.undo"]
+        func mute() {
+            row.press(forDuration: 1)
+            let item = app.buttons["Stumm"].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 10), "no Stumm")
+            item.tap()
+        }
+        func isMuted() -> Bool { (try? member.pushRules("override"))?[room] != nil }
+
+        mute()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no \"Rückgängig\"")
+        XCTAssertFalse(row.label.contains("ungelesen"), "the number waits for the notice: \(row.label)")
+        undo.tap()
+        expectBadges(app, "foryou=1 icon=1 direct=1", "\"Rückgängig\" did not bring the number back", timeout: 20)
+        XCTAssertTrue(row.label.contains("1 ungelesene Nachricht"), row.label)
+        attach(app, "dm-stumm-undone")
+        XCTAssertTrue(waitUntil(timeout: 20) { !isMuted() }, "still muted on the server")
+        sleep(8) // longer than the notice would have stood
+        XCTAssertTrue(isNew(event, in: room, stage), "read on the server after \"Rückgängig\"")
+        XCTAssertEqual(badges(app), "foryou=1 icon=1 direct=1", "the number left again")
+
+        mute()
+        XCTAssertTrue(waitUntil(timeout: 5) { isMuted() }, "no rule on the server")
+        app.terminate()
+        sleep(8)
+        XCTAssertTrue(isNew(event, in: room, stage), "read although the app ended while \"Rückgängig\" was on offer")
+
+        member.deleteRule("override", room)
+        let again = launch(stage)
+        openConversations(again)
+        expectBadges(again, "foryou=1 icon=1 direct=1", "after the next start")
+        mute()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no \"Rückgängig\"")
+        sleep(2)
+        XCTAssertTrue(undo.exists && isNew(event, in: room, stage), "read while \"Rückgängig\" was still on offer")
+        XCTAssertTrue(waitUntil(timeout: 40) { !self.isNew(event, in: room, stage) }, "Stumm that stays does not read it (C125)")
+    }
+
     /// Every way of reading, on the server: the member's receipt moves, and the other one sees none.
     func testTheOtherOneNeverSeesWhenItWasRead() throws {
         let stage = try stage(), anna = stage.rig.anna, member = stage.rig.member

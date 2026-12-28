@@ -653,6 +653,9 @@ place. Until the settings are read, every control is greyed out. The views never
 touch a push rule: they call `ChatSteps.choose`, and the app writes (`actions`). Choosing Stumm
 shows a short notice with "Rückgängig" (`ChatStepNotice`). Leaving Stumm first reads what came
 meanwhile; "Rückgängig" (`isUndo`) reads nothing: everything is as before the muting (C61).
+Stumm also reads a conversation of two. Its dot and number go at once, but the receipt waits until
+the notice is gone and the server has the step, because a receipt cannot be taken back. If the app
+ends before that, the conversation stays unread on the server.
 
 `StepsModel` (App/Sources/Matrix) is the app's side: it reads the push rules, `de.iphoneblog.steps`
 and the hidden list, and writes a choice new before old (`StepRules`, pure and unit-tested).
