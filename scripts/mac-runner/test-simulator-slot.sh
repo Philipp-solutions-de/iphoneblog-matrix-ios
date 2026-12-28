@@ -20,7 +20,7 @@ export SIMULATOR_SLOT="$tmp/slot" SIMULATOR_SLOT_NO_SHUTDOWN=1 GITHUB_JOB=test
 export SIMULATOR_SLOT_SHARED="$tmp/shared"   # none yet: own slots
 fails=0
 check() { # name, condition
-    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi
+    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); return 1; fi
 }
 # A stand-in for a job's Runner.Worker: a process that lives until it is killed.
 worker() { sleep 600 >/dev/null 2>&1 & pids+=($!); }
@@ -92,8 +92,9 @@ names="$(runs=(); for i in 1 2; do bash -c '
     session_slot_take "" "test $2" 2>/dev/null
     session_slot_device "UDID-RUN-$2"
     echo "$SESSION_SLOT_NUMBER $(cat "$3/$SESSION_SLOT_NUMBER/device")"
-    sleep 3' run "$here/../.." "$i" "$sh" 2>/dev/null & runs+=($!); done; wait "${runs[@]}")"
-check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]'
+    sleep 3' run "$here/../.." "$i" "$sh" 2>>"$tmp/two-runs.err" & runs+=($!); done; wait "${runs[@]}")"
+check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]' \
+    || { echo "     got: $(paste -sd , - <<<"$names")"; sed 's/^/     run: /' "$tmp/two-runs.err"; }
 check "two runs: both slots given back on exit" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
 session "$s1" take >/dev/null; session "$s2" take >/dev/null
 session "$s3" take 2> "$tmp/s3.err" > /dev/null & waiter=$!
