@@ -116,7 +116,7 @@ final class CatchUpUITests: XCTestCase {
         app.terminate()
         _ = try rig.anna.send("Neu \(rig.stamp)", in: rig.room)
 
-        proxy.delay("set_presence=offline", by: 25)
+        proxy.delayTheStore(by: 25)
         app = rig.launch(through: proxy)
         XCTAssertTrue(rig.roomEntry(app).waitForExistence(timeout: 60), "the room is not listed")
         let before = settledPlaces(app, rig)

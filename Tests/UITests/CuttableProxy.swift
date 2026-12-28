@@ -60,6 +60,9 @@ final class CuttableProxy {
     /// Requests whose text contains `part` reach the server this much later (several parts add up
     /// to a list; the first that matches counts).
     func delay(_ part: String, by seconds: Double) { queue.sync { delayed.append((part, seconds)) } }
+    /// What the app's own store of new messages asks (ChatNewsLoader), and nothing the counts ask:
+    /// ReadPushCounts says `set_presence=offline` too, on another path.
+    func delayTheStore(by seconds: Double) { delay("simplified_msc3575/sync?timeout=0&set_presence=offline", by: seconds) }
     /// Requests to a path that begins with `prefix` get this answer; the server never sees them.
     /// For an endpoint the test server does not have. `answer` runs off the proxy's queue, so it may
     /// ask the server itself. HTTP/1.1 without pipelining, as the app's URLSession talks.
