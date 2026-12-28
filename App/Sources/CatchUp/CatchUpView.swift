@@ -20,7 +20,7 @@ struct CatchUpView: View {
     init(session: ChatSession, router: Router) {
         self.session = session
         self.router = router
-        _walk = StateObject(wrappedValue: CatchUpWalk(groups: CatchUpGroups.current(in: .shared, roomIDs: session.catchUpRoomIDs)))
+        _walk = StateObject(wrappedValue: CatchUpWalk(groups: CatchUpGroups.current(in: .shared, session.catchUpPlaces)))
         _loader = State(initialValue: session.makeCatchUpLoader())
     }
 
@@ -42,7 +42,7 @@ struct CatchUpView: View {
                 }
         }
         .onChange(of: store.rooms) { _, _ in
-            walk.update(with: CatchUpGroups.current(in: store, roomIDs: session.catchUpRoomIDs))
+            walk.update(with: CatchUpGroups.current(in: store, session.catchUpPlaces))
         }
         // The app's notices (a "Gelesen" that did not go through, C41) show over the stack too:
         // the one in MainView lies under this cover. The same words, the same 2.5 s.
@@ -119,7 +119,10 @@ struct CatchUpView: View {
 
     /// "Im Thread öffnen": over the stack, and back leads to the same card.
     private func open(_ group: CatchUpGroup) {
-        if let root = group.root {
+        if let root = group.root, group.roomID == session.blogRoomID {
+            // The article's title over its comments, as from the Threads list.
+            router.catchUpPath.append(.discussion(rootEventID: root))
+        } else if let root = group.root {
             router.catchUpPath.append(.thread(.init(roomID: group.roomID, rootEventID: root)))
         } else {
             router.catchUpPath.append(.room(group.roomID))

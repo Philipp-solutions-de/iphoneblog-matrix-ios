@@ -27,12 +27,23 @@ struct CatchUpGroup: Hashable, Identifiable {
 /// What the store says, as groups. Rooms set to "Aus" and hidden threads are left out: they show
 /// their own dot, but count for nothing above them (C18), and the stack is above them.
 enum CatchUpGroups {
+    /// Where the stack looks.
+    struct Places {
+        /// With their own posts and their threads.
+        var rooms: [String]
+        /// Rooms without a tile or a row of their own: their threads alone. A new article in the Blog
+        /// room is a post of it and marks nothing in the chat (C49).
+        var threadsOf: Set<String> = []
+    }
+
     @MainActor
-    static func current(in store: ChatNewsStore, roomIDs: [String]) -> [CatchUpGroup] {
+    static func current(in store: ChatNewsStore, _ places: Places) -> [CatchUpGroup] {
         var groups: [CatchUpGroup] = []
-        for id in roomIDs {
+        for id in places.rooms + places.threadsOf {
             guard let room = store.rooms[id], !leavesOut(room) else { continue }
-            if room.step == .muted {
+            if places.threadsOf.contains(id) {
+                // Only its threads, below.
+            } else if room.step == .muted {
                 if let group = mine(in: store, roomID: id, root: nil) { groups.append(group) }
             } else if hasOwnNews(room, in: store) {
                 let newest = room.posts.max { $0.date < $1.date }
@@ -80,9 +91,9 @@ enum CatchUpGroups {
     /// The way in, as it stands. "Nichts Neues" only once the server has answered for everything: at
     /// the start, or without a connection, nobody can say it.
     @MainActor
-    static func wayIn(_ store: ChatNewsStore, roomIDs: [String]) -> CatchUpWayIn {
-        if let summary = summary(current(in: store, roomIDs: roomIDs)) { return .news(summary) }
-        return store.knowsAll && roomIDs.contains { store.rooms[$0] != nil } ? .nothing : .unknown
+    static func wayIn(_ store: ChatNewsStore, _ places: Places) -> CatchUpWayIn {
+        if let summary = summary(current(in: store, places)) { return .news(summary) }
+        return store.knowsAll && places.rooms.contains { store.rooms[$0] != nil } ? .nothing : .unknown
     }
 
     /// What is new: "3 Räume, 4 Threads". Nil when nothing is.

@@ -77,7 +77,7 @@ struct FoyerTab: View {
                        detailIsCard: false) {
             List {
                 // Aufholen (hub#202), the iPad's way in: above the rooms, always in its place (ios#639).
-                let catchUp = CatchUpGroups.wayIn(news, roomIDs: session.catchUpRoomIDs)
+                let catchUp = CatchUpGroups.wayIn(news, session.catchUpPlaces)
                 Group {
                     if catchUp.hasNews {
                         Button { router.openCatchUp() } label: { catchUpRow(catchUp) }.buttonStyle(.plain)

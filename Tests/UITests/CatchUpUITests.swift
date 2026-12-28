@@ -423,6 +423,71 @@ final class CatchUpUITests: XCTestCase {
         XCTAssertTrue(rig.isNew(reply, root: root), "\"Ungelesen lassen\" read the thread")
     }
 
+    // MARK: Comments under articles (hub#242)
+
+    /// A comment under an article marks "Threads" (C49) and no room. "Aufholen" said "Nichts Neues" all
+    /// the while: it has a card for each article's comments, and none for the article itself. Once the
+    /// stack is read, "Threads" has no mark left.
+    func testWithEverythingInTheStackReadThreadsHasNoMark() throws {
+        let rig = try RedDotsRig(self, room: "Kommentare")
+        let blog = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
+        let writer = try TestServer.signIn(1)
+        addTeardownBlock { writer.signOut() }
+        // In the room before the articles: they, and the comments, came after the join.
+        for account in [rig.member, rig.anna, writer] { try account.join(blog) }
+        func article(_ title: String) throws -> String {
+            try writer.sendContent(["msgtype": "m.text", "body": "\(title)\nhttps://www.iphoneblog.de/test/",
+                                    "de.iphoneblog.article": ["title": title, "link": "https://www.iphoneblog.de/test/"]], in: blog)
+        }
+        let first = try article("Artikel eins \(rig.stamp)"), second = try article("Artikel zwei \(rig.stamp)")
+        let comment1 = try rig.anna.send("Kommentar eins \(rig.stamp)", in: blog, thread: first)
+        let comment2 = try rig.anna.send("Kommentar zwei \(rig.stamp)", in: blog, thread: second)
+        func isRead(_ comment: String, _ root: String) -> Bool { (try? rig.member.receiptsCover(comment, in: blog, thread: root)) == true }
+        func shows(_ text: String, _ app: XCUIApplication) -> Bool {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "\(text) \(rig.stamp)")).firstMatch
+                .waitForExistence(timeout: 30)
+        }
+
+        let fixture = env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793"
+        let app = rig.launch(extra: ["IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1", "IPHONEBLOG_BLOG_API": "\(fixture)/api"])
+        rig.showRooms(app)
+        XCTAssertTrue(waitUntil(timeout: 90) { RedDotsRig.isMarked(rig.threadsEntry(app)) }, "no mark on \"Threads\" for a comment (C49)")
+        XCTAssertTrue(RedDotsRig.isClear(rig.roomEntry(app)), "a room is marked for a comment under an article")
+        attach(app, "catchup-comments-way-in")
+        XCTAssertTrue(waitUntil(timeout: 30) { self.tile(app).exists },
+                      "\"Threads\" has a mark, and the way in says: \(wayIn(app).exists ? wayIn(app).label : "nothing")")
+        XCTAssertEqual(tile(app).label, "Aufholen, 2 Threads", "the articles count too, or not every comment")
+
+        tile(app).tap()
+        XCTAssertTrue(card(app).waitForExistence(timeout: 30), "the stack did not open")
+        XCTAssertTrue(waitForPosition("1 von 2", app), "not 1 von 2: \(position(app))")
+        XCTAssertTrue(shows("Kommentar zwei", app), "the newest comment is not on the first card")
+        XCTAssertEqual(app.descendants(matching: .any)["catchup.card.title"].firstMatch.label, "Artikel zwei \(rig.stamp)")
+        attach(app, "catchup-card-comments")
+
+        // Opened, they are the article's comments, over the stack, and read.
+        app.buttons["catchup.open"].tap()
+        XCTAssertTrue(app.staticTexts["discussion.header"].waitForExistence(timeout: 30), "the comments did not open")
+        XCTAssertTrue(waitUntil(timeout: 30) { isRead(comment2, second) }, "the comment on screen is not read")
+        attach(app, "catchup-comments-open")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(card(app).waitForExistence(timeout: 10), "back does not lead to the card")
+        app.buttons["catchup.read"].tap()
+
+        XCTAssertTrue(waitForPosition("2 von 2", app), "not 2 von 2: \(position(app))")
+        XCTAssertTrue(shows("Kommentar eins", app), "the other comment is not on the second card")
+        XCTAssertFalse(isRead(comment1, first), "looking at the card read it")
+        app.buttons["catchup.read"].tap()
+        XCTAssertTrue(app.staticTexts["catchup.end"].waitForExistence(timeout: 10), "no end page")
+        XCTAssertTrue(waitUntil(timeout: 30) { isRead(comment1, first) }, "\"Gelesen\" did not reach the server")
+        app.buttons["catchup.done"].tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { self.wayIn(app).exists && self.wayIn(app).label == "Aufholen, Nichts Neues" },
+                      "the way in does not say that nothing is new: \(wayIn(app).exists ? wayIn(app).label : "not there")")
+        XCTAssertTrue(waitUntil(timeout: 10) { RedDotsRig.isClear(rig.threadsEntry(app)) }, "\"Threads\" keeps its mark with everything read")
+        assertStays(for: 5, "the mark came back") { RedDotsRig.isClear(rig.threadsEntry(app)) }
+        attach(app, "catchup-comments-read")
+    }
+
     // MARK: Pictures
 
     /// The tile, a card and the end, in light and dark, and with large text.

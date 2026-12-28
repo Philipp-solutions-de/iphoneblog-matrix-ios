@@ -128,7 +128,7 @@ final class CatchUpLoader {
         var mentions: Int?
         if case .mentions(let count, _)? = mark { mentions = count }
         return CatchUpCard(
-            title: name ?? root.map { Self.text($0) } ?? roomName(group.roomID),
+            title: name ?? root.map { Self.articleTitle($0) ?? Self.text($0) } ?? roomName(group.roomID),
             roomName: group.root == nil ? nil : roomName(group.roomID),
             before: await lines(Array(before.prefix(2).reversed())),
             new: await lines(shown),
@@ -161,6 +161,12 @@ final class CatchUpLoader {
 
     nonisolated static func date(_ event: [String: Any]) -> Date {
         Date(timeIntervalSince1970: (event["origin_server_ts"] as? Double ?? 0) / 1000)
+    }
+
+    /// An article's post in the Blog room by the article's title, not with the link below it.
+    nonisolated static func articleTitle(_ event: [String: Any]) -> String? {
+        let article = (event["content"] as? [String: Any])?["de.iphoneblog.article"] as? [String: Any]
+        return (article?["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// Text as text; a picture, a video, a file only as a word, so the card shows no media the

@@ -1217,7 +1217,7 @@ extension OneRooms {
             rooms.contains(room.id) && room.threads.contains { !$0.replies.isEmpty }
         }
         // Aufholen (hub#202): always in its place, so nothing below it moves (ios#639).
-        let catchUp = CatchUpGroups.wayIn(.shared, roomIDs: session.catchUpRoomIDs)
+        let catchUp = CatchUpGroups.wayIn(.shared, session.catchUpPlaces)
         items.append(.init(id: "catchup", name: "Aufholen", threads: true, wide: wide, detail: catchUp.line,
                            opens: catchUp.hasNews, spoken: catchUp.spoken,
                            accessibilityID: "one.catchup") { [router] in router.openCatchUp() })
