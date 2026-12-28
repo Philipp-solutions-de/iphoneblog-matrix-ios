@@ -323,7 +323,16 @@ final class ReaderPlaceTests: XCTestCase {
 
     /// also when the message comes in the last moment of the way: the rows are measured in the layout after the glide's
     /// last frame, and none follows that would put right what UIKit makes of it,
-    func testAMessageThatComesAsTheListReachesTheEndIsOnScreen() async throws {
+    func testAMessageThatComesAsTheListReachesTheEndIsOnScreen() async throws { try await comesAsTheListReachesTheEnd() }
+
+    /// and with the composer over the list, as in the app,
+    func testAMessageThatComesAsTheListReachesTheComposerIsOnScreen() async throws {
+        try await covered(by: 60)
+        try await comesAsTheListReachesTheEnd()
+        XCTAssertEqual(table.contentInset.top, 60, "the composer is not there, so this proves nothing")
+    }
+
+    private func comesAsTheListReachesTheEnd() async throws {
         let start = try await landed().offset, end = -table.adjustedContentInset.top
         // Whether the last frame comes before the layout is up to the clock: not every round, but most sets of six.
         for number in 137...142 {
