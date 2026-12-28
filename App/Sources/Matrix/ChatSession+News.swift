@@ -195,7 +195,10 @@ final class SessionNews {
                 session.countsAsk.moved()
             }
             let asked = store.timesBehind
-            if await loader.refresh(), !store.caughtUp(asked: asked) { return update() } // away meanwhile
+            if await loader.refresh() {
+                guard store.caughtUp(asked: asked) else { return update() } // away meanwhile
+                store.answered(everything: !loader.isIncomplete)
+            }
             guard loader.isIncomplete || isStuck else {
                 failures = 0
                 // Last: the marks' own requests are through, those of the first screen before them.

@@ -77,7 +77,15 @@ enum CatchUpGroups {
         return count > 0
     }
 
-    /// The tile's line: "3 Räume, 4 Threads". Nil when nothing is new: then there is no tile.
+    /// The way in, as it stands. "Nichts Neues" only once the server has answered for everything: at
+    /// the start, or without a connection, nobody can say it.
+    @MainActor
+    static func wayIn(_ store: ChatNewsStore, roomIDs: [String]) -> CatchUpWayIn {
+        if let summary = summary(current(in: store, roomIDs: roomIDs)) { return .news(summary) }
+        return store.knowsAll && roomIDs.contains { store.rooms[$0] != nil } ? .nothing : .unknown
+    }
+
+    /// What is new: "3 Räume, 4 Threads". Nil when nothing is.
     @MainActor
     static func summary(_ groups: [CatchUpGroup]) -> String? {
         let rooms = Set(groups.filter { $0.root == nil }.map(\.roomID)).count
@@ -87,6 +95,30 @@ enum CatchUpGroups {
         if threads > 0 { parts.append(threads == 1 ? "1 Thread" : "\(threads) Threads") }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
+}
+
+/// "Aufholen" in the hub and in the iPad's Foyer. It always has its place there (Thorsten 2026-12-28,
+/// "Ja, immer zeigen"): coming and going with the news, it moved "Threads", "Direkt" and the rooms
+/// under the finger (ios#639). Only with news does it open the stack.
+enum CatchUpWayIn: Equatable {
+    case news(String)
+    case nothing
+    /// Not answered yet: it claims neither.
+    case unknown
+
+    var hasNews: Bool { if case .news = self { true } else { false } }
+
+    /// The line beside or under the name.
+    var line: String? {
+        switch self {
+        case .news(let summary): summary
+        case .nothing: "Nichts Neues"
+        case .unknown: nil
+        }
+    }
+
+    /// What VoiceOver reads.
+    var spoken: String { "Aufholen, " + (line ?? "wird geladen") }
 }
 
 /// One walk through the stack, from opening it to closing it.

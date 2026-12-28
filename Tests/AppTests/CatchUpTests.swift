@@ -41,14 +41,45 @@ final class CatchUpTests: XCTestCase {
         groups.map { "\($0.roomID == a ? "a" : "b")\($0.root.map { ":" + $0 } ?? "")" }
     }
 
-    func testEmptyHasNoGroupsAndNoTile() {
+    func testEmptyHasNoGroups() {
         let store = store([a: [], b: [event(3)]])
         read[b] = [.main: 3]
         store.refresh()
         let groups = CatchUpGroups.current(in: store, roomIDs: [a, b])
         XCTAssertEqual(groups, [])
-        XCTAssertNil(CatchUpGroups.summary(groups), "with nothing new the tile is not there")
+        XCTAssertNil(CatchUpGroups.summary(groups))
         XCTAssertTrue(CatchUpWalk(groups: groups).isAtEnd)
+    }
+
+    /// The tile always stands (ios#639), and says "Nichts Neues" only when that is known.
+    func testTheWayInSaysNothingNewOnlyOnceEverythingIsAnswered() {
+        let empty = ChatNewsStore(around: .init())
+        empty.answered(everything: true)
+        XCTAssertEqual(CatchUpGroups.wayIn(empty, roomIDs: [a]), .unknown, "no room is known yet")
+
+        let store = store([a: [], b: [event(3)]])
+        read[b] = [.main: 3]
+        store.refresh()
+        XCTAssertEqual(CatchUpGroups.wayIn(store, roomIDs: [a, b]), .unknown, "an answer is still missing")
+        XCTAssertNil(CatchUpGroups.wayIn(store, roomIDs: [a, b]).line)
+        store.answered(everything: true)
+        XCTAssertEqual(CatchUpGroups.wayIn(store, roomIDs: [a, b]), .nothing)
+        XCTAssertEqual(CatchUpGroups.wayIn(store, roomIDs: []), .unknown, "the rooms are not listed yet")
+
+        store.isBehind = true
+        XCTAssertEqual(CatchUpGroups.wayIn(store, roomIDs: [a, b]), .unknown, "away since: nobody asked")
+        XCTAssertTrue(store.caughtUp(asked: store.timesBehind))
+        XCTAssertEqual(CatchUpGroups.wayIn(store, roomIDs: [a, b]), .unknown, "asked, but not all was answered")
+
+        let news = self.store([a: [event(10)]])
+        XCTAssertEqual(CatchUpGroups.wayIn(news, roomIDs: [a]), .news("1 Raum"), "what is known to be new shows at once")
+    }
+
+    func testTheWayInOpensTheStackOnlyWithNewsAndIsReadOut() {
+        XCTAssertTrue(CatchUpWayIn.news("1 Raum").hasNews)
+        XCTAssertFalse(CatchUpWayIn.nothing.hasNews || CatchUpWayIn.unknown.hasNews)
+        XCTAssertEqual([CatchUpWayIn.news("1 Raum"), .nothing, .unknown].map(\.spoken),
+                       ["Aufholen, 1 Raum", "Aufholen, Nichts Neues", "Aufholen, wird geladen"])
     }
 
     func testARoomsOwnPostsAndEachThreadAreGroupsTheNewestFirst() {

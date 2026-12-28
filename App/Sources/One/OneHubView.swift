@@ -1167,11 +1167,11 @@ extension OneRooms {
         let hasThreads = ChatNewsStore.shared.rooms.values.contains { room in
             rooms.contains(room.id) && room.threads.contains { !$0.replies.isEmpty }
         }
-        // Aufholen (hub#202): only while something is new.
-        if let summary = CatchUpGroups.summary(CatchUpGroups.current(in: .shared, roomIDs: session.catchUpRoomIDs)) {
-            items.append(.init(id: "catchup", name: "Aufholen", threads: true, wide: wide, detail: summary,
-                               accessibilityID: "one.catchup") { [router] in router.openCatchUp() })
-        }
+        // Aufholen (hub#202): always in its place, so nothing below it moves (ios#639).
+        let catchUp = CatchUpGroups.wayIn(.shared, roomIDs: session.catchUpRoomIDs)
+        items.append(.init(id: "catchup", name: "Aufholen", threads: true, wide: wide, detail: catchUp.line,
+                           opens: catchUp.hasNews, spoken: catchUp.spoken,
+                           accessibilityID: "one.catchup") { [router] in router.openCatchUp() })
         // Without a connection after a start: those the phone knows (ios#596).
         let hasKept = !rooms.isDisjoint(with: ChatThreadsKept.shared.roomsWithThreads)
         if !threads.isEmpty || named || news != .none || hasThreads || hasKept {
@@ -1215,6 +1215,8 @@ struct OneRooms: View {
         var wide = false
         /// A wide tile's line beside its name ("3 Räume, 4 Threads").
         var detail: String? = nil
+        /// False: a wide tile that stands in its place and leads nowhere now ("Aufholen" without news).
+        var opens = true
         var mark: ChatNews.Mark = .none
         /// What VoiceOver says of the mark where its own words do not fit.
         var spoken: String? = nil
@@ -1239,9 +1241,13 @@ struct OneRooms: View {
         // A wider gap after each wide tile, so they stand apart from the rooms (2026-12-06).
         VStack(spacing: 16) {
             ForEach(items.filter(\.wide)) { item in
-                Button(action: item.open) { wideTile(item) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier(item.accessibilityID)
+                if item.opens {
+                    Button(action: item.open) { wideTile(item) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier(item.accessibilityID)
+                } else {
+                    wideTile(item).accessibilityIdentifier(item.accessibilityID)
+                }
             }
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(items.filter { !$0.wide }) { item in
@@ -1280,6 +1286,7 @@ struct OneRooms: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.ink3)
+                .opacity(item.opens ? 1 : 0)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
@@ -1329,7 +1336,7 @@ struct OneRooms: View {
 
     /// C3: the same ground, grey icon and bold ink name for read and new; red only for the marks.
     private func background(_ item: Item) -> Color { Theme.surface }
-    private func iconColor(_ item: Item) -> Color { Theme.ink2 }
+    private func iconColor(_ item: Item) -> Color { item.opens ? Theme.ink2 : Theme.ink3 }
     private func nameColor(_ item: Item) -> Color { step(item) == .muted ? Theme.ink3 : Theme.ink }
     private func nameWeight(_ item: Item) -> Font.Weight { .bold }
 
