@@ -20,6 +20,18 @@ final class CorePathsUITests: XCTestCase {
         out.terminate()
     }
 
+    /// Types into a field once it has the keyboard. A tap on the password field right after the
+    /// name can land while the AutoFill bar is still settling, and the text then goes nowhere.
+    private func type(_ text: String, into field: XCUIElement) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        for _ in 0..<3 where !focused.evaluate(with: field) {
+            field.tap()
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: field)], timeout: 3)
+        }
+        XCTAssertTrue(focused.evaluate(with: field), "\(field.identifier) does not take the keyboard")
+        field.typeText(text)
+    }
+
     /// A new member signs in through the form, with name and password typed in, and #one opens.
     func testASignInThroughTheFormWithNameAndPassword() throws {
         if UIDevice.current.userInterfaceIdiom == .pad { throw XCTSkip("the iPhone's #one tab has the form's entry") }
@@ -37,20 +49,20 @@ final class CorePathsUITests: XCTestCase {
         signOutTheApp()
         addTeardownBlock { @MainActor in self.signOutTheApp() }
 
-        let app = TestApp.launch(aliases().merging(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_HOMESERVER": server]) { $1 },
+        let app = TestApp.launch(aliases().merging(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_HUB": "1", "IPHONEBLOG_HOMESERVER": server]) { $1 },
                                  member: false, fresh: true)
         let signIn = app.buttons["one.signIn"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 30), "no sign-in")
         signIn.tap()
         let user = app.textFields["signIn.username"]
         XCTAssertTrue(user.waitForExistence(timeout: 20), "no sign-in form")
-        user.tap()
-        user.typeText(name)
-        let secret = app.secureTextFields["signIn.password"]
-        secret.tap()
-        secret.typeText(password)
+        type(name, into: user)
+        type(password, into: app.secureTextFields["signIn.password"])
+        attach(app, "sign-in-form-filled")
         app.buttons["signIn.submit"].tap()
-        XCTAssertTrue(app.buttons["one.threads"].waitForExistence(timeout: 90), "#one did not open for the new member")
+        let opened = app.buttons["one.threads"].waitForExistence(timeout: 90)
+        attach(app, "sign-in-form-after")
+        XCTAssertTrue(opened, "#one did not open for the new member")
         XCTAssertTrue(app.tabBars.buttons["Für dich"].exists, "no member tabs")
         attach(app, "sign-in-form")
     }
