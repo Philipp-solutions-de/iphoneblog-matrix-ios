@@ -116,6 +116,8 @@ fresh_simulator() {
     fi
     xcrun simctl bootstatus "$device" -b >/dev/null
     stamp "booted"
+    # Update test (ios#638): a live app installed before goes first, so 1.1 starts clean.
+    if [[ "${UPD_UNINSTALL:-}" == 1 ]]; then xcrun simctl uninstall "$device" de.iphoneblog.app 2>/dev/null || true; stamp "live app removed"; fi
     if [[ "${CI:-}" != true ]]; then
         keyboard_tip_off
         xcrun simctl keychain "$device" reset
@@ -372,10 +374,13 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
             (( ${#only[@]} > 0 )) || { echo "build.sh: $UI_TESTS_FILE is empty" >&2; exit 1; }
         fi
         # A failed test runs once more: on CI's slow runners the simulator now and then fails to
-        # launch the app at all ("does not have a process ID").
+        # launch the app at all ("does not have a process ID"). NO_RETRY=1: once only (the update
+        # test, ios#638, whose steps change what the next one finds).
+        retry=(-retry-tests-on-failure -test-iterations 2)
+        [[ "${NO_RETRY:-}" == 1 ]] && retry=()
         set_test_args UITests
         run ui "${test_args[@]}" -resultBundlePath build/ui.xcresult \
-            -retry-tests-on-failure -test-iterations 2 ${only[@]+"${only[@]}"} "$(test_verb)"
+            ${retry[@]+"${retry[@]}"} ${only[@]+"${only[@]}"} "$(test_verb)"
         ;;
     *)
         echo "usage: scripts/build.sh build|test|integration|ui" >&2; exit 2 ;;
