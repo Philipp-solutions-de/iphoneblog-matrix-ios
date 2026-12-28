@@ -292,6 +292,29 @@ A `build-for-testing` that fails leaves `build/products-incomplete`, and `TEST_W
 then refuses to run: the products of an older build would be tested instead, without the tests
 added since. The checks: `scripts/test-tests-ran.sh`.
 
+### A helper Mac's shard
+
+With the repository variable `HELPER_SHARDS` set to `on` (Thorsten's switch; off otherwise), an
+idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes the
+last shard of a **pull request's** full run on our Macs. Never the build, a TestFlight upload, a
+smoke run, a hosted run, a fork's pull request, or a run of `main`, a tag or the nightly: a helper
+job that hangs in the queue must never hold main's concurrency group.
+
+- **Read rights only.** The shard runs in its own job, "Tests (N/4) on a helper Mac", with the
+  test shard's own steps (a YAML alias, not a copy), `permissions: contents: read`, no secrets,
+  no environment, checkout without credentials. It cannot cancel its run; a red test there is
+  simply red. `scripts/mac-runner/test-helper-jobs.py` fails the build's own check when any
+  job that can reach the label `helper` has more, and `test-pick-runner.sh` when the helper
+  label reaches the main shard matrix, whose job may cancel runs.
+- **It decides no check itself.** "Watch the helper Mac's shard" (Ubuntu, `actions: read`,
+  `helper-watch.py`) reads the job's state. Then the required check "Tests (N/4)" says green or
+  red, by the helper's step "UI tests". When no UI test ran there (no helper took the job in 15
+  minutes, it ran past 70 minutes (its own limit is 60), its runner was lost, or its simulator
+  never launched the app), "Tests (N/4)" runs the shard once on our Macs instead.
+- **Left over:** a helper job that never started stays queued until that Mac comes back or
+  GitHub drops it after a day. Its pull request is not held (the check came from our Mac), but
+  the run shows "in progress" until then; a new push replaces it.
+
 ## TestFlight
 
 On `main` the upload starts as soon as "Build" is green and does not wait for the tests. A red

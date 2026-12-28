@@ -5,7 +5,8 @@
 #   pick-runner.sh          job "Pick a runner": prints `where=mac|hosted` and `runs-on=<json>`
 #                           for "Build", and `testflight=<json>` for the TestFlight jobs
 #   pick-runner.sh shards   job "Send the shards", after "Build": prints `matrix=<json>`, one
-#                           `runs-on` per test shard
+#                           `runs-on` per test shard on our Macs or GitHub, and `helper=<json>`,
+#                           the shard a helper Mac takes (empty when none does)
 #
 # The MacBook Pro comes first: a job goes to the label `mbp` while the MacBook Pro has a free
 # instance for it, otherwise to `[self-hosted, macOS]`, which every instance on both Macs
@@ -30,6 +31,9 @@
 #   SECOND         shards only: the Mac that takes the next shard (default mac-studio)
 #   WHERE          shards only: what "Pick a runner" answered (mac or hosted)
 #   SHARDS         shards only: their numbers as a JSON list, or how many (default 4)
+#   HELPER         shards only: "on" (the repository variable HELPER_SHARDS) lets an idle helper
+#                  Mac take the last shard of a pull request's full run (docs/mac-runner.md,
+#                  "A helper Mac's shard"); EVENT_NAME must be pull_request
 #   STATUS_TOKEN   a token that may read the repository's runners (Administration: read)
 #   RUNNERS_JSON   test hook: a file holding the API's answer instead of asking GitHub
 set -euo pipefail
@@ -81,9 +85,18 @@ if [[ "${1:-}" == shards ]]; then
     fi
     n="${#numbers[@]}"
     matrix() { # runs-on of each shard, in order → {"include":[{"shard":1,"runs-on":…},…]}
-        local i=0 out="" r
-        for r in "$@"; do out="${out:+$out,}{\"shard\":${numbers[$i]},\"runs-on\":$r}"; i=$((i + 1)); done
+        # A helper Mac's shard goes to `helper=` instead: its own job, without write rights.
+        local i=0 out="" r helper=""
+        for r in "$@"; do
+            if [[ "$r" == '["self-hosted","helper"]' ]]; then
+                helper="{\"include\":[{\"shard\":${numbers[$i]},\"runs-on\":$r,\"where\":\"helper\"}]}"
+            else
+                out="${out:+$out,}{\"shard\":${numbers[$i]},\"runs-on\":$r}"
+            fi
+            i=$((i + 1))
+        done
         echo "matrix={\"include\":[$out]}"
+        echo "helper=$helper"
     }
     if [[ "${WHERE:-}" != mac ]]; then
         echo "hosted: every shard on GitHub" >&2
@@ -95,11 +108,22 @@ if [[ "${1:-}" == shards ]]; then
         matrix $(for _ in $(seq 1 "$n"); do echo "$mac"; done)
         exit 0
     fi
+    # **A helper Mac takes the last shard** of a full run (two shards or more) while one is online
+    # and idle and HELPER is on. Only a test shard: no build, no TestFlight, no smoke run that a
+    # pull request waits on. Its runner carries only the label `helper`, named helper-<6 hex>.
+    helper=0
+    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" == pull_request ]] && (( n >= 2 )); then
+        helper="$(jq -r '[.runners[] | select((.name | test("^helper-[0-9a-f]{6}$")) and .status == "online" and (.busy | not))] | if length > 0 then 1 else 0 end' <<<"$json")"
+    fi
+    n_ours=$((n - helper))
     here="$(slot_of "$first" "$json")" there="$(slot_of "$second" "$json")"
-    (( here + there <= n )) || there=$((n - here))
-    echo "mac: simulator slot free: $(title "$first") $here, $(title "$second") $there; $((n - here - there)) shard(s) to the first free instance on either Mac" >&2
+    (( here <= n_ours )) || here=$n_ours
+    (( here + there <= n_ours )) || there=$((n_ours - here))
+    (( helper == 0 )) || echo "mac: a helper Mac is idle and takes the last shard" >&2
+    echo "mac: simulator slot free: $(title "$first") $here, $(title "$second") $there; $((n_ours - here - there)) shard(s) to the first free instance on either Mac" >&2
     matrix $(for i in $(seq 1 "$n"); do
-        if (( i <= here )); then echo "$first_on"; elif (( i <= here + there )); then echo "$second_on"; else echo "$mac"; fi
+        if (( i <= here )); then echo "$first_on"; elif (( i <= here + there )); then echo "$second_on"
+        elif (( i > n_ours )); then echo '["self-hosted","helper"]'; else echo "$mac"; fi
     done)
     exit 0
 fi
