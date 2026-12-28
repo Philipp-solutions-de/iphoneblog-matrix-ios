@@ -69,7 +69,7 @@ jobs:
     # (docs/mac-runner.md, "Runs that merge"). On GitHub's Ubuntu runner: the repository is
     # public, so its minutes are free, and iron serves private repositories only.
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75   # up to 60 minutes of waiting for runs that go first
     permissions:
       contents: read
       actions: write        # ci-superseded.py cancels its own run
@@ -83,6 +83,7 @@ jobs:
       shards: ${{ steps.scope.outputs.shards }}
       of: ${{ steps.scope.outputs.of }}
       names: ${{ steps.names.outputs.names }}
+      waited: ${{ steps.first.outputs.waited }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -125,15 +126,18 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/ci-superseded.py wait
-      # While a release run (a tag v…) waits for the Macs, other runs wait here, on GitHub's free
-      # Ubuntu runner, at most 40 minutes, and queue for a Mac after it. main, a release run
-      # itself and a fork's pull request never wait; nothing is cancelled; in doubt it goes on
-      # (docs/mac-runner.md, "A release run goes first").
-      - name: A release run goes first
+      # **Who goes first on the Macs**: a release run, then main, then pull requests and hand
+      # runs on branches, then the nightly run, hand runs on main and the SDK update. While a run
+      # that goes first waits for the Macs, this one waits here, on GitHub's free Ubuntu runner,
+      # and again before its shards, at most 60 minutes in all; nothing is cancelled; in doubt it
+      # goes on (docs/mac-runner.md, "Who goes first").
+      - name: Runs that go first
+        id: first
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        run: scripts/ci-release-first.py wait
+          NIGHTLY: ${{ inputs.nightly }}
+        run: scripts/ci-release-first.py wait >> "$GITHUB_OUTPUT"
       - name: Pick
         id: pick
         env:
@@ -308,15 +312,27 @@ jobs:
     # (docs/mac-runner.md, "Which runner"). One shard on a smoke run, four on a full run.
     needs: [pick, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 65   # the rest of those 60 minutes, then a minute of work
     outputs:
       matrix: ${{ steps.shards.outputs.matrix }}
       helper: ${{ steps.shards.outputs.helper }}
+    permissions:
+      contents: read
+      actions: read         # ci-release-first.py reads the other runs
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
           sparse-checkout: scripts
+      # The second place a run waits for the runs that go first: after its build, before its
+      # shards queue for a Mac (the pick's wait counts towards the 60 minutes).
+      - name: Runs that go first
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          NIGHTLY: ${{ inputs.nightly }}
+          WAITED: ${{ needs.pick.outputs.waited }}
+        run: scripts/ci-release-first.py wait
       - name: Send
         id: shards
         env:

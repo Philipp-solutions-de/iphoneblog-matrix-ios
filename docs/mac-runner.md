@@ -568,24 +568,38 @@ runner".
 
 A cancelled or skipped later run does not count. An API error counts as "go on".
 
-## A release run goes first
+## Who goes first
 
 GitHub gives a free Mac instance to whichever job is waiting, with no rank, so a release run
 (a tag `v…`, a release candidate) stood behind every run queued before it: in rc6 its first
-shard waited 65 minutes for a simulator. The runners and labels stay as they are. Instead, other
-runs hold back before they queue for a Mac. `scripts/ci-release-first.py` decides; its tests,
-`scripts/test-ci-release-first.sh`, run in "Pick a runner".
+shard waited 65 minutes for a simulator; on 2026-12-28 the beta of main waited behind the SDK
+update's last shard (#666). The runners and labels stay as they are. Instead, runs hold back
+before they queue for a Mac, in this order (decided 2026-12-28). **Changed that day:** `main`
+used to never wait; it now waits for a release run, like every run for those before it, and like
+all of them **at most 60 minutes**:
 
-- **Pull requests, branch pushes and runs by hand** wait in "Pick a runner", on GitHub's free
-  Ubuntu runner, while a release run waits or runs and its test shards are not all on a Mac
-  yet. They wait 40 minutes at most, then queue as before.
-- **Never held back:** `main` (its beta upload goes first), a release run itself, a pull request
-  from a fork (it runs on GitHub's Macs) and any other event.
-- **The nightly runs** (`nightly.yml`, `ipad-nightly.yml`) skip while a release run waits or
-  runs, and their page says so. A night that did not test is not green.
-- **Nothing is cancelled.** A release run still waits for the jobs that are already running.
+1. a release run (a tag `v…`)
+2. `main` (its beta upload)
+3. pull requests, pushes to other branches and hand runs on a branch
+4. the nightly run, hand runs on `main` and the SDK update (`sdk-bump`)
+
+`scripts/ci-release-first.py` decides; its tests, `scripts/test-ci-release-first.sh`, run in
+"Pick a runner".
+
+- **A run waits only for runs that rank before it**, while one of them waits or runs and its
+  test shards are not all on a Mac yet: the first never waits, two of a rank go as GitHub
+  sends them. It waits in "Pick a runner" and again in "Send the shards", after its build, on
+  GitHub's free Ubuntu runner, **60 minutes at most in all**; then it queues as before, so no
+  pull request stands still.
+- **Never held back, and holding no one:** the weekly run and a pull request from a fork (both
+  run on GitHub's Macs) and any other event.
+- **The nightly runs** (`nightly.yml`, `ipad-nightly.yml`) still skip while a release run waits
+  or runs, and their page says so. A night that did not test is not green.
+- **Nothing is cancelled or moved.** A run that goes first still waits for the jobs already on
+  the Macs, and a shard already queued keeps its place.
 - **In doubt it goes on:** if GitHub's API does not answer, or answers with something the script
-  does not read, the run goes on at once.
+  does not read, the run goes on at once. The API does not show a hand run's inputs, so another
+  hand run on `main` counts as the nightly run.
 
 ## Xcode
 
