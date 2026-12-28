@@ -5,7 +5,12 @@ import XCTest
 /// wrote what it saw to UPD_STATE. The app starts as a member's phone starts it: without the test
 /// member's sign-in, from what 1.1 stored.
 final class UpdateFromStoreUITests: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        // Only scripts/update-test.sh sets the scene up (the store version before, a state file);
+        // in the CI shards and a plain `build.sh ui` these tests skip.
+        try XCTSkipUnless(env["UPD_STATE"] != nil, "the update test runs from scripts/update-test.sh")
+    }
 
     private var state: [String: Any] {
         get throws {
