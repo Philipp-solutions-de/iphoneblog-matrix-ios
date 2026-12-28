@@ -321,6 +321,33 @@ final class ReaderPlaceTests: XCTestCase {
         XCTAssertEqual(table.contentOffset.y, -table.adjustedContentInset.top, accuracy: 2)
     }
 
+    /// also when the message comes in the last moment of the way: the rows are measured in the layout after the glide's
+    /// last frame, and none follows that would put right what UIKit makes of it,
+    func testAMessageThatComesAsTheListReachesTheEndIsOnScreen() async throws {
+        let start = try await landed().offset, end = -table.adjustedContentInset.top
+        // Whether the last frame comes before the layout is up to the clock: not every round, but most sets of six.
+        for number in 137...142 {
+            var isSent = false
+            let moves = table.observe(\.contentOffset) { [store] table, _ in
+                MainActor.assumeIsolated {
+                    guard !isSent, table.isScrollAnimating, table.contentOffset.y < end + 60 else { return }
+                    isSent = true
+                    store?.show(Array(101...number), lines: [112: 90])
+                }
+            }
+            defer { moves.invalidate() }
+            store.state.timelineState.scrollToBottomPublisher.send(())
+            XCTAssertTrue(table.isScrollAnimating, "setup: the list does not glide at once")
+            try await until("the list is nearly there") { isSent }
+            try await arrived(number - 100)
+            try await wait(0.8)
+            XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "round \(number - 136)")
+            XCTAssertNotNil(top(of: number), "round \(number - 136): the new message is not on screen: \(shown())")
+            table.contentOffset.y = start
+            try await wait(0.2)
+        }
+    }
+
     /// to the oldest message with a tap on the status bar,
     func testATapOnTheStatusBarDuringTheHoldArrives() async throws {
         let start = try await landed().offset
