@@ -23,6 +23,11 @@ import sys
 # In parallel runs: "Test case 'AppTests.Class/testName()' passed on 'Clone 1 of …' (0.1 seconds)"
 SERIAL = re.compile(r"Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' (passed|failed|skipped)")
 PARALLEL = re.compile(r"Test case '(?:\w+\.)?(\w+)/(\w+)\(\)' (passed|failed|skipped)")
+# A test that crashes the app has a start and no result: xcodebuild writes "Restarting after
+# unexpected exit, crash, or test timeout" and goes on with the next test. It counts as crashed.
+SERIAL_START = re.compile(r"Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' started")
+PARALLEL_START = re.compile(r"Test case '(?:\w+\.)?(\w+)/(\w+)\(\)' started")
+RESTART = "Restarting after unexpected exit"
 
 
 def main(args):
@@ -35,15 +40,46 @@ def main(args):
         text = ""
         print(f"tests-ran: cannot read {log}: {error}", file=sys.stderr)
     ran = {}  # (class, test) -> last result
-    counts = {"passed": 0, "failed": 0, "skipped": 0}
+    counts = {"passed": 0, "failed": 0, "crashed": 0, "skipped": 0}
+    crashed = []
+    pending = None          # serial: the test that started and has no result yet
+    started_parallel = set()
+
+    def crash(test):
+        ran[test] = "crashed"
+        counts["crashed"] += 1
+        crashed.append(test)
+
     for line in text.splitlines():
         m = SERIAL.search(line) or PARALLEL.search(line)
         if m:
             ran[(m[1], m[2])] = m[3]
             counts[m[3]] += 1
+            if pending == (m[1], m[2]):
+                pending = None
+            started_parallel.discard((m[1], m[2]))
+            continue
+        m = SERIAL_START.search(line)
+        if m:
+            if pending:
+                crash(pending)
+            pending = (m[1], m[2])
+            continue
+        m = PARALLEL_START.search(line)
+        if m:
+            started_parallel.add((m[1], m[2]))
+            continue
+        if RESTART in line and pending:
+            crash(pending)
+            pending = None
+    if pending:
+        crash(pending)
+    for test in sorted(started_parallel):
+        crash(test)
     name = os.path.splitext(os.path.basename(log))[0]
     line = (f"Tests run ({name}): {len(ran)} tests, {counts['passed']} passed, "
-            f"{counts['failed']} failed, {counts['skipped']} skipped")
+            f"{counts['failed']} failed, " + (f"{counts['crashed']} crashed, " if counts["crashed"] else "")
+            + f"{counts['skipped']} skipped")
     problems = []
     if not ran and os.environ.get("ALLOW_NO_TESTS") != "1":
         problems.append("no test ran" + (f" (filters: {' '.join(filters)})" if filters else ""))
@@ -56,10 +92,14 @@ def main(args):
     if unmatched:
         problems.append(f"{len(unmatched)} of {len(filters)} filters matched no test: " + ", ".join(unmatched))
     print(f"build.sh: {line}")
+    for c, t in crashed:
+        print(f"build.sh: crashed (started, no result): {c}/{t}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as out:
             out.write(line + "\n")
+            for c, t in crashed:
+                out.write(f"- crashed (started, no result): {c}/{t}\n")
             for p in problems:
                 out.write(f"**{p}**\n")
     for p in problems:
