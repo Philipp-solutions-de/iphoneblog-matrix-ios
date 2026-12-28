@@ -56,7 +56,7 @@ class NewestMessageTestCase: XCTestCase {
         ]
         if let proxy { place["IPHONEBLOG_HOMESERVER"] = proxy.url }
         let app = TestApp.launch(place, arguments: TestApp.german + ["-UIPreferredContentSizeCategoryName", size], fresh: true)
-        XCTAssertTrue(app.textViews["room-message_composer"].waitForExistence(timeout: 120), "the room did not open; \(trace.lists())")
+        XCTAssertTrue(app.textViews["room-message_composer"].waitForExistence(timeout: 300), "the room did not open; \(trace.lists())")
         return app
     }
 
@@ -67,8 +67,8 @@ class NewestMessageTestCase: XCTestCase {
     @discardableResult
     func check(_ app: XCUIApplication, _ room: Room, shows number: Int, _ when: String) throws -> CGFloat {
         func look() -> Look { Look(app, "\(Self.word) \(number) \(room.stamp)") }
-        _ = waitUntil(timeout: 45) { look().isInView }
-        sleep(3) // Cards, pictures and the marks come late and can move the list.
+        _ = waitUntil(timeout: 150) { look().isInView }
+        sleep(10) // Cards, pictures and the marks come late and can move the list.
         let now = look()
         attach(app, when)
         XCTAssertTrue(now.isInView, "\(when): message \(number) is not in view; \(now); arrow \(app.buttons["room.jumpToEnd"].exists); lists: \(trace.lists())")

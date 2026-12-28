@@ -145,7 +145,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
-          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          # TRIAL (throwaway branch, never merged): build and tests on GitHub's xcode-27.
+          MAC_RUNNER: "off"
           # "on" puts TestFlight on the MacBook Pro again (docs/mac-runner.md, "TestFlight").
           TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
@@ -488,11 +489,11 @@ jobs:
       # job red, so the run stays red.
       - name: Unit tests
         id: unit
-        if: matrix.shard == 1
+        if: false  # TRIAL: only the named UI tests
         timeout-minutes: 30
         run: scripts/build.sh test
       - name: Sign-in test
-        if: ${{ matrix.shard == 1 && !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
+        if: false  # TRIAL: only the named UI tests
         timeout-minutes: 15
         run: |
           set -a; . build/test-homeserver.env; set +a

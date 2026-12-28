@@ -35,7 +35,7 @@ final class LongAwayRoomUITests: NewestMessageTestCase {
             if jump.exists { jump.tap() }
             try check(app, room, shows: room.ids.count, "visit \(visit), at the newest message")
             let newest = room.newest, id = room.id, me = room.me
-            XCTAssertTrue(waitUntil(timeout: 30) { (try? me.receiptsCover(newest, in: id, thread: nil)) == true }, "no receipt for the newest message")
+            XCTAssertTrue(waitUntil(timeout: 90) { (try? me.receiptsCover(newest, in: id, thread: nil)) == true }, "no receipt for the newest message")
             app.terminate()
             try see(room, room.ids.count, "visit \(visit), opened again")
         }
@@ -70,7 +70,7 @@ final class LongAwayRoomUITests: NewestMessageTestCase {
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou", "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_ROW_TRACE": trace.path],
                                  arguments: TestApp.german + ["-UIPreferredContentSizeCategoryName", Self.size], fresh: true)
         XCTAssertTrue(app.tab("Für dich").waitForExistence(timeout: 120), "not signed in")
-        sleep(12) // the sync has no sign on this tab
+        sleep(40) // the sync has no sign on this tab
         app.terminate()
     }
 }
