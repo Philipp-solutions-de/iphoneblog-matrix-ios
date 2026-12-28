@@ -77,6 +77,14 @@ run() {
         grep --line-buffered -E 'error:|Test Case .*(passed|failed|skipped)|\*\* (BUILD|TEST) ' | red_at_once "$name"
     local status=${PIPESTATUS[0]}
     lower_stop
+    # **A test run that ran no test is red** (#638): every -only-testing: filter must have
+    # matched a test that ran, and the count goes into the log and the job summary.
+    # ALLOW_NO_TESTS=1: a run that is empty on purpose.
+    local verb="${*: -1}" filters=() arg
+    if [[ "$verb" == test || "$verb" == test-without-building ]]; then
+        for arg in "$@"; do [[ "$arg" == -only-testing:* ]] && filters+=("${arg#-only-testing:}"); done
+        python3 "$here/scripts/tests-ran.py" "$log" ${filters[@]+"${filters[@]}"} || (( status != 0 )) || status=1
+    fi
     set -e
     return "$status"
 }
@@ -227,6 +235,10 @@ for d in json.load(sys.stdin)["devices"].get(os.environ["RUNTIME"], []):
 test_args=()
 set_test_args() { # scheme: where the tests come from
     if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then
+        if [[ -f build/products-incomplete ]]; then
+            echo "build.sh: the last build-for-testing failed, so build/DerivedData holds older test products; build again first ($(cat build/products-incomplete))" >&2
+            exit 1
+        fi
         local xctestrun
         xctestrun="$(ls build/DerivedData/Build/Products/"$1"_*.xctestrun 2>/dev/null | head -1)"
         [[ -n "$xctestrun" ]] || { echo "build.sh: no $1 xctestrun; run build-for-testing first" >&2; exit 1; }
@@ -300,10 +312,16 @@ case "$action" in
         run resolve "${xcodebuild_common[@]}" -scheme iphoneblog -resolvePackageDependencies
         ;;
     build-for-testing)
+        # **A failed build leaves a mark** that TEST_WITHOUT_BUILDING refuses (set_test_args): the
+        # products of an older build stay in place and would be tested instead, with none of the
+        # tests that are new since (two runs of 2026-12-28 tested nothing that way, #638).
+        mkdir -p build
+        echo "build-for-testing did not finish ($(date '+%F %T'))" > build/products-incomplete
         for scheme in iphoneblog Integration UITests; do
             run "build-for-testing-$scheme" "${common[@]}" -scheme "$scheme" \
                 -destination 'generic/platform=iOS Simulator' build-for-testing
         done
+        rm -f build/products-incomplete
         # Every debug-only marker must be in this build, or check-release-clean.sh's search for it
         # proves nothing about a Release build (scripts/debug-only-markers.txt).
         app_bundle="$(ls -d build/DerivedData/Build/Products/*-iphonesimulator/iphoneblog.app | head -1)"

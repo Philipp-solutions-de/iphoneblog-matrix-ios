@@ -278,6 +278,20 @@ copies them from the disk; a shard on the other Mac, or on GitHub, downloads the
 Macs cannot hand them to each other directly: the network wall keeps `ci` off the LAN
 (Isolation, below).
 
+### A test run that ran no test is red
+
+Every `scripts/build.sh test`, `integration` and `ui` ends with `scripts/tests-ran.py`, which reads
+the xcodebuild log. It writes "Tests run (ui): 212 tests, 211 passed, 0 failed, 1 skipped" into the
+log and the job summary, and turns the step red when no test ran or when one of the
+`-only-testing:` filters (`UI_ONLY`, `UNIT_ONLY`, every line of `UI_TESTS_FILE`) matched no test,
+naming each such filter. xcodebuild itself stays green in both cases: on 2026-12-28 four runs
+tested nothing that way (a list without the `UITests/` prefix, a test file missing from the
+project, two runs ending "passed 0 failed 0"; #638). A run that is empty on purpose says so with
+`ALLOW_NO_TESTS=1`; the smoke run's shards 2 to 4 need none, as they never call build.sh.
+A `build-for-testing` that fails leaves `build/products-incomplete`, and `TEST_WITHOUT_BUILDING=1`
+then refuses to run: the products of an older build would be tested instead, without the tests
+added since. The checks: `scripts/test-tests-ran.sh`.
+
 ## TestFlight
 
 On `main` the upload starts as soon as "Build" is green and does not wait for the tests. A red

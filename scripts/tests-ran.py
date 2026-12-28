@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Did the tests run? Reads an xcodebuild test log (build.sh's build/<name>.log).
+
+    scripts/tests-ran.py LOG [FILTER...]
+
+FILTER is what build.sh gave `-only-testing:`: Target/Class or Target/Class/test (a trailing
+"()" is allowed). Prints how many tests ran and how they ended, also into the job summary
+(GITHUB_STEP_SUMMARY) in CI, and fails:
+
+- when no test ran at all, unless ALLOW_NO_TESTS=1 says the run is empty on purpose;
+- when a filter matched no test that ran: it names each one.
+
+Why (#638): on 2026-12-28 four runs executed no test and looked green or nearly so: a list
+without the "UITests/" prefix, a test file missing from the project, two runs that ended
+"passed 0 failed 0". For a gate before an upload nothing is worse than a green run that tested
+nothing.
+"""
+import os
+import re
+import sys
+
+# XCTest, one line per result: "Test Case '-[UITests.Class testName]' passed (9.1 seconds)."
+# In parallel runs: "Test case 'AppTests.Class/testName()' passed on 'Clone 1 of …' (0.1 seconds)"
+SERIAL = re.compile(r"Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' (passed|failed|skipped)")
+PARALLEL = re.compile(r"Test case '(?:\w+\.)?(\w+)/(\w+)\(\)' (passed|failed|skipped)")
+
+
+def main(args):
+    if not args:
+        sys.exit(__doc__)
+    log, filters = args[0], args[1:]
+    try:
+        text = open(log, errors="replace").read()
+    except OSError as error:
+        text = ""
+        print(f"tests-ran: cannot read {log}: {error}", file=sys.stderr)
+    ran = {}  # (class, test) -> last result
+    counts = {"passed": 0, "failed": 0, "skipped": 0}
+    for line in text.splitlines():
+        m = SERIAL.search(line) or PARALLEL.search(line)
+        if m:
+            ran[(m[1], m[2])] = m[3]
+            counts[m[3]] += 1
+    name = os.path.splitext(os.path.basename(log))[0]
+    line = (f"Tests run ({name}): {len(ran)} tests, {counts['passed']} passed, "
+            f"{counts['failed']} failed, {counts['skipped']} skipped")
+    problems = []
+    if not ran and os.environ.get("ALLOW_NO_TESTS") != "1":
+        problems.append("no test ran" + (f" (filters: {' '.join(filters)})" if filters else ""))
+    unmatched = []
+    for f in filters:
+        parts = f.removesuffix("()").split("/")
+        cls, test = (parts[1] if len(parts) > 1 else ""), (parts[2] if len(parts) > 2 else "")
+        if not any(c == cls and (not test or t == test) for c, t in ran):
+            unmatched.append(f)
+    if unmatched:
+        problems.append(f"{len(unmatched)} of {len(filters)} filters matched no test: " + ", ".join(unmatched))
+    print(f"build.sh: {line}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as out:
+            out.write(line + "\n")
+            for p in problems:
+                out.write(f"**{p}**\n")
+    for p in problems:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::error title=Tests did not run::{name}: {p}")
+        print(f"build.sh: {name}: {p}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
