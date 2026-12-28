@@ -579,6 +579,30 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         turned(app, "dm-ipad-request-portrait")
     }
 
+    /// Upright too the card lies over its list: a swipe from the card's left edge leads back, as the arrow does.
+    func testASwipeFromTheCardsEdgeLeadsBackToTheList() throws {
+        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's edge is the screen's")
+        let stage = try stage()
+        _ = try stage.stub.haveConversation(text)
+        try stage.stub.ask("Und noch eine Frage?")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(stage)
+        openConversations(app)
+        for (row, page) in [("conversations.row", "conversation.title"), ("conversations.requests", "request.text")] {
+            XCTAssertTrue(find(app, row).waitForExistence(timeout: 20), "no \(row)")
+            find(app, row).tap()
+            XCTAssertTrue(find(app, page).waitForExistence(timeout: 30), "\(page) does not open")
+            sleep(2)
+            let back = app.buttons["direct.back"].frame, list = find(app, "wide.list").frame
+            XCTAssertGreaterThan(back.minX, list.maxX, "the page is not beside the rooms")
+            // The gap between the cards is 16 points wide.
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: list.maxX + 16 + 2, dy: app.frame.height * 0.35))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: app.frame.width * 0.6, dy: 0)),
+                       withVelocity: .default, thenHoldForDuration: 0.1)
+            XCTAssertTrue(waitUntil(timeout: 10) { !self.find(app, page).exists }, "the swipe did not leave \(page)")
+        }
+    }
+
     /// "Direkt" among the rooms: a room before it, the row in the list and in the rail of icons, a room
     /// after it.
     func testDirektAmongTheRoomsOfTheFoyer() throws {

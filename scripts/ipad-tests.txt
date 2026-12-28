@@ -89,3 +89,10 @@ StartTabUITests/testTheFoyerOpensALastRoomTheKeptListLacks
 RoomButtonsUITests/testThreadsWithNewsStandsBelowTheRoomBar
 # Without a connection and with no thread kept, the Threads list says why it is empty (ios#596)
 OfflineThreadUITests/testWithoutANetworkAndWithoutKnownThreadsTheListSaysSo
+
+# In the Foyer's card a swipe from its left edge leads back, and further in it still quotes (ios#662);
+# a right swipe's buttons leave the reactions free there too (hub#240)
+SwipeUITests/testSwipeRightOpensTheThread
+SwipeUITests/testSwipeRightQuotesInsideAThread
+SwipeUITests/testSwipeButtonsLeaveTheReactionsFree
+DirectMessagesUITests/testASwipeFromTheCardsEdgeLeadsBackToTheList

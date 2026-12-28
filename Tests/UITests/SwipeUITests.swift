@@ -40,6 +40,33 @@ final class SwipeUITests: XCTestCase {
                     withVelocity: velocity, thenHoldForDuration: 0.05)
     }
 
+    /// The swipe back from the page's left edge. On a wide iPad held upright the room list stands at
+    /// the screen's edge and the thread beside it: the thread's own left edge counts there (ios#662).
+    private func swipeBack(_ app: XCUIApplication, y: CGFloat) throws {
+        var from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: y)), by = 0.845
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            sleep(2)
+            let list = try XCTUnwrap(app.tables.allElementsBoundByIndex.map(\.frame).max { $0.minX < $1.minX }, "no list in the thread")
+            from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: list.minX + 2, dy: app.frame.height * 0.35))
+            by = 0.6
+        }
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: app.frame.width * by, dy: 0)),
+                   withVelocity: .default, thenHoldForDuration: 0.1)
+    }
+
+    /// A start in a thread (IPHONEBLOG_START_THREAD). The iPad's wide window starts in the thread's
+    /// room; its card there, the lowest one, opens it. `last`: the room's last message.
+    private func waitForTheThread(_ app: XCUIApplication, last: String) throws {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", last))
+                .firstMatch.waitForExistence(timeout: 120), "the room does not show its end")
+            sleep(2)
+            let cards = app.buttons.matching(identifier: "thread-row").allElementsBoundByIndex.filter(\.isHittable)
+            try XCTUnwrap(cards.max { $0.frame.minY < $1.frame.minY }, "no card of the thread in the room").tap()
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 120), "the thread did not open")
+    }
+
     private func quoteButton(_ app: XCUIApplication) -> XCUIElement { app.buttons["message.swipe.quote"] }
     private func threadButton(_ app: XCUIApplication) -> XCUIElement { app.buttons["message.swipe.thread"] }
 
@@ -54,10 +81,8 @@ final class SwipeUITests: XCTestCase {
         swipe(app, on: row, from: 0.3, by: 0.6)
         XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 20), "swipe right did not open the thread")
 
-        // Swipe-back from the screen's edge still leaves the thread.
-        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
-        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)),
-                   withVelocity: .default, thenHoldForDuration: 0.1)
+        // Swipe-back from the edge still leaves the thread.
+        try swipeBack(app, y: 0.5)
         XCTAssertTrue(app.textViews["Antworten…"].waitForNonExistence(timeout: 10), "swipe-back from the edge did not leave the thread")
     }
 
@@ -118,7 +143,7 @@ final class SwipeUITests: XCTestCase {
         try other.send("Wischantwort \(stamp)", in: room, thread: root)
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
         let header = app.descendants(matching: .any).matching(identifier: "thread.header")
-        XCTAssertTrue(header.firstMatch.waitForExistence(timeout: 120), "the thread did not open")
+        try waitForTheThread(app, last: "Wischthread \(stamp)")
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Wischantwort \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the reply is not in the thread")
         sleep(2)
@@ -139,9 +164,7 @@ final class SwipeUITests: XCTestCase {
         XCTAssertEqual(header.count, 1, "a second thread opened")
         attach(app, "swipe-right-thread-quoted")
 
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.4)),
-                   withVelocity: .default, thenHoldForDuration: 0.1)
+        try swipeBack(app, y: 0.4)
         XCTAssertTrue(header.firstMatch.waitForNonExistence(timeout: 10), "swipe-back from the edge did not leave the thread")
     }
 
@@ -166,15 +189,7 @@ final class SwipeUITests: XCTestCase {
         for (place, start) in [("Thread", ["IPHONEBLOG_START_THREAD": "\(room)|\(root)"]), ("Raum", ["IPHONEBLOG_START_ROOM": room])] {
             let app = TestApp.launch(start.merging(["IPHONEBLOG_START_TAB": "chat"]) { $1 })
             if place == "Thread" {
-                if UIDevice.current.userInterfaceIdiom == .pad {
-                    // The wide window starts in the thread's room; its card there, the lowest one, opens it.
-                    XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Lang Raum \(stamp)"))
-                        .firstMatch.waitForExistence(timeout: 120), "the room does not show its end")
-                    sleep(2)
-                    let cards = app.buttons.matching(identifier: "thread-row").allElementsBoundByIndex.filter(\.isHittable)
-                    try XCTUnwrap(cards.max { $0.frame.minY < $1.frame.minY }, "no card of the thread in the room").tap()
-                }
-                XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 120), "the thread did not open")
+                try waitForTheThread(app, last: "Lang Raum \(stamp)")
             }
             for name in ["Eine", "Drei", "Lang"] {
                 let text = "\(name) \(place) \(stamp)"
