@@ -65,6 +65,8 @@ pull request ──▶ main ──●──────●──────●�
 4. **Check the live build** in TestFlight on a phone, against live. Before that, run the update
    test from the store version on the candidate's commit (`scripts/update-test.sh`, ios#638): a
    member on the store version must stay signed in and keep their read state and drafts.
+   Then sign in by hand once on the candidate, through the browser: no UI test covers that
+   way in yet (the tests sign in through the form, which only test servers offer; ios#653).
 5. **Submit that build** in App Store Connect: the version's build is the one from step 3, with
    "Manually release this version". The checklist for the first submission is
    [app-store.md](app-store.md).
