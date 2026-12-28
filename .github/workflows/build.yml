@@ -476,9 +476,12 @@ jobs:
       # to 5.1), so 6 minutes there ran out before a single test (2026-12-28, weekly shard 1):
       # 12 there, and one more try after the simulator service is restarted, which is safe on a
       # machine of its own. The Mac Studio's instances share one service: no restart there.
+      # A helper Mac's first job also builds the golden simulator (photo import, about 4 min, and a
+      # settling boot): 6 minutes ran out there before the app was launched (2026-12-28, the first
+      # trial run). 12 there too; the second try stays GitHub's, as it restarts the service.
       - name: The simulator launches the app
         id: launch
-        timeout-minutes: ${{ runner.environment == 'github-hosted' && 12 || 6 }}
+        timeout-minutes: ${{ (runner.environment == 'github-hosted' || matrix.where == 'helper') && 12 || 6 }}
         continue-on-error: ${{ runner.environment == 'github-hosted' }}
         run: scripts/build.sh launch-check
       - name: The simulator launches the app (second try, GitHub's Mac)
