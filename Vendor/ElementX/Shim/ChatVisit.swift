@@ -41,8 +41,13 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             self.startsAt = startsAt
         }
 
-        /// The posts to read up to.
-        public func postsRead(inThread _: String?) -> [String] { reads.map { [$0] } ?? [] }
+        /// The posts to read up to: in a thread its first post too, where that is on screen. It belongs
+        /// to the room, so a receipt on a reply says nothing about it (C14, ios#668).
+        public func postsRead(inThread root: String?) -> [String] {
+            guard let reads else { return [] }
+            guard let root, root != reads, seen.contains(root) else { return [reads] }
+            return [reads, root]
+        }
     }
 
     public private(set) var arrival: ChatNews.Arrival
