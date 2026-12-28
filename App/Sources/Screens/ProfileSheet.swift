@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A person in the chat: name and picture, and "Kontaktdaten an <Name> senden…" (Thorsten,
-/// 2026-11-17; "senden", not "teilen", since sharing sounds public: Kyrios and Alex O., 2026-12-04).
+/// A person in the chat: name and picture, and "Kontaktdaten teilen…" (Thorsten,
+/// 2026-11-17; these words since hub#245).
 /// Opened by a tap on a name, an avatar or a mention; a long press opens the sharing at once.
 struct ProfileSheet: View {
     let person: Router.Person
@@ -9,8 +9,16 @@ struct ProfileSheet: View {
     @ObservedObject var router: Router
     @Environment(\.dismiss) private var dismiss
     @State private var name: String?
-    @State private var path: [String] = []
-    @State private var detent: PresentationDetent = .medium
+    @State private var path: [String]
+    @State private var detent: PresentationDetent
+
+    init(person: Router.Person, session: ChatSession, router: Router) {
+        self.person = person
+        self.session = session
+        self.router = router
+        _path = State(initialValue: person.asksNow ? ["request"] : [])
+        _detent = State(initialValue: person.asksNow ? .large : .medium)
+    }
 
     private var displayName: String { DeletedAccounts.shownName(person.userID, given: name) }
     /// Another person, not oneself and not the room bot: block and report.
@@ -30,6 +38,7 @@ struct ProfileSheet: View {
         NavigationStack(path: $path) {
             VStack(spacing: 14) {
                 MemberAvatar(userID: person.userID, name: displayName, size: 84)
+                    .activeDot(person.userID, size: 84, on: Theme.background)
                     .padding(.top, 24)
                 Text(displayName)
                     .font(.title2.weight(.semibold))
@@ -37,8 +46,9 @@ struct ProfileSheet: View {
                 Text(MentionsModel.shownID(person.userID))
                     .font(.footnote)
                     .foregroundStyle(Theme.ink3)
+                ActiveLine(userID: person.userID, active: session.activePeople)
                 #if DIRECT_MESSAGES
-                if isOther, !ImportedAuthor.isImported(person.userID), !SharedStorage.bots.contains(person.userID) {
+                if session.isPersonToWriteTo(person.userID) {
                     DirectMessageButton(userID: person.userID, name: displayName, direct: session.directMessages) {
                         path = ["request"]
                     } open: { route in
@@ -51,7 +61,7 @@ struct ProfileSheet: View {
                     Button {
                         path = ["share"]
                     } label: {
-                        Label("Kontaktdaten an \(displayName) senden…", systemImage: "person.crop.circle.badge.plus")
+                        Label("Kontaktdaten teilen…", systemImage: "person.crop.circle.badge.plus")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -84,7 +94,9 @@ struct ProfileSheet: View {
             .navigationDestination(for: String.self) { page in
                 #if DIRECT_MESSAGES
                 if page == "request" {
-                    RequestSheet(userID: person.userID, name: displayName, direct: session.directMessages) { path = [] } done: {
+                    RequestSheet(userID: person.userID, name: displayName, direct: session.directMessages) {
+                        if person.asksNow { dismiss() } else { path = [] }
+                    } done: {
                         dismiss()
                         router.notice = "Anfrage an \(displayName) gesendet."
                     }
@@ -120,7 +132,7 @@ struct ProfileSheet: View {
     private var contacts: some View {
         ContactShareView(recipientID: person.userID, recipientName: displayName, session: session) {
             dismiss()
-            router.notice = "Kontaktdaten an \(displayName) gesendet."
+            router.notice = "Kontaktdaten mit \(displayName) geteilt."
         }
     }
 
@@ -230,7 +242,7 @@ struct ContactShareView: View {
                         }
                     }
                 } header: {
-                    Text("Was du sendest")
+                    Text("Was du teilst")
                 } footer: {
                     Text("\(offer.customEmail ? "Nummer und Adresse" : "Die Nummer") merkt sich nur \(Self.thisDevice).")
                 }
@@ -250,7 +262,7 @@ struct ContactShareView: View {
             }
             Section {
                 Label {
-                    Text("Nur \(recipientName) bekommt diese Daten. Sende sie nur an Menschen, denen du "
+                    Text("Nur \(recipientName) bekommt diese Daten. Teile sie nur mit Menschen, denen du "
                          + "vertraust: zurückholen kannst du sie nicht.")
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -266,7 +278,7 @@ struct ContactShareView: View {
                     confirming = true
                 } label: {
                     HStack {
-                        Text("An \(recipientName) senden")
+                        Text("Mit \(recipientName) teilen")
                         if sending { Spacer(); ProgressView() }
                     }
                 }
@@ -279,11 +291,11 @@ struct ContactShareView: View {
                 }
             }
         }
-        .navigationTitle("Kontaktdaten senden")
+        .navigationTitle("Kontaktdaten teilen")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("Kontaktdaten an \(recipientName) senden?", isPresented: $confirming) {
+        .alert("Kontaktdaten mit \(recipientName) teilen?", isPresented: $confirming) {
             Button("Abbrechen", role: .cancel) { }
-            Button("Senden") { Task { await send() } }
+            Button("Teilen") { Task { await send() } }
         } message: {
             Text(ContactShare.confirmation(request, offer: offer, name: recipientName))
         }
@@ -307,7 +319,7 @@ struct ContactShareView: View {
             }
             self.offer = offer
         } catch {
-            loadError = "Was du senden kannst, ließ sich nicht laden. Versuch es später noch einmal."
+            loadError = "Was du teilen kannst, ließ sich nicht laden. Versuch es später noch einmal."
         }
     }
 

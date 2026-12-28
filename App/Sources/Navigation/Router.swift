@@ -102,6 +102,15 @@ final class Router: ObservableObject {
         case thread(ThreadRoute)
         /// An article's discussion: a thread in the Blog room.
         case discussion(rootEventID: String)
+
+        /// Nil for a discussion: the Blog tab opens it.
+        var roomID: String? {
+            switch self {
+            case .room(let id), .message(let id, _): id
+            case .thread(let thread): thread.roomID
+            case .discussion: nil
+            }
+        }
     }
 
     /// One step in "Für dich", on top of the list: whatever a row opens sits here, so back (the
@@ -523,10 +532,12 @@ final class Router: ObservableObject {
     }
     /// The tab the search was opened from: its back button returns there (#313).
     var tabBeforeSearch: Tab = .blog
-    /// A person's profile sheet; `shareNow` opens "Kontaktdaten an <Name> senden" in it at once.
+    /// A person's profile sheet; `shareNow` opens "Kontaktdaten teilen" in it at once,
+    /// `asksNow` the request for a direct message, and the profile is not shown at all.
     struct Person: Identifiable, Hashable {
         let userID: String
         let shareNow: Bool
+        var asksNow = false
         var id: String { userID }
     }
     @Published var profile: Person?
@@ -562,6 +573,9 @@ final class Router: ObservableObject {
     /// Whether a room is a conversation of two: those open under "Direkt" from anywhere but a row
     /// of "Für dich", and never as a room of #one. ChatSession sets it.
     var isConversation: (_ roomID: String) -> Bool = { _ in false }
+    /// Whether a place in this room has to wait, because nobody knows the room here; it calls the last
+    /// argument once it does (RoomFinder). ChatSession sets it.
+    var looksFor: (_ roomID: String, _ origin: Origin, _ open: @escaping @MainActor () -> Void) -> Bool = { _, _, _ in false }
     /// The mark on "Threads", the hub's tile and the iPad's tab. SessionNews keeps it current.
     @Published var threadsMark = ChatNews.Mark.none
     /// What the app last wrote on its icon: the same number (ios#413), for the UI tests.
@@ -689,6 +703,10 @@ final class Router: ObservableObject {
     /// A conversation of two opens over the list "Direkt", in #one or the Foyer, a push for it
     /// included; from a row of "Für dich" on top of that list, as a room does.
     ///
+    /// A room that neither #one's list has nor is a conversation opens nothing yet: it is looked for
+    /// first (`looksFor`), so nobody lands in another room. A row of "Für dich" opens its room by
+    /// itself, on top of the list.
+    ///
     /// The Blog room has no room screen: its rooms and messages open the Blog tab's list, its
     /// threads the article's discussion there.
     ///
@@ -698,6 +716,8 @@ final class Router: ObservableObject {
         // A push or a link wins over the launch's tab, even where it opens that same tab.
         launchPick = nil
         LinkOpener.close()
+        if origin != .forYou, let roomID = place.roomID,
+           looksFor(roomID, origin, { [weak self] in self?.open(place, from: origin) }) { return }
         if let route = conversationRoute(place) {
             guard origin == .forYou, tab == .forYou else { return openDirect(route) }
             if case .thread(let thread) = place { return pushForYou(.room(thread.roomID)) }
@@ -1070,6 +1090,7 @@ final class Router: ObservableObject {
         directMark = .none
         oneDot = false
         isConversation = { _ in false }
+        looksFor = { _, _, _ in false }
         threadsMark = .none
         iconBadge = 0
         isMember = false

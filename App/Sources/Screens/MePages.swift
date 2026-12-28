@@ -125,6 +125,7 @@ struct MePageView: View {
                     #if DIRECT_MESSAGES
                     ReceiveRequestsRows(direct: session.directMessages)
                     #endif
+                    ShowActiveRows(active: session.activePeople)
                     ReceiveContactsRows(session: session)
                 case .account: account
                 case .about: about

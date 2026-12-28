@@ -44,6 +44,10 @@ enum Theme {
     static let coralText = coral
     static let coralButton = coral
     static let coralSoft = dynamic(light: 0xFDECED, dark: 0x2E1819)
+    /// The green dot at a person who is active right now, and the words for it (hub#237): green and
+    /// nothing else is, so it never looks like the red marks for something new.
+    static let active = dynamic(light: 0x2AA24A, dark: 0x3CCB64)
+    static let activeText = dynamic(light: 0x1D7A37, dark: 0x3CCB64)
     /// The #one tab's own red (#306, decided 2026-12-09: no teal on that tab): the
     /// highlight behind rooms with new posts, their counts, the tab's badge in the tab bar, the
     /// Videos list's top lines (#302). The brand red (#DA505A light, #EB686E dark).

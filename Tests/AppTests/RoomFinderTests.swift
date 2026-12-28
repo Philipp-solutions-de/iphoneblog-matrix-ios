@@ -1,0 +1,168 @@
+import XCTest
+@testable import iphoneblog
+
+/// A push or a link into a room nobody knows here (ios#659): it opens once the server has said what it
+/// is, and no other room opens in its place.
+@MainActor
+final class RoomFinderTests: XCTestCase {
+    private var router: Router!
+    private var finder: RoomFinder!
+    /// What is known here, and what the server's next answers add; nil: no answer.
+    private var known: Set<String> = [], joined: Set<String> = [], request: Router.DirectRoute?
+    private var answers: [(() -> Void)?] = []
+    private var asked = 0, opened = 0, hasDirects = true
+
+    override func setUp() async throws {
+        router = Router()
+        router.reset()
+        router.isMember = true
+        router.tab = .forYou
+        finder = RoomFinder(router: router, host: .init(
+            opens: { [unowned self] in known.contains($0) }, request: { [unowned self] _ in request },
+            askDirects: { [unowned self] _ in
+                asked += 1
+                guard !answers.isEmpty else { return true }
+                guard let answer = answers.removeFirst() else { return false }
+                answer()
+                return true
+            },
+            askRooms: { _ in true }, isJoined: { [unowned self] in joined.contains($0) }, hasDirects: { [unowned self] in hasDirects }, pause: .milliseconds(5), questions: 3, questionsWithoutAnswer: 4))
+        router.looksFor = { [unowned self] in finder.takes($0, from: $1, open: $2) }
+    }
+
+    private func tap(_ room: String, from origin: Router.Origin = .outside) async {
+        router.open(.message(roomID: room, eventID: "$e"), from: origin)
+        await finder.search?.value
+    }
+
+    private func tapRequest(_ room: String?) async {
+        finder.openRequest(room) { [unowned self] in opened += 1 }
+        await finder.search?.value
+    }
+
+    func testAKnownRoomOpensAtOnce() {
+        known = ["!a"]
+        router.open(.room("!a"), from: .outside)
+        XCTAssertEqual(router.currentRoomID, "!a")
+        XCTAssertEqual(router.tab, .chat)
+        XCTAssertEqual(asked, 0)
+    }
+
+    func testAnUnknownRoomOpensNoOther() async {
+        await tap("!gone")
+        XCTAssertNil(router.currentRoomID)
+        XCTAssertEqual(router.tab, .forYou, "the reader stays where they were")
+        XCTAssertEqual(router.places, Router.Places())
+        XCTAssertEqual(router.notice, RoomFinder.Words.noRoom)
+        XCTAssertEqual(asked, 3, "a push may come before the sync brought its room")
+        router.notice = nil
+        await tap("!gone", from: .screen)
+        XCTAssertEqual(router.notice, RoomFinder.Words.noRoom)
+        XCTAssertEqual(asked, 4, "a link waits for no sync")
+    }
+
+    /// Accepted on another device: the server names it, or the sync brings it a moment later.
+    func testAConversationFoundOutOpens() async {
+        router.isConversation = { [unowned self] in known.contains($0) }
+        answers = [{}, { [unowned self] in known = ["!g"] }]
+        await tap("!g")
+        XCTAssertEqual(router.places.chatPath, [.directs, .direct(.conversation("!g", eventID: "$e"))])
+        XCTAssertNil(router.currentRoomID)
+        XCTAssertNil(router.notice)
+    }
+
+    func testARequestOpens() async {
+        answers = [{ [unowned self] in request = .requests }]
+        await tapRequest("!r")
+        XCTAssertEqual(router.places.chatPath, [.directs, .direct(.requests)])
+        XCTAssertNil(router.notice)
+        XCTAssertEqual(asked, 1)
+        // Also from a push that does not say it is one.
+        request = nil
+        router.places = Router.Places()
+        answers = [{ [unowned self] in request = .request("!r") }]
+        await tap("!r")
+        XCTAssertEqual(router.places.chatPath, [.directs, .direct(.request("!r"))])
+    }
+
+    func testARequestAcceptedMeanwhileOpensAsAConversation() async {
+        answers = [{ [unowned self] in known = ["!r"] }]
+        await tapRequest("!r")
+        XCTAssertEqual(opened, 1)
+    }
+
+    func testARequestThatIsGoneLeadsToDirekt() async {
+        await tapRequest("!r")
+        XCTAssertEqual(router.places.chatPath, [.directs])
+        XCTAssertEqual(router.notice, RoomFinder.Words.noRequest)
+        XCTAssertEqual(asked, 1, "the server's list is all there is")
+    }
+
+    func testARequestWhileTheyAreOffLeadsNowhere() async {
+        hasDirects = false
+        await tapRequest(nil)
+        XCTAssertEqual(router.places, Router.Places())
+        XCTAssertEqual(router.notice, RoomFinder.Words.noRequest)
+    }
+
+    func testNoAnswerSaysSo() async {
+        answers = [nil, nil, nil, nil]
+        await tapRequest("!r")
+        XCTAssertEqual(asked, 4)
+        XCTAssertEqual(router.places, Router.Places())
+        XCTAssertEqual(router.notice, RoomFinder.Words.noAnswer)
+    }
+
+    func testAReaderWhoWentElsewhereStaysThere() async {
+        answers = [{ [unowned self] in
+            router.tab = .blog
+            known = ["!a"]
+        }]
+        await tap("!a")
+        XCTAssertEqual(router.tab, .blog)
+        XCTAssertNil(router.currentRoomID)
+        XCTAssertNil(router.notice)
+    }
+
+    /// The iPad's layout settles after the start and moves the tab: that is not the reader.
+    func testALayoutThatSettlesDoesNotEndIt() async {
+        router.tab = .chat
+        answers = [{ [unowned self] in router.wide = true }, { [unowned self] in known = ["!a"] }]
+        await tap("!a")
+        XCTAssertEqual(router.places.foyerSelection, .room("!a"))
+        XCTAssertEqual(router.tab, .foyer)
+    }
+
+    /// In a room outside #one's list: the Foyer shows it, once the server said it is no conversation.
+    /// The iPhone's #one would show another room in its place.
+    func testARoomOutsideOneOpensInTheFoyerOnly() async {
+        joined = ["!x"]
+        await tap("!x")
+        XCTAssertNil(router.currentRoomID)
+        XCTAssertEqual(router.notice, RoomFinder.Words.noRoom)
+        router.notice = nil
+        router.wide = true
+        asked = 0
+        await tap("!x")
+        XCTAssertEqual(router.places.foyerSelection, .room("!x"))
+        XCTAssertNil(router.notice)
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testTheNextTapEndsTheSearch() async {
+        known = ["!b"]
+        router.open(.room("!a"), from: .outside)
+        let first = finder.search
+        router.open(.room("!b"), from: .outside)
+        await first?.value
+        XCTAssertEqual(router.currentRoomID, "!b")
+        XCTAssertNil(router.notice)
+    }
+
+    /// A row of "Für dich" shows its room by itself, whatever #one's list says.
+    func testARowOfFuerDichIsNotHeldUp() {
+        router.open(.room("!a"), from: .forYou)
+        XCTAssertEqual(router.places.forYouPath, [.room("!a")])
+        XCTAssertEqual(asked, 0)
+    }
+}

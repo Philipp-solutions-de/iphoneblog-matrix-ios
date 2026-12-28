@@ -212,6 +212,7 @@ final class HostAdapter: ChatKitHost {
     }
 
     func shareContact(userID: String) { host?.shareContact(userID: userID) }
+    func messageOffer(to userID: String) async -> ChatMessageOffer? { await host?.messageOffer(to: userID) }
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool) {
         host?.didSee(roomID: roomID, threadRootEventID: threadRootEventID, eventID: eventID, isPrivate: isPrivate)
     }

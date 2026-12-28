@@ -62,10 +62,10 @@ class DirectMessagesTestCase: XCTestCase {
         tab.tap()
     }
 
-    /// Taps "Anfrage schreiben" where the server says no; the words under it.
+    /// Taps "Kontaktanfrage senden…" where the server says no; the words under it.
     func tapAsk(_ app: XCUIApplication) -> XCUIElement {
         let ask = app.buttons["profile.dm.ask"], note = app.staticTexts["profile.dm.note"]
-        XCTAssertTrue(ask.waitForExistence(timeout: 120), "no \"Anfrage schreiben\" on the profile")
+        XCTAssertTrue(ask.waitForExistence(timeout: 120), "no \"Kontaktanfrage senden…\" on the profile")
         XCTAssertFalse(note.exists)
         ask.tap()
         XCTAssertTrue(note.waitForExistence(timeout: 20), "no word on why not")
@@ -76,7 +76,8 @@ class DirectMessagesTestCase: XCTestCase {
 
     func write(_ request: String, in app: XCUIApplication) {
         let ask = app.buttons["profile.dm.ask"]
-        XCTAssertTrue(ask.waitForExistence(timeout: 120), "no \"Anfrage schreiben\" on the profile")
+        XCTAssertTrue(ask.waitForExistence(timeout: 120), "no \"Kontaktanfrage senden…\" on the profile")
+        XCTAssertEqual(ask.label, "Kontaktanfrage senden…")
         attach(app, "dm-profile")
         ask.tap()
         let field = find(app, "request.field")

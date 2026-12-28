@@ -27,6 +27,17 @@ enum PushActions {
     static let eventTimeKey = "event_ts"
     /// True on a push that only tells of a followed place: a later one replaces it (RingsOnce).
     static let followedKey = "followed"
+    /// In the push itself: it tells of a request for a direct message (hub#234), an invitation and no
+    /// message. No button, no reading: it is answered in the app.
+    static let requestKey = "request"
+
+    static func isRequest(_ userInfo: [AnyHashable: Any]) -> Bool {
+        switch userInfo[requestKey] {
+        case let number as NSNumber: number.boolValue
+        case let text as String: text == "true" || text == "1"
+        default: false
+        }
+    }
 
     static var categories: Set<UNNotificationCategory> {
         // No .foreground: the app does the work in the background and the screen stays as it is.
@@ -80,8 +91,9 @@ enum PushActions {
             self.sender = sender
         }
 
+        /// Nil for what is no message: a push without room or event, or for a request.
         init?(userInfo: [AnyHashable: Any]) {
-            guard let room = userInfo["room_id"] as? String, !room.isEmpty,
+            guard !PushActions.isRequest(userInfo), let room = userInfo["room_id"] as? String, !room.isEmpty,
                   let event = userInfo["event_id"] as? String, !event.isEmpty else { return nil }
             self.init(roomID: room, eventID: event,
                       threadRoot: userInfo[PushActions.threadRootKey] as? String,

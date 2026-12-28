@@ -21,19 +21,23 @@ struct DirectMessageButton: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            switch direct.offer(for: userID) {
-            case .ask?:
-                button("Anfrage schreiben", "bubble.left", id: "profile.dm.ask") { Task { await ask() } }
-                    // After a no that another tap cannot change: dimmed, for VoiceOver too.
-                    .disabled(isAsking || refusal?.isLasting == true)
-            case .waiting(let sent)?: button("Anfrage wartet", "clock", id: "profile.dm.waiting") { open(.sent(sent.id)) }
-            case .answer(let request)?:
-                button("Anfrage beantworten", "bubble.left", id: "profile.dm.answer") { open(direct.requests.count == 1 ? .requests : .request(request.id)) }
-            case .conversation(let roomID)?: button("Gespräch öffnen", "bubble.left", id: "profile.dm.open") { open(.conversation(roomID, eventID: nil)) }
-            case nil: EmptyView()
+            if let offer = direct.offer(for: userID) {
+                switch offer {
+                case .ask:
+                    button(offer.title, "bubble.left", id: "profile.dm.ask") { Task { await ask() } }
+                        // After a no that another tap cannot change: dimmed, for VoiceOver too.
+                        .disabled(isAsking || refusal?.isLasting == true)
+                case .waiting: button(offer.title, "clock", id: "profile.dm.waiting") { go(offer) }
+                case .answer: button(offer.title, "bubble.left", id: "profile.dm.answer") { go(offer) }
+                case .conversation: button(offer.title, "bubble.left", id: "profile.dm.open") { go(offer) }
+                }
             }
             if let refusal { note(refusal.message(name: name)) }
         }
+    }
+
+    private func go(_ offer: DirectMessageOffer) {
+        if let route = direct.route(to: offer) { open(route) }
     }
 
     private func ask() async {

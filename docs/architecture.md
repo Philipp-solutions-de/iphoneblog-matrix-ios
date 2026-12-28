@@ -76,6 +76,20 @@ fetches the event with the SDK's notification client and writes "Name in #channe
 A tap opens the channel or the thread. Pushes group by thread, or by room outside threads.
 Unencrypted rooms make this simple: no keys to share with the extension.
 
+**A tap never opens another room** (`RoomFinder`, ios#659). A push, a shortcut or a link can lead to
+a room the app does not know: a request, a conversation accepted on another device, a room the
+account has left. The app then asks the server what it is, opens it once that is known, and otherwise
+stays where it is and says so. Before, #one showed its first room, a public one, in its place.
+
+**A push for a request** (`RequestPush`, hub#234) carries `"request": true` beside Sygnal's room and
+event, a fixed text and `mutable-content`, and names nobody. The extension reads the name from this
+account's open invitations; without an answer the push's own text stays. It has no buttons and no
+category. A tap opens the request, after asking again whether direct messages are on if the last word
+was no. The app removes it once the server no longer names the request as open (`RequestPushes`); while
+the app is not running it stays.
+The pusher's default payload says `"de.iphoneblog.requests": 1`: only such a device gets the room in
+this push, since versions before 1.3 open another room. Every start registers the pusher again.
+
 **Buttons under a push** (`PushActions`, `PushActionHandler`): "Antworten" (text input, so the
 Apple Watch answers by dictation in the mirrored push), "👍 Gefällt mir" and "Gelesen"; an
 article from the blog's bot has "Gelesen" only. The extension sets the category, and the
@@ -262,7 +276,7 @@ reactions stay open.
 
 **Messages imported from Slack are marked, nothing more.** The Slack history sits in the community's own rooms as their first messages. Each imported message carries `de.iphoneblog.imported` (`source` "slack", `channel`, `ts`) in its content, and its event time is the Slack time. The SDK drops unknown content keys, so `TimelineController` reads the event's JSON once per message and `Shim/ChatImported` keeps the result by event ID. The row then shows a grey "Slack" mark beside the author (not for the listed bots) and the channel ("#macos") after the time. Reactions, replies and threads work as in any room. In search they are labelled "Slack" whether the API sends them as chat hits with `origin` "slack" or under its older type `archive`. The "Slack" scope asks for `types=chat&origin=slack` (hub#50); hits of the older type stay readable while the index moves over.
 
-Authors imported from Slack (user IDs in the `@slack_` namespace) can't be reached: a reply would never get to the real person (hub#51). `Vendor/ElementX/Shim/ImportedAuthor.swift` is the one place that decides who counts; ChatKit and the app both compile it, so it stays internal. Their avatars are black and white with a small Slack badge wherever an avatar shows (`LoadableAvatarImage`, the timeline's initials, the app's `MemberAvatar`). `ChatMentionScope.mayMention` never offers them in the ＠ list, and a pill of one is sent as plain text without a mention; a typed `@slack_…` stays plain text anyway. The profile sheet offers no "Kontaktdaten senden" for them. The composer says so (hub#52, one shared string, `ImportedAuthor.mentionHint`): under the ＠ list in a room with imported authors, and above the send button when the text names one anyway. A pasted link to one is sent as plain text too (`ImportedAuthor.plainMentions`), and no imported author is ever in `m.mentions`. Threads under imported posts stay open; the posts get no lock and no notice.
+Authors imported from Slack (user IDs in the `@slack_` namespace) can't be reached: a reply would never get to the real person (hub#51). `Vendor/ElementX/Shim/ImportedAuthor.swift` is the one place that decides who counts; ChatKit and the app both compile it, so it stays internal. Their avatars are black and white with a small Slack badge wherever an avatar shows (`LoadableAvatarImage`, the timeline's initials, the app's `MemberAvatar`). `ChatMentionScope.mayMention` never offers them in the ＠ list, and a pill of one is sent as plain text without a mention; a typed `@slack_…` stays plain text anyway. The profile sheet offers no "Kontaktdaten teilen" for them. The composer says so (hub#52, one shared string, `ImportedAuthor.mentionHint`): under the ＠ list in a room with imported authors, and above the send button when the text names one anyway. A pasted link to one is sent as plain text too (`ImportedAuthor.plainMentions`), and no imported author is ever in `m.mentions`. Threads under imported posts stay open; the posts get no lock and no notice.
 
 **Für dich: what concerns me, in one list.** Mentions of me (@me, @room, replies to my
 messages), threads I take part in with new replies (#one and the Blog's discussions), and the
@@ -534,6 +548,18 @@ Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. Both a
 show nothing of it until the server says it is on for this account; they ask at every start and then once a day. `DIRECT_MESSAGES` in `brand/`
 is a compile condition: a build with "off" has `DirectMessagesOff` in their place, and `scripts/check-release-clean.sh` checks either. Other direct rooms
 stay out of #one, Threads and Für dich.
+
+**The green dot** (hub#237; `App/Sources/Active`). A dot at the bottom right of a person's picture says that
+they are active right now: at messages, on the profile sheet and in "Direkt". Nobody else has a sign, a grey
+one neither. The rules are the server's (infra `docs/presence.md`): who has the dot, and who sees whose.
+`ActivePeople` asks for one's own presence first, and only the server's own word in that answer is a yes.
+Without it there is no dot, no "Zeigen, wenn ich aktiv bin" (Ich › Privatsphäre) and no request but that
+question, once an hour. With it the app sends a short `/sync` once a minute that carries nothing but presence
+and says that this account is active, because the sliding sync has no presence. It does so only in front and
+in use: behind, or ten minutes after the last touch or key (`ActiveUse`), it says once that it is gone and
+asks nothing more. The pushes' `/sync` (`ReadPushCounts`) says `set_presence=offline`, for without a word
+Synapse takes it for somebody who is there. **A dot that comes or goes moves nothing**: every person is an
+observed object of their own (`ChatActive`), only the overlay on the picture reads it, and it takes no room.
 
 **One search for blog and #one** (ADR-0010 in the WordPress repository, Thorsten 2026-11-21).
 The magnifier in the Blog tab's bar and on the #one hub opens one search as a sheet:

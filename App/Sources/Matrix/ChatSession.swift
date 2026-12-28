@@ -35,6 +35,7 @@ final class ChatSession: ObservableObject, ChatHost {
     let notificationPrefs = NotificationPrefs()
     /// Requests and conversations of two (hub#234).
     let directMessages = DirectMessages()
+    let activePeople = ActivePeople()
     /// Stumm, Normal, Folgen (StepsModel, contract version 2).
     private let steps = StepsModel()
     let router: Router
@@ -99,6 +100,8 @@ final class ChatSession: ObservableObject, ChatHost {
 
     /// New and read: the marks' data and the one sender of receipts (ChatSession+News, ios#551).
     private(set) lazy var news = SessionNews(session: self)
+    /// A room that a push or a link leads to and nobody knows here.
+    private(set) lazy var finder = makeRoomFinder()
 
     /// Sending goes on after a network failure (ios#606).
     private lazy var sending = SendQueueKeeper(client: client)
@@ -183,6 +186,7 @@ final class ChatSession: ObservableObject, ChatHost {
         }
         // Which rooms are conversations, before anything counts, reads or draws them.
         attachDirectMessages()
+        router.looksFor = { [weak self] in self?.finder.takes($0, from: $1, open: $2) == true }
         // The one receipt lookup for mentions and threads (ios#412), before anything asks it.
         attachReadState()
         // The conversation views (ChatScreens: Element's).
@@ -304,6 +308,8 @@ final class ChatSession: ObservableObject, ChatHost {
         marksStarted = true
         news.start()
         directMessages.setInFront(inForeground)
+        startActivePeople()
+        activePeople.setInFront(inForeground)
     }
 
     /// The numbers alone, which cost no request.
@@ -418,6 +424,7 @@ final class ChatSession: ObservableObject, ChatHost {
         sending.pause()
         news.setInFront(false)
         directMessages.setInFront(false)
+        activePeople.setInFront(false)
         await BackgroundStop.run(stop: { await syncService?.stop() }, isInFront: { inForeground && !stopped },
                                  restart: { await syncService?.start() })
     }
@@ -434,6 +441,7 @@ final class ChatSession: ObservableObject, ChatHost {
         threadMarks.reload()
         news.setInFront(true)
         directMessages.setInFront(true)
+        activePeople.setInFront(true)
         // Another device may have switched a thread's notifications (hub#197).
         Task { await notificationPrefs.readThreads() }
     }
@@ -714,7 +722,7 @@ final class ChatSession: ObservableObject, ChatHost {
         }
     }
 
-    private var hasOneRoomsAnswer: Bool {
+    var hasOneRoomsAnswer: Bool {
         Self.isOneRoomsAnswer(answered: oneRoomsAnswered, rooms: oneRooms, isMember: isOneMember)
     }
 
@@ -916,6 +924,7 @@ final class ChatSession: ObservableObject, ChatHost {
         // These two keep what they know on the device, and wrote it back after it was cleared.
         steps.detach()
         directMessages.stop()
+        activePeople.stop()
     }
 
     func stop() async {
@@ -924,7 +933,9 @@ final class ChatSession: ObservableObject, ChatHost {
         steps.detach()
         ChatSteps.shared.reset()
         news.stop()
+        finder.stop()
         directMessages.stop()
+        activePeople.stop()
         ignoredHandle?.cancel()
         readPushes.detach()
         articleReads.stop()
@@ -1234,15 +1245,11 @@ final class ChatSession: ObservableObject, ChatHost {
     /// again would get the same.
     private func setPusher(token: Data) async -> Bool {
         let identifiers = PusherIdentifiers(pushkey: token.base64EncodedString(), appId: Brand.pusherAppID)
-        // Sygnal sends only the event and room id; the notification extension fetches the
-        // message and writes the text. mutable-content wakes the extension. The category gives
-        // the push its buttons (PushActions) even when the extension cannot run.
-        let payload = #"{"aps":{"mutable-content":1,"category":"message","alert":{"loc-key":"Notification","loc-args":[]}}}"#
         do {
             try await client.setPusher(identifiers: identifiers,
                                        kind: .http(data: HttpPusherData(url: Brand.pushGatewayURL,
                                                                         format: .eventIdOnly,
-                                                                        defaultPayload: payload)),
+                                                                        defaultPayload: Self.pushPayload)),
                                        appDisplayName: Brand.appName,
                                        deviceDisplayName: UIDevice.current.name,
                                        profileTag: nil,
@@ -1255,6 +1262,19 @@ final class ChatSession: ObservableObject, ChatHost {
             return Task.isCancelled || Self.isRefusal(error)
         }
     }
+
+    /// What Sygnal puts into every push for this device, beside the event and room id: the
+    /// notification extension fetches the message and writes the text. mutable-content wakes the
+    /// extension. The category gives the push its buttons (PushActions) even when the extension
+    /// cannot run.
+    nonisolated static let pushPayload: String = {
+        let message = #""aps":{"mutable-content":1,"category":"message","alert":{"loc-key":"Notification","loc-args":[]}}"#
+        #if DIRECT_MESSAGES
+        return "{\(message),\"\(RequestPush.understoodKey)\":1}"
+        #else
+        return "{\(message)}"
+        #endif
+    }()
 
     /// Removes this device's pusher, before signing out.
     func unregisterPusher() async {

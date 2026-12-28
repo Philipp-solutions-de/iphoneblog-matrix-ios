@@ -111,7 +111,7 @@ extension ChatSession {
     }
 
     /// One call to our own endpoints, with the HTTP status for the caller to read (no backoff):
-    /// "Kontaktdaten an <Name> senden" tells each refusal apart.
+    /// "Kontaktdaten teilen" tells each refusal apart.
     func call(_ method: String, _ path: String, body: Data? = nil) async throws -> (Data, Int) {
         if stopped { throw URLError(.cancelled) }
         let sent = Date()

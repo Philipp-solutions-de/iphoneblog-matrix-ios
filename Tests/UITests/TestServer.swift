@@ -208,6 +208,21 @@ struct TestServer {
         return result["errcode"] == nil ? result : nil
     }
 
+    /// One look at who is active, on a server with the green dot (hub#237), and what this account says of
+    /// itself with it. Each starts from nothing.
+    func activePeople(isActive: Bool = false) throws -> Set<String> {
+        let filter = #"{"room":{"rooms":[]},"account_data":{"types":[]},"presence":{"types":["m.presence"]}}"#
+        let sync = try Self.call(base, "/_matrix/client/v3/sync?timeout=\(Self.syncTimeout())&set_presence=\(isActive ? "online" : "offline")"
+            + "&filter=\(filter.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")", method: "GET", token: token, body: nil)
+        let events = (sync["presence"] as? [String: Any])?["events"] as? [[String: Any]] ?? []
+        return Set(events.filter { ($0["content"] as? [String: Any])?["presence"] as? String == "online" }.compactMap { $0["sender"] as? String })
+    }
+
+    /// This account's client is gone.
+    func leaveActive() throws {
+        _ = try Self.call(base, "/_matrix/client/v3/presence/\(Self.encode(userID))/status", method: "PUT", token: token, body: ["presence": "offline"])
+    }
+
     /// Writes one of this user's account data entries, as the web chat does.
     func setAccountData(_ type: String, _ content: [String: Any]) throws {
         _ = try Self.call(base, "/_matrix/client/v3/user/\(Self.encode(userID))/account_data/\(type)", method: "PUT",
@@ -388,6 +403,17 @@ struct TestServer {
                                    body: ["name": name, "preset": "public_chat",
                                           "power_level_content_override": ["events": ["m.room.message": 50, "m.reaction": 0]]])
         return try XCTUnwrap(result["room_id"] as? String, "createRoom failed")
+    }
+
+    /// Lets someone remove others in this user's room: they get the member sheet (hub#241).
+    func makeModerator(_ userID: String, in room: String) throws {
+        let path = "/_matrix/client/v3/rooms/\(Self.encode(room))/state/m.room.power_levels"
+        var levels = try Self.call(base, path, method: "GET", token: token, body: nil)
+        var users = levels["users"] as? [String: Any] ?? [:]
+        users[userID] = 50
+        levels["users"] = users
+        let result = try Self.call(base, path, method: "PUT", token: token, body: levels)
+        XCTAssertNotNil(result["event_id"], "no moderator: \(result)")
     }
 
     /// A conversation of two, as the server opens one after a yes (hub#234): marked in its creation,

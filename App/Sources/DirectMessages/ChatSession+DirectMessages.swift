@@ -35,7 +35,8 @@ extension ChatSession {
             name: { [weak self] person in
                 guard let self else { return "" }
                 return await mentions.name(of: person, session: self)
-            }))
+            },
+            openRequests: { open in Task { await RequestPushes.sweep(open: open, shelf: DeliveredPushes()) } }))
         // Blocked in another client too: the marks of that person's messages go (C127).
         ignoredHandle = client.subscribeToIgnoredUsers(listener: IgnoredListener { [weak self] users in
             Task { @MainActor in self?.mentions.setBlocked(Set(users)) }
@@ -85,6 +86,25 @@ extension ChatSession {
         let unread = conversations.reduce(0) { $0 + forYou.unread(inConversation: $1) }
         if unread > 0 { return .mentions(unread, others: true) }
         return directMessages.hasNewRequest || conversations.contains(where: forYou.markedRooms.contains) ? .dot : .none
+    }
+
+    // MARK: Starting one
+
+    /// Someone else with an account of their own here: no bot, nobody deleted or imported from Slack.
+    func isPersonToWriteTo(_ userID: String) -> Bool {
+        ContactShare.canShare(with: userID, me: self.userID) && !ImportedAuthor.isImported(userID)
+            && !SharedStorage.bots.contains(userID) && !DeletedAccounts.isDeleted(userID)
+    }
+
+    /// In the sheet of a member (hub#241), for those who moderate the room. Who cannot be written to
+    /// gets no row; the profile says why.
+    func messageOffer(to userID: String) async -> ChatMessageOffer? {
+        guard isPersonToWriteTo(userID), let offer = await directMessages.offerNow(for: userID) else { return nil }
+        return ChatMessageOffer(title: offer.title) { [weak self] in
+            guard let self else { return }
+            if let route = directMessages.route(to: offer) { return router.openDirect(route) }
+            router.profile = Router.Person(userID: userID, shareNow: false, asksNow: true)
+        }
     }
 
     // MARK: Declining and blocking

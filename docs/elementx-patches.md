@@ -15,8 +15,8 @@ upstream could take is one we would rather not carry.
 - **No** means it is our product: our design, our German wording, features upstream does not
   have, or cuts that only make sense in our smaller copy.
 
-Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 79 patches, as of
-hub#147 (emoji by their code). When you add, change or drop a patch, change its row here in the same pull request.
+Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 84 patches, as of
+hub#241 (writing to a member from their sheet). When you add, change or drop a patch, change its row here in the same pull request.
 
 ## Summary
 
@@ -24,7 +24,7 @@ hub#147 (emoji by their code). When you add, change or drop a patch, change its 
 |---|---|
 | yes | 5 |
 | maybe | 0 |
-| no | 73 |
+| no | 79 |
 
 ## When Element X is updated
 
@@ -146,6 +146,7 @@ the text applies: nothing was built or run.
 | `Screens/ThreadTimelineScreen/ThreadTimelineScreenViewModel.swift` | Asks for the other one's encryption identity only in an encrypted room | Nothing is encrypted here, so an account may have none; in a debug build that ended the app when a conversation of two opened (hub#234) | No: our rooms are never encrypted |
 | `Screens/FilePreviewScreen/View/TimelineMediaPreviewController.swift` | The full-screen picture's title names a sender without a name by the short ID; links in its caption open by the app's rules | Short IDs (hub#97); own hosting controller, no inherited `openURL` (hub#190) | No: our ID rule |
 | `Screens/FilePreviewScreen/View/TimelineMediaPreviewDetailsView.swift` | The picture's details show the short ID under the sender's name | Short IDs (hub#97) | No: our ID rule |
+| `Screens/ManageRoomMemberSheet/View/ManageRoomMemberSheetView.swift` | Under "Profil ansehen" a row to write to this person (`Shim/ChatMemberMessage.swift`) | A direct message without the way through the profile (hub#241) | No: our direct messages |
 | `Screens/ManageRoomMemberSheet/ManageRoomMemberSheetViewModel.swift` | The notices while removing, banning or unbanning name people by the short ID | Short IDs (hub#97) | No: our ID rule |
 | `Other/SwiftUI/Views/AvatarHeaderView.swift` | The short ID as title or under the name, in the sheet for managing a member | Short IDs (hub#97) | No: our ID rule |
 | `Other/SwiftUI/Views/UserProfileListRow.swift` | The short ID as title or under the name | Short IDs (hub#97) | No: our ID rule |

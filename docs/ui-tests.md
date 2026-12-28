@@ -62,6 +62,10 @@ part in direct messages that way (hub#234): it answers `createRoom` and `join`, 
 and invitations on the test homeserver. A build with
 `DIRECT_MESSAGES="off"` in `brand/` skips these tests, all but the one that nothing shows.
 
+`ActivePeopleUITests` plays the server's part in the green dot (hub#237) the same way.
+`ActivePeopleServerUITests` and `DirectMessagesServerUITests` run against the chat server's own module
+instead, on a local Synapse that loads it. They skip unless `IPHONEBLOG_TEST_DM_PASSWORD` is set.
+
 ## Quiet
 
 A UI test that plays a video or an episode would play it through the speakers of the Mac it

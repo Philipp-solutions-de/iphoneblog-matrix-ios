@@ -132,6 +132,7 @@ struct ConversationsList: View {
         } label: {
             HStack(spacing: 12) {
                 MemberAvatar(userID: entry.personID, name: entry.name, roomID: isTalk ? entry.id : nil, size: 40)
+                    .activeDot(entry.personID, size: 40, on: Theme.background)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
                         Text(entry.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
@@ -165,6 +166,7 @@ struct ConversationsList: View {
         .contextMenu { if isTalk { menu(entry, step: step) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(entry, step: step))
+        .activeValue(entry.personID)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(isTalk ? "conversations.row" : "conversations.waiting")
     }

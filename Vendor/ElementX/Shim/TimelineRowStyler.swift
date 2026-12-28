@@ -108,6 +108,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = ChatRowTrace.built += 1
+        #endif
         if isShownInHeader {
             if timelineItem.id.eventID.map(headerRoots.empty.contains) == true {
                 // No replies yet: the screen's empty note under the header says so (#320).
@@ -130,8 +133,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 4) {
                     if showsSender { header }
-                    messageWithActions
-                    supplements
+                    swipedMessage
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -157,6 +159,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // column under a follow-up message does not, so the text wobbled (Philip, 2026-11-18).
             ChatAvatar(sender: timelineItem.sender, size: style.metrics.avatar, mediaProvider: context.mediaProvider)
                 .frame(width: style.metrics.avatar, height: style.metrics.avatar)
+                .activeDot(timelineItem.sender.id, size: style.metrics.avatar, on: style.colors.background)
                 // The picture's top on the name's: the header row is as tall as the react
                 // button (24), so the name sits 3 to 4 pt lower than the row's top (Thorsten,
                 // 2026-12-06: "nicht mit dem Benutzernamen aligned").
@@ -169,7 +172,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
-    /// A long press on a name or avatar: "Kontaktdaten an <Name> senden" with that person (ChatKitContacts);
+    /// A long press on a name or avatar: "Kontaktdaten teilen" with that person (ChatKitContacts);
     /// the rest of the row keeps the message's own long press.
     private var shareContactGesture: some Gesture {
         LongPressGesture(minimumDuration: 0.5).onEnded { _ in
@@ -192,6 +195,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
                 .foregroundStyle(isBot ? style.colors.bot : style.colors.ink)
                 .lineLimit(1)
                 .accessibilityHidden(true) // read by the accessibility modifier below
+                .activeWord(timelineItem.sender.id, name: UserIDText.name(timelineItem.sender.displayName, userID: timelineItem.sender.id))
                 #if DEBUG
                 // For UI tests (ThreadHeaderUITests): where the name starts, to line the text up with it.
                 .overlay {
@@ -262,6 +266,28 @@ struct TimelineItemRowStylerView<Content: View>: View {
         }
     }
 
+    /// The message with what hangs under it, its reactions and its thread's card: they move together,
+    /// so the swipe's buttons, taller than a short message, never lie over them (hub#240).
+    private var swipedMessage: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            messageWithActions
+            supplements
+        }
+        // Right: open the thread or quote (swipeActions); left: the message's menu with its
+        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
+        // swipe-back.
+        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
+                      rightActions: { swipeActions },
+                      // Up to the sender's name, not over it, or into the space above a follow-up message.
+                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
+            CompoundIcon(\.reactionAdd)
+                .foregroundColor(style.colors.ink2)
+                .accessibilityHidden(true)
+        } swipedLeft: {
+            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
+        }
+    }
+
     private var messageWithActions: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let replyDetails = timelineItem.properties.replyDetails {
@@ -317,19 +343,6 @@ struct TimelineItemRowStylerView<Content: View>: View {
         })
         .simultaneousGesture(TapGesture().onEnded { openThreadUnlessLink() }, including: isMedia ? .subviews : .all)
         .longPressWithFeedback(isEnabled: !isMessageSelectionActive) {
-            context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
-        }
-        // Right: open the thread or quote (swipeActions); left: the message's menu with its
-        // reaction bar (Alex's request). MessageSwipe keeps the screen's left edge free for
-        // swipe-back.
-        .messageSwipe(isEnabled: { !isMessageSelectionActive && timelineItem.canBeRepliedTo },
-                      rightActions: { swipeActions },
-                      // Up to the sender's name, not over it, or into the space above a follow-up message.
-                      roomAbove: showsSender ? 3 : style.metrics.messageSpacing) {
-            CompoundIcon(\.reactionAdd)
-                .foregroundColor(style.colors.ink2)
-                .accessibilityHidden(true)
-        } swipedLeft: {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
         }
     }
