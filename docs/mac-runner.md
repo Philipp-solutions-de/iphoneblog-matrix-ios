@@ -152,6 +152,13 @@ green runs and run `scripts/ui-shards.py --refresh <dir>/*/logs-*/ui.log`. The U
 each phase of its setup (`build.sh: HH:MM:SS cloned`, `booted`, `photos imported`, `xcodebuild
 starts`, and `golden simulator built` when it had to) into the job log.
 
+**A red test shows at once and hides nothing** (#638). `build.sh` passes xcodebuild's result
+lines on with `grep --line-buffered`: macOS's grep otherwise holds back what it writes into a
+pipe, and a UI shard's results reached the log only at its end, up to 70 minutes late. Each red
+test also becomes an annotation ("Red test") on the run's page as it fails. In shard 1 the
+sign-in and UI tests run after a red unit test as well, as long as the app launched; the red
+step keeps the job, and so the run, red.
+
 **A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
 (golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
 `build.sh` builds it the first time, on a new runtime, and when the recipe or a fixture photo
