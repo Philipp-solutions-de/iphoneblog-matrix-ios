@@ -97,6 +97,21 @@ final class PushCenter: NSObject, ObservableObject {
         }
     }
 
+    #if DEBUG
+    /// A UI test cannot tap a push from the server: IPHONEBLOG_TAP_PUSH is what the push carries
+    /// (JSON), tapped before the session is there, as the tap that starts the app, or
+    /// IPHONEBLOG_TAP_PUSH_AFTER seconds later.
+    fileprivate func tapForTests() {
+        guard let json = TestSwitches.value("IPHONEBLOG_TAP_PUSH"),
+              let push = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return }
+        guard let seconds = TestSwitches.value("IPHONEBLOG_TAP_PUSH_AFTER").flatMap(Double.init) else { return open(userInfo: push) }
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            open(userInfo: push)
+        }
+    }
+    #endif
+
     /// A room from the app icon's menu (RoomShortcuts) opens as a tapped push for that room does:
     /// at once, or when the session is there.
     @discardableResult
@@ -137,6 +152,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         UNUserNotificationCenter.current().delegate = PushCenter.shared
         // The buttons under a push; the notification extension names the category per push.
         UNUserNotificationCenter.current().setNotificationCategories(PushActions.categories)
+        #if DEBUG
+        PushCenter.shared.tapForTests()
+        #endif
         return true
     }
 
