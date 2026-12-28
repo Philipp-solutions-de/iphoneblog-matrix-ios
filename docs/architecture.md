@@ -546,7 +546,7 @@ or "Foyer". An
 unread conversation also has one row in Für dich, whose number the tile only repeats. They are never in
 Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. Both apps have the feature built in, and
 show nothing of it until the server says it is on for this account; they ask at every start and then once a day. `DIRECT_MESSAGES` in `brand/`
-is a compile condition: a build with "off" has `DirectMessagesOff` in their place, and `scripts/check-release-clean.sh` checks either. Other direct rooms
+is a compile condition: a build with "off" has `DirectMessagesOff` in their place, and `scripts/check-direct-messages.sh` checks either. Other direct rooms
 stay out of #one, Threads and Für dich.
 
 **The green dot** (hub#237; `App/Sources/Active`). A dot at the bottom right of a person's picture says that
