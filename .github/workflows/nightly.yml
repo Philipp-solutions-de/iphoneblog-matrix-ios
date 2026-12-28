@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
       # While a release run waits or runs, the night skips and its page says so: a night that did
-      # not test is not green (docs/mac-runner.md, "A release run goes first").
+      # not test is not green (docs/mac-runner.md, "Who goes first").
       - name: A release run goes first
         id: release
         env:

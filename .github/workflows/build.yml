@@ -43,8 +43,10 @@ permissions:
   contents: read
 
 concurrency:
-  # A run of named tests has its own group, so it never cancels another hand run.
-  group: ${{ inputs.tests == 'only' && 'named-' || '' }}build-${{ github.ref }}
+  # A run of named tests has its own group, so it never cancels another hand run. The weekly run
+  # has its own too: in main's group it held every push to main, and so the beta, for as long as
+  # its four shards waited for and ran on GitHub's Mac (2026-12-28: from 14:55 on).
+  group: ${{ inputs.tests == 'only' && 'named-' || '' }}${{ github.event_name == 'schedule' && 'weekly-' || '' }}build-${{ github.ref }}
   # A new push to a branch cancels its older run; on main a merge waits instead, or merges
   # an hour apart cancelled every 2.5-hour main build and nothing reached TestFlight
   # (2026-11-20/21, architecture.md "Build and CI").
@@ -67,7 +69,7 @@ jobs:
     # (docs/mac-runner.md, "Runs that merge"). On GitHub's Ubuntu runner: the repository is
     # public, so its minutes are free, and iron serves private repositories only.
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75   # up to 60 minutes of waiting for runs that go first
     permissions:
       contents: read
       actions: write        # ci-superseded.py cancels its own run
@@ -79,7 +81,9 @@ jobs:
       last-main-tests: ${{ steps.last.outputs.tests }}
       tests: ${{ steps.scope.outputs.tests }}
       shards: ${{ steps.scope.outputs.shards }}
+      of: ${{ steps.scope.outputs.of }}
       names: ${{ steps.names.outputs.names }}
+      waited: ${{ steps.first.outputs.waited }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -94,11 +98,13 @@ jobs:
           scripts/mac-runner/test-helper-watch.sh
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user --break-system-packages pyyaml
           scripts/mac-runner/test-helper-jobs.py
+          scripts/test-tests-not-run.sh
           scripts/test-red-alone.sh
           scripts/test-ci-superseded.sh
           scripts/test-ci-release-first.sh
           scripts/test-ui-shards.sh
           scripts/test-tests-ran.sh
+          scripts/test-ci-hosted-mac.sh
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
@@ -121,15 +127,18 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/ci-superseded.py wait
-      # While a release run (a tag v…) waits for the Macs, other runs wait here, on GitHub's free
-      # Ubuntu runner, at most 40 minutes, and queue for a Mac after it. main, a release run
-      # itself and a fork's pull request never wait; nothing is cancelled; in doubt it goes on
-      # (docs/mac-runner.md, "A release run goes first").
-      - name: A release run goes first
+      # **Who goes first on the Macs**: a release run, then main, then pull requests and hand
+      # runs on branches, then the nightly run, hand runs on main and the SDK update. While a run
+      # that goes first waits for the Macs, this one waits here, on GitHub's free Ubuntu runner,
+      # and again before its shards, at most 60 minutes in all; nothing is cancelled; in doubt it
+      # goes on (docs/mac-runner.md, "Who goes first").
+      - name: Runs that go first
+        id: first
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        run: scripts/ci-release-first.py wait
+          NIGHTLY: ${{ inputs.nightly }}
+        run: scripts/ci-release-first.py wait >> "$GITHUB_OUTPUT"
       - name: Pick
         id: pick
         env:
@@ -162,8 +171,14 @@ jobs:
             workflow_dispatch:*) case "$INPUT_TESTS" in smoke|only) tests="$INPUT_TESTS" ;; *) tests=full ;; esac ;;
           esac
           [[ "$FULL_LABEL" == true ]] && tests=full
+          # The weekly run on GitHub's Mac: ten shards, two at a time (#666). A test takes about
+          # 1.25 minutes there against 0.2 on ours, so a quarter of the suite ran 90 minutes and
+          # still lacked a third (2026-12-28); a tenth is about 57 minutes. Every other full run
+          # keeps four: the ruleset requires Tests (1/4) to (4/4).
+          of=4
           if [[ "$tests" == full ]]; then shards='[1, 2, 3, 4]'; else shards='[1]'; fi
-          { echo "tests=$tests"; echo "shards=$shards"; } >> "$GITHUB_OUTPUT"
+          if [[ "$tests" == full && "$EVENT_NAME" == schedule ]]; then of=10; shards='[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'; fi
+          { echo "tests=$tests"; echo "shards=$shards"; echo "of=$of"; } >> "$GITHUB_OUTPUT"
           echo "Tests: $tests" >> "$GITHUB_STEP_SUMMARY"
       - name: Were the last main build's tests red?
         id: last
@@ -298,15 +313,27 @@ jobs:
     # (docs/mac-runner.md, "Which runner"). One shard on a smoke run, four on a full run.
     needs: [pick, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 65   # the rest of those 60 minutes, then a minute of work
     outputs:
       matrix: ${{ steps.shards.outputs.matrix }}
       helper: ${{ steps.shards.outputs.helper }}
+    permissions:
+      contents: read
+      actions: read         # ci-release-first.py reads the other runs
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
           sparse-checkout: scripts
+      # The second place a run waits for the runs that go first: after its build, before its
+      # shards queue for a Mac (the pick's wait counts towards the 60 minutes).
+      - name: Runs that go first
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          NIGHTLY: ${{ inputs.nightly }}
+          WAITED: ${{ needs.pick.outputs.waited }}
+        run: scripts/ci-release-first.py wait
       - name: Send
         id: shards
         env:
@@ -328,7 +355,7 @@ jobs:
   test:
     # Named tests must not carry the name the ruleset asks for: a run reports on the branch's
     # commit, so a pull request could merge on two tests of its author's choice.
-    name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/4)', matrix.shard) }}
+    name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/{1})', matrix.shard, needs.pick.outputs.of || '4') }}
     needs: [pick, build, shards]
     runs-on: ${{ matrix.runs-on }}
     # **The wait for the Mac's simulator slot does not count against the tests.** The runner's
@@ -345,8 +372,14 @@ jobs:
       fail-fast: false
       # [1] on a smoke run or for named tests: one job, one simulator; [1, 2, 3, 4] on a full run.
       matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}
+      # On GitHub's Mac image (the weekly run, forks, every fallback) at most two shards at once:
+      # its capacity for us varies and is not published, and a job that gets no runner within
+      # about 15 minutes is cancelled ("not acquired"; 2026-12-28 two and four jobs ran there at
+      # once, and one was refused beside two). docs/mac-runner.md, "GitHub's Mac".
+      max-parallel: ${{ needs.pick.outputs.where == 'hosted' && 2 || 4 }}
     env: &shard-env
       SHARD: ${{ matrix.shard }}
+      SHARDS_OF: ${{ needs.pick.outputs.of || '4' }}
       TESTS: ${{ needs.pick.outputs.tests }}
       UI_NAMES: ${{ needs.pick.outputs.names }}
       BUILD_SECONDS: ${{ needs.build.outputs.seconds }}
@@ -427,10 +460,25 @@ jobs:
 
       # A simulator service that cannot launch apps fails here in about 2 minutes, with the
       # runner's name, instead of at the next step's limit (scripts/build.sh launch-check).
+      # On GitHub's Mac the fresh simulator alone takes 4 to 5 minutes to boot (2026-12-21: 3.7
+      # to 5.1), so 6 minutes there ran out before a single test (2026-12-28, weekly shard 1):
+      # 12 there, and one more try after the simulator service is restarted, which is safe on a
+      # machine of its own. The Mac Studio's instances share one service: no restart there.
       - name: The simulator launches the app
         id: launch
-        timeout-minutes: 6
+        timeout-minutes: ${{ runner.environment == 'github-hosted' && 12 || 6 }}
+        continue-on-error: ${{ runner.environment == 'github-hosted' }}
         run: scripts/build.sh launch-check
+      - name: The simulator launches the app (second try, GitHub's Mac)
+        id: launch-again
+        if: ${{ !cancelled() && steps.launch.outcome == 'failure' && runner.environment == 'github-hosted' }}
+        timeout-minutes: 12
+        run: |
+          echo "The first launch check failed or ran out of time; the simulator service restarts and it runs once more." | tee -a "$GITHUB_STEP_SUMMARY"
+          xcrun simctl shutdown all 2>/dev/null || true
+          sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService 2>/dev/null || true
+          scripts/build.sh launch-check
+          echo "Second launch check: the app launches." | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Shard 1 carries the unit and sign-in tests; ui-shards.py gives it that much less UI.
       # A smoke run is shard 1 alone, with the UI tests scripts/smoke-tests.txt lists; a run of
@@ -444,7 +492,7 @@ jobs:
         timeout-minutes: 30
         run: scripts/build.sh test
       - name: Sign-in test
-        if: ${{ matrix.shard == 1 && !cancelled() && steps.launch.outcome == 'success' }}
+        if: ${{ matrix.shard == 1 && !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
         timeout-minutes: 15
         run: |
           set -a; . build/test-homeserver.env; set +a
@@ -452,7 +500,7 @@ jobs:
 
       - name: Which UI tests this shard runs
         id: enumerate
-        if: ${{ !cancelled() && steps.launch.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
         timeout-minutes: 10
         run: |
           scripts/build.sh enumerate-ui
@@ -461,7 +509,7 @@ jobs:
           elif [[ "$TESTS" == only ]]; then
             scripts/ui-shards.py build/ui-tests.json --only "$UI_NAMES" > build/ui-shard.txt
           else
-            scripts/ui-shards.py build/ui-tests.json 4 "$SHARD" --preload 360 > build/ui-shard.txt
+            scripts/ui-shards.py build/ui-tests.json "${SHARDS_OF:-4}" "$SHARD" --preload 360 > build/ui-shard.txt
           fi
           cat build/ui-shard.txt
 
@@ -472,6 +520,12 @@ jobs:
         run: |
           set -a; . build/test-homeserver.env; set +a
           UI_TESTS_FILE=build/ui-shard.txt scripts/build.sh ui
+
+      # A shard stopped at its limit names what it never ran (#666), in its summary and in an
+      # annotation the weekly report reads: "red" alone hides how much went untested.
+      - name: Tests that did not run
+        if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
+        run: scripts/tests-not-run.py build/ui-shard.txt build/ui.log | tee -a "$GITHUB_STEP_SUMMARY"
 
       # **A red test runs once more, alone** (#638), here at the end of its own job: a rerun of
       # the job could start only once the whole run had ended, hours later on a full run. The
@@ -655,18 +709,60 @@ jobs:
   # compiles and the tests run beside it; a red test then shows on this run and holds back the
   # next upload. When the last main build's tests were red, the upload waits for this run's own
   # tests instead (docs/mac-runner.md, "TestFlight").
-  # The Apple key lives in the environment `apple`, which only main may use: reviewed code,
-  # never a pull request, fork or other branch. The upload runs on the MacBook Pro while it is
-  # online, else on GitHub's Mac (pick-runner.sh; docs/mac-runner.md, "TestFlight").
-  testflight:
-    name: TestFlight (beta app)
+  # **Where the upload goes is decided right before it** (docs/mac-runner.md, "TestFlight"): the
+  # MacBook Pro while one of its instances is free now, else GitHub's Mac, the way back it takes
+  # when the MacBook Pro is offline. Decided at the pick, it waited behind a test shard that held
+  # the MacBook Pro's second instance for the Mac's simulator slot, up to 90 minutes
+  # (2026-12-28). No secret but the runner status token, no environment.
+  upload-where:
+    name: Where the upload goes
     needs: [pick, build]
-    if: >-
+    if: &beta-if >-
       vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
       needs.pick.outputs.last-main-tests != 'red'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      testflight: ${{ steps.where.outputs.testflight }}
+    steps: &upload-where-steps
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Where
+        id: where
+        env:
+          REPO: ${{ github.repository }}
+          STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
+          TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
+        run: |
+          scripts/mac-runner/pick-runner.sh upload >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
+          cat reason.txt
+          echo "TestFlight: $(tail -1 reason.txt)" >> "$GITHUB_STEP_SUMMARY"
+
+  upload-where-after-tests:
+    name: Where the upload goes (after the tests)
+    needs: [pick, build, test]
+    if: &beta-after-tests-if >-
+      vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
+      needs.pick.outputs.last-main-tests == 'red'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      testflight: ${{ steps.where.outputs.testflight }}
+    steps: *upload-where-steps
+
+  # The Apple key lives in the environment `apple`, which only main may use: reviewed code,
+  # never a pull request, fork or other branch. The upload runs on the MacBook Pro while one of
+  # its instances is free, else on GitHub's Mac (upload-where; docs/mac-runner.md, "TestFlight").
+  testflight:
+    name: TestFlight (beta app)
+    needs: [pick, build, upload-where]
+    if: *beta-if
     environment: apple
-    runs-on: ${{ fromJSON(needs.pick.outputs.testflight || '"xcode-27"') }}
+    runs-on: ${{ fromJSON(needs.upload-where.outputs.testflight || needs.pick.outputs.testflight || '"xcode-27"') }}
     timeout-minutes: 60
     env:
       BUNDLE_FROZEN: "true"
@@ -686,13 +782,10 @@ jobs:
 
   testflight-after-tests:
     name: TestFlight (beta app, after the tests; the last main build's were red)
-    needs: [pick, build, test]
-    if: >-
-      vars.TESTFLIGHT_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)) &&
-      needs.pick.outputs.last-main-tests == 'red'
+    needs: [pick, build, test, upload-where-after-tests]
+    if: *beta-after-tests-if
     environment: apple
-    runs-on: ${{ fromJSON(needs.pick.outputs.testflight || '"xcode-27"') }}
+    runs-on: ${{ fromJSON(needs.upload-where-after-tests.outputs.testflight || needs.pick.outputs.testflight || '"xcode-27"') }}
     timeout-minutes: 60
     env:
       BUNDLE_FROZEN: "true"
@@ -749,6 +842,7 @@ jobs:
     permissions:
       issues: write
       actions: read
+      checks: read          # the "Not run" annotations of shards stopped at their limit
     steps:
       - id: issue
         env:
@@ -761,6 +855,31 @@ jobs:
           CANCELLED: ${{ contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure') }}
         run: |
           what="Red"
+          # Jobs GitHub cancelled because no runner of its Mac image took them ("not acquired"):
+          # no runner, no failed job. Then the issue says so, not "a red test".
+          no_mac="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq \
+            '[.jobs[] | select(.conclusion == "cancelled" and ((.runner_name // "") == "") and ((.labels | index("xcode-27")) != null)) | .name] | join(", ")' 2>/dev/null || true)"
+          # Jobs whose simulator never launched the app: no test ran in them. Not a helper Mac's
+          # job: its shard then runs again on our Macs, whose job reports for it.
+          no_launch="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq \
+            '[.jobs[] | select(.name | endswith("on a helper Mac") | not) | select(any(.steps[]?; (.name | startswith("The simulator launches the app")) and .conclusion == "failure") and all(.steps[]?; .name != "UI tests" or .conclusion == "skipped")) | .name] | join(", ")' 2>/dev/null || true)"
+          red_tests="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq \
+            '[.jobs[] | select(.conclusion == "failure") | select((any(.steps[]?; (.name | startswith("The simulator launches the app")) and .conclusion == "failure") and all(.steps[]?; .name != "UI tests" or .conclusion == "skipped")) | not) | .name] | join(", ")' 2>/dev/null || true)"
+          if [ -n "$no_launch" ] && [ -z "$red_tests" ]; then
+            what="Not tested: the simulator never launched the app in $no_launch, so no test ran there (no test was red)"
+          elif [ -n "$no_launch" ]; then
+            what="Red ($red_tests); not tested in $no_launch, whose simulator never launched the app"
+          fi
+          # Shards stopped at their time limit: how many tests they never ran, from the
+          # annotation "Not run" of their step "Tests that did not run" (scripts/tests-not-run.py).
+          not_run=""
+          for job in $(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id' 2>/dev/null); do
+            line="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[] | select(.title == "Not run") | .message' 2>/dev/null | head -1 || true)"
+            name="$(gh api "repos/$GH_REPO/actions/jobs/$job" --jq .name 2>/dev/null || true)"
+            [ -z "$line" ] || not_run="${not_run}
+          - ${name}: ${line}"
+          done
+          [ -z "$not_run" ] || what="${what}. Stopped at the time limit, so not tested:${not_run}"
           if [ "$CANCELLED" = true ]; then
             # A newer run on the same branch that started after this one: it replaced this run,
             # and its own result counts. Nothing to report.
@@ -772,6 +891,9 @@ jobs:
               exit 0
             fi
             what="Cancelled"
+            if [ -n "$no_mac" ]; then
+              what="Not tested: GitHub gave no runner of its Mac image to $no_mac (cancelled after 15 minutes; no test was red)"
+            fi
           fi
           gh label create build-failure --color B60205 --description "Scheduled build is red" 2>/dev/null || true
           open="$(gh issue list --label build-failure --state open --json number --jq '.[0].number')"

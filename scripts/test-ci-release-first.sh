@@ -5,10 +5,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/jobs"
-run() { # id:status:branch:event
-    local i s b e
-    IFS=: read -r i s b e <<<"$1"
-    printf '{"id":%s,"status":"%s","head_branch":"%s","event":"%s","html_url":"https://example.invalid/%s"}' "$i" "$s" "$b" "$e" "$i"
+run() { # id:status:branch:event[:head repository, default o/r]
+    local i s b e h
+    IFS=: read -r i s b e h <<<"$1"
+    printf '{"id":%s,"status":"%s","head_branch":"%s","event":"%s","head_repository":{"full_name":"%s"},"html_url":"https://example.invalid/%s"}' "$i" "$s" "$b" "$e" "${h:-o/r}" "$i"
 }
 runs() { # file, runs…
     local file="$1"; shift
@@ -30,6 +30,11 @@ runs done.json      1:in_progress:topic:pull_request 6:completed:v1.2.0-rc6:push
 runs two.json       1:in_progress:topic:pull_request 5:in_progress:v1.2.0-rc6:push 7:in_progress:v1.2.1-rc1:push
 runs onlyself.json  9:in_progress:v1.2.0-rc6:push
 runs branchv.json   1:in_progress:topic:pull_request 8:in_progress:v2-ideas:pull_request
+runs mainbuild.json 4:in_progress:main:push
+runs maintest.json  5:in_progress:main:push
+runs prbuild.json   4:in_progress:topic:pull_request
+runs forkbuild.json 4:in_progress:topic:pull_request:someone/fork
+runs latebuild.json 4:in_progress:sdk-bump:workflow_dispatch 8:in_progress:main:workflow_dispatch
 echo '{"message":"Bad credentials"}' > "$tmp/garbage.json"
 jobs 3
 jobs 4 "Pick a runner=completed" "Build=in_progress"
@@ -60,7 +65,19 @@ check free "an answer it does not understand: goes on"       wait RUNS_JSON="$tm
 check free "no answer at all: goes on"                       wait RUNS_JSON="$tmp/missing.json"
 check free "a run by hand on a branch waits only for a release" wait RUNS_JSON="$tmp/none.json" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/topic
 check busy "a run by hand on a branch behind a release waits" wait RUNS_JSON="$tmp/queued.json" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/topic
-check free "main never waits"                                wait RUNS_JSON="$tmp/queued.json" GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main
+check busy "main waits for a release run"                    wait RUNS_JSON="$tmp/queued.json" GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main
+check free "main never waits for a pull request"             wait RUNS_JSON="$tmp/prbuild.json" GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main
+check busy "a pull request waits while main builds"          wait RUNS_JSON="$tmp/mainbuild.json"
+check free "a pull request goes on once main's shards are on a Mac" wait RUNS_JSON="$tmp/maintest.json"
+check free "a pull request never waits for another"          wait RUNS_JSON="$tmp/prbuild.json"
+check free "a pull request never waits for the night or the SDK" wait RUNS_JSON="$tmp/latebuild.json"
+check busy "a hand run on a branch waits for main"           wait RUNS_JSON="$tmp/mainbuild.json" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/topic
+check free "a hand run on a branch never waits for a pull request" wait RUNS_JSON="$tmp/prbuild.json" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/topic
+check busy "the SDK update waits for a pull request"         wait RUNS_JSON="$tmp/prbuild.json" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/sdk-bump
+check busy "the nightly run waits for a pull request"        wait RUNS_JSON="$tmp/prbuild.json" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main NIGHTLY=true
+check free "a fork's pull request holds no one (GitHub's Macs)" wait RUNS_JSON="$tmp/forkbuild.json" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/sdk-bump
+check free "the night or SDK never waits for another of its kind" wait RUNS_JSON="$tmp/latebuild.json" GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/sdk-bump
+check busy "60 minutes in all: waited at the pick, gives up at the shards" wait RUNS_JSON="$tmp/mainbuild.json" MAX_WAIT=3600 WAITED=3600
 check free "a release run never waits for another"           wait RUNS_JSON="$tmp/queued.json" GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/v1.2.1-rc1
 check free "a fork's pull request never waits"               wait RUNS_JSON="$tmp/queued.json" HEAD_REPO=someone/fork
 check free "a scheduled run never waits"                     wait RUNS_JSON="$tmp/queued.json" GITHUB_EVENT_NAME=schedule
@@ -82,6 +99,6 @@ out="$(env -i PATH="$PATH" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 GITHUB_EVENT_NA
     GITHUB_REF=refs/pull/1/merge HEAD_REPO=o/r JOBS_DIR="$tmp/jobs" MAX_WAIT=30 POLL=1 \
     RUNS_JSON="$tmp/moving.json" python3 "$here/ci-release-first.py" wait 2>/dev/null)"
 wait
-if [[ "$out" == release=free ]]; then echo "ok   a waiting run goes on once the release run is on the Macs"
+if grep -qx release=free <<<"$out"; then echo "ok   a waiting run goes on once the release run is on the Macs"
 else echo "FAIL the wait did not end: $out"; fails=$((fails + 1)); fi
 (( fails == 0 )) && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -28,6 +28,9 @@ PARALLEL = re.compile(r"Test case '(?:\w+\.)?(\w+)/(\w+)\(\)' (passed|failed|ski
 SERIAL_START = re.compile(r"Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' started")
 PARALLEL_START = re.compile(r"Test case '(?:\w+\.)?(\w+)/(\w+)\(\)' started")
 RESTART = "Restarting after unexpected exit"
+# A test over its time limit (build.sh, TEST_TIME_LIMIT): Xcode stops it and writes this instead
+# of a result. It counts with the crashed, red, but is named for what it is.
+OVER = re.compile(r"Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' exceeded execution time allowance")
 
 
 def main(args):
@@ -50,7 +53,12 @@ def main(args):
         counts["crashed"] += 1
         crashed.append(test)
 
+    over = set()
     for line in text.splitlines():
+        m = OVER.search(line)
+        if m:
+            over.add((m[1], m[2]))
+            continue
         m = SERIAL.search(line) or PARALLEL.search(line)
         if m:
             ran[(m[1], m[2])] = m[3]
@@ -91,15 +99,20 @@ def main(args):
             unmatched.append(f)
     if unmatched:
         problems.append(f"{len(unmatched)} of {len(filters)} filters matched no test: " + ", ".join(unmatched))
+    def why(test):
+        return "over its time limit (hung?)" if test in over else "crashed (started, no result)"
+
     print(f"build.sh: {line}")
     for c, t in crashed:
-        print(f"build.sh: crashed (started, no result): {c}/{t}")
+        print(f"build.sh: {why((c, t))}: {c}/{t}")
+        if (c, t) in over and os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::error title=Over the time limit::{c}/{t} ran past its time limit and was stopped; the others ran on")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as out:
             out.write(line + "\n")
             for c, t in crashed:
-                out.write(f"- crashed (started, no result): {c}/{t}\n")
+                out.write(f"- {why((c, t))}: {c}/{t}\n")
             for p in problems:
                 out.write(f"**{p}**\n")
     for p in problems:

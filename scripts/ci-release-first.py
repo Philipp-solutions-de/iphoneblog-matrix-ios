@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""A release run goes first on the Macs (docs/mac-runner.md, "A release run goes first").
+"""Who goes first on the Macs: a release run, main, pull requests, then the late runs
+(docs/mac-runner.md, "Who goes first").
 
 A release run is a run of build.yml for a tag v… (a release candidate). GitHub hands a free Mac
 instance to whichever job waits, with no rank, so a release run stood behind every run queued
 before it: in rc6 its first shard waited 65 minutes. The runners and labels stay as they are;
 instead other runs hold back before they queue for a Mac.
 
-    ci-release-first.py wait     job "Pick a runner" of build.yml, before the pick: while a
-                                 release run waits or runs and its test jobs are not all on a
-                                 Mac yet, this run waits here, on GitHub's free Ubuntu runner, at
-                                 most MAX_WAIT seconds (default 40 minutes), then goes on
+    ci-release-first.py wait     jobs "Pick a runner" and "Send the shards" of build.yml: while
+                                 a run that ranks before this one waits or runs and its test jobs
+                                 are not all on a Mac yet, this run waits here, on GitHub's free
+                                 Ubuntu runner, at most MAX_WAIT seconds in all (default 60
+                                 minutes, less WAITED), then goes on
     ci-release-first.py nightly  nightly.yml and ipad-nightly.yml: prints release=busy while a
                                  release run waits or runs; the night then skips, and its page
                                  says why
 
-Never held back: a release run itself, main (the beta upload goes first), a pull request from a
-fork (it runs on GitHub's Macs and never reaches ours) and events other than push,
-pull_request and workflow_dispatch. Nothing is cancelled. Any API error, or an answer this
+Never held back: a release run itself, a pull request from a fork (it runs on GitHub's Macs and
+never reaches ours) and events other than push, pull_request and workflow_dispatch. Nothing is cancelled. Any API error, or an answer this
 script does not understand, counts as no release run: the run goes on at once.
 
 Environment: GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_TOKEN, GITHUB_EVENT_NAME, GITHUB_REF,
@@ -61,17 +62,61 @@ def summary(line):
             f.write(line + "\n")
 
 
-def release_runs():
-    """The release runs of build.yml that wait or run, other than this run."""
+# **Who goes first on the Macs** (#666): a release run, then main, then pull requests and hand
+# runs on branches, then the nightly run, hand runs on main and the SDK update. A run waits only
+# for runs of a higher rank, so the first never waits. The weekly run and forks' pull requests
+# run on GitHub's Macs and neither wait nor hold anyone.
+RELEASE, MAIN, BRANCH, LATE = 0, 1, 2, 3
+NAMES = {RELEASE: "a release run", MAIN: "main", BRANCH: "a pull request", LATE: "a late run"}
+
+
+def rank_of_run(run):
+    """The rank of another run of build.yml, from the runs API; None if it never needs our Macs."""
+    event, branch = run.get("event"), run.get("head_branch") or ""
+    if event == "push" and TAG.match(branch):
+        return RELEASE
+    if event == "push" and branch == "main":
+        return MAIN
+    if event == "pull_request":
+        head = (run.get("head_repository") or {}).get("full_name")
+        return BRANCH if head == env("GITHUB_REPOSITORY") else None
+    if event == "push":
+        return BRANCH
+    if event == "workflow_dispatch":
+        # The API does not show the inputs: a hand run on main is the nightly run as a rule.
+        return LATE if branch in ("main", "sdk-bump") else BRANCH
+    return None
+
+
+def own_rank():
+    """This run's rank, from its own event; None if it never waits."""
+    event, ref = env("GITHUB_EVENT_NAME"), env("GITHUB_REF")
+    if event == "push" and ref.startswith("refs/tags/"):
+        return RELEASE
+    if event == "push" and ref == "refs/heads/main":
+        return MAIN
+    if event == "workflow_dispatch" and (env("NIGHTLY") == "true" or ref in ("refs/heads/main", "refs/heads/sdk-bump")):
+        return LATE
+    return BRANCH
+
+
+def runs_before(rank):
+    """Other runs of build.yml that wait or run and rank before `rank`."""
     repo = env("GITHUB_REPOSITORY")
     runs = get(f"/repos/{repo}/actions/workflows/build.yml/runs?per_page=50", env("RUNS_JSON"))
     found = []
     for run in runs["workflow_runs"]:
-        if str(run["id"]) == env("GITHUB_RUN_ID"):
+        if str(run["id"]) == env("GITHUB_RUN_ID") or run["status"] not in ACTIVE:
             continue
-        if run["event"] == "push" and TAG.match(run["head_branch"] or "") and run["status"] in ACTIVE:
+        theirs = rank_of_run(run)
+        if theirs is not None and theirs < rank:
             found.append(run)
     return found
+
+
+def release_runs():
+    """The release runs of build.yml that wait or run, other than this run."""
+    return runs_before(MAIN)
 
 
 def on_a_mac(run):
@@ -95,8 +140,6 @@ def exempt():
         return f"event {event or 'none'}: not held back"
     if ref.startswith("refs/tags/"):
         return f"{ref}: a release run itself"
-    if ref == "refs/heads/main":
-        return "main: its beta upload goes first"
     if event == "pull_request" and env("HEAD_REPO") != env("GITHUB_REPOSITORY"):
         return f"pull request from {env('HEAD_REPO') or 'an unknown repository'}: runs on GitHub's Macs"
     return ""
@@ -116,26 +159,37 @@ def nightly():
 
 
 def wait():
+    """Wait while a run of a higher rank waits for a Mac: at most MAX_WAIT seconds (default 60
+    minutes, for both places together: WAITED is what the pick already waited), then go on.
+    Prints release=busy|free (busy: gave up waiting) and waited=<seconds>."""
     why = exempt()
     if why:
+        print("waited=0")
         return answer(False, why)
-    limit, poll = int(env("MAX_WAIT", "2400")), int(env("POLL", "60"))
+    rank = own_rank()
+    limit = int(env("MAX_WAIT", "3600")) - int(env("WAITED", "0") or 0)
+    poll = int(env("POLL", "60"))
     start, slept = time.time(), False
     while True:
         try:
-            waiting = [r for r in release_runs() if not on_a_mac(r)]
+            waiting = [r for r in runs_before(rank) if not on_a_mac(r)]
         except Exception as e:  # in doubt the run goes on
+            print(f"waited={int(time.time() - start)}")
             return answer(False, f"no answer from GitHub ({type(e).__name__}): goes on")
         waited = int(time.time() - start)
         if not waiting:
             if slept:
-                summary(f"Waited {waited // 60} min for a release run to reach the Macs.")
-            return answer(False, "no release run waits for a Mac" + (f" (waited {waited} s)" if slept else ""))
+                summary(f"Waited {waited // 60} min for a run that goes first to reach the Macs.")
+            print(f"waited={waited}")
+            return answer(False, f"no run before {NAMES[rank]} waits for a Mac" + (f" (waited {waited} s)" if slept else ""))
+        first = waiting[0]
+        what = f"{NAMES[rank_of_run(first)]} ({first['head_branch']}, {first.get('html_url', '')})"
         if waited >= limit:
-            line = f"Waited {waited // 60} min for {waiting[0]['head_branch']}; goes on now."
+            line = f"Waited {waited // 60} min for {what}; goes on now."
             summary(line)
+            print(f"waited={waited}")
             return answer(True, line)
-        print(f"waiting for the release run {waiting[0]['head_branch']} to reach the Macs", file=sys.stderr)
+        print(f"waiting for {what} to reach the Macs", file=sys.stderr)
         time.sleep(poll)
         slept = True
 

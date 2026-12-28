@@ -111,6 +111,20 @@ testflight "$gh"  "Studio only"                 EVENT_NAME=push RUNNERS_JSON="$t
 testflight "$gh"  "MAC_RUNNER=off"              EVENT_NAME=push MAC_RUNNER=off RUNNERS_JSON="$tmp/both-idle.json"
 testflight "$gh"  "no status token"             EVENT_NAME=push
 testflight "$gh"  "API error"                   EVENT_NAME=push STATUS_TOKEN=bad RUNNERS_JSON=
+upload() { # expected testflight runs-on, description, env...
+    local on="$1" what="$2"; shift 2
+    local out
+    out="$(env -i PATH="$PATH" REPO=Philipp-solutions-de/iphoneblog-matrix-ios "$@" "$here/pick-runner.sh" upload 2>/dev/null)"
+    if [[ "$out" == "testflight=$on" ]]; then echo "ok   upload: $what"
+    else echo "FAIL upload: $what: want $on, got $(tr '\n' ' ' <<<"$out")"; fails=$((fails + 1)); fi
+}
+upload "$mbp" "MBP idle: the MacBook Pro first"            TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/both-idle.json"
+upload "$mbp" "one MBP instance busy, one free: there"     TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/mbp-busy.json"
+upload "$gh"  "both MBP instances busy, Studio idle: GitHub's Mac, never the Studio" TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/mbp-full.json"
+upload "$gh"  "MBP offline: GitHub's Mac"                  TESTFLIGHT_ON_MAC=on RUNNERS_JSON="$tmp/mbp-off.json"
+upload "$gh"  "TESTFLIGHT_ON_MAC unset: GitHub's Mac"      RUNNERS_JSON="$tmp/both-idle.json"
+upload "$gh"  "no status token: GitHub's Mac"              TESTFLIGHT_ON_MAC=on
+upload "$gh"  "API error: GitHub's Mac"                    TESTFLIGHT_ON_MAC=on STATUS_TOKEN=bad RUNNERS_JSON=
 testflight "$gh"  "both Macs offline"           EVENT_NAME=push RUNNERS_JSON="$tmp/both-off.json"
 shards "[$gh,$gh,$gh,$gh]"     "hosted run"               WHERE=hosted RUNNERS_JSON="$tmp/both-idle.json"
 shards "[$mbp,$studio,$any,$any]"  "both Macs idle"           WHERE=mac RUNNERS_JSON="$tmp/both-idle.json"

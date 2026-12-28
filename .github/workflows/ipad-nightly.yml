@@ -55,7 +55,7 @@ jobs:
         run: scripts/ci-ipad-due.py >> "$GITHUB_OUTPUT"
 
       # While a release run waits or runs, the night skips and its page says so
-      # (docs/mac-runner.md, "A release run goes first").
+      # (docs/mac-runner.md, "Who goes first").
       - name: A release run goes first
         id: release
         if: steps.due.outputs.run == 'true'

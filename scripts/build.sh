@@ -233,6 +233,16 @@ for d in json.load(sys.stdin)["devices"].get(os.environ["RUNTIME"], []):
 # (CI's shards), from the products build-for-testing left in build/DerivedData. Fills the array
 # test_args, not a string: an argument with a space stays one word.
 test_args=()
+# **Every test has a time limit**: a test that hangs fails there, with its name, and the others
+# run on; without one, one hang took a whole shard's 90 minutes (2026-12-28, 15 of 116 run).
+# TEST_TIME_LIMIT seconds, rounded up to whole minutes by Xcode: 8 minutes, 15 on GitHub's Mac,
+# where green tests took up to 346 s; 0 turns it off. A test at the limit is red, as any.
+time_limit=()
+test_time_limit="${TEST_TIME_LIMIT:-$([[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] && echo 900 || echo 480)}"
+if [[ "$test_time_limit" != 0 ]]; then
+    time_limit=(-test-timeouts-enabled YES -default-test-execution-time-allowance "$test_time_limit"
+        -maximum-test-execution-time-allowance "$test_time_limit")
+fi
 set_test_args() { # scheme: where the tests come from
     if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then
         if [[ -f build/products-incomplete ]]; then
@@ -368,7 +378,7 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         export TEST_RUNNER_IPHONEBLOG_SOURCE_ROOT="$here"
         set_test_args iphoneblog
         # RESULT_NAME (red-alone.sh): another log than build/test.log, so the first one stays.
-        run "${RESULT_NAME:-test}" "${test_args[@]}" ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
+        run "${RESULT_NAME:-test}" "${test_args[@]}" ${time_limit[@]+"${time_limit[@]}"} ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
         ;;
     launch-check)
         # **A simulator service that cannot launch apps names itself.** On 2026-12-21 one CI Mac's
@@ -421,7 +431,7 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         export TEST_RUNNER_IPHONEBLOG_BLOG_ALIAS="${IPHONEBLOG_BLOG_ALIAS:-}"
         export TEST_RUNNER_IPHONEBLOG_CHANNEL_ALIAS="${IPHONEBLOG_CHANNEL_ALIAS:-}"
         set_test_args Integration
-        run integration "${test_args[@]}" "$(test_verb)"
+        run integration "${test_args[@]}" ${time_limit[@]+"${time_limit[@]}"} "$(test_verb)"
         ;;
     ui)
         # The reader's way from the blog into a discussion and back. Starts the blog fixture;
@@ -469,7 +479,7 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         [[ -n "${UI_REPEAT:-}" ]] && retry=(-test-iterations "$UI_REPEAT" -test-repetition-relaunch-enabled YES)
         set_test_args UITests
         run "$result" "${test_args[@]}" -resultBundlePath "build/$result.xcresult" \
-            ${retry[@]+"${retry[@]}"} ${only[@]+"${only[@]}"} "$(test_verb)"
+            ${time_limit[@]+"${time_limit[@]}"} ${retry[@]+"${retry[@]}"} ${only[@]+"${only[@]}"} "$(test_verb)"
         ;;
     *)
         echo "usage: scripts/build.sh resolve|build|test|launch-check|integration|ui" >&2; exit 2 ;;

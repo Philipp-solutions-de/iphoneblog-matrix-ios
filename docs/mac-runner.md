@@ -330,10 +330,14 @@ on the MacBook Pro: codesign answered `errSecInternalComponent` on the first res
 because the System keychain held only the Apple WWDR certificate that expired in 2023 and no G3
 intermediate (`setup.sh` installs G3 to G6 now, #142). Build 521 then uploaded from there.
 
-**Where the upload runs (with `TESTFLIGHT_ON_MAC=on`).** On the MacBook Pro while any of its instances is online, busy or not;
-GitHub's Mac only when it is offline, `MAC_RUNNER` is `off`, or the runner API does not answer
-(`pick-runner.sh`, output `testflight`). Thorsten decided this on 2026-12-04: it is his Mac, and
-the Apple key may live there. GitHub's Mac took 13 to 15 minutes for the upload, building the
+**Where the upload runs (with `TESTFLIGHT_ON_MAC=on`).** On the MacBook Pro first; GitHub's Mac
+when no instance of the MacBook Pro is free at the moment the upload is due, when it is offline,
+or when the runner API does not answer. The job "Where the upload goes" decides right before the
+upload (`pick-runner.sh upload`) and says in the run's summary where it went and why. Until
+2026-12-28 the pick decided at the start, "online, busy or not", and the beta waited up to 90
+minutes behind a test shard that held the MacBook Pro's second instance only to wait for the
+Mac's simulator slot. Thorsten decided on 2026-12-04 that the upload runs there: it is his Mac,
+and the Apple key may live there; the Mac Studio never uploads. GitHub's Mac took 13 to 15 minutes for the upload, building the
 app from scratch. The key and certificate stay in the environment `apple`, which only `main`
 may use; fastlane writes the key to the temp folder of the user `ci` and imports the
 certificate into a keychain there, which the next upload replaces. fastlane needs Homebrew's
@@ -358,6 +362,38 @@ To prove signing on a Mac without an upload, run "Signing check" on `main` with 
 ```bash
 gh workflow run signing-check.yml -R Philipp-solutions-de/iphoneblog-matrix-ios -f runner=mbp
 ```
+
+## GitHub's Mac
+
+GitHub's hosted Mac image `xcode-27` runs the weekly full run, forks, every fallback, the
+performance run and the live upload. Its capacity for this repository varies and is not
+published: on 2026-12-28 two and four jobs ran there at once, and a third was refused beside two.
+A job that gets no runner within about 15 minutes is cancelled ("The job was not acquired by
+Runner of type hosted even after multiple attempts"). So a full run there sends at most two
+shards at once (`max-parallel`), and the weekly run has a `concurrency` group of its own, so it
+never holds a push to main, and with it the beta. There a fresh simulator takes 4 to 5 minutes to
+boot, so the step "The simulator launches the app" has 12 minutes on GitHub's Mac (6 on ours) and,
+there only, one more try after the simulator service restarts; the job summary says so. A weekly
+run that only lacked a runner, or whose simulator never launched the app, says so in its issue
+("Not tested: …"), not as a red test.
+
+**Ten shards on the weekly run** (#666): a UI test takes about 1.25 minutes there against 0.2 on
+our Macs, so a quarter of the suite ran into the 90-minute limit of "UI tests" with a third still
+to go (2026-12-28). The weekly run splits it in ten ("Tests (1/10)" …), about 46 tests and 57
+minutes each, five rounds of two, about six hours. Every other full run keeps four shards: the
+ruleset requires Tests (1/4) to (4/4).
+A shard stopped at a step's limit names the tests it never ran (`scripts/tests-not-run.py`):
+in its summary, first the one that was running, and as the annotation "Not run", which the
+weekly report puts into its issue next to "red". The launch check's first failed try stays
+visible as its own step, marked failed, beside the second.
+
+**The performance run waits for room** there (`scripts/ci-hosted-mac.py perf`, in its job "Wait
+a minute for later pushes", on the free Ubuntu runner): while two of our jobs wait for or run on
+`xcode-27`, a release run waits or runs, or an older measurement still waits. A release never
+waits. After 90 minutes the measurement is skipped, and the job summary says why; it is not red.
+Nothing is cancelled. Two is our own limit, not GitHub's: its capacity varies and the real limit
+is unknown; a live upload that gets no Mac in 15 minutes is started again (docs/releasing.md).
+The checks: `scripts/test-ci-hosted-mac.sh`.
 
 ## Priority
 
@@ -544,24 +580,38 @@ runner".
 
 A cancelled or skipped later run does not count. An API error counts as "go on".
 
-## A release run goes first
+## Who goes first
 
 GitHub gives a free Mac instance to whichever job is waiting, with no rank, so a release run
 (a tag `v…`, a release candidate) stood behind every run queued before it: in rc6 its first
-shard waited 65 minutes for a simulator. The runners and labels stay as they are. Instead, other
-runs hold back before they queue for a Mac. `scripts/ci-release-first.py` decides; its tests,
-`scripts/test-ci-release-first.sh`, run in "Pick a runner".
+shard waited 65 minutes for a simulator; on 2026-12-28 the beta of main waited behind the SDK
+update's last shard (#666). The runners and labels stay as they are. Instead, runs hold back
+before they queue for a Mac, in this order (decided 2026-12-28). **Changed that day:** `main`
+used to never wait; it now waits for a release run, like every run for those before it, and like
+all of them **at most 60 minutes**:
 
-- **Pull requests, branch pushes and runs by hand** wait in "Pick a runner", on GitHub's free
-  Ubuntu runner, while a release run waits or runs and its test shards are not all on a Mac
-  yet. They wait 40 minutes at most, then queue as before.
-- **Never held back:** `main` (its beta upload goes first), a release run itself, a pull request
-  from a fork (it runs on GitHub's Macs) and any other event.
-- **The nightly runs** (`nightly.yml`, `ipad-nightly.yml`) skip while a release run waits or
-  runs, and their page says so. A night that did not test is not green.
-- **Nothing is cancelled.** A release run still waits for the jobs that are already running.
+1. a release run (a tag `v…`)
+2. `main` (its beta upload)
+3. pull requests, pushes to other branches and hand runs on a branch
+4. the nightly run, hand runs on `main` and the SDK update (`sdk-bump`)
+
+`scripts/ci-release-first.py` decides; its tests, `scripts/test-ci-release-first.sh`, run in
+"Pick a runner".
+
+- **A run waits only for runs that rank before it**, while one of them waits or runs and its
+  test shards are not all on a Mac yet: the first never waits, two of a rank go as GitHub
+  sends them. It waits in "Pick a runner" and again in "Send the shards", after its build, on
+  GitHub's free Ubuntu runner, **60 minutes at most in all**; then it queues as before, so no
+  pull request stands still.
+- **Never held back, and holding no one:** the weekly run and a pull request from a fork (both
+  run on GitHub's Macs) and any other event.
+- **The nightly runs** (`nightly.yml`, `ipad-nightly.yml`) still skip while a release run waits
+  or runs, and their page says so. A night that did not test is not green.
+- **Nothing is cancelled or moved.** A run that goes first still waits for the jobs already on
+  the Macs, and a shard already queued keeps its place.
 - **In doubt it goes on:** if GitHub's API does not answer, or answers with something the script
-  does not read, the run goes on at once.
+  does not read, the run goes on at once. The API does not show a hand run's inputs, so another
+  hand run on `main` counts as the nightly run.
 
 ## Xcode
 
