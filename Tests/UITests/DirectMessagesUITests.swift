@@ -369,6 +369,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         // knows the conversation. (A link by `XCUIApplication.open` starts the app anew on a device.)
         let app = launchOnProfile(stage), enter = app.buttons["profile.dm.open"]
         XCTAssertTrue(enter.waitForExistence(timeout: 120), "void: no way into the conversation on the profile")
+        XCTAssertEqual(enter.label, "Direktnachricht senden…")
         enter.tap()
         XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 60), "void: the conversation does not open")
         XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen("Danach 30 \(stamp)", app) }, "void: it does not open at the end")

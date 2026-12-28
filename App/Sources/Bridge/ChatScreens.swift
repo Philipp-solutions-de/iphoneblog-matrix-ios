@@ -50,9 +50,9 @@ protocol ChatHost: AnyObject {
 
     /// Opens a thread of this room as its own screen (iPhone) or column (iPad).
     func openThread(roomID: String, rootEventID: String)
-    /// Opens a person's profile sheet, with "Kontaktdaten an <Name> senden…".
+    /// Opens a person's profile sheet, with "Kontaktdaten teilen…".
     func openUser(userID: String)
-    /// Opens "Kontaktdaten an <Name> senden" with this person straight away (a long press on the name).
+    /// Opens "Kontaktdaten teilen" with this person straight away (a long press on the name).
     func shareContact(userID: String)
     /// What the sheet of a member offers for writing to them; nil when they cannot be written to.
     func messageOffer(to userID: String) async -> ChatMessageOffer?

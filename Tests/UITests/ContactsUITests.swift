@@ -46,7 +46,7 @@ final class ContactsUITests: XCTestCase {
                        "the composer kept the sent text")
     }
 
-    /// "Kontaktdaten an <Name> senden…" from a person's profile: choose, type the number and another
+    /// "Kontaktdaten teilen…" from a person's profile: choose, type the number and another
     /// address than the account's, confirm by name; the next time both are filled in and the
     /// switches are off (hub#163). The local test server has no such endpoint, so the app's stub
     /// answers (the contract's requests are unit-tested in ContactShareTests).
@@ -57,13 +57,8 @@ final class ContactsUITests: XCTestCase {
         start["IPHONEBLOG_APPEARANCE"] = env["IPHONEBLOG_SHOTS_STYLE"] // pictures only: "dark" or "light"
         var app = try launch(start)
         let share = app.buttons["profile.shareContact"]
-        XCTAssertTrue(share.waitForExistence(timeout: 120), "no \"Kontaktdaten an … senden\" on another member's profile")
-        // The button names the person and says "senden": sharing sounded public (Kyrios, 2026-12-04).
-        // The name comes after the profile loads: wait for it, then the whole wording.
-        waitUntil(timeout: 10) { share.label.contains(" senden") }
-        XCTAssertTrue(share.label.hasPrefix("Kontaktdaten an ") && share.label.contains(" senden"),
-                      "the button reads \"\(share.label)\"")
-        XCTAssertFalse(share.label.contains("teilen"), share.label)
+        XCTAssertTrue(share.waitForExistence(timeout: 120), "no \"Kontaktdaten teilen\" on another member's profile")
+        XCTAssertEqual(share.label, "Kontaktdaten teilen…")
         save(app, "profile")
         share.tap()
 
@@ -107,15 +102,15 @@ final class ContactsUITests: XCTestCase {
         save(app, "share")
 
         send.tap()
-        let confirm = app.alerts.matching(NSPredicate(format: "label BEGINSWITH %@", "Kontaktdaten an")).firstMatch
+        let confirm = app.alerts.matching(NSPredicate(format: "label BEGINSWITH %@", "Kontaktdaten mit")).firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no confirmation naming the recipient")
         for part in ["0170 1234567", "tester.privat@example.com", "selbst eingetippt"] {
             XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch.exists,
                           "the confirmation does not say \(part)")
         }
         save(app, "share-confirm")
-        confirm.buttons["Senden"].tap()
-        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Kontaktdaten an", "gesendet.")).firstMatch
+        confirm.buttons["Teilen"].tap()
+        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Kontaktdaten mit", "geteilt.")).firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 10), "no notice after sending")
 
         // The next time, in a new start of the app.

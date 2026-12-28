@@ -27,8 +27,8 @@ enum DirectMessagesTexts {
 
     /// The same after a no, a lapse and a withdrawal, so it says only when.
     static func later(name: String, _ date: Date?) -> String {
-        guard let date else { return "Du kannst \(name) später wieder eine Anfrage schreiben." }
-        return "Du kannst \(name) ab dem \(date.formatted(.dateTime.day().month(.wide).locale(german))) wieder eine Anfrage schreiben."
+        guard let date else { return "Du kannst \(name) später wieder eine Kontaktanfrage senden." }
+        return "Du kannst \(name) ab dem \(date.formatted(.dateTime.day().month(.wide).locale(german))) wieder eine Kontaktanfrage senden."
     }
 
     static func notice(acceptedBy name: String?, by other: String) -> String {

@@ -41,7 +41,7 @@ public protocol ChatKitHost: AnyObject {
 
     // The account's answers (`ChatKitAccount.host`).
 
-    /// A long press on a sender's name or avatar: "Kontaktdaten an <Name> senden" with this person
+    /// A long press on a sender's name or avatar: "Kontaktdaten teilen" with this person
     /// (the app shows nothing for the reader's own name).
     func shareContact(userID: String)
     /// Writing to this person from the member sheet; nil: not offered (ChatMemberMessage).
@@ -383,7 +383,7 @@ public enum ChatKitReads {
     }
 }
 
-/// "Kontaktdaten an <Name> senden" from a long press on a sender's name or avatar: the account's
+/// "Kontaktdaten teilen" from a long press on a sender's name or avatar: the account's
 /// `shareContact`, nil while no account is signed in.
 public enum ChatKitContacts {
     public static var share: ((String) -> Void)? {

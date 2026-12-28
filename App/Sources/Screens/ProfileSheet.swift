@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A person in the chat: name and picture, and "Kontaktdaten an <Name> senden…" (Thorsten,
-/// 2026-11-17; "senden", not "teilen", since sharing sounds public: Kyrios and Alex O., 2026-12-04).
+/// A person in the chat: name and picture, and "Kontaktdaten teilen…" (Thorsten,
+/// 2026-11-17; these words since hub#245).
 /// Opened by a tap on a name, an avatar or a mention; a long press opens the sharing at once.
 struct ProfileSheet: View {
     let person: Router.Person
@@ -59,7 +59,7 @@ struct ProfileSheet: View {
                     Button {
                         path = ["share"]
                     } label: {
-                        Label("Kontaktdaten an \(displayName) senden…", systemImage: "person.crop.circle.badge.plus")
+                        Label("Kontaktdaten teilen…", systemImage: "person.crop.circle.badge.plus")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -130,7 +130,7 @@ struct ProfileSheet: View {
     private var contacts: some View {
         ContactShareView(recipientID: person.userID, recipientName: displayName, session: session) {
             dismiss()
-            router.notice = "Kontaktdaten an \(displayName) gesendet."
+            router.notice = "Kontaktdaten mit \(displayName) geteilt."
         }
     }
 
@@ -240,7 +240,7 @@ struct ContactShareView: View {
                         }
                     }
                 } header: {
-                    Text("Was du sendest")
+                    Text("Was du teilst")
                 } footer: {
                     Text("\(offer.customEmail ? "Nummer und Adresse" : "Die Nummer") merkt sich nur \(Self.thisDevice).")
                 }
@@ -260,7 +260,7 @@ struct ContactShareView: View {
             }
             Section {
                 Label {
-                    Text("Nur \(recipientName) bekommt diese Daten. Sende sie nur an Menschen, denen du "
+                    Text("Nur \(recipientName) bekommt diese Daten. Teile sie nur mit Menschen, denen du "
                          + "vertraust: zurückholen kannst du sie nicht.")
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -276,7 +276,7 @@ struct ContactShareView: View {
                     confirming = true
                 } label: {
                     HStack {
-                        Text("An \(recipientName) senden")
+                        Text("Mit \(recipientName) teilen")
                         if sending { Spacer(); ProgressView() }
                     }
                 }
@@ -289,11 +289,11 @@ struct ContactShareView: View {
                 }
             }
         }
-        .navigationTitle("Kontaktdaten senden")
+        .navigationTitle("Kontaktdaten teilen")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("Kontaktdaten an \(recipientName) senden?", isPresented: $confirming) {
+        .alert("Kontaktdaten mit \(recipientName) teilen?", isPresented: $confirming) {
             Button("Abbrechen", role: .cancel) { }
-            Button("Senden") { Task { await send() } }
+            Button("Teilen") { Task { await send() } }
         } message: {
             Text(ContactShare.confirmation(request, offer: offer, name: recipientName))
         }
@@ -317,7 +317,7 @@ struct ContactShareView: View {
             }
             self.offer = offer
         } catch {
-            loadError = "Was du senden kannst, ließ sich nicht laden. Versuch es später noch einmal."
+            loadError = "Was du teilen kannst, ließ sich nicht laden. Versuch es später noch einmal."
         }
     }
 

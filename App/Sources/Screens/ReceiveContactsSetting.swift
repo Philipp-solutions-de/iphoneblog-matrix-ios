@@ -86,7 +86,7 @@ struct ReceiveContactsRows: View {
                     note(error, color: .red).accessibilityIdentifier("me.receiveContacts.error")
                 }
                 note("Hier stellst du nur ein, ob andere #one-Mitglieder dir ihre E-Mail-Adresse oder Telefonnummer per E-Mail schicken können. "
-                     + "Deine eigenen Kontaktdaten teilst du über die Person: auf ihren Namen tippen, dann „Kontaktdaten an … senden“. Gilt auch im Web-Chat.")
+                     + "Deine eigenen Kontaktdaten teilst du über die Person: auf ihren Namen tippen, dann „Kontaktdaten teilen“. Gilt auch im Web-Chat.")
             }
         }
         .task { await model.refresh() }

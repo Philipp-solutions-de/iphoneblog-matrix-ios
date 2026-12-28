@@ -54,7 +54,7 @@ send and react with is kept on the chat server so the conversation can be shown;
 that as collected, so it is declared.
 
 **Data Used to Track You**: none. **Not collected**: a name (members have a nickname, under User
-ID); the phone number of "Kontaktdaten senden" (`ContactShare.swift`): our server passes it to the
+ID); the phone number of "Kontaktdaten teilen" (`ContactShare.swift`): our server passes it to the
 recipient by mail and doesn't store it. The app fills it in next time from this device's keychain
 (`RememberedContacts.swift`), and what stays on the device is not collected in Apple's sense. The
 same holds for another email address typed there; Email Address is declared anyway. Apple's

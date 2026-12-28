@@ -99,10 +99,10 @@ enum DirectMessageOffer: Equatable {
     /// The same words wherever writing to someone starts.
     var title: String {
         switch self {
-        case .ask: "Anfrage schreiben"
+        case .ask: "Kontaktanfrage senden…"
         case .waiting: "Anfrage wartet"
         case .answer: "Anfrage beantworten"
-        case .conversation: "Nachricht schreiben"
+        case .conversation: "Direktnachricht senden…"
         }
     }
 }

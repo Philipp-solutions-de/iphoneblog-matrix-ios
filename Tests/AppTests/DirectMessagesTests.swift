@@ -348,7 +348,7 @@ final class DirectMessagesTests: XCTestCase {
     /// After a no, a lapse and a withdrawal the answer is the same, and so are the words.
     func testAskedTooEarlyNeverReadsAsANo() {
         let text = DirectMessagesFailure.later(Date(timeIntervalSince1970: 1_800_000_000)).message(name: "Rico")
-        XCTAssertEqual(text, "Du kannst Rico ab dem 15. Januar wieder eine Anfrage schreiben.")
+        XCTAssertEqual(text, "Du kannst Rico ab dem 15. Januar wieder eine Kontaktanfrage senden.")
         XCTAssertFalse(text.lowercased().contains("abgelehnt"))
     }
 
@@ -573,7 +573,7 @@ final class DirectMessagesTests: XCTestCase {
         let model = await looked()
         var offer = await model.offerNow(for: other)
         XCTAssertEqual(offer, .ask)
-        XCTAssertEqual(offer?.title, "Anfrage schreiben")
+        XCTAssertEqual(offer?.title, "Kontaktanfrage senden…")
         for (status, code) in [(403, "DE.IPHONEBLOG.DM_OFF"), (404, "M_NOT_FOUND"), (429, "DE.IPHONEBLOG.DM_LATER"), (403, "M_FORBIDDEN")] {
             home.refusal = (status, ["errcode": code])
             offer = await model.offerNow(for: other)
@@ -610,7 +610,7 @@ final class DirectMessagesTests: XCTestCase {
         XCTAssertEqual(offer.flatMap(model.route), .requests)
         try await model.accept(try XCTUnwrap(model.requests.first))
         offer = await model.offerNow(for: other)
-        XCTAssertEqual(offer?.title, "Nachricht schreiben")
+        XCTAssertEqual(offer?.title, "Direktnachricht senden…")
         XCTAssertEqual(offer.flatMap(model.route), .conversation("!r:test", eventID: nil))
         // Blocked, not even that: the profile has the way to lift it.
         model.setBlocked([other])

@@ -43,7 +43,7 @@ final class MemberMessageUITests: DirectMessagesTestCase {
         let app = try launch(), field = find(app, "request.field")
         openSheet(app)
         XCTAssertTrue(message(app).waitForExistence(timeout: 20), "the sheet offers no message")
-        XCTAssertEqual(message(app).label, "Anfrage schreiben")
+        XCTAssertEqual(message(app).label, "Kontaktanfrage senden…")
         attach(app, "member-sheet-ask")
         message(app).tap()
         XCTAssertTrue(field.waitForExistence(timeout: 20), "the request does not open")
@@ -66,7 +66,7 @@ final class MemberMessageUITests: DirectMessagesTestCase {
         // The sheet asks once as it opens; the yes needs a moment to get here.
         XCTAssertTrue(waitUntil(timeout: 60) {
             self.openSheet(app)
-            if self.message(app).waitForExistence(timeout: 10), self.message(app).label == "Nachricht schreiben" { return true }
+            if self.message(app).waitForExistence(timeout: 10), self.message(app).label == "Direktnachricht senden…" { return true }
             app.swipeDown(velocity: .fast)
             _ = self.waitUntil(timeout: 5) { !app.buttons["Profil ansehen"].exists }
             return false

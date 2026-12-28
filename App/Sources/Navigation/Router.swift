@@ -532,7 +532,7 @@ final class Router: ObservableObject {
     }
     /// The tab the search was opened from: its back button returns there (#313).
     var tabBeforeSearch: Tab = .blog
-    /// A person's profile sheet; `shareNow` opens "Kontaktdaten an <Name> senden" in it at once,
+    /// A person's profile sheet; `shareNow` opens "Kontaktdaten teilen" in it at once,
     /// `asksNow` the request for a direct message, and the profile is not shown at all.
     struct Person: Identifiable, Hashable {
         let userID: String
