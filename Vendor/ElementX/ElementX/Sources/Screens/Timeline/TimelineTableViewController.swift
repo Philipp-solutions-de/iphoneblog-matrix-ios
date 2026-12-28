@@ -582,6 +582,7 @@ class TimelineTableViewController: UIViewController {
         jump.cancel()
         if byReader { visit.leaves() }
         tableView.scrollToRow(at: IndexPath(item: 0, section: 0), at: .top, animated: animated)
+        if tableView.isScrollAnimating { tableView.place.glidesToEnd() } // iPhoneBlog
         scrollDirectionPublisher.send(.bottom)
     }
     
@@ -921,6 +922,7 @@ extension TimelineTableViewController {
     /// Restores the timeline's layout from an old snapshot.
     private func restoreLayout(_ layout: Layout) {
         if let indexPath = dataSource?.indexPath(for: layout.id.uniqueID) {
+            tableView.place.letGo() // iPhoneBlog: a glide to the newest message stops here
             // Scroll the item into view.
             tableView.scrollToRow(at: indexPath, at: .top, animated: false)
             
