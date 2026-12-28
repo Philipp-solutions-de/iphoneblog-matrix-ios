@@ -127,14 +127,16 @@ public final class ChatSteps: ObservableObject {
     }
 
     public struct Actions {
-        public var setRoom: (_ roomID: String, _ step: ChatStep) -> Void
-        public var setThread: (_ roomID: String, _ root: String, _ step: ChatStep) -> Void
+        /// `isUndo`: "Rückgängig" right after muting. Nothing is read then, unlike on any other way
+        /// off Stumm (C61).
+        public var setRoom: (_ roomID: String, _ step: ChatStep, _ isUndo: Bool) -> Void
+        public var setThread: (_ roomID: String, _ root: String, _ step: ChatStep, _ isUndo: Bool) -> Void
         public var setReportsFollowed: (_ on: Bool) -> Void
         /// The way back to what the account had before its first step; nil: nothing was saved, or
         /// it is already back, and "Ich" has no row for it.
         public var restoreEarlier: (() -> Void)?
 
-        public init(setRoom: @escaping (String, ChatStep) -> Void, setThread: @escaping (String, String, ChatStep) -> Void,
+        public init(setRoom: @escaping (String, ChatStep, Bool) -> Void, setThread: @escaping (String, String, ChatStep, Bool) -> Void,
                     setReportsFollowed: @escaping (Bool) -> Void, restoreEarlier: (() -> Void)? = nil) {
             self.setRoom = setRoom
             self.setThread = setThread
@@ -159,22 +161,22 @@ public final class ChatSteps: ObservableObject {
     public func choose(_ step: ChatStep, roomID: String) {
         guard let before = room(roomID), before != step, let set = actions?.setRoom else { return }
         notice.dismiss()
-        set(roomID, step)
+        set(roomID, step, false)
         if step == .muted {
-            notice.didMute(ChatConversations.contains(roomID) ? ChatStepNotice.conversationText : ChatStepNotice.roomText) { set(roomID, before) }
+            notice.didMute(ChatConversations.contains(roomID) ? ChatStepNotice.conversationText : ChatStepNotice.roomText) { set(roomID, before, true) }
         }
     }
 
     public func choose(_ step: ChatStep, roomID: String, root: String) {
         guard let before = thread(roomID: roomID, root: root)?.step, before != step, let set = actions?.setThread else { return }
         notice.dismiss()
-        set(roomID, root, step)
+        set(roomID, root, step, false)
         guard step == .muted else { return }
         // Muted by itself, a thread lies under "Stumm" and nowhere else. In a muted room it keeps its
         // pin, which shows again with the room.
         let repin = room(roomID) == .muted ? nil : dropPin(roomID, root)
         notice.didMute(ChatStepNotice.threadText) {
-            set(roomID, root, before)
+            set(roomID, root, before, true)
             repin?()
         }
     }

@@ -234,14 +234,14 @@ final class StepsModel {
     // MARK: Writing
 
     private func actions(_ steps: ChatSteps) -> ChatSteps.Actions {
-        ChatSteps.Actions(setRoom: { [weak self] room, step in
-            self?.choose((room, nil), leaving: self?.leavesStumm(room, nil, to: step) == true) {
+        ChatSteps.Actions(setRoom: { [weak self] room, step, isUndo in
+            self?.choose((room, nil), leaving: !isUndo && self?.leavesStumm(room, nil, to: step) == true) {
                 $0.setRoom(room, to: step)
             } write: { model, userID in
                 await model.writeRoom(room, to: Self.step(step), userID)
             }
-        }, setThread: { [weak self] room, root, step in
-            self?.choose((room, root), leaving: self?.leavesStumm(room, root, to: step) == true) {
+        }, setThread: { [weak self] room, root, step, isUndo in
+            self?.choose((room, root), leaving: !isUndo && self?.leavesStumm(room, root, to: step) == true) {
                 $0.setThread(roomID: room, root: root, to: step)
             } write: { model, userID in
                 await model.writeThread(room, root, to: Self.step(step), userID)
@@ -252,7 +252,8 @@ final class StepsModel {
         })
     }
 
-    /// Whether this choice takes a room, or a thread by itself, off Stumm (C61).
+    /// Whether this choice takes a room, or a thread by itself, off Stumm (C61). "Rückgängig" is not
+    /// asked: after it everything is as before the muting, so nothing is read (ios#673).
     private func leavesStumm(_ room: String, _ root: String?, to step: ChatStep) -> Bool {
         guard step != .muted, let settings = chatSteps.settings else { return false }
         guard let root else { return settings.room(room) == .muted }
