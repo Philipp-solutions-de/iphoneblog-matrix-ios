@@ -87,6 +87,7 @@ jobs:
           sparse-checkout: |
             scripts
             Tests/UITests
+            .github/workflows
       - name: Test the choice
         run: |
           scripts/mac-runner/test-pick-runner.sh
