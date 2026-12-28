@@ -66,6 +66,31 @@ final class ForYouCountedUITests: XCTestCase {
         XCTAssertFalse(row(rig, app).exists && row(rig, app).label.contains("ungelesen"), "the row is back after a restart")
     }
 
+    /// While only the list of notifications fails, and has for a while, a new post is still counted
+    /// and "Als gelesen markieren" still reads it (ios#614): each failure paused all of the app's
+    /// own calls for longer.
+    func testAListThatKeepsFailingHoldsNothingElseBack() throws {
+        let rig = try RedDotsRig(self, room: "Alleinkaputt")
+        try rig.member.readToNewest(in: rig.room)
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        proxy.refuse(list)
+
+        let app = launch(rig, proxy)
+        XCTAssertTrue(app.staticTexts["debug.badges"].waitForExistence(timeout: 120), "not signed in")
+        XCTAssertTrue(waitUntil(timeout: 90) { proxy.refusals >= 5 }, "the list was asked only \(proxy.refusals) times")
+        let post = try rig.anna.send("Trotzdem \(rig.stamp)", in: rig.room, mention: rig.member.userID)
+        XCTAssertTrue(waitUntil(timeout: 15) { self.badges(app) == "foryou=1 icon=1" }, "tab and icon: \(badges(app))")
+        let entry = row(rig, app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "no row for what the server counts")
+        entry.press(forDuration: 1.0)
+        let read = app.buttons["Als gelesen markieren"]
+        XCTAssertTrue(read.waitForExistence(timeout: 5), "no Als gelesen markieren")
+        read.tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { rig.isRead(post) }, "no receipt on the server")
+        XCTAssertTrue(waitUntil(timeout: 15) { self.badges(app) == "foryou=0 icon=0" }, "tab and icon: \(badges(app))")
+    }
+
     /// "Alle gelesen" reads the list's entries and the rows only the server counts. The list is
     /// refused after its first entry is in, so the second room's row comes from the counts alone.
     func testMarkAllReadTakesTheCountedRowsToo() throws {
@@ -104,6 +129,44 @@ final class ForYouCountedUITests: XCTestCase {
         XCTAssertTrue(rig.isNew(plain), "a plain post after the entry was read too")
         sleep(5) // the server's counts once more
         XCTAssertEqual(badges(app), "foryou=0 icon=0", "the number came back")
+    }
+
+    /// ios#571: Synapse counts the invitation to a room never read, once it has summed it (every 30 s)
+    /// with a later post. The app takes it out with a receipt on the join, which reads no post.
+    func testAnInvitationDoesNotCount() throws {
+        let rig = try RedDotsRig(self, room: "Eingeladen")
+        try rig.member.setRoomRule(rig.room, notify: true)
+        // Joined while the app was not there, and summed: the server counts one too many.
+        let first = try rig.anna.send("Eins \(rig.stamp)", in: rig.room)
+        try rig.anna.send("Zwei \(rig.stamp)", in: rig.room)
+        sleep(45)
+        try rig.anna.send("Drei \(rig.stamp)", in: rig.room)
+        XCTAssertEqual(try rig.member.notificationCount(in: rig.room), 4, "the server left the invitation out: the test proves nothing")
+
+        let app = rig.launch(extra: ["IPHONEBLOG_START_TAB": "mentions", "IPHONEBLOG_EXPOSE_BADGES": "1"])
+        let join = try rig.member.joinEvent(in: rig.room)
+        XCTAssertTrue(waitUntil(timeout: 120) { rig.isRead(join) }, "no receipt on the join")
+        XCTAssertTrue(rig.isNew(first), "the first post was read with the invitation")
+        // The room stays quiet: the number is right all the same, once the server has summed again.
+        XCTAssertTrue(waitUntil(timeout: 120) { (try? rig.member.notificationCount(in: rig.room)) == 3 }, "the server keeps its old count")
+        XCTAssertTrue(waitUntil(timeout: 30) { self.badges(app) == "foryou=3 icon=3" }, "tab and icon: \(badges(app))")
+        try rig.anna.send("Vier \(rig.stamp)", in: rig.room, mention: rig.member.userID)
+        XCTAssertEqual(try rig.member.notificationCount(in: rig.room), 4, "the server still counts the invitation")
+        XCTAssertTrue(waitUntil(timeout: 60) { self.badges(app) == "foryou=4 icon=4" }, "tab and icon: \(badges(app))")
+        XCTAssertTrue(row(rig, app).waitForExistence(timeout: 30), "no row for the room")
+        XCTAssertTrue(waitUntil(timeout: 10) { self.count(app) == "4 ungelesen" }, "above the list: \(count(app))")
+        attach(app, "foryou-invited")
+
+        // Joined while the app runs, as a new member's rooms are: right from the first post on.
+        let other = try rig.anotherRoom(self, "Dazu")
+        try rig.member.setRoomRule(other.id, notify: true)
+        let second = try rig.member.joinEvent(in: other.id)
+        XCTAssertTrue(waitUntil(timeout: 60) { (try? rig.member.receiptsCover(second, in: other.id, thread: nil)) == true }, "no receipt on the second join")
+        try rig.anna.send("Fünf \(rig.stamp)", in: other.id)
+        sleep(45)
+        try rig.anna.send("Sechs \(rig.stamp)", in: other.id)
+        XCTAssertEqual(try rig.member.notificationCount(in: other.id), 2, "the server counts the second invitation")
+        XCTAssertTrue(waitUntil(timeout: 60) { self.badges(app) == "foryou=6 icon=6" }, "tab and icon: \(badges(app))")
     }
 
     /// ios#556: a room the member has left has no row, and the number above the list is the tab's.

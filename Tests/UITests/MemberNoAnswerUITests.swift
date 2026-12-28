@@ -17,9 +17,14 @@ final class MemberNoAnswerUITests: XCTestCase {
         let retry = app.buttons["one.membershipRetry"]
         guard !hub(app).exists else { return }
         XCTAssertTrue(retry.waitForExistence(timeout: 30), "neither #one nor a way to ask again")
-        // The server answers again: "Nochmal" opens #one, no endless spinner.
+        // The server answers again: "Nochmal" opens #one, no endless spinner. The app asks by itself
+        // too; when that answer comes first, #one opens and takes the button with it. So the tap
+        // goes to the button's place, and only while #one is not there.
+        let place = (try? retry.snapshot())?.frame
         proxy.restore()
-        retry.tap()
+        if !hub(app).waitForExistence(timeout: 2), let place {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.midX, dy: place.midY)).tap()
+        }
         XCTAssertTrue(hub(app).waitForExistence(timeout: 60), "#one never opened for the member after Nochmal")
     }
 

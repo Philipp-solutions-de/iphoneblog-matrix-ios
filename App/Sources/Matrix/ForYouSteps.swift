@@ -17,19 +17,34 @@ struct ForYouSteps: Equatable {
     /// direct chats, which notify without a highlight, always count.
     let rooms: Set<String>
     let blog: String?
+    /// Conversations of two (hub#234). On Folgen all of it counts; on Stumm nothing does, being
+    /// named there neither (C124). A reply in a thread, sent from Element, counts as a message of
+    /// the conversation, which has no threads.
+    var conversations: Set<String> = []
+    /// Those whose other one this account has blocked: nothing there counts, the messages from before
+    /// the block included (C127). Only here: Matrix's ignore list is all that is written.
+    var blocked: Set<String> = []
 
     /// The server's counts, each place's own.
     func counts(_ all: ReadPushCounts.Counts, highlights: ReadPushCounts.Counts) -> ReadPushCounts.Counts {
         var counts = all
-        for room in all.rooms.keys where !countsAll(room, nil) { counts.rooms[room] = highlights.rooms[room] ?? 0 }
-        for place in all.threads.keys where !countsAll(place.roomID, place.root) { counts.threads[place] = highlights.threads[place] ?? 0 }
+        for place in all.threads.keys where conversations.contains(place.roomID) {
+            counts.rooms[place.roomID, default: 0] += counts.threads.removeValue(forKey: place) ?? 0
+        }
+        for room in conversations where isMuted(room) && counts.rooms[room] != nil { counts.rooms[room] = 0 }
+        for room in all.rooms.keys where !conversations.contains(room) && !countsAll(room, nil) { counts.rooms[room] = highlights.rooms[room] ?? 0 }
+        for place in all.threads.keys where !conversations.contains(place.roomID) && !countsAll(place.roomID, place.root) { counts.threads[place] = highlights.threads[place] ?? 0 }
         return counts
     }
 
     /// The notifications Für dich lists.
     func listed(_ notifications: [MentionsModel.Mention]) -> [MentionsModel.Mention] {
-        notifications.filter { $0.highlight || countsAll($0.roomID, $0.threadRoot) }
+        notifications.filter {
+            conversations.contains($0.roomID) ? !isMuted($0.roomID) : $0.highlight || countsAll($0.roomID, $0.threadRoot)
+        }
     }
+
+    private func isMuted(_ conversation: String) -> Bool { blocked.contains(conversation) || settings?.room(conversation) == .muted }
 
     private func countsAll(_ roomID: String, _ root: String?) -> Bool {
         guard let settings else { return true }

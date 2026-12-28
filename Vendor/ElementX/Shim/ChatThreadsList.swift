@@ -49,7 +49,7 @@ final class ChatThreadActivity: ObservableObject {
     var fetchRepliers: ((String, String) async -> Fetched?)?
     private var fetched: [String: Int] = [:]
     /// Counts the sign-outs: an answer still on its way at one is not the next account's.
-    private var signIn = 0
+    private(set) var signIn = 0
     private var markChecked: [String: Date] = [:]
     /// The newest reply each thread's receipt was looked up for, for the badge (#275).
     private var markAskedFor: [String: Date] = [:]
@@ -182,20 +182,24 @@ final class ChatThreadActivity: ObservableObject {
 
     /// Where the thread opens: at the oldest new reply (issue 240). Its replies are
     /// fetched fresh, so one that came in since the row loaded counts, else the ones known. The
-    /// fetch gets two seconds; the thread should not wait longer to open.
-    func start(roomID: String, rootEventID: String) async -> ChatReadStart.Start {
+    /// fetch gets two seconds; the thread should not wait longer to open. With the server's `answer` at
+    /// hand nothing is fetched: asked again it could come too late, and then what the marks knew before
+    /// counted, "nothing new", and the thread's end read replies nobody had seen.
+    func start(roomID: String, rootEventID: String, answer: Fetched? = nil) async -> ChatReadStart.Start {
+        let asked = signIn
         _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
         let known = ChatNewsStore.shared.opening(roomID: roomID, root: rootEventID)
         if case .firstNew(let eventID) = known { return .at(eventID) }
         let key = Self.key(roomID, rootEventID)
-        var log = threads[key]?.replyLog, isFresh = false
-        if let fetchRepliers {
-            let asked = signIn
-            if let answer = await ChatOpeningWait.answer(within: .seconds(2), { await fetchRepliers(roomID, rootEventID) }), let result = answer,
-               asked == signIn {
-                log = result.log
-                isFresh = true
-                store(result, key: key)
+        var log = threads[key]?.replyLog, isFresh = false, fetched = answer
+        if fetched == nil, let fetchRepliers {
+            fetched = await ChatOpeningWait.answer(within: .seconds(2), { await fetchRepliers(roomID, rootEventID) }) ?? nil
+        }
+        if let fetched, asked == signIn {
+            log = fetched.log
+            isFresh = true
+            store(fetched, key: key)
+            if answer == nil {
                 _ = await ChatOpeningWait.answer(within: .seconds(1)) { await ChatReads.refresh(roomID: roomID, root: rootEventID) }
             }
         }
@@ -209,7 +213,9 @@ final class ChatThreadActivity: ObservableObject {
         case .unknown:
             // The first new reply lies before those fetched. The marks page back to it; just after a
             // launch they are still on their way.
-            return await ChatOpeningWait.answer(within: .seconds(4)) { await ChatReadStart.known(roomID: roomID, root: rootEventID) } ?? .notFound
+            return await ChatOpeningWait.answer(within: .seconds(4)) {
+                await ChatReadStart.known(roomID: roomID, root: rootEventID, hasNews: true)
+            } ?? .notFound
         }
     }
 
@@ -395,6 +401,7 @@ final class ChatThreadsListModel: ObservableObject {
     private var hiddenWatch: AnyCancellable?
     private var newsWatch: AnyCancellable?
     private var deletedWatch: AnyCancellable?
+    private var conversationsWatch: AnyCancellable?
 
     /// A room's canonical alias, for its readable link ("Link teilen").
     func canonicalAlias(of roomID: String) -> String? {
@@ -460,6 +467,14 @@ final class ChatThreadsListModel: ObservableObject {
                 guard let self else { return }
                 for roomID in services.keys where deleted.old[roomID] ?? [] != deleted.new[roomID] ?? [] { reload(roomID: roomID) }
             }
+        // A conversation of two is no place for threads. Known as one only after the list was loaded,
+        // it goes from it, and from what the device keeps.
+        conversationsWatch = ChatConversations.shared.$rooms.map { Set($0.keys) }.removeDuplicates().filter { !$0.isEmpty }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] conversations in
+                ChatThreadsKept.shared.drop(conversations)
+                self?.rebuild()
+            }
         // A thread marked "ungelesen" here or on the web counts in the Threads row.
         marksWatch = ChatThreadMarks.shared.$marked.dropFirst().removeDuplicates()
             .sink { [weak self] _ in Task { @MainActor in self?.rebuild() } }
@@ -507,8 +522,9 @@ final class ChatThreadsListModel: ObservableObject {
             if newOnly, isKnown { continue }
             let isDirect = await room.isDirect()
             roomInfo[roomID] = (room.displayName() ?? roomID, isDirect)
-            // No direct messages in this app (Thorsten, 2026-11-16): nothing to ask for.
-            if isDirect { continue }
+            // No room of two has threads here: nothing to ask for. The server's mark says which are our
+            // conversations; `m.direct` can lack one, and knows rooms made elsewhere.
+            if isDirect || ChatConversations.contains(roomID) { continue }
             if services[roomID] == nil {
                 let service = room.threadListService()
                 services[roomID] = service
@@ -828,7 +844,7 @@ final class ChatThreadsListModel: ObservableObject {
         // Each thread once: the SDK's list can hold a root twice for a moment, and two rows with
         // one ID in the list's lazy stack can bring SwiftUI down.
         var listed = Set<String>()
-        for (roomID, items) in itemsByRoom {
+        for (roomID, items) in itemsByRoom where !ChatConversations.contains(roomID) {
             let info = roomInfo[roomID] ?? (roomID, false)
             let mine = participated[roomID] ?? []
             for item in items {
@@ -863,7 +879,7 @@ final class ChatThreadsListModel: ObservableObject {
                                               latestEventID: latest?.eventId))
             }
         }
-        for roomID in standingIn {
+        for roomID in standingIn where !ChatConversations.contains(roomID) {
             result += ChatThreadsKept.shared.entries(roomID, loaded: loadedRoots(roomID), downTo: pager.downTo(roomID))
         }
         // Pinned threads first, the newest pin on top; then the rest by their newest message.
@@ -882,7 +898,7 @@ final class ChatThreadsListModel: ObservableObject {
         // (rowAppeared), so a long list does not send a request per thread.
         for entry in entries where entry.isMine && !entry.isKept && articleTitles[entry.rootEventID] == nil { rowAppeared(entry) }
         ChatThreadsKept.shared.keep(entries, answered: Set(services.keys.filter(pager.hasStarted)),
-                                    joined: hasLoaded && !services.isEmpty ? Set(services.keys) : nil) {
+                                    joined: hasLoaded && !services.isEmpty ? Set(services.keys.filter { !ChatConversations.contains($0) }) : nil) {
             ChatKitThreadNames.shared.name(roomID: $0.roomID, rootEventID: $0.rootEventID) ?? $0.keptName
         }
         let hidden = ChatThreadHidden.shared

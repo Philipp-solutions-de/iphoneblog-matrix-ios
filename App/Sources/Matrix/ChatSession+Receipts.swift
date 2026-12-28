@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import IBChatKit
 import MatrixRustSDK
@@ -8,6 +9,12 @@ import OSLog
 /// fills, and asks the server an event's time once.
 extension ChatSession {
     func attachReadState() {
+        // Kept across launches, so that a push's button knows them too (ReceiptRule).
+        sharedRoomsWatch = $oneRooms.combineLatest(rooms.$channelIDs).receive(on: RunLoop.main).sink { [weak self] list, channels in
+            guard !list.isEmpty || !channels.isEmpty else { return }
+            let known = channels.union(list.map(\.id)).union([self?.blogRoomID].compactMap { $0 })
+            if SharedStorage.sharedRooms != known { SharedStorage.sharedRooms = known }
+        }
         // What a receipt says itself: its time stands in for an event the server no longer has.
         var sent: [String: Date] = [:]
         ReadState.shared.signIn(userID: userID, receipts: { [weak self] roomID, thread in
@@ -27,6 +34,8 @@ extension ChatSession {
             return events
         }, eventTime: { [weak self] roomID, eventID in
             guard let self else { return nil }
+            // The receipt on the join of a room not read yet (InviteReceipts): the marks know its time.
+            if let room = ChatNewsStore.shared.rooms[roomID], room.joinEvent == eventID, let joined = room.joined { return joined }
             do {
                 let data = try await api("GET", "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(eventID))")
                 let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -78,7 +87,8 @@ extension ChatSession {
         case .unthreaded: .unthreaded
         case .thread(let root): .thread(threadRootEventId: root)
         }
-        try await room.sendSingleReceipt(receiptType: isPrivate ? .readPrivate : .read, thread: thread, eventId: receipt.eventID)
+        let rule = ReceiptRule.receipt(in: roomID, thread: thread, isPrivate: isPrivate)
+        try await room.sendSingleReceipt(receiptType: rule.type, thread: rule.thread, eventId: receipt.eventID)
     }
 
     /// The server answered and will answer the same next time.

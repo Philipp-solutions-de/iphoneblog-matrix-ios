@@ -664,6 +664,7 @@ final class ChatVisit {
     private var catchUp = ChatCatchUp()
     private var leaving: AnyCancellable?
     private var moving: AnyCancellable?
+    private var uncovered: AnyCancellable?
 
     /// Without a sign of loading, a post asked for is lost after this.
     private static let patience = Duration.seconds(20)
@@ -688,6 +689,13 @@ final class ChatVisit {
             guard let self, let tableView = self.tableView, tableView.isTracking || tableView.isDecelerating else { return }
             moves()
         }
+        // The banner above the input field goes, or the keyboard: what it covered is on screen now, though the
+        // list has not moved (ios#610). The table is upside down: its top inset is what is covered below.
+        uncovered = tableView.publisher(for: \.contentInset).map(\.top).removeDuplicates()
+            .scan((old: CGFloat(0), new: CGFloat(0))) { ($0.new, $1) }
+            .filter { $0.new < $0.old }
+            .receive(on: DispatchQueue.main) // the inset is set while SwiftUI updates
+            .sink { [weak self] _ in self?.look() }
         #if DEBUG
         ChatRowTrace.start { [weak self] in
             guard let self, let tableView = self.tableView else { return nil }

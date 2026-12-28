@@ -23,6 +23,8 @@ final class LateReplyUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = true
+        // Für dich: the thread is opened again once it is read, and then stands below everything unread.
+        TestServer.startWithAllRead()
     }
 
     /// The reply is among the room's last 20 events: opening the room's sync again brings it.

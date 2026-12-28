@@ -36,18 +36,18 @@ struct TimelineItemRowStylerView<Content: View>: View {
         return nil
     }
 
-    /// The thread's messages after the root, as the timeline holds them now (sent and sending).
-    private var threadReplies: [TimelineItemIdentifier.UniqueID] {
+    /// The thread's messages after the root, as the timeline holds them now (sent, sending and refused).
+    private var threadReplies: [RoomTimelineItemViewState] {
         guard let threadRootID else { return [] }
-        return context.viewState.timelineState.itemViewStates.compactMap { item in
-            guard case .event = item.identifier, item.identifier.eventID != threadRootID else { return nil }
-            if case .state = item.type { return nil }
-            return item.id
+        return context.viewState.timelineState.itemViewStates.filter { item in
+            guard case .event = item.identifier, item.identifier.eventID != threadRootID else { return false }
+            if case .state = item.type { return false }
+            return true
         }
     }
 
     private var isFirstThreadReply: Bool {
-        threadRootID != nil && threadReplies.first == timelineItem.id.uniqueID
+        threadRootID != nil && threadReplies.first?.id == timelineItem.id.uniqueID
     }
 
     private var isFocussed: Bool {
@@ -63,6 +63,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     private var isMessageSelectionActive: Bool { context.viewState.messageSelection.isActive }
+
+    /// Not inside a thread, and not in a conversation of two (ChatConversations).
+    private var opensThreads: Bool { context.viewState.areThreadsEnabled && !context.viewState.timelineKind.isThread }
 
     /// Pictures and videos get rounded corners and a size limit; text uses the full width.
     private var isMedia: Bool {
@@ -242,7 +245,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             // Reply in thread, as the web's hover bar: next to the reaction button, on the
             // sender's first message (architecture.md, "Threads work as in Slack"). It opens the
             // thread with the keyboard up; a tap on the message opens it to read.
-            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, !context.viewState.timelineKind.isThread {
+            if timelineItem.canBeRepliedTo, !isMessageSelectionActive, opensThreads {
                 Button {
                     if let eventID = timelineItem.id.eventID { ChatReplyRequests.shared.rootEventID = eventID }
                     context.send(viewAction: .displayThread(itemID: timelineItem.id))
@@ -337,7 +340,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
     private var swipeActions: [MessageSwipeAction] {
         guard timelineItem.canBeRepliedTo, !isMessageSelectionActive else { return [] }
         var actions: [MessageSwipeAction] = []
-        if !context.viewState.timelineKind.isThread {
+        if opensThreads {
             actions.append(MessageSwipeAction(id: "message.swipe.thread", title: ChatKitStrings.openThread, icon: \.threads,
                                               color: style.colors.accent, width: 92) {
                 context.send(viewAction: .displayThread(itemID: timelineItem.id))
@@ -353,7 +356,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
     }
 
     private func openThreadUnlessLink() {
-        guard !context.viewState.timelineKind.isThread, !isMessageSelectionActive,
+        guard opensThreads, !isMessageSelectionActive,
               timelineItem.canBeRepliedTo else { return }
         // The text view reports a link on touch-up too; give it a moment to do so.
         let tapped = ContinuousClock.now
@@ -397,8 +400,12 @@ struct TimelineItemRowStylerView<Content: View>: View {
             }
         }
 
-        // Sending, failed and read receipts on your last message, as Element X shows them.
-        if timelineItem.isOutgoing {
+        // Refused by the server: the mark and the way to send it again (ChatSendFailure).
+        // Else sending and read receipts on your last message, as Element X shows them.
+        if timelineItem.isOutgoing, ChatSendFailure.isRefused(adjustedDeliveryStatus) {
+            ChatSendFailedMark { context.send(viewAction: .itemSendInfoTapped(itemID: timelineItem.id)) }
+                .disabled(isMessageSelectionActive)
+        } else if timelineItem.isOutgoing {
             TimelineItemStatusView(timelineItem: timelineItem, adjustedDeliveryStatus: adjustedDeliveryStatus)
                 .environmentObject(context)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -416,7 +423,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(style.colors.line).frame(height: 1).padding(.top, 12)
             ThreadRootCount(roomID: context.viewState.roomID, rootEventID: threadRootID ?? "",
-                            loaded: threadReplies.count)
+                            loaded: ChatSendFailure.count(threadReplies.map(\.type)))
                 .font(style.fonts.dayDivider)
                 .foregroundStyle(style.colors.ink3)
                 .padding(.horizontal, style.metrics.page)

@@ -87,13 +87,14 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         infoSubject = try await .init(RoomInfoProxy(roomInfo: room.roomInfo()))
         
         let openRoomSpan = analyticsService.signpost.addSpan(.timelineLoad, toTransaction: .openRoom)
-        timeline = try await TimelineProxy(timeline: room.timelineWithConfiguration(configuration: .init(focus: .live(hideThreadedEvents: userSettings.app.threadsEnabled),
-                                                                                                         filter: .eventFilter(filter: Self.excludedEventsFilter),
+        timeline = try await TimelineProxy(timeline: room.timelineWithConfiguration(configuration: .init(focus: .live(hideThreadedEvents: userSettings.app.threadsEnabled && ChatConversations.hasThreads(room.id())),
+                                                                                                         filter: .eventFilter(filter: Self.excludedEventsFilter(withInvitations: ChatConversations.contains(room.id()))),
                                                                                                          internalIdPrefix: nil,
                                                                                                          dateDividerMode: .daily,
                                                                                                          trackReadReceipts: .messageLikeEvents,
                                                                                                          reportUtds: false)),
-                                           kind: .live)
+                                           kind: .live,
+                                           roomID: room.id())
         openRoomSpan?.finish()
         
         Task {
@@ -159,15 +160,15 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             let openRoomSpan = analyticsService.signpost.addSpan(.timelineLoad, toTransaction: .notificationToMessage)
             let sdkTimeline = try await room.timelineWithConfiguration(configuration: .init(focus: .event(eventId: eventID,
                                                                                                           numContextEvents: numberOfEvents,
-                                                                                                          threadMode: asThread ? .forceThread : .automatic(hideThreadedEvents: userSettings.app.threadsEnabled)), // iphoneblog: asThread
-                                                                                            filter: .eventFilter(filter: Self.excludedEventsFilter), // iphoneblog: as the live timeline
+                                                                                                          threadMode: asThread ? .forceThread : .automatic(hideThreadedEvents: userSettings.app.threadsEnabled && ChatConversations.hasThreads(room.id()))), // iphoneblog: asThread; a conversation of two has no threads (hub#234)
+                                                                                            filter: .eventFilter(filter: Self.excludedEventsFilter(withInvitations: ChatConversations.contains(room.id()))), // iphoneblog: as the live timeline
                                                                                             internalIdPrefix: UUID().uuidString,
                                                                                             dateDividerMode: .daily,
                                                                                             trackReadReceipts: .disabled,
                                                                                             reportUtds: false))
             openRoomSpan?.finish()
             
-            return .success(TimelineProxy(timeline: sdkTimeline, kind: .detached))
+            return .success(TimelineProxy(timeline: sdkTimeline, kind: .detached, roomID: room.id()))
         } catch let error as FocusEventError {
             switch error {
             case .InvalidEventId(_, let error):
@@ -189,13 +190,13 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     func threadTimeline(eventID: String) async -> Result<TimelineProxyProtocol, RoomProxyError> {
         do {
             let sdkTimeline = try await room.timelineWithConfiguration(configuration: .init(focus: .thread(rootEventId: eventID),
-                                                                                            filter: .eventFilter(filter: Self.excludedEventsFilter), // iphoneblog: as the live timeline
+                                                                                            filter: .eventFilter(filter: Self.excludedEventsFilter(withInvitations: ChatConversations.contains(room.id()))), // iphoneblog: as the live timeline
                                                                                             internalIdPrefix: UUID().uuidString,
                                                                                             dateDividerMode: .daily,
                                                                                             trackReadReceipts: .messageLikeEvents,
                                                                                             reportUtds: false))
             
-            let timeline = TimelineProxy(timeline: sdkTimeline, kind: .thread(rootEventID: eventID))
+            let timeline = TimelineProxy(timeline: sdkTimeline, kind: .thread(rootEventID: eventID), roomID: room.id())
             await timeline.subscribeForUpdates()
             // iphoneblog: the replies its own copy lacks (Shim/ChatMissingReplies, hub#203).
             timeline.missingReplies = ChatMissingReplies(roomID: id, root: eventID, own: timeline.timelineItemProvider) { [weak self] route in
@@ -807,7 +808,9 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         }
     }
     
-    private static let excludedEventsFilter: TimelineEventFilter = {
+    /// iphoneblog: a conversation of two keeps who was invited, whose reason is its first message
+    /// (ChatConversations, hub#234).
+    private static func excludedEventsFilter(withInvitations: Bool) -> TimelineEventFilter {
         var stateEventFilters: [TimelineEventType] = [.roomCanonicalAlias,
                                                       .roomGuestAccess,
                                                       .roomHistoryVisibility,
@@ -836,6 +839,7 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
                                                       .roomRetention,
                                                       .memberHints,
                                                       .callMember]
+        if withInvitations { stateEventFilters.removeAll { $0 == .roomMember } }
         return .exclude(stateEventFilters.map { TimelineEventCondition.eventType($0) })
-    }()
+    }
 }

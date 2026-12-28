@@ -160,7 +160,9 @@ public final class ChatSteps: ObservableObject {
         guard let before = room(roomID), before != step, let set = actions?.setRoom else { return }
         notice.dismiss()
         set(roomID, step)
-        if step == .muted { notice.didMute(ChatStepNotice.roomText) { set(roomID, before) } }
+        if step == .muted {
+            notice.didMute(ChatConversations.contains(roomID) ? ChatStepNotice.conversationText : ChatStepNotice.roomText) { set(roomID, before) }
+        }
     }
 
     public func choose(_ step: ChatStep, roomID: String, root: String) {

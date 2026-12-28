@@ -122,6 +122,9 @@ struct MePageView: View {
                 case .one: one
                 case .privacy:
                     MeModerationRows(session: session).padding(.top, 12)
+                    #if DIRECT_MESSAGES
+                    ReceiveRequestsRows(direct: session.directMessages)
+                    #endif
                     ReceiveContactsRows(session: session)
                 case .account: account
                 case .about: about

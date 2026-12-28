@@ -19,9 +19,12 @@
      // The default values shouldn't matter here as they will be updated when calling subscribeToPagination
      // but empirically we randomly see the timeline start virtual item when we shouldn't.
      // We believe there's a race condition between the default values the status publisher
-@@ -25,14 +36,23 @@
+@@ -24,15 +35,33 @@
+     private let forwardPaginationStateSubject = CurrentValueSubject<PaginationState, Never>(.endReached)
      
      private let kind: TimelineKind
++    /// iphoneblog: for the posting notice (Shim/ChatPostingNotice); nil where nothing is sent.
++    private let roomID: String?
      
 +    /// iphoneblog: how often a thread's "start reached" was taken back because its root was
 +    /// missing (`isFalseThreadStart`); a few times at most, so a thread whose root never comes
@@ -37,6 +40,13 @@
 +    /// iphoneblog: a thread's replies the SDK's own copy lacks, among its items (Shim/ChatMissingReplies, hub#203).
 +    var missingReplies: ChatMissingReplies?
 +    
++    /// iphoneblog (ios#616): whether the thread's items held a post at the last update, and their
++    /// subscription. The SDK clears every room's cache when the ignore list changes (a block, here
++    /// or on another device); an open thread is then left without posts and with its start still
++    /// marked as reached, so nothing would ask for its posts again.
++    private var hadPosts = false
++    private var clearedCancellable: AnyCancellable?
++    
      deinit {
          backPaginationStatusContinuation.finish()
          backPaginationStateObservationToken?.cancel()
@@ -44,7 +54,19 @@
      }
      
      /// Bridge from the SDK's synchronous callback into Swift Concurrency. Yielding is safe from any
-@@ -72,6 +92,10 @@
+@@ -40,9 +69,10 @@
+     /// on the main actor in FIFO order.
+     private let backPaginationStatusContinuation: AsyncStream<PaginationStatus>.Continuation
+     
+-    init(timeline: Timeline, kind: TimelineKind) {
++    init(timeline: Timeline, kind: TimelineKind, roomID: String? = nil) {
+         self.timeline = timeline
+         self.kind = kind
++        self.roomID = roomID
+         
+         let (backPaginationStatusStream, backPaginationStatusContinuation) = AsyncStream<PaginationStatus>.makeStream()
+         self.backPaginationStatusContinuation = backPaginationStatusContinuation
+@@ -72,16 +102,39 @@
          
          await subscribeToPagination()
          
@@ -55,15 +77,36 @@
          let provider = TimelineItemProvider(timeline: timeline, kind: kind, paginationStatePublisher: paginationStatePublisher)
          
          innerTimelineItemProvider = provider
-@@ -82,6 +106,7 @@
+         
++        if case .thread = kind {
++            clearedCancellable = provider.updatePublisher
++                .map { items, _ in items.contains { if case .event = $0 { true } else { false } } }
++                .removeDuplicates()
++                .sink { [weak self] hasPosts in self?.postsChanged(hasPosts) }
++        }
++        
+         Task {
+             await timeline.fetchMembers()
+         }
      }
      
++    /// iphoneblog (ios#616): a thread whose posts all went at once was cleared by the SDK; its
++    /// start is asked for again, as on opening.
++    private func postsChanged(_ hasPosts: Bool) {
++        defer { hadPosts = hasPosts }
++        guard hadPosts, !hasPosts else { return }
++        MXLog.info("The thread's posts were cleared; asking for its start again")
++        falseThreadStarts = 0
++        backPaginationStateSubject.send(.idle)
++        Task { [weak self] in _ = await self?.paginateBackwards(requestSize: 20) }
++    }
++    
      func fetchDetails(for eventID: String) {
 +        if let other = missingReplies?.timeline(holding: .eventID(eventID)) { return other.fetchDetails(for: eventID) } // iphoneblog
          Task {
              do {
                  MXLog.info("Fetching event details for \(eventID)")
-@@ -132,10 +157,12 @@
+@@ -132,10 +185,12 @@
      /// Paginate backwards using the subscription from Rust to drive the pagination state.
      private func paginateBackwardsOnLive(requestSize: UInt16) async -> Result<Void, TimelineProxyError> {
          MXLog.info("Paginating backwards")
@@ -76,7 +119,7 @@
              
              return .success(())
          } catch {
-@@ -167,6 +194,12 @@
+@@ -167,6 +222,12 @@
              }
              MXLog.info("Finished paginating \(direction.rawValue)")
              
@@ -89,7 +132,7 @@
              subject.send(timelineEndReached ? .endReached : .idle)
              return .success(())
          } catch {
-@@ -176,6 +209,26 @@
+@@ -176,6 +237,26 @@
          }
      }
      
@@ -116,7 +159,7 @@
      func retryDecryption(sessionIDs: [String]?) {
          let sessionIDs = sessionIDs ?? []
          
-@@ -186,6 +239,7 @@
+@@ -186,6 +267,7 @@
      }
      
      func edit(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, newContent: EditedContent) async -> Result<Void, TimelineProxyError> {
@@ -124,7 +167,7 @@
          do {
              try await timeline.edit(eventOrTransactionId: eventOrTransactionID.rustValue, newContent: newContent)
              
-@@ -199,11 +253,25 @@
+@@ -199,10 +281,24 @@
      }
      
      func redact(_ eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID, reason: String?) async -> Result<Void, TimelineProxyError> {
@@ -139,7 +182,7 @@
 +            try await ChatDeletedReplies.delete(deleted) {
 +                try await timeline.redactEvent(eventOrTransactionId: eventOrTransactionID.rustValue, reason: reason)
 +            }
-             
++            
 +            // iphoneblog: the app hears of the deleted event: a Blog thread's public file still
 +            // holds it for up to a minute (ios#476). A message still being sent has no event yet.
 +            if case .eventID(let eventID) = eventOrTransactionID {
@@ -147,16 +190,15 @@
 +                    NotificationCenter.default.post(name: ChatKitEvents.messageDeleted, object: nil, userInfo: ["eventID": eventID])
 +                }
 +            }
-+            
+             
              MXLog.info("Redacted timeline item: \(eventOrTransactionID)")
              
-             return .success(())
-@@ -276,15 +344,17 @@
+@@ -276,15 +372,17 @@
                     audioInfo: AudioInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
 +        // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-+        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
++        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
          MXLog.info("Sending audio")
          
          do {
@@ -175,12 +217,12 @@
              
              requestHandle(handle)
              
-@@ -302,15 +372,17 @@
+@@ -302,15 +400,17 @@
                    fileInfo: FileInfo,
                    caption: String?,
                    requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
 +        // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-+        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
++        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
          MXLog.info("Sending file")
          
          do {
@@ -199,12 +241,12 @@
              
              requestHandle(handle)
              
-@@ -329,16 +401,17 @@
+@@ -329,16 +429,17 @@
                     imageInfo: ImageInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
 +        // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-+        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
++        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
          MXLog.info("Sending image")
          
          do {
@@ -224,12 +266,12 @@
              
              requestHandle(handle)
              
-@@ -381,16 +454,17 @@
+@@ -381,16 +482,17 @@
                     videoInfo: VideoInfo,
                     caption: String?,
                     requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
 +        // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-+        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
++        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
          MXLog.info("Sending video")
          
          do {
@@ -249,12 +291,12 @@
              
              requestHandle(handle)
              
-@@ -407,12 +481,14 @@
+@@ -407,12 +509,14 @@
      func sendGallery(itemInfos: [GalleryItemInfo],
                       caption: String?,
                       inReplyToEventID: String?) async -> Result<Void, TimelineProxyError> {
 +        // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-+        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
++        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
          MXLog.info("Sending gallery with \(itemInfos.count) items")
          
          do {
@@ -267,12 +309,12 @@
                                                                  inReplyTo: inReplyToEventID),
                                                    itemInfos: itemInfos)
              try await handle.join()
-@@ -430,16 +506,17 @@
+@@ -430,16 +534,17 @@
                            waveform: [Float],
                            inReplyToEventID: String?,
                            requestHandle: @MainActor (SendAttachmentJoinHandleProtocol) -> Void) async -> Result<Void, TimelineProxyError> {
 +        // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-+        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
++        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
          MXLog.info("Sending voice message")
          
          do {
@@ -292,16 +334,16 @@
              
              requestHandle(handle)
              
-@@ -460,6 +537,8 @@
+@@ -460,6 +565,8 @@
                       html: String?,
                       inReplyToEventID: String? = nil,
                       intentionalMentions: IntentionalMentions) async -> Result<Void, TimelineProxyError> {
 +        // iphoneblog: the posting notice before someone's first post (Shim/ChatPostingNotice).
-+        guard await ChatPostingNotice.shared.ensureAcknowledged() else { return .failure(.sdkError(CancellationError())) }
++        guard await ChatPostingNotice.shared.ensureAcknowledged(in: roomID) else { return .failure(.sdkError(CancellationError())) }
          if let inReplyToEventID {
              MXLog.info("Sending reply to eventID: \(inReplyToEventID)")
          } else {
-@@ -532,6 +611,7 @@
+@@ -532,6 +639,7 @@
      }
      
      func toggleReaction(_ reaction: String, to eventOrTransactionID: TimelineItemIdentifier.EventOrTransactionID) async -> Result<Void, TimelineProxyError> {
@@ -309,7 +351,7 @@
          MXLog.info("Toggling reaction \(reaction) for event: \(eventOrTransactionID)")
          
          do {
-@@ -636,8 +716,12 @@
+@@ -636,8 +744,12 @@
              }
              content = buildEmoteMessageContentFor(emoteMessage, html: emoteHtml)
          } else {

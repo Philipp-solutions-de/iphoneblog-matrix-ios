@@ -113,20 +113,122 @@ final class ThreadCardsUITests: XCTestCase {
     }
 
     /// The first start after an update: the device has the messages, the list of threads comes
-    /// later. The reader, a few screens up, keeps their place while the cards appear.
-    func testLateCardsDoNotMoveTheReader() throws {
+    /// later. The reader, a few screens up, keeps their place while the cards appear. Their message gets a
+    /// card itself, or it does not: the test brings about the one or the other.
+    func testLateCardsDoNotMoveTheReader() throws { try lateCardsReadEverySecond(own: true) }
+    func testLateCardsDoNotMoveAReaderWithoutACard() throws { try lateCardsReadEverySecond(own: false) }
+
+    /// The same, but nothing reads the screen from before the cards come until the end (ios#566): every
+    /// slip came shortly after the test had read it. One reading before the list of threads comes, one at
+    /// the end; the recording shows when.
+    func testLateCardsDoNotMoveTheReaderWhileNobodyLooks() throws { try lateCardsReadOnlyAtTheEnds(own: true, readingInTheMiddle: false) }
+    func testLateCardsDoNotMoveAReaderWithoutACardWhileNobodyLooks() throws { try lateCardsReadOnlyAtTheEnds(own: false, readingInTheMiddle: false) }
+
+    /// The same with one reading in the middle, 2.5 s after the cards would have come: if only this
+    /// one slips, reading the screen is what moves the list (ios#566, ios#555).
+    func testLateCardsDoNotMoveTheReaderWithOneLookInTheMiddle() throws { try lateCardsReadOnlyAtTheEnds(own: true, readingInTheMiddle: true) }
+    func testLateCardsDoNotMoveAReaderWithoutACardWithOneLookInTheMiddle() throws { try lateCardsReadOnlyAtTheEnds(own: false, readingInTheMiddle: true) }
+
+    private func lateCardsReadEverySecond(own: Bool) throws {
+        let (app, stamp, _, reader, what) = try openWithLateCards(own: own)
+        XCTAssertEqual(cards(app, in: 180...650), [], "\(Self.void)the cards came before the test looked for them")
+        attach(app, "late-cards-before")
+        XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: 180...650).count > 1 }, "\(Self.void)the late cards did not come")
+        let came = Date()
+        print("late cards: came at \(Int(came.timeIntervalSince1970 * 1000))")
+        sleep(2)
+        attach(app, "late-cards-after")
+        // One reading a second, also after a good one: the list can slip seconds later (#566).
+        var readings: [String] = [], moves = 0, unread = 0
+        for number in 1...8 {
+            let begun = Date()
+            let time = String(format: "%.1f s", begun.timeIntervalSince(came))
+            do {
+                let move = try rows(app, stamp).move(of: reader)
+                readings.append("\(number) at \(time): \(move ?? "in place")")
+                if move != nil {
+                    moves += 1
+                    if moves == 1 { attach(app, "late-cards-moved") }
+                }
+            } catch {
+                unread += 1
+                readings.append("\(number) at \(time): not read, \(error.localizedDescription)")
+            }
+            Thread.sleep(forTimeInterval: max(0, 1 - Date().timeIntervalSince(begun)))
+        }
+        let report = "\(what); seconds after the cards came: " + readings.joined(separator: "; ")
+        print("late cards: \(report)")
+        XCTAssertEqual(moves, 0, "the reader's message moved; \(report)")
+        XCTAssertLessThan(unread, 8, "the screen could not be read; \(report)")
+    }
+
+    private func lateCardsReadOnlyAtTheEnds(own: Bool, readingInTheMiddle: Bool) throws {
+        let (app, stamp, launched, reader, what) = try openWithLateCards(own: own)
+        let read = Date().timeIntervalSince(launched)
+        // The list comes 20 s after the app started (IPHONEBLOG_THREAD_LIST_LATE), a moment after
+        // the launch began; the slips came up to 3.5 s after it.
+        if readingInTheMiddle {
+            Thread.sleep(forTimeInterval: max(0, 24.5 - Date().timeIntervalSince(launched)))
+            _ = try? rows(app, stamp)
+        }
+        Thread.sleep(forTimeInterval: max(0, 36 - Date().timeIntervalSince(launched)))
+        let place = try rows(app, stamp), move = place.move(of: reader)
+        attach(app, readingInTheMiddle ? "late-cards-one-look" : "late-cards-nobody-looked")
+        let report = String(format: "read at %.1f s and %.1f s after the launch began, ", read, Date().timeIntervalSince(launched)) + (move ?? "in place")
+        print("late cards, \(readingInTheMiddle ? "one look in the middle" : "nobody looking"): \(what); \(report)")
+        XCTAssertNil(move, "the reader's message moved; \(what); \(report)")
+        XCTAssertFalse(place.cards.isEmpty || cards(app, in: 180...650).isEmpty, "\(Self.void)the late cards did not come")
+    }
+
+    /// Moves the list and lets go at rest; positive: towards older messages.
+    private func drag(_ app: XCUIApplication, by points: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: RedDotsRig.isPad ? 0.7 : 0.5, dy: points > 0 ? 0.35 : 0.7))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: points)), withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    /// Begins the message of a try whose set-up was not met: it says nothing about the list.
+    private static let void = "void: "
+
+    /// Three messages in a row get a card, the next three none, and so on.
+    private static func getsCard(_ line: Int) -> Bool { ((line - 1) / 3).isMultiple(of: 2) }
+
+    private func rows(_ app: XCUIApplication, _ stamp: Int) throws -> RowsOnScreen {
+        RowsOnScreen(try app.snapshot(), "Zeile", stamp)
+    }
+
+    /// The rows once two looks in a row say the same: the list rests, and the cells are where they are drawn.
+    private func restingRows(_ app: XCUIApplication, _ stamp: Int) throws -> RowsOnScreen {
+        var last = try rows(app, stamp)
+        for _ in 0..<5 {
+            let now = try rows(app, stamp)
+            if now.isSame(as: last) { return now }
+            last = now
+        }
+        XCTFail("\(Self.void)the list does not come to rest")
+        return last
+    }
+
+    /// A room of 60 messages, half of them with a thread, scrolled up until the reader's message is one
+    /// that gets a card (`own`) or one that does not, and the app started again without its list of
+    /// threads, which comes 20 s after the launch.
+    /// `launched`: when the late launch began; the list comes 20 s after the app started. `reader`: the
+    /// message the app has to keep in its place.
+    private func openWithLateCards(own: Bool) throws -> (app: XCUIApplication, stamp: Int, launched: Date, reader: RowsOnScreen.Row, what: String) {
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
         let space = try me.resolve(env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
-        let stamp = Int.random(in: 10000...99999)
+        let stamp = Int.random(in: 10000...99999), count = 60
         let room = try me.createRoom("Karten spät \(stamp)")
         try me.addChild(room, toSpace: space, order: "zz\(stamp)")
         addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
         try anna.join(room)
-        for n in 1...44 {
+        var lines: [String] = []
+        for n in 1...count {
             let root = try anna.send("Zeile \(n) \(stamp)", in: room)
-            if n.isMultiple(of: 2) { try me.send("Antwort", in: room, thread: root) }
+            lines.append("\(n)=\(root)")
+            if Self.getsCard(n) { try me.send("Antwort", in: room, thread: root) }
         }
+        print("late cards: rows \(lines.joined(separator: " "))")
         func open(_ more: [String: String] = [:]) -> XCUIApplication {
             let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room].merging(more) { $1 }, fresh: true)
             XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the channel did not open")
@@ -138,25 +240,46 @@ final class ThreadCardsUITests: XCTestCase {
         sleep(3) // the SDK writes its store
         app.terminate()
 
-        app = open(["IPHONEBLOG_THREAD_LIST_LATE": "1"])
-        for _ in 0..<2 { app.swipeDown(velocity: .slow); sleep(1) }
-        // The app holds the first message below the bar; which of the top three that is depends on
-        // where the scrolling stopped. All that grew below them pushes them off without the hold.
-        let top = try lines(app, stamp).filter { $0.value > 100 && $0.value < 210 }
-        XCTAssertFalse(top.isEmpty, "no message at the top of the screen")
-        XCTAssertEqual(cards(app, in: 180...650), [], "the list came before the test looked")
-        attach(app, "late-cards-before")
-        XCTAssertTrue(waitUntil(timeout: 40) { self.cards(app, in: 180...650).count > 1 }, "the late cards did not come")
-        sleep(2)
-        attach(app, "late-cards-after")
-        var after: [String: CGFloat] = [:], unread: Error?
-        let stayed = waitUntil(timeout: 5) {
-            do { after = try self.lines(app, stamp); unread = nil } catch { unread = error }
-            return top.contains { name, y in after[name].map { abs($0 - y) < 3 } ?? false }
+        // Where the app drew each row, at every frame that moved one (ChatRowTrace): kept with the
+        // result, beside the times the test saw, all in milliseconds since 1970.
+        let trace = RowTrace()
+        addTeardownBlock {
+            let text = (try? String(contentsOfFile: trace.path, encoding: .utf8)) ?? "no trace"
+            let attachment = XCTAttachment(string: text)
+            attachment.name = "late-cards-rows"
+            attachment.lifetime = .keepAlways
+            self.add(attachment)
         }
-        // Not to be told as a move: the screen could not be read.
-        if let unread { XCTFail("the screen could not be read: \(unread)") }
-        XCTAssertTrue(stayed, "the reader's messages moved: \(top) are now at \(after); cards: \(cards(app)); on screen: \(onScreen(app))")
+        let launched = Date()
+        print("late cards: launched at \(Int(launched.timeIntervalSince1970 * 1000))")
+        app = open(["IPHONEBLOG_THREAD_LIST_LATE": "1", "IPHONEBLOG_ROW_TRACE": trace.path])
+        app.swipeDown(velocity: .slow)
+        sleep(1)
+        // Now by hand, without a fling, to the nearest message of the wanted kind, the middle one of its
+        // three. Its top goes a third of a row below the line, so there is no doubt which one the app keeps.
+        // Not to the first messages: the room's start would stop the list short of it.
+        var place = try restingRows(app, stamp), reader = try XCTUnwrap(place.reader, "no message at the top of the screen")
+        for _ in 0..<2 {
+            let height = reader.bottom - reader.top, below = reader.top - place.line
+            if Self.getsCard(reader.number) == own, below > 4, below < height - 4 { break }
+            let goal = try XCTUnwrap((7...count).filter { Self.getsCard($0) == own && ($0 - 1) % 3 == 1 }.min { abs($0 - reader.number) < abs($1 - reader.number) })
+            let way = CGFloat(reader.number - goal) * height + height / 3 - below
+            drag(app, by: way + (way > 0 ? 10 : -10)) // the list follows a finger only after 10 points
+            sleep(1)
+            place = try restingRows(app, stamp)
+            reader = try XCTUnwrap(place.reader, "no message at the top of the screen")
+        }
+        let what = "the reader at Zeile \(reader.number), \(Self.getsCard(reader.number) ? "with a card of its own" : "without a card"), "
+            + "\(Int((reader.top - place.line).rounded())) pt below the line at \(Int(place.line.rounded())) pt"
+        print("late cards: \(what)")
+        XCTAssertEqual(Self.getsCard(reader.number), own, "\(Self.void)not where the test wants to read: \(what)")
+        // The look that says where the reader's message is has to be from before the cards. What it shows says
+        // that, not the clock: no card on it, though messages on it get one later.
+        let later = place.rows.drop { $0.number < reader.number }.prefix(6).map(\.number).filter(Self.getsCard)
+        print("late cards: at the first look cards on \(place.cards), later also on \(later)")
+        XCTAssertFalse(later.isEmpty, "\(Self.void)no message on screen gets a card later: \(what)")
+        XCTAssertEqual(place.cards, [], "\(Self.void)the cards came before the first look: \(what)")
+        return (app, stamp, launched, reader, what)
     }
 
     /// Card and dot belong together (hub#198, ios#551, C2): after a restart both are there, though
@@ -208,7 +331,7 @@ final class ThreadCardsUITests: XCTestCase {
 
             // The device gets the messages, and nobody opens the room.
             var app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou"], fresh: true)
-            XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
+            XCTAssertTrue(app.tab("Für dich").waitForExistence(timeout: 120), "not signed in")
             sleep(10)
             app.terminate()
 

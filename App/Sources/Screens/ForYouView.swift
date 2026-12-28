@@ -9,6 +9,15 @@ struct ForYouView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var model: ForYouModel
     @ObservedObject var router: Router
+    @ObservedObject private var direct: DirectMessages
+
+    init(session: ChatSession, model: ForYouModel, router: Router) {
+        self.session = session
+        self.model = model
+        self.router = router
+        direct = session.directMessages
+    }
+
     // The inbox alone, no filters (Thorsten, 2026-12-06, design A2): what needs you on top, a gap,
     // then the read ones, open (ios#467, 2026-12-19: no "Gelesen" fold). An entry goes to the read
     // part as soon as it is read, back from its thread included; it used to keep its place until
@@ -59,6 +68,10 @@ struct ForYouView: View {
                                  onCard: router.wide)
                 // The thread is #one's: the #one red, as in the chat tab.
                 .environment(\.oneTint, true)
+        case .message(let roomID, let eventID) where direct.isConversation(roomID):
+            ConversationScreen(roomID: roomID, eventID: eventID, screens: screens, session: session, router: router, card: router.wide ? 24 : nil)
+        case .room(let roomID) where direct.isConversation(roomID):
+            ConversationScreen(roomID: roomID, eventID: nil, screens: screens, session: session, router: router, card: router.wide ? 24 : nil)
         case .message(let roomID, let eventID):
             ForYouRoomScreen(roomID: roomID, eventID: eventID, screens: screens, session: session)
                 .environment(\.oneTint, true)
@@ -226,7 +239,7 @@ struct ForYouView: View {
         switch (conversation.open, shown) {
         case (.thread(let roomID, let root), .thread(let t)): return t.roomID == roomID && t.rootEventID == root
         case (.thread(_, let root), .discussion(let r)): return r == root
-        case (.room(let id), .room(let shown)): return id == shown
+        case (.room(let id), .room(let shown)), (.room(let id), .message(let shown, _)): return id == shown
         case (.mention(let m), .room(let id)): return m.threadRoot == nil && !m.isArticle && m.roomID == id
         case (.mention(let m), .message(_, let eventID)): return m.id == eventID
         case (.mention(let m), .thread(let t)):
@@ -240,6 +253,8 @@ struct ForYouView: View {
     }
 
     private func open(_ conversation: ForYouModel.Conversation) {
+        // A conversation of two is known as one without the Blog room (hub#234).
+        if conversation.reason == .direct { return show(conversation) }
         session.openOnceBlogIsKnown { show(conversation) }
     }
 
@@ -313,7 +328,8 @@ struct ConversationRow: View {
                 }
             }
             if let latest = conversation.latest {
-                (Text(latest.name.isEmpty ? "" : latest.name + ": ").fontWeight(.semibold) + Text(latest.text))
+                // In a conversation the name stands above already.
+                (Text(latest.name.isEmpty || conversation.reason == .direct ? "" : latest.name + ": ").fontWeight(.semibold) + Text(latest.text))
                     .font(.system(size: conversation.threadRoot == nil ? 15 : 14))
                     .foregroundStyle(isNew ? Theme.ink2 : Theme.ink3)
                     .lineLimit(conversation.threadRoot == nil ? 2 : 1)
@@ -362,6 +378,7 @@ struct ConversationRow: View {
         case .thread: why = "Thread, dem du folgst"
         case .room: why = "Neue Nachrichten"
         case .article: why = "Neuer Artikel"
+        case .direct: why = conversation.topic
         }
         return [conversation.place, why].filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -384,6 +401,7 @@ struct ConversationRow: View {
         case .thread: "Thread, dem du folgst"
         case .room: "Neue Nachrichten"
         case .article: "Neuer Artikel"
+        case .direct: ""
         }
     }
 
@@ -399,14 +417,21 @@ struct ConversationRow: View {
         }
     }
 
-    private var meta: String { [conversation.place, reason, who].filter { !$0.isEmpty }.joined(separator: " · ") }
+    private var meta: String {
+        if conversation.reason == .direct { return context }
+        return fullMeta
+    }
+
+    private var fullMeta: String { [conversation.place, reason, who].filter { !$0.isEmpty }.joined(separator: " · ") }
 
     private var accessibilityText: String {
         var parts = [conversation.topic, meta]
         if let replies = conversation.replies { parts.append(replies == 1 ? "1 Antwort" : "\(replies) Antworten") }
         if let latest = conversation.latest { parts.append(latest.name.isEmpty ? latest.text : latest.name + ": " + latest.text) }
         if conversation.date != .distantPast { parts.append(MentionRow.shortTime(conversation.date)) }
-        if isNew { parts.append("\(conversation.unread) ungelesen") }
+        if isNew {
+            parts.append(conversation.reason == .direct ? DirectMessagesTexts.unread(conversation.unread) : "\(conversation.unread) ungelesen")
+        }
         return parts.joined(separator: ", ")
     }
 }

@@ -26,6 +26,15 @@ settings:
     MARKETING_VERSION: ${MARKETING_VERSION}
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+  # DIRECT_MESSAGES in every target of ours, or in none (hub#234; brand/*.env, scripts/configure.sh):
+  # a build without them holds none of their code. DEBUG as XcodeGen sets it by itself.
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) DEBUG ${DIRECT_MESSAGES_CONDITION}
+    Release:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ${DIRECT_MESSAGES_CONDITION}
+    Perf:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ${DIRECT_MESSAGES_CONDITION}
 
 packages:
   # The Matrix engine. Pinned to one release; .github/workflows/sdk-bump.yml proposes the next.
@@ -95,6 +104,8 @@ targets:
       - path: Vendor/ElementX/Shim/ImportedAuthor.swift
       # The app's hand-built Matrix calls (ios#399), shared with ChatKit and the extension.
       - path: Vendor/ElementX/Shim/MatrixREST.swift
+      # The one way to ask the server again (ios#607), shared with ChatKit.
+      - path: Vendor/ElementX/Shim/AskAgain.swift
       # The one rename alert for a thread (ios#392), shared with ChatKit's Threads list.
       - path: Vendor/ElementX/Shim/ThreadRename.swift
       # Pictures sent together as one group (ios#480), shared with ChatKit's timeline.
@@ -368,7 +379,7 @@ targets:
   AppTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests/AppTests]
+    sources: [Tests/AppTests, Tests/UITests/RowTrace.swift]
     dependencies:
       - target: App
       - package: MatrixRustSDK

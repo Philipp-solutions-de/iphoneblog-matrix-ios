@@ -161,6 +161,175 @@ final class ChatNewsFeedTests: XCTestCase {
         XCTAssertEqual(renamed.rooms[room]?.joined, at(30), "renamed again while here: the join is known")
     }
 
+    func testTheJoinSaysWhetherAnInvitationCameBefore() {
+        var feed = ChatNewsFeed(userID: me)
+        _ = feed.sync(answer([], initial: true, state: [member(30, before: "invite", replaces: 20)]))
+        XCTAssertEqual(feed.rooms[room]?.joinEvent, "$30")
+        XCTAssertEqual(feed.rooms[room]?.wasInvited, true)
+
+        // A new name since: not the join, which comes with the member event before it.
+        var renamed = ChatNewsFeed(userID: me)
+        _ = renamed.sync(answer([], initial: true, state: [member(90, before: "join", replaces: 30)]))
+        XCTAssertNil(renamed.rooms[room]?.joinEvent)
+        _ = renamed.joined(member(30, before: "invite", replaces: 20), room: room)
+        XCTAssertEqual(renamed.rooms[room]?.joinEvent, "$30")
+        XCTAssertEqual(renamed.rooms[room]?.wasInvited, true)
+
+        _ = feed.sync(answer([], state: [member(40, "leave", before: "join", replaces: 30)]))
+        XCTAssertNil(feed.rooms[room]?.joinEvent)
+        _ = feed.sync(answer([], state: [member(50, before: "leave", replaces: 40)]))
+        XCTAssertEqual(feed.rooms[room]?.wasInvited, false, "back without an invitation")
+
+        // From the room's state alone, with the join before the timeline: something was before it.
+        var long = ChatNewsFeed(userID: me)
+        _ = long.sync(answer([event(40)], initial: true, limited: true, state: [member(30, replaces: 20)]))
+        XCTAssertEqual(long.rooms[room]?.joinEvent, "$30")
+        XCTAssertEqual(long.rooms[room]?.wasInvited, .some(nil), "not said")
+        var first = ChatNewsFeed(userID: me)
+        _ = first.sync(answer([event(40)], initial: true, limited: true, state: [member(30)]))
+        XCTAssertEqual(first.rooms[room]?.wasInvited, false, "nothing was before it")
+    }
+
+    // MARK: The join, or a new name? (ios#599)
+    // What a local Synapse 1.165.0 answers for a member event older than the timeline: the state says
+    // that something was before it (`replaces`), only /context says what (`before`).
+
+    /// Second 90 is my newest member event; the posts are all later.
+    private func older(_ state: [String: Any], receipts: [(event: Int, thread: String?, ts: Int)] = [], base: Int = 1) -> ChatNewsFeed {
+        var feed = ChatNewsFeed(userID: me)
+        _ = feed.sync(answer([event(100), event(110)], initial: true, limited: true, state: [state], receipts: receipts,
+                             global: [["type": "de.iphoneblog.read_base", "content": ["ts": base * 1000]]]))
+        return feed
+    }
+
+    private func joins(_ feed: ChatNewsFeed) -> [ChatNewsFeed.Need] { feed.missing().filter(\.isJoined) }
+
+    func testAnInvitationBeforeAnOlderJoinIsAskedForOnce() {
+        var feed = older(member(90, replaces: 80))
+        XCTAssertEqual(joins(feed), [.joined(room: room, event: "$90")])
+        XCTAssertTrue(feed.unanswered.contains(room), "not shown before it is certain")
+        XCTAssertEqual(feed.joined(member(90, before: "invite", replaces: 80), room: room), [], "one request")
+        XCTAssertEqual(joins(feed), [])
+        XCTAssertEqual(feed.rooms[room]?.joined, at(90))
+        XCTAssertEqual(feed.rooms[room]?.wasInvited, true)
+    }
+
+    func testANewNameBeforeManyPostsIsNoJoin() {
+        var feed = older(member(90, replaces: 30), receipts: [(40, "main", 41)])
+        feed.time(at(40), of: "$40")
+        XCTAssertEqual(joins(feed), [.joined(room: room, event: "$90")])
+        XCTAssertEqual(feed.joined(member(90, before: "join", replaces: 30), room: room), [.joined(room: room, event: "$30")])
+        XCTAssertEqual(feed.joined(member(30, before: "invite", replaces: 20), room: room), [], "two requests")
+        XCTAssertEqual(feed.rooms[room]?.joined, at(30))
+        XCTAssertEqual(joins(feed), [])
+        // One post from before the new name was not read: it is the first new one.
+        _ = feed.older(["chunk": [event(60), event(40)]], room: room)
+        let news = ChatNews(account: feed.account)
+        XCTAssertEqual(feed.rooms[room].map { news.opening($0) }, .firstNew("$60"))
+        XCTAssertEqual(feed.rooms[room].map { news.newCount(in: $0) }, 3)
+    }
+
+    func testAJoinWithNothingBeforeItIsCertain() {
+        let feed = older(member(90))
+        XCTAssertEqual(joins(feed), [])
+        XCTAssertEqual(feed.rooms[room]?.joined, at(90))
+        XCTAssertEqual(feed.joinsInUse, [:], "nothing to remember")
+    }
+
+    /// Few posts since: the event is in the timeline, and the state says what was before it, too.
+    func testWhatTheServerSaysByItselfIsNotAskedFor() {
+        var feed = older(member(90, before: "invite", replaces: 80))
+        XCTAssertEqual(joins(feed), [])
+        XCTAssertEqual(feed.rooms[room]?.wasInvited, true)
+        // Known now, and asked for never, however many posts follow.
+        feed = ChatNewsFeed(userID: me, joins: feed.joinsInUse)
+        _ = feed.sync(answer([event(100)], initial: true, limited: true, state: [member(90, replaces: 80)]))
+        XCTAssertEqual(joins(feed), [])
+        XCTAssertEqual(feed.rooms[room]?.wasInvited, true)
+    }
+
+    func testWhereAllUpToItIsReadNothingIsAskedFor() {
+        for thread in ["main", nil] {
+            let feed = older(member(90, replaces: 30), receipts: [(100, thread, 101)])
+            XCTAssertEqual(joins(feed), [], "\(thread ?? "all")")
+            XCTAssertEqual(feed.rooms[room].map { ChatNews(account: feed.account).newCount(in: $0) }, 1)
+        }
+    }
+
+    /// The room itself is read, a reply from before the new name is not.
+    func testAThreadsReplyFromBeforeItIsAskedAbout() throws {
+        var feed = older(member(90, replaces: 30), receipts: [(100, "main", 101)], base: 50)
+        _ = feed.threads(threadsPage([(10, 45), (11, 40)]), room: room)
+        XCTAssertEqual(joins(feed), [], "from before the start line")
+        _ = feed.threads(threadsPage([(12, 70)]), room: room)
+        XCTAssertEqual(joins(feed), [.joined(room: room, event: "$90")])
+        _ = feed.joined(member(90, before: "join", replaces: 30), room: room)
+        _ = feed.joined(member(30, before: "invite", replaces: 20), room: room)
+        let place = try XCTUnwrap(feed.rooms[room]), thread = try XCTUnwrap(place.threads.first { $0.root == "$12" })
+        XCTAssertEqual(ChatNews(account: feed.account).mark(of: thread, in: place), .dot)
+    }
+
+    /// A second page of threads is needed only if it was no join.
+    func testTheListOfThreadsDoesNotEndAtAnUncertainJoin() {
+        var feed = older(member(90, replaces: 30), receipts: [(100, "main", 101)])
+        XCTAssertEqual(feed.threads(threadsPage([(12, 95), (11, 70)], next: "b"), room: room),
+                       [.joined(room: room, event: "$90"), .threads(room: room, from: "b")])
+        XCTAssertEqual(feed.threads(threadsPage([(12, 95), (11, 92)], next: "b"), room: room), [.threads(room: room, from: "b")])
+    }
+
+    func testTheAnswerIsKeptForTheNextStart() {
+        var feed = older(member(90, replaces: 30))
+        _ = feed.joined(member(90, before: "join", replaces: 30), room: room)
+        _ = feed.joined(member(30, before: "invite", replaces: 20), room: room)
+        XCTAssertEqual(feed.joinsInUse, ["$90": ChatNewsFeed.Join(event: "$30", date: at(30), wasInvited: true)])
+
+        // The server says so by itself for a while after it was asked: that costs nothing either.
+        for state in [member(90, replaces: 30), member(90, before: "join", replaces: 30)] {
+            var next = ChatNewsFeed(userID: me, joins: feed.joinsInUse)
+            XCTAssertFalse(next.sync(answer([event(100)], initial: true, limited: true, state: [state])).contains(where: \.isJoined))
+            XCTAssertEqual(joins(next), [])
+            XCTAssertEqual(next.rooms[room]?.joined, at(30))
+        }
+
+        // Another name while the app runs: the join behind it is the same one.
+        _ = feed.sync(answer([], state: [member(120, before: "join", replaces: 90)]))
+        XCTAssertEqual(feed.joinsInUse, ["$120": ChatNewsFeed.Join(event: "$30", date: at(30), wasInvited: true)])
+        // Left and back: another join.
+        _ = feed.sync(answer([], state: [member(130, "leave", before: "join", replaces: 120)]))
+        XCTAssertEqual(feed.joinsInUse, [:])
+        _ = feed.sync(answer([event(150)], initial: true, limited: true, state: [member(140, replaces: 130)]))
+        XCTAssertEqual(joins(feed), [.joined(room: room, event: "$140")])
+        _ = feed.joined(member(140, before: "leave", replaces: 130), room: room)
+        XCTAssertEqual(feed.rooms[room]?.joined, at(140))
+        XCTAssertEqual(feed.rooms[room]?.wasInvited, false)
+    }
+
+    func testAFreshConnectionDoesNotAskAgain() {
+        var feed = older(member(90, replaces: 30))
+        _ = feed.joined(member(90, before: "join", replaces: 30), room: room)
+        _ = feed.joined(member(30), room: room)
+        _ = feed.sync(answer([event(110)], initial: true, limited: true, state: [member(90, replaces: 30)]))
+        XCTAssertEqual(joins(feed), [])
+        XCTAssertEqual(feed.rooms[room]?.joined, at(30))
+    }
+
+    func testARefusedOneCountsAsTheJoin() {
+        var feed = older(member(90, replaces: 30))
+        feed.refused(.joined(room: room, event: "$90"))
+        XCTAssertEqual(joins(feed), [], "not asked for over and over")
+        XCTAssertEqual(feed.rooms[room]?.joined, at(90))
+        XCTAssertEqual(feed.joinsInUse, [:], "and not kept as an answer")
+    }
+
+    /// The app leaves a receipt on the join of a room it was invited to (ios#571).
+    func testAReceiptOnTheJoinNeedsNoTimeFromTheServer() {
+        var feed = ChatNewsFeed(userID: me)
+        let needs = feed.sync(answer([event(40)], initial: true, state: [member(30, before: "invite", replaces: 20)],
+                                     receipts: [(30, nil, 50)], type: "m.read.private"))
+        XCTAssertFalse(needs.contains(.time(room: room, event: "$30")), "\(needs)")
+        XCTAssertEqual(feed.rooms[room]?.receipts.first?.time, at(30))
+    }
+
     func testC54LeavingEndsTheMembership() {
         var feed = started([event(1)])
         XCTAssertEqual(feed.rooms[room]?.isMember, true)

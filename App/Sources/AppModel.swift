@@ -32,8 +32,14 @@ final class AppModel: ObservableObject {
                 ProgressSync.shared.account = { [weak session] in session?.progressAccount() }
                 Task { await ProgressSync.shared.sync() }
                 // The episode list from the start (the kept page at once, then the route), so
-                // an article's video or podcast plays in the app's player (BlogMedia).
-                Task { await session.episodes.load() }
+                // an article's video or podcast plays in the app's player (BlogMedia). Asked again
+                // after a failure (ios#607): "#one ist gerade nicht erreichbar." stayed until the
+                // app came back to the front. A refusal is an answer.
+                session.keepAsking { [weak session] in
+                    guard let episodes = session?.episodes else { return true }
+                    await episodes.load()
+                    return episodes.error == nil || episodes.refused
+                }
             } else {
                 DiscussionStore.shared.token = { nil }
                 DiscussionStore.shared.setBlocked([])
@@ -350,6 +356,9 @@ final class AppModel: ObservableObject {
         forgetAccount(userID: session.userID)
     }
 
+    /// Talks to the server, which can take its time; a test gives a slow one (SessionLostTests).
+    var detachPush: @MainActor () async -> Void = { await PushCenter.shared.detach() }
+
     /// The server no longer knows this session (revoked in the sign-in service, or the server
     /// was reset), as AuthGuard established: MAS refused the refresh token, or the token kept
     /// being refused while MAS answered. Signs out on this device, without calling the server,
@@ -365,7 +374,7 @@ final class AppModel: ObservableObject {
         let stored = store.load()
         forgetAccount(userID: session.userID)
         router.notice = String(localized: "Du wurdest abgemeldet. Bitte melde dich wieder an.")
-        await PushCenter.shared.detach()
+        await detachPush()
         await session.stop()
         if let stored { MatrixClientFactory.deleteStore(storeID: stored.storeID) }
     }
@@ -382,6 +391,8 @@ final class AppModel: ObservableObject {
         contacts.forget(userID: userID)
         WarmStart.forget(for: userID)
         StepsKept.forget(userID: userID)
+        DirectMessages.forget(userID: userID)
+        SharedStorage.sharedRooms = []
         RoomShortcuts.clear()
         pendingClient = nil
         for screens in ChatScreens.all { screens.reset() }

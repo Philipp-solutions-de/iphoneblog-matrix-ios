@@ -101,7 +101,7 @@ final nonisolated class EventTimelineItemProxy: Sendable {
             case .genericApiError(let message):
                 return .sendingFailed(.unknown(reason: message))
             default:
-                return .sendingFailed(.unknown(reason: nil))
+                return .sendingFailed(.unknown(reason: "\(error)")) // iphoneblog: for the log (ChatSendFailure)
             }
         case .notSentYet:
             return .sending

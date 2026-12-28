@@ -590,4 +590,32 @@ final class ChatNewsThreadAskTests: XCTestCase {
         XCTAssertEqual(server.count("replies"), 1, "complete: nothing more to ask")
         XCTAssertNil(newCount(1006))
     }
+
+    /// All was known, then the request of an opened thread fails: it is asked again (ios#626).
+    func testAnOpenedThreadWhoseRequestFailsIsAskedAgain() async {
+        let loader = await shown()
+        XCTAssertFalse(loader.isIncomplete)
+        var told = 0
+        loader.leftOpen = { told += 1 }
+        let place = ChatNewsStore.Place(roomID: Self.room, root: "$1005")
+        server.failures["replies"] = URLError(.networkConnectionLost)
+        await loader.want(place)
+        XCTAssertEqual(told, 1)
+        XCTAssertNil(newCount(1005))
+        server.failures = [:]
+        await loader.refresh() // the new try
+        XCTAssertEqual(opening(1005), .firstNew("$2050"))
+        XCTAssertFalse(loader.isIncomplete)
+        await loader.want(place)
+        await loader.want(.init(roomID: Self.room, root: "$1006"))
+        XCTAssertEqual(told, 1, "answered: nothing to ask again")
+    }
+
+    func testAfterSignOutAnOpenedThreadIsNotAskedAgain() async {
+        let loader = await shown()
+        loader.leftOpen = { XCTFail("signed out") }
+        server.failures["replies"] = URLError(.networkConnectionLost)
+        loader.stop()
+        await loader.want(.init(roomID: Self.room, root: "$1005"))
+    }
 }

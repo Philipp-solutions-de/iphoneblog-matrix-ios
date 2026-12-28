@@ -295,8 +295,16 @@ runs once the channel shows messages, one page and then older ones as far back a
 scrolls (at most 20 pages per start), again after 5 minutes for the news and after a day in
 full; never per message. A page is about 1 KB per thread, a sixth of that compressed. The list
 is kept on the device per account (without a connection the count is the last known one) and
-forgotten at sign-out. Cards that come late leave the reader's top message where it is
-(`ChatJump.keepPlaces`). Unread is what
+forgotten at sign-out. Cards that come late leave the reader's top message where it is, like
+every other row that changes its height, comes or goes (`Shim/ChatPlace.swift`): the timeline's
+table looks after each layout whether the message has moved, and puts the list back before a frame
+shows it, at most four times per layout. It holds nothing at the newest messages, while the list
+moves, and while a jump holds its own message. Every change of the rows goes through
+`ChatPlace.rowsChange`; a change made past it is taken for a move by the reader. A new message slides
+in only at the newest messages: while a place is held the table would slide rows that come on screen
+over the ones that stand (ios#566). One case is left
+as it is: nothing is held within 80 points of the end, so when a banner or the composer moves the
+end away and a row changes in the very same turn, that one change can still move the reader. Unread is what
 this account's read receipts leave unread, on any device and on the web (`ReadState`,
 hub#54): opening a thread reads nothing by itself, the receipts its timeline sends for the
 replies on screen do. Never "opened on this device", which the web cannot see. The receipts
@@ -407,6 +415,32 @@ one waits while a thread mention in the room is unread, because it would mark th
 does not take the server's counts instead: they follow push rules, and the app turns
 `.m.rule.message` off for members who want no message pushes.
 
+**An invitation does not count as something new** (ios#571). For Synapse it is a notification of
+the room, and in a room this account never read, the push's number and, once summed, the room's
+own count hold it. The app leaves one private unthreaded receipt on this account's join
+(`InviteReceipts`), where Synapse starts to count in a room without one and where the marks start
+too, so nothing after the join is read. It goes out once per room, after the marks' first requests.
+Synapse says what came before the join only with a timeline event, not with the room's state: with
+more posts since than the marks load first, one `/context` request asks for it.
+Where posts came before it, a second one follows after Synapse's next summing: Synapse keeps the
+count it gave out until the room's next post or receipt. While the app is closed after the join, the
+icon keeps the push's number until the app has run once.
+
+**A new name or picture is not a join** (ios#599). Both are member events, and nothing from before the
+join counts as new. Synapse says what was before such an event only for one of the timeline; for an
+older one, from the room's state, just that something was (`replaces_state` without `prev_content`).
+`ChatNewsFeed` takes that one for the join for the time being (`wasInvited` nil) and asks (`/context`,
+which does say it) only where the answer decides something: not everything up to that event is read.
+The answer never changes, so the device keeps it per member event (`chatkit.joins`) until sign-out.
+
+**"Keine Verbindung" stands above the input field** (ios#610). In a room, a thread and an article's
+discussion the banner is part of the composer's block (`ChatComposerNoticePlace`,
+`Vendor/ElementX/Shim/ChatComposerNotice.swift`), whose measured height is the timeline's bottom inset: the
+newest message stays in sight above it, and the text of a reader further up does not move. A post under the banner is not on screen and
+stays new; when the banner goes, `ChatVisit` looks again. The banner never slides: on its way in "Nochmal" passed over the
+send button and took its tap. The app hands the view in (`ChatComposerNotice.view`); while such a field is on screen `MainView` shows no banner above the tab
+bar. On the iPad a thread beside its room has the banner, the room does not (`chatNoticeIsBeside`).
+
 **The timeline shows no one else's read receipts:** no avatars under the newest message and no
 "Gelesen von" (Philip, 2026-11-20; the website shows none). The app's own receipts go out as
 before, public: Element X ties both to `sharePresence`, so only the display is cut
@@ -423,6 +457,12 @@ keeps the message and switches its room's sending off, for every later message t
 switches it on again. `SendQueueKeeper` does so when the network or the app is back or the sync has run
 for two seconds, at every start, with the next message, and else after 2, 4, 8 … 60 s. Until then the
 message shows as being sent, not as sent. One the server refused is not tried again (ios#606).
+
+**A message the server refuses says so.** Element X's failure sign sits in the bubble our rows do not
+have, so a refused message looked sent. The row shows "Senden fehlgeschlagen" under it
+(`ChatSendFailedMark`); a tap opens Element X's own choice, "Erneut versuchen" and "Nachricht
+entfernen", and a refused reply is not in the thread's number (ios#530). The choice gives the reason in our
+words, never the server's: those go to the log (`ChatSendFailure.explain`).
 
 **An emoji by its code.** After ":" and two small letters the composer's ＠ list offers up to six
 emoji; a whole code, `:sweat_smile:`, becomes its emoji at the typed closing colon (hub#147). The rules
@@ -482,9 +522,18 @@ Under Ich › Mitteilungen each #one room has "Alle / Nur Erwähnungen / Aus" as
 for replies in threads one takes part in need thread subscriptions (MSC4306), experimental and
 off on the server.
 
-**No direct messages.** The app offers no way to start one (a tap on a person opens nothing),
-and direct rooms stay out of #one, Threads and Für dich; the server refuses to create
-them (Thorsten, 2026-11-16).
+**Direct messages** (hub#234, "Erst fragen"; `App/Sources/DirectMessages`). A member asks another one
+with one sentence from their profile: an ordinary Matrix invitation, the sentence its reason, whose room's
+creation event the server marks. Only a yes makes it a conversation. A no is hidden on this account's own
+devices (`de.iphoneblog.dm_seen`), never a leave, which the other one would see. They stand under "Direkt" with the requests on top: a tile in #one, in the
+iPad's wide layout a row in the Foyer's sidebar above the rooms (`Router.hasDirects`). Both open the same list, with what a
+row of it opened on top; turning the window moves that from one to the other. A waiting request also puts a dot on the tab, "one"
+or "Foyer". An
+unread conversation also has one row in Für dich, whose number the tile only repeats. They are never in
+Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. Both apps have the feature built in, and
+show nothing of it until the server says it is on for this account; they ask at every start and then once a day. `DIRECT_MESSAGES` in `brand/`
+is a compile condition: a build with "off" has `DirectMessagesOff` in their place, and `scripts/check-release-clean.sh` checks either. Other direct rooms
+stay out of #one, Threads and Für dich.
 
 **One search for blog and #one** (ADR-0010 in the WordPress repository, Thorsten 2026-11-21).
 The magnifier in the Blog tab's bar and on the #one hub opens one search as a sheet:

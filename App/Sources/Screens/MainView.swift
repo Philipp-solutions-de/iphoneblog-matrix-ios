@@ -6,7 +6,6 @@ import SwiftUI
 /// writing starts. Signed in, it opens #one (the iPad's wide layout: the Mediathek), then the tab
 /// the reader chose last (Router.openSignedInLaunch, ios#541).
 struct MainView: View {
-    @ObservedObject private var connection = ConnectionStatus.shared
     /// Unread counts on the tabs in teal, not the system red: red is only for #one
     /// (Theme.swift, the colour rule); with "one" selected they turn red (TabBadgeTint).
     init(router: Router, session: ChatSession?) {
@@ -80,13 +79,14 @@ struct MainView: View {
             }
         }
         // Its unread badges teal everywhere, the one tab's too (Kyrios, 2026-12-05; TabBadgeTint).
-        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.threadsMark)", threadsMarked: router.threadsMark != .none))
+        .background(TabBadgeTint(isOne: isOneTab, counts: "\(router.forYouBadge) \(router.oneDot) \(router.threadsMark)",
+                                 chatMarked: router.threadsMark != .none || router.oneDot))
         // A long press on "Für dich": everything read, while there is something (haptic).
         .background {
             if let session, router.isMember {
                 // Blog, one, (two,) Für dich: the third slot, the fourth with tab two. Wide:
                 // Mediathek, Blog, Foyer, Threads, Für dich (ios#413: on both sizes).
-                TabLongPress(index: router.wide ? Self.forYouSlot + 2 : Self.forYouSlot, title: "Für dich") {
+                TabLongPress(index: Self.forYouSlot + (router.wide ? 2 : 0), title: "Für dich") {
                     guard router.forYouBadge > 0 else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     confirmReadAll = true
@@ -170,19 +170,16 @@ struct MainView: View {
                 .environmentObject(model)
                 .presentationDragIndicator(.visible)
         }
-        // No network or a weak one: said above the tab bar on every tab (phlp, 2026-12-05).
-        .overlay(alignment: .bottom) {
-            ConnectionBanner { ConnectionStatus.shared.retryNow() }
-                .padding(.bottom, 90)
-                .animation(.default, value: connection.state)
-        }
+        // No network or a weak one: said above the tab bar on every tab (phlp, 2026-12-05), in a
+        // room or a thread above the input field instead (ios#610).
+        .overlay(alignment: .bottom) { ConnectionBannerOverTabs(router: router) }
         .overlay(alignment: .bottom) {
             if let notice = router.notice {
                 Text(notice)
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, connection.state == .good ? 90 : 160)
+                    .modifier(ClearOfConnectionBanner(router: router))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task {
                         try? await Task.sleep(for: .seconds(2.5))
@@ -193,7 +190,7 @@ struct MainView: View {
         .animation(.default, value: router.notice)
         // "Raum ist stumm", with "Rückgängig" (ChatSteps.choose), on every tab.
         .overlay(alignment: .bottom) {
-            ChatStepNoticeBar().padding(.bottom, connection.state == .good ? 90 : 160)
+            ChatStepNoticeBar().modifier(ClearOfConnectionBanner(router: router))
         }
         #if DEBUG
         .modifier(ShownToUITests(router: router))
@@ -205,8 +202,8 @@ struct MainView: View {
     /// stands apart at the end. Signed out or without #one: Blog, one, Suche. Never more than 5
     /// (Router.Tab).
     ///
-    /// Wide (an iPad's regular-width window, a member): Mediathek, Blog, Foyer, Threads, Für dich,
-    /// the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
+    /// Wide (an iPad's regular-width window, a member): Mediathek, Blog, Foyer, Threads,
+    /// Für dich, the search loupe, and Ich as the profile button: the web chat's sections plus the Mediathek,
     /// in the system's tab bar at the top, not a sidebar (Thorsten, 2026-12-10).
     private var tabs: some View {
         // Through select(_:): the system sets the selection again when the selected tab is
@@ -225,12 +222,16 @@ struct MainView: View {
             // #one-Mitglieder". Für dich and Ich for members only (Thorsten, 2026-11-16/17).
             // One "#": the big symbol; the label says "one" (Thorsten, 2026-11-20).
             if let session, router.wide {
-                // Foyer has no badge: in portrait its room goes to Threads' mark when there is one,
-                // else "Für dich" had no place in the bar (ios#551).
-                Tab(Self.roomForBadge("Foyer", wide: router.threadsMark == .none), systemImage: "sofa", value: Router.Tab.foyer) {
+                // In portrait the bar has room for one badge before "Für dich", which else had no
+                // place in it (ios#551): the Foyer's or Threads', with both each has half of it. So
+                // the bar stays as wide when one comes.
+                let both = router.oneDot && router.threadsMark != .none
+                Tab(Self.roomForBadge("Foyer", wide: router.oneDot || router.threadsMark == .none, half: both), systemImage: "sofa", value: Router.Tab.foyer) {
                     LazyTab(.foyer, router: router) { FoyerTab(router: router, session: session) }
                 }
-                Tab(Self.roomForBadge("Threads", wide: router.threadsMark != .none), systemImage: "bubble.left.and.text.bubble.right",
+                .badge(Self.badge(router.oneDot ? .dot : .none))
+                .accessibilityLabel(NewsMark.spoken("Foyer", router.oneDot ? .dot : .none))
+                Tab(Self.roomForBadge("Threads", wide: router.threadsMark != .none, half: both), systemImage: "bubble.left.and.text.bubble.right",
                     value: Router.Tab.threads) {
                     LazyTab(.threads, router: router) { ThreadsTab(router: router, session: session) }
                 }
@@ -240,6 +241,7 @@ struct MainView: View {
                 Tab("one", systemImage: "number", value: Router.Tab.chat) {
                     LazyTab(.chat, router: router) { OneChatGate(router: router, session: session) }
                 }
+                .badge(Self.badge(router.oneDot ? .dot : .none))
             }
             if let session, router.isMember {
                 Tab(Self.roomForBadge("Für dich", wide: router.wide), systemImage: "bell", value: Router.Tab.forYou) {
@@ -308,9 +310,9 @@ struct MainView: View {
 
     /// The iPad's top tab bar pins a badge to its label's corner, where it touches the next tab;
     /// it has no setting for the room. An en space after the title gives the pill that room
-    /// (Thorsten, 2026-12-10). VoiceOver reads past it.
-    static func roomForBadge(_ title: String, wide: Bool) -> String {
-        wide ? title + "\u{2002}" : title
+    /// (Thorsten, 2026-12-10), a four-per-em space half of it. VoiceOver reads past it.
+    static func roomForBadge(_ title: String, wide: Bool, half: Bool = false) -> String {
+        !wide ? title : title + (half ? "\u{2005}" : "\u{2002}")
     }
 
     /// The room the search was opened from: #one's room on screen when the search tab came from
@@ -354,13 +356,23 @@ struct MainView: View {
 private struct ShownToUITests: ViewModifier {
     @ObservedObject var router: Router
 
+    /// "Direkt" and the dot on "one" (the iPad's Foyer), only while there is one of them.
+    private var direct: String {
+        let mark = switch router.directMark {
+        case .none: ""
+        case .dot: " direct=dot"
+        case .mentions(let count, _): " direct=\(count)"
+        }
+        return mark + (router.oneDot ? " one=dot" : "")
+    }
+
     func body(content: Content) -> some View {
         content
             // Für dich's badge and the number written on the icon: iOS 26's tab bar does not
             // expose them (IPHONEBLOG_EXPOSE_BADGES=1).
             .overlay(alignment: .topLeading) {
                 if TestSwitches.isOn("IPHONEBLOG_EXPOSE_BADGES") {
-                    Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)")
+                    Text("foryou=\(router.forYouBadge) icon=\(router.iconBadge)\(direct)")
                         .font(.system(size: 1)).opacity(0.02)
                         .accessibilityIdentifier("debug.badges")
                 }

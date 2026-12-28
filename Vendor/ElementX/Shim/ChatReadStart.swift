@@ -195,7 +195,9 @@ public final class ChatReadStart: @unchecked Sendable {
     @MainActor
     private static func lookUp(client: Client, roomID: String, ownUserID: String) async -> Start {
         await ChatReads.refresh(roomID: roomID, root: nil)
-        guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else { return await known(roomID: roomID, root: nil) }
+        guard let eventID = ChatReads.readEvent(roomID: roomID, root: nil) else {
+            return await known(roomID: roomID, root: nil)
+        }
         guard let after = await eventsAfter(client: client, roomID: roomID, eventID: eventID) else { return .notFound }
         if let start = found(firstUnread(after: after, ownUserID: ownUserID), known: ChatNewsStore.shared.opening(roomID: roomID, root: nil)) { return start }
         return await known(roomID: roomID, root: nil)
@@ -209,15 +211,17 @@ public final class ChatReadStart: @unchecked Sendable {
 
     /// Without a receipt (nothing read here yet, or only by writing) the marks alone can tell; just
     /// after a launch they are still on their way.
+    /// - Parameter hasNews: the server has named new posts. "Nothing new" from before the app was away is
+    ///   old then, and the marks are waited for.
     @MainActor
-    static func known(roomID: String, root: String?) async -> Start {
+    static func known(roomID: String, root: String?, hasNews: Bool = false) async -> Start {
         while !Task.isCancelled {
             ChatNewsStore.shared.complete(.init(roomID: roomID, root: root)) // asks once
             switch ChatNewsStore.shared.opening(roomID: roomID, root: root) {
             case .firstNew(let eventID): return .at(eventID)
-            case .end: return .end
+            case .end where !hasNews || !ChatNewsStore.shared.isBehind: return .end
             case .endReadingNothing: return .notFound
-            case .loading, nil: try? await Task.sleep(for: .milliseconds(100))
+            case .end, .loading, nil: try? await Task.sleep(for: .milliseconds(100))
             }
         }
         return .notFound

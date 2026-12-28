@@ -23,6 +23,15 @@
      @CancellableTask private var particleEffectTask: Task<Void, Never>?
      
      private let reactionEffectsStartDate = Date()
+@@ -106,7 +111,7 @@
+                                                        ownUserID: roomProxy.ownUserID,
+                                                        hideTimelineMedia: hideTimelineMedia,
+                                                        isViewSourceEnabled: userSettings.app.viewSourceEnabled,
+-                                                       areThreadsEnabled: userSettings.app.threadsEnabled,
++                                                       areThreadsEnabled: userSettings.app.threadsEnabled && ChatConversations.hasThreads(roomProxy.id), // iphoneblog: hub#234
+                                                        linkPreviewsEnabled: userSettings.app.linkPreviewsEnabled,
+                                                        jumpToReadMarkerEnabled: userSettings.app.jumpToReadMarkerEnabled,
+                                                        hasPredecessor: roomProxy.predecessorRoom != nil,
 @@ -118,7 +123,9 @@
                     mediaProvider: userSession.mediaProvider,
                     contentScannerService: userSession.contentScannerService)
@@ -61,12 +70,10 @@
              
              if case .eventNotFound = error {
                  displayErrorToast(L10n.errorMessageNotFound)
-@@ -313,11 +326,33 @@
-     
-     func stopLiveLocationSharing() async {
+@@ -315,9 +328,31 @@
          await userSession.liveLocationService.stopLiveLocation(roomID: roomProxy.id)
-+    }
-+    
+     }
+     
 +    /// The long-press menu's actions for an item, as TimelineView's sheet makes them; nil when
 +    /// the menu would be empty (iphoneblog, #475).
 +    func menuActions(for item: EventBasedTimelineItemProtocol) -> TimelineItemMenuActions? {
@@ -81,8 +88,8 @@
 +                                       timelineKind: state.timelineKind,
 +                                       emojiProvider: state.emojiProvider)
 +            .makeActions()
-     }
-     
++    }
++    
      // MARK: - Private
      
      private func handleTappedOnSenderDetails(sender: TimelineItemSender) {
@@ -143,7 +150,16 @@
                          self.state.bindings.actionMenuInfo = actionMenuInfo
                      }
                  case .showRedactConfirmation(let itemID):
-@@ -584,9 +628,9 @@
+@@ -572,7 +616,7 @@
+     func viewInRoomTimeline(eventID: String) async {
+         switch await roomProxy.loadOrFetchEventDetails(for: eventID) {
+         case .success(let event):
+-            let threadRootEventID: String? = if userSettings.app.threadsEnabled {
++            let threadRootEventID: String? = if state.areThreadsEnabled { // iphoneblog: not in a conversation of two (hub#234)
+                 event.threadRootEventId()
+             } else {
+                 nil
+@@ -584,15 +628,16 @@
      }
      
      private func setupUserSettingsSubscriptions() {
@@ -156,7 +172,14 @@
          
          userSettings.app.viewSourceEnabledPublisher
              .weakAssign(to: \.state.isViewSourceEnabled, on: self)
-@@ -644,47 +688,43 @@
+             .store(in: &cancellables)
+         
+         userSettings.app.threadsEnabledPublisher
++            .map { [roomID = roomProxy.id] in $0 && ChatConversations.hasThreads(roomID) } // iphoneblog: hub#234
+             .weakAssign(to: \.state.areThreadsEnabled, on: self)
+             .store(in: &cancellables)
+         
+@@ -644,47 +689,43 @@
      }
      
      private func paginateBackwards() {
@@ -205,12 +228,12 @@
 +                succeeded = false
              default:
                  break
--            }
--            
--            if state.timelineState.paginationState.forward == .endReached {
--                focusLive()
              }
              
+-            if state.timelineState.paginationState.forward == .endReached {
+-                focusLive()
+-            }
+-            
 -            paginateForwardsTask = nil
 +            // iphoneblog: at the end the table goes live, once the reader stands there (ios#569). Here the
 +            // state mostly came too late, and a reader further up would have been taken to the end.
@@ -220,7 +243,7 @@
          }
      }
      
-@@ -719,6 +759,11 @@
+@@ -719,6 +760,11 @@
      
      private func sendReadReceiptIfNeeded(for lastVisibleItemID: TimelineItemIdentifier) async {
          guard appMediator.appState == .active else { return }
@@ -232,7 +255,17 @@
          
          await timelineController.sendReadReceipt(for: lastVisibleItemID)
      }
-@@ -899,6 +944,7 @@
+@@ -769,7 +815,8 @@
+         
+         if case let .sendingFailed(.unknown(reason)) = eventTimelineItem.properties.deliveryStatus {
+             // A missing target only costs the retry/remove actions, the reason is still worth showing.
+-            displayAlert(.sendingFailed(reason: reason, itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
++            // iphoneblog: in our words, never the server's (ChatSendFailure).
++            displayAlert(.sendingFailed(reason: ChatSendFailure.explain(reason), itemID: itemID, target: timelineController.pendingSendTarget(for: itemID)))
+         } else if case let .sendingFailed(.verifiedUser(failure)) = eventTimelineItem.properties.deliveryStatus {
+             guard let sendHandle = timelineController.sendHandle(for: itemID) else {
+                 MXLog.error("Cannot find send handle for \(itemID).")
+@@ -899,6 +946,7 @@
      // MARK: - Timeline Item Building
      
      private func buildTimelineViews(timelineItems: [RoomTimelineItemProtocol], isSwitchingTimelines: Bool = false) {
@@ -240,7 +273,7 @@
          var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
          
          timelineItems.filter { $0 is RedactedRoomTimelineItem }.forEach { timelineItem in
-@@ -948,6 +994,9 @@
+@@ -948,6 +996,9 @@
              state.timelineState.isSwitchingTimelines = true
          }
          
@@ -250,7 +283,19 @@
          updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
          
          state.timelineState.itemsDictionary = timelineItemsDictionary
-@@ -998,7 +1047,8 @@
+@@ -979,6 +1030,11 @@
+             return false
+         }
+         
++        // iphoneblog: the yes to a request is a line in the middle, so what follows names its sender (hub#234).
++        if [eventTimelineItem, otherEventTimelineItem].contains(where: { ChatConversations.isYes($0.id.eventID, in: roomProxy.id) }) {
++            return false
++        }
++        
+         return eventTimelineItem.sender == otherEventTimelineItem.sender
+             && eventTimelineItem.properties.reactions.isEmpty // Reactions break the grouping.
+             && otherEventTimelineItem.timestamp.timeIntervalSince(eventTimelineItem.timestamp) < 5 * 60 // As does the passage of time.
+@@ -998,7 +1054,8 @@
          let oldDictionary = state.timelineState.itemsDictionary
          guard !oldDictionary.isEmpty,
                !newTimelineItems.isEmpty,
@@ -260,7 +305,7 @@
              return
          }
          
-@@ -1067,12 +1117,17 @@
+@@ -1067,12 +1124,17 @@
          switch pillContext.data.type {
          case let .user(id):
              let isOwnMention = id == state.ownUserID

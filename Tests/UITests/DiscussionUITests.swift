@@ -40,21 +40,21 @@ final class DiscussionUITests: XCTestCase {
         let caption = app.staticTexts["player.caption"]
         XCTAssertFalse(caption.waitForExistence(timeout: 4), "captions over the video although off")
         // The small CC switch top right (2026-12-09).
-        let toggle = openCaptionsMenu(app)
-        XCTAssertEqual(toggle.label, "Untertitel an", "captions are on by default")
+        XCTAssertEqual(captionsSwitch(app)?.label, "Untertitel an", "captions are on by default")
         attach(app, "card-video-captions-off")
         // The screenshot takes seconds, and the controls hide 3 s after the last touch: show
         // them again before the tap, or it lands on the picture and only toggles the controls.
         // A tap can still meet the controls as they fade: then it only toggles them. The label
-        // says whether it reached the switch.
+        // says whether it reached the switch. The tap goes to its place: an element's own tap
+        // ends the test when the controls hide just before it.
         var seen: [String] = []
-        for _ in 0..<3 where openCaptionsMenu(app).label != "Untertitel aus" {
-            let toggle = openCaptionsMenu(app)
-            seen.append("\(toggle.label) hittable=\(toggle.isHittable) at \(toggle.frame.integral)")
-            toggle.tap()
-            seen.append("after tap: \(toggle.exists ? toggle.label : "gone")")
+        for _ in 0..<3 {
+            guard let toggle = captionsSwitch(app), toggle.label != "Untertitel aus" else { break }
+            seen.append("\(toggle.label) at \(toggle.frame.integral)")
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: toggle.frame.midX, dy: toggle.frame.midY)).tap()
         }
-        XCTAssertEqual(openCaptionsMenu(app).label, "Untertitel aus", "the switch did not turn the captions on: \(seen)")
+        XCTAssertEqual(captionsSwitch(app)?.label, "Untertitel aus", "the switch did not turn the captions on: \(seen)")
         XCTAssertTrue(caption.waitForExistence(timeout: 20), "captions on, but none over the video")
         attach(app, "card-video-captions-on")
 
@@ -63,8 +63,7 @@ final class DiscussionUITests: XCTestCase {
         app = try launch(member: false)
         try playCardVideo(app)
         XCTAssertTrue(app.staticTexts["player.caption"].waitForExistence(timeout: 20), "no captions after turning them on before")
-        let again = openCaptionsMenu(app)
-        XCTAssertEqual(again.label, "Untertitel aus", "the captions choice was not kept")
+        XCTAssertEqual(captionsSwitch(app)?.label, "Untertitel aus", "the captions choice was not kept")
 
         app.buttons["discussion.title"].tap()
         XCTAssertTrue(app.staticTexts["discussion.header"].waitForNonExistence(timeout: 10), "the title does not open the article")
@@ -89,6 +88,15 @@ final class DiscussionUITests: XCTestCase {
         }
         XCTFail("no captions switch in the player")
         return item
+    }
+
+    /// The CC switch's label and place, read in one look: the controls can hide between two.
+    private func captionsSwitch(_ app: XCUIApplication) -> XCUIElementSnapshot? {
+        for _ in 0..<3 {
+            if let seen = try? openCaptionsMenu(app).snapshot() { return seen }
+        }
+        XCTFail("the captions switch hid at every look")
+        return nil
     }
 
     private func playCardVideo(_ app: XCUIApplication) throws {

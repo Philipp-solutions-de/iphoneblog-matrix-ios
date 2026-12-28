@@ -118,6 +118,10 @@ public nonisolated struct ChatNews: Sendable {
         /// This account's receipts in the room, public and private, in any order.
         public var receipts: [Receipt]
         public var joined: Date?
+        /// The join's event, and whether an invitation came before it (ios#571). Nil: the server has
+        /// not said. It does for an event of the timeline, not for one of the room's state.
+        public var joinEvent: String?
+        public var wasInvited: Bool? = false
         public var isMarkedUnread: Bool
         public var step: ChatStep
         /// The server's count of its own posts' notifications, without its threads'. Nil: not known yet.

@@ -5,6 +5,8 @@ import XCTest
 final class UnansweredListUITests: XCTestCase {
     /// Every request for a thread's replies: the marks' and the threads list's.
     private let list = "/m.thread?"
+    /// Only what the open thread and the threads list ask, not the marks.
+    private let readersList = "/m.thread?limit=100"
 
     override func setUp() {
         continueAfterFailure = true
@@ -43,6 +45,19 @@ final class UnansweredListUITests: XCTestCase {
     /// The same before any of the new replies is known: they come in under the reader.
     func testAScrollBeforeTheRepliesCameReadsNothing() throws {
         try open("touched before they came", prepare: { $0.delay(self.list, by: 8) }, shown: { _ in }, touch: { app, _ in app.drag(by: 150) })
+    }
+
+    /// The same, and the marks hear of the replies only long after the list has filled them in: until then they
+    /// say that nothing is new, which is no answer (ios#628).
+    func testAScrollWhileTheMarksAreLateReadsNothing() throws {
+        try open("touched before they came, the marks after them", prepare: { $0.delay(self.readersList, by: 8) }, shown: { _ in },
+                 touch: { app, _ in app.drag(by: 150) }, marks: HeldPage(isLate: true))
+    }
+
+    /// The marks hear of them after the finger, but before the list fills them in.
+    func testAScrollWhileTheMarksAreInTimeReadsNothing() throws {
+        try open("touched before they came, the marks before them", prepare: { $0.delay(self.readersList, by: 8) }, shown: { _ in },
+                 touch: { app, _ in app.drag(by: 150) }, marks: HeldPage(isLate: false))
     }
 
     /// The reader goes up and back to the end themselves: that reads all (C31).
@@ -120,8 +135,9 @@ final class UnansweredListUITests: XCTestCase {
     }
 
     /// `count`: 80 are more than a screen shows, and more than one page of the thread.
+    /// `marks`: the second page of what the marks ask for, without which they know none of the replies.
     private func open(_ what: String, staysOpen: Bool = false, count: Int = 80, after: Int = 30, prepare: (CuttableProxy) -> Void, shown: (CuttableProxy) -> Void,
-                      touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false, fromTheFirst: Bool = false) throws {
+                      touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false, fromTheFirst: Bool = false, marks: HeldPage? = nil) throws {
         guard let base = env["IPHONEBLOG_TEST_HOMESERVER"], !base.isEmpty, let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
@@ -161,6 +177,10 @@ final class UnansweredListUITests: XCTestCase {
         for n in 1...count { replies.append(try anna.send("Neu \(n) \(label)", in: room, thread: root)) }
         for n in 0..<after { _ = try anna.send("Danach \(label) \(n)", in: room) }
         prepare(proxy)
+        if let marks {
+            addTeardownBlock { marks.letGo() }
+            marks.hold(on: proxy, server: me, room: room, root: root)
+        }
         app.activate()
         if !staysOpen {
             XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread left Für dich")
@@ -177,12 +197,14 @@ final class UnansweredListUITests: XCTestCase {
         if let touch {
             sleep(3)
             touch(app, proxy)
+            if let marks, !marks.isLate { marks.letGo() }
             sleep(1)
             touched = self.places(app, label)
             places = touched
             note("\(what): after the touch on screen \(range(touched.keys.sorted()))")
         }
-        while Date().timeIntervalSince(tapped) < 25 {
+        var filledIn: Date?
+        while Date().timeIntervalSince(tapped) < (marks?.isLate == true ? 35 : 25) {
             let before = places
             places = self.places(app, label)
             let now = places.keys.sorted()
@@ -191,6 +213,9 @@ final class UnansweredListUITests: XCTestCase {
             }
             if now != last { note("\(what): \(String(format: "%.1f", Date().timeIntervalSince(tapped))) s: on screen \(range(now))") }
             last = now
+            if now.contains(count) { filledIn = filledIn ?? Date() }
+            // The open thread gives its own question 2 s and waits at most 10 s for the marks: the first look is over by then.
+            if let marks, marks.isLate, let filledIn, Date().timeIntervalSince(filledIn) > 8, Date().timeIntervalSince(tapped) > 17 { marks.letGo() }
         }
         if fromTheFirst {
             // Not what lies behind the reply field and the tab bar.
@@ -202,6 +227,7 @@ final class UnansweredListUITests: XCTestCase {
                           "\(what): the first new reply is on screen and stays new")
             sleep(6) // without a question to the app: the trace shows whether the list moves by itself
         }
+        if let marks { checkHeld(marks, what, tapped: tapped, filledIn: filledIn) }
         attach(app, "after 25 s")
         let button = app.buttons["Zum ersten Neuen"].exists
         note("\(what): Zum ersten Neuen \(button ? "is there" : "is not there")")
@@ -245,8 +271,11 @@ final class UnansweredListUITests: XCTestCase {
         if fromTheFirst {
             XCTAssertFalse(button, "\(what): a way to a reply that is on screen")
             XCTAssertLessThan(low, count, "\(what): replies below the screen are read")
-            // The test sees half a row more or less than the app.
-            XCTAssertEqual(low, last.last ?? 0, accuracy: 1, "\(what): on screen \(range(last))")
+            // Not what is on screen at the end: once the app has read, the line "Neu" comes in above the first new
+            // reply and moves the others down. The test sees half a row more or less than the app.
+            let furthest = trace.furthestRest(of: replies, from: app.frame.minY + 100, to: field.minY)
+            note("\(what): the list rested down to Neu \(furthest) with the first new reply in view")
+            XCTAssertEqual(low, furthest, accuracy: 1, "\(what): rested down to Neu \(furthest), at the end on screen \(range(last))")
         }
         XCTAssertTrue(unseen.isEmpty, "\(what): read up to Neu \(low), of these on screen for less than 200 ms of rest: \(named(unseen))")
         if fromTheFirst, low < count {
@@ -259,6 +288,26 @@ final class UnansweredListUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         sleep(2)
         note("\(what): closed again, the row says: \(row.label)")
+    }
+
+    /// The order these tests are about came about. "setup": it did not, and the rest says nothing.
+    private func checkHeld(_ marks: HeldPage, _ what: String, tapped: Date, filledIn: Date?) {
+        func after(_ date: Date?) -> Double? { date?.timeIntervalSince(tapped) }
+        func text(_ time: Double?) -> String { time.map { String(format: "%.1f s", $0) } ?? "never" }
+        let asked = marks.asked.map { $0.timeIntervalSince(tapped) }, went = after(marks.went), came = after(filledIn)
+        note("\(what): from the tap on: the marks' second page asked for at \(asked.map { text($0) }.joined(separator: ", ")), let go at \(text(went)); the replies on screen at \(text(came))")
+        guard let first = asked.first, let went, let came else {
+            return XCTFail("\(what): setup: page asked for \(asked.count) times, let go at \(text(went)), the replies on screen at \(text(came))")
+        }
+        XCTAssertLessThan(first, 0, "\(what): setup: the marks' second page was not on its way at the tap")
+        XCTAssertEqual(asked.filter { $0 < went }.count, 1, "\(what): setup: the marks asked again while the page was held")
+        XCTAssertTrue(marks.isUnchanged, "\(what): setup: the page did not come from the server")
+        if marks.isLate {
+            XCTAssertGreaterThan(went, came + 8, "\(what): setup: the marks were not late")
+        } else {
+            // The list comes 8 s after the tap.
+            XCTAssertLessThan(went, 7.5, "\(what): setup: the marks were not in time")
+        }
     }
 
     private func note(_ text: String) {
@@ -277,8 +326,9 @@ final class UnansweredListUITests: XCTestCase {
         func walk(_ node: XCUIElementSnapshot) {
             if node.frame.minX >= XCUIApplication.threadMinX, node.frame.height > 0, node.frame.height < 160, node.frame.midY > root.frame.minY + 100, node.frame.midY < root.frame.maxY - 80 {
                 for text in [node.label, node.value as? String ?? ""] {
-                    if let match = text.firstMatch(of: #/Neu (\d+) Liste \d+/#), text.contains(label), let number = Int(match.1),
-                       node.frame.height < found[number]?.height ?? .infinity { found[number] = node.frame }
+                    // The text itself, not the stand-in that begins with the sender's name (`RowsOnScreen`).
+                    if let match = text.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: #/Neu (\d+) Liste \d+/#),
+                       text.contains(label), let number = Int(match.1) { found[number] = node.frame }
                 }
             }
             node.children.forEach(walk)
@@ -305,6 +355,56 @@ final class UnansweredListUITests: XCTestCase {
             app.terminate()
         }
         return proxy
+    }
+}
+
+/// The second page of a thread's replies as the marks ask for it, held until the test lets it go; then the
+/// server's own answer to the same request and account.
+private final class HeldPage: @unchecked Sendable {
+    let isLate: Bool
+    private let lock = NSLock(), gate = DispatchSemaphore(value: 0)
+    private var askedAt: [Date] = [], wentAt: Date?, failures = 0
+
+    init(isLate: Bool) { self.isLate = isLate }
+
+    /// Every time it was asked for, each one held, and when it was let go.
+    var asked: [Date] { lock.withLock { askedAt } }
+    var went: Date? { lock.withLock { wentAt } }
+    var isUnchanged: Bool { lock.withLock { failures == 0 } }
+
+    func hold(on proxy: CuttableProxy, server: TestServer, room: String, root: String) {
+        func segment(_ text: String) -> String {
+            text.addingPercentEncoding(withAllowedCharacters: .init(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? text
+        }
+        proxy.answer("/_matrix/client/v1/rooms/\(segment(room))/relations/\(segment(root))/m.thread?dir=b&limit=50&from=") { [self] request in
+            lock.withLock { askedAt.append(Date()) }
+            gate.wait()
+            gate.signal() // for the next one
+            if let json = Self.ask(server, request.path) { return .init(json: json) }
+            lock.withLock { failures += 1 }
+            return .init(status: 500)
+        }
+    }
+
+    func letGo() {
+        lock.withLock {
+            guard wentAt == nil else { return }
+            wentAt = Date()
+            gate.signal()
+        }
+    }
+
+    private static func ask(_ server: TestServer, _ path: String) -> [String: Any]? {
+        guard let url = URL(string: server.base + path) else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(server.token)", forHTTPHeaderField: "Authorization")
+        let done = DispatchSemaphore(value: 0)
+        var json: [String: Any]?
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            if let data, (response as? HTTPURLResponse)?.statusCode == 200 { json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] }
+            done.signal()
+        }.resume()
+        return done.wait(timeout: .now() + 20) == .success ? json : nil
     }
 }
 

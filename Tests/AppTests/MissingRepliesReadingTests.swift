@@ -31,7 +31,7 @@ final class MissingRepliesReadingTests: XCTestCase {
         ChatVisits.shared.close(place)
         ChatMissingReplies.reset()
         ChatThreadActivity.shared.reset()
-        ChatNewsStore.shared.isBehind = false
+        ChatNewsStore.shared.forget()
         ChatKitReadState.current = before
         try await super.tearDown()
     }
@@ -91,7 +91,7 @@ final class MissingRepliesReadingTests: XCTestCase {
         let asked = server.asked
         server.holdsRows = true
         server.answer = .names(1...160)
-        await until("the answer") { self.server.isLoadingRows && self.server.asked >= asked + 2 }
+        await until("the answer") { self.server.isLoadingRows && self.server.asked > asked }
         await rest()
         // On the way there, and not yet looked at.
         moveUpAndBack()
@@ -134,6 +134,59 @@ final class MissingRepliesReadingTests: XCTestCase {
         look()
         tug()
         XCTAssertEqual(read, 0)
+    }
+
+    /// The marks still say "nothing new" from before the app was away. The reader touches the list, then the
+    /// server names 60 new replies, and asked again it is silent (ios#628).
+    func testWhatTheMarksKnewBeforeReadsNothing() async {
+        marksKnowNothingNew()
+        server.answer = .silent
+        server.answersOnce = true
+        open(81...100, at: .end)
+        move(10)
+        server.answer = .names(1...160)
+        await until("the new replies") { self.shown.last == 160 && self.hold == .no }
+        look()
+        XCTAssertEqual(read, 0, "replies nobody has seen")
+        XCTAssertEqual(rule?.arrival, .fallback, "Zum ersten Neuen shows")
+        tug()
+        XCTAssertEqual(read, 0, "a tug reads")
+        upAndBack()
+        XCTAssertEqual(read, 160, "the reader's own way to the end does not read")
+    }
+
+    /// The same with more than the server names at once: the first new one lies before those.
+    func testWhatTheMarksKnewBeforeReadsNothingOfManyMore() async {
+        marksKnowNothingNew()
+        ChatNewsStore.shared.isBehind = true
+        server.answer = .silent
+        open(81...100, at: .end)
+        move(10)
+        server.answer = .names(1...260)
+        await until("the new replies") { self.shown.last == 260 && self.hold == .no }
+        look()
+        XCTAssertEqual(read, 0, "replies nobody has seen")
+        XCTAssertEqual(rule?.arrival, .fallback, "Zum ersten Neuen shows")
+    }
+
+    /// Asked again the server is silent: the answer at hand says where the first new reply is (ios#620).
+    func testOneAnswerIsEnoughToFindTheFirstNewReply() async {
+        server.answersOnce = true
+        server.answer = .names(1...160)
+        open(141...160, at: .notFound)
+        await until("the first new reply") { self.rule?.target == "$101" }
+    }
+
+    /// An answer that comes after a sign-out is not kept for the next account.
+    func testAnAnswerAfterASignOutIsNotKept() async {
+        server.answer = .silent
+        open(141...160, at: .notFound)
+        await until("the question") { self.server.asked > 0 }
+        ChatThreadActivity.shared.reset()
+        server.answer = .names(1...160)
+        await rest()
+        XCTAssertNil(ChatThreadActivity.shared.threads[ChatThreadActivity.key(room, root)])
+        XCTAssertNil(rule?.target)
     }
 
     /// B15: the answer says that nothing is new.
@@ -195,6 +248,20 @@ final class MissingRepliesReadingTests: XCTestCase {
         look()
         upAndBack()
         XCTAssertEqual(read, 160)
+    }
+
+    /// The marks as they were before the app went away: my own reply 100 is the thread's last.
+    private func marksKnowNothingNew() {
+        let time = Int(Reads.date(100).timeIntervalSince1970 * 1000)
+        let mine: [String: Any] = ["event_id": "$100", "type": "m.room.message", "sender": "@me:test", "origin_server_ts": time,
+                                   "content": ["msgtype": "m.text", "body": "Antwort", "m.relates_to": ["rel_type": "m.thread", "event_id": root]]]
+        let member: [String: Any] = ["event_id": "$join", "type": "m.room.member", "sender": "@me:test", "state_key": "@me:test",
+                                     "origin_server_ts": 0, "content": ["membership": "join"]]
+        var feed = ChatNewsFeed(userID: "@me:test")
+        feed.setReadBase(Date(timeIntervalSince1970: 1))
+        _ = feed.sync(["rooms": [room: ["initial": true, "timeline": [mine], "required_state": [member]]]])
+        ChatNewsStore.shared.show(feed, rooms: [room])
+        XCTAssertEqual(ChatNewsStore.shared.opening(roomID: room, root: root), .end)
     }
 
     // MARK: The screen
@@ -268,6 +335,8 @@ private final class Server {
 
     var answer = Answer.names(1...100)
     private(set) var asked = 0
+    /// Asked again, it is silent.
+    var answersOnce = false
     /// The rows of the missing replies are on their way until this is false.
     var holdsRows = false
     private(set) var isLoadingRows = false
@@ -275,6 +344,7 @@ private final class Server {
 
     func list() async -> ChatThreadActivity.Fetched? {
         asked += 1
+        if answersOnce, asked > 1 { answer = .silent }
         while case .silent = answer {
             guard !Task.isCancelled else { return nil }
             try? await Task.sleep(for: .milliseconds(20))

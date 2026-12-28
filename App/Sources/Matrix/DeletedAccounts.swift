@@ -128,15 +128,18 @@ final class DeletedAccountsStore: ObservableObject {
 
     /// Reads `de.iphoneblog.deleted` ("") from every joined room; the union is the list (the
     /// bot writes the same list into each). A room without it answers 404 and adds nothing.
-    func load(session: ChatSession, force: Bool = false) async {
-        if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < Self.maxAge { return }
-        if let loading { await loading.value; return }
+    /// False when no room answered (ios#607): the start asks again.
+    @discardableResult
+    func load(session: ChatSession, force: Bool = false) async -> Bool {
+        if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < Self.maxAge { return true }
+        if let loading { await loading.value; return loadedAt != nil }
         let task = Task { [weak self] in
             guard let data = try? await session.api("GET", "/_matrix/client/v3/joined_rooms"),
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let rooms = json["joined_rooms"] as? [String] else { return }
             var found: Set<String> = []
-            var answered = false
+            // In no room yet: nothing to read, which is an answer too.
+            var answered = rooms.isEmpty
             for room in rooms.prefix(40) {
                 guard let path = Self.statePath(room: room, key: "") else { continue }
                 do {
@@ -155,6 +158,7 @@ final class DeletedAccountsStore: ObservableObject {
         loading = task
         await task.value
         loading = nil
+        return loadedAt != nil
     }
 
     /// The erased replies of a thread (`de.iphoneblog.deleted` with the root as state key),
