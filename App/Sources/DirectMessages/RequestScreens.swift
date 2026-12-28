@@ -82,6 +82,8 @@ struct RequestScreen: View {
             }
         }
         .directTitle("Anfrage", wide: router.wide)
+        // From the list all are seen already; from a notification or a profile only this one.
+        .onChange(of: direct.requests.contains { $0.id == id }, initial: true) { _, isThere in if isThere { direct.markSeen(id) } }
     }
 }
 

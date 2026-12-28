@@ -35,7 +35,8 @@ extension ChatSession {
             name: { [weak self] person in
                 guard let self else { return "" }
                 return await mentions.name(of: person, session: self)
-            }))
+            },
+            openRequests: { open in Task { await RequestPushes.sweep(open: open, shelf: DeliveredPushes()) } }))
         // Blocked in another client too: the marks of that person's messages go (C127).
         ignoredHandle = client.subscribeToIgnoredUsers(listener: IgnoredListener { [weak self] users in
             Task { @MainActor in self?.mentions.setBlocked(Set(users)) }

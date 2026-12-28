@@ -18,6 +18,8 @@ final class DirectMessagesTests: XCTestCase {
     /// What the last sync left on this device of `de.iphoneblog.dm_seen`.
     private var synced = DirectMessagesMarks()
     private var now = Date(timeIntervalSince1970: 10)
+    /// The open requests as told to the notifications.
+    private var named: [Set<String>] = []
 
     override func setUp() async throws { DirectMessages.forget(userID: me) }
     override func tearDown() async throws { DirectMessages.forget(userID: me) }
@@ -27,6 +29,7 @@ final class DirectMessagesTests: XCTestCase {
         model.attach(.init(server: home.server, isMember: { [unowned self] in isMember },
                            otherRooms: { [unowned self] in Set(home.rooms.filter { $0.value.members[me]?.membership == "join" }.keys).subtracting(unlisted) },
                            revision: { [unowned self] in revision }, marks: { [unowned self] in synced }, name: { _ in "Rico" },
+                           openRequests: { [unowned self] in named.append($0) },
                            now: { [unowned self] in now }))
         return model
     }
@@ -118,6 +121,96 @@ final class DirectMessagesTests: XCTestCase {
         XCTAssertTrue(on.isConversation("!g:test"))
         XCTAssertEqual(home.count("/createRoom"), 3)
         XCTAssertEqual(home.bodies("/createRoom").map { $0["room_version"] as? String }, ["none", "none", "none"])
+    }
+
+    /// Turned on while the app was away shows without a restart (ios#656), and going back and forth
+    /// between apps does not ask each time.
+    func testAfterANoTheSwitchIsAskedAgainInFront() async throws {
+        home.onAnswer.0 = 403
+        let model = await looked()
+        XCTAssertFalse(model.isOn)
+        home.onAnswer.0 = 400
+        home.ask("!r:test")
+        for _ in 0..<2 {
+            now += 300
+            model.setInFront(true)
+            model.setInFront(false)
+            await model.look()
+        }
+        XCTAssertEqual(home.count("/createRoom"), 1, "within a quarter of an hour")
+        now += 300
+        model.setInFront(true)
+        try await until("still off") { model.isOn && model.hasNewRequest }
+        XCTAssertEqual(home.count("/createRoom"), 2)
+        now += 3600
+        model.setInFront(false)
+        model.setInFront(true)
+        await model.look()
+        XCTAssertEqual(home.count("/createRoom"), 2, "a yes holds for a day")
+        model.stop()
+    }
+
+    /// A notification leads here: a no is asked about again at once, and the requests in any case.
+    func testANotificationAsksAtOnce() async {
+        home.onAnswer.0 = 403
+        let model = await looked()
+        home.ask("!r:test")
+        XCTAssertNil(model.route(toRequest: "!r:test"))
+        home.onAnswer.0 = 400
+        var hasAnswer = await model.lookNow(isFirst: true)
+        XCTAssertTrue(hasAnswer)
+        XCTAssertEqual(model.route(toRequest: "!r:test"), .requests)
+        home.ask("!s:test", from: "@uma:test")
+        hasAnswer = await model.lookNow(isFirst: true)
+        XCTAssertTrue(hasAnswer)
+        XCTAssertEqual(model.route(toRequest: "!s:test"), .request("!s:test"))
+        XCTAssertEqual(model.route(toRequest: nil), .requests)
+        XCTAssertNil(model.route(toRequest: "!t:test"))
+        XCTAssertEqual(home.count("/createRoom"), 2, "a yes is not asked again")
+        home.offline = true
+        hasAnswer = await model.lookNow(isFirst: true)
+        XCTAssertFalse(hasAnswer)
+        isMember = nil
+        hasAnswer = await model.lookNow(isFirst: true)
+        XCTAssertFalse(hasAnswer, "not known yet")
+        isMember = false
+        hasAnswer = await model.lookNow(isFirst: true)
+        XCTAssertTrue(hasAnswer)
+    }
+
+    /// Opened alone from its notification, only that one is seen.
+    func testOneOfSeveralIsSeenByItself() async {
+        home.ask("!r:test")
+        home.ask("!s:test", from: "@uma:test")
+        let model = await looked()
+        model.markSeen("!r:test")
+        XCTAssertTrue(model.hasNewRequest)
+        model.markSeen("!s:test")
+        XCTAssertFalse(model.hasNewRequest)
+    }
+
+    /// Each way a request ends takes it off the list the notifications go by, and only the server's
+    /// fresh word does: the kept list does not know of one that came while the app was away.
+    func testTheNotificationsGoByTheServersList() async throws {
+        for id in ["!a:test", "!b:test", "!c:test", "!d:test"] { home.ask(id, from: "@\(id.dropFirst().prefix(1)):test") }
+        let model = await looked()
+        XCTAssertEqual(named.last, ["!a:test", "!b:test", "!c:test", "!d:test"])
+        try await model.accept(XCTUnwrap(model.requests.first { $0.id == "!a:test" }))
+        XCTAssertEqual(named.last, ["!b:test", "!c:test", "!d:test"], "accepted")
+        try model.decline(XCTUnwrap(model.requests.first { $0.id == "!b:test" }))
+        XCTAssertEqual(named.last, ["!c:test", "!d:test"], "declined")
+        home.rooms["!c:test"] = nil
+        await model.refresh()
+        XCTAssertEqual(named.last, ["!d:test"], "withdrawn or lapsed")
+        model.setBlocked(["@d:test"])
+        XCTAssertEqual(named.last, [], "blocked")
+        await model.refresh()
+
+        named = []
+        home.offline = true
+        let kept = await looked()
+        XCTAssertTrue(kept.isOn)
+        XCTAssertEqual(named, [], "without an answer nothing is said")
     }
 
     /// A start without an answer keeps the last one, still reads the requests, and asks again.

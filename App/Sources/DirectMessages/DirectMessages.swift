@@ -25,6 +25,8 @@ final class DirectMessages: ObservableObject {
         /// The marks as the last sync left them.
         let marks: () async -> DirectMessagesMarks
         let name: (_ userID: String) async -> String
+        /// The rooms of the open requests, whenever the server's word on them is fresh.
+        var openRequests: (Set<String>) -> Void = { _ in }
         var pause: Duration = .seconds(3)
         var now: () -> Date = { .now }
 
@@ -73,6 +75,8 @@ final class DirectMessages: ObservableObject {
     /// The rooms the answer was asked about. The room list names a new one a moment after the store
     /// that `revision` comes from, so a room that was missing from the question asks once more.
     private var askedRooms: Set<String> = []
+    /// The answer is from since the app came to the front, not one kept from before.
+    private var isFresh = false
     private var nextTry = Date.distantPast
     private var failures = 0
     /// The question whether they are on waits on its own: without an answer to it the last one
@@ -82,6 +86,7 @@ final class DirectMessages: ObservableObject {
     /// The next question for a yes that is still missing.
     private var nextYes = Date.distantPast
     private var asking: Task<Void, Never>?
+    private var askingSwitch: Task<Void, Never>?
     private var looking: Task<Void, Never>?
     private var inFront = false
     private(set) var host: Host?
@@ -110,6 +115,8 @@ final class DirectMessages: ObservableObject {
 
     func setInFront(_ inFront: Bool) {
         self.inFront = inFront && host != nil
+        isFresh = false
+        if self.inFront, limits == nil, let host, let askedAt, host.now().timeIntervalSince(askedAt) >= Self.offLasts { hasAskedHere = false }
         nextTry = .distantPast
         nextSwitch = .distantPast
         nextYes = .distantPast
@@ -147,8 +154,9 @@ final class DirectMessages: ObservableObject {
     // MARK: Looking
 
     /// One look for what is new. The server is asked whether they are on at every start of the app and
-    /// then once a day, so turned on or off shows with the next start at the latest, and for the
-    /// rooms when something moved, at the start, and again after no answer.
+    /// then once a day; after a no also when the app comes back to the front (ios#656), so turned on
+    /// shows without a restart. It is asked for the rooms when something moved, at the start, and again
+    /// after no answer.
     func look() async {
         guard let host else { return }
         guard let isMember = host.isMember() else { return }
@@ -184,13 +192,48 @@ final class DirectMessages: ObservableObject {
     }
 
     private static let switchLasts: TimeInterval = 86_400
+    /// Going back and forth between apps asks no more often than this. The question is a refused
+    /// `createRoom`, and an account has only a few of those in a minute.
+    private static let offLasts: TimeInterval = 15 * 60
 
     private var mustAskSwitch: Bool {
         guard hasAskedHere, let askedAt, let host else { return true }
         return host.now().timeIntervalSince(askedAt) >= Self.switchLasts || host.now() < askedAt
     }
 
+    /// Something led to a room that nobody knows here (RoomFinder): the server says now whether they
+    /// are on, if the last word was no, and what is open. False: it has not answered.
+    func lookNow(isFirst: Bool) async -> Bool {
+        guard isBuiltIn else { return true }
+        guard let host, let isMember = host.isMember() else { return false }
+        guard isMember else { return true }
+        if isFirst, limits == nil { hasAskedHere = false }
+        if mustAskSwitch, isFirst || host.now() >= nextSwitch { await askSwitch() }
+        guard limits != nil else { return hasAskedHere }
+        // An answer on its way may be from before what led here.
+        await asking?.value
+        answeredRevision = nil
+        await refresh()
+        return answeredRevision != nil
+    }
+
+    /// Where an open request is read: alone it is all of "Anfragen". Nil: none, or not this one.
+    func route(toRequest id: String?) -> Router.DirectRoute? {
+        guard let id else { return requests.isEmpty ? nil : .requests }
+        guard requests.contains(where: { $0.id == id }) else { return waiting.contains { $0.id == id } ? .sent(id) : nil }
+        return requests.count == 1 ? .requests : .request(id)
+    }
+
+    /// Those who ask meanwhile share the answer.
     private func askSwitch() async {
+        if let askingSwitch { return await askingSwitch.value }
+        let task = Task { await askForSwitch() }
+        askingSwitch = task
+        await task.value
+        askingSwitch = nil
+    }
+
+    private func askForSwitch() async {
         guard let host else { return }
         let answer = await host.server.isOn()
         guard self.host != nil else { return }
@@ -260,6 +303,7 @@ final class DirectMessages: ObservableObject {
         marks = marks.adding(look.marks).only(Set(look.received.map(\.id)))
         takenBack.formIntersection(look.received.map(\.id))
         failures = 0
+        isFresh = true
         publish()
     }
 
@@ -279,6 +323,7 @@ final class DirectMessages: ObservableObject {
         if ids != conversationIDs { conversationIDs = ids }
         let isNew = requests.contains { !marks.seen.contains($0.id) }
         if isNew != hasNewRequest { hasNewRequest = isNew }
+        if isFresh, isOn { host?.openRequests(Set(requests.map(\.id))) }
         // Also while direct messages are off: receipts there stay private (ReceiptRule).
         if host != nil { SharedStorage.conversations = rooms }
         keep()
@@ -296,6 +341,12 @@ final class DirectMessages: ObservableObject {
     func markSeen() {
         guard hasNewRequest else { return }
         add(.init(seen: Set(requests.map(\.id))))
+    }
+
+    /// One of several, opened by itself from its notification or a profile.
+    func markSeen(_ id: String) {
+        guard !marks.seen.contains(id), requests.contains(where: { $0.id == id }) else { return }
+        add(.init(seen: [id]))
     }
 
     /// Hidden on all of this account's devices and nothing more: leaving the room would tell the

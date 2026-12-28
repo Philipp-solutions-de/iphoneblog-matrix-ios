@@ -15,7 +15,7 @@ struct DirectMessagesServer {
     typealias Call = @MainActor (_ method: String, _ path: String, _ body: Data?) async throws -> (Data, Int)
 
     /// The field in `m.room.create` that only the server can set; its value is the one who was asked.
-    nonisolated static let field = "de.iphoneblog.dm"
+    nonisolated static let field = RequestPush.field
     static let settingsType = "de.iphoneblog.dm_settings"
 
     let userID: String

@@ -76,6 +76,20 @@ fetches the event with the SDK's notification client and writes "Name in #channe
 A tap opens the channel or the thread. Pushes group by thread, or by room outside threads.
 Unencrypted rooms make this simple: no keys to share with the extension.
 
+**A tap never opens another room** (`RoomFinder`, ios#659). A push, a shortcut or a link can lead to
+a room the app does not know: a request, a conversation accepted on another device, a room the
+account has left. The app then asks the server what it is, opens it once that is known, and otherwise
+stays where it is and says so. Before, #one showed its first room, a public one, in its place.
+
+**A push for a request** (`RequestPush`, hub#234) carries `"request": true` beside Sygnal's room and
+event, a fixed text and `mutable-content`, and names nobody. The extension reads the name from this
+account's open invitations; without an answer the push's own text stays. It has no buttons and no
+category. A tap opens the request, after asking again whether direct messages are on if the last word
+was no. The app removes it once the server no longer names the request as open (`RequestPushes`); while
+the app is not running it stays.
+The pusher's default payload says `"de.iphoneblog.requests": 1`: only such a device gets the room in
+this push, since versions before 1.3 open another room. Every start registers the pusher again.
+
 **Buttons under a push** (`PushActions`, `PushActionHandler`): "Antworten" (text input, so the
 Apple Watch answers by dictation in the mirrored push), "👍 Gefällt mir" and "Gelesen"; an
 article from the blog's bot has "Gelesen" only. The extension sets the category, and the

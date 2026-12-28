@@ -17,6 +17,8 @@ final class DirectMessages: ObservableObject {
     func isConversation(_ roomID: String) -> Bool { false }
     func conversations(with people: Set<String>) -> Set<String> { [] }
     func setInFront(_ inFront: Bool) {}
+    func lookNow(isFirst: Bool) async -> Bool { true }
+    func route(toRequest id: String?) -> Router.DirectRoute? { nil }
     func stop() {}
     static func forget(userID: String) { SharedStorage.conversations = [] }
 }
