@@ -491,12 +491,19 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         assertStays(for: 6, "opening at the end for want of a place read what came before") { self.isNew(ids[0], in: room, stage) }
         let button = app.buttons["Zum ersten Neuen"]
         XCTAssertTrue(button.waitForExistence(timeout: 10), "no way to the first new message")
+        XCTAssertFalse(RedDotsRig.isOnScreen(line(1, stage), app), "void: the first new message is on the screen before a tap")
         stage.proxy.restore()
         // The marks ask again a few seconds later; until then the button stays and can be tapped again.
+        // It goes as soon as the message is there, so each round takes one look at it and taps its place:
+        // a question to a button that has just gone ends the test.
+        var taps = 0
         XCTAssertTrue(waitUntil(timeout: 60) {
-            if button.exists, button.isEnabled { button.tap() }
-            return RedDotsRig.isOnScreen(self.line(1, stage), app)
-        }, "the button does not lead to the first new message")
+            if taps > 0, RedDotsRig.isOnScreen(self.line(1, stage), app) { return true }
+            guard let look = try? button.snapshot(), look.isEnabled else { return false }
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: look.frame.midX, dy: look.frame.midY)).tap()
+            taps += 1
+            return false
+        }, "the button does not lead to the first new message, \(taps) taps")
     }
 
     /// "Anfragen" is seen while it is in front, not while a card it opened lies on top.
