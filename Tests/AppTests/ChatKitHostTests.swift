@@ -38,6 +38,8 @@ final class ChatKitHostTests: XCTestCase {
         XCTAssertEqual(ChatKitReads.isOnScreen?("!one", nil), false)
         ChatKitReads.seen?("!one", "$t", "$e", true)
         ChatKitAccount.host?.didOpenRoom(roomID: "!one", isMarkedUnread: true)
+        let typing = await ChatKitAccount.host?.typing(roomID: "!one")
+        XCTAssertEqual(typing, ["@anna:x"])
         ChatKitContacts.share?("@anna:x")
 
         ChatKitThreadNames.shared.load?("!one", "$t")
@@ -152,6 +154,7 @@ final class ChatHostSpy: ChatHost {
         calls.append("didSee \(roomID) \(threadRootEventID ?? "-") \(eventID) \(isPrivate ? "private" : "public")")
     }
     func didOpenRoom(roomID: String, isMarkedUnread: Bool) { calls.append("didOpenRoom \(roomID) \(isMarkedUnread)") }
+    func typing(roomID: String) async -> [String]? { roomID == "!one" ? ["@anna:x"] : nil }
     func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
         calls.append("markRead \(reading) \(roomID) \(newest?.eventID ?? "-")")
     }
