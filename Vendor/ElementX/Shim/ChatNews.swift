@@ -535,17 +535,22 @@ public nonisolated struct ChatNews: Sendable {
 
     /// A thread's first post, seen inside its thread. That says nothing about the posts before it in the
     /// room, and a receipt reads those too: only the room's first new post gets one. While some are
-    /// missing, the first new one known proves nothing.
+    /// missing, or it is not known how far the room is read, nothing is certain and it waits.
     private func seenStart(_ id: String, date: Date?, in room: Room) -> Changes {
-        let post = room.posts.first { $0.id == id }, first = newPosts(root: nil, room.posts, in: room).first
-        let isWhole = !isMissing(nil, in: room)
-        if isWhole, first?.id == id { return Changes(receipts: seen(id, root: nil, in: room).receipts) }
-        guard let date = post?.date ?? date else { return Changes(waits: !isWhole) }
-        // Read already, or never new.
-        guard date > readDate(root: nil, in: room), !isWhole || post == nil else { return Changes() }
+        let index = room.posts.firstIndex { $0.id == id }, isWhole = !isMissing(nil, in: room)
+        guard let date = index.map({ room.posts[$0].date }) ?? date else { return Changes(waits: !isWhole) }
+        let line = line(root: nil, posts: room.posts, in: room)
+        // Read already. The timeline gives whole seconds: until the room knows the post, it can be up to one later.
+        guard line.date < (index == nil ? date + 1 : date) else { return Changes() }
+        let before = (index.map { Array(room.posts[..<$0]) } ?? room.posts.filter { $0.date <= date }).map { state(of: $0, line: line) }
         // An older new post is certain: only the room itself can read this one now.
-        if let first, first.id != id, first.date <= date { return Changes() }
-        return Changes(waits: true)
+        if before.contains(.new) { return Changes() }
+        guard isWhole, let index, !before.contains(.unknown) else { return Changes(waits: true) }
+        return switch state(of: room.posts[index], line: line) {
+        case .new: Changes(receipts: seen(id, root: nil, in: room).receipts)
+        case .unknown: Changes(waits: true)
+        case .read: Changes() // never new
+        }
     }
 
     /// Nil when a receipt covers the post already. Not only to save a request: a second receipt on
