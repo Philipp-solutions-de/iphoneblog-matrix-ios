@@ -124,6 +124,23 @@ struct TestServer {
                       token: token, body: nil)["displayname"] as? String
     }
 
+    /// The name in this user's membership of the room, as the room's members get it. The server
+    /// changes it some time after `setDisplayName` has answered.
+    func memberName(in room: String) throws -> String? {
+        try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/state/m.room.member/\(Self.encode(userID))", method: "GET",
+                      token: token, body: nil)["displayname"] as? String
+    }
+
+    /// Changes the name and returns once the room has it: a message sent after that comes later.
+    func setDisplayName(_ name: String, andWaitIn room: String) throws {
+        try setDisplayName(name)
+        let end = Date().addingTimeInterval(30)
+        while try memberName(in: room) ?? "" != name {
+            guard Date() < end else { return XCTFail("the room did not get the new name") }
+            usleep(100_000)
+        }
+    }
+
     /// "" removes it.
     func setDisplayName(_ name: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/profile/\(Self.encode(userID))/displayname", method: "PUT",

@@ -83,10 +83,11 @@ final class ShownUserIDUITests: XCTestCase {
     /// hub#138: someone without a display name types.
     func testTypingLineShowsNoServerPart() throws {
         let other = try TestServer.signIn(2)
-        defer { other.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
+        // Also after a failure: the server does not tell of someone twice, so the next try saw no line.
+        defer { try? other.setTyping(false, in: room); other.signOut() }
         let name = try other.displayName()
-        try other.setDisplayName("")
+        try other.setDisplayName("", andWaitIn: room)
         addTeardownBlock { try? TestServer.signIn(2).setDisplayName(name ?? "") }
         let localpart = String(other.userID.dropFirst().prefix { $0 != ":" })
         let stamp = "Gleich mehr \(Int(Date().timeIntervalSince1970))"
@@ -102,7 +103,6 @@ final class ShownUserIDUITests: XCTestCase {
         shot(app, "Tippzeile")
         XCTAssertEqual(line.label, "@\(localpart) schreibt…")
         XCTAssertFalse(texts(app, containing: other.userID).firstMatch.exists, "a label shows \(other.userID)")
-        try other.setTyping(false, in: room)
     }
 
     func testMentionListShowsTheIDWithoutTheServer() throws {
