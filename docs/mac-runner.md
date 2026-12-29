@@ -219,11 +219,13 @@ local sessions, which have their own limits.
 
 **CI** takes its slot in the runner's hooks: `setup.sh` installs `simulator-slot.sh` as every
 instance's `/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh` (named in each
-instance's `.env`). Before a job with the id `test` (build.yml's shards) or `perf` the hook waits
+instance's `.env`). Before a job with the id `test` (build.yml's shards), `test-helper`,
+`test-helper-again` (a helper's shard and its fallback) or `perf` the hook waits
 for a free slot and takes it; after the job it shuts the simulator down (with one slot every
 simulator of `ci`, with more only the instance's own) and gives the slot back. "Build" and
 every other job run beside it. The hooks live on the Mac, not in the checkout, so runs started
-from older branches wait too. The job log shows the wait under "Set up runner" ("simulator
+from older branches wait too. A change to `SLOT_JOBS` reaches a Mac only when `setup.sh` installs
+the hooks again; `test-simulator-slot.sh` checks that every job that boots a simulator is in it. The job log shows the wait under "Set up runner" ("simulator
 slot: all 1 held (mbp run … job test); waiting"). The wait counts against the job's
 `timeout-minutes`, so the `test` job's limit (240) only leaves room for it, and the steps that
 can hang carry their own limits (UI tests 90 minutes): v1.0.0-rc2's shard 4 waited 53 minutes on
@@ -294,11 +296,20 @@ added since. The checks: `scripts/test-tests-ran.sh`.
 
 ### A helper Mac's shard
 
+**Off for now (2026-12-29): no whole shard goes to a helper Mac**, whatever `HELPER_SHARDS` says
+(`pick-runner.sh` sends none). On the second trial a helper Mac ran a shard's tests at 3.3 times
+the MacBook Pro's time, slower as it went, and stopped at its 60 minutes after 28 of 122 tests;
+every full run would have waited an hour for the fallback. The jobs below stay, skipped, for a
+small fixed set of tests that a helper Mac may get later (ios#638). What follows describes them.
+
 With the repository variable `HELPER_SHARDS` set to `on` (Thorsten's switch; off otherwise), an
 idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes the
-last shard of a **pull request's** full run on our Macs. Never the build, a TestFlight upload, a
-smoke run, a hosted run, a fork's pull request, or a run of `main`, a tag or the nightly: a helper
-job that hangs in the queue must never hold main's concurrency group.
+last shard of a full run on our Macs: a pull request's, the nightly run's (its own concurrency
+group, `nightly-build-…`) or a hand run's on a branch. Never the build, a TestFlight upload, a
+smoke run, a hosted run, a fork's pull request, a push (`main`, tags, releases), the weekly run,
+or a hand run on `main` (it uploads without waiting for a helper): a helper job that hangs in
+the queue must never hold main's concurrency group. The nightly run's report counts the helper's
+shard like any other.
 
 - **Read rights only.** The shard runs in its own job, "Tests (N/4) on a helper Mac", with the
   test shard's own steps (a YAML alias, not a copy), `permissions: contents: read`, no secrets,
@@ -559,6 +570,25 @@ reads "on" all the time and the Studio never runs CI; it was forced on until 202
 `setup.sh` warns about it. Fix, as Thorsten:
 `/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl game-mode set auto`.
 Log: `/var/log/ci-runner-studio.log`.
+
+**A Mac on pause: `MACS_PAUSED`.** A game in a window is no game to macOS: Game Mode stays off and
+the Studio's runner online (2026-12-28). Then Thorsten sets the repository variable
+`MACS_PAUSED` to the Macs that take no job now, by label (`mac-studio`, or `mbp,mac-studio`);
+only he sets and clears it:
+
+```bash
+gh variable set MACS_PAUSED --body mac-studio -R Philipp-solutions-de/iphoneblog-matrix-ios
+gh variable delete MACS_PAUSED -R Philipp-solutions-de/iphoneblog-matrix-ios
+```
+
+While it is set, `pick-runner.sh` sends no job to a paused Mac and none to the shared
+`[self-hosted, macOS]`, which reaches it too: the build and every shard go to the other Mac by
+its own label and wait there; a helper Mac still takes its shard, and the shard that runs again
+after a helper goes there too (output `ours`). With both Macs paused, the run goes to GitHub. The
+beta never leaves the MacBook Pro for the Mac Studio: with the MacBook Pro paused it goes to
+GitHub's Mac. The iPad nightly run and the isolation check leave a paused Mac out as well.
+Empty or unset: as before. A job already queued for a Mac stays there; the switch counts from the
+next run. Tests: `test-pick-runner.sh`.
 
 ## Runs that merge
 

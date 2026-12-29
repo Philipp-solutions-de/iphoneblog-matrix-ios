@@ -39,5 +39,20 @@ Test Case '-[UITests.B testThree]' passed (1.0 seconds).
 Test Case '-[UITests.B testFour]' passed (1.0 seconds).
 L
 check "a test over its own time limit ran (red), it is no step limit" "All 4 planned UI tests ran." "$tmp/over.log"
+# A test that skips itself (XCTSkip: an iPad's case on an iPhone, a server's case without it) ran
+# to its end; the last one of a shard is not where a limit struck (2026-12-29, PR 674, shard 4).
+cat > "$tmp/skip.log" <<'L'
+Test Case '-[UITests.A testOne]' started.
+Test Case '-[UITests.A testOne]' passed (3.1 seconds).
+Test Case '-[UITests.A testTwo]' started.
+Test Case '-[UITests.A testTwo]' skipped (0.1 seconds).
+Test Case '-[UITests.B testThree]' started.
+Test Case '-[UITests.B testThree]' passed (1.0 seconds).
+Test Case '-[UITests.B testFour]' started.
+Test Case '-[UITests.B testFour]' skipped (0.1 seconds).
+L
+check "skipped tests ran: all ran"           "All 4 planned UI tests ran." "$tmp/skip.log"
+check "and how many skipped themselves"      "2 of them skipped themselves" "$tmp/skip.log"
+if "$here/tests-not-run.py" "$tmp/planned.txt" "$tmp/skip.log" | grep -q "limit struck"; then echo "FAIL a skipped last test is where the limit struck"; fails=$((fails + 1)); else echo "ok   a skipped last test is no limit"; fi
 if (( fails )); then echo "$fails failed"; exit 1; fi
 echo "all passed"

@@ -25,10 +25,15 @@ def main(planned_path, log_path):
     started = [f"UITests/{c}/{t}" for c, t in re.findall(r"Test Case '-\[UITests\.(\w+) (\w+)\]' started", log)]
     # A test over its own time limit ended too (build.sh, TEST_TIME_LIMIT): red, not "not run".
     ended |= {f"UITests/{c}/{t}" for c, t in re.findall(r"Test Case '-\[UITests\.(\w+) (\w+)\]' exceeded execution time allowance", log)}
+    # A test that skips itself (XCTSkip) ran to its end, too: not "not run", and not where a limit struck.
+    skipped = {f"UITests/{c}/{t}" for c, t in re.findall(r"Test Case '-\[UITests\.(\w+) (\w+)\]' skipped", log)}
+    ended |= skipped
     hung = [t for t in started if t not in ended]
     missing = [t for t in planned if t not in ended]
     if not missing:
         print(f"All {len(planned)} planned UI tests ran.")
+        if skipped:
+            print(f"{len(skipped & set(planned))} of them skipped themselves.")
         return
     first = hung[-1] if hung and hung[-1] in missing else None
     rest = [t for t in missing if t != first]

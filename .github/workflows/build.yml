@@ -45,8 +45,9 @@ permissions:
 concurrency:
   # A run of named tests has its own group, so it never cancels another hand run. The weekly run
   # has its own too: in main's group it held every push to main, and so the beta, for as long as
-  # its four shards waited for and ran on GitHub's Mac (2026-12-28: from 14:55 on).
-  group: ${{ inputs.tests == 'only' && 'named-' || '' }}${{ github.event_name == 'schedule' && 'weekly-' || '' }}build-${{ github.ref }}
+  # its four shards waited for and ran on GitHub's Mac (2026-12-28: from 14:55 on). So has the
+  # nightly run: a helper Mac's shard that hangs there must never hold main's pushes.
+  group: ${{ inputs.tests == 'only' && 'named-' || '' }}${{ github.event_name == 'schedule' && 'weekly-' || '' }}${{ inputs.nightly && 'nightly-' || '' }}build-${{ github.ref }}
   # A new push to a branch cancels its older run; on main a merge waits instead, or merges
   # an hour apart cancelled every 2.5-hour main build and nothing reached TestFlight
   # (2026-11-20/21, architecture.md "Build and CI").
@@ -148,6 +149,7 @@ jobs:
           MAC_RUNNER: ${{ vars.MAC_RUNNER }}
           # "on" puts TestFlight on the MacBook Pro again (docs/mac-runner.md, "TestFlight").
           TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
+          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
         run: |
           scripts/mac-runner/pick-runner.sh >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
@@ -317,6 +319,7 @@ jobs:
     outputs:
       matrix: ${{ steps.shards.outputs.matrix }}
       helper: ${{ steps.shards.outputs.helper }}
+      ours: ${{ steps.shards.outputs.ours }}
     permissions:
       contents: read
       actions: read         # ci-release-first.py reads the other runs
@@ -341,9 +344,18 @@ jobs:
           SHARDS: ${{ needs.pick.outputs.shards }}
           # "on": an idle helper Mac takes the last shard of a full run (docs/mac-runner.md,
           # "Helper Macs"); Thorsten's switch, off unless the repository variable says on.
-          # Only on a pull request: a helper job that hangs in the queue must never hold main's
-          # concurrency group (a release, the beta, the nightly run).
-          HELPER: ${{ github.event_name == 'pull_request' && vars.HELPER_SHARDS || '' }}
+          # A pull request, the nightly run (its own concurrency group) or a hand run on a
+          # branch: never a push (main, tags, releases), a tag, or a hand run on main, which
+          # uploads to TestFlight without waiting for a helper. A helper job that hangs in the
+          # queue must never hold main's concurrency group.
+          # A pull request's ref is refs/pull/<n>/merge: only a hand run must be on a branch
+          # (2026-12-28, the first trial run went past the helper; test-helper-jobs.py).
+          HELPER: >-
+            ${{ (github.event_name == 'pull_request' ||
+            (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
+            (inputs.nightly || github.ref != 'refs/heads/main')))
+            && vars.HELPER_SHARDS || '' }}
+          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
@@ -464,9 +476,12 @@ jobs:
       # to 5.1), so 6 minutes there ran out before a single test (2026-12-28, weekly shard 1):
       # 12 there, and one more try after the simulator service is restarted, which is safe on a
       # machine of its own. The Mac Studio's instances share one service: no restart there.
+      # A helper Mac's first job also builds the golden simulator (photo import, about 4 min, and a
+      # settling boot): 6 minutes ran out there before the app was launched (2026-12-28, the first
+      # trial run). 12 there too; the second try stays GitHub's, as it restarts the service.
       - name: The simulator launches the app
         id: launch
-        timeout-minutes: ${{ runner.environment == 'github-hosted' && 12 || 6 }}
+        timeout-minutes: ${{ (runner.environment == 'github-hosted' || matrix.where == 'helper') && 12 || 6 }}
         continue-on-error: ${{ runner.environment == 'github-hosted' }}
         run: scripts/build.sh launch-check
       - name: The simulator launches the app (second try, GitHub's Mac)
@@ -529,7 +544,8 @@ jobs:
 
       # **A red test runs once more, alone** (#638), here at the end of its own job: a rerun of
       # the job could start only once the whole run had ended, hours later on a full run. The
-      # job summary and the run's page then say per test "red alone" or "unsteady". The red
+      # job summary and the run's page then say per test "red alone", "unsteady" or, for a test that
+      # started and gave no result, "aborted, no result". The red
       # step above keeps the job red either way; what may pass is the release gate's decision.
       - name: Red tests, once more alone
         if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.ui.outcome == 'failure') }}
@@ -680,7 +696,8 @@ jobs:
       matrix:
         include:
           - shard: ${{ fromJSON(needs.shards.outputs.helper || '{"include":[{"shard":0}]}').include[0].shard }}
-            runs-on: [self-hosted, macOS]
+            # Our Macs, or the one not paused (MACS_PAUSED): never a paused Mac.
+            runs-on: ${{ fromJSON(needs.shards.outputs.ours || '["self-hosted","macOS"]') }}
             where: again
     env: *shard-env
     permissions:
@@ -736,6 +753,7 @@ jobs:
           REPO: ${{ github.repository }}
           STATUS_TOKEN: ${{ secrets.MAC_RUNNER_STATUS_TOKEN }}
           TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
+          MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
         run: |
           scripts/mac-runner/pick-runner.sh upload >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
           cat reason.txt
@@ -834,7 +852,7 @@ jobs:
 
   report:
     name: Report a red scheduled build
-    needs: [pick, build, shards, test, testflight, testflight-after-tests]
+    needs: [pick, build, shards, test, test-helper-verdict, test-helper-again, testflight, testflight-after-tests]
     # Red or cancelled: a cancelled nightly or weekly run is reported too, unless a newer run of
     # this workflow on the same branch replaced it (the step checks that).
     if: (failure() || cancelled()) && (github.event_name == 'schedule' || inputs.nightly)
@@ -929,7 +947,7 @@ jobs:
 
   close-report:
     name: Close the red-build issue after a green scheduled run
-    needs: [pick, build, shards, test, testflight, testflight-after-tests]
+    needs: [pick, build, shards, test, test-helper-verdict, test-helper-again, testflight, testflight-after-tests]
     # Only a green nightly or weekly run closes it: a green push, pull request or tag run says
     # nothing about the full suite on main. Not success(): a nightly run skips the TestFlight
     # jobs, and success() is false after a skipped job: this one would never run.

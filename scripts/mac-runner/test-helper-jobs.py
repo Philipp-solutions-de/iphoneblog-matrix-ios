@@ -73,6 +73,46 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.yml"))):
 
 if helper_jobs == 0:
     fails.append("no job runs on a helper Mac: the check found nothing to check")
+
+
+def evaluate(expression, event, ref, nightly=False, switch="on"):
+    """The HELPER expression as GitHub evaluates it, for one kind of run: `&&` and `||` give back
+    a value as in JavaScript, which Python's `and` and `or` do too."""
+    code = expression.strip()
+    code = re.sub(r"^\$\{\{|\}\}$", "", code)
+    code = re.sub(r"startsWith\(([^,]+),\s*([^)]+)\)", r"(\1).startswith(\2)", code)
+    code = code.replace("&&", " and ").replace("||", " or ").replace("!=", " != ")
+    names = {"github.event_name": repr(event), "github.ref": repr(ref),
+             "inputs.nightly": repr(nightly), "vars.HELPER_SHARDS": repr(switch)}
+    for name, value in names.items():
+        code = code.replace(name, value)
+    return eval(code, {"__builtins__": {}})
+
+
+# **Which runs may reach a helper** (2026-12-28: the first trial went past it, its pull request's
+# ref is refs/pull/<n>/merge). The expression from build.yml, for each kind of run.
+build = yaml.safe_load(open(os.path.join(root, ".github/workflows/build.yml")))
+helper_env = [step["env"]["HELPER"] for job in build["jobs"].values() for step in job.get("steps", [])
+              if isinstance(step.get("env"), dict) and "HELPER" in step["env"]]
+if len(helper_env) != 1:
+    fails.append(f"build.yml: {len(helper_env)} steps set HELPER, expected one")
+else:
+    for want, event, ref, nightly, what in [
+            ("on", "pull_request", "refs/pull/674/merge", False, "a pull request"),
+            ("on", "workflow_dispatch", "refs/heads/main", True, "the nightly run"),
+            ("on", "workflow_dispatch", "refs/heads/ai/x", False, "a hand run on a branch"),
+            ("", "workflow_dispatch", "refs/heads/main", False, "a hand run on main (it uploads a beta)"),
+            ("", "workflow_dispatch", "refs/tags/v1.3.0", False, "a hand run on a tag"),
+            ("", "push", "refs/heads/main", False, "a push to main"),
+            ("", "push", "refs/tags/v1.3.0", False, "a tag"),
+            ("", "schedule", "refs/heads/main", False, "the weekly run")]:
+        got = evaluate(helper_env[0], event, ref, nightly)
+        if (got or "") != want:
+            fails.append(f"HELPER for {what}: want {want!r}, got {got!r}")
+        else:
+            print(f"ok   HELPER for {what}: {want or 'none'}")
+    if evaluate(helper_env[0], "pull_request", "refs/pull/1/merge", switch="") not in ("", None):
+        fails.append("HELPER for a pull request with the switch off: not empty")
 for f in fails:
     print("FAIL " + f)
 print(f"{helper_jobs} helper job(s) checked, " + ("all passed" if not fails else f"{len(fails)} failed"))

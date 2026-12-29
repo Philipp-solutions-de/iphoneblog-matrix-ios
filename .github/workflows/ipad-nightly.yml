@@ -70,9 +70,15 @@ jobs:
   test:
     name: iPad tests
     needs: due
-    if: needs.due.outputs.run == 'true' && needs.due.outputs.release != 'busy'
-    # Our own Macs, never GitHub's (no hosted fallback): the run waits for a free instance.
-    runs-on: [self-hosted, macOS]
+    # With both Macs paused (MACS_PAUSED, Thorsten's switch) it does not run that night.
+    if: >-
+      needs.due.outputs.run == 'true' && needs.due.outputs.release != 'busy' &&
+      !(contains(vars.MACS_PAUSED, 'mbp') && contains(vars.MACS_PAUSED, 'mac-studio'))
+    # Our own Macs, never GitHub's (no hosted fallback): the run waits for a free instance; a
+    # paused Mac never (the one left by its own label, not the shared one that reaches both).
+    runs-on: >-
+      ${{ fromJSON(contains(vars.MACS_PAUSED, 'mac-studio') && '["self-hosted","mbp"]' ||
+      contains(vars.MACS_PAUSED, 'mbp') && '["self-hosted","mac-studio"]' || '["self-hosted","macOS"]') }}
     # Room for the wait for a simulator slot behind another run's shard (build.yml, "test").
     timeout-minutes: 180
     env:

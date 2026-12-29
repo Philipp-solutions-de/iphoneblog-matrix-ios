@@ -114,7 +114,7 @@ final class ForYouCountedUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 30), "the list has no entry")
         let plain = try rig.anna.send("Danach \(rig.stamp)", in: rig.room)
         proxy.refuse(list)
-        if seconds > 0 { proxy.delay("set_presence=offline", by: seconds) }
+        if seconds > 0 { proxy.delayTheStore(by: seconds) }
         let sent = Date()
         let counted = try rig.anna.send("Gezählt \(rig.stamp)", in: second.id, mention: rig.member.userID)
         XCTAssertTrue(waitUntil(timeout: 120) { self.badges(app) == "foryou=2 icon=2" }, "tab and icon: \(badges(app))")
