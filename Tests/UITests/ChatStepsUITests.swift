@@ -84,11 +84,12 @@ final class ChatStepsUITests: XCTestCase {
         threads.tap()
         let row = row(title, in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread is not listed")
+        XCTAssertTrue(waitUntil(20) { row.label.contains(", 1 neu") }, "the thread is not new to start with: \(row.label)")
         choose("Stumm", in: app) { row.press(forDuration: 1.2) }
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Rückgängig after muting the thread")
         undo.tap()
         XCTAssertTrue(waitUntil(20) { row.exists }, "undone, and the thread is not listed")
-        XCTAssertTrue(waitUntil(20) { RedDotsRig.isMarked(row) }, "undone, and the thread is not new: \(row.label), \(String(describing: row.value))")
+        XCTAssertTrue(waitUntil(20) { row.label.contains(", 1 neu") }, "undone, and the thread is not new: \(row.label)")
         keep(app, "thread-undone")
 
         // A receipt the app sent would be there by now; the account's own receipts, as a fresh sync has them.
