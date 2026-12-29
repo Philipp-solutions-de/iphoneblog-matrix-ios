@@ -195,7 +195,7 @@ final class UnansweredListUITests: XCTestCase {
         guard line.exists else { return }
         sleep(1)
         // A row as tall as the text makes it: its newest reply fills the screen, the line may lie above.
-        for _ in 1...4 where !again.isHittable { app.drag(by: 200) }
+        for _ in 1...4 where again.frame.isEmpty || !again.isHittable { app.drag(by: 200) }
         sleep(1)
         attach(app, "missing replies, largest text, dark")
         XCTAssertTrue(again.isHittable, "\"Nochmal\" cannot be reached")
@@ -218,6 +218,9 @@ final class UnansweredListUITests: XCTestCase {
         guard let base = env["IPHONEBLOG_TEST_HOMESERVER"], !base.isEmpty, let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
+        // A thread left unread by another test makes the app ask for the room's history, and that brings half of
+        // the replies refused here: the line would stand far above.
+        TestServer.startWithAllRead()
         let proxy = try newSession(through: base)
         let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); anna.signOut() }
