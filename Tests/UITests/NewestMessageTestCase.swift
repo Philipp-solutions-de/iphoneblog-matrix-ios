@@ -71,31 +71,32 @@ class NewestMessageTestCase: XCTestCase {
     // MARK: On screen
 
     /// The message stands between the bars, is drawn there, and stays.
+    /// - Parameter besideThread: the room, while a thread stands at its right.
     /// - Returns: how tall its row is.
     @discardableResult
-    func check(_ app: XCUIApplication, _ room: Room, shows number: Int, _ when: String) throws -> CGFloat {
-        func look() -> Look { Look(app, trace.place(of: room.ids[number - 1])) }
+    func check(_ app: XCUIApplication, _ room: Room, shows number: Int, besideThread: Bool = false, _ when: String) throws -> CGFloat {
+        func look() -> Look { Look(app, trace.place(of: room.ids[number - 1]), leftField: besideThread) }
         _ = waitUntil(timeout: 45) { look().isInView }
         sleep(3) // Cards, pictures and the marks come late and can move the list.
         // The picture and the place are of one moment: the list can move in between.
-        var now = look(), picture = app.screenshot().image
+        var now = look(), picture = Self.screen()
         for _ in 0..<5 {
             let after = look()
             if after.visible == now.visible { break }
             now = after
-            picture = app.screenshot().image
+            picture = Self.screen()
         }
-        attach(app, when)
+        keep(picture, when)
         XCTAssertTrue(now.isInView, "\(when): message \(number) is not in view; \(now); arrow \(app.buttons["room.jumpToEnd"].exists); lists: \(trace.lists())")
         let frame = try XCTUnwrap(now.visible)
-        XCTAssertTrue(isDrawn(frame, picture, app), "\(when): message \(number) is said to be at \(frame), but nothing is drawn there; \(now); lists: \(trace.lists())")
+        XCTAssertTrue(isDrawn(frame, picture), "\(when): message \(number) is said to be at \(frame), but nothing is drawn there; \(now); lists: \(trace.lists())")
         return now.height
     }
 
     /// One look at the room. Where the message stands says the app itself, from its drawn layers: of the two
     /// elements that name it, XCUITest gives one 28 points off (`RowsOnScreen`).
     /// Across, it looks above the input field only: on an iPad other lists stand beside the room. Of two
-    /// fields the right one counts, the thread's beside its room.
+    /// fields the right one counts, the thread's beside its room, or the room's with `leftField`.
     private struct Look: CustomStringConvertible {
         /// The part of the message between the room bar and the input field.
         private(set) var visible: CGRect?
@@ -103,13 +104,14 @@ class NewestMessageTestCase: XCTestCase {
         private var top: CGFloat = 0
         private var composer: CGRect?
 
-        init(_ app: XCUIApplication, _ message: ClosedRange<CGFloat>?) {
+        init(_ app: XCUIApplication, _ message: ClosedRange<CGFloat>?, leftField: Bool = false) {
             self.message = message
             guard let root = try? app.snapshot() else { return }
             var field: CGRect?, bar: CGFloat = 0
             func walk(_ node: XCUIElementSnapshot) {
                 if node.identifier == "one.roomBar.back" { bar = max(bar, node.frame.maxY) }
-                if node.elementType == .textView, node.identifier == "room-message_composer", node.frame.minX > field?.minX ?? -1 { field = node.frame }
+                if node.elementType == .textView, node.identifier == "room-message_composer",
+                   field.map({ (node.frame.minX < $0.minX) == leftField }) ?? true { field = node.frame }
                 node.children.forEach(walk)
             }
             walk(root)
@@ -137,10 +139,10 @@ class NewestMessageTestCase: XCTestCase {
 
     /// Text is on the picture there, light on dark or dark on light: a frame alone says what VoiceOver
     /// is told, not what the reader sees.
-    func isDrawn(_ frame: CGRect, _ picture: UIImage, _ app: XCUIApplication) -> Bool {
-        let window = app.windows.firstMatch.frame
-        guard let image = picture.cgImage, window.width > 0 else { return false }
-        let scale = CGFloat(image.width) / window.width
+    func isDrawn(_ frame: CGRect, _ picture: UIImage) -> Bool {
+        guard let image = picture.cgImage else { return false }
+        let screen = UIScreen.main.bounds.size
+        let scale = CGFloat(max(image.width, image.height)) / max(screen.width, screen.height)
         let area = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
         guard let part = image.cropping(to: area) else { return false }
         var grey = [UInt8](repeating: 0, count: part.width * part.height)
@@ -153,5 +155,22 @@ class NewestMessageTestCase: XCTestCase {
         }
         guard drawn, let dark = grey.min(), let light = grey.max() else { return false }
         return Int(light) - Int(dark) > 100
+    }
+
+    /// The screen, not the app: `app.screenshot()` of an iPad on its side is cut off. Upright, so that its
+    /// pixels stand where the elements' frames say.
+    static func screen() -> UIImage {
+        let picture = XCUIScreen.main.screenshot().image
+        guard picture.imageOrientation != .up else { return picture }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = picture.scale
+        return UIGraphicsImageRenderer(size: picture.size, format: format).image { _ in picture.draw(at: .zero) }
+    }
+
+    func keep(_ picture: UIImage, _ name: String) {
+        let shot = XCTAttachment(image: picture)
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 }
