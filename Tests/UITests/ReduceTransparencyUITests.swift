@@ -79,5 +79,9 @@ final class ReduceTransparencyUITests: NewestMessageTestCase {
         let deadline = Date().addingTimeInterval(10)
         while UIAccessibility.isReduceTransparencyEnabled != on, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
         XCTAssertEqual(UIAccessibility.isReduceTransparencyEnabled, on, "Reduce Transparency could not be switched")
+        // The simulator writes it down a little later. Shut down before that, it would start with the old value.
+        guard !on, let home = ProcessInfo.processInfo.environment["SIMULATOR_SHARED_RESOURCES_DIRECTORY"] else { return }
+        let file = home + "/Library/Preferences/com.apple.Accessibility.plist", latest = Date().addingTimeInterval(20)
+        repeat { sleep(1) } while NSDictionary(contentsOfFile: file)?["EnhancedBackgroundContrastEnabled"] as? Bool == true && Date() < latest
     }
 }
