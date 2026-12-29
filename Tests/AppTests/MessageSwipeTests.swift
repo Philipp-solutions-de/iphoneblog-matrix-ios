@@ -23,11 +23,14 @@ final class MessageSwipeTests: XCTestCase {
     }
 
     func testAFullSwipeActs() {
-        // Half the row for one button; two need their width and 40 pt.
-        XCTAssertEqual(MessageSwipeMath.outcome(offset: 200, width: width, reveal: quote), .open)
-        XCTAssertEqual(MessageSwipeMath.outcome(offset: 201, width: width, reveal: quote), .full)
-        XCTAssertEqual(MessageSwipeMath.outcome(offset: both + 39, width: width, reveal: both), .open)
-        XCTAssertEqual(MessageSwipeMath.outcome(offset: both + 40, width: width, reveal: both), .full)
+        // Half the row, for one button and for two.
+        for reveal in [both, quote] {
+            XCTAssertEqual(MessageSwipeMath.outcome(offset: 200, width: width, reveal: reveal), .open)
+            XCTAssertEqual(MessageSwipeMath.outcome(offset: 201, width: width, reveal: reveal), .full)
+        }
+        // On a narrower iPhone two buttons need their width and 40 pt, more than half the row.
+        XCTAssertEqual(MessageSwipeMath.outcome(offset: both + 39, width: 375, reveal: both), .open)
+        XCTAssertEqual(MessageSwipeMath.outcome(offset: both + 40, width: 375, reveal: both), .full)
     }
 
     func testATinySwipeCloses() {
