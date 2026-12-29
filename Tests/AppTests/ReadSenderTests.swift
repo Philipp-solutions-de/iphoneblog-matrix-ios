@@ -37,12 +37,12 @@ final class ReadSenderTests: XCTestCase {
 
     private func at(_ second: Double) -> Date { Date(timeIntervalSince1970: second) }
 
-    /// $10, $20 and $30 in the room, and $31 in $10; `only`: these of them.
-    private func feed(only: Set<Int> = [10, 20, 30, 31]) -> ChatNewsFeed {
+    /// $10, $20 and $30 in the room, and $31 in $10; `only`: these of them. `late`: milliseconds after the second.
+    private func feed(only: Set<Int> = [10, 20, 30, 31], late: Int = 0) -> ChatNewsFeed {
         func event(_ n: Int, in root: Int? = nil) -> [String: Any] {
             var content: [String: Any] = ["body": "x"]
             if let root { content["m.relates_to"] = ["rel_type": "m.thread", "event_id": "$\(root)"] }
-            return ["event_id": "$\(n)", "sender": anna, "type": "m.room.message", "origin_server_ts": n * 1000, "content": content]
+            return ["event_id": "$\(n)", "sender": anna, "type": "m.room.message", "origin_server_ts": n * 1000 + late, "content": content]
         }
         var feed = ChatNewsFeed(userID: me)
         feed.setReadBase(at(5))
@@ -381,6 +381,47 @@ final class ReadSenderTests: XCTestCase {
         await sender.read(.seen("$10", root: nil), roomID: room, date: at(10))
         await sender.marksChanged()
         XCTAssertEqual(sent, ["$10 main"])
+    }
+
+    /// The room is here before the time of the message it is read up to: the first post waits, and what
+    /// comes then decides.
+    func testAFirstPostWaitsForTheTimeOfTheRoomsReceipt() async {
+        for (time, expected) in [(15.0, ["$20 main"]), (5.0, [])] {
+            sent = []
+            state.forgetAll()
+            var feed = feed()
+            _ = feed.sync(["extensions": ["receipts": ["rooms": [room: ["content": ["$x": ["m.read": [me: ["ts": 1000, "thread_id": "main"]]]]]]]]])
+            store.show(feed, rooms: [room])
+            let sender = sender()
+            await sender.read(.seen("$20", root: "$20"), roomID: room, date: at(20))
+            await sender.marksChanged()
+            XCTAssertEqual(sent, [], "nobody knows whether $10 is read")
+            feed.time(at(time), of: "$x")
+            store.show(feed, rooms: [room])
+            await sender.marksChanged()
+            await sender.marksChanged()
+            XCTAssertEqual(sent, expected, "read up to \(time)")
+        }
+    }
+
+    /// The timeline cuts a message's time to the second: written at 10.665, it is seen as from 10. Read up to
+    /// a moment within that second, only the room can say on which side of it the post stands.
+    func testAFirstPostFromTheSecondTheRoomIsReadUpToWaitsForItsExactTime() async {
+        for (read, isKept, expected) in [(10.604, true, ["$10 main"]), (10.9, true, []), (11, false, []), (13, false, [])] {
+            sent = []
+            state.forgetAll()
+            state.sending(roomID: room, thread: .main, upTo: at(read))
+            store.show(feed(only: [10], late: 665), rooms: [])
+            var asked = 0
+            store.wants = { _ in asked += 1 }
+            let sender = sender()
+            await sender.read(.seen("$10", root: "$10"), roomID: room, date: at(10))
+            XCTAssertEqual(asked, isKept ? 1 : 0, "read up to \(read)")
+            store.show(feed(only: [10], late: 665), rooms: [room])
+            await sender.marksChanged()
+            await sender.marksChanged()
+            XCTAssertEqual(sent, expected, "read up to \(read)")
+        }
     }
 
     func testAfterSignOutNoFirstPostIsReadAnyMore() async {
