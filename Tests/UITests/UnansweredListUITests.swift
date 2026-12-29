@@ -205,7 +205,9 @@ final class UnansweredListUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(element.frame.minX, XCUIApplication.threadMinX)
             XCTAssertLessThanOrEqual(element.frame.maxX, app.frame.maxX)
         }
-        XCTAssertFalse(line.frame.intersects(again.frame), "the text and the button lie over each other")
+        // They touch, and a frame is rounded: less than a point is no overlap.
+        let shared = line.frame.intersection(again.frame)
+        XCTAssertTrue(shared.isNull || min(shared.width, shared.height) < 1, "the text \(line.frame) and the button \(again.frame) lie over each other")
         try app.performAccessibilityAudit(for: [.textClipped, .hitRegion, .contrast, .sufficientElementDescription]) { issue in
             // Only this line: the rest of the screen is not what the test is about.
             ![self.missing, "Nochmal"].contains(issue.element?.label ?? "")
