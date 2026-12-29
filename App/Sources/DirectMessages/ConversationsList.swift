@@ -53,11 +53,12 @@ struct ConversationsList: View {
     @ObservedObject var direct: DirectMessages
     @ObservedObject var model: ForYouModel
     let router: Router
-    let startNew: () -> Void
+    /// "Neue Nachricht"; nil while nobody can be found by name.
+    let startNew: (() -> Void)?
     @ObservedObject private var rooms: RoomListModel
     @ObservedObject private var steps = ChatSteps.shared
 
-    init(session: ChatSession, direct: DirectMessages, model: ForYouModel, router: Router, startNew: @escaping () -> Void) {
+    init(session: ChatSession, direct: DirectMessages, model: ForYouModel, router: Router, startNew: (() -> Void)?) {
         self.session = session
         self.direct = direct
         self.model = model
@@ -78,7 +79,7 @@ struct ConversationsList: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 // The Foyer's card has no bar for it.
-                if router.wide {
+                if router.wide, let startNew {
                     NewMessageButton(onCard: true, action: startNew)
                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .trailing)
                         .padding(.horizontal, Theme.Space.page)
@@ -99,9 +100,10 @@ struct ConversationsList: View {
                 ContentUnavailableView {
                     Label("Noch keine Gespräche", systemImage: "bubble.left.and.bubble.right")
                 } description: {
-                    Text("Such jemanden aus #one oder tippe im Chat auf einen Namen. Zuerst schickst du eine Kontaktanfrage.")
+                    Text(startNew == nil ? "Tippe im Chat auf einen Namen, um jemandem eine Kontaktanfrage zu schicken."
+                        : "Such jemanden aus #one oder tippe im Chat auf einen Namen. Zuerst schickst du eine Kontaktanfrage.")
                 } actions: {
-                    Button("Neue Nachricht", action: startNew).accessibilityIdentifier("directs.newEmpty")
+                    if let startNew { Button("Neue Nachricht", action: startNew).accessibilityIdentifier("directs.newEmpty") }
                 }
             }
         }

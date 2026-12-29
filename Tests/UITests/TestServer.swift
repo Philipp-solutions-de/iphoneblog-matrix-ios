@@ -141,6 +141,11 @@ struct TestServer {
         }
     }
 
+    /// The user directory's answer, as this user gets it.
+    func searchPeople(_ body: [String: Any]) throws -> [String: Any] {
+        try Self.call(base, "/_matrix/client/v3/user_directory/search", method: "POST", token: token, body: body)
+    }
+
     /// "" removes it.
     func setDisplayName(_ name: String) throws {
         _ = try Self.call(base, "/_matrix/client/v3/profile/\(Self.encode(userID))/displayname", method: "PUT",

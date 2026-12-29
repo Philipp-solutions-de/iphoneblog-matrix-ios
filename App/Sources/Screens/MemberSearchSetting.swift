@@ -67,7 +67,7 @@ final class MemberSearchSetting: ObservableObject {
     }
 }
 
-/// Ich › Privatsphäre › Mitgliedersuche, for #one members: only they are in it.
+/// Ich › Privatsphäre › Mitgliedersuche, for #one members (only they are in it), where the server heeds it.
 struct MemberSearchRows: View {
     @StateObject private var model: MemberSearchSetting
 

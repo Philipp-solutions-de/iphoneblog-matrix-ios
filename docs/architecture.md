@@ -613,6 +613,11 @@ list, no suggestion and no total. The server answers #one members only, with #on
 be found, the reader, people they blocked, bots, deleted accounts and authors imported from Slack;
 the app leaves out the same people it knows, so a block shows at once. The ＠ suggestions come from
 the room's members and stay as they are.
+**Only where the server says that these rules hold** (`"de.iphoneblog.member_search": true` in its answers):
+without them Matrix's own search would find people who do not want to be found. The app asks at every
+start with a search for nothing (`MemberSearchOffer`) and keeps no answer. Until a clear yes, and after a
+no, an error or an answer it does not know, there is no filter, no switch under Privatsphäre and no "Neue
+Nachricht", and no name goes out. An answer to a search without the word shows nobody and takes all three away.
 A tap opens the profile. "In der Mitgliedersuche erscheinen" under Ich › Privatsphäre is the
 account data entry `de.iphoneblog.member_search`, `{"listed": false}`; no entry means listed
 (`MemberSearchSetting`). The app only writes it, the server enforces it.

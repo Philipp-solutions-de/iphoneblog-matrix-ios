@@ -415,6 +415,9 @@ final class Router: ObservableObject {
         }
     }
 
+    /// The chat server offers this member the search for people (MemberSearchOffer).
+    @Published var hasMemberSearch = false
+
     private var openedWide = false
 
     /// What the Foyer's sidebar has open: a room, or "Direkt" above them (hub#234).
@@ -1091,6 +1094,7 @@ final class Router: ObservableObject {
         showMe = false
         forYouBadge = 0
         hasDirects = false
+        hasMemberSearch = false
         directMark = .none
         oneDot = false
         isConversation = { _ in false }

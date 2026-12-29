@@ -10,17 +10,22 @@ import SwiftUI
 /// Behind the tile "Direkt" and the Foyer's row.
 struct DirectsScreen: View {
     let session: ChatSession
-    let router: Router
+    @ObservedObject var router: Router
     @State private var startsNew = false
 
     var body: some View {
-        ConversationsList(session: session, direct: session.directMessages, model: session.forYou, router: router) { startsNew = true }
+        // "Neue Nachricht" finds people with the member search: without it there is none.
+        ConversationsList(session: session, direct: session.directMessages, model: session.forYou, router: router,
+                          startNew: router.hasMemberSearch ? { startsNew = true } : nil)
             .background(Theme.background)
             .navigationTitle("Direkt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { NewMessageButton { startsNew = true } }
+                if router.hasMemberSearch {
+                    ToolbarItem(placement: .topBarTrailing) { NewMessageButton { startsNew = true } }
+                }
             }
+            .onChange(of: router.hasMemberSearch) { if !router.hasMemberSearch { startsNew = false } }
             .sheet(isPresented: $startsNew) { NewMessageSheet(session: session, direct: session.directMessages, router: router) }
     }
 }

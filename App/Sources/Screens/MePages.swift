@@ -128,7 +128,7 @@ struct MePageView: View {
                     #endif
                     ShowActiveRows(active: session.activePeople)
                     ReceiveContactsRows(session: session)
-                    if router.isMember { MemberSearchRows(session: session) }
+                    if router.hasMemberSearch { MemberSearchRows(session: session) }
                 case .account: account
                 case .about: about
                 }
