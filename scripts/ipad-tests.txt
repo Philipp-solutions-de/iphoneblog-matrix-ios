@@ -105,3 +105,6 @@ ActivePeopleUITests/testWhereTheServerSaysNoThereIsNothing
 # A member finds another by name in the search, and can leave that search (hub#206)
 SiteSearchUITests/testAMemberFindsAnotherByName
 SiteSearchUITests/testAMemberLeavesTheMemberSearch
+
+# "Neue Nachricht" under "Direkt": find someone, ask, and the conversation there is opens (hub#241)
+NewMessageUITests/testANewMessageAsksFirstAndThenOpensTheConversation

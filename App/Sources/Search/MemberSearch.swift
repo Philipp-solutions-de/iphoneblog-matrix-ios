@@ -129,6 +129,16 @@ struct MemberHitRow: View {
     }
 }
 
+struct MemberSearchMore: View {
+    var body: some View {
+        Text("Es gibt noch mehr. Schreib mehr vom Namen.")
+            .font(.system(size: 14)).foregroundStyle(Theme.ink3)
+            .frame(maxWidth: .infinity)
+            .listRowSeparator(.hidden)
+            .accessibilityIdentifier("member-search.more")
+    }
+}
+
 /// The filter "Mitglieder" without a hit.
 struct MemberSearchStatus: View {
     @ObservedObject var model: SiteSearchModel

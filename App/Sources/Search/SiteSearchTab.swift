@@ -155,13 +155,7 @@ struct SiteSearchResultsList: View {
                 MemberHitRow(hit: hit) { openMember(hit.id) }
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             }
-            if model.members.hasMore {
-                Text("Es gibt noch mehr. Schreib mehr vom Namen.")
-                    .font(.system(size: 14)).foregroundStyle(Theme.ink3)
-                    .frame(maxWidth: .infinity)
-                    .listRowSeparator(.hidden)
-                    .accessibilityIdentifier("member-search.more")
-            }
+            if model.members.hasMore { MemberSearchMore() }
             if model.loadingMore {
                 ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
             }
