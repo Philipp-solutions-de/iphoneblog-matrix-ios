@@ -9,6 +9,7 @@ final class DraftUITests: XCTestCase {
     }
 
     private func openRoom() throws -> XCUIApplication {
+        try XCTSkipIf(RedDotsRig.isPad, "the way back in the room's bar is the iPhone's")
         guard env["IPHONEBLOG_TEST_HOMESERVER"] != nil, env["IPHONEBLOG_TEST_USER"] != nil else {
             throw XCTSkip("no test homeserver configured")
         }

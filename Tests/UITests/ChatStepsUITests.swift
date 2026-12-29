@@ -196,6 +196,8 @@ final class ChatStepsUITests: XCTestCase {
     // MARK: Helpers
 
     private func hub(arguments: [String] = TestApp.german) throws -> (XCUIApplication, (id: String, name: String, root: String, thread: String)) {
+        // The iPad has the Foyer's rows instead (MediathekUITests/testTheFoyerRowsSwipeSetsTheRoomsStep).
+        try XCTSkipIf(RedDotsRig.isPad, "the hub's tiles are the iPhone's")
         let me = try TestServer.signIn(1)
         addTeardownBlock { me.signOut() }
         let id = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
