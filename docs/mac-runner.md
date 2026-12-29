@@ -130,7 +130,9 @@ own golden simulator beside the instance's iPhone. Slots 21:47, 00:47 and 03:47 
 after nightly.yml's. `scripts/ci-ipad-due.py` skips a slot when the iPad tests passed on `main`'s
 commit or ran in the last 20 hours; the run is green then, and a notice on its page names the
 reason. It asks for the job "iPad tests" and not for the run's result, because a slot that skips
-is a green run too. Its tests: `scripts/test-ci-ipad-due.sh`. A red scheduled run opens or updates
+is a green run too, and the job counts only once its step "UI tests on the iPad" ended (passed or
+failed) or while it still runs: a job that broke off before, in the build or with a Mac that lost
+GitHub, tested nothing, and the next slot runs. Its tests: `scripts/test-ci-ipad-due.sh`. A red scheduled run opens or updates
 one issue labelled `ipad-failure`, which names the failed step or says that no Mac took the job.
 The job's summary gives its Mac time.
 

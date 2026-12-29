@@ -6,6 +6,10 @@ A scheduled slot skips only when the job "iPad tests" of another run on main
   - passed on main's present commit, or
   - started in the last 20 hours: one run a day at most.
 
+**Only a job that tested counts.** A job that broke off before its step "UI tests on the iPad"
+ended (the Mac lost GitHub while building, on 2026-12-29) tested nothing: the next slot runs. A
+job still running counts, and so does one whose tests ended red: its issue is open.
+
 **The job counts, not the run.** A slot that skips ends as a green run too. Counting green runs,
 each skipped slot made the next one skip, and from 2026-12-18 to 2026-12-25 none of 24 scheduled
 runs tested anything. A hand start always runs. Any API error counts as due: a skip needs proof.
@@ -24,6 +28,7 @@ from datetime import datetime, timezone
 API = "https://api.github.com"
 WORKFLOW = "ipad-nightly.yml"
 JOB = "iPad tests"
+STEP = "UI tests on the iPad"
 HOURS = 20
 
 
@@ -48,10 +53,21 @@ def epoch(stamp):
     return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
 
+def tested(job):
+    """Still running, or its test step ended, passed or failed. A job that broke off before (a
+    build that failed, a Mac that lost GitHub) tested nothing."""
+    if job["conclusion"] is None:
+        return True
+    step = next((s for s in job.get("steps") or [] if s["name"] == STEP), None)
+    return step is not None and step["conclusion"] in ("success", "failure")
+
+
 def test_job(run):
-    """The run's "iPad tests" job if it ran or still may, None if it was skipped or cancelled."""
+    """The run's "iPad tests" job if it tested or still may, None if it was skipped, cancelled or
+    broke off before its tests."""
     jobs = get(f"actions/runs/{run['id']}/jobs?per_page=30", f"jobs-{run['id']}.json")["jobs"]
-    return next((j for j in jobs if j["name"] == JOB and j["conclusion"] not in ("skipped", "cancelled")), None)
+    return next((j for j in jobs if j["name"] == JOB and j["conclusion"] not in ("skipped", "cancelled")
+                 and tested(j)), None)
 
 
 def reason_to_skip():
