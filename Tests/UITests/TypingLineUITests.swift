@@ -4,8 +4,9 @@ import XCTest
 final class TypingLineUITests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
 
+    /// With a name: once the line has shown, it keeps its place with an invisible "schreibt…".
     private func line(_ app: XCUIApplication) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'schreibt…'")).firstMatch
+        app.staticTexts.matching(NSPredicate(format: "label MATCHES '.*\\\\S +schreibt…'")).firstMatch
     }
 
     /// The line stands below the newest message, and a room with news opens above that.
@@ -68,7 +69,7 @@ final class TypingLineUITests: XCTestCase {
         try anna.setTyping(true, in: room)
         XCTAssertTrue(line(app).waitForExistence(timeout: 30), "no typing line")
         try anna.setTyping(false, in: room)
-        XCTAssertTrue(line(app).waitForNonExistence(timeout: 15))
+        XCTAssertTrue(line(app).waitForNonExistence(timeout: 15), "the line stays after the typing ended")
 
         let new = "Neu \(Int(Date().timeIntervalSince1970))"
         try anna.setDisplayName(new, andWaitIn: room)
