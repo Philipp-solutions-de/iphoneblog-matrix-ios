@@ -101,3 +101,7 @@ DirectMessagesUITests/testASwipeFromTheCardsEdgeLeadsBackToTheList
 ActivePeopleUITests/testTheDotComesAndGoesAndNothingMoves
 ActivePeopleUITests/testOnThePersonsCard
 ActivePeopleUITests/testWhereTheServerSaysNoThereIsNothing
+
+# A member finds another by name in the search, and can leave that search (hub#206)
+SiteSearchUITests/testAMemberFindsAnotherByName
+SiteSearchUITests/testAMemberLeavesTheMemberSearch

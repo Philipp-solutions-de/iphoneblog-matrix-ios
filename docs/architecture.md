@@ -578,7 +578,7 @@ server decides from the token what the reader may see, the app keeps no rights o
 searches as you type, 120 ms after the last keystroke, from two letters; a new keystroke
 cancels the request in flight and drops its answer (`SiteSearchModel`). One mixed list in the
 server's order, each hit with its type badge (coral only for #one, the colour rule), and the
-chips Alle · Beiträge · Videos · Links · Chat with the server's counts; Chat holds the Blog's
+chips Alle · Beiträge · Medien · Links · Foyer with the server's counts; Foyer holds the Blog's
 discussions too. The snippet's `<mark>` becomes teal semibold text; the answer is decoded and
 every row's text built off the main thread, so scrolling only lays out (`SiteSearchPage.prepare`,
 `testScrollSearch`). A 401 refreshes the token once, then searches as anonymous. A tap closes
@@ -591,6 +591,17 @@ a link as `LinkOpener` says. The sheet keeps its query and hits for the next tim
 matches in its group (`more`). In Alle a post merged with its own video and discussion carries
 two teal lines, "Im Video ab 12:34" and "3 Antworten in der Diskussion"; each opens like a video
 or discussion hit, the discussion by the article's root (`discussion.thread_root`).
+
+**Mitglieder, the search's second chip** (hub#206; second so that every iPhone shows it unscrolled): a #one member finds another by name, from three
+letters on, 300 ms after the last keystroke. It asks the chat server's user directory
+(`POST /_matrix/client/v3/user_directory/search`, `MemberSearch`), not the search API. There is no
+list, no suggestion and no total. The server answers #one members only, with #one members only, and leaves out who does not want to
+be found, the reader, people they blocked, bots, deleted accounts and authors imported from Slack;
+the app leaves out the same people it knows, so a block shows at once. The ＠ suggestions come from
+the room's members and stay as they are.
+A tap opens the profile. "In der Mitgliedersuche erscheinen" under Ich › Privatsphäre is the
+account data entry `de.iphoneblog.member_search`, `{"listed": false}`; no entry means listed
+(`MemberSearchSetting`). The app only writes it, the server enforces it.
 
 **Search in a room is Matrix's own.** The magnifier in the open room sends `POST /_matrix/client/v3/search`
 (room_events, in every #one room or, with the chip, only the open one; newest first,

@@ -103,7 +103,9 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
 /// from Slack are chat in the community's rooms, so Foyer finds them; they keep their "Slack"
 /// label (#310, reversing the separate Slack chip of #273).
 enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
-    case all, posts, videos, links, chat
+    /// The pills' order. Mitglieder stands second: at the end the smaller iPhones hid it whole, and
+    /// nothing said that the row goes on that far.
+    case all, members, posts, videos, links, chat
 
     var id: String { rawValue }
 
@@ -115,6 +117,7 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         case .videos: return "Medien"
         case .links: return "Links"
         case .chat: return "Foyer"
+        case .members: return "Mitglieder"
         }
     }
 
@@ -128,13 +131,15 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
         // The Blog's discussions are chat too: replies under an article. No `origin`: the
         // imported Slack messages are in (#310).
         case .chat: return [.chat, .discussion]
+        // People come from the chat server's directory, not from this search (MemberSearch).
+        case .members: return []
         }
     }
 
     /// The chips a reader sees. In one room (`inRoom`) only Alle: posts, videos and links carry
-    /// no room, and Foyer would show what Alle shows.
-    static func visible(signedIn: Bool, inRoom: Bool = false) -> [SiteSearchFilter] {
-        inRoom ? [.all] : allCases
+    /// no room, and Foyer would show what Alle shows. Mitglieder is for #one members (hub#206).
+    static func visible(isMember: Bool, inRoom: Bool = false) -> [SiteSearchFilter] {
+        inRoom ? [.all] : allCases.filter { $0 != .members || isMember }
     }
 
     /// The chip's number from the answer's per-type counts.
@@ -473,7 +478,7 @@ final class SiteSearchModel: ObservableObject {
         didSet {
             guard oldValue != onlyRoom else { return }
             // Posts, videos and links carry no room: in one room only chat is left to filter.
-            if onlyRoom, !SiteSearchFilter.visible(signedIn: signedIn, inRoom: true).contains(filter) { filter = .all }
+            if onlyRoom, !SiteSearchFilter.visible(isMember: isMember, inRoom: true).contains(filter) { filter = .all }
             schedule(pause: false)
         }
     }
@@ -483,6 +488,11 @@ final class SiteSearchModel: ObservableObject {
     @Published private(set) var loadingMore = false
     /// Whether the reader is signed in: the empty screen says what the search covers.
     @Published private(set) var signedIn = false
+    /// The people found under Mitglieder; `hits` is empty then.
+    @Published private(set) var members = MemberSearchPage()
+    @Published private var searchMembers: ((String) async throws -> MemberSearchPage)?
+    /// Whether the reader is in #one: only they search for people.
+    var isMember: Bool { searchMembers != nil }
 
     private(set) var client: SiteSearchClient
     private var total = 0
@@ -526,6 +536,18 @@ final class SiteSearchModel: ObservableObject {
         if !trimmed.isEmpty { schedule(pause: false) }
     }
 
+    /// The search for people, nil for anyone outside #one.
+    func setMemberSearch(_ search: ((String) async throws -> MemberSearchPage)?) {
+        searchMembers = search
+        guard filter == .members else { return }
+        if search == nil { filter = .all } else { schedule(pause: false) }
+    }
+
+    /// Someone blocked from the profile a hit opened goes at once.
+    func leaveOut(_ blocked: Set<String>) {
+        if members.hits.contains(where: { blocked.contains($0.id) }) { members.hits.removeAll { blocked.contains($0.id) } }
+    }
+
     /// For tests: another transport.
     func setTransport(_ transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) {
         client.transport = transport
@@ -541,6 +563,8 @@ final class SiteSearchModel: ObservableObject {
         moreTask?.cancel()
         loadingMore = false
         generation += 1
+        if filter == .members { return findMembers(pause: pause) }
+        members = MemberSearchPage()
         let term = trimmed
         guard term.count >= Self.minimumLength else {
             hits = []
@@ -558,6 +582,37 @@ final class SiteSearchModel: ObservableObject {
             let result: Result<SiteSearchPage, Error>
             do { result = .success(try await client.search(term, types: types, rooms: rooms, page: 1)) } catch { result = .failure(error) }
             self?.finish(result, generation: generation, page: 1)
+        }
+    }
+
+    private func findMembers(pause: Bool) {
+        hits = []
+        counts = [:]
+        total = 0
+        guard let term = MemberSearch.term(query), let search = searchMembers else {
+            members = MemberSearchPage()
+            state = .idle
+            return
+        }
+        state = .searching
+        let generation = generation
+        task = Task { [weak self] in
+            if pause {
+                do { try await Task.sleep(for: MemberSearch.typingPause) } catch { return }
+            }
+            let result: Result<MemberSearchPage, Error>
+            do { result = .success(try await search(term)) } catch { result = .failure(error) }
+            guard let self, generation == self.generation else { return }
+            switch result {
+            case .success(let page):
+                members = page
+                state = .done
+            case .failure(let error):
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+                log.error("member search failed: \(String(describing: error), privacy: .public)")
+                members = MemberSearchPage()
+                state = .failed(error as? SiteSearchError ?? .failed)
+            }
         }
     }
 

@@ -488,7 +488,128 @@ final class SiteSearchUITests: XCTestCase {
     }
 
     /// Signed in as a member on the test homeserver (five tabs).
-    private func launchMember() throws -> XCUIApplication {
+    // MARK: Mitglieder (hub#206)
+
+    private func people(_ app: XCUIApplication) -> XCUIElementQuery { app.buttons.matching(identifier: "member-search.hit") }
+
+    /// Another word in the search that is open; `search` would tap its tab again on the iPad.
+    private func retype(_ app: XCUIApplication, _ text: String) {
+        let field = searchField(app)
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
+        let old = field.value as? String ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
+    }
+
+    /// The pill is whole in sight, without pushing the row.
+    private func chooseMembers(_ app: XCUIApplication) {
+        let pill = app.buttons["site-search.scope.members"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 120), "no filter Mitglieder for a member")
+        XCTAssertTrue(waitFor(10) { app.frame.insetBy(dx: 8, dy: 0).contains(pill.frame) }, "the filter Mitglieder is out of sight: \(pill.frame)")
+        XCTAssertTrue(pill.waitUntilHittable(timeout: 5), "the filter Mitglieder cannot be tapped")
+        pill.tap()
+    }
+
+    /// With the largest text too: the filter in sight, and the way from it to a person.
+    func testAMemberIsFoundWithTheLargestText() throws {
+        let app = try launchMember(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
+        search(app, "an")
+        attach(app, "member-search-pills-large")
+        chooseMembers(app)
+        attach(app, "member-search-empty-large")
+        retype(app, "ann")
+        XCTAssertTrue(people(app).firstMatch.waitForExistence(timeout: 20), "Anna K. was not found")
+        XCTAssertTrue(people(app).firstMatch.isHittable, "the person found is out of reach")
+        attach(app, "member-search-hits-large")
+    }
+
+    /// A member finds another by three letters of the name; the tap opens the profile. Before that
+    /// nobody shows, and an author imported from Slack never does.
+    func testAMemberFindsAnotherByName() throws {
+        let app = try launchMember()
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
+        search(app, "an")
+        attach(app, "member-search-pills")
+        chooseMembers(app)
+        XCTAssertTrue(app.staticTexts["Wen suchst du?"].waitForExistence(timeout: 10), "no word on what to type")
+        XCTAssertTrue(app.staticTexts["Gib mindestens drei Buchstaben des Namens ein."].exists)
+        XCTAssertEqual(people(app).count, 0, "people without three letters")
+        attach(app, "member-search-empty")
+
+        retype(app, "ann")
+        let anna = people(app).firstMatch
+        XCTAssertTrue(anna.waitForExistence(timeout: 20), "Anna K. was not found")
+        XCTAssertEqual(people(app).allElementsBoundByIndex.map(\.label), ["Anna K., @anna"])
+        attach(app, "member-search-hits")
+        anna.tap()
+        XCTAssertTrue(app.buttons["profile.block"].waitForExistence(timeout: 20), "the tap opened no profile")
+        XCTAssertTrue(app.staticTexts["@anna"].exists, "another profile")
+        attach(app, "member-search-profile")
+        app.buttons["Fertig"].firstMatch.tap()
+        XCTAssertTrue(anna.waitUntilHittable(timeout: 10), "the people found are gone after the profile")
+
+        retype(app, "slack")
+        XCTAssertTrue(app.staticTexts["Kein Treffer"].waitForExistence(timeout: 20), "an imported author, or no word: \(people(app).allElementsBoundByIndex.map(\.label))")
+    }
+
+    /// Blocked in the profile the search opened: gone from the people found, and not found again.
+    func testABlockedMemberIsNotFound() throws {
+        let me = try TestServer.signIn(1)
+        func unblock() { try? me.setAccountData("m.ignored_user_list", ["ignored_users": [String: Any]()]) }
+        unblock()
+        addTeardownBlock { unblock(); me.signOut() }
+        let app = try launchMember()
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
+        search(app, "ann")
+        chooseMembers(app)
+        let anna = people(app).firstMatch
+        XCTAssertTrue(anna.waitForExistence(timeout: 20), "Anna K. was not found")
+        anna.tap()
+        let block = app.buttons["profile.block"]
+        XCTAssertTrue(block.waitForExistence(timeout: 20), "the tap opened no profile")
+        block.tap()
+        let confirm = app.alerts.buttons["Blockieren"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no question before blocking")
+        confirm.tap()
+        XCTAssertTrue(waitFor(20) { block.label == "Blockierung aufheben" }, "not blocked")
+        app.buttons["Fertig"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Kein Treffer"].waitForExistence(timeout: 20), "the blocked person still shows")
+        retype(app, "anna")
+        XCTAssertFalse(anna.waitForExistence(timeout: 5), "found although blocked")
+    }
+
+    /// Signed out there are no people to find.
+    func testNoMembersFilterSignedOut() throws {
+        let app = launch()
+        search(app, "akku")
+        XCTAssertTrue(app.buttons["site-search.scope.chat"].waitForExistence(timeout: 20), "no filters")
+        XCTAssertFalse(app.buttons["site-search.scope.members"].exists, "Mitglieder for someone signed out")
+    }
+
+    /// Ich › Privatsphäre: on without an entry; off and on again reach the account.
+    func testAMemberLeavesTheMemberSearch() throws {
+        let type = "de.iphoneblog.member_search"
+        let me = try TestServer.signIn(1)
+        try me.setAccountData(type, ["other": 1])
+        addTeardownBlock { try? me.setAccountData(type, [:]); me.signOut() }
+        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "me"])
+        let page = app.buttons["me.page.privacy"]
+        XCTAssertTrue(page.waitForExistence(timeout: 120), "no Privatsphäre row on Ich")
+        page.tap()
+        let toggle = app.switches["me.memberSearch"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 20), "no \"In der Mitgliedersuche erscheinen\"")
+        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(20) { toggle.isEnabled && toggle.value as? String == "1" }, "not on from the start")
+        attach(app, "member-search-setting")
+        for on in [false, true] {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            XCTAssertTrue(waitFor(20) { ((try? me.accountData(type)) ?? nil)?["listed"] as? Bool == on }, "the account did not get listed=\(on)")
+            XCTAssertTrue(waitFor(10) { toggle.isEnabled && toggle.value as? String == (on ? "1" : "0") }, "the switch did not stay")
+        }
+        XCTAssertEqual(try me.accountData(type)?["other"] as? Int, 1, "the entry's other content is gone")
+    }
+
+    private func launchMember(_ arguments: [String] = []) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
@@ -499,7 +620,7 @@ final class SiteSearchUITests: XCTestCase {
             "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
             "IPHONEBLOG_START_TAB": "blog",
             "IPHONEBLOG_EPISODES_FIXTURE": "1",
-        ])
+        ], arguments: TestApp.german + arguments)
         return app
     }
 

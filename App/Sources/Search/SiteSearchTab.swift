@@ -15,7 +15,9 @@ struct SiteSearchTabScreen: View {
     var body: some View {
         // A post a hit opens is pushed here, over the hits (#323).
         NavigationStack(path: $router.places.searchPath) {
-            SiteSearchResultsList(model: model, open: open, back: { router.tab = router.tabBeforeSearch })
+            SiteSearchResultsList(model: model, open: open, openMember: { session?.openUser(userID: $0) },
+                                  back: { router.tab = router.tabBeforeSearch })
+                .modifier(LeaveOutBlocked(model: model, mentions: session?.mentions))
                 .tabTitle("Suche", id: "search")
                 // The field on this tab only, on iPhone and iPad: on the tab view it showed on
                 // every tab and stayed over the article a hit opened.
@@ -117,22 +119,48 @@ struct SiteSearchField: ViewModifier {
     }
 }
 
+/// Blocked in the profile a hit opened, or in another client: gone from the people found.
+private struct LeaveOutBlocked: ViewModifier {
+    let model: SiteSearchModel
+    let mentions: MentionsModel?
+
+    func body(content: Content) -> some View {
+        if let mentions {
+            content.onReceive(mentions.$blocked) { model.leaveOut($0) }
+        } else {
+            content
+        }
+    }
+}
+
 /// The hits as a plain iOS list; a new word or filter starts at the top.
 struct SiteSearchResultsList: View {
     @ObservedObject var model: SiteSearchModel
     let open: (SiteSearchHit) -> Void
+    let openMember: (String) -> Void
     /// Back to the tab the search was opened from (#313).
     var back: (() -> Void)?
 
     var body: some View {
         List {
-            if model.signedIn, let room = model.fromRoom {
+            if model.signedIn, model.filter != .members, let room = model.fromRoom {
                 RoomScopeSwitch(model: model, room: room)
             }
             ForEach(model.hits) { hit in
                 SiteSearchHitCell(hit: hit, open: open)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                     .onAppear { if hit.id == model.hits.last?.id { model.loadMore() } }
+            }
+            ForEach(model.members.hits) { hit in
+                MemberHitRow(hit: hit) { openMember(hit.id) }
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+            }
+            if model.members.hasMore {
+                Text("Es gibt noch mehr. Schreib mehr vom Namen.")
+                    .font(.system(size: 14)).foregroundStyle(Theme.ink3)
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("member-search.more")
             }
             if model.loadingMore {
                 ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
@@ -142,7 +170,9 @@ struct SiteSearchResultsList: View {
         .id("\(model.filter.rawValue)-\(model.onlyRoom)")
         .scrollDismissesKeyboard(.immediately)
         .overlay {
-            if model.hits.isEmpty {
+            if model.filter == .members {
+                if model.members.hits.isEmpty { MemberSearchStatus(model: model) }
+            } else if model.hits.isEmpty {
                 if model.onlyRoom, let room = model.fromRoom, model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                     ContentUnavailableView("#\(room.name) durchsuchen", systemImage: "magnifyingglass",
                                            description: Text("Nur Nachrichten aus diesem Raum."))
@@ -161,7 +191,7 @@ struct SiteSearchResultsList: View {
     }
 }
 
-/// Alle · Beiträge · Medien · Links · Foyer (imported Slack messages are under Foyer, #310),
+/// Alle · Mitglieder · Beiträge · Medien · Links · Foyer (imported Slack messages are under Foyer, #310),
 /// as a row of pills above the hits (no pills when only one would show, in one room), and
 /// before them the back button: iOS hides the navigation bar while the search is active, so
 /// it sits here, top left, as the system draws it (a 44 pt glass circle, #313).
@@ -170,7 +200,7 @@ struct SiteSearchScopePills: View {
     var back: (() -> Void)?
 
     var body: some View {
-        let filters = SiteSearchFilter.visible(signedIn: model.signedIn, inRoom: model.onlyRoom)
+        let filters = SiteSearchFilter.visible(isMember: model.isMember, inRoom: model.onlyRoom)
         if filters.count > 1 || back != nil {
             HStack(spacing: 4) {
                 if let back {
