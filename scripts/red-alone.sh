@@ -11,6 +11,9 @@
 #   - failed for good: run alone (build.sh test with UNIT_ONLY, build.sh ui with UI_ONLY, into
 #     build/alone-<n>.log, so the first logs and build/ui.xcresult stay), then "red alone" or
 #     "unsteady (green alone)"
+#   - started, and no result at all (the app or its runner was killed: memory, a crash): run alone
+#     too, then "aborted, no result (green alone)" or "(red alone)", an error either way: a crash
+#     must never read as a wobble (2026-12-29)
 # At most RED_ALONE_MAX tests (default 5) are run again; with more, the job has a bigger problem
 # than unsteady tests. Writes build/red-alone.txt (one line: verdict, target, Class/test), the
 # job summary and an annotation per test. Exits 0: the red step already made the job red, and
@@ -36,6 +39,11 @@ fi
 results="$(cat "${logs[@]}" |
     sed -nE "s/.*Test Case '-\[([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) (test[A-Za-z0-9_]*)\]' (passed|failed).*/\1 \2 \3 \4/p")"
 red="$(awk '$4 == "failed" { k = $1 " " $2 " " $3; if (!seen[k]++) print k }' <<<"$results")"
+# Started, and no result line of any kind: skipped and "exceeded execution time allowance" are ends.
+aborted="$(cat "${logs[@]}" | sed -nE "s/.*Test Case '-\[([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) (test[A-Za-z0-9_]*)\]' (started|passed|failed|skipped|exceeded).*/\1 \2 \3 \4/p" |
+    awk '{ k = $1 " " $2 " " $3 } $4 == "started" { if (!(k in o)) { o[k] = ++n; key[n] = k } ; next } { done[k] = 1 }
+         END { for (i = 1; i <= n; i++) if (!(key[i] in done)) print key[i] }')"
+red="$( { [[ -z "$red" ]] || sed 's/$/ red/' <<<"$red"; [[ -z "$aborted" ]] || sed 's/$/ aborted/' <<<"$aborted"; } )"
 [[ -n "$red" ]] || { echo "red-alone: no red test in ${logs[*]}"; exit 0; }
 
 note() { # level title text
@@ -44,10 +52,10 @@ note() { # level title text
 }
 { echo "### Red tests, once more alone"; echo; echo "| Test | Verdict |"; echo "|---|---|"; } >> "$summary"
 n=0
-while read -r target class test; do
+while read -r target class test how; do
     name="$class/$test"
     last="$(grep -F "$target $class $test " <<<"$results" | tail -1 | cut -d' ' -f4)"
-    if [[ "$last" == passed ]]; then
+    if [[ "$how" == red && "$last" == passed ]]; then
         verdict="unsteady (green in the retry)"
         note warning "Unsteady test" "$target.$name: $verdict"
     else
@@ -67,7 +75,14 @@ while read -r target class test; do
             else
                 echo "red-alone: $target.$name, alone ($(date '+%H:%M:%S'))"
                 # stdin from /dev/null: xcodebuild must not read the rest of the list.
-                if env -u UI_TESTS_FILE "${only[@]}" RESULT_NAME="alone-$n" "$build_sh" "$kind" </dev/null; then
+                if [[ "$how" == aborted ]]; then
+                    if env -u UI_TESTS_FILE "${only[@]}" RESULT_NAME="alone-$n" "$build_sh" "$kind" </dev/null; then
+                        verdict="aborted, no result (green alone)"
+                    else
+                        verdict="aborted, no result (red alone)"
+                    fi
+                    note error "Aborted test" "$target.$name: $verdict; log build/alone-$n.log"
+                elif env -u UI_TESTS_FILE "${only[@]}" RESULT_NAME="alone-$n" "$build_sh" "$kind" </dev/null; then
                     verdict="unsteady (green alone)"
                     note warning "Unsteady test" "$target.$name: $verdict; log build/alone-$n.log"
                 else

@@ -63,5 +63,22 @@ case_ "an unknown target is named, not run" "not run again (IntegrationTests has
 case_ "other lines and passed tests are left alone" "red alone|UITests|A/testOne" "" \
     "error: something" "$(line UITests Z testOther passed)" "$(line UITests A testOne failed)" "** TEST FAILED **"
 
+# **A test that started and gave no result** (the app or its runner was killed, 2026-12-29): run
+# alone too, and named as aborted either way, never as unsteady: a crash must not pass for a wobble.
+started() { echo "Test Case '-[$1.$2 $3]' started."; }
+case_ "started, no result, green alone: still aborted" "aborted, no result (green alone)|UITests|A/testOne" "A/testOne" \
+    "$(started UITests A testOne)" "$(started UITests B testTwo)" "$(line UITests B testTwo passed)"
+expect_in calls "ui UNIT_ONLY= UI_ONLY=A/testOne RESULT_NAME=alone-1" "it runs alone"
+expect_in out "::error title=Aborted test::UITests.A/testOne" "an error, not a warning"
+if grep -q "nsteady" "$last_dir/out" "$last_dir/summary"; then echo "FAIL  an aborted test is called unsteady"; fails=$((fails + 1)); else echo "ok    never called unsteady"; fi
+case_ "started, no result, red alone" "aborted, no result (red alone)|UITests|A/testOne" "" \
+    "$(started UITests A testOne)"
+case_ "started and skipped, or over its time limit: not aborted" "" "" \
+    "$(started UITests A testOne)" "$(line UITests A testOne skipped)" \
+    "$(started UITests A testTwo)" "Test Case '-[UITests.A testTwo]' exceeded execution time allowance of 8 Minutes."
+case_ "a red test and an aborted one" "red alone|UITests|A/testOne
+aborted, no result (red alone)|UITests|A/testTwo" "" \
+    "$(started UITests A testOne)" "$(line UITests A testOne failed)" "$(started UITests A testTwo)"
+
 (( fails == 0 )) || { echo "$fails failed"; exit 1; }
 echo "all passed"

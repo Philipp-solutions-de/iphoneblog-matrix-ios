@@ -544,7 +544,8 @@ jobs:
 
       # **A red test runs once more, alone** (#638), here at the end of its own job: a rerun of
       # the job could start only once the whole run had ended, hours later on a full run. The
-      # job summary and the run's page then say per test "red alone" or "unsteady". The red
+      # job summary and the run's page then say per test "red alone", "unsteady" or, for a test that
+      # started and gave no result, "aborted, no result". The red
       # step above keeps the job red either way; what may pass is the release gate's decision.
       - name: Red tests, once more alone
         if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.ui.outcome == 'failure') }}
