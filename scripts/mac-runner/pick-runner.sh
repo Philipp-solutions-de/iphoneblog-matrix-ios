@@ -143,10 +143,12 @@ if [[ "${1:-}" == shards ]]; then
     # **A helper Mac takes the last shard** of a full run (two shards or more) while one is online
     # and idle and HELPER is on. Only a test shard: no build, no TestFlight, no smoke run that a
     # pull request waits on. Its runner carries only the label `helper`, named helper-<6 hex>.
+    # **No whole shard any more** (2026-12-29): on the second trial a helper Mac ran a shard's tests
+    # at 3.3 times the MacBook Pro's time, slower as it went (1.1 at first, 4 to 8 after 20 minutes),
+    # and past its 60 minutes after 28 of 122 tests: every full run would wait an hour for the
+    # fallback. HELPER (Thorsten's switch) is read and changes nothing here until a helper Mac gets a
+    # small fixed set of its own (ios#638); its jobs in build.yml stay skipped.
     helper=0
-    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" =~ ^(pull_request|workflow_dispatch)$ ]] && (( n >= 2 )); then
-        helper="$(jq -r '[.runners[] | select((.name | test("^helper-[0-9a-f]{6}$")) and .status == "online" and (.busy | not))] | if length > 0 then 1 else 0 end' <<<"$json")"
-    fi
     n_ours=$((n - helper))
     here="$(slot_of "$first" "$json")" there="$(slot_of "$second" "$json")"
     (( here <= n_ours )) || here=$n_ours

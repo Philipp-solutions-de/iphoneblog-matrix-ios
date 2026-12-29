@@ -294,6 +294,12 @@ added since. The checks: `scripts/test-tests-ran.sh`.
 
 ### A helper Mac's shard
 
+**Off for now (2026-12-29): no whole shard goes to a helper Mac**, whatever `HELPER_SHARDS` says
+(`pick-runner.sh` sends none). On the second trial a helper Mac ran a shard's tests at 3.3 times
+the MacBook Pro's time, slower as it went, and stopped at its 60 minutes after 28 of 122 tests;
+every full run would have waited an hour for the fallback. The jobs below stay, skipped, for a
+small fixed set of tests that a helper Mac may get later (ios#638). What follows describes them.
+
 With the repository variable `HELPER_SHARDS` set to `on` (Thorsten's switch; off otherwise), an
 idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes the
 last shard of a full run on our Macs: a pull request's, the nightly run's (its own concurrency
