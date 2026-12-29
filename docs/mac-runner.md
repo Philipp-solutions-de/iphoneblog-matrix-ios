@@ -219,11 +219,13 @@ local sessions, which have their own limits.
 
 **CI** takes its slot in the runner's hooks: `setup.sh` installs `simulator-slot.sh` as every
 instance's `/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh` (named in each
-instance's `.env`). Before a job with the id `test` (build.yml's shards) or `perf` the hook waits
+instance's `.env`). Before a job with the id `test` (build.yml's shards), `test-helper`,
+`test-helper-again` (a helper's shard and its fallback) or `perf` the hook waits
 for a free slot and takes it; after the job it shuts the simulator down (with one slot every
 simulator of `ci`, with more only the instance's own) and gives the slot back. "Build" and
 every other job run beside it. The hooks live on the Mac, not in the checkout, so runs started
-from older branches wait too. The job log shows the wait under "Set up runner" ("simulator
+from older branches wait too. A change to `SLOT_JOBS` reaches a Mac only when `setup.sh` installs
+the hooks again; `test-simulator-slot.sh` checks that every job that boots a simulator is in it. The job log shows the wait under "Set up runner" ("simulator
 slot: all 1 held (mbp run … job test); waiting"). The wait counts against the job's
 `timeout-minutes`, so the `test` job's limit (240) only leaves room for it, and the steps that
 can hang carry their own limits (UI tests 90 minutes): v1.0.0-rc2's shard 4 waited 53 minutes on

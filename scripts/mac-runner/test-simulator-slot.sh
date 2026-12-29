@@ -30,6 +30,25 @@ worker; a=$!; worker; b=$!; worker; c=$!
 slot "$a" take >/dev/null
 check "the first job takes the free slot" '[[ "$(cat "$SIMULATOR_SLOT/pid")" == "$a" ]]'
 
+# **Every job that boots a simulator takes a slot** (2026-12-29: the fallback of a helper's shard,
+# job test-helper-again, ran beside another shard on a Mac with one slot). A job with the test
+# shard's steps or a launch check of its own boots one.
+booting="$(python3 - "$here/../../.github/workflows" <<'PY'
+import pathlib, re, sys, yaml
+class L(yaml.SafeLoader): pass
+for f in sorted(pathlib.Path(sys.argv[1]).glob("*.yml")):
+    text = f.read_text()
+    for name, job in (yaml.load(text, L).get("jobs") or {}).items():
+        steps = " ".join(str(s.get("run", "")) for s in job.get("steps") or [] if isinstance(s, dict))
+        if re.search(r"build\.sh (launch-check|ui|test)\b|perf\.sh", steps):
+            print(name)
+PY
+)"
+slot_jobs="$(sed -n 's/^SLOT_JOBS="\(.*\)"$/\1/p' "$here/simulator-slot.sh")"
+for j in $booting; do
+    check "job $j boots a simulator and is in SLOT_JOBS" '[[ " $slot_jobs " == *" $j "* ]]'
+done
+
 out="$(GITHUB_JOB=build slot "$b" take)"
 check "a build job does not wait" '[[ "$out" == *"not needed"* && "$(cat "$SIMULATOR_SLOT/pid")" == "$a" ]]'
 
