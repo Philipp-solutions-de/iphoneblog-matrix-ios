@@ -593,7 +593,7 @@ matches in its group (`more`). In Alle a post merged with its own video and disc
 two teal lines, "Im Video ab 12:34" and "3 Antworten in der Diskussion"; each opens like a video
 or discussion hit, the discussion by the article's root (`discussion.thread_root`).
 
-**Mitglieder, the search's second chip** (hub#206; second so that every iPhone shows it unscrolled): a #one member finds another by name, from three
+**Mitglieder, the search's last chip** (hub#206; the row fades out where it goes on past the screen): a #one member finds another by name, from three
 letters on, 300 ms after the last keystroke. It asks the chat server's user directory
 (`POST /_matrix/client/v3/user_directory/search`, `MemberSearch`), not the search API. There is no
 list, no suggestion and no total. The server answers #one members only, with #one members only, and leaves out who does not want to

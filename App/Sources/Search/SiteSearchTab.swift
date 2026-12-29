@@ -142,56 +142,63 @@ struct SiteSearchResultsList: View {
     var back: (() -> Void)?
 
     var body: some View {
-        List {
-            if model.signedIn, model.filter != .members, let room = model.fromRoom {
-                RoomScopeSwitch(model: model, room: room)
-            }
-            ForEach(model.hits) { hit in
-                SiteSearchHitCell(hit: hit, open: open)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                    .onAppear { if hit.id == model.hits.last?.id { model.loadMore() } }
-            }
-            ForEach(model.members.hits) { hit in
-                MemberHitRow(hit: hit) { openMember(hit.id) }
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-            }
-            if model.members.hasMore { MemberSearchMore() }
-            if model.loadingMore {
-                ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
-            }
-        }
-        .listStyle(.plain)
-        .id("\(model.filter.rawValue)-\(model.onlyRoom)")
-        .scrollDismissesKeyboard(.immediately)
-        .overlay {
-            if model.filter == .members {
-                if model.members.hits.isEmpty { MemberSearchStatus(model: model) }
-            } else if model.hits.isEmpty {
-                if model.onlyRoom, let room = model.fromRoom, model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    ContentUnavailableView("#\(room.name) durchsuchen", systemImage: "magnifyingglass",
-                                           description: Text("Nur Nachrichten aus diesem Raum."))
-                } else if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    // Just the heading, with no line under it (ios#458, agreed 2026-12-17): a line
-                    // naming the kinds was wrong once a filter was set.
-                    ContentUnavailableView("Suche", systemImage: "magnifyingglass")
-                } else {
-                    SiteSearchStatus(model: model)
+        // The list is a new one for each filter. In a container of its own, or the pills around it
+        // would start anew with it, back at the row's beginning.
+        ZStack {
+            List {
+                if model.signedIn, model.filter != .members, let room = model.fromRoom {
+                    RoomScopeSwitch(model: model, room: room)
+                }
+                ForEach(model.hits) { hit in
+                    SiteSearchHitCell(hit: hit, open: open)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                        .onAppear { if hit.id == model.hits.last?.id { model.loadMore() } }
+                }
+                ForEach(model.members.hits) { hit in
+                    MemberHitRow(hit: hit) { openMember(hit.id) }
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                }
+                if model.members.hasMore { MemberSearchMore() }
+                if model.loadingMore {
+                    ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
                 }
             }
+            .listStyle(.plain)
+            .id("\(model.filter.rawValue)-\(model.onlyRoom)")
+            .scrollDismissesKeyboard(.immediately)
+            .overlay {
+                if model.filter == .members {
+                    if model.members.hits.isEmpty { MemberSearchStatus(model: model) }
+                } else if model.hits.isEmpty {
+                    if model.onlyRoom, let room = model.fromRoom, model.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        ContentUnavailableView("#\(room.name) durchsuchen", systemImage: "magnifyingglass",
+                                               description: Text("Nur Nachrichten aus diesem Raum."))
+                    } else if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        // Just the heading, with no line under it (ios#458, agreed 2026-12-17): a line
+                        // naming the kinds was wrong once a filter was set.
+                        ContentUnavailableView("Suche", systemImage: "magnifyingglass")
+                    } else {
+                        SiteSearchStatus(model: model)
+                    }
+                }
+            }
+            .accessibilityIdentifier("site-search.list")
         }
-        .accessibilityIdentifier("site-search.list")
         // Over the hits, always: a reader narrows a search without typing it again (#313).
         .safeAreaInset(edge: .top, spacing: 0) { SiteSearchScopePills(model: model, back: back) }
     }
 }
 
-/// Alle · Mitglieder · Beiträge · Medien · Links · Foyer (imported Slack messages are under Foyer, #310),
+/// Alle · Beiträge · Medien · Links · Foyer · Mitglieder (imported Slack messages are under Foyer, #310),
 /// as a row of pills above the hits (no pills when only one would show, in one room), and
 /// before them the back button: iOS hides the navigation bar while the search is active, so
 /// it sits here, top left, as the system draws it (a 44 pt glass circle, #313).
 struct SiteSearchScopePills: View {
     @ObservedObject var model: SiteSearchModel
     var back: (() -> Void)?
+    /// More pills to the right than the screen shows.
+    @State private var goesOn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let filters = SiteSearchFilter.visible(isMember: model.isMember, inRoom: model.onlyRoom)
@@ -218,6 +225,7 @@ struct SiteSearchScopePills: View {
     }
 
     private func pills(_ filters: [SiteSearchFilter]) -> some View {
+        ScrollViewReader { row in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(filters) { filter in
@@ -233,11 +241,26 @@ struct SiteSearchScopePills: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityIdentifier("site-search.scope.\(filter.rawValue)")
+                        .id(filter)
                     }
                 }
                 .padding(.horizontal, back == nil ? 16 : 8)
                 .padding(.vertical, 8)
             }
+            // The chosen pill is always whole in sight, clear of the fade: chosen here, reset by a new
+            // search, or the row laid out anew. In the middle, or as near to it as the row goes.
+            .onChange(of: model.filter) { _, filter in withAnimation(reduceMotion ? nil : .snappy) { row.scrollTo(filter, anchor: .center) } }
+            .onScrollGeometryChange(for: [CGFloat].self) { [$0.contentSize.width, $0.containerSize.width] } action: { _, _ in row.scrollTo(model.filter, anchor: .center) }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentSize.width - $0.visibleRect.maxX > 1 } action: { _, more in goesOn = more }
+            // On the widest iPhones the last pill in sight ends right at the edge: without the fade
+            // nothing said that another one follows.
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, goesOn ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 40)
+                }
+            }
+        }
     }
 }
 

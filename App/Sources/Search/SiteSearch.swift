@@ -103,9 +103,9 @@ struct SiteSearchHit: Identifiable, Equatable, Sendable {
 /// from Slack are chat in the community's rooms, so Foyer finds them; they keep their "Slack"
 /// label (#310, reversing the separate Slack chip of #273).
 enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
-    /// The pills' order. Mitglieder stands second: at the end the smaller iPhones hid it whole, and
-    /// nothing said that the row goes on that far.
-    case all, members, posts, videos, links, chat
+    /// The pills' order. Mitglieder stands last (decided 2026-12-29); where the row
+    /// is wider than the screen it fades out at its end (SiteSearchScopePills).
+    case all, posts, videos, links, chat, members
 
     var id: String { rawValue }
 

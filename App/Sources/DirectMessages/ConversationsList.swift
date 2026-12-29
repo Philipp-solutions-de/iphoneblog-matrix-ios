@@ -79,10 +79,8 @@ struct ConversationsList: View {
             LazyVStack(spacing: 0) {
                 // The Foyer's card has no bar for it.
                 if router.wide {
-                    NewMessageButton(action: startNew)
-                        .font(.system(size: 20)).tint(Theme.teal)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    NewMessageButton(onCard: true, action: startNew)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .trailing)
                         .padding(.horizontal, Theme.Space.page)
                 }
                 if !direct.requests.isEmpty {

@@ -974,7 +974,8 @@ private struct PillSurface: ViewModifier {
     }
 }
 
-/// The back button's surface: Liquid Glass like the pills (iOS 26), else thin material.
+/// The surface of a round button without a bar, such as the back button: Liquid Glass like the pills
+/// (iOS 26), else thin material.
 struct BackButtonSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {

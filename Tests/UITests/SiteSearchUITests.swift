@@ -500,13 +500,27 @@ final class SiteSearchUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + text)
     }
 
-    /// The pill is whole in sight, without pushing the row.
+    /// The last pill; an iPhone shows it once the row is pushed on, and it stays in sight then.
     private func chooseMembers(_ app: XCUIApplication) {
-        let pill = app.buttons["site-search.scope.members"]
+        let pill = app.buttons["site-search.scope.members"], before = app.buttons["site-search.scope.chat"], links = app.buttons["site-search.scope.links"]
         XCTAssertTrue(pill.waitForExistence(timeout: 120), "no filter Mitglieder for a member")
-        XCTAssertTrue(waitFor(10) { app.frame.insetBy(dx: 8, dy: 0).contains(pill.frame) }, "the filter Mitglieder is out of sight: \(pill.frame)")
+        XCTAssertGreaterThan(pill.frame.minX, before.frame.maxX, "Mitglieder is not the last filter")
+        if !isWhole(pill, app) {
+            let start = links.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -300, dy: 0)))
+        }
+        XCTAssertTrue(waitFor(10) { self.isWhole(pill, app) }, "one swipe does not reach the filter Mitglieder: \(pill.frame)")
         XCTAssertTrue(pill.waitUntilHittable(timeout: 5), "the filter Mitglieder cannot be tapped")
         pill.tap()
+        XCTAssertTrue(waitFor(10) { pill.isSelected && self.isWhole(pill, app) }, "the chosen filter Mitglieder is out of sight: \(pill.frame)")
+    }
+
+    private func isWhole(_ pill: XCUIElement, _ app: XCUIApplication) -> Bool { app.frame.insetBy(dx: 4, dy: 0).contains(pill.frame) }
+
+    /// The chosen pill stays whole in sight while the reader types, with the keyboard down and up again.
+    private func staysInSight(_ app: XCUIApplication, _ scope: String, _ when: String) {
+        let pill = app.buttons["site-search.scope.\(scope)"]
+        XCTAssertTrue(waitFor(10) { pill.isSelected && self.isWhole(pill, app) }, "\(when): the chosen filter \(scope) is out of sight: \(pill.frame)")
     }
 
     /// With the largest text too: the filter in sight, and the way from it to a person.
@@ -520,6 +534,7 @@ final class SiteSearchUITests: XCTestCase {
         retype(app, "ann")
         XCTAssertTrue(people(app).firstMatch.waitForExistence(timeout: 20), "Anna K. was not found")
         XCTAssertTrue(people(app).firstMatch.isHittable, "the person found is out of reach")
+        staysInSight(app, "members", "with the largest text")
         attach(app, "member-search-hits-large")
     }
 
@@ -529,6 +544,7 @@ final class SiteSearchUITests: XCTestCase {
         let app = try launchMember()
         XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
         search(app, "an")
+        let all = app.buttons["site-search.scope.all"], start = all.waitForExistence(timeout: 20) ? all.frame.minX : 0
         attach(app, "member-search-pills")
         chooseMembers(app)
         XCTAssertTrue(app.staticTexts["Wen suchst du?"].waitForExistence(timeout: 10), "no word on what to type")
@@ -540,16 +556,51 @@ final class SiteSearchUITests: XCTestCase {
         let anna = people(app).firstMatch
         XCTAssertTrue(anna.waitForExistence(timeout: 20), "Anna K. was not found")
         XCTAssertEqual(people(app).allElementsBoundByIndex.map(\.label), ["Anna K., @anna"])
+        staysInSight(app, "members", "with hits")
         attach(app, "member-search-hits")
+        let field = searchField(app)
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
+        XCTAssertTrue(waitFor(5) { !app.keyboards.firstMatch.exists }, "the keyboard stayed")
+        staysInSight(app, "members", "the keyboard down")
+        field.tap()
+        XCTAssertTrue(waitFor(5) { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }, "the field takes no text")
+        staysInSight(app, "members", "the keyboard up again")
         anna.tap()
         XCTAssertTrue(app.buttons["profile.block"].waitForExistence(timeout: 20), "the tap opened no profile")
         XCTAssertTrue(app.staticTexts["@anna"].exists, "another profile")
         attach(app, "member-search-profile")
         app.buttons["Fertig"].firstMatch.tap()
         XCTAssertTrue(anna.waitUntilHittable(timeout: 10), "the people found are gone after the profile")
+        staysInSight(app, "members", "back from the profile")
 
         retype(app, "slack")
         XCTAssertTrue(app.staticTexts["Kein Treffer"].waitForExistence(timeout: 20), "an imported author, or no word: \(people(app).allElementsBoundByIndex.map(\.label))")
+
+        // A new search from another tab starts with Alle, and the row at its beginning.
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText("\n") }
+        app.buttons["site-search.back"].tap()
+        XCTAssertTrue(waitFor(10) { !all.exists }, "back did not leave the search")
+        searchTab(app).tap()
+        staysInSight(app, "all", "the search opened again")
+        XCTAssertTrue(waitFor(5) { abs(all.frame.minX - start) < 1 }, "the row does not start with Alle: \(all.frame)")
+        attach(app, "member-search-reopened")
+    }
+
+    /// Each filter once chosen is whole in sight, clear of the fade at the row's end, and the next one
+    /// can be tapped.
+    func testTheChosenFilterIsWholeInSight() throws {
+        let app = try launchMember()
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
+        search(app, "an")
+        XCTAssertTrue(app.buttons["site-search.scope.members"].waitForExistence(timeout: 120), "no filter Mitglieder for a member")
+        for scope in ["posts", "videos", "links", "chat", "members", "chat", "links", "videos", "posts", "all"] {
+            let pill = app.buttons["site-search.scope.\(scope)"]
+            XCTAssertTrue(pill.waitUntilHittable(timeout: 5), "\(scope) cannot be tapped: \(pill.frame)")
+            pill.tap()
+            staysInSight(app, scope, "chosen")
+            if scope != "members" { XCTAssertTrue(waitFor(5) { pill.frame.maxX <= app.frame.maxX - 40 }, "\(scope) lies under the fade: \(pill.frame)") }
+            attach(app, "filter-\(scope)")
+        }
     }
 
     /// Blocked in the profile the search opened: gone from the people found, and not found again.

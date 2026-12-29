@@ -58,6 +58,10 @@ final class NewMessageUITests: DirectMessagesTestCase {
 
         _ = try stub.otherAccepts()
         XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 60), "no conversation after the yes")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let new = app.buttons["directs.new"].frame
+            XCTAssertGreaterThanOrEqual(min(new.width, new.height), 44, "\"Neue Nachricht\" has no round glass of its own: \(new)")
+        }
         attach(app, "new-message-list")
         find(from: "directs.new", app).tap()
         XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 30), "the conversation does not open")

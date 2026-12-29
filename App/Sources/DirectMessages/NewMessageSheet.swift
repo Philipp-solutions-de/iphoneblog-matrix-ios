@@ -8,13 +8,27 @@
 import SwiftUI
 
 struct NewMessageButton: View {
+    /// On the Foyer's card, which has no bar to draw the glass behind it as on the iPhone.
+    var onCard = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Image(systemName: "square.and.pencil") }
-            .accessibilityLabel("Neue Nachricht")
-            .accessibilityIdentifier("directs.new")
+        Group {
+            if onCard {
+                Button(action: action) {
+                    icon.font(.system(size: 20)).foregroundStyle(Theme.teal).frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .modifier(BackButtonSurface())
+            } else {
+                Button(action: action) { icon }
+            }
+        }
+        .accessibilityLabel("Neue Nachricht")
+        .accessibilityIdentifier("directs.new")
     }
+
+    private var icon: some View { Image(systemName: "square.and.pencil") }
 }
 
 /// The people are the search's (MemberSearch): from three letters on, nobody before, and nobody who
