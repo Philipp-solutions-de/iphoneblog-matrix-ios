@@ -557,4 +557,227 @@ final class CatchUpUITests: XCTestCase {
             launched.terminate()
         }
     }
+
+    // MARK: A post as in its room (hub#250, hub#238)
+
+    private static let pink = UIColor(red: 1, green: 0, blue: 0.5, alpha: 1)
+
+    /// A thread whose new replies are `contents`, and an older thread, so a second card follows.
+    private func seedPosts(_ title: String, _ contents: (RedDotsRig) throws -> [[String: Any]]) throws -> RedDotsRig {
+        let rig = try RedDotsRig(self, room: title)
+        let other = try rig.anna.send("Danach \(rig.stamp)", in: rig.room)
+        let root = try rig.anna.send("Formate \(rig.stamp)", in: rig.room)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        _ = try rig.anna.send("Auch neu \(rig.stamp)", in: rig.room, thread: other)
+        for var content in try contents(rig) {
+            var relation = content["m.relates_to"] as? [String: Any] ?? ["is_falling_back": true, "m.in_reply_to": ["event_id": root]]
+            relation["rel_type"] = "m.thread"
+            relation["event_id"] = root
+            content["m.relates_to"] = relation
+            try rig.anna.sendContent(content, in: rig.room)
+        }
+        return rig
+    }
+
+    private func html(_ body: String, _ html: String) -> [String: Any] {
+        ["msgtype": "m.text", "body": body, "format": "org.matrix.custom.html", "formatted_body": html]
+    }
+
+    private func picture(_ rig: RedDotsRig, _ color: UIColor = CatchUpUITests.pink, width: Int = 320, height: Int = 180) throws -> [String: Any] {
+        ["msgtype": "m.image", "body": "bild.png", "filename": "bild.png",
+         "url": try rig.anna.uploadPNG(colored: color, width: CGFloat(width), height: CGFloat(height)),
+         "info": ["w": width, "h": height, "mimetype": "image/png"]]
+    }
+
+    private func line(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        card(app).descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// The share of the card's pixels in the pictures' colour.
+    private func pinkShare(_ app: XCUIApplication) -> Double {
+        guard let image = card(app).screenshot().image.cgImage else { return 0 }
+        let width = image.width / 4, height = image.height / 4
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let hits = stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0] > 200 && pixels[$0 + 1] < 60 && (90...170).contains(pixels[$0 + 2]) }
+        return Double(hits.count) / Double(width * height)
+    }
+
+    /// A picture is on the card, small, and read out as "Bild"; a video and a file keep their word.
+    func testAPictureIsOnTheCard() throws {
+        let rig = try seedPosts("Motiv") { rig in
+            [try self.picture(rig),
+             ["msgtype": "m.video", "body": "film.mp4", "filename": "film.mp4", "url": "mxc://localhost/film"],
+             ["msgtype": "m.file", "body": "liste.pdf", "filename": "liste.pdf", "url": "mxc://localhost/liste"]]
+        }
+        let app = launchIntoStack(rig)
+        XCTAssertTrue(line(app, "Datei").waitForExistence(timeout: 30), "a file has no word")
+        XCTAssertTrue(line(app, "Video").exists, "a video has no word")
+        XCTAssertTrue(waitUntil(timeout: 20) { self.pinkShare(app) > 0.01 }, "no picture on the card")
+        XCTAssertLessThan(pinkShare(app), 0.35, "the picture is not small")
+        XCTAssertTrue(line(app, "Bild").exists, "the picture is not read out as in the room")
+        XCTAssertFalse(line(app, "Foto").exists, "still the word")
+        attach(app, "catchup-picture")
+    }
+
+    /// A tap on a link opens it and decides nothing about the card, and a swipe may start on one.
+    func testALinkOpensAndTheCardStays() throws {
+        let rig = try seedPosts("Link") { rig in
+            [self.html("Hierentlang", "<a href=\"https://l\(rig.stamp).example.org/\">Hierentlang</a>")]
+        }
+        let app = launchIntoStack(rig)
+        XCTAssertTrue(waitForPosition("1 von 2", app))
+        let link = line(app, "Hierentlang")
+        XCTAssertTrue(link.waitForExistence(timeout: 30), "the post is not on the card")
+        attach(app, "catchup-link")
+        // Its text stands right of the avatar, in the line's last third.
+        let place = link.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1)).withOffset(CGVector(dx: 70, dy: -10))
+        place.tap()
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20), "the link opened nothing")
+        let names = ["Fertig", "Schließen", "Done", "Close"]
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", names)).allElementsBoundByIndex.last(where: \.isHittable)
+        try XCTUnwrap(close, "no button closes the page").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { !app.webViews.firstMatch.exists }, "the page did not close")
+        XCTAssertTrue(waitForPosition("1 von 2", app), "the link moved the stack")
+
+        place.press(forDuration: 0.05, thenDragTo: place.withOffset(CGVector(dx: -260, dy: 0)))
+        XCTAssertTrue(waitForPosition("2 von 2", app), "no swipe from a link")
+    }
+
+    /// A tap on a mention shows who it is, over the stack.
+    func testAMentionOpensTheProfileOverTheStack() throws {
+        let rig = try seedPosts("Wer") { rig in
+            [self.html("Anna bitte ansehen", "<a href=\"https://matrix.to/#/\(rig.anna.userID)\">Anna</a> bitte ansehen")]
+        }
+        let app = launchIntoStack(rig)
+        let post = line(app, "bitte ansehen")
+        XCTAssertTrue(post.waitForExistence(timeout: 30), "the post is not on the card")
+        attach(app, "catchup-mention")
+        post.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1)).withOffset(CGVector(dx: 70, dy: -10)).tap()
+        XCTAssertTrue(app.buttons["profile.block"].waitForExistence(timeout: 20), "no profile over the stack")
+        attach(app, "catchup-mention-profile")
+    }
+
+    /// A picture that comes late, or never, holds its place: nothing on the card moves, and the
+    /// buttons work meanwhile.
+    func testASlowOrMissingPictureMovesNothing() throws {
+        let rig = try seedPosts("Langsam") { rig in
+            [try self.picture(rig), ["msgtype": "m.text", "body": "Unter dem Bild \(rig.stamp)"]]
+        }
+        let proxy = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { proxy.stop() }
+        proxy.delay("/media/", by: 12)
+        var app = launchIntoStack(rig, through: proxy)
+        let below = "Unter dem Bild \(rig.stamp)"
+        XCTAssertTrue(line(app, below).waitForExistence(timeout: 30), "the card waits for its picture")
+        XCTAssertLessThan(pinkShare(app), 0.001, "the picture was there already: the test proves nothing")
+        sleep(1)
+        let before = line(app, below).frame
+        XCTAssertTrue(waitUntil(timeout: 60) { self.pinkShare(app) > 0.01 }, "no picture")
+        XCTAssertEqual(line(app, below).frame, before, "the picture moved the text below it")
+        app.terminate()
+
+        let broken = try CuttableProxy(to: rig.member.base)
+        addTeardownBlock { broken.stop() }
+        broken.refuse("/media/")
+        app = launchIntoStack(rig, through: broken)
+        XCTAssertTrue(line(app, below).waitForExistence(timeout: 30), "the card waits for its picture")
+        sleep(3)
+        XCTAssertEqual(line(app, below).frame, before, "a missing picture has another place")
+        attach(app, "catchup-picture-missing")
+        app.buttons["catchup.leave"].tap()
+        XCTAssertTrue(waitForPosition("2 von 2", app), "a missing picture holds the stack")
+    }
+
+    /// An edited post shows its new text, and an answer the post it quotes, as the server gives them.
+    func testAnEditedPostAndAnAnswerWithItsQuote() throws {
+        let rig = try RedDotsRig(self, room: "Stand")
+        let root = try rig.anna.send("Formate \(rig.stamp)", in: rig.room)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        let post = try rig.anna.send("Alter Stand", in: rig.room, thread: root)
+        try rig.anna.sendContent(["msgtype": "m.text", "body": "* Neuer Stand", "m.new_content": ["msgtype": "m.text", "body": "Neuer Stand"],
+                                  "m.relates_to": ["rel_type": "m.replace", "event_id": post]], in: rig.room)
+        try rig.anna.sendContent(["msgtype": "m.text", "body": "Die Antwort darauf",
+                                  "m.relates_to": ["rel_type": "m.thread", "event_id": root, "is_falling_back": false,
+                                                   "m.in_reply_to": ["event_id": post]]], in: rig.room)
+        let app = launchIntoStack(rig)
+        let answer = line(app, "Die Antwort darauf")
+        XCTAssertTrue(answer.waitForExistence(timeout: 30), "the answer is not on the card")
+        attach(app, "catchup-edited-quote")
+        XCTAssertTrue(answer.label.contains("Antwort auf Anna K.: Neuer Stand"), "the quote: \(answer.label)")
+        XCTAssertFalse(line(app, "Alter Stand").exists, "still the text before the edit")
+    }
+
+    /// Every kind of post can be the one answered. The quote is a view of the timeline, and it
+    /// stopped the app when the card did not hand it what a timeline does.
+    func testAnswersToEveryKindOfPost() throws {
+        let rig = try seedPosts("Zitate") { rig in
+            let asked: [([String: Any], String)] = [
+                (self.html("Hallo Punkte Test", "Hallo <a href=\"https://matrix.to/#/\(rig.member.userID)\">Punkte Test</a>, <strong>schau</strong> <a href=\"https://example.org/\">hier</a>"), "zur Erwähnung"),
+                (try self.picture(rig), "zum Bild"),
+                (["msgtype": "m.video", "body": "film.mp4", "filename": "film.mp4", "url": "mxc://x/film"], "zum Video"),
+                (["msgtype": "m.file", "body": "Die Liste", "filename": "liste.pdf", "url": "mxc://x/liste"], "zur Datei"),
+                (["msgtype": "m.notice", "body": "Ein Hinweis"], "zum Hinweis")
+            ]
+            // The answered posts are in the room, not in the thread: the card asks for each of them.
+            let ids = try asked.map { try rig.anna.sendContent($0.0, in: rig.room) }
+            // Read, so they have no card of their own.
+            try rig.member.readReceipt(ids[ids.count - 1], in: rig.room, thread: "main")
+            return zip(asked, ids).map { asked, id in
+                ["msgtype": "m.text", "body": "Antwort \(asked.1)", "m.relates_to": ["is_falling_back": false, "m.in_reply_to": ["event_id": id]]]
+            }
+        }
+        let suffix = RedDotsRig.isPad ? "ipad-" : "iphone-"
+        for (name, style, arguments) in [("hell", "light", [String]()), ("dunkel", "dark", []),
+                                         ("gross", "light", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            let app = rig.launch(extra: ["IPHONEBLOG_APPEARANCE": style, "IPHONEBLOG_START_CATCHUP": "1"], arguments: arguments)
+            XCTAssertTrue(line(app, "Antwort zum Hinweis").waitForExistence(timeout: 120), "the card did not load")
+            if name == "hell" {
+                for (answer, quote) in [("Antwort zur Erwähnung", "@Punkte Test"), ("Antwort zum Bild", "Bild"), ("Antwort zum Video", "Video"),
+                                        ("Antwort zur Datei", "Datei, Die Liste"), ("Antwort zum Hinweis", "Ein Hinweis")] {
+                    let label = line(app, answer).label
+                    XCTAssertTrue(label.contains("Antwort auf Anna K.: ") && label.contains(quote), "the quote: \(label)")
+                }
+            }
+            sleep(3)
+            attach(app, "catchup-quotes-" + suffix + name)
+            for part in 2...(name == "gross" ? 4 : 2) {
+                card(app).swipeUp(velocity: .slow)
+                sleep(1)
+                attach(app, "catchup-quotes-\(suffix)\(name)-\(part)")
+            }
+            XCTAssertEqual(app.state, .runningForeground)
+            app.terminate()
+        }
+    }
+
+    /// Everything a post can be, light, dark and with the largest text: the record of how it looks.
+    func testPicturesOfRichPosts() throws {
+        let rig = try seedPosts("Formate") { rig in
+            [self.html("**Fett**, *kursiv* und `Code`", "<strong>Fett</strong>, <em>kursiv</em> und <code>Code</code>, dazu <a href=\"https://example.org/\">ein Link</a>"),
+             self.html("- eins\n- zwei", "<ul><li>eins</li><li>zwei</li></ul>"),
+             self.html("> Zitat\n\nDazu", "<blockquote>Aus einem anderen Text</blockquote><p>Meine Meinung dazu</p>"),
+             self.html("Hallo Punkte Test", "Hallo <a href=\"https://matrix.to/#/\(rig.member.userID)\">Punkte Test</a>, schau mal"),
+             ["msgtype": "m.text", "body": "🎉👍"],
+             try self.picture(rig),
+             ["msgtype": "m.text", "body": "Drei auf einmal"],
+             try self.picture(rig, .systemTeal), try self.picture(rig, .systemOrange, width: 180, height: 320), try self.picture(rig, .systemIndigo)]
+        }
+        let suffix = RedDotsRig.isPad ? "ipad-" : "iphone-"
+        for (name, style, arguments) in [("hell", "light", [String]()), ("dunkel", "dark", []),
+                                         ("gross", "light", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            let app = rig.launch(extra: ["IPHONEBLOG_APPEARANCE": style, "IPHONEBLOG_START_CATCHUP": "1"], arguments: arguments)
+            XCTAssertTrue(line(app, "Fett").waitForExistence(timeout: 120), "the card did not load")
+            sleep(3)
+            attach(app, "catchup-rich-" + suffix + name)
+            for part in 2...(name == "gross" ? 5 : 3) {
+                card(app).swipeUp(velocity: .slow)
+                sleep(1)
+                attach(app, "catchup-rich-\(suffix)\(name)-\(part)")
+            }
+            app.terminate()
+        }
+    }
 }
