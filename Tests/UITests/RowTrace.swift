@@ -8,6 +8,36 @@ struct RowTrace {
     /// Grows whenever a row moves.
     var size: UInt64 { (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0 }
 
+    /// The last places of the chat lists themselves (height, offset, insets, frame), for a failure message.
+    func lists(_ count: Int = 3) -> String {
+        let lines = ((try? String(contentsOfFile: path + ".list", encoding: .utf8)) ?? "").split(separator: "\n")
+        return lines.isEmpty ? "the app wrote none" : lines.suffix(count).joined(separator: " | ")
+    }
+
+    /// Before another launch: its lists are counted from 1 again, and those of the last one would still stand there.
+    func clear() {
+        for path in [path, path + ".list"] { try? FileManager.default.removeItem(atPath: path) }
+    }
+
+    /// Where a row is drawn now, top and bottom in the window's points; nil: in no list on screen.
+    func place(of id: String) -> ClosedRange<CGFloat>? {
+        Self.place(of: id, in: (try? String(contentsOfFile: path, encoding: .utf8)) ?? "")
+    }
+
+    static func place(of id: String, in text: String) -> ClosedRange<CGFloat>? {
+        var last: [Substring: [Substring]] = [:]
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "\t"), head = parts[0].split(separator: " ")
+            if head.count == 2 { last[head[1]] = Array(parts.dropFirst()) }
+        }
+        for part in last.values.joined() {
+            let row = part.split(separator: " ")
+            guard row.count == 3, row[0] == id, let top = Double(row[1]), let bottom = Double(row[2]), bottom > top else { continue }
+            return top...bottom
+        }
+        return nil
+    }
+
     /// How long each row rested in view, at its longest, in milliseconds: its middle between the bars, and
     /// not moving. A row that never was in view is not there.
     func longestRest(from top: CGFloat, to bottom: CGFloat, now: Date = .now) -> [String: Int] {
