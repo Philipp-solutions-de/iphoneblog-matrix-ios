@@ -29,8 +29,12 @@ runtimes = [r for r in data["runtimes"] if r.get("platform") == "iOS" and r.get(
 # runs only the Duo).
 runtimes.sort(key=lambda r: (tuple(int(x) for x in r["version"].split(".")),
                              re.search(r"iOS-\d+(-\d+)*$", r["identifier"]) is not None))
+# SIM_OS ("26.5", "18"): that iOS version instead of the newest (.github/workflows/older-ios.yml).
+wanted = os.environ.get("SIM_OS", "")
+if wanted:
+    runtimes = [r for r in runtimes if (r["version"] + ".").startswith(wanted + ".")]
 if not runtimes:
-    sys.exit("simulator.sh: no iOS runtime")
+    sys.exit("simulator.sh: no iOS %sruntime" % (wanted and wanted + " "))
 newest_first = [r["identifier"] for r in reversed(runtimes)]
 for runtime in newest_first if anywhere else newest_first[:1]:
     for d in data["devices"].get(runtime, []):

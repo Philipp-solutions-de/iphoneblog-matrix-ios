@@ -180,6 +180,7 @@ check "pick: the slot's simulator on the newest general runtime" '[[ "$(pick "iP
 check "pick: one on an older runtime does not count; made on the newest" '[[ "$(pick "iPhone 17 Pro (slot 3)" "iPhone 17 Pro")" == *" UDID-NEW" && "$(cat "$tmp/creates")" == "iPhone 17 Pro (slot 3)|com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro|com.apple.CoreSimulator.SimRuntime.iOS-27-2" ]]'
 rm -f "$tmp/creates"
 check "pick anywhere: perf's own simulator on any runtime, nothing made" '[[ "$(pick perf-iphone-17-pro "iPhone 17 Pro" anywhere)" == *" UDID-260-PERF" && ! -e "$tmp/creates" ]]'
+check "pick with SIM_OS: that iOS, not the newest; none installed fails" '[[ "$(SIM_OS=26 pick "iPhone 17 Pro (slot 3)" "iPhone 17 Pro")" == *"iOS-26-0 UDID-260-SLOT3" ]] && ! SIM_OS=2 pick "iPhone 17 Pro (slot 3)" "iPhone 17 Pro" && [[ ! -e "$tmp/creates" ]]'
 check "pick: an unknown type fails and makes nothing" '! pick "iPhone 99 (slot 2)" "iPhone 99" >/dev/null && [[ ! -e "$tmp/creates" ]]'
 
 # simulator_take: the slot first, then the name (simulator_pick stubbed: it echoes the name).

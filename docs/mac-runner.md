@@ -419,6 +419,12 @@ Nothing is cancelled. Two is our own limit, not GitHub's: its capacity varies an
 is unknown; a live upload that gets no Mac in 15 minutes is started again (docs/releasing.md).
 The checks: `scripts/test-ci-hosted-mac.sh`.
 
+**iOS 18 and iOS 26** (`older-ios.yml`, by hand: `gh workflow run older-ios.yml --ref <branch or
+tag>`). The smoke and unit tests on iOS 18.6 and 26.5, before a release (#638). The image `xcode-27`
+has only iOS 27; GitHub's images `macos-15` and `macos-26` have the older ones, but no Xcode 27. So
+`xcode-27` builds the app once, and the two others test those products with their own Xcode 26
+(`SIM_OS` picks the iOS version in `scripts/simulator.sh`). No job reaches our Macs.
+
 ## Priority
 
 Set per Mac by `setup.sh --priority` (Thorsten, 2026-12-01 and 2026-12-04); the decided value,
