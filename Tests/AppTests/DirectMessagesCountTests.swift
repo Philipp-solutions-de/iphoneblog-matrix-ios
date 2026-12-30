@@ -80,6 +80,14 @@ final class DirectMessagesCountTests: XCTestCase {
         }
     }
 
+    /// What the icon leaves out of a push's number (ios#624): a blocked person's, a thread's reply included.
+    func testWhatTheServerStillCountsAfterABlock() {
+        let server = Counts(rooms: [talk: 2, one: 1], threads: [Timeline(roomID: talk, root: "$t"): 1, Timeline(roomID: one, root: "$u"): 4])
+        func steps(_ blocked: Set<String>) -> ForYouSteps { .init(settings: .init(), rooms: [one], blog: nil, conversations: [talk], blocked: blocked) }
+        XCTAssertEqual(steps([talk]).blockedUnread(server), 3)
+        XCTAssertEqual(steps([]).blockedUnread(server), 0)
+    }
+
     func testReadGoesDownEverywhere() {
         let shown = shown(.followed, [note(1, talk, unread: false)], server: Counts(rooms: [talk: 1, one: 0]))
         assertAgree(shown, 0, "read, and the server's count is older")

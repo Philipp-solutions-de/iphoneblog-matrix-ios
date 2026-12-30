@@ -45,7 +45,11 @@ extension ChatSession {
     }
 
     private func showBadge(_ items: [MentionsModel.Mention]) {
-        let server = serverCounts.map { forYouSteps.counts($0, highlights: serverHighlights) }
+        let steps = forYouSteps
+        let server = serverCounts.map { steps.counts($0, highlights: serverHighlights) }
+        if let blockedUnread = serverCounts.map(steps.blockedUnread), SharedStorage.blockedUnread != blockedUnread {
+            SharedStorage.blockedUnread = blockedUnread
+        }
         let unread = ForYouBadge.count(server: server, notifications: items, hidden: mentions.hiddenUnread)
         // The same numbers per conversation, for the list's rows (hub#205); a room not in them has
         // none (ios#556).
