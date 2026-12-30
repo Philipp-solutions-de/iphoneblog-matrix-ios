@@ -98,6 +98,30 @@ final class ChatNewsLoader {
         if isIncomplete, !stopped { leftOpen() }
     }
 
+    /// The reader taps "Zum ersten Neuen" (ios#626): what is missing is asked for now, also when that
+    /// failed before and the next try is planned for later. Never two requests at a time: while one
+    /// runs, this waits for its turn. Back once there is an answer, or none.
+    func askAgain(_ place: ChatNewsStore.Place) async {
+        guard !stopped else { return }
+        // Nothing is known of the room itself yet.
+        guard feed.rooms[place.roomID] != nil else { await refresh(); return await wait { !isRunning } }
+        guard let need = feed.want(room: place.roomID, root: place.root, again: true) else { return }
+        open.removeAll { $0 == need }
+        open.insert(need, at: 0)
+        await wait { !isRunning || !open.contains(need) }
+        // Here by now, or what ran before it failed and it had no turn.
+        guard !isRunning, open.contains(need), !stopped else { return }
+        isRunning = true
+        await work()
+        isRunning = false
+        if again { await refresh() }
+        if isIncomplete, !stopped { leftOpen() }
+    }
+
+    private func wait(until isDone: () -> Bool) async {
+        while !stopped, !Task.isCancelled, !isDone() { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+
     func stop() { stopped = true }
 
     private func load() async {
