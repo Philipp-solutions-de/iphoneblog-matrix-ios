@@ -84,7 +84,9 @@ final class AccessUITests: XCTestCase {
         save(app, "article-video-before-the-refusal")
 
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended, "the app is still in front")
+        // Not the app's state: on an iPad the video goes on in Picture in Picture, and XCUITest calls the app in front
+        // all that time. That the app was away shows at the end, when #one says that the episodes were refused.
+        sleep(2)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the app is not back in front")
         assertStays(for: 8, "the refusal closed the article's video") { title.exists }
