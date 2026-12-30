@@ -586,6 +586,50 @@ struct CardChat: ViewModifier {
     }
 }
 
+/// Where the round buttons stand on an iPad card without a navigation bar: this far below its top edge
+/// and in from its sides, clear of the rounded corner.
+enum CardEdge {
+    static let top: CGFloat = 12
+    static let side: CGFloat = 16
+}
+
+/// The line at the top of a page on such a card: the way back, the title, the page's own buttons. One for
+/// a thread, a conversation and a request, so that their buttons stand in one place, whole in the card
+/// (hub#254).
+struct CardHeader<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 8) { content() }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, CardEdge.side)
+            .padding(.top, CardEdge.top)
+            .padding(.bottom, 4)
+            .background(Theme.background)
+    }
+}
+
+/// A page with a CardHeader at the top of a card. It begins at the card's top edge; CardChat, for messages
+/// that run up to that edge, begins above it and cut a header's buttons off (hub#254).
+struct CardPage<Header: View>: ViewModifier {
+    /// What the card around it lifts its content by (WideCard.barLift).
+    var cardLift: CGFloat = 0
+    /// Over a list: a swipe from the card's left edge leads back to it.
+    var goesBack = true
+    @ViewBuilder let header: () -> Header
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            CardHeader(content: header)
+            content
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .background(Theme.background)
+        .background { if goesBack { InteractiveBackSwipe() } }
+        .padding(.top, cardLift)
+    }
+}
+
 struct WideCard: ViewModifier {
     var on = true
     /// A navigation bar at the card's top: iPadOS 26 gives it a top margin meant for the screen's

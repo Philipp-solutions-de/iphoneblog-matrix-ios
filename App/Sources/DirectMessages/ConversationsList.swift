@@ -81,8 +81,11 @@ struct ConversationsList: View {
                 // The Foyer's card has no bar for it.
                 if router.wide, let startNew {
                     NewMessageButton(onCard: true, action: startNew)
-                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .trailing)
-                        .padding(.horizontal, Theme.Space.page)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, CardEdge.side)
+                        // The list begins 8 points below the card's edge (FoyerTab): in all where a
+                        // page's own buttons stand.
+                        .padding(.top, CardEdge.top - 8).padding(.bottom, 8)
                 }
                 if !direct.requests.isEmpty {
                     requestsRow

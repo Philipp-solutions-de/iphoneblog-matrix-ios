@@ -107,7 +107,7 @@ struct ResolvedThreadScreen: View {
     /// end, the thread menu, 16 points clear of the card's edge; before it the way back (a thread
     /// over the room), after it the ✕ (a thread beside the room). A long title is cut.
     private var cardHeader: some View {
-        HStack(spacing: 8) {
+        CardHeader {
             if close == nil { backButton }
             ThreadHeader(thread: thread, session: session, router: router)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,10 +126,6 @@ struct ResolvedThreadScreen: View {
                 .accessibilityLabel("Thread schließen")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-        .background(Theme.background)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("thread.cardHeader")
     }
