@@ -637,7 +637,9 @@ final class ReaderPlaceTests: XCTestCase {
     /// The rows that stand on screen as a message comes are the same afterwards: none is built anew, hidden or faded for a frame.
     func testTheRowsOnScreenStayAsAMessageComes() async throws {
         try await read(at: .middle)
-        let cells = table.visibleCells.compactMap { $0 as? TimelineItemCell }.filter { $0.item?.identifier.eventID != nil }
+        // The table also keeps a cell right above or below the screen, of which nothing shows, and drops it as it likes.
+        let cells = table.visibleCells.compactMap { $0 as? TimelineItemCell }
+            .filter { $0.item?.identifier.eventID != nil && $0.frame.intersection(table.bounds).height > 0 }
         let ids = cells.map { $0.item?.identifier.eventID }
         XCTAssertGreaterThan(cells.count, 5)
         var frames = 0, broken: Set<String> = []
