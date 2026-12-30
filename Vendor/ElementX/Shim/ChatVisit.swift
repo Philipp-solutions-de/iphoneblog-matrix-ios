@@ -1137,8 +1137,9 @@ struct ChatTimelineButtons: View {
             let isAtEnd = !context.viewState.shouldShowScrollToBottomButton
             let count = news.newCount(roomID: place.roomID, root: place.root)
             VStack {
-                if visits.visits[place]?.rule.arrival == .fallback,
-                   news.opening(roomID: place.roomID, root: place.root) != .end {
+                // While it looks or loads, also once the place is known: the reader sees that it works on it (ios#626).
+                if isSearching || visits.visits[place]?.rule.arrival == .fallback
+                    && news.opening(roomID: place.roomID, root: place.root) != .end {
                     belowDate { pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew", isBusy: isSearching) { goToFirstNew(place) } }
                         .disabled(isSearching)
                 } else if isAtEnd, place.root == nil, count == 0, case let threads = news.threadsWithNews(roomID: place.roomID),
@@ -1226,6 +1227,9 @@ struct ChatTimelineButtons: View {
                 _ = ChatReadStart.shared.start(eventID)
                 ChatVisits.shared.goes(place, to: eventID, as: .readPosition)
                 visits.ways[place]?(eventID)
+                // There, given up, or left. The room gives up after 20 s by itself (`gaveUp`).
+                for _ in 1...250 where visits.visits[place]?.rule.target == eventID { try? await Task.sleep(for: .milliseconds(100)) }
+                if visits.visits[place]?.rule.arrival == .fallback { _ = await pause.value }
             case .end: context.send(viewAction: .scrollToBottom)
             case .notFound: break // the button stays
             }
