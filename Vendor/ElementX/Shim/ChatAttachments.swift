@@ -23,10 +23,13 @@ final class ChatAttachmentTray: ObservableObject {
     @Published private(set) var upload: MediaUploadPreviewScreenViewModel?
 
     private let makeUpload: ([URL]) -> MediaUploadPreviewScreenViewModel
+    /// Called as the files leave the strip: the list goes to its end, as after a text (ios#688).
+    private let onSend: () -> Void
     /// Uploads under way: kept until they report done, then let go.
     private var sending: [ObjectIdentifier: (MediaUploadPreviewScreenViewModel, AnyCancellable)] = [:]
 
-    init(makeUpload: @escaping ([URL]) -> MediaUploadPreviewScreenViewModel) {
+    init(onSend: @escaping () -> Void, makeUpload: @escaping ([URL]) -> MediaUploadPreviewScreenViewModel) {
+        self.onSend = onSend
         self.makeUpload = makeUpload
     }
 
@@ -70,6 +73,7 @@ final class ChatAttachmentTray: ObservableObject {
         upload.context.send(viewAction: .send)
         urls = []
         self.upload = nil
+        onSend()
         return true
     }
 
