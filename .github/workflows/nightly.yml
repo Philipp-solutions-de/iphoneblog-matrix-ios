@@ -75,7 +75,7 @@ jobs:
               echo "a full run on main broke off before its tests ($url); it does not count" | tee -a "$GITHUB_STEP_SUMMARY"
             done < <(gh run list --workflow build.yml --branch main --event workflow_dispatch \
               --limit 20 --json databaseId,createdAt,conclusion,url,displayTitle \
-              --jq ".[] | select(.createdAt >= \"$since\" and .conclusion != \"cancelled\" and .displayTitle != \"Named UI tests\") | \"\\(.databaseId)|\\(.conclusion // \"\")|\\(.url)\"")
+              --jq ".[] | select(.createdAt >= \"$since\" and .conclusion != \"cancelled\" and (.displayTitle | startswith(\"Named UI tests\") | not)) | \"\\(.databaseId)|\\(.conclusion // \"\")|\\(.url)\"")
             if [[ -n "$recent" ]]; then
               echo "a full run on main started in the last 20 hours ($recent); this slot skips" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0

@@ -97,6 +97,12 @@ gh workflow run build.yml --ref <branch> -f tests=only -f names="SwipeUITests On
   request's own smoke run is still needed.
 - It runs on a branch only, never on `main` or a tag, so it uploads nothing to TestFlight.
 - A second named run on the same branch cancels the first; name all tests in one run.
+- **On GitHub's Mac with `-f where=hosted`**, build included, when ours are busy: at most two such
+  runs at once, and only while fewer than two of our jobs are on that image and no release run
+  waits or runs (`scripts/ci-hosted-mac.py named`; after an hour without room the run is red with
+  nothing tested). The unit tests stay out: closely timed ones turn red there for its speed alone.
+  For the same reason name no UI test that measures time. A UI test takes about 1.25 minutes there
+  against 0.2 on ours, so name 40 at most.
 - The simulator is an iPhone: tests for the iPad (`MediathekUITests`) skip themselves there and prove
   nothing.
 
