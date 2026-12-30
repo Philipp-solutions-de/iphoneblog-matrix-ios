@@ -90,7 +90,7 @@ final class UnansweredListUITests: XCTestCase {
             sleep(10)
             app.drag(by: 40)
             do {
-                try FirstNewAgain(app: app, proxy: proxy, parts: marks).check { self.places(app, "Liste")[1] != nil }
+                try FirstNewAgain(app: app, proxy: proxy, parts: marks).check(marksKnow: true) { self.places(app, "Liste")[1] != nil }
             } catch { XCTFail("\(error)") }
             sleep(5) // what it shows is read by then
         })
