@@ -227,4 +227,76 @@ final class BlockElsewhereUITests: XCTestCase {
         try block(rig, false)
         XCTAssertTrue(hers.waitForExistence(timeout: 30), "her comment does not come back after the unblock")
     }
+
+    // MARK: Measurement only, never merged
+
+    func testTraceThreadAfterABlock() throws { try trace("block", blocks: true) }
+    func testTraceThreadAfterABlockAndAWait() throws { try trace("block+20s", blocks: true, wait: 20) }
+    func testTraceThreadWithoutABlock() throws { try trace("no block", blocks: false) }
+    func testTraceReadThreadAfterABlock() throws { try trace("block, thread read", blocks: true, reads: true) }
+
+    private func trace(_ name: String, blocks: Bool, wait: UInt32 = 0, reads: Bool = false) throws {
+        let rig = try RedDotsRig(self, room: "Block Spur")
+        let tester = try TestServer.signIn(1)
+        addTeardownBlock { tester.signOut() }
+        for n in 1...30 { try tester.send("Zeile \(n) \(rig.stamp)", in: rig.room) }
+        try rig.anna.send("Von Anna im Raum \(rig.stamp)", in: rig.room)
+        let root = try tester.send("Faden \(rig.stamp)", in: rig.room)
+        for n in 1...8 { try tester.send("Antwort \(n) \(rig.stamp)", in: rig.room, thread: root) }
+        let last = try rig.anna.send("Von Anna im Faden \(rig.stamp)", in: rig.room, thread: root)
+        for n in 31...34 { try tester.send("Zeile \(n) \(rig.stamp)", in: rig.room) }
+        try rig.member.readToNewest(in: rig.room)
+        if reads { try rig.member.readReceipt(last, in: rig.room, thread: root) }
+        let app = rig.launch(inRoom: true)
+        let hers = text(app, "Von Anna im Raum \(rig.stamp)")
+        XCTAssertTrue(hers.waitUntilHittable(timeout: 60), "her post is not on screen")
+        say(app, rig, name, "room at the start")
+        if blocks {
+            try block(rig, true)
+            XCTAssertTrue(waitUntil(timeout: 30) { !hers.exists }, "her post stays")
+            sleep(2)
+            say(app, rig, name, "room blocked")
+            try block(rig, false)
+            XCTAssertTrue(hers.waitForExistence(timeout: 30), "her post does not come back")
+            sleep(wait)
+        }
+        for time in ["first", "again", "after a new start"] {
+            let card = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row'")).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 60), "no card")
+            for _ in 0..<6 where !card.isHittable { app.swipeUp(); sleep(1) }
+            say(app, rig, name, "\(time): room before the tap, card \(card.frame) '\(card.label)'")
+            card.tap()
+            for seconds in [3, 12] as [UInt32] {
+                sleep(seconds)
+                say(app, rig, name, "\(time): \(seconds) s more after the tap")
+            }
+            app.swipeUp()
+            sleep(2)
+            say(app, rig, name, "\(time): swiped to the end")
+            if time == "first" {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+                sleep(2)
+            } else {
+                app.terminate()
+                app.launch()
+            }
+        }
+    }
+
+    /// What is on screen, for the job's log, which shows only lines with "error:".
+    private func say(_ app: XCUIApplication, _ rig: RedDotsRig, _ name: String, _ when: String) {
+        var found: [String: CGFloat] = [:]
+        func walk(_ node: XCUIElementSnapshot) {
+            for words in [node.label, node.value as? String ?? ""] where words.count < 90 {
+                if words.contains("\(rig.stamp)") || words.contains("fehlen") || words.contains("Antworten…") || words == "Neu" {
+                    let short = words.replacingOccurrences(of: " \(rig.stamp)", with: "")
+                    found[short] = min(found[short] ?? .infinity, node.frame.minY)
+                }
+            }
+            node.children.forEach(walk)
+        }
+        if let screen = try? app.snapshot() { walk(screen) }
+        let rows = found.sorted { $0.value < $1.value }.map { "\(Int($0.value)):\($0.key)" }.joined(separator: " | ")
+        print("error: TRACE [\(name)] \(when) :: \(rows.replacingOccurrences(of: "\n", with: " / "))")
+    }
 }
