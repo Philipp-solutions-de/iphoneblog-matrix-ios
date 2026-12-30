@@ -32,7 +32,7 @@
 #      on the Mac Studio the shared slot directory, CI's slot beside the sessions' two
 #   7. new simulators for the instances (reset-simulators.sh), none for removed ones
 #   8. on a Mac with a battery: the power switch (jobs only on power) and no sleep on power
-#   9. on a Mac without one: the runners stop at once while macOS Game Mode is on
+#   9. on a Mac without one: the runners work only while nobody uses it, and stop at once
 #  10. Homebrew's Ruby, for the TestFlight job
 set -euo pipefail
 
@@ -143,10 +143,10 @@ else
     echo "exists"
 fi
 uid="$(id -u "$user")"
-# A laptop starts its runners only through the power switch (on power, no hold, Xcode ready),
-# also right after this script changed them (docs/mac-runner.md, "On a laptop").
-start_runner=start
-if pmset -g batt | grep -q InternalBattery; then start_runner=nostart; fi
+# Never started here, also right after this script changed them: a laptop's power switch starts
+# them (on power, no hold, Xcode ready; docs/mac-runner.md, "On a laptop"), a desktop's switch
+# once nobody uses the Mac ("A Mac in use").
+start_runner=nostart
 gid="$(id -g "$user")"
 if dseditgroup -o checkmember -m "$user" admin >/dev/null 2>&1; then
     echo "$user is an admin; refusing. Remove it from the admin group first." >&2
@@ -211,7 +211,7 @@ install -m 755 -o root -g wheel "$here/pf-apply.sh" "$support/pf-apply.sh"
 sed "s/@UID@/$uid/g" "$here/ci-runner.pf" > "$support/ci-runner.pf"
 chown root:wheel "$support/ci-runner.pf"
 chmod 644 "$support/ci-runner.pf"
-install_daemon() { # label, plist body[, nostart]: nostart leaves starting it to the power switch
+install_daemon() { # label, plist body[, nostart]: nostart leaves starting it to the switch
     local plist="/Library/LaunchDaemons/$1.plist"
     local tmp; tmp="$(mktemp)"
     printf '%s\n' "$2" > "$tmp"
@@ -223,7 +223,7 @@ install_daemon() { # label, plist body[, nostart]: nostart leaves starting it to
         for _ in $(seq 1 30); do launchctl print "system/$1" >/dev/null 2>&1 || break; sleep 1; done
         install -m 644 -o root -g wheel "$tmp" "$plist"
         if [[ "${3:-}" == nostart ]]; then
-            echo "$1 written; the power switch starts it"
+            echo "$1 written; its switch starts it"
         else
             launchctl bootstrap system "$plist" || { sleep 5; launchctl bootstrap system "$plist"; }
             echo "$1 (re)loaded"
@@ -262,7 +262,7 @@ install_daemon de.iphoneblog.ci-runner.xcode "<?xml version=\"1.0\" encoding=\"U
 
 # 6. The runner.
 step "runners"
-# The power switch and the Studio's Game Mode switch start any instance that is not loaded. While
+# The power switch and the Studio's switch start any instance that is not loaded. While
 # a changed LaunchDaemon is booted out, the switch restarted the old one and the new plist then
 # failed with "Bootstrap failed: 5: Input/output error" (Studio, 2026-12-04). So they rest while
 # the runners change, and come back on any exit, a failed run included.
@@ -433,10 +433,10 @@ if pmset -g batt | grep -q InternalBattery; then
   <key>KeepAlive</key><true/>
 </dict></plist>"
 else
-    # 9. A desktop (the Mac Studio): its runners stop at once while macOS Game Mode is on
-    # (docs/mac-runner.md, "The Mac Studio and Game Mode"). Game Mode must follow its automatic
-    # policy, or it reads "on" all the time.
-    step "Game Mode"
+    # 9. A desktop (the Mac Studio): its runners work only while nobody uses it
+    # (docs/mac-runner.md, "A Mac in use"). Game Mode must follow its automatic policy, or it
+    # reads "on" all the time.
+    step "the switch: only while nobody uses this Mac"
     gpc=/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl
     if "$gpc" game-mode status 2>/dev/null | grep -q 'forced always on'; then
         echo "WARNING: Game Mode is forced on, so the runners would never run. Fix, as yourself:" \
