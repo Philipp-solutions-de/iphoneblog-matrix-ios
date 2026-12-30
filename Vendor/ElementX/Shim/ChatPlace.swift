@@ -14,6 +14,10 @@
 // Nothing is held at the newest messages (that end stays by itself), while the list moves, and while a
 // jump keeps its own message (ChatJump). Only the way to that end is seen through: rows measured in the
 // layout after a glide's last frame move the list once more, and no frame of the glide puts that right.
+//
+// One message counts at that end too: the first new one, where the room opened on it (ios#632). Rows that
+// grow there, as with late thread cards, push everything above them up. They may take it up to its place
+// under the bar, and no further: then the list leaves its end instead. Messages that come in may.
 
 import UIKit
 
@@ -64,10 +68,16 @@ final class ChatPlace {
     var isMessage: @MainActor (Item) -> Bool = { _ in true }
     /// Something else keeps the list where it is (ChatJump).
     var isTaken: @MainActor () -> Bool = { false }
+    /// The first new message, as long as the room stands where it opened on it, and how far below the bar its
+    /// place is (ChatVisit).
+    var start: @MainActor () -> (item: Item, lead: CGFloat)? = { nil }
 
     /// The reader's message, then those below it, then those above it: when the first has vanished the
     /// next one still there holds the place. Empty: nothing is held.
     private var rows: [Row] = []
+    /// The first new message while the list stands at its end, where nothing else is held. Nil also when it is
+    /// out of sight: the keyboard, or messages that came in, have pushed it out.
+    private var first: Row?
     /// The list has not moved since `rows` was looked for; it can be empty all the same, at the end.
     private var isKnown = false
     /// The table as it stood then.
@@ -106,7 +116,7 @@ final class ChatPlace {
         drop()
     }
 
-    private func drop() { (rows, isKnown) = ([], false) }
+    private func drop() { (rows, first, isKnown) = ([], nil, false) }
 
     /// The list glides to the newest message, until something else moves it (`letGo`, `glides`).
     func glidesToEnd() { (goesToEnd, restless) = (true, 0) }
@@ -122,9 +132,43 @@ final class ChatPlace {
 
     func layOut(_ layOut: () -> Void) {
         if goesToEnd, !isLayingOut, let table { return arrive(table, layOut) }
-        guard !isLayingOut, let table, !rows.isEmpty else { return layOut() }
+        guard !isLayingOut, let table, !rows.isEmpty else { return keepFirst(layOut) }
         follow(table)
         hold(table, layOut)
+    }
+
+    /// At the end of the list: rows have grown below the first new message, and it does not leave the screen.
+    private func keepFirst(_ layOut: () -> Void) {
+        guard !isLayingOut, let table, let first else { return layOut() }
+        // A move, whoever made it, or the inset's: the end of the turn looks where the message is now.
+        guard table.contentOffset.y == offset, table.bounds.size == size, table.adjustedContentInset == inset, !isTaken(),
+              !table.isTracking, !table.isDecelerating, !table.isScrollAnimating else {
+            self.first = nil
+            return layOut()
+        }
+        isLayingOut = true
+        defer { isLayingOut = false }
+        layOut()
+        guard let edge = edge(of: first.item, table), edge != first.edge, let start = start(), start.item == first.item else { return }
+        UIView.performWithoutAnimation {
+            for _ in 0..<Self.limit {
+                guard let goal = goal(first, lead: start.lead, table) else { break }
+                table.contentOffset.y = goal
+                layOut()
+            }
+        }
+        offset = table.contentOffset.y
+        isKnown = false
+    }
+
+    /// Where the table has to stand for the first new message to be no higher than its place, or than it was;
+    /// nil when it stands there. The end, as soon as that is enough.
+    private func goal(_ first: Row, lead: CGFloat, _ table: ChatTimelineTable) -> CGFloat? {
+        guard let edge = edge(of: first.item, table) else { return nil }
+        let limits = limits(table), highest = max(line(table) - lead, first.distance)
+        let goal = min(max(edge - highest, limits.lowerBound), limits.upperBound)
+        if goal == limits.lowerBound, isAtEnd(table, table.contentOffset.y) { return nil }
+        return abs(goal - table.contentOffset.y) > 0.5 ? goal : nil
     }
 
     /// The timeline adds, removes or reloads rows. UIKit then shifts the list as it sees fit; that is no
@@ -141,7 +185,13 @@ final class ChatPlace {
             isLayingOut = false
             return arrive(table) { table.layoutIfNeeded() }
         }
-        guard !isLayingOut, let table, !rows.isEmpty else { return change(false) }
+        guard !isLayingOut, let table, !rows.isEmpty else {
+            let before = first == nil ? nil : newest
+            change(false)
+            // A message came in: at the end it comes into view, also where that takes the first new one out.
+            if first != nil, newest != before { first = nil }
+            return
+        }
         follow(table)
         isLayingOut = true
         change(!rows.isEmpty)
@@ -250,6 +300,12 @@ final class ChatPlace {
     /// The bar's lower edge, from the screen's bottom.
     private func line(_ table: ChatTimelineTable) -> CGFloat { table.bounds.height - top() + 1 }
 
+    /// The timeline's last row, also a message of the reader's own that is still on its way.
+    private var newest: Item? {
+        guard let snapshot = (table?.dataSource as? Source)?.snapshot(), snapshot.sectionIdentifiers.contains(.main) else { return nil }
+        return snapshot.itemIdentifiers(inSection: .main).first
+    }
+
     private func edge(of item: Item, _ table: ChatTimelineTable) -> CGFloat? {
         guard let path = (table.dataSource as? Source)?.indexPath(for: item), path.section < table.numberOfSections,
               path.row < table.numberOfRows(inSection: path.section) else { return nil }
@@ -299,7 +355,7 @@ final class ChatPlace {
     private func remember() {
         guard let table else { return letGo() }
         let old = rows.first
-        rows = []
+        (rows, first) = ([], nil)
         let paths = table.indexPathsForVisibleRows ?? [] // which can measure
         (offset, size, content, inset) = (table.contentOffset.y, table.bounds.size, table.contentSize.height, table.adjustedContentInset)
         isKnown = true
@@ -308,6 +364,10 @@ final class ChatPlace {
         // The same place as before, to the pixel (`settled`).
         if let old, let first = rows.first, old.item == first.item, abs(old.distance - first.distance) <= 0.5 {
             for index in rows.indices { rows[index].distance += old.distance - first.distance }
+        }
+        if rows.isEmpty, let item = start()?.item, let edge = edge(of: item, table) {
+            let row = Row(item: item, edge: edge, distance: edge - offset)
+            if (0...line(table)).contains(row.distance) { first = row }
         }
     }
 
