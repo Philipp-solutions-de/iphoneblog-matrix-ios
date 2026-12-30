@@ -14,7 +14,8 @@ name: Build
 
 # A hand run of named tests says so in the list of runs, and nightly.yml tells it from a full run
 # by this title. Every other run keeps GitHub's own title (an empty run-name).
-run-name: ${{ inputs.tests == 'only' && 'Named UI tests' || '' }}
+# With where = hosted it also names GitHub's Mac: ci-hosted-mac.py and ci-release-first.py read that.
+run-name: ${{ inputs.tests == 'only' && (inputs.where == 'hosted' && 'Named UI tests on GitHub''s Mac' || 'Named UI tests') || '' }}
 
 on:
   push:
@@ -34,6 +35,11 @@ on:
         description: "For only: test classes or Class/test, separated by spaces or commas"
         type: string
         default: ""
+      where:
+        description: "For only: hosted runs them on GitHub's Mac, without the unit tests; at most two such runs at once"
+        type: choice
+        options: [ours, hosted]
+        default: ours
       nightly:
         description: "The nightly run (nightly.yml): no TestFlight upload; red opens an issue"
         type: boolean
@@ -110,14 +116,14 @@ jobs:
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
         id: names
-        if: inputs.tests == 'only' || inputs.names != ''
+        if: inputs.tests == 'only' || inputs.names != '' || inputs.where == 'hosted'
         env:
           REF: ${{ github.ref }}
           INPUT_TESTS: ${{ inputs.tests }}
           INPUT_NAMES: ${{ inputs.names }}
         run: |
           stop() { echo "::error title=Named UI tests::$1"; exit 1; }
-          [[ "$INPUT_TESTS" == only ]] || stop "names count only with tests = only"
+          [[ "$INPUT_TESTS" == only ]] || stop "names and where = hosted count only with tests = only"
           # main has its own runs, with TestFlight behind them.
           [[ "$REF" == refs/heads/* && "$REF" != refs/heads/main ]] || stop "tests = only runs on a branch, not on main or a tag"
           names="$(scripts/ui-shards.py --check-names Tests/UITests "$INPUT_NAMES" 2> reason.txt)" || stop "$(cat reason.txt)"
@@ -135,18 +141,29 @@ jobs:
       # goes on (docs/mac-runner.md, "Who goes first").
       - name: Runs that go first
         id: first
+        if: inputs.where != 'hosted'   # needs none of our Macs
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           NIGHTLY: ${{ inputs.nightly }}
         run: scripts/ci-release-first.py wait >> "$GITHUB_OUTPUT"
+      # Named tests on GitHub's Mac: at most two jobs of ours there, and a release first, as before a
+      # performance run. No room in an hour: red here, nothing tested, start it again later.
+      - name: Wait for GitHub's Mac
+        if: inputs.where == 'hosted'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAX_WAIT: "3600"
+        run: |
+          [[ "$(scripts/ci-hosted-mac.py named)" == go=true ]] ||
+            { echo "::error title=Named UI tests::No room on GitHub's Mac within an hour: nothing was tested. Start the run again later."; exit 1; }
       - name: Pick
         id: pick
         env:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPO: ${{ github.repository }}
-          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          MAC_RUNNER: ${{ inputs.where == 'hosted' && 'off' || vars.MAC_RUNNER }}
           # "on" puts TestFlight on the MacBook Pro again (docs/mac-runner.md, "TestFlight").
           TESTFLIGHT_ON_MAC: ${{ vars.TESTFLIGHT_ON_MAC }}
           MACS_PAUSED: ${{ vars.MACS_PAUSED }}   # Thorsten's switch: Macs that take no job now
@@ -331,6 +348,7 @@ jobs:
       # The second place a run waits for the runs that go first: after its build, before its
       # shards queue for a Mac (the pick's wait counts towards the 60 minutes).
       - name: Runs that go first
+        if: inputs.where != 'hosted'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -501,13 +519,16 @@ jobs:
       # **A red test does not hide the others** (#638): the sign-in and UI tests run after a red
       # unit test too, as long as the simulator launched the app. The red step still makes the
       # job red, so the run stays red.
+      # Not with named tests on GitHub's Mac: closely timed ones turn red there for its speed alone,
+      # and the pull request's own run has them all. The sign-in test stays out there too: its proxy
+      # did not start in time (2026-12-30).
       - name: Unit tests
         id: unit
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && inputs.where != 'hosted'
         timeout-minutes: 30
         run: scripts/build.sh test
       - name: Sign-in test
-        if: ${{ matrix.shard == 1 && !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
+        if: ${{ matrix.shard == 1 && inputs.where != 'hosted' && !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
         timeout-minutes: 15
         run: |
           set -a; . build/test-homeserver.env; set +a
