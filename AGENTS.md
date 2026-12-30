@@ -150,3 +150,27 @@ database lives in the main checkout (`~/localprojects/iphoneblog-matrix-ios/.bea
 worktree uses it. If `bd` finds no database there, run `bd bootstrap` in the main checkout. Never
 `bd github sync` or `bd github push` without `--issues` (they publish every local step), and
 never `bd hooks install`.
+
+## In the cloud
+
+A cloud agent works on a rented Linux machine with a fresh clone. It has no Xcode and no simulator:
+**it can write Swift here, but it cannot build or test the app.**
+
+- **Never claim a build or a test.** Write in the pull request that nothing was built or run. The
+  proof is the pull request's own checks, which run on a Mac. Read their result before you say that
+  something works.
+- **Push once, when the change is done.** Every push takes Mac time; do not use CI to try things
+  out.
+- **The rules above count there too:** this repository is public, `Tests/UITests` may not grow, and
+  only the findings named in "Which findings become work" become an issue.
+- **Work on a branch and open a pull request.** Never push to `main`, never set a tag, never start
+  a release, a TestFlight upload or a workflow by hand. No secrets in prompts, scripts or
+  environment variables. Never connect to the live chat server.
+- **A cloud agent does not merge.** A maintainer's session on a Mac checks the pull request first.
+  Review comments from an agent are hints: check each one, fix what is right, answer what is not.
+- **Not there:** `bd`, `tools/issues`, the boards and everything under `~/localprojects`. In
+  Claude's cloud `gh pr` and `gh issue` are refused too; use REST:
+  `gh api repos/Philipp-solutions-de/iphoneblog-matrix-ios/pulls` (or `/issues`). Say in your last
+  message what a session on the Mac must add.
+- The rules for all repositories are in the private hub repository, `docs/cloud-agents.md`. They
+  can be read only when the hub is attached to the session.
