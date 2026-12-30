@@ -45,6 +45,8 @@ final class BlockedPeople: ObservableObject {
     /// A block or unblock made here: shown at once, before the sync brings it back.
     func set(_ userID: String, blocked: Bool) {
         changesHere += 1
+        // Who asks from here on gets an answer from after this.
+        asking = nil
         var ids = self.ids
         if blocked { ids.insert(userID) } else { ids.remove(userID) }
         take(ids)
@@ -58,11 +60,13 @@ final class BlockedPeople: ObservableObject {
 
     private var asking: Task<Set<String>?, Never>?
     private var changesHere = 0
+    /// Signed out: an answer still on its way is nobody's any more.
+    private var isOver = false
 
     /// Returns once the server has said the list, or did not answer: then the list stays as it is, and the
     /// next one asks again. Those who ask meanwhile share the answer.
     func askOnce(_ server: @escaping () async -> Set<String>?) async {
-        while !isCurrent {
+        while !isCurrent, !isOver {
             let before = changesHere
             let task = asking ?? Task { await server() }
             asking = task
@@ -70,7 +74,7 @@ final class BlockedPeople: ObservableObject {
             if asking == task { asking = nil }
             // Blocked or unblocked here meanwhile: the answer may be from before that.
             guard changesHere == before else { continue }
-            guard !isCurrent, let answer else { return }
+            guard !isCurrent, !isOver, let answer else { return }
             synced(answer)
         }
     }
@@ -99,8 +103,9 @@ final class BlockedPeople: ObservableObject {
     /// the kept list is in, so nothing from a blocked person counts at the start.
     func follow(_ client: Client) async {
         guard handle == nil else { return }
+        isOver = false
         handle = client.subscribeToIgnoredUsers(listener: Listener { [weak self] ids in
-            Task { @MainActor in self?.synced(Set(ids)) }
+            Task { @MainActor in if let self, !self.isOver { self.synced(Set(ids)) } }
         })
         await takeKept { try await client.ignoredUsers() }
     }
@@ -127,8 +132,9 @@ final class BlockedPeople: ObservableObject {
     func syncRuns(_ client: Client) {
         guard !askedAfterSync else { return }
         askedAfterSync = true
+        let before = changesHere
         Task { [weak self] in
-            guard let now = try? await client.ignoredUsers(), let self, !isCurrent else { return }
+            guard let now = try? await client.ignoredUsers(), let self, !isCurrent, !isOver, changesHere == before else { return }
             take(Set(now))
         }
     }
@@ -154,6 +160,8 @@ final class BlockedPeople: ObservableObject {
     func stop() {
         handle?.cancel()
         handle = nil
+        isOver = true
+        isCurrent = false
     }
 
     private final class Listener: IgnoredUsersListener, @unchecked Sendable {

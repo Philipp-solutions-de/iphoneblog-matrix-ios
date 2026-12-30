@@ -133,4 +133,29 @@ final class BlockedPeopleTests: XCTestCase {
         await list.askOnce(server(["@gone:x"]) { list.synced([]) })
         XCTAssertEqual(list.ids, [])
     }
+
+    /// Somebody else asks right after the block, with the old answer still on its way.
+    func testWhoAsksAfterABlockHereDoesNotGetTheOldAnswer() async {
+        let list = self.list
+        var second: Task<Void, Never>?
+        await list.askOnce { [unowned self] in
+            self.questions += 1
+            guard self.questions == 1 else { return ["@here:x"] }
+            list.set("@here:x", blocked: true)
+            second = Task { await list.askOnce { self.questions += 1; return ["@here:x"] } }
+            try? await Task.sleep(for: .milliseconds(20))
+            return []
+        }
+        await second?.value
+        XCTAssertEqual(told, [["@here:x"]], "it was unblocked for a moment")
+    }
+
+    /// Signed out while the server is asked: its answer reaches nobody.
+    func testAnAnswerAfterTheSignOutIsDropped() async {
+        let list = self.list
+        await list.askOnce(server(["@bert:x"]) { list.stop() })
+        XCTAssertEqual(list.ids, [])
+        XCTAssertEqual(told, [])
+        XCTAssertEqual(questions, 1)
+    }
 }
