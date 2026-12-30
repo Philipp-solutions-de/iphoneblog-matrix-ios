@@ -96,9 +96,13 @@ final class AccessUITests: XCTestCase {
         app.swipeDownTheVideo()
         if RedDotsRig.isPad { app.buttons["Mediathek"].firstMatch.tap() } else { app.tabBars.buttons["one"].firstMatch.tap() }
         XCTAssertTrue(app.descendants(matching: .any)["one.videos.notice"].waitForExistence(timeout: 20), "the episodes were not refused")
-        let close = app.buttons["miniplayer.close"]
-        XCTAssertTrue(close.exists, "the article's video is gone from the mini player")
-        close.tap()
+        // On an iPad the video plays on in Picture in Picture, and beside that small window there is no mini player
+        // (MiniPlayerHost.isShown). The window is the system's: the test cannot see it, its pictures show it.
+        if !RedDotsRig.isPad {
+            let close = app.buttons["miniplayer.close"]
+            XCTAssertTrue(close.exists, "the article's video is gone from the mini player")
+            close.tap()
+        }
         // The episode list is refused for the rest of this launch.
         SharedApp.drop()
     }
