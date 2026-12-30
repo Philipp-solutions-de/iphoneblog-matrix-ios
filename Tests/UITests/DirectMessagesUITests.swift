@@ -252,6 +252,48 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertFalse(app.textViews["room-message_composer"].firstMatch.exists)
     }
 
+    /// Read under "Direkt", it stays in "Für dich" as read, also when the server has dropped its
+    /// notification (ios#686). On Stumm it goes.
+    func testAReadConversationStaysInForYou() throws {
+        let stage = try stage(), member = stage.rig.member
+        let room = try stage.stub.haveConversation(text)
+        let app = launch(stage)
+        openConversations(app)
+        let line = "Bleibt \(stage.rig.stamp)"
+        let event = try stage.rig.anna.send(line, in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "a message")
+        XCTAssertTrue(try member.notifiedEvents().contains(event), "the server does not list it")
+        find(app, "conversations.row").tap()
+        expectBadges(app, "foryou=0 icon=0", "after reading")
+        XCTAssertTrue(waitUntil(timeout: 90) { (try? member.notifiedEvents().contains(event)) == false }, "the server still lists it")
+
+        openForYou(app)
+        let rows = app.buttons.matching(NSPredicate(format: "identifier == 'foryou.room' AND label CONTAINS %@", line))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "the read conversation is not in \"Für dich\"")
+        XCTAssertEqual(rows.count, 1, "it is there twice")
+        XCTAssertFalse(rows.firstMatch.label.contains("ungelesen"), rows.firstMatch.label)
+        XCTAssertFalse(app.buttons["foryou.markAllRead"].firstMatch.exists, "\"Alle gelesen\" with nothing unread")
+        XCTAssertEqual(badges(app), "foryou=0 icon=0", "it counts")
+        attach(app, "dm-read-stays")
+
+        // A new message makes the same row unread.
+        try stage.rig.anna.send("Neu \(line)", in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "a new message")
+        XCTAssertTrue(waitUntil(timeout: 20) { rows.count == 1 && rows.firstMatch.label.contains("1 ungelesene Nachricht") }, "not one unread row: \(rows.count)")
+
+        backToDirekt(app)
+        let row = find(app, "conversations.row")
+        if !row.waitForExistence(timeout: 5) { backToList(app) }
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "no list under \"Direkt\"")
+        row.press(forDuration: 1)
+        let mute = app.buttons["Stumm"].firstMatch
+        XCTAssertTrue(mute.waitForExistence(timeout: 10), "no Stumm")
+        mute.tap()
+        expectBadges(app, "foryou=0 icon=0", "muting reads it")
+        openForYou(app)
+        XCTAssertTrue(waitUntil(timeout: 30) { rows.count == 0 }, "a muted conversation is in \"Für dich\"")
+    }
+
     /// Stumm reads what there is, then nothing: no number, no dot, also when a message names the member.
     func testAMutedConversationSaysNothing() throws {
         let stage = try stage()
