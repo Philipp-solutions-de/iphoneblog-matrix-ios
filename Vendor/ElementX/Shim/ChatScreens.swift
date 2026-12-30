@@ -205,7 +205,7 @@ private struct ChatSheets {
         self.presenter = presenter
         self.timelineController = timelineController
         self.roomProxy = roomProxy
-        attachments = ChatAttachmentTray { urls in
+        attachments = ChatAttachmentTray(onSend: timeline.goToEnd) { urls in
             MediaUploadPreviewScreenViewModel(mediaURLs: urls,
                                               caption: nil,
                                               title: nil,
@@ -532,7 +532,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
         case .displayGIFLibrary:
             host?.pickGIF(roomID: roomProxy.id) { [weak self] gif in
                 guard let self else { return }
-                ChatGIFLibrary.send(gif, on: timelineController, host: host)
+                ChatGIFLibrary.send(gif, on: timelineController, timeline: sheets.timeline, host: host)
             }
         case .displayMediaUploadPreviewScreen(let mediaURLs):
             sheets.attachments.add(mediaURLs) // pasted: into the strip too (#233)
@@ -813,7 +813,7 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         case .presentGIFLibrary:
             host?.pickGIF(roomID: roomID) { [weak self] gif in
                 guard let self else { return }
-                ChatGIFLibrary.send(gif, on: sheets.timelineController, host: host)
+                ChatGIFLibrary.send(gif, on: sheets.timelineController, timeline: sheets.timeline, host: host)
             }
         case .presentRoomMemberDetails(let userID):
             host?.openUser(userID: userID)
@@ -959,6 +959,9 @@ private struct ChatWritingReport: ViewModifier {
 @MainActor
 final class ChatTimelineContextBox {
     weak var context: TimelineViewModel.Context?
+
+    /// The reader sent something: they see it at the end.
+    func goToEnd() { context?.send(viewAction: .scrollToBottom) }
 }
 
 /// "Zum Ende springen": the capsule over the composer while the reader is not at the newest

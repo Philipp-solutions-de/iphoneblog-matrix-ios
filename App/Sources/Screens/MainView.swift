@@ -45,9 +45,9 @@ struct MainView: View {
             // the screen the reader is on (#243).
             EpisodePlayers.shared.restore = { [router] episode, _ in router.openEpisode(episode) }
             // The server refused the episodes (no #one, or signed out): an episode's page that
-            // is open closes, so none stays on screen (#264).
+            // is open closes, so none stays on screen (#264). A blog article's own video is no episode.
             EpisodesModel.onRefusal = { [router] in
-                router.watching = nil
+                if router.watching?.isArticleVideo != true { router.watching = nil }
                 router.videoRequest = nil
             }
             router.openSearchHit = { [router] hit in

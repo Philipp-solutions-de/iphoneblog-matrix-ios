@@ -5,7 +5,6 @@ import XCTest
 /// server's stand-in (scripts/blog-fixture-server.py, /gifs), the GIF itself a real upload on
 /// the test homeserver, so the sent message and its thumbnail are real.
 final class GIFPickerUITests: XCTestCase {
-    private var fixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
 
     override func setUp() {
         continueAfterFailure = false
@@ -15,10 +14,10 @@ final class GIFPickerUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        let mxc = try library(me, tagged: ["jubeln"], untagged: true)
+        let mxc = try gifLibrary(me, tagged: ["jubeln"], untagged: true)
 
         let app = launch(["IPHONEBLOG_START_ROOM": room])
-        openPicker(app)
+        openGIFPicker(app)
         let tiles = app.buttons.matching(identifier: "gif-picker.tile")
         XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 20), "no GIFs in the picker")
         XCTAssertEqual(tiles.count, 2)
@@ -35,11 +34,21 @@ final class GIFPickerUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        let root = try me.send("GIF-Thread \(Int.random(in: 1000...9999))", in: room)
-        let mxc = try library(me, tagged: ["facepalm"], untagged: false)
+        let words = "GIF-Thread \(Int.random(in: 1000...9999))"
+        let root = try me.send(words, in: room)
+        try me.send("Antwort", in: room, thread: root)
+        let mxc = try gifLibrary(me, tagged: ["facepalm"], untagged: false)
 
         let app = launch(["IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
-        openPicker(app)
+        if RedDotsRig.isPad {
+            // The wide window starts in the thread's room; its card there opens the thread beside it.
+            let says = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", words, words)
+            let card = app.cells.containing(says).buttons["thread-row"].firstMatch
+            XCTAssertTrue(card.waitUntilHittable(timeout: 120), "no card of the thread in the room")
+            card.tap()
+        }
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
+        openGIFPicker(app)
         XCTAssertTrue(app.buttons["GIF: facepalm"].waitForExistence(timeout: 20), "no GIF in the picker")
         app.buttons["GIF: facepalm"].tap()
         let sent = try XCTUnwrap(try me.image(in: room, mxc: mxc), "the GIF was not sent")
@@ -52,11 +61,11 @@ final class GIFPickerUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        _ = try library(me, tagged: ["jubeln"], untagged: true)
+        _ = try gifLibrary(me, tagged: ["jubeln"], untagged: true)
         let before = try fixtureCalls()
 
         let app = launch(["IPHONEBLOG_START_ROOM": room])
-        openPicker(app)
+        openGIFPicker(app)
         let untagged = app.buttons["GIF ohne Schlagworte"]
         XCTAssertTrue(untagged.waitForExistence(timeout: 20))
 
@@ -85,7 +94,7 @@ final class GIFPickerUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        try post("/gifs-fixture", ["gifs": [[String: Any]]()]) // an empty library: every GIF is new
+        try postGIFs("/gifs-fixture", ["gifs": [[String: Any]]()]) // an empty library: every GIF is new
         let before = try fixtureCalls()
 
         let app = launch(["IPHONEBLOG_START_ROOM": room])
@@ -130,9 +139,35 @@ final class GIFPickerUITests: XCTestCase {
 
     // MARK: Helpers
 
+    private func launch(_ start: [String: String]) -> XCUIApplication {
+        let app = TestApp.launch([
+            "IPHONEBLOG_START_TAB": "chat",
+            "IPHONEBLOG_GIFS_URL": "\(gifFixture)/gifs",
+        ].merging(start) { _, new in new })
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        return app
+    }
+
+    /// The fixture's counters. /calls also holds lists (the blog's `article_loads`, filled by
+    /// another test in the same run), so only the numbers are read (rc9's full run).
+    private func fixtureCalls() throws -> [String: Int] {
+        let data = try Data(contentsOf: XCTUnwrap(URL(string: "\(gifFixture)/calls")))
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return all.compactMapValues { $0 as? Int }
+    }
+
+    private func fixtureState() throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: XCTUnwrap(URL(string: "\(gifFixture)/gifs-state")))) as? [String: Any])
+    }
+}
+
+/// For every test that sends a GIF from the library.
+extension XCTestCase {
+    var gifFixture: String { env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793" }
+
     /// Uploads a GIF as the tester and lists it in the fixture's library: once tagged, and, when
     /// asked, once more without tags. Returns the tagged GIF's mxc.
-    private func library(_ me: TestServer, tagged tags: [String], untagged: Bool) throws -> String {
+    func gifLibrary(_ me: TestServer, tagged tags: [String], untagged: Bool) throws -> String {
         let mxc = try me.uploadGIF()
         var gifs: [[String: Any]] = [["id": String(repeating: "a", count: 64), "mxc": mxc, "width": 240, "height": 160,
                                       "size": 4000, "uses": 3, "tags": tags]]
@@ -140,21 +175,15 @@ final class GIFPickerUITests: XCTestCase {
             gifs.append(["id": String(repeating: "b", count: 64), "mxc": try me.uploadGIF(width: 200, height: 200),
                          "width": 200, "height": 200, "size": 3000, "uses": 1, "tags": [String]()])
         }
-        try post("/gifs-fixture", ["gifs": gifs])
+        try postGIFs("/gifs-fixture", ["gifs": gifs])
         return mxc
     }
 
-    private func launch(_ start: [String: String]) -> XCUIApplication {
-        let app = TestApp.launch([
-            "IPHONEBLOG_START_TAB": "chat",
-            "IPHONEBLOG_GIFS_URL": "\(fixture)/gifs",
-        ].merging(start) { _, new in new })
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
-        return app
-    }
-
-    private func openPicker(_ app: XCUIApplication) {
-        let plus = app.buttons["composer_toolbar-open_compose_options"]
+    /// The + of the thread where one is open: on a wide iPad it stands at the right of its room, with a + of its own.
+    func openGIFPicker(_ app: XCUIApplication) {
+        let all = app.buttons.matching(identifier: "composer_toolbar-open_compose_options")
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 10), "no + beside the input field")
+        let plus = all.allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX } ?? all.firstMatch
         // The library's entry needs the #one rooms loaded; the menu is built when it opens.
         let entry = app.buttons["room-attachment_picker_gif_library"]
         for _ in 0..<5 {
@@ -168,24 +197,12 @@ final class GIFPickerUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["GIFs aus dem Chat"].waitForExistence(timeout: 10), "the picker did not open")
     }
 
-    private func post(_ path: String, _ body: [String: Any]) throws {
-        var request = URLRequest(url: try XCTUnwrap(URL(string: fixture + path)))
+    fileprivate func postGIFs(_ path: String, _ body: [String: Any]) throws {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: gifFixture + path)))
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let done = XCTestExpectation(description: path)
         URLSession.shared.dataTask(with: request) { _, _, _ in done.fulfill() }.resume()
         wait(for: [done], timeout: 10)
-    }
-
-    /// The fixture's counters. /calls also holds lists (the blog's `article_loads`, filled by
-    /// another test in the same run), so only the numbers are read (rc9's full run).
-    private func fixtureCalls() throws -> [String: Int] {
-        let data = try Data(contentsOf: XCTUnwrap(URL(string: "\(fixture)/calls")))
-        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        return all.compactMapValues { $0 as? Int }
-    }
-
-    private func fixtureState() throws -> [String: Any] {
-        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: XCTUnwrap(URL(string: "\(fixture)/gifs-state")))) as? [String: Any])
     }
 }

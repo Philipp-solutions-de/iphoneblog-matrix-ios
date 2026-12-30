@@ -9,6 +9,8 @@ final class RoomBackSwipeUITests: XCTestCase {
     }
 
     private func openRoom() throws -> XCUIApplication {
+        // On the iPad the rooms open beside the Foyer's list, without these pills.
+        try XCTSkipIf(RedDotsRig.isPad, "the iPhone's room bar")
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
