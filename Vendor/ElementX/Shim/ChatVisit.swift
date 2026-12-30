@@ -1115,7 +1115,7 @@ struct ChatTimelineButtons: View {
             VStack {
                 if visits.visits[place]?.rule.arrival == .fallback,
                    news.opening(roomID: place.roomID, root: place.root) != .end {
-                    pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew") { goToFirstNew(place) }
+                    pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew", isBusy: isSearching) { goToFirstNew(place) }
                         .disabled(isSearching)
                 } else if isAtEnd, place.root == nil, count == 0, case let threads = news.threadsWithNews(roomID: place.roomID),
                           let first = threads.first {
@@ -1143,9 +1143,14 @@ struct ChatTimelineButtons: View {
         }
     }
 
-    private func pill(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+    /// - Parameter isBusy: a spinner stands in the icon's place.
+    private func pill(_ title: String, icon: String, id: String, isBusy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label { Text(title) } icon: {
+                Image(systemName: icon)
+                    .opacity(isBusy ? 0 : 1)
+                    .overlay { if isBusy { ProgressView().controlSize(.small) } }
+            }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ChatKitStyle.current.colors.news)
                 .padding(.horizontal, 16)
@@ -1154,16 +1159,31 @@ struct ChatTimelineButtons: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+        .accessibilityValue(isBusy ? "Lädt" : "")
         .accessibilityIdentifier(id)
         .transition(.opacity)
     }
+
+    /// So long at least a tap that finds nothing holds the button: tapping fast is no flood of requests.
+    private static let pause: Duration = .seconds(2)
 
     private func goToFirstNew(_ place: ChatNewsStore.Place) {
         guard !isSearching else { return }
         isSearching = true
         Task {
             defer { isSearching = false }
-            guard let start = await ChatKitAccount.session?.start(of: place) else { return }
+            // What is missing is asked for at once, not only when the next try is due (ios#626).
+            let asked = Task { await news.askAgain(place) }
+            let pause = Task { try? await Task.sleep(for: Self.pause) }
+            guard var start = await ChatKitAccount.session?.start(of: place) else { return }
+            if start == .notFound {
+                // The request may take longer than a room waits to open; the button shows it until then.
+                await asked.value
+                _ = await pause.value
+                if case .firstNew(let eventID) = news.opening(roomID: place.roomID, root: place.root) { start = .at(eventID) }
+            }
+            // Found otherwise, or left, meanwhile.
+            guard visits.visits[place]?.rule.arrival == .fallback else { return }
             switch start {
             case .at(let eventID):
                 _ = ChatReadStart.shared.start(eventID)
