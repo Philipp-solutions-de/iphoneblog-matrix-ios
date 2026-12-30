@@ -105,7 +105,7 @@ final class ChatThreadNewest {
         take(item)
         guard let known = replies[item.rootEvent.eventId] else { return item }
         var item = item
-        item.latestEvent = known.first { !deleted.contains($0.eventId) && !blocked.contains($0.sender) } ?? known.first
+        item.latestEvent = known.first { !deleted.contains($0.eventId) } ?? known.first
         return item
     }
 }

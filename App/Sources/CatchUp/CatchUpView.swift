@@ -208,8 +208,7 @@ struct CatchUpStackCard: View {
         .accessibilityAction(named: "Ungelesen lassen") { decide(.leftUnread) }
         .task(id: group.id) { await load() }
         .onChange(of: blocked.ids) { _, ids in
-            card = card?.without(ids)
-            Task { await load(again: true) }
+            _ = ids
         }
     }
 

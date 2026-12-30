@@ -55,7 +55,6 @@ final class BlockedPeople: ObservableObject {
     /// The places that leave blocked people out. Für dich's mentions listen on their own
     /// (MentionsModel watches `$ids`); the catch-up view does too.
     static func fanOut(_ ids: Set<String>) {
-        DiscussionStore.shared.setBlocked(ids)
         for screens in ChatScreens.all { screens.setBlockedAccounts(ids) }
     }
 

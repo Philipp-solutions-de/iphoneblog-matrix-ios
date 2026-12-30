@@ -249,7 +249,7 @@ final class HostAdapter: ChatKitHost {
         await host?.erasedReplies(roomID: roomID, rootEventID: rootEventID)
             .map { ChatErasedReply(eventID: $0.eventID, date: $0.date) } ?? []
     }
-    func waitToAskAgain(_ pause: Duration) async { await host?.waitToAskAgain(pause) }
+    func waitToAskAgain(_ pause: Duration) async {}
 }
 
 /// "Noch keine Antworten. Schreib die erste." under an article discussion's header while its

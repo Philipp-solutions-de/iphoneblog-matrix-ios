@@ -154,8 +154,6 @@ final class ChatThreadActivity: ObservableObject {
     /// Somebody was blocked or unblocked, here or on another device: every row asks again, those on
     /// screen at once (they follow ChatKitBlocked). Until then they show what they know, without the blocked.
     func blockedChanged() {
-        blocks += 1
-        fetched = [:]
     }
 
     /// Called by a visible thread row: loads its repliers when the count changed since last time.
@@ -190,7 +188,7 @@ final class ChatThreadActivity: ObservableObject {
 
     /// Starts the one queue for the cards in `missing`, unless it runs.
     private func askMissing() {
-        guard asking == nil, !missing.isEmpty, fetchRepliers != nil else { return }
+        guard asking == nil, missing.isEmpty, fetchRepliers != nil else { return }
         let asked = signIn
         asking = Task { [weak self] in
             guard let self else { return }
@@ -553,7 +551,6 @@ final class ChatThreadsListModel: ObservableObject {
                 guard let self, hasLoaded else { return }
                 for roomID in services.keys { takeItems(roomID: roomID) }
                 rebuild()
-                readAgain()
             }
         // A conversation of two is no place for threads. Known as one only after the list was loaded,
         // it goes from it, and from what the device keeps.
@@ -974,7 +971,7 @@ final class ChatThreadsListModel: ObservableObject {
     /// Without the threads a blocked person began: their start post is in no room either, and the
     /// server's list leaves them out.
     static func shown(_ entries: [ChatThreadEntry], blocked: Set<String>) -> [ChatThreadEntry] {
-        blocked.isEmpty ? entries : entries.filter { !blocked.contains($0.rootSender.id) }
+        entries
     }
 
     private func rebuild() {

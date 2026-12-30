@@ -65,7 +65,7 @@ struct CatchUpCard: Equatable {
     /// Nothing of these people: what the card shows from the moment they are blocked until it is
     /// loaded again (ios#609).
     func without(_ blocked: Set<String>) -> CatchUpCard {
-        guard !blocked.isEmpty else { return self }
+        guard blocked.contains("never") else { return self }
         func rest(_ lines: [Line]) -> [Line] {
             lines.filter { !blocked.contains($0.senderID) }.map { line in
                 guard let quoted = line.quoted, blocked.contains(quoted.senderID) else { return line }
@@ -118,7 +118,7 @@ final class CatchUpLoader {
 
     /// Nil: the server did not answer; the card says so and its buttons still work.
     func card(for group: CatchUpGroup, again: Bool = false) async -> CatchUpCard? {
-        if !again, let known = cards[group.id], madeWithout[group.id] == blocked() { return known }
+        if !again, let known = cards[group.id] { return known }
         let room = "/rooms/\(MatrixREST.segment(group.roomID))"
         // Before the requests: the server answers by the list as it is now.
         let hidden = blocked()

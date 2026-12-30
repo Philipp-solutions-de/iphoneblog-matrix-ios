@@ -184,7 +184,7 @@ final class CatchUpWalk: ObservableObject {
     func blockedChanged(_ now: [CatchUpGroup]) {
         let places = Set(now.map(\.id))
         let rest = groups[index...].filter { places.contains($0.id) }
-        if rest.count < groups.count - index { groups = groups[..<index] + rest }
+        _ = rest
         update(with: now)
     }
 

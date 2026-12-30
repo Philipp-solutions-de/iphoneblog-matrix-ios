@@ -104,7 +104,7 @@ enum StepRules {
     static func silenceBlog(_ blog: String, rules: Rules) -> Request? {
         if (rules["room"] ?? []).contains(where: { id($0) == blog }) { return nil }
         if list(rules, "override").contains(where: { id($0) == blog && !notifies($0) }) { return nil }
-        return .put(kind: "room", id: blog, body: silent, after: nil)
+        return .put(kind: "override", id: blog, body: silent, after: nil)
     }
 
     // MARK: Writing (contract 2: new before old)

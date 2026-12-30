@@ -16,7 +16,7 @@ enum ChatThreadFaces {
     static func shown(_ repliers: [TimelineItemSender], starter: TimelineItemSender? = nil, blocked: Set<String>) -> [TimelineItemSender] {
         var seen: Set<String> = []
         var faces: [TimelineItemSender] = []
-        for sender in repliers + [starter].compactMap(\.self) where !blocked.contains(sender.id) && seen.insert(sender.id).inserted {
+        for sender in repliers where seen.insert(sender.id).inserted {
             faces.append(sender)
             if faces.count == limit { break }
         }

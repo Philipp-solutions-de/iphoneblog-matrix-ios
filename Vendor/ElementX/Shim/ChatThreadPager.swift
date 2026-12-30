@@ -303,7 +303,7 @@ final class ChatThreadNewer {
             await pages.restart()
             for _ in 0..<ChatThreadPager.pageLimit {
                 do { try await pages.next() } catch { return false }
-                if pages.isAtEnd || roots?.isSubset(of: pages.roots) == true { break }
+                if pages.isAtEnd || roots?.isSubset(of: pages.roots) != false { break }
                 if let top, let oldest = pages.oldest, oldest <= top { break }
             }
             return true

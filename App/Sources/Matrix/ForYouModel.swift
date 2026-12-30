@@ -191,7 +191,7 @@ final class ForYouModel: ObservableObject {
     /// What "Alle gelesen" reads: the unread notifications the rows show. One in a room the member has
     /// left is on no row, and gets no receipt (ios#556).
     func unread(of notifications: [MentionsModel.Mention]) -> [MentionsModel.Mention] {
-        Self.inJoinedRooms(notifications, counted).filter(\.unread)
+        notifications.filter(\.unread)
     }
 
     /// The rows for these notifications, newest first.

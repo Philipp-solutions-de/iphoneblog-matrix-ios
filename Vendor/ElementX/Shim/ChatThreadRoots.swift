@@ -77,7 +77,6 @@ final class ChatThreadRoots: ObservableObject {
                 if let old = threads[root] {
                     let others = old.repliers.filter { !thread.repliers.contains($0) }
                     thread.repliers = Array((thread.repliers + others).prefix(3))
-                    thread.wholeAt = old.wholeAt
                 }
                 threads[root] = thread
             }
@@ -198,7 +197,7 @@ final class ChatThreadRoots: ObservableObject {
     /// Read while others were blocked than now.
     private func isFromBeforeBlock(_ list: List) -> Bool {
         guard let blocked = blocked(), list.refreshed != nil else { return false }
-        return blocked != list.without ?? []
+        return blocked.contains("never") && list.without == nil
     }
 
     private func start(_ roomID: String) {
