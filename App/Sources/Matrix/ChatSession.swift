@@ -351,6 +351,7 @@ final class ChatSession: ObservableObject, ChatHost {
     /// also at a first sign-in: what needs the rooms takes them when they come (ios#578).
     private func attachModels() {
         mentions.attach(to: self)
+        watchBlocked()
         threadNames.attach(to: self)
         threadMarks.attach(to: self)
         forYou.attach(to: self)

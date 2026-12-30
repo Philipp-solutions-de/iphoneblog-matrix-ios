@@ -60,9 +60,11 @@ extension ChatSession {
     /// list moved again (hub#205).
     func askServerCounts() async -> [String: Any]? {
         guard let path = ReadPushCounts.syncPath(rooms: nil) else { return nil }
+        async let blockedIsKnown: Void = mentions.knowBlocked()
         var wait: TimeInterval = 1
         for round in 1...Self.serverCountsTries {
             if let data = try? await api("GET", path) {
+                await blockedIsKnown
                 return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             }
             guard round < Self.serverCountsTries, !Task.isCancelled, !stopped else { return nil }
