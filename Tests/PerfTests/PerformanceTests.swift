@@ -418,52 +418,34 @@ final class PerformanceTests: XCTestCase {
         let top = bar.exists ? max(bar.frame.maxY, list.frame.minY) : list.frame.minY
         let bottom = send.exists ? min(send.frame.minY, list.frame.maxY) : list.frame.maxY
         let free = CGRect(x: list.frame.minX, y: top, width: list.frame.width, height: bottom - top)
-        // **After each swipe, wait for the row to be drawn, not for it to exist.** The list holds a
-        // row it has not drawn yet with an empty frame (measured 2026-12-30: from the first look on,
-        // while the row stood three swipes away), so `waitForExistence` was true at once
-        // and gave a slow Mac no time: the next swipe could carry past the row before it showed.
-        // First up into the older messages, then back; two minutes in all, so a search that fails
-        // leaves the run its time. A row that is drawn is dragged to the middle, without a fling
-        // that carries past it.
+        // **Few looks, and a limit in drags, not in seconds.** On GitHub's Mac one swipe with the
+        // looks after it took about 40 s (2026-12-30: 50 of them in 30 to 37 minutes), because each
+        // question to the list makes it build all its rows. A limit of two minutes was over after
+        // two or three swipes, before the row could come. So the drags go by screen coordinates,
+        // and one snapshot after each says where the row is.
+        // Each drag is held, so it does not fling, and moves less than half the free part: the row
+        // cannot be carried past unseen. The list holds a row it has not drawn with an empty frame.
+        // The row stands about 1500 points up; 15 drags reach twice as far on an iPhone.
         let start = Date()
         let middle = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: free.midX, dy: free.midY))
-        func search(until limit: TimeInterval, _ swipe: () -> Void) -> Bool {
-            while !onScreen(summary, in: free) {
-                guard Date().timeIntervalSince(start) < limit else { return false }
-                let row = summary.exists ? summary.frame : .null
-                if row.isNull || row.isEmpty {
-                    swipe()
-                } else {
-                    let reach = free.height * 0.4, way = min(max(free.midY - row.midY, -reach), reach)
-                    middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: way)), withVelocity: .slow, thenHoldForDuration: 0.3)
-                }
-                let drawn = Date().addingTimeInterval(3)
-                while Date() < drawn, !onScreen(summary, in: free) { Thread.sleep(forTimeInterval: 0.2) }
+        let reach = free.height * 0.4
+        func look() -> CGRect { (try? summary.snapshot())?.frame ?? .zero }
+        var row = look(), before = CGRect.zero, drags = 0
+        // On the screen, and twice in the same place: the tap goes to where the row was looked up.
+        while !(free.contains(row) && !row.isEmpty && row == before), drags < 15 {
+            before = row
+            if row.isEmpty || !free.contains(row) {
+                let way = row.isEmpty ? reach : min(max(free.midY - row.midY, -reach), reach)
+                let from = middle.withOffset(CGVector(dx: 0, dy: -way / 2)), to = middle.withOffset(CGVector(dx: 0, dy: way / 2))
+                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+                drags += 1
             }
-            return true
+            row = look()
         }
-        let found = search(until: 80, { list.swipeDown(velocity: .slow) }) || search(until: 120, { list.swipeUp(velocity: .slow) })
-        // The tap goes to where the row was when it was looked up, so it has to stand still.
-        var before = CGRect.null
-        for _ in 0..<20 where found && summary.exists && summary.frame != before {
-            before = summary.frame
-            Thread.sleep(forTimeInterval: 0.3)
-        }
-        guard found, onScreen(summary, in: free) else {
-            let row = summary.exists ? "in the list at \(summary.frame), the free part is \(free)" : "not in the list"
-            XCTFail("the long thread's row is not on screen in allgemein after \(Int(Date().timeIntervalSince(start))) s: \(row); \(ScreenReport.make(app, "no-thread-row"))")
+        guard !row.isEmpty, free.contains(row) else {
+            XCTFail("the long thread's row is not on screen in allgemein after \(drags) drags in \(Int(Date().timeIntervalSince(start))) s: \(summary.exists ? "in the list at \(row)" : "not in the list"), the free part is \(free); \(ScreenReport.make(app, "no-thread-row"))")
             throw XCTSkip("thread summary not found")
         }
         return summary
-    }
-
-    /// Whether the row lies whole inside the free part of the timeline, where a tap reaches it.
-    /// Not `isHittable`: for a row the list keeps but has moved out of sight, that fails the test
-    /// ("Failed to determine hittability … Activation point invalid", #98 and #107) instead of
-    /// answering false.
-    private func onScreen(_ element: XCUIElement, in free: CGRect) -> Bool {
-        guard element.exists else { return false }
-        let frame = element.frame
-        return !frame.isEmpty && frame.minY >= free.minY && frame.maxY <= free.maxY
     }
 }
