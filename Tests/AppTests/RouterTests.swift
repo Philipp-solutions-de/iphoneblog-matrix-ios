@@ -657,6 +657,18 @@ final class RouterTests: XCTestCase {
         }
     }
 
+    /// A thread opened there by one of its replies moves to its first message like in the tabs, and is read (ios#654).
+    func testAThreadOfTheStackMovesToItsRoot() {
+        for wide in [false, true] {
+            let router = catchingUp(wide: wide)
+            router.catchUpPath = [.room("!a"), .thread(.init(roomID: "!a", rootEventID: "$reply")), .thread(.init(roomID: "!b", rootEventID: "$reply"))]
+            router.correctThread(roomID: "!b", from: "$reply", to: "$root")
+            XCTAssertEqual(router.catchUpPath, [.room("!a"), .thread(.init(roomID: "!a", rootEventID: "$reply")),
+                                                .thread(.init(roomID: "!b", rootEventID: "$root"))])
+            XCTAssertTrue(router.isOnScreen(roomID: "!b", threadRootEventID: "$root"), "it is on screen and does not read")
+        }
+    }
+
     /// The comments under an article, opened from their card, are read as any thread there (hub#242).
     func testCommentsOpenedFromACardAreOnScreen() {
         let router = catchingUp(wide: false)
