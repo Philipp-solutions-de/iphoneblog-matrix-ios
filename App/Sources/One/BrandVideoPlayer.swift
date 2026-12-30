@@ -172,8 +172,9 @@ struct BrandVideoPlayer: View {
         hideTask?.cancel()
         guard showControls, isPlaying else { return }
         #if DEBUG
-        // XCTest is slower than these 3 seconds: a UI test that pauses keeps the controls.
-        if TestSwitches.isOn("IPHONEBLOG_KEEP_VIDEO_CONTROLS") { return }
+        // XCTest is slower than these 3 seconds: a UI test keeps the controls, from the start ("1") or
+        // from the moment the file it names is there (TestSignal).
+        if let keep = TestSwitches.value("IPHONEBLOG_KEEP_VIDEO_CONTROLS"), keep == "1" || FileManager.default.fileExists(atPath: keep) { return }
         #endif
         hideTask = Task {
             try? await Task.sleep(for: .seconds(3))
