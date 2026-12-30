@@ -864,6 +864,21 @@ small steps, by machine, and a person only looks when something breaks.
 Expected effort: most weeks nothing; a red bump an hour of agent time. Weekly steps keep each
 API change small, which costs less than a monthly jump over eight releases.
 
+### The test server's Synapse
+
+The UI, sign-in and performance tests run against a throwaway Synapse, one exact version in
+`scripts/homeserver.sh` (`synapse_version`). Newer releases can count unread messages, sort threads
+or apply push rules in another way, and an old test server would hide that. So **within a week of
+each stable release** the session that works on the app then raises the number, never to a release
+candidate:
+
+1. Change `synapse_version` in a pull request with the label `full-tests`, so the whole UI suite and
+   the sign-in test run against it.
+2. A test that turns red shows a real difference. It gets its own issue; the test is not bent to
+   pass.
+3. Compare that pull request's performance table with the last one on `main`. If the numbers moved,
+   write new baselines from runs after the change ([performance.md](performance.md)).
+
 ## Build and CI
 
 - `brand.env` holds what both apps share, `brand/beta.env` and `brand/live.env` what makes each

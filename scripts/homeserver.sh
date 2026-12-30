@@ -30,7 +30,10 @@ store) dir="$here/build/store-synapse"; port="${HOMESERVER_PORT:-8018}"
        server_name=iphoneblog.de;  env_file="$here/build/store-homeserver.env" ;;
 *) echo "usage: $0 test|perf|store start|stop" >&2; exit 2 ;;
 esac
-synapse_version="1.165.0"
+# The newest stable Synapse (https://github.com/element-hq/synapse/releases). **Raised within a week
+# of each stable release**, by the session that works on the app then, in a pull request with the
+# label full-tests: docs/architecture.md, "The test server's Synapse".
+synapse_version="1.167.1"
 url="http://127.0.0.1:$port"
 run() { uv tool run --python 3.12 --from "matrix-synapse==$synapse_version" "$@"; }
 say() { echo "homeserver.sh $profile: $*"; }
