@@ -58,6 +58,14 @@ final class BlockedPeople: ObservableObject {
         take(ids)
     }
 
+    /// The list came with the news (ChatNewsLoader), which can be here before the SDK's first answer: at
+    /// the start it is newer than what the device kept, and nobody's dot or first post waits for the SDK.
+    /// Once the server has said the list, and after a block made here, only the SDK's own changes it.
+    func heard(_ ids: Set<String>) {
+        guard !isCurrent, !isOver, changesHere == 0 else { return }
+        synced(ids)
+    }
+
     private var asking: Task<Set<String>?, Never>?
     private var changesHere = 0
     /// Signed out: an answer still on its way is nobody's any more.

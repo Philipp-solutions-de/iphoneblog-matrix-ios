@@ -150,6 +150,8 @@ final class ChatNewsRoomAskTests: XCTestCase {
 
     private var server = Server()
     private let store = ChatNewsStore(around: .init())
+    /// The app's one list of blocked people; nil: it has not said it.
+    private var blocked: Set<String>?
 
     private func loader() -> ChatNewsLoader {
         ChatNewsLoader(userID: Self.me, store: store, api: { [server] in try await server.api($0, $1, $2) },
@@ -271,14 +273,14 @@ final class ChatNewsRoomAskTests: XCTestCase {
     /// A block from another device comes through the app's one list (ios#609): the dot goes
     /// with the list, before the next sync, and an unblock brings it back. Nothing is read.
     func testTheAppsBlockedListMovesTheDotBothWays() async {
-        defer { ChatKitBlocked.shared.forget() }
+        store.around = .init(blocked: { [unowned self] in blocked })
         server.add([Self.event(1), Self.event(2, by: Self.me), Self.event(3, by: Self.bert)])
         await loader().refresh()
         XCTAssertEqual(mark, .dot, "nobody blocked: bert's post is new")
-        ChatKitBlocked.shared.set([Self.bert])
+        blocked = [Self.bert]
         store.refresh()
         XCTAssertEqual(mark, ChatNews.Mark.none, "blocked: the dot goes at once")
-        ChatKitBlocked.shared.set([])
+        blocked = []
         store.refresh()
         XCTAssertEqual(mark, .dot, "unblocked: the dot is back, the post was not read")
     }
@@ -422,7 +424,7 @@ final class ChatNewsRoomAskTests: XCTestCase {
         defaults.removePersistentDomain(forName: name)
         let state = ReadState(defaults: defaults)
         state.signIn(userID: Self.me, receipts: { _, _ in [] }, eventTime: { _, _ in nil })
-        store.around = .init(readUpTo: { state.readUpTo(roomID: $0, scope: $1) })
+        store.around = .init(readUpTo: { state.readUpTo(roomID: $0, scope: $1) }, blocked: { [unowned self] in blocked })
         store.wants = { place in Task { await loader.want(place) } }
         final class Log { var sent: [String] = [] }
         let log = Log()
@@ -464,6 +466,33 @@ final class ChatNewsRoomAskTests: XCTestCase {
         await sender.marksChanged()
         XCTAssertEqual(sent(), ["$61 main"], "once")
         XCTAssertEqual(server.count("messages"), asked, "asked for once")
+    }
+
+    /// The app has said its own list, as it does in a run: the same is read, and once.
+    func testTheAppsBlockedListReadsTheFirstPostToo() async {
+        blocked = [Self.bert]
+        quietRoom()
+        let loader = loader(), (sender, sent) = reader(loader)
+        await loader.refresh()
+        await see(61, sender)
+        await sender.marksChanged()
+        XCTAssertEqual(sent(), ["$61 main"])
+        XCTAssertEqual(mark, ChatNews.Mark.none)
+    }
+
+    /// The list the device kept is from before the block; the news bring the new one. The loader says
+    /// so before the marks show, so the post seen is read and its dot goes.
+    func testAnOldKeptListIsReplacedBeforeTheMarksShow() async {
+        blocked = []
+        quietRoom()
+        let loader = loader(), (sender, sent) = reader(loader)
+        loader.blockedAnswered = { [unowned self] in blocked = $0 }
+        await loader.refresh()
+        XCTAssertEqual(blocked, [Self.bert])
+        await see(61, sender)
+        await sender.marksChanged()
+        XCTAssertEqual(sent(), ["$61 main"])
+        XCTAssertEqual(mark, ChatNews.Mark.none)
     }
 
     /// The missing posts bring an older new one.

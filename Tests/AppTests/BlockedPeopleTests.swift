@@ -1,3 +1,4 @@
+import IBChatKit
 import XCTest
 @testable import iphoneblog
 
@@ -49,7 +50,10 @@ final class BlockedPeopleTests: XCTestCase {
 
     /// The comments under an article hear every change, one from another device too (ios#490).
     func testTheArticlesCommentsHearEveryChange() {
-        defer { BlockedPeople.fanOut([]) }
+        defer {
+            BlockedPeople.fanOut([])
+            ChatKitBlocked.shared.forget() // else the next test's chat views know a list
+        }
         let list = BlockedPeople()
         list.take(["@bert:x"])
         XCTAssertEqual(DiscussionStore.shared.blocked, ["@bert:x"])
@@ -148,6 +152,26 @@ final class BlockedPeopleTests: XCTestCase {
         }
         await second?.value
         XCTAssertEqual(told, [["@here:x"]], "it was unblocked for a moment")
+    }
+
+    /// The news bring the list before the SDK does: newer than the kept one, and nobody asks again.
+    func testTheNewsSayTheListBeforeTheSDK() async {
+        list.take(["@old:x"])
+        list.heard(["@new:x"])
+        XCTAssertEqual(list.ids, ["@new:x"])
+        await list.askOnce(server(["@later:x"]))
+        XCTAssertEqual(questions, 0)
+        list.synced([])
+        list.heard(["@new:x"])
+        XCTAssertEqual(list.ids, [], "from here on the SDK's list is the newest")
+    }
+
+    /// The news can have been asked for before a block made here.
+    func testTheNewsDoNotUndoABlockMadeHere() {
+        list.set("@here:x", blocked: true)
+        list.heard([])
+        XCTAssertEqual(list.ids, ["@here:x"])
+        XCTAssertEqual(told, [["@here:x"]])
     }
 
     /// Signed out while the server is asked: its answer reaches nobody.
