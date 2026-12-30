@@ -19,9 +19,9 @@ final class TypingLineUITests: XCTestCase {
 
     private func start(_ room: String) -> [String: String] { ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room] }
 
-    /// By a tap on the room's button: a start link starts the app anew.
+    /// By a tap on the room's button, on the iPad in the Foyer's column: a start link starts the app anew.
     private func open(_ name: String, _ app: XCUIApplication) {
-        let button = app.buttons.matching(NSPredicate(format: "identifier == 'one-room' AND label BEGINSWITH %@", name)).firstMatch
+        let button = app.buttons.matching(NSPredicate(format: "(identifier == 'one-room' AND label BEGINSWITH %@) OR identifier == %@", name, "foyer.room.\(name)")).firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 60), "no button for \(name)")
         button.tap()
         XCTAssertTrue(app.textViews["Nachricht an #\(name)"].waitForExistence(timeout: 60), "\(name) did not open")
