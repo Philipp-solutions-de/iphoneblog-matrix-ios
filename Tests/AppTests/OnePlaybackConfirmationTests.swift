@@ -175,6 +175,20 @@ final class OnePlaybackConfirmationTests: XCTestCase {
         XCTAssertEqual(reported, 1)
     }
 
+    /// A refusal stops the episodes, not a blog article's own video: that is no #one episode.
+    func testARefusalStopsEpisodesButNoArticleVideo() async throws {
+        await model.load()
+        let episode = try XCTUnwrap(model.episodes.first)
+        let video = Episode(articleVideo: try XCTUnwrap(URL(string: "https://example.org/clip.mp4")), title: "Clip", article: nil,
+                            poster: nil, captions: [], durationS: 40, width: nil, height: nil)
+        let players = EpisodePlayers.shared
+        let ofEpisode = players.player(for: episode), ofVideo = players.player(for: video)
+        source.route = FailingEpisodesSource(error: .notMember)
+        await model.load()
+        XCTAssertFalse(players.player(for: episode) === ofEpisode, "the episode's player outlived the refusal")
+        XCTAssertTrue(players.player(for: video) === ofVideo, "the refusal ended the article's video")
+    }
+
     /// Back in front: at most one load a minute.
     func testTheForegroundLoadsAtMostOnceAMinute() async {
         await model.load()
