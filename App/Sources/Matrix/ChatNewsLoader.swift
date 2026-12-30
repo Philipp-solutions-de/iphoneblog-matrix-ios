@@ -35,6 +35,8 @@ final class ChatNewsLoader {
     private var answered: Set<String> = []
     private var isRunning = false, again = false, stopped = false
     private var hasFailed = false
+    /// `ChatNewsStore.timesBehind` when the last answer was asked for.
+    private var asked = 0
     /// Where the joins found are kept (`ChatNewsFeed.Join`).
     private let defaults: UserDefaults?
     private static let joinsPrefix = "chatkit.joins"
@@ -101,9 +103,12 @@ final class ChatNewsLoader {
     func stop() { stopped = true }
 
     private func load() async {
+        let asked = store.timesBehind
         let answer = await sync()
         hasFailed = answer == nil
-        guard let answer, !stopped else { return }
+        guard !stopped else { return }
+        guard let answer else { return store.isCurrent([]) }
+        self.asked = asked
         let needs = feed.sync(answer)
         open.removeAll { ChatNewsFeed.replaces(needs, $0) }
         for need in needs where !open.contains(need) { open.append(need) }
@@ -132,7 +137,8 @@ final class ChatNewsLoader {
 
     private func show() {
         answered.formUnion(decided)
-        store.show(feed, rooms: answered)
+        // An answer from before the app was away says nothing about what came since.
+        store.show(feed, rooms: answered, current: hasFailed || asked != store.timesBehind ? [] : decided)
     }
 
     // MARK: Asking
