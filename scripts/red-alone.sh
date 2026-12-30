@@ -16,8 +16,15 @@
 #     must never read as a wobble (2026-12-29)
 # At most RED_ALONE_MAX tests (default 5) are run again; with more, the job has a bigger problem
 # than unsteady tests. Writes build/red-alone.txt (one line: verdict, target, Class/test), the
-# job summary and an annotation per test. Exits 0: the red step already made the job red, and
-# this step decides nothing (the release gate, a later part, will).
+# job summary and an annotation per test.
+#
+# **It also decides whether the job is red** (#638: "Green alone … blocks nothing"). RED_STEPS names
+# the logs of the test steps that failed ("test ui"); unset (by hand), it exits 0. It exits 0, with a
+# warning that names the tests, only when all of this holds, and 1 otherwise:
+#   - every red test passed alone, at its first try, and there are at most UNSTEADY_MAX (default 3)
+#   - each failed step has a log that xcodebuild ended itself, with a red test in it that explains it
+#   - no crash, no test over its time limit, and no planned test that never ran
+#   - RED_STAYS_RED is not 1 (a run of named tests: there the tests themselves are the question)
 #
 # RED_ALONE_BUILD names another build.sh (test-red-alone.sh).
 set -uo pipefail
@@ -28,11 +35,53 @@ out=build/red-alone.txt
 mkdir -p build
 : > "$out"
 
+# The job's verdict (see above). $1: why it stays red, if already known.
+unsteady=()
+decide() {
+    local why="$1" name log test
+    [[ -n "${RED_STEPS+set}" ]] || exit 0
+    [[ -n "$why" || "${RED_STAYS_RED:-}" != 1 ]] || why="a run of named tests forgives none"
+    for name in $RED_STEPS; do
+        [[ -z "$why" ]] || break
+        log="build/$name.log"
+        if [[ ! -f "$log" ]]; then why="the failed step left no $log"
+        elif ! grep -qE '^\*\* TEST (EXECUTE )?FAILED \*\*' "$log"; then why="$log does not end with a finished test run"
+        elif [[ -f "build/$name.not-run" ]]; then why="tests of $log never ran"
+        elif grep -qE 'Restarting after unexpected exit|exceeded execution time allowance|encountered an error|error: .*(crashed|is not running)' "$log"; then
+            why="$log shows a crash or a test over its time limit"
+        else
+            # A step whose tests all passed in the end failed for another reason.
+            why="no red test in $log explains the failed step"
+            for test in ${unsteady[@]+"${unsteady[@]}"}; do
+                if grep -qF "Test Case '-[$test]' failed" "$log"; then why=""; break; fi
+            done
+        fi
+    done
+    [[ -n "$why" || -n "${RED_STEPS// /}" ]] || why="no step named"
+    if [[ -z "$why" ]] && (( ${#unsteady[@]} > ${UNSTEADY_MAX:-3} )); then
+        why="${#unsteady[@]} unsteady tests, more than ${UNSTEADY_MAX:-3}"
+    fi
+    if [[ -n "$why" ]]; then
+        echo "red-alone: the job stays red: $why"
+        { echo; echo "**The job stays red:** $why."; } >> "$summary"
+        exit 1
+    fi
+    local names; names="$(printf '%s, ' "${unsteady[@]}")"; names="${names%, }"
+    note warning "Green with unsteady tests" "red in the run, green alone: $names. They block nothing, but belong on the list in #694."
+    { echo; echo "**Green with unsteady tests** (red in the run, green alone): $names. They belong on the list in #694."; } >> "$summary"
+    exit 0
+}
+
+note() { # level title text
+    echo "$3"
+    [[ "${GITHUB_ACTIONS:-}" != true ]] || echo "::$1 title=$2::$3"
+}
+
 logs=("$@")
 if (( ${#logs[@]} == 0 )); then
     for log in build/test.log build/test-rest.log build/ui.log; do [[ -f "$log" ]] && logs+=("$log"); done
 fi
-(( ${#logs[@]} > 0 )) || { echo "red-alone: no test log"; exit 0; }
+(( ${#logs[@]} > 0 )) || { echo "red-alone: no test log"; decide "no test log"; }
 
 # "Target Class test passed|failed" for every result line, in order. bash 3.2 (macOS): no
 # associative arrays, so the verdicts come from grep over this list.
@@ -44,12 +93,13 @@ aborted="$(cat "${logs[@]}" | sed -nE "s/.*Test Case '-\[([A-Za-z0-9_]+)\.([A-Za
     awk '{ k = $1 " " $2 " " $3 } $4 == "started" { if (!(k in o)) { o[k] = ++n; key[n] = k } ; next } { done[k] = 1 }
          END { for (i = 1; i <= n; i++) if (!(key[i] in done)) print key[i] }')"
 red="$( { [[ -z "$red" ]] || sed 's/$/ red/' <<<"$red"; [[ -z "$aborted" ]] || sed 's/$/ aborted/' <<<"$aborted"; } )"
-[[ -n "$red" ]] || { echo "red-alone: no red test in ${logs[*]}"; exit 0; }
+[[ -n "$red" ]] || { echo "red-alone: no red test in ${logs[*]}"; decide "a test step failed without a red test"; }
 
-note() { # level title text
-    echo "$3"
-    [[ "${GITHUB_ACTIONS:-}" != true ]] || echo "::$1 title=$2::$3"
+# One test alone, without xcodebuild's own retry: green means green at the first try.
+alone() { # env of the test, kind
+    env -u UI_TESTS_FILE "$1" NO_RETRY=1 RESULT_NAME="alone-$n" "$build_sh" "$2" </dev/null
 }
+stays=""
 { echo "### Red tests, once more alone"; echo; echo "| Test | Verdict |"; echo "|---|---|"; } >> "$summary"
 n=0
 while read -r target class test how; do
@@ -62,31 +112,44 @@ while read -r target class test how; do
         n=$((n + 1))
         if (( n > max )); then
             verdict="not run again (more than $max red tests)"
+            stays="$name was not run again"
             note error "Red test" "$target.$name: $verdict"
         else
             case "$target" in
-            AppTests) kind=test; only=(UNIT_ONLY="$name") ;;
-            UITests) kind=ui; only=(UI_ONLY="$name") ;;
+            AppTests) kind=test; only="UNIT_ONLY=$name" ;;
+            UITests) kind=ui; only="UI_ONLY=$name" ;;
             *) kind="" ;;
             esac
             if [[ -z "$kind" ]]; then
                 verdict="not run again ($target has no single-test run)"
+                stays="$name was not run again"
                 note error "Red test" "$target.$name: $verdict"
             else
                 echo "red-alone: $target.$name, alone ($(date '+%H:%M:%S'))"
                 # stdin from /dev/null: xcodebuild must not read the rest of the list.
                 if [[ "$how" == aborted ]]; then
-                    if env -u UI_TESTS_FILE "${only[@]}" RESULT_NAME="alone-$n" "$build_sh" "$kind" </dev/null; then
+                    stays="$name was aborted"
+                    if alone "$only" "$kind"; then
                         verdict="aborted, no result (green alone)"
                     else
                         verdict="aborted, no result (red alone)"
                     fi
                     note error "Aborted test" "$target.$name: $verdict; log build/alone-$n.log"
-                elif env -u UI_TESTS_FILE "${only[@]}" RESULT_NAME="alone-$n" "$build_sh" "$kind" </dev/null; then
+                elif alone "$only" "$kind"; then
                     verdict="unsteady (green alone)"
+                    # Green, but skipped: that proves nothing.
+                    if grep -qF "Test Case '-[$target.$class $test]' passed" "build/alone-$n.log" 2>/dev/null; then
+                        unsteady+=("$target.$class $test")
+                    else
+                        verdict="not run again (no result alone)"
+                        stays="$name gave no result alone"
+                    fi
                     note warning "Unsteady test" "$target.$name: $verdict; log build/alone-$n.log"
                 else
                     verdict="red alone"
+                    grep -qF "Test Case '-[$target.$class $test]' failed" "build/alone-$n.log" 2>/dev/null ||
+                        verdict="not run again (no result alone)"
+                    stays="$name is not green alone"
                     note error "Red alone" "$target.$name: $verdict; log build/alone-$n.log"
                 fi
             fi
@@ -96,4 +159,4 @@ while read -r target class test how; do
     echo "| \`$target.$name\` | $verdict |" >> "$summary"
 done <<<"$red"
 echo "red-alone: $(wc -l < "$out" | tr -d ' ') red tests, verdicts in $out"
-exit 0
+decide "$stays"
