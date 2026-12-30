@@ -47,9 +47,9 @@ final class ChatNewsFeedTests: XCTestCase {
                                "account_data": ["global": global, "rooms": [room: data]]]]
     }
 
-    private func threadsPage(_ threads: [(root: Int, latest: Int)], next: String? = nil) -> [String: Any] {
+    private func threadsPage(_ threads: [(root: Int, latest: Int)], count: Int = 5, next: String? = nil) -> [String: Any] {
         var page: [String: Any] = ["chunk": threads.map { thread in
-            event(thread.root, more: ["unsigned": ["m.relations": ["m.thread": ["count": 5, "latest_event": event(thread.latest, in: thread.root)]]]])
+            event(thread.root, more: ["unsigned": ["m.relations": ["m.thread": ["count": count, "latest_event": event(thread.latest, in: thread.root)]]]])
         }]
         page["next_batch"] = next
         return page
@@ -65,6 +65,27 @@ final class ChatNewsFeedTests: XCTestCase {
     private func posts(_ feed: ChatNewsFeed) -> [String] { feed.rooms[room]?.posts.map(\.id) ?? [] }
     private func replies(_ feed: ChatNewsFeed, _ root: Int) -> [ChatNews.Post] {
         feed.rooms[room]?.threads.first { $0.root == "$\(root)" }?.replies ?? []
+    }
+
+    /// The list of threads counts the replies: more came than are known here, or not (ios#640).
+    func testTheListOfThreadsSaysWhetherRepliesAreMissing() {
+        func counted(_ feed: ChatNewsFeed) -> ChatNews.Thread.Counted? { feed.rooms[room]?.threads.first { $0.root == "$1" }?.counted }
+        var feed = started([event(1), event(2, in: 1)])
+        XCTAssertNil(counted(feed))
+        _ = feed.threads(threadsPage([(1, 2)], count: 5), room: room)
+        XCTAssertEqual(counted(feed), .init(replies: 5, latest: at(2)), "the first count says nothing about what is missing")
+
+        var one = feed
+        _ = one.threads(threadsPage([(1, 90)], count: 6), room: room)
+        XCTAssertEqual(counted(one), .init(replies: 6, latest: at(90)), "one more, and it is known")
+
+        _ = feed.sync(answer([event(80, in: 1)], limited: true))
+        _ = feed.threads(threadsPage([(1, 90)], count: 8), room: room)
+        XCTAssertEqual(counted(feed), .init(replies: 8, latest: at(90), isShort: true), "three more, two of them known")
+        _ = feed.threads(threadsPage([(1, 95)], count: 9), room: room)
+        XCTAssertEqual(counted(feed), .init(replies: 9, latest: at(95), isShort: true), "the one from before is still missing")
+        _ = feed.replies(["chunk": [event(95, in: 1), event(90, in: 1), event(80, in: 1), event(70, in: 1), event(2, in: 1)]], room: room, root: "$1")
+        XCTAssertEqual(counted(feed)?.isShort, false)
     }
 
     // MARK: Events

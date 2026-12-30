@@ -129,6 +129,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
 
     private var row: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let threadRootID {
+                ChatMissingRepliesLine(place: .init(roomID: context.viewState.roomID, root: threadRootID), eventID: timelineItem.id.eventID)
+            }
             HStack(alignment: .top, spacing: style.metrics.avatarGap) {
                 avatarColumn
                 VStack(alignment: .leading, spacing: 4) {

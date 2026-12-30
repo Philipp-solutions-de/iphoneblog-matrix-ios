@@ -286,9 +286,9 @@ public final class ChatNewsStore: ObservableObject {
     /// ahead of the answers too.
     public func changes(for reading: ChatNews.Reading, roomID: String, date: Date? = nil,
                         newest: (eventID: String, date: Date)? = nil) -> ChatNews.Changes {
-        // Before the first answer the marks set on this device or read by it still count.
-        let room = rooms[roomID] ?? withOwnState(.init(id: roomID, joined: nil))
-        var changes = news.changes(for: reading, in: room)
+        // Before the first answer the marks set on this device or read by it still count, and every post is missing.
+        let room = rooms[roomID] ?? withOwnState(.init(id: roomID, joined: nil, missingBefore: .distantFuture))
+        var changes = news.changes(for: reading, in: room, date: date)
         if case .thread(let root) = reading, let newest,
            newest.date > room.threads.first(where: { $0.root == root })?.replies.last?.date ?? .distantPast {
             changes.receipts = [.init(.thread(root), eventID: newest.eventID, time: newest.date)]

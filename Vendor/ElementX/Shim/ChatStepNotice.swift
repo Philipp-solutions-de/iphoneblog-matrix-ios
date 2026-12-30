@@ -18,6 +18,8 @@ public final class ChatStepNotice: ObservableObject {
         let text: String
         /// Nil for a notice that something failed: nothing to undo.
         let undo: (() -> Void)?
+        /// Called once the notice is gone and nothing was taken back: the choice stands.
+        var stands: (() -> Void)?
     }
 
     nonisolated static let roomText = "Raum ist stumm. Seine Threads stehen auch nicht mehr unter Threads."
@@ -40,30 +42,38 @@ public final class ChatStepNotice: ObservableObject {
     /// The account did not take a choice, and the control is back where it was.
     public func didFail() { show(.init(text: Self.failedText, undo: nil), spoken: Self.failedText) }
 
-    func didMute(_ text: String, undo: @escaping () -> Void) {
-        show(.init(text: text, undo: undo), spoken: text + " Rückgängig ist möglich.")
+    func didMute(_ text: String, undo: @escaping () -> Void, stands: (() -> Void)? = nil) {
+        show(.init(text: text, undo: undo, stands: stands), spoken: text + " Rückgängig ist möglich.")
     }
 
     func undo() {
         let undo = current?.undo
-        dismiss()
+        expiry?.cancel()
+        current = nil
         undo?()
     }
 
     public func dismiss() {
         expiry?.cancel()
-        current = nil
+        leave(for: nil)
+    }
+
+    /// The notice goes, or another one takes its place, without "Rückgängig".
+    private func leave(for next: Notice?) {
+        let stands = current?.stands
+        current = next
+        stands?()
     }
 
     private func show(_ notice: Notice, spoken: String) {
         expiry?.cancel()
-        current = notice
+        leave(for: notice)
         announce(spoken)
         let seconds = duration()
         expiry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, self?.current?.id == notice.id else { return }
-            self?.current = nil
+            self?.leave(for: nil)
         }
     }
 }

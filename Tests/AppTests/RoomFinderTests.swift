@@ -17,6 +17,10 @@ final class RoomFinderTests: XCTestCase {
         router.reset()
         router.isMember = true
         router.tab = .forYou
+        makeFinder()
+    }
+
+    private func makeFinder() {
         finder = RoomFinder(router: router, host: .init(
             opens: { [unowned self] in known.contains($0) }, request: { [unowned self] _ in request },
             askDirects: { [unowned self] _ in
@@ -131,6 +135,51 @@ final class RoomFinderTests: XCTestCase {
         await tap("!a")
         XCTAssertEqual(router.places.foyerSelection, .room("!a"))
         XCTAssertEqual(router.tab, .foyer)
+    }
+
+    /// The app starts with a push and knows neither rooms nor membership yet. Once it knows that this is a
+    /// member, the launch would go back to the last tab: that is not the reader either.
+    func testTheLaunchsTabDoesNotEndIt() async throws {
+        for last in [Router.Tab.forYou, .me] {
+            for isRequest in [false, true] {
+                try startedByAPush(last)
+                XCTAssertEqual(router.tab, .chat, "setup: the last tab shows before the membership is known")
+                (known, request, asked) = ([], nil, 0)
+                // The membership first, what the push was for with the next answer.
+                answers = [{ [unowned self] in router.isMember = true }, { [unowned self] in known = ["!a"] }]
+                // As PushCenter asks: before anything goes to the router.
+                if isRequest {
+                    answers = [{ [unowned self] in
+                        router.isMember = true
+                        request = .request("!a")
+                    }]
+                    finder.openRequest("!a") {}
+                } else {
+                    XCTAssertTrue(finder.takes("!a", from: .outside) { [unowned self] in router.open(.room("!a"), from: .outside) })
+                }
+                await finder.search?.value
+                XCTAssertEqual(router.tab, .chat, "\(last), \(isRequest)")
+                if isRequest {
+                    XCTAssertEqual(router.places.chatPath, [.directs, .direct(.request("!a"))], "\(last)")
+                } else {
+                    XCTAssertEqual(router.currentRoomID, "!a", "\(last)")
+                }
+                XCTAssertNil(router.notice)
+            }
+        }
+    }
+
+    private func startedByAPush(_ last: Router.Tab) throws {
+        let suite = "RoomFinderTests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(last.rawValue, forKey: Router.lastTabKey)
+        router = Router(defaults: defaults, remembersTab: true)
+        router.currentRoomID = nil
+        router.signedIn = true
+        router.openSignedInLaunch()
+        makeFinder()
     }
 
     /// In a room outside #one's list: the Foyer shows it, once the server said it is no conversation.

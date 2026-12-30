@@ -77,10 +77,13 @@ public struct ChatKitStyle {
         public var dayDivider: Font
         /// A thread's name on top of its card under the start post; grows with Dynamic Type.
         public var threadTitle: Font
+        /// The line about replies the server refuses, and its button; grows with Dynamic Type.
+        public var hint: Font
 
         public init(senderName: Font, time: Font, threadSummary: Font, threadPreview: Font,
                     roomTitle: Font, roomSubtitle: Font, dayDivider: Font,
-                    threadTitle: Font = .system(.subheadline, weight: .bold)) {
+                    threadTitle: Font = .system(.subheadline, weight: .bold), hint: Font = .system(.footnote)) {
+            self.hint = hint
             self.threadTitle = threadTitle
             self.senderName = senderName
             self.time = time

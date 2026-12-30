@@ -40,6 +40,14 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
             self.goesTo = goesTo
             self.startsAt = startsAt
         }
+
+        /// The posts to read up to: in a thread its first post too, where that is on screen. It belongs
+        /// to the room, so a receipt on a reply says nothing about it (C14, ios#668).
+        public func postsRead(inThread root: String?) -> [String] {
+            guard let reads else { return [] }
+            guard let root, root != reads, seen.contains(root) else { return [reads] }
+            return [reads, root]
+        }
     }
 
     public private(set) var arrival: ChatNews.Arrival
@@ -963,7 +971,8 @@ final class ChatVisit {
 
         let new = Set(shown.filter { look.seen.contains($0.row.id) && isNew($0.item, place) }.map(\.row.id))
         for eventID in flash.lights(seen: look.seen, new: new) { ChatJumpLight.shared.land(on: eventID) }
-        if let row = shown.first(where: { $0.row.id == look.reads }) {
+        for eventID in look.postsRead(inThread: place.root) {
+            guard let row = shown.first(where: { $0.row.id == eventID }) else { continue }
             coordinator.send(viewAction: .sendReadReceiptIfNeeded(row.item.identifier))
         }
     }

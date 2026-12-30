@@ -110,8 +110,12 @@ final class PushCenter: NSObject, ObservableObject {
     #if DEBUG
     /// A UI test cannot tap a push from the server: IPHONEBLOG_TAP_PUSH is what the push carries
     /// (JSON), tapped before the session is there, as the tap that starts the app, or
-    /// IPHONEBLOG_TAP_PUSH_AFTER seconds later.
+    /// IPHONEBLOG_TAP_PUSH_AFTER seconds later. IPHONEBLOG_OPEN_PUSH is the notification of a reply,
+    /// <room>|<event>|<thread root>, tapped before the session is there (ios#668).
     fileprivate func tapForTests() {
+        if let parts = TestSwitches.value("IPHONEBLOG_OPEN_PUSH")?.split(separator: "|").map(String.init), parts.count == 3 {
+            return open(userInfo: ["room_id": parts[0], "event_id": parts[1], "thread_root": parts[2]])
+        }
         guard let json = TestSwitches.value("IPHONEBLOG_TAP_PUSH"),
               let push = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return }
         guard let seconds = TestSwitches.value("IPHONEBLOG_TAP_PUSH_AFTER").flatMap(Double.init) else { return open(userInfo: push) }

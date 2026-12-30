@@ -96,10 +96,27 @@ public nonisolated struct ChatNews: Sendable {
         /// Replies may be missing among those not read: only the newest is known, from the list of
         /// threads. It settles the dot; not the number, nor where the thread opens.
         public var isPartial: Bool
+        /// What the server's list of threads said of it last.
+        public var counted: Counted?
+
+        public nonisolated struct Counted: Equatable, Sendable {
+            /// All its replies, and when the newest of them was written.
+            public var replies: Int
+            public var latest: Date
+            /// More came since the list before than the replies known here: some are missing for certain,
+            /// where `isPartial` says that they may be.
+            public var isShort: Bool
+
+            public init(replies: Int, latest: Date, isShort: Bool = false) {
+                self.replies = replies
+                self.latest = latest
+                self.isShort = isShort
+            }
+        }
 
         public init(root: String, replies: [Post], isMarkedUnread: Bool = false,
                     step: ChatSteps.ThreadStep = .init(step: .normal, throughRoom: false), own: ChatStep = .normal,
-                    serverCount: Int? = nil, isPartial: Bool = false) {
+                    serverCount: Int? = nil, isPartial: Bool = false, counted: Counted? = nil) {
             self.root = root
             self.replies = replies
             self.isMarkedUnread = isMarkedUnread
@@ -107,6 +124,7 @@ public nonisolated struct ChatNews: Sendable {
             self.own = own
             self.serverCount = serverCount
             self.isPartial = isPartial
+            self.counted = counted
         }
     }
 
@@ -232,11 +250,15 @@ public nonisolated struct ChatNews: Sendable {
         public var clearsRoomMark: Bool
         /// Threads whose "ungelesen" goes.
         public var clearsThreadMarks: Set<String>
+        /// A thread's first post was seen, and whether an older new post stands before it in the room is
+        /// not known yet: nothing is read, and the same reading is asked for again (ios#668).
+        public var waits: Bool
 
-        public init(receipts: [Receipt] = [], clearsRoomMark: Bool = false, clearsThreadMarks: Set<String> = []) {
+        public init(receipts: [Receipt] = [], clearsRoomMark: Bool = false, clearsThreadMarks: Set<String> = [], waits: Bool = false) {
             self.receipts = receipts
             self.clearsRoomMark = clearsRoomMark
             self.clearsThreadMarks = clearsThreadMarks
+            self.waits = waits
         }
     }
 
@@ -446,16 +468,13 @@ public nonisolated struct ChatNews: Sendable {
 
     // MARK: Reading
 
-    public func changes(for reading: Reading, in room: Room) -> Changes {
+    /// `date`: the time of the post seen, which the room may not have yet.
+    public func changes(for reading: Reading, in room: Room, date: Date? = nil) -> Changes {
         switch reading {
         case .seen(let id, let root), .marked(let id, let root):
             // A thread's first post belongs to the room.
             if let root, root != id { return seen(id, root: root, in: room) }
-            guard root != nil else { return seen(id, root: nil, in: room) }
-            // Seen inside its thread it says nothing about the posts before it in the room, and a
-            // receipt reads those too. While some are missing, the first new one known proves nothing.
-            let isNext = !isMissing(nil, in: room) && newPosts(root: nil, room.posts, in: room).first?.id == id
-            return Changes(receipts: isNext ? seen(id, root: nil, in: room).receipts : [])
+            return root == nil ? seen(id, root: nil, in: room) : seenStart(id, date: date, in: room)
 
         case .thread(let root):
             var changes = Changes()
@@ -512,6 +531,26 @@ public nonisolated struct ChatNews: Sendable {
         let target = !isWhole || rest.contains(where: canBeNew) ? posts[index] : rest.last ?? posts[index]
         changes.receipts = [receipt(scope, on: target, in: room)].compactMap(\.self)
         return changes
+    }
+
+    /// A thread's first post, seen inside its thread. That says nothing about the posts before it in the
+    /// room, and a receipt reads those too: only the room's first new post gets one. While some are
+    /// missing, or it is not known how far the room is read, nothing is certain and it waits.
+    private func seenStart(_ id: String, date: Date?, in room: Room) -> Changes {
+        let index = room.posts.firstIndex { $0.id == id }, isWhole = !isMissing(nil, in: room)
+        guard let date = index.map({ room.posts[$0].date }) ?? date else { return Changes(waits: !isWhole) }
+        let line = line(root: nil, posts: room.posts, in: room)
+        // Read already. The timeline gives whole seconds: until the room knows the post, it can be up to one later.
+        guard line.date < (index == nil ? date + 1 : date) else { return Changes() }
+        let before = (index.map { Array(room.posts[..<$0]) } ?? room.posts.filter { $0.date <= date }).map { state(of: $0, line: line) }
+        // An older new post is certain: only the room itself can read this one now.
+        if before.contains(.new) { return Changes() }
+        guard isWhole, let index, !before.contains(.unknown) else { return Changes(waits: true) }
+        return switch state(of: room.posts[index], line: line) {
+        case .new: Changes(receipts: seen(id, root: nil, in: room).receipts)
+        case .unknown: Changes(waits: true)
+        case .read: Changes() // never new
+        }
     }
 
     /// Nil when a receipt covers the post already. Not only to save a request: a second receipt on

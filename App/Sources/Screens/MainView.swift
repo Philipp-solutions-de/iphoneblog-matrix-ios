@@ -140,7 +140,8 @@ struct MainView: View {
             #endif
         }
         // A person: from a tap on a name, an avatar or a mention; a long press shares at once.
-        .sheet(item: $router.profile) { person in
+        // While "Aufholen" covers this view, the sheet is there (CatchUpView).
+        .sheet(item: Binding(get: { router.catchUpOpen ? nil : router.profile }, set: { if !router.catchUpOpen { router.profile = $0 } })) { person in
             if let session { ProfileSheet(person: person, session: session, router: router) }
         }
         .sheet(item: $router.gifPick) { request in
@@ -163,6 +164,14 @@ struct MainView: View {
                                             refresh: { [weak session] in _ = try? await session?.client.displayName() })
             } else {
                 model.siteSearch.setAccount(token: nil, refresh: { })
+            }
+        }
+        // "Mitglieder" in the search: for #one members only (hub#206).
+        .task(id: "\(session?.userID ?? "") \(router.isMember)") {
+            guard let session, router.isMember else { return model.siteSearch.setMemberSearch(nil) }
+            model.siteSearch.setMemberSearch { [weak session] term in
+                guard let session else { throw CancellationError() }
+                return try await session.searchMembers(term)
             }
         }
         .sheet(isPresented: $router.showSignIn) {

@@ -238,6 +238,12 @@ class TimelineTableViewController: UIViewController {
         // The tableview is flipped to display the newest items at the bottom.
         tableView.transform = CGAffineTransform(scaleX: 1, y: -1)
         view.addSubview(tableView)
+        // iPhoneBlog: no edge effect from iOS 26 on. With Reduce Transparency on, it is opaque and covers
+        // every message of the flipped table. The bars over the table bring their own background.
+        if #available(iOS 26, *) {
+            tableView.topEdgeEffect.isHidden = true
+            tableView.bottomEdgeEffect.isHidden = true
+        }
         
         // iPhoneBlog: what the reader reads stays in its place (ChatPlace).
         tableView.place.top = { [weak self] in self.map { max($0.topOverlayInset, $0.view.safeAreaInsets.top) } ?? 0 }

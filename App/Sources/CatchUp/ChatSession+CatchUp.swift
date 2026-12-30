@@ -29,7 +29,7 @@ extension ChatSession {
             self?.oneRooms.first { $0.id == roomID }?.name ?? self?.rooms.rooms.first { $0.id == roomID }?.name ?? ""
         }, blocked: { [weak self] in
             Set((try? await self?.client.ignoredUsers()) ?? [])
-        })
+        }, me: userID)
     }
 
     /// "Gelesen" on a card: up to the newest post the card showed, never one that arrived since

@@ -11,12 +11,17 @@ import SwiftUI
 struct DirectsScreen: View {
     let session: ChatSession
     let router: Router
+    @State private var startsNew = false
 
     var body: some View {
-        ConversationsList(session: session, direct: session.directMessages, model: session.forYou, router: router)
+        ConversationsList(session: session, direct: session.directMessages, model: session.forYou, router: router) { startsNew = true }
             .background(Theme.background)
             .navigationTitle("Direkt")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { NewMessageButton { startsNew = true } }
+            }
+            .sheet(isPresented: $startsNew) { NewMessageSheet(session: session, direct: session.directMessages, router: router) }
     }
 }
 
