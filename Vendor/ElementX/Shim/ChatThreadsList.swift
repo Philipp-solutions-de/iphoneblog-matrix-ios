@@ -65,8 +65,8 @@ final class ChatThreadActivity: ObservableObject {
         let until = ContinuousClock.now + pause
         await ChatKitAccount.host?.waitToAskAgain(pause)
         // At a sign-out the app's wait is over at once.
-        let pause = ContinuousClock.now.duration(to: until)
-        if pause > .zero { try? await Task.sleep(for: pause) }
+        let left = ContinuousClock.now.duration(to: until)
+        if left > .zero { try? await Task.sleep(for: left) }
         while !Task.isCancelled, UIApplication.shared.applicationState == .background {
             try? await Task.sleep(for: .seconds(1))
         }
@@ -973,7 +973,7 @@ final class ChatThreadsListModel: ObservableObject {
 
     /// Without the threads a blocked person began: their start post is in no room either, and the
     /// server's list leaves them out.
-    nonisolated static func shown(_ entries: [ChatThreadEntry], blocked: Set<String>) -> [ChatThreadEntry] {
+    static func shown(_ entries: [ChatThreadEntry], blocked: Set<String>) -> [ChatThreadEntry] {
         blocked.isEmpty ? entries : entries.filter { !blocked.contains($0.rootSender.id) }
     }
 

@@ -120,6 +120,8 @@ final class CatchUpLoader {
     func card(for group: CatchUpGroup, again: Bool = false) async -> CatchUpCard? {
         if !again, let known = cards[group.id], madeWithout[group.id] == blocked() { return known }
         let room = "/rooms/\(MatrixREST.segment(group.roomID))"
+        // Before the requests: the server answers by the list as it is now.
+        let hidden = blocked()
         do {
             var events: [[String: Any]]
             var rootEvent: [String: Any]?
@@ -132,7 +134,6 @@ final class CatchUpLoader {
                 events = Self.chunk(try await api("GET", "/_matrix/client/v3\(room)/messages?dir=b&limit=40&filter=\(filter)"))
                     .filter { PushText.threadRoot(ofContent: $0["content"] as? [String: Any] ?? [:]) == nil }
             }
-            let hidden = blocked()
             if let sender = rootEvent?["sender"] as? String, hidden.contains(sender) { rootEvent = nil }
             var card = await build(group, newestFirst: events.filter { Self.isShown($0) && !hidden.contains($0["sender"] as? String ?? "") },
                                    root: rootEvent, hidden: hidden)

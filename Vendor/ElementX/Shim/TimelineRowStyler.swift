@@ -629,8 +629,9 @@ struct ChatThreadSummary: View {
         .onChange(of: isReported) { load() }
         // Blocked or unblocked, here or on another device: the server's answer is another one.
         .onChange(of: blocked.ids) { load() }
-        .task(id: listedToAsk) {
-            guard let count = listedToAsk?.count else { return }
+        // By the thread too: a reused cell can show another one with the same count.
+        .task(id: listedToAsk.map { [rootEventID, "\($0)"] }) {
+            guard let count = listedToAsk else { return }
             // Not for the cards a fling runs past.
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
@@ -638,14 +639,11 @@ struct ChatThreadSummary: View {
         }
     }
 
-    /// What to ask the repliers for, of a thread only the server's list knows. With the thread: a
-    /// reused cell can show another one with the same count.
-    private var listedToAsk: Listed? {
+    /// The count to ask the repliers for, of a thread only the server's list knows.
+    private var listedToAsk: Int? {
         guard !isReported, let listed, listed.lacksRepliers else { return nil }
-        return Listed(root: rootEventID, count: listed.count)
+        return listed.count
     }
-
-    private struct Listed: Equatable { let root: String, count: Int }
 
     private func load() {
         guard isReported else { return }
