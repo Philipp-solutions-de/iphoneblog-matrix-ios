@@ -10,7 +10,7 @@ enum RequestPush {
     static func body(name: String) -> String { "\(name) möchte mit dir schreiben." }
 
     /// In this device's pusher: the app here opens a push for a request. Without it the server names no
-    /// room in one, because versions before 1.3 open another room then. Each start registers the pusher
+    /// room in one, because versions before 1.2.2 open another room then. Each start registers the pusher
     /// again, so the server knows after the first start of a new version. It comes back in every push
     /// and means nothing there.
     static let understoodKey = "de.iphoneblog.requests"

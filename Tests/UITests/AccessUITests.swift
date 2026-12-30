@@ -59,6 +59,48 @@ final class AccessUITests: XCTestCase {
         SharedApp.drop()
     }
 
+    /// A blog article's own video is no #one episode: when the server refuses the episodes, which it
+    /// answers to every reader without #one each time the app comes back to the front, the video's page
+    /// stays open.
+    func testARefusalLeavesAnArticlesVideoOpen() throws {
+        let fixture = env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793"
+        let app = try launch(["IPHONEBLOG_EPISODES_REFUSE_AFTER_BACKGROUND": "1", "IPHONEBLOG_PLAYBACK_RESET": "1",
+                              "IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_HUB": "",
+                              "IPHONEBLOG_BLOG_WEB": fixture + "/2026/12/01/video-im-artikel/", "IPHONEBLOG_BLOG_API": "\(fixture)/api"])
+        // Signing in replaces the signed-out screens (RootView); a tap at that moment is lost.
+        let forYou = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Für dich'")).firstMatch
+        XCTAssertTrue(forYou.waitForExistence(timeout: 60), "the member is not signed in")
+        // An iPad's wide layout leaves the start tab Blog for the Mediathek once it knows the member (Router.wide).
+        if RedDotsRig.isPad {
+            XCTAssertTrue(app.buttons["Mediathek"].firstMatch.waitForExistence(timeout: 60), "the wide layout did not come")
+            app.buttons["Blog"].firstMatch.tap()
+        }
+        let play = app.webViews.buttons.matching(NSPredicate(format: "label IN {'Video abspielen', 'Abspielen'}")).firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 60), "no round play button on the article's video")
+        play.tap()
+        let title = app.staticTexts["episode.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "the tap did not open the app's video page")
+        XCTAssertEqual(title.label, "Der Clip zum Artikel")
+        save(app, "article-video-before-the-refusal")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended, "the app is still in front")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the app is not back in front")
+        assertStays(for: 8, "the refusal closed the article's video") { title.exists }
+        save(app, "article-video-after-the-refusal")
+
+        // The episodes were refused meanwhile: #one says why it shows none.
+        app.swipeDownTheVideo()
+        if RedDotsRig.isPad { app.buttons["Mediathek"].firstMatch.tap() } else { app.tabBars.buttons["one"].firstMatch.tap() }
+        XCTAssertTrue(app.descendants(matching: .any)["one.videos.notice"].waitForExistence(timeout: 20), "the episodes were not refused")
+        let close = app.buttons["miniplayer.close"]
+        XCTAssertTrue(close.exists, "the article's video is gone from the mini player")
+        close.tap()
+        // The episode list is refused for the rest of this launch.
+        SharedApp.drop()
+    }
+
     /// The server ends an account's chat access as its nightly sweep does: out of every room,
     /// then every session ended. The app first shows "Kein Zugang zu #one", then signs out with
     /// its notice, and #one offers the sign-in. A fresh account, so the other tests keep theirs.

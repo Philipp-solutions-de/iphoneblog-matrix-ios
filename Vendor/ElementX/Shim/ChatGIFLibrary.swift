@@ -38,8 +38,9 @@ public enum ChatGIFLibrary {
         return try messageEventContentNew(msgtype: .image(content: image))
     }
 
-    /// Sends a picked GIF on the screen's timeline: a room's, or a thread's into the thread.
-    static func send(_ gif: ChatGIF, on controller: TimelineControllerProtocol, host: ChatKitHost?) {
+    /// Sends a picked GIF on the screen's timeline: a room's, or a thread's into the thread. The
+    /// list goes to its end, as after a text (ios#688).
+    static func send(_ gif: ChatGIF, on controller: TimelineControllerProtocol, timeline: ChatTimelineContextBox, host: ChatKitHost?) {
         Task { @MainActor in
             guard let controller = controller as? TimelineController,
                   let content = try? content(for: gif),
@@ -47,6 +48,7 @@ public enum ChatGIFLibrary {
                 host?.showMessage("Das GIF ließ sich nicht senden.")
                 return
             }
+            timeline.goToEnd()
         }
     }
 }

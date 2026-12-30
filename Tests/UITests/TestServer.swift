@@ -212,6 +212,21 @@ struct TestServer {
         return nil
     }
 
+    /// The ID of this account's newest message of a kind (m.image, m.file …) that is none of
+    /// `known`, waiting up to 60 s for it to arrive.
+    func sent(_ msgtype: String, in room: String, besides known: [String]) throws -> String? {
+        for _ in 0..<60 {
+            let page = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/messages?dir=b&limit=30",
+                                     method: "GET", token: token, body: nil)
+            for event in page["chunk"] as? [[String: Any]] ?? [] {
+                if event["sender"] as? String == userID, let id = event["event_id"] as? String, !known.contains(id),
+                   (event["content"] as? [String: Any])?["msgtype"] as? String == msgtype { return id }
+            }
+            sleep(1)
+        }
+        return nil
+    }
+
     /// What `sender` wrote among the room's newest 30 events, oldest first.
     func bodies(in room: String, from sender: String, type: String = "m.text") throws -> [String] {
         let page = try Self.call(base, "/_matrix/client/v3/rooms/\(Self.encode(room))/messages?dir=b&limit=30",

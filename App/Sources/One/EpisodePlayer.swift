@@ -544,8 +544,14 @@ final class EpisodePlayers: ObservableObject {
         stopAndForget(episode)
     }
 
-    /// The server refused the episode list: every episode stops, and the mini player, the lock
-    /// screen and Picture in Picture let go of it.
+    /// The server refused the episode list: every #one episode stops, and the mini player, the lock
+    /// screen and Picture in Picture let go of it. A blog article's own video is none of them and
+    /// plays on.
+    func stopEpisodes() {
+        for episode in players.values.compactMap(\.episode) where !episode.isArticleVideo { stopAndForget(episode) }
+    }
+
+    /// Another account, or signed out: whatever plays stops.
     func stopAll() {
         for episode in players.values.compactMap(\.episode) { stopAndForget(episode) }
         nowPlaying = nil
