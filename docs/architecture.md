@@ -374,6 +374,19 @@ While the room's first messages load, the loading sign stands in the middle of t
 (Shim `ChatFirstPage`); once they fill half the room, it is the row above the oldest message. As that
 row alone it sat right above the composer in an empty room, where nobody saw it (hub#151).
 
+**A room that shows no message says so** (Shim `ChatEmptyRoom`, hub#251). Once a room in front has
+rested for five seconds without a loading sign and no message is drawn between its bars, it says "Hier
+werden gerade keine Nachrichten angezeigt." and offers "Neu laden". Drawn means: a message's row lies
+there, is not see-through, and once per open room a picture of the screen shows more than one colour. A
+room nobody wrote in says "Noch keine Nachrichten", without a button; the SDK's "start reached" is not
+enough for that, the marks and the room list must know of no message either. The app repairs nothing by
+itself, since that would hide the fault. "Neu laden" lays the list out anew at its newest message, and if
+that shows nothing it asks the server for the newest message and shows the timeline around it; that one
+then does not go live by itself. `ChatDisplayLog` keeps the last 50 lines on the device: how the list
+stood before, what helped, the app, the system, the model, the text size and whether "Transparenz
+reduzieren" is on (no other accessibility setting), never a text, a name or an ID. Ich › Über die App ›
+"Protokoll teilen" shows the whole log, and it leaves the device only through the share sheet.
+
 **The Neu divider.** A room shows "Neu" above the first message after the reader's
 `m.fully_read`, which moves only when the reader leaves the room (Shim `ChatScreens`,
 `moveFullyRead`). The SDK draws its read marker only when that event came with the room's first
@@ -600,6 +613,11 @@ list, no suggestion and no total. The server answers #one members only, with #on
 be found, the reader, people they blocked, bots, deleted accounts and authors imported from Slack;
 the app leaves out the same people it knows, so a block shows at once. The ＠ suggestions come from
 the room's members and stay as they are.
+**Only where the server says that these rules hold** (`"de.iphoneblog.member_search": true` in its answers):
+without them Matrix's own search would find people who do not want to be found. The app asks at every
+start with a search for nothing (`MemberSearchOffer`) and keeps no answer. Until a clear yes, and after a
+no, an error or an answer it does not know, there is no filter, no switch under Privatsphäre and no "Neue
+Nachricht", and no name goes out. An answer to a search without the word shows nobody and takes all three away.
 A tap opens the profile. "In der Mitgliedersuche erscheinen" under Ich › Privatsphäre is the
 account data entry `de.iphoneblog.member_search`, `{"listed": false}`; no entry means listed
 (`MemberSearchSetting`). The app only writes it, the server enforces it.
@@ -854,10 +872,13 @@ small steps, by machine, and a person only looks when something breaks.
    exists it pushes the branch `sdk-bump` with the new pin and builds it. (The organisation
    does not let Actions open pull requests today; the branch build is the signal, and an
    agent opens the pull request.)
-3. **Tests decide.** The build runs unit tests and a sign-in test against a throwaway Synapse
-   on the runner: sign in, sync, the expected channels appear. Green: an agent merges. Red:
-   the SDK changed an API we use; the compiler error names the line, usually a renamed
-   parameter. Our SDK-touching code sits in `App/Sources/Matrix/`, so a break stays there.
+3. **Tests decide.** The branch build runs every test: the unit tests, a sign-in test against a
+   throwaway Synapse on the runner (sign in, sync, the expected channels appear) and the UI
+   tests. Green: an agent merges. Red: `.github/workflows/sdk-report.yml` opens an issue with the
+   label `sdk-update`, the version and the run, or adds to the open one; a green branch build
+   closes it. The nightly's issue (`build-failure`) is another one. Usually the SDK changed an API
+   we use; the compiler error names the line, often a renamed parameter. Our SDK-touching code
+   sits in `App/Sources/Matrix/`, so a break stays there.
 4. **TestFlight.** A merge to `main` uploads a build (once the account exists); Thorsten,
    Alex and Philip get it on their phones.
 

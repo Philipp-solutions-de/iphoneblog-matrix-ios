@@ -1,9 +1,10 @@
 name: Requeue
 
 # When the Mac Studio's runners stop for Game Mode, their jobs fail with "The runner has
-# received a shutdown signal". Once such a run has ended, this reruns its failed jobs, at most
-# once more (docs/mac-runner.md, "The Mac Studio and Game Mode"). A run that also failed for any
-# other reason stays red. On GitHub's runner: it only talks to the API, and the repository is
+# received a shutdown signal". And GitHub cancels a job its own Mac image never took ("The job was
+# not acquired by Runner"). Once such a run has ended, this reruns those jobs, at most twice
+# (docs/mac-runner.md, "The Mac Studio and Game Mode"). A run that also failed for any other
+# reason stays red. On GitHub's runner: it only talks to the API, and the repository is
 # public.
 on:
   workflow_run:

@@ -20,6 +20,10 @@ on:
         description: "The commit that run built"
         type: string
         required: true
+      xcode:
+        description: "The exact Xcode it was built with; another one on the helper Mac ends this run"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -44,6 +48,7 @@ jobs:
       actions: read         # the other run's products
     env:
       TEST_WITHOUT_BUILDING: "1"
+      BUILD_XCODE: ${{ inputs.xcode }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

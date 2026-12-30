@@ -40,3 +40,5 @@ IPHONEBLOG_ROW_TRACE
 IPHONEBLOG_TAP_PUSH
 # ActivePeople.swift: how often the app asks who is active, for the UI tests (hub#237)
 IPHONEBLOG_ACTIVE_EVERY
+# ChatEmptyRoom.swift: a list away from its messages, for the UI tests (hub#251)
+IPHONEBLOG_EMPTY_ROOM

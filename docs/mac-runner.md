@@ -570,7 +570,10 @@ the root LaunchDaemon `de.iphoneblog.ci-runner.studio` on a Mac without a batter
 **Dropped jobs run again.** `.github/workflows/requeue.yml` runs when a run of "Build" or
 "Performance" ends red. `scripts/ci-requeue.py` looks at the annotations of its failed jobs: if
 each says "received a shutdown signal" or "lost communication with the server", it reruns the
-failed jobs and those after them, at most once per run (two attempts in all). A run that also
+failed jobs and those after them, at most twice per run (three attempts in all). A job that
+never got a Mac counts as well: GitHub cancels one that its hosted image did not take within about
+15 minutes ("The job was not acquired by Runner of type hosted"), so it ends as cancelled, not as
+failed (#591). A job cancelled by hand or by a newer push does not run again. A run that also
 failed on its own merits stays red, and so does a run a later one on the same branch has
 overtaken. Its tests: `scripts/test-ci-requeue.sh`. GitHub reruns a job only after the whole
 run has ended, so the rest of the run finishes first.
@@ -658,6 +661,12 @@ The workflow wants Xcode `XCODE_MAJOR` (27). GitHub's image picks its newest 27.
 included; the Mac uses `/Applications/Xcode.app`. "Check Xcode and the iOS runtime" fails the
 job when the Mac has another major version, or no simulator runtime for its SDK.
 
+**A test shard needs exactly the build's Xcode** (#635). It runs products another Mac may have built,
+so "Build" hands on its version with the build number, and `scripts/ci-xcode.sh` ends a shard whose
+own differs, before any test: "Another Xcode than the build", with both versions. That can happen in
+the hours after an Xcode update, until the MacBook Pro has its copy (below); rerun the failed jobs
+then. Tests: `scripts/test-ci-xcode.sh`.
+
 - **Xcode itself**, on the Mac Studio, updates through the App Store with automatic updates on,
   signed in with Thorsten's Apple ID. That sign-in is the one thing only he can do. A new major
   Xcode (28) means changing `XCODE_MAJOR` in the same pull request that moves the hosted image.
@@ -667,8 +676,9 @@ job when the Mac has another major version, or no simulator runtime for its SDK.
   `xcodebuild -downloadPlatform iOS` fails there as root, so without the copy its runners stay
   offline after every update (a day and a half from 2026-12-18). The agent runs
   `scripts/mac-runner/copy-xcode.sh mbp`, which only reads while both Macs are in step. It
-  copies Xcode when the Studio's is newer and no job runs there (an older 27.x keeps working
-  meanwhile; another major fails its jobs at "Xcode"), and the runtime when the MacBook Pro
+  copies Xcode when the Studio's is newer and no job runs there (meanwhile an older 27.x builds and
+  tests its own products; a shard of the other Mac's build fails there at "Xcode", and so does
+  every job on another major), and the runtime when the MacBook Pro
   lacks the one for the SDK. It waits while the MacBook Pro is away, while Game Mode is on here,
   and while the MacBook Pro's Xcode is newer than the Studio's, until the Studio's App Store
   catches up. It needs passwordless sudo on the MacBook Pro. Install or update it with

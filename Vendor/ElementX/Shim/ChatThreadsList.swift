@@ -374,6 +374,11 @@ final class ChatThreadsListModel: ObservableObject {
     /// Article roots preview as the article's title, not their URL: the bot's
     /// `de.iphoneblog.article` field, read once per root ("" when there is none).
     private var articleTitles: [String: String] = [:]
+    /// Start posts edited since they were written, as they read now, from the same answer: the SDK's list
+    /// keeps the text of the first version.
+    private var editedRoots: [String: (body: String, html: String?)] = [:]
+    /// The latest question for a start post: an answer to an earlier one no longer counts.
+    private var lookups: [String: Int] = [:]
     /// When each article root's post was published (`de.iphoneblog.article.published_ts`), read
     /// with its title: an older article's thread, made today when someone opened its discussion,
     /// is dated and sorted by its article, not by today (ios#483).
@@ -401,6 +406,7 @@ final class ChatThreadsListModel: ObservableObject {
     private var hiddenWatch: AnyCancellable?
     private var newsWatch: AnyCancellable?
     private var deletedWatch: AnyCancellable?
+    private var editsWatch: AnyCancellable?
     private var conversationsWatch: AnyCancellable?
 
     /// A room's canonical alias, for its readable link ("Link teilen").
@@ -466,6 +472,18 @@ final class ChatThreadsListModel: ObservableObject {
             .sink { [weak self] deleted in
                 guard let self else { return }
                 for roomID in services.keys where deleted.old[roomID] ?? [] != deleted.new[roomID] ?? [] { reload(roomID: roomID) }
+            }
+        // A start post edited while the list is known: it is read again.
+        editsWatch = ChatNewsStore.shared.$edits.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .scan((old: [String: ChatNewsFeed.Edit](), new: [String: ChatNewsFeed.Edit]())) { ($0.new, $1) }
+            .sink { [weak self] edits in
+                guard let self else { return }
+                for (root, edit) in edits.new where edits.old[root] != edit {
+                    // One nobody asked for yet is read when its row appears.
+                    guard looking.remove("article:" + root) != nil else { continue }
+                    lookUpRoot(roomID: edit.room, rootEventID: root)
+                }
             }
         // A conversation of two is no place for threads. Known as one only after the list was loaded,
         // it goes from it, and from what the device keeps.
@@ -866,7 +884,8 @@ final class ChatThreadsListModel: ObservableObject {
                                               isDirect: info.isDirect,
                                               rootEventID: root.eventId,
                                               rootSender: person(root, roomID: roomID),
-                                              root: title.map { ChatPreviewText(text: $0, mentions: []) } ?? preview(root.content, sender: root.sender, roomID: roomID),
+                                              root: title.map { ChatPreviewText(text: $0, mentions: []) } ?? edited(root, roomID: roomID)
+                                                  ?? preview(root.content, sender: root.sender, roomID: roomID),
                                               replies: Int(item.numReplies),
                                               latestSender: latest.map { person($0, roomID: roomID) },
                                               latest: latest.map { preview($0.content, sender: $0.sender, roomID: roomID) },
@@ -1008,29 +1027,45 @@ final class ChatThreadsListModel: ObservableObject {
         }
     }
 
-    /// An article's thread shows the article's title.
+    /// An article's thread shows the article's title, one whose start post was edited the text it has now.
     func rowAppeared(_ entry: ChatThreadEntry) {
-        if !entry.isKept, articleTitles[entry.rootEventID] == nil { lookUpArticle(roomID: entry.roomID, rootEventID: entry.rootEventID) }
+        if !entry.isKept, articleTitles[entry.rootEventID] == nil { lookUpRoot(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     }
 
-    private func lookUpArticle(roomID: String, rootEventID: String) {
+    private func lookUpRoot(roomID: String, rootEventID: String) {
         guard looking.insert("article:" + rootEventID).inserted, let session = try? client.session(),
               let request = MatrixREST.request(homeserver: client.homeserver(),
                                                path: "/_matrix/client/v3/rooms/\(MatrixREST.segment(roomID))/event/\(MatrixREST.segment(rootEventID))",
                                                token: session.accessToken) else { return }
+        let number = lookups[rootEventID, default: 0] + 1
+        lookups[rootEventID] = number
         Task { [weak self] in
-            guard let answer = try? await MatrixREST.send(request), answer.status == 200,
+            let answer = try? await MatrixREST.send(request)
+            guard let self, lookups[rootEventID] == number else { return }
+            guard let answer, answer.status == 200,
                   let json = try? JSONSerialization.jsonObject(with: answer.data) as? [String: Any] else {
-                self?.looking.remove("article:" + rootEventID) // try again on the next rebuild
+                looking.remove("article:" + rootEventID) // try again on the next rebuild
                 return
             }
             let content = json["content"] as? [String: Any]
-            let article = content?["de.iphoneblog.article"] as? [String: Any]
+            // An edit that leaves the article out does not take it away.
+            let edit = ChatPostContent.edit(json)
+            let article = (edit?["de.iphoneblog.article"] ?? content?["de.iphoneblog.article"]) as? [String: Any]
             let title = article?["title"] as? String ?? ""
-            self?.articleTitles[rootEventID] = title
-            self?.articlePublished[rootEventID] = ChatArticleTime.published(article)
-            if !title.isEmpty { self?.rebuild() }
+            let isChanged = articleTitles[rootEventID] ?? "" != title || editedRoots[rootEventID] != nil || edit != nil
+            articleTitles[rootEventID] = title
+            articlePublished[rootEventID] = ChatArticleTime.published(article)
+            editedRoots[rootEventID] = edit.map {
+                ($0["body"] as? String ?? "", $0["format"] as? String == "org.matrix.custom.html" ? $0["formatted_body"] as? String : nil)
+            }
+            if isChanged { rebuild() }
         }
+    }
+
+    /// The start post as it reads after its last edit; nil: not edited, not known yet, or deleted since.
+    private func edited(_ root: ThreadListItemEvent, roomID: String) -> ChatPreviewText? {
+        guard let edit = editedRoots[root.eventId], case let .msgLike(content)? = root.content, case .message = content.kind else { return nil }
+        return preview(body: edit.body, html: edit.html, roomID: roomID)
     }
 
     private static func sender(_ event: ThreadListItemEvent) -> TimelineItemSender {
@@ -1053,15 +1088,19 @@ final class ChatThreadsListModel: ObservableObject {
             case .emote(let emote): html = emote.formatted?.body
             default: break
             }
-            return ChatPreviewText.make(body: message.body, html: html, ownUserID: ownUserID) { userID in
-                if ChatKitDeletedAccounts.isDeleted(userID) { return ChatKitDeletedAccounts.anonName }
-                if let name = people[userID]?.displayName { return name }
-                lookUpPerson(userID, roomID: roomID)
-                return nil
-            }
+            return preview(body: message.body, html: html, roomID: roomID)
         case .sticker(let body, _, _): return ChatPreviewText(text: body, mentions: [])
         case .poll(let question, _, _, _, _, _, _): return ChatPreviewText(text: question, mentions: [])
         default: return ChatPreviewText(text: "", mentions: [])
+        }
+    }
+
+    private func preview(body: String, html: String?, roomID: String) -> ChatPreviewText {
+        ChatPreviewText.make(body: body, html: html, ownUserID: ownUserID) { userID in
+            if ChatKitDeletedAccounts.isDeleted(userID) { return ChatKitDeletedAccounts.anonName }
+            if let name = people[userID]?.displayName { return name }
+            lookUpPerson(userID, roomID: roomID)
+            return nil
         }
     }
 

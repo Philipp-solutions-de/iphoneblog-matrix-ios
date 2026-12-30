@@ -59,8 +59,12 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
         typingMembersSubject.asCurrentValuePublisher()
     }
 
-    // iPhoneBlog: who is typing, by ID, and their names from the member list (ChatTypingNames).
+    // iPhoneBlog: who is typing, by ID, and their names (ChatTypingNames): as they are when the
+    // typing starts, else from the member list.
     private let typingUserIDsSubject = CurrentValueSubject<[String], Never>([])
+    private let typingNamesNowSubject = CurrentValueSubject<[String: String], Never>([:])
+    private var typingNamesTask: Task<Void, Never>?
+    private var hasHeardTyping = false
     private var typingNamesCancellable: AnyCancellable?
     
     private let identityStatusChangesSubject = CurrentValueSubject<[IdentityStatusChange], Never>([])
@@ -766,8 +770,9 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
     private func subscribeToTypingNotifications() {
         // iPhoneBlog: never the full ID; the name follows once the member list is loaded
         // (updateMembers, already under way since init, so no request of its own).
-        let displayNames = membersSubject.map { members -> ChatTypingNames.Lookup in
-            { userID in members.first { $0.userID == userID }?.displayName }
+        // That list stays as it was when the room opened, so who starts to type is looked up again.
+        let displayNames = membersSubject.combineLatest(typingNamesNowSubject).map { members, now -> ChatTypingNames.Lookup in
+            { userID in now[userID] ?? members.first { $0.userID == userID }?.displayName }
         }
         typingNamesCancellable = ChatTypingNames.publisher(typing: typingUserIDsSubject, displayNames: displayNames)
             .sink { [weak self] in self?.typingMembersSubject.send($0) }
@@ -777,8 +782,31 @@ class JoinedRoomProxy: JoinedRoomProxyProtocol {
             
             MXLog.info("Received typing notification update, typingUsers: \(typingUserIDs)")
             
-            typingUserIDsSubject.send(typingUserIDs) // iPhoneBlog: the names come from ChatTypingNames
+            hasHeardTyping = true
+            showTyping(typingUserIDs) // iPhoneBlog: the names come from ChatTypingNames
         })
+        // iPhoneBlog: the listener hears only what changes from now on. Who types already, the
+        // server says; what the listener heard meanwhile is newer.
+        Task { [weak self, id] in
+            guard let typing = await ChatKitAccount.host?.typing(roomID: id), let self, !hasHeardTyping else { return }
+            showTyping(typing)
+        }
+    }
+
+    /// iPhoneBlog: with the names their messages show, from the SDK's store. While the members are
+    /// not loaded that would wait for the server: the line comes at once, the names follow.
+    private func showTyping(_ userIDs: [String]) {
+        typingNamesTask?.cancel()
+        guard !userIDs.isEmpty, !membersSubject.value.isEmpty else { return typingUserIDsSubject.send(userIDs) }
+        typingNamesTask = Task { [weak self, room] in
+            var names: [String: String] = [:]
+            for userID in userIDs {
+                do { names[userID] = try await room.memberDisplayName(userId: userID) ?? "" } catch { }
+            }
+            guard !Task.isCancelled, let self else { return }
+            typingNamesNowSubject.send(names)
+            typingUserIDsSubject.send(userIDs)
+        }
     }
     
     private func subscribeToIdentityStatusChanges() async {

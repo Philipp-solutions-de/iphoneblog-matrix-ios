@@ -52,6 +52,8 @@ public protocol ChatKitHost: AnyObject {
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)
     /// A room was opened: its "ungelesen" mark goes. `isMarkedUnread`: the room's own flag.
     func didOpenRoom(roomID: String, isMarkedUnread: Bool)
+    /// Who types in this room now, by user ID; nil without an answer (ChatTypingNames).
+    func typing(roomID: String) async -> [String]?
     /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
     /// `newest`: the thread's latest reply as the list shows it.
     func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)

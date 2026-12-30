@@ -9,7 +9,8 @@ run of build.yml, and later say whether they are green.
 
 helper.yml's run carries this run's number in its title, which is how verdict finds it.
 
-Environment: GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA, GITHUB_TOKEN (start: actions: write;
+Environment: GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA, BUILD_XCODE (start: the Xcode that built
+the products, which the helper Mac must have too), GITHUB_TOKEN (start: actions: write;
 verdict: actions: read). Test hooks: RUNS_JSON and JOBS_JSON, files with the API's answers.
 """
 import json
@@ -44,7 +45,7 @@ def api(path, body=None, hook=""):
 
 def start():
     api(f"workflows/{WORKFLOW}/dispatches",
-        {"ref": "main", "inputs": {"run": env("GITHUB_RUN_ID"), "sha": env("GITHUB_SHA")}})
+        {"ref": "main", "inputs": {"run": env("GITHUB_RUN_ID"), "sha": env("GITHUB_SHA"), "xcode": env("BUILD_XCODE")}})
     print("started=yes")
 
 
