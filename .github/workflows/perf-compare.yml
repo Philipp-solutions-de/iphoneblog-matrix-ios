@@ -136,6 +136,11 @@ jobs:
             echo "$1: $((took / 60)) min"
           }
           round 0-warmup old
+          # Both tests red already: hours of rounds would give no number either.
+          if ! grep -q "measured \[" rounds/0-warmup.log; then
+            echo "::error title=Nothing measured::The first round gave no number; no further round runs."
+            exit 1
+          fi
           for i in 1 2 3 4 5 6; do
             if (( i % 2 )); then first=old second=new; else first=new second=old; fi
             round "$i-$first" "$first" && round "$i-$second" "$second" || break
