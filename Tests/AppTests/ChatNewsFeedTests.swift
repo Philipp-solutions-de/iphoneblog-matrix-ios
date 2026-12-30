@@ -90,6 +90,22 @@ final class ChatNewsFeedTests: XCTestCase {
 
     // MARK: Events
 
+    /// The list of threads reads an edited start post again: the feed names the newest edit of each
+    /// post. A reaction is none.
+    func testTheNewestEditOfAPost() {
+        var feed = started([event(1), event(2), about(3, 1, "m.replace"), about(4, 2)])
+        XCTAssertEqual(feed.edits.mapValues(\.event), ["$1": "$3"])
+        XCTAssertEqual(feed.edits["$1"]?.room, room)
+        _ = feed.sync(answer([about(5, 1, "m.replace")]))
+        XCTAssertEqual(feed.edits["$1"]?.event, "$5")
+        // Of a post from before what is known here.
+        _ = feed.sync(answer([about(6, 99, "m.replace")]))
+        XCTAssertEqual(feed.edits["$99"]?.event, "$6")
+        // An older page brings an earlier one.
+        _ = feed.older(["chunk": [about(4, 99, "m.replace")]], room: room)
+        XCTAssertEqual(feed.edits["$99"]?.event, "$6")
+    }
+
     func testMessagesGoToTheRoomAndRepliesToTheirThread() {
         let feed = started([event(1), event(2, in: 1), event(3)])
         XCTAssertEqual(posts(feed), ["$1", "$3"])

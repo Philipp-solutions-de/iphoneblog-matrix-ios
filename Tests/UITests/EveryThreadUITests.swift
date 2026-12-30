@@ -46,6 +46,25 @@ final class EveryThreadUITests: XCTestCase {
         XCTAssertTrue(row(mine, app).exists, "the one before it is gone")
     }
 
+    /// A thread without a name of its own is listed by its start post as it reads now: edited before the app
+    /// started, and while the list is open.
+    func testAnEditedStartPostNamesItsRow() throws {
+        continueAfterFailure = true // two questions, one start
+        let rig = try RedDotsRig(self, room: "Titel")
+        let before = try rig.anna.send("Vorher alt \(rig.stamp)", in: rig.room), open = try rig.anna.send("Offen alt \(rig.stamp)", in: rig.room)
+        for root in [before, open] { try rig.anna.send("Eine Antwort", in: rig.room, thread: root) }
+        try rig.anna.edit(before, in: rig.room, to: "Vorher neu \(rig.stamp)")
+        let app = openThreads(rig)
+        XCTAssertTrue(row("Offen alt \(rig.stamp)", app).waitForExistence(timeout: 60), "the threads are not listed")
+        sleep(3)
+        attach(app, "threads-edited-before")
+        XCTAssertTrue(row("Vorher neu \(rig.stamp)", app).exists, "edited before the start: the row has not the new text")
+        XCTAssertFalse(row("Vorher alt \(rig.stamp)", app).exists, "edited before the start: still the old text")
+        try rig.anna.edit(open, in: rig.room, to: "Offen neu \(rig.stamp)")
+        XCTAssertTrue(row("Offen neu \(rig.stamp)", app).waitForExistence(timeout: 30), "edited while the list is open: the row keeps the old text")
+        attach(app, "threads-edited-open")
+    }
+
     /// Old threads with a new reply, away from the room's last posts. A thread just read stands where
     /// its newest reply puts it, not where it began; also once the old replies load with the room's
     /// earlier pages, and after the next start (ios#575).
