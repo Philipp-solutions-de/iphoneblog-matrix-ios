@@ -10,18 +10,40 @@ import SwiftUI
 /// Behind the tile "Direkt" and the Foyer's row.
 struct DirectsScreen: View {
     let session: ChatSession
-    let router: Router
+    @ObservedObject var router: Router
     @State private var startsNew = false
 
     var body: some View {
-        ConversationsList(session: session, direct: session.directMessages, model: session.forYou, router: router) { startsNew = true }
+        // "Neue Nachricht" finds people with the member search: without it there is none.
+        ConversationsList(session: session, direct: session.directMessages, model: session.forYou, router: router,
+                          startNew: router.hasMemberSearch ? { startsNew = true } : nil)
             .background(Theme.background)
-            .navigationTitle("Direkt")
+            .modifier(PageHeader(on: router.wide, goesBack: false) { cardHeader })
+            .navigationTitle(DirectMessagesTexts.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { NewMessageButton { startsNew = true } }
+                if router.hasMemberSearch {
+                    ToolbarItem(placement: .topBarTrailing) { NewMessageButton { startsNew = true } }
+                }
             }
+            .onChange(of: router.hasMemberSearch) { if !router.hasMemberSearch { startsNew = false } }
             .sheet(isPresented: $startsNew) { NewMessageSheet(session: session, direct: session.directMessages, router: router) }
+    }
+
+    /// The Foyer's card has no bar: the title as on the card beside it, in one line with it, and
+    /// "Neue Nachricht" at its height (hub#255).
+    private var cardHeader: some View {
+        CardTitle(DirectMessagesTexts.title)
+            .accessibilityIdentifier("directs.title")
+            .padding(.trailing, 44 + 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, CardTitle.side)
+            .overlay(alignment: .trailing) {
+                if router.hasMemberSearch { NewMessageButton(onCard: true) { startsNew = true }.padding(.trailing, CardEdge.side) }
+            }
+            .padding(.top, CardTitle.top)
+            .padding(.bottom, CardTitle.bottom)
+            .background(Theme.background)
     }
 }
 
@@ -52,16 +74,17 @@ extension View {
     /// bar, above the content, with the way back.
     @ViewBuilder func directTitle(_ title: String, wide: Bool) -> some View {
         if wide {
-            VStack(spacing: 0) {
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .overlay(alignment: .leading) { PageBackButton(id: "direct.back").padding(.leading, Theme.Space.page) }
-                self
-            }
-            .background(Theme.background)
-            .background(InteractiveBackSwipe())
-            .modifier(CardChat(cardLift: 0))
+            background(Theme.background)
+                .modifier(PageHeader {
+                    CardHeader {
+                        PageBackButton(id: "direct.back")
+                        Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                            .accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity)
+                        // As wide as the way back: the title stands in the card's middle.
+                        Color.clear.frame(width: 44, height: 1)
+                    }
+                })
         } else {
             navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         }

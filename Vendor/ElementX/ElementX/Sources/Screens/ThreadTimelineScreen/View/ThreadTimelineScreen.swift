@@ -45,7 +45,8 @@ struct ThreadTimelineScreen: View {
                 FloatingDateBadge(dateText: timelineContext.floatingDate?.formattedDateSeparator()) {
                     timelineContext.send(viewAction: .scrollToFirstItemForCurrentDate)
                 }
-                .padding(.top, 13)
+                .accessibilityIdentifier("room.floatingDate") // iPhoneBlog
+                .chatFloatingDatePlace() // iPhoneBlog: below the iPad card's corner (ios#676)
             }
             .overlay(alignment: .bottom) {
                 // iPhoneBlog: "Zum Ende springen" and "Zum ersten Neuen", as in a room.

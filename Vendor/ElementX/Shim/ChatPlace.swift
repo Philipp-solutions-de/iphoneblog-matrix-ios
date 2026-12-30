@@ -12,7 +12,8 @@
 // keyboard, the app), and where the list rests after it is the new place.
 //
 // Nothing is held at the newest messages (that end stays by itself), while the list moves, and while a
-// jump keeps its own message (ChatJump).
+// jump keeps its own message (ChatJump). Only the way to that end is seen through: rows measured in the
+// layout after a glide's last frame move the list once more, and no frame of the glide puts that right.
 
 import UIKit
 
@@ -28,7 +29,9 @@ final class ChatTimelineTable: UITableView {
     /// its message that glide would go on after the last correction and carry the message off, by a few points
     /// or by more than a screen (ios#555). Every way of the reader's ends the hold before it moves the list.
     override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
-        super.setContentOffset(contentOffset, animated: animated && !refusesGlide())
+        let glides = animated && !refusesGlide()
+        if glides { place.glides(to: contentOffset.y) }
+        super.setContentOffset(contentOffset, animated: glides)
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
@@ -72,6 +75,8 @@ final class ChatPlace {
     /// The rows did not come to rest within `limit` corrections; so many turns in a row.
     private var restless = 0
     private var isLayingOut = false
+    /// The list was sent to the newest message and has not come to rest there yet.
+    private var goesToEnd = false
 
     /// Putting the list back brings other rows on screen, which are measured in turn. So many times at
     /// most in one layout; then the frame is drawn as it is, and the next turn goes on.
@@ -96,11 +101,27 @@ final class ChatPlace {
     }
 
     /// The list goes elsewhere on purpose. Where it comes to rest is the next place.
-    func letGo() { (rows, isKnown) = ([], false) }
+    func letGo() {
+        goesToEnd = false
+        drop()
+    }
+
+    private func drop() { (rows, isKnown) = ([], false) }
+
+    /// The list glides to the newest message, until something else moves it (`letGo`, `glides`).
+    func glidesToEnd() { (goesToEnd, restless) = (true, 0) }
+
+    /// VoiceOver or UIKit can send the list elsewhere while it is on its way to the end. The reader's place is
+    /// held all the same: such a glide can be the rows' doing (`hold`). When rows were measured, UIKit also "glides"
+    /// to where the list stands already; that is no way elsewhere.
+    func glides(to goal: CGFloat) {
+        if let table, !isAtEnd(table, goal), abs(goal - table.contentOffset.y) > 0.5 { goesToEnd = false }
+    }
 
     // MARK: In a layout
 
     func layOut(_ layOut: () -> Void) {
+        if goesToEnd, !isLayingOut, let table { return arrive(table, layOut) }
         guard !isLayingOut, let table, !rows.isEmpty else { return layOut() }
         follow(table)
         hold(table, layOut)
@@ -113,6 +134,13 @@ final class ChatPlace {
     /// `change` learns whether the place is held; then it does not animate. The table slides a row that comes
     /// on screen in from where it was before the list was put back, over the rows that stand (ios#566).
     func rowsChange(_ change: (_ isHeld: Bool) -> Void) {
+        if goesToEnd, !isLayingOut, let table, !table.isScrollAnimating {
+            // It has just come to the end, and UIKit would keep the rows on screen that were there before.
+            isLayingOut = true
+            change(true)
+            isLayingOut = false
+            return arrive(table) { table.layoutIfNeeded() }
+        }
         guard !isLayingOut, let table, !rows.isEmpty else { return change(false) }
         follow(table)
         isLayingOut = true
@@ -120,6 +148,25 @@ final class ChatPlace {
         isLayingOut = false
         hold(table) { table.layoutIfNeeded() }
     }
+
+    /// The glide to the end is over, and rows are measured only now. UIKit moves the list by what they had been
+    /// guessed wrong: past the end, or back from it.
+    private func arrive(_ table: ChatTimelineTable, _ layOut: () -> Void) {
+        isLayingOut = true
+        defer { isLayingOut = false }
+        layOut()
+        guard !table.isTracking, !table.isDecelerating else { return letGo() }
+        guard !table.isScrollAnimating else { return }
+        UIView.performWithoutAnimation {
+            for _ in 0..<Self.limit where !isAtEnd(table, table.contentOffset.y) {
+                table.contentOffset.y = limits(table).lowerBound
+                layOut()
+            }
+        }
+    }
+
+    /// At rest the timeline stands one point past the end, for the tap on the status bar.
+    private func isAtEnd(_ table: ChatTimelineTable, _ offset: CGFloat) -> Bool { abs(offset - limits(table).lowerBound) <= 1.5 }
 
     /// The list needs no other help to stay where it is.
     var isHeld: Bool { !rows.isEmpty }
@@ -213,7 +260,19 @@ final class ChatPlace {
 
     private func turnEnds() {
         guard let table else { return }
-        guard table.window != nil, !table.isTracking, !table.isDecelerating, !table.isScrollAnimating, !isTaken() else { return letGo() }
+        guard table.window != nil, !table.isTracking, !table.isDecelerating, !isTaken() else { return letGo() }
+        guard !table.isScrollAnimating else { return drop() }
+        if goesToEnd {
+            // It has arrived when it stands at the end after a turn in which no row was measured.
+            let height = content
+            layOut { table.layoutIfNeeded() }
+            content = table.contentSize.height
+            if content != height || !isAtEnd(table, table.contentOffset.y), restless < Self.patience {
+                restless += 1
+                return DispatchQueue.main.async { [weak table] in table?.setNeedsLayout() }
+            }
+            (goesToEnd, restless) = (false, 0)
+        }
         if restless > 0, restless < Self.patience, !rows.isEmpty {
             // Asks for the next turn, and in it for a layout; nothing waits for it.
             return DispatchQueue.main.async { [weak table] in table?.setNeedsLayout() }

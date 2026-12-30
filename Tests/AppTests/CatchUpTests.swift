@@ -158,6 +158,19 @@ final class CatchUpTests: XCTestCase {
         XCTAssertNil(CatchUpLoader.articleTitle(["content": ["de.iphoneblog.article": ["title": ""]]]))
     }
 
+    /// An edit comes with the event, in its `unsigned`: the title is the text as it stands now.
+    func testTheTitleOfAnEditedStartPost() {
+        func edited(_ content: [String: Any], to new: [String: Any]) -> [String: Any] {
+            ["type": "m.room.message", "content": content,
+             "unsigned": ["m.relations": ["m.replace": ["content": ["m.new_content": new, "body": "* neu"]]]]]
+        }
+        XCTAssertEqual(CatchUpLoader.text(edited(["msgtype": "m.text", "body": "alt"], to: ["msgtype": "m.text", "body": "neu"])), "neu")
+        // An article keeps its title when an edit leaves it out, and takes the edit's when it has one.
+        let article: [String: Any] = ["msgtype": "m.text", "body": "alt", "de.iphoneblog.article": ["title": "Alt"]]
+        XCTAssertEqual(CatchUpLoader.articleTitle(edited(article, to: ["msgtype": "m.text", "body": "neu"])), "Alt")
+        XCTAssertEqual(CatchUpLoader.articleTitle(edited(article, to: ["msgtype": "m.text", "body": "neu", "de.iphoneblog.article": ["title": "Neu"]])), "Neu")
+    }
+
     func testALotOfNewsIsOneGroupPerPlace() {
         var events: [[String: Any]] = []
         for n in 10..<60 { events.append(event(n)) }

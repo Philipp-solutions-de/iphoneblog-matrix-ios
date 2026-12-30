@@ -37,14 +37,13 @@ final class RoomDateUITests: XCTestCase {
         let window = app.windows.firstMatch
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-        var seen = false
-        for _ in 0..<4 where !seen {
+        var seen: CGRect?
+        for _ in 0..<4 where seen == nil {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 600, thenHoldForDuration: 0.3)
-            seen = date.waitForExistence(timeout: 1)
+            // One look finds the date and measures it: it fades, and on a busy Mac a second look comes too late.
+            if date.waitForExistence(timeout: 1) { seen = try? date.snapshot().frame }
         }
-        // Before the picture: the date fades, and on a busy Mac the picture takes seconds.
-        let frame = date.frame
-        XCTAssertTrue(seen, "no floating date while the room scrolls")
+        let frame = try XCTUnwrap(seen, "no floating date while the room scrolls")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "room-floating-date"
         shot.lifetime = .keepAlways

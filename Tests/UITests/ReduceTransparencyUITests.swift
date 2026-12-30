@@ -111,7 +111,7 @@ final class ReduceTransparencyUITests: NewestMessageTestCase {
 
     /// The switch in Settings, thrown from here: a simulator has no command for it (`simctl ui` knows
     /// contrast and text size only). The setter is the system's own, in the test runner, not in the app.
-    private static func reduceTransparency(_ on: Bool) throws {
+    static func reduceTransparency(_ on: Bool) throws {
         typealias Setter = @convention(c) (UInt8) -> Void
         let library = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW), "no libAccessibility")
         let symbol = try XCTUnwrap(dlsym(library, "_AXSSetEnhanceBackgroundContrastEnabled"), "no setter for Reduce Transparency")

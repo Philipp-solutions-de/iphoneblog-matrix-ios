@@ -216,15 +216,21 @@ final class CatchUpLoader {
         Date(timeIntervalSince1970: (event["origin_server_ts"] as? Double ?? 0) / 1000)
     }
 
+    /// A post's content as it reads now, after its last edit.
+    nonisolated private static func content(_ event: [String: Any]) -> [String: Any] {
+        ChatPost.currentContent(event) ?? event["content"] as? [String: Any] ?? [:]
+    }
+
     /// An article's post in the Blog room by the article's title, not with the link below it.
     nonisolated static func articleTitle(_ event: [String: Any]) -> String? {
-        let article = (event["content"] as? [String: Any])?["de.iphoneblog.article"] as? [String: Any]
+        // An edit that leaves the article out does not take it away.
+        let article = (content(event)["de.iphoneblog.article"] ?? (event["content"] as? [String: Any])?["de.iphoneblog.article"]) as? [String: Any]
         return (article?["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// A thread's title by its first post: one line of plain text, a picture or a file as a word.
     nonisolated static func text(_ event: [String: Any]) -> String {
-        let content = event["content"] as? [String: Any] ?? [:]
+        let content = content(event)
         switch content["msgtype"] as? String {
         case "m.image": return "Foto"
         case "m.video": return "Video"

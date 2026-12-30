@@ -120,6 +120,10 @@ public nonisolated struct ChatPost: Identifiable, Equatable, @unchecked Sendable
         }
     }
 
+    /// An event's content as it stands now: an edit comes with the event, in its `unsigned`. Nil: no message,
+    /// or a deleted one.
+    public nonisolated static func currentContent(_ event: [String: Any]) -> [String: Any]? { ChatPostContent.current(event) }
+
     public static func == (one: ChatPost, other: ChatPost) -> Bool {
         one.id == other.id && one.kind == other.kind && one.spoken == other.spoken && one.content == other.content && one.quote == other.quote
     }
@@ -130,9 +134,14 @@ nonisolated enum ChatPostContent {
     /// The content as it stands now: an edit comes with the event, in its `unsigned`.
     static func current(_ event: [String: Any]) -> [String: Any]? {
         guard event["type"] as? String == "m.room.message", let content = event["content"] as? [String: Any], !content.isEmpty else { return nil }
+        return edit(event) ?? content
+    }
+
+    /// What the last edit made of it; nil: never edited.
+    static func edit(_ event: [String: Any]) -> [String: Any]? {
         let relations = (event["unsigned"] as? [String: Any])?["m.relations"] as? [String: Any]
         let edit = (relations?["m.replace"] as? [String: Any])?["content"] as? [String: Any]
-        return edit?["m.new_content"] as? [String: Any] ?? content
+        return edit?["m.new_content"] as? [String: Any]
     }
 
     static func message(_ content: [String: Any]) -> (type: MessageType, kind: ChatPost.Kind, html: String?) {

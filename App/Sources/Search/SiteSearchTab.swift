@@ -201,7 +201,7 @@ struct SiteSearchScopePills: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let filters = SiteSearchFilter.visible(isMember: model.isMember, inRoom: model.onlyRoom)
+        let filters = SiteSearchFilter.visible(findsMembers: model.findsMembers, inRoom: model.onlyRoom)
         if filters.count > 1 || back != nil {
             HStack(spacing: 4) {
                 if let back {

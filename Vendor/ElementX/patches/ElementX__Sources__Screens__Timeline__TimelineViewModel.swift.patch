@@ -60,7 +60,17 @@
              timelineInteractionHandler.handlePasteOrDrop(providers)
          case .handlePollAction(let pollAction):
              handlePollAction(pollAction)
-@@ -302,6 +312,9 @@
+@@ -287,7 +297,8 @@
+     }
+     
+     func focusOnEvent(eventID: String) async {
+-        if state.timelineState.hasLoadedItem(with: eventID) {
++        // iPhoneBlog: not when that timeline shows none of its messages (hub#251).
++        if state.timelineState.hasLoadedItem(with: eventID), !ChatEmptyRooms.shared.needsAnotherTimeline.contains(roomProxy.id) {
+             state.timelineState.focussedEvent = .init(eventID: eventID, appearance: .animated)
+             return
+         }
+@@ -302,6 +313,9 @@
              state.timelineState.focussedEvent = .init(eventID: eventID, appearance: .immediate)
          case .failure(let error):
              MXLog.error("Failed to focus on event \(eventID)")
@@ -70,10 +80,12 @@
              
              if case .eventNotFound = error {
                  displayErrorToast(L10n.errorMessageNotFound)
-@@ -315,9 +328,31 @@
-         await userSession.liveLocationService.stopLiveLocation(roomID: roomProxy.id)
-     }
+@@ -313,11 +327,33 @@
      
+     func stopLiveLocationSharing() async {
+         await userSession.liveLocationService.stopLiveLocation(roomID: roomProxy.id)
++    }
++    
 +    /// The long-press menu's actions for an item, as TimelineView's sheet makes them; nil when
 +    /// the menu would be empty (iphoneblog, #475).
 +    func menuActions(for item: EventBasedTimelineItemProtocol) -> TimelineItemMenuActions? {
@@ -88,8 +100,8 @@
 +                                       timelineKind: state.timelineKind,
 +                                       emojiProvider: state.emojiProvider)
 +            .makeActions()
-+    }
-+    
+     }
+     
      // MARK: - Private
      
      private func handleTappedOnSenderDetails(sender: TimelineItemSender) {
@@ -102,7 +114,7 @@
          let memberDetails: ManageRoomMemberDetails = if let memberProxy = roomProxy.membersPublisher.value.first(where: { $0.userID == sender.id }) {
              .memberDetails(roomMember: .init(withProxy: memberProxy))
          } else {
-@@ -391,6 +426,8 @@
+@@ -391,6 +427,8 @@
              actionsSubject.send(.displayLocationPicker)
          case .poll:
              actionsSubject.send(.displayNewPollForm)
@@ -111,7 +123,7 @@
          }
      }
      
-@@ -456,7 +493,6 @@
+@@ -456,7 +494,6 @@
      private func updateRoomInfo(_ roomInfo: RoomInfoProxyProtocol) {
          state.pinnedEventIDs = roomInfo.pinnedEventIDs
          state.isDM = roomInfo.isDM
@@ -119,7 +131,7 @@
          
          if let powerLevels = roomInfo.powerLevels {
              state.canCurrentUserSendMessage = powerLevels.canOwnUserSendMessage(isEncrypted: roomInfo.isEncrypted)
-@@ -476,6 +512,10 @@
+@@ -476,6 +513,10 @@
                  
                  switch callback {
                  case .updatedTimelineItems(let updatedItems, let isSwitchingTimelines):
@@ -130,7 +142,7 @@
                      buildTimelineViews(timelineItems: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                      reconcileSelection(with: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                      prepareIncomingReactionEffects(in: updatedItems)
-@@ -498,6 +538,8 @@
+@@ -498,6 +539,8 @@
                      }
                  case .messageSentOrEdited:
                      actionsSubject.send(.composer(action: .clear))
@@ -139,7 +151,7 @@
                  }
              }
              .store(in: &cancellables)
-@@ -550,7 +592,9 @@
+@@ -550,7 +593,9 @@
                      if case .media(.mediaFilesScreen) = timelineController.timelineKind,
                         let item = actionMenuInfo.item as? EventBasedMessageTimelineItemProtocol {
                          actionsSubject.send(.displayMediaDetails(item: item))
@@ -150,7 +162,7 @@
                          self.state.bindings.actionMenuInfo = actionMenuInfo
                      }
                  case .showRedactConfirmation(let itemID):
-@@ -572,7 +616,7 @@
+@@ -572,7 +617,7 @@
      func viewInRoomTimeline(eventID: String) async {
          switch await roomProxy.loadOrFetchEventDetails(for: eventID) {
          case .success(let event):
@@ -159,7 +171,7 @@
                  event.threadRootEventId()
              } else {
                  nil
-@@ -584,15 +628,16 @@
+@@ -584,15 +629,16 @@
      }
      
      private func setupUserSettingsSubscriptions() {
@@ -179,7 +191,7 @@
              .weakAssign(to: \.state.areThreadsEnabled, on: self)
              .store(in: &cancellables)
          
-@@ -644,47 +689,43 @@
+@@ -644,47 +690,43 @@
      }
      
      private func paginateBackwards() {
@@ -243,7 +255,7 @@
          }
      }
      
-@@ -719,6 +760,11 @@
+@@ -719,6 +761,11 @@
      
      private func sendReadReceiptIfNeeded(for lastVisibleItemID: TimelineItemIdentifier) async {
          guard appMediator.appState == .active else { return }
@@ -255,7 +267,7 @@
          
          await timelineController.sendReadReceipt(for: lastVisibleItemID)
      }
-@@ -769,7 +815,8 @@
+@@ -769,7 +816,8 @@
          
          if case let .sendingFailed(.unknown(reason)) = eventTimelineItem.properties.deliveryStatus {
              // A missing target only costs the retry/remove actions, the reason is still worth showing.
@@ -265,7 +277,7 @@
          } else if case let .sendingFailed(.verifiedUser(failure)) = eventTimelineItem.properties.deliveryStatus {
              guard let sendHandle = timelineController.sendHandle(for: itemID) else {
                  MXLog.error("Cannot find send handle for \(itemID).")
-@@ -899,6 +946,7 @@
+@@ -899,6 +947,7 @@
      // MARK: - Timeline Item Building
      
      private func buildTimelineViews(timelineItems: [RoomTimelineItemProtocol], isSwitchingTimelines: Bool = false) {
@@ -273,17 +285,17 @@
          var timelineItemsDictionary = OrderedDictionary<TimelineItemIdentifier.UniqueID, RoomTimelineItemViewState>()
          
          timelineItems.filter { $0 is RedactedRoomTimelineItem }.forEach { timelineItem in
-@@ -948,6 +996,9 @@
+@@ -947,6 +996,9 @@
+         if isSwitchingTimelines {
              state.timelineState.isSwitchingTimelines = true
          }
-         
++        
 +        // iphoneblog: pictures sent together as one group (Shim/ChatPictureGroupView.swift, ios#480).
 +        ChatPictureGroupLayout.apply(to: timelineItemsDictionary, items: timelineItems, enabled: state.timelineKind != .pinned)
-+        
+         
          updateHasNewMessagesAtBottom(with: timelineItemsDictionary)
          
-         state.timelineState.itemsDictionary = timelineItemsDictionary
-@@ -979,6 +1030,11 @@
+@@ -979,6 +1031,11 @@
              return false
          }
          
@@ -295,7 +307,7 @@
          return eventTimelineItem.sender == otherEventTimelineItem.sender
              && eventTimelineItem.properties.reactions.isEmpty // Reactions break the grouping.
              && otherEventTimelineItem.timestamp.timeIntervalSince(eventTimelineItem.timestamp) < 5 * 60 // As does the passage of time.
-@@ -998,7 +1054,8 @@
+@@ -998,7 +1055,8 @@
          let oldDictionary = state.timelineState.itemsDictionary
          guard !oldDictionary.isEmpty,
                !newTimelineItems.isEmpty,
@@ -305,7 +317,7 @@
              return
          }
          
-@@ -1067,12 +1124,17 @@
+@@ -1067,12 +1125,17 @@
          switch pillContext.data.type {
          case let .user(id):
              let isOwnMention = id == state.ownUserID

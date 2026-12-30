@@ -166,9 +166,9 @@ struct MainView: View {
                 model.siteSearch.setAccount(token: nil, refresh: { })
             }
         }
-        // "Mitglieder" in the search: for #one members only (hub#206).
-        .task(id: "\(session?.userID ?? "") \(router.isMember)") {
-            guard let session, router.isMember else { return model.siteSearch.setMemberSearch(nil) }
+        // "Mitglieder" in the search: for #one members, where the server offers it (hub#206).
+        .task(id: "\(session?.userID ?? "") \(router.hasMemberSearch)") {
+            guard let session, router.hasMemberSearch else { return model.siteSearch.setMemberSearch(nil) }
             model.siteSearch.setMemberSearch { [weak session] term in
                 guard let session else { throw CancellationError() }
                 return try await session.searchMembers(term)

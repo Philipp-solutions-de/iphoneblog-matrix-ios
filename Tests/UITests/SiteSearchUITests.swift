@@ -490,6 +490,21 @@ final class SiteSearchUITests: XCTestCase {
     /// Signed in as a member on the test homeserver (five tabs).
     // MARK: Mitglieder (hub#206)
 
+    /// A member of their own, and the way to the test homeserver, which says what `word` is of the member
+    /// search. Not the shared account: the app keeps an account's session with the server's address, and
+    /// this one is gone after the test.
+    private struct Searcher { let rig: RedDotsRig, stub: MemberSearchStub, proxy: CuttableProxy }
+
+    private func memberSearch(_ word: MemberSearchStub.Word = .on) throws -> Searcher {
+        let rig = try RedDotsRig(self, room: "Suche"), proxy = try CuttableProxy(to: rig.member.base), stub = MemberSearchStub(rig.member, word)
+        stub.attach(to: proxy)
+        addTeardownBlock { @MainActor in
+            XCUIApplication().terminate()
+            proxy.stop()
+        }
+        return Searcher(rig: rig, stub: stub, proxy: proxy)
+    }
+
     private func people(_ app: XCUIApplication) -> XCUIElementQuery { app.buttons.matching(identifier: "member-search.hit") }
 
     /// Another word in the search that is open; `search` would tap its tab again on the iPad.
@@ -525,7 +540,7 @@ final class SiteSearchUITests: XCTestCase {
 
     /// With the largest text too: the filter in sight, and the way from it to a person.
     func testAMemberIsFoundWithTheLargestText() throws {
-        let app = try launchMember(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let app = try launchMember(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], as: memberSearch())
         XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
         search(app, "an")
         attach(app, "member-search-pills-large")
@@ -541,7 +556,7 @@ final class SiteSearchUITests: XCTestCase {
     /// A member finds another by three letters of the name; the tap opens the profile. Before that
     /// nobody shows, and an author imported from Slack never does.
     func testAMemberFindsAnotherByName() throws {
-        let app = try launchMember()
+        let app = try launchMember(as: memberSearch())
         XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
         search(app, "an")
         let all = app.buttons["site-search.scope.all"], start = all.waitForExistence(timeout: 20) ? all.frame.minX : 0
@@ -589,7 +604,7 @@ final class SiteSearchUITests: XCTestCase {
     /// Each filter once chosen is whole in sight, clear of the fade at the row's end, and the next one
     /// can be tapped.
     func testTheChosenFilterIsWholeInSight() throws {
-        let app = try launchMember()
+        let app = try launchMember(as: memberSearch())
         XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
         search(app, "an")
         XCTAssertTrue(app.buttons["site-search.scope.members"].waitForExistence(timeout: 120), "no filter Mitglieder for a member")
@@ -605,11 +620,7 @@ final class SiteSearchUITests: XCTestCase {
 
     /// Blocked in the profile the search opened: gone from the people found, and not found again.
     func testABlockedMemberIsNotFound() throws {
-        let me = try TestServer.signIn(1)
-        func unblock() { try? me.setAccountData("m.ignored_user_list", ["ignored_users": [String: Any]()]) }
-        unblock()
-        addTeardownBlock { unblock(); me.signOut() }
-        let app = try launchMember()
+        let app = try launchMember(as: memberSearch())
         XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
         search(app, "ann")
         chooseMembers(app)
@@ -640,10 +651,9 @@ final class SiteSearchUITests: XCTestCase {
     /// Ich › Privatsphäre: on without an entry; off and on again reach the account.
     func testAMemberLeavesTheMemberSearch() throws {
         let type = "de.iphoneblog.member_search"
-        let me = try TestServer.signIn(1)
+        let searcher = try memberSearch(), me = searcher.rig.member
         try me.setAccountData(type, ["other": 1])
-        addTeardownBlock { try? me.setAccountData(type, [:]); me.signOut() }
-        let app = TestApp.launch(["IPHONEBLOG_START_TAB": "me"])
+        let app = searcher.rig.launch(through: searcher.proxy, extra: ["IPHONEBLOG_START_TAB": "me"])
         let page = app.buttons["me.page.privacy"]
         XCTAssertTrue(page.waitForExistence(timeout: 120), "no Privatsphäre row on Ich")
         page.tap()
@@ -660,19 +670,62 @@ final class SiteSearchUITests: XCTestCase {
         XCTAssertEqual(try me.accountData(type)?["other"] as? Int, 1, "the entry's other content is gone")
     }
 
-    private func launchMember(_ arguments: [String] = []) throws -> XCUIApplication {
+    /// Without the server's word, or with an error instead of it, there is no filter and no switch, and
+    /// no name goes out. Once the server says it, both are there without a restart.
+    func testWithoutTheServersWordThereIsNoMemberSearch() throws {
+        for word in [MemberSearchStub.Word.off, .error] {
+            let searcher = try memberSearch(word), stub = searcher.stub
+            let app = try launchMember(as: searcher)
+            XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
+            search(app, "ann")
+            XCTAssertTrue(app.buttons["site-search.scope.chat"].waitForExistence(timeout: 20), "no filters")
+            let pill = app.buttons["site-search.scope.members"]
+            XCTAssertFalse(pill.waitForExistence(timeout: 8), "the filter Mitglieder, \(word)")
+            XCTAssertTrue(waitFor(60) { !stub.terms.isEmpty }, "the app never asked")
+            XCTAssertFalse(pill.waitForExistence(timeout: 3), "the filter Mitglieder after the answer, \(word)")
+            attach(app, "member-search-\(word)")
+            XCTAssertFalse(stub.terms.contains { $0.lowercased().contains("ann") }, "a name went out, \(word): \(stub.terms)")
+            guard word == .error else { continue }
+            stub.word = .on
+            XCTAssertTrue(pill.waitForExistence(timeout: 120), "no filter Mitglieder although the server has the search now")
+        }
+        let searcher = try memberSearch(.off)
+        let app = searcher.rig.launch(through: searcher.proxy, extra: ["IPHONEBLOG_START_TAB": "me"])
+        let page = app.buttons["me.page.privacy"], toggle = app.switches["me.memberSearch"]
+        XCTAssertTrue(page.waitForExistence(timeout: 120), "no Privatsphäre row on Ich")
+        page.tap()
+        XCTAssertTrue(app.switches["me.receiveContacts"].waitForExistence(timeout: 20), "Privatsphäre does not open")
+        XCTAssertFalse(toggle.waitForExistence(timeout: 8), "a switch the server does not heed")
+    }
+
+    /// Turned off on the server while the app runs: the next answer shows nobody, and the filter goes.
+    func testTheMemberSearchEndsWithTheServersWord() throws {
+        let searcher = try memberSearch(), stub = searcher.stub
+        let app = try launchMember(as: searcher)
+        XCTAssertTrue(searchTab(app).waitForExistence(timeout: 120), "no search tab")
+        search(app, "ann")
+        chooseMembers(app)
+        XCTAssertTrue(people(app).firstMatch.waitForExistence(timeout: 20), "Anna K. was not found")
+        stub.word = .off
+        retype(app, "anna")
+        XCTAssertTrue(waitFor(20) { !app.buttons["site-search.scope.members"].exists }, "the filter Mitglieder stays")
+        XCTAssertEqual(people(app).count, 0, "found without the server's rules")
+    }
+
+    private func launchMember(_ arguments: [String] = [], as searcher: Searcher? = nil) throws -> XCUIApplication {
         guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
               let password = env["IPHONEBLOG_TEST_PASSWORD"] else {
             throw XCTSkip("no test homeserver configured")
         }
-        let app = TestApp.launch([
+        let place = [
             "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1",
             "IPHONEBLOG_BLOG_API": "\(fixture)/api",
             "IPHONEBLOG_SEARCH_URL": "\(fixture)/_iphoneblog/v1/search",
             "IPHONEBLOG_START_TAB": "blog",
             "IPHONEBLOG_EPISODES_FIXTURE": "1",
-        ], arguments: TestApp.german + arguments)
-        return app
+        ]
+        if let searcher { return searcher.rig.launch(through: searcher.proxy, extra: place, arguments: arguments) }
+        return TestApp.launch(place, arguments: TestApp.german + arguments)
     }
 
     /// A finger from the left edge to the right: the system's back swipe.

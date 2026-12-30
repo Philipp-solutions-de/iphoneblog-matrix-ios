@@ -27,9 +27,13 @@
              .navigationBarTitleDisplayMode(.inline)
              .toolbar { toolbar }
              .toolbarBackground(.visible, for: .navigationBar) // Fix the toolbar's background.
-@@ -39,16 +47,18 @@
+@@ -37,18 +45,21 @@
+                 FloatingDateBadge(dateText: timelineContext.floatingDate?.formattedDateSeparator()) {
+                     timelineContext.send(viewAction: .scrollToFirstItemForCurrentDate)
                  }
-                 .padding(.top, 13)
+-                .padding(.top, 13)
++                .accessibilityIdentifier("room.floatingDate") // iPhoneBlog
++                .chatFloatingDatePlace() // iPhoneBlog: below the iPad card's corner (ios#676)
              }
 -            .overlay(alignment: .bottomTrailing) {
 -                TimelineScrollButton(isHidden: !timelineContext.viewState.shouldShowScrollToBottomButton) {
@@ -51,7 +55,7 @@
                          .environmentObject(timelineContext)
                          .environment(\.timelineContext, timelineContext)
                          // Make sure the reply header honours the hideTimelineMedia setting too.
-@@ -80,6 +90,7 @@
+@@ -80,6 +91,7 @@
      private var toolbar: some ToolbarContent {
          // .principal + .primaryAction works better than .navigation leading + trailing
          // as the latter disables interaction in the action button for rooms with long names
@@ -59,7 +63,7 @@
          ToolbarItem(placement: .principal) {
              RoomHeaderView(roomName: L10n.commonThread,
                             roomSubtitle: context.viewState.roomTitle,
-@@ -90,6 +101,7 @@
+@@ -90,6 +102,7 @@
                  // There is no action but the iOS 26 designs have it looking like a button.
              }
          }

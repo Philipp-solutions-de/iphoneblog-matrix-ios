@@ -40,10 +40,30 @@ enum MemberSearch {
         } // swiftlint:enable identifier_name
         let results: [User]
         let limited: Bool?
+        /// The server's word that its rules hold for this answer; Matrix's own search never says it.
+        let offered: Bool?
+        enum CodingKeys: String, CodingKey { case results, limited, offered = "de.iphoneblog.member_search" }
+    }
+
+    /// The answer came without the server's word: nobody in it may be shown.
+    struct NotOffered: Error {}
+
+    static func body(_ term: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["search_term": term, "limit": limit])
+    }
+
+    /// Whether an answer says that the server has the search. Anything unknown is a no.
+    static func word(_ data: Data, _ status: Int) -> MemberSearchOffer.Word {
+        switch status {
+        case 200: (try? JSONDecoder().decode(Response.self, from: data))?.offered == true ? .yes : .no
+        case 401, 408, 429, 500...: .noAnswer
+        default: .no
+        }
     }
 
     static func page(_ data: Data, term: String, leavingOut isLeftOut: (String) -> Bool) throws -> MemberSearchPage {
         let answer = try JSONDecoder().decode(Response.self, from: data)
+        guard answer.offered == true else { throw NotOffered() }
         var seen = Set<String>()
         let hits = answer.results.filter { seen.insert($0.user_id).inserted && !isLeftOut($0.user_id) }.map { user in
             let name = UserIDText.name(user.display_name, userID: user.user_id)
@@ -81,9 +101,10 @@ enum MemberSearch {
 extension ChatSession {
     /// Who has the name. The server leaves out who is hidden; the app those it knows: the reader,
     /// people they blocked, bots, deleted accounts and authors imported from Slack.
+    /// Every answer has to say that the server's rules hold; one that does not ends the search.
     func searchMembers(_ term: String) async throws -> MemberSearchPage {
-        let body = try JSONSerialization.data(withJSONObject: ["search_term": term, "limit": MemberSearch.limit])
-        let (data, status) = try await call("POST", MemberSearch.path, body: body)
+        guard memberSearch.isOn else { throw MemberSearch.NotOffered() }
+        let (data, status) = try await call("POST", MemberSearch.path, body: try MemberSearch.body(term))
         switch status {
         case 200: break
         case 429: throw SiteSearchError.rate
@@ -91,9 +112,14 @@ extension ChatSession {
         default: throw SiteSearchError.failed
         }
         let blocked = Set((try? await client.ignoredUsers()) ?? []).union(mentions.blocked), bots = SharedStorage.bots, me = userID
-        return try MemberSearch.page(data, term: term) { person in
-            !ContactShare.canShare(with: person, me: me) || blocked.contains(person) || bots.contains(person)
-                || DeletedAccounts.isDeleted(person) || ImportedAuthor.isImported(person)
+        do {
+            return try MemberSearch.page(data, term: term) { person in
+                !ContactShare.canShare(with: person, me: me) || blocked.contains(person) || bots.contains(person)
+                    || DeletedAccounts.isDeleted(person) || ImportedAuthor.isImported(person)
+            }
+        } catch {
+            memberSearch.sayNo()
+            throw error
         }
     }
 }
