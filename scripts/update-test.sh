@@ -4,15 +4,15 @@
 #
 #   scripts/update-test.sh <store-worktree> [results-folder]
 #
-# <store-worktree>: a checkout of branch ai/update-test-110, the store version (v1.1.0-rc2) with
-# its half of the test. This checkout is the new version with the other half. Both are built as
+# <store-worktree>: a checkout of branch ai/update-test-121, the store version (v1.2.1-rc1) with
+# its half of the test (ai/update-test-110: 1.1, for a member who skipped 1.2). This checkout is the new version with the other half. Both are built as
 # the live app (same bundle ID), against the local test server (scripts/homeserver.sh), with
 # generated test accounts. Once a newer version is in the store, its tag plus the store half
-# (testAPrepareOnTheStoreVersion, from ai/update-test-110, adapted to its screens) becomes the
+# (testAPrepareOnTheStoreVersion, from ai/update-test-121, adapted to its screens) becomes the
 # store worktree.
 #
 # Steps, one simulator at a time, each on its own: (1) the store version signs in, reads a room
-# and a thread, leaves a room, a long thread and two mentions unread, writes a draft and sends the
+# and a thread, leaves a room, a long thread and two mentions unread, writes a draft in the room and in the thread and sends the
 # app to the background; it writes what it saw to a state file. (2) The new version is installed
 # over it, keychain and settings kept, and starts as a phone does: without the test sign-in,
 # from what the store version stored; badges only. (3) The new version installed fresh on a second
@@ -33,7 +33,7 @@ store="$(cd "${1:?usage: scripts/update-test.sh <store-worktree> [results-folder
 new="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mkdir -p "${2:-$new/build/update-test}" && cd "${2:-$new/build/update-test}" && pwd)"
 [[ -f "$store/Tests/UITests/UpdateFromStoreUITests.swift" ]] ||
-    { echo "update-test.sh: $store has no UpdateFromStoreUITests (branch ai/update-test-110)" >&2; exit 2; }
+    { echo "update-test.sh: $store has no UpdateFromStoreUITests (branch ai/update-test-121)" >&2; exit 2; }
 
 say() { echo "update-test.sh: $(date +%H:%M:%S) $*" | tee -a "$out/summary.txt"; }
 result() { grep -oE "Test Case .*(passed|failed|skipped)|error: .{0,250}" "$1" | tr '\n' ' ' || true; }
