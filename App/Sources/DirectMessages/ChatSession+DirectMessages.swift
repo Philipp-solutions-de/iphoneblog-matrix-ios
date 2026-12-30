@@ -139,6 +139,20 @@ extension ChatSession {
         }
     }
 
+    /// The newest message of each conversation, neither muted nor with someone blocked, with the line
+    /// it has under "Direkt". `known`: while a message is on its way the room names none.
+    func talks(known: [String: ForYouModel.Talk]) -> [String: ForYouModel.Talk] {
+        let steps = forYouSteps
+        let summaries = Dictionary(rooms.rooms.map { ($0.id, $0) }) { first, _ in first }
+        return partners.reduce(into: [:]) { talks, partner in
+            let (room, person) = partner
+            guard steps.shows(conversation: room) else { return }
+            guard let summary = summaries[room], let time = summary.lastActivity else { return talks[room] = known[room] }
+            talks[room] = .init(partner: person, line: DirectMessagesTexts.lastLine(summary.lastLine, isMine: summary.lastSenderID == userID),
+                                date: Date(timeIntervalSince1970: Double(time) / 1000))
+        }
+    }
+
     /// All of a conversation as read: "Als gelesen markieren", and setting it to Stumm or back.
     func readConversation(_ roomID: String) async {
         guard let newest = await newestInConversation(roomID) else { return }
