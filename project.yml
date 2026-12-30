@@ -425,7 +425,7 @@ targets:
   PerfTests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [Tests/PerfTests]
+    sources: [Tests/PerfTests, Tests/UITests/ScreenReport.swift]
     dependencies:
       - target: App
     settings:

@@ -410,20 +410,25 @@ final class PerformanceTests: XCTestCase {
         // element on screen, and after the thread's back swipe that timed out on a CI runner
         // (#98, #107: "Timed out while evaluating UI query", the test then reported nothing).
         let summary = list.buttons.matching(identifier: "thread-row").firstMatch
-        // A CI runner pages older messages in slowly: more swipes, each given a moment. A swipe
-        // can carry past the row while the list still moves, so the search also comes back up.
-        for _ in 0..<25 where !onScreen(summary, in: list) {
-            list.swipeDown(velocity: .slow)
-            _ = summary.waitForExistence(timeout: 1)
+        // **After each swipe, wait for the row to be drawn, not for it to exist.** The list holds a
+        // row it has not drawn yet with an empty frame (measured 2026-12-30: from the first look on,
+        // while the row stood three swipes away), so `waitForExistence` was true at once
+        // and gave a slow Mac no time: the next swipe could carry past the row before it showed.
+        // First up into the older messages, then back; two minutes in all, so a search that fails
+        // leaves the run its time.
+        let start = Date()
+        func search(until limit: TimeInterval, _ swipe: () -> Void) -> Bool {
+            while !onScreen(summary, in: list) {
+                guard Date().timeIntervalSince(start) < limit else { return false }
+                swipe()
+                let drawn = Date().addingTimeInterval(3)
+                while Date() < drawn, !onScreen(summary, in: list) { Thread.sleep(forTimeInterval: 0.2) }
+            }
+            return true
         }
-        for _ in 0..<25 where !onScreen(summary, in: list) {
-            list.swipeUp(velocity: .slow)
-            _ = summary.waitForExistence(timeout: 1)
-        }
-        guard onScreen(summary, in: list) else {
-            // What the screen holds instead, for whoever reads the log.
-            print("PERF-HIERARCHY-BEGIN\n\(app.debugDescription)\nPERF-HIERARCHY-END")
-            XCTFail("no thread row in allgemein")
+        guard search(until: 80, { list.swipeDown(velocity: .slow) }) || search(until: 120, { list.swipeUp(velocity: .slow) }) else {
+            let row = summary.exists ? "in the list at \(summary.frame), the list at \(list.frame)" : "not in the list"
+            XCTFail("no thread row on screen in allgemein after 2 minutes: \(row); \(ScreenReport.make(app, "no-thread-row"))")
             throw XCTSkip("thread summary not found")
         }
         return summary
