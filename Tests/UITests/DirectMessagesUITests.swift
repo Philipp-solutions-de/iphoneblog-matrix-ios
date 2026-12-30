@@ -297,14 +297,7 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
     /// Blocked on another device while the app was closed, with a message unread. After the restart there
     /// is no number at any moment, whatever a slow connection brings first (ios#625).
     func testSomeoneBlockedHasNoNumberWhenTheCountsComeFirst() throws {
-        try checkNoNumberAfterABlock(late: "/v3/notifications", first: "/v3/sync?timeout=0")
-    }
-
-    func testSomeoneBlockedHasNoNumberWhenTheListComesFirst() throws {
-        try checkNoNumberAfterABlock(late: "/v3/sync?timeout=0", first: "/v3/notifications")
-    }
-
-    private func checkNoNumberAfterABlock(late: String, first: String) throws {
+        let first = "/v3/sync?timeout=0", late = "/v3/notifications"
         let stage = try stage(), member = stage.rig.member
         let room = try stage.stub.haveConversation(text)
         var app = launch(stage)

@@ -114,6 +114,29 @@ final class BlockedPeopleTests: XCTestCase {
         XCTAssertEqual(list.ids, ["@new:x"])
     }
 
+    /// The SDK's listener opens with an empty list at every start, before the kept list is read.
+    func testTheListenersEmptyOpeningIsNobodysWord() async {
+        list.listened([])
+        XCTAssertFalse(list.isKnown)
+        await list.takeKept { ["@old:x"] }
+        XCTAssertEqual(list.ids, ["@old:x"], "nobody was blocked until the sync")
+        await list.askOnce(server(["@old:x", "@new:x"]))
+        XCTAssertEqual(questions, 1, "the server was not asked")
+        XCTAssertEqual(told, [["@old:x"], ["@old:x", "@new:x"]], "somebody was unblocked for a moment")
+        // From here on an empty list is a change: the last one was unblocked on another device.
+        list.listened([])
+        XCTAssertEqual(list.ids, [])
+    }
+
+    /// A list with somebody on it is the sync's, also before the server was asked.
+    func testTheListenersListIsTheSyncs() async {
+        list.take(["@old:x"])
+        list.listened(["@new:x"])
+        await list.askOnce(server(["@later:x"]))
+        XCTAssertEqual(list.ids, ["@new:x"])
+        XCTAssertEqual(questions, 0)
+    }
+
     /// The answer on its way does not know of a block made here meanwhile.
     func testABlockHereMeanwhileAsksAgain() async {
         let list = self.list
