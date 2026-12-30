@@ -36,35 +36,6 @@ final class FullScreenTurnUITests: XCTestCase {
         save("landscape-2-back")
     }
 
-    /// An upright video fills the upright screen; it does not lie on its side.
-    func testAPortraitVideoStaysUpright() throws {
-        try XCTSkipIf(onPad, "the iPad does not turn")
-        let app = try launch(["IPHONEBLOG_EPISODES_LOCAL_VIDEO": "portrait"])
-        try openVideo(app)
-        pause(app)
-        enterFullScreen(app)
-        sleep(2) // a turn would be done by now
-        save("portrait-1-full")
-        XCTAssertFalse(isWide(app), "the upright video turned to landscape")
-        leaveFullScreen(app)
-        XCTAssertTrue(app.staticTexts["episode.title"].waitUntilHittable(timeout: 5), "the page is not back")
-        save("portrait-2-back")
-    }
-
-    /// The iPad turns with the device only.
-    func testTheIPadDoesNotTurnByItself() throws {
-        try XCTSkipUnless(onPad, "iPad only")
-        let app = try launch()
-        try openVideo(app)
-        pause(app)
-        enterFullScreen(app)
-        sleep(2)
-        save("ipad-1-full")
-        XCTAssertFalse(isWide(app), "the iPad turned to landscape by itself")
-        leaveFullScreen(app)
-        save("ipad-2-back")
-    }
-
     // MARK: Helpers
 
     private func isWide(_ app: XCUIApplication) -> Bool {

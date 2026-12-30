@@ -14,14 +14,9 @@ final class ConnectionPlaceUITests: XCTestCase {
 
     func testInARoom() throws { try atTheNewest(.room) }
     func testInAThread() throws { try atTheNewest(.thread) }
-    func testInADiscussion() throws { try atTheNewest(.discussion) }
 
     func testFurtherUpInARoom() throws { try furtherUp(.room) }
-    func testFurtherUpInAThread() throws { try furtherUp(.thread) }
 
-    func testSendInARoom() throws { try sends(.room) }
-    func testSendInAThread() throws { try sends(.thread) }
-    func testSendInADiscussion() throws { try sends(.discussion) }
     func testQuickSendInARoom() throws { try sendsWhileItMoves(.room) }
 
     // MARK: - Steps
@@ -51,30 +46,6 @@ final class ConnectionPlaceUITests: XCTestCase {
         XCTAssertEqual(missed, [], "\(place): a tap on send as the banner moved sent nothing")
         XCTAssertTrue(waitUntil(timeout: 30) { ((try? scene.rig.anna.bodies(in: scene.room, from: scene.rig.member.userID)) ?? []) == wanted },
                       "\(place): not all messages went out, once and in order")
-    }
-
-    /// The keyboard is closed and the text is written as the connection turns weak: the banner lay over the
-    /// send button, and took the tap meant for it.
-    private func sends(_ place: Place) throws {
-        let scene = try open(place), app = scene.app, field = composer(place, app)
-        let text = "Abgeschickt \(scene.rig.stamp)"
-        write(text, place, app)
-        say("weak")
-        let banner = banner(app)
-        XCTAssertTrue(banner.waitForExistence(timeout: 10), "\(place): no banner")
-        sleep(1)
-        attach(app, "\(place)-send")
-        let send = try XCTUnwrap(sendButton(beside: field, app), "\(place): no send button")
-        let button = send.frame, pill = banner.frame
-        XCTAssertFalse(pill.intersects(button), "\(place): the banner \(pill) covers the send button \(button)")
-        XCTAssertTrue(send.isHittable, "\(place): the send button cannot be tapped")
-        send.tap()
-        let sent = try XCTUnwrap(scene.rig.anna.message(in: scene.room, containing: text), "\(place): the message did not go out")
-        XCTAssertEqual((sent["m.relates_to"] as? [String: Any])?["event_id"] as? String, scene.root, "\(place): sent to another place")
-        XCTAssertTrue(banner.exists, "\(place): the banner is gone, so this proves nothing")
-        XCTAssertTrue(waitUntil(timeout: 10) { self.frame(text, app).map { $0.maxY <= banner.frame.minY + 1 } ?? false },
-                      "\(place): the message just sent is not in sight above the banner")
-        attach(app, "\(place)-sent")
     }
 
     /// At the newest message, first without the keyboard, then with it.

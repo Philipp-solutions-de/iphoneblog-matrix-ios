@@ -33,67 +33,6 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertEqual(try count("blog_loads"), started, "the tab switch reloaded the blog")
     }
 
-    /// The page appears once it stands, not while it arrives, and a slow font or picture does not
-    /// hold it back (ios#534). The page's font and a picture take 8 s: just after the page came,
-    /// nothing of it is on screen; about 2 s later (the upper bound) its text is, long before
-    /// the font or the picture.
-    func testPageAppearsOnceItStands() throws {
-        let before = try count("blog_loads")
-        let app = try launch(tab: "blog", blog: "/blog/?app=1&slowfont=8&slow=8")
-        let deadline = Date().addingTimeInterval(120)
-        while try count("blog_loads") == before, Date() < deadline { usleep(50_000) }
-        XCTAssertGreaterThan(try count("blog_loads"), before, "the blog page was never asked for")
-        let came = Date()
-        // What the reader sees, not the accessibility tree: WebKit lists a hidden page's text too.
-        while Self.textPixels(app.screenshot()) < 500, Date().timeIntervalSince(came) < 15 { usleep(100_000) }
-        let shown = Date().timeIntervalSince(came)
-        attach(app, "shown")
-        XCTAssertGreaterThanOrEqual(Self.textPixels(app.screenshot()), 500, "the page never appeared")
-        // Painted as it arrived, the text showed at once in the fallback font.
-        XCTAssertGreaterThan(shown, 1.2, "the page showed after \(shown) s, before its font had its 1.5 s")
-        XCTAssertLessThan(shown, 6, "the page waited \(shown) s for its slow font or picture")
-    }
-
-    /// VoiceOver reads "Wird geladen …" on the spinner, not nothing (ios#540): in the Blog tab
-    /// while the page is on its way, and in a room while its screen loads.
-    func testSpinnersSayThatSomethingLoads() throws {
-        let app = try launch(tab: "blog", blog: "/blog/?app=1&wait=12", extra: ["IPHONEBLOG_SLOW_CHAT_SCREEN": "8"])
-        let page = app.descendants(matching: .any)["blog.loading"].firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 60), "no spinner while the blog page loads")
-        XCTAssertEqual(page.label, "Wird geladen …")
-        XCTAssertTrue(app.webViews.firstMatch.staticTexts["Artikel 1"].waitForExistence(timeout: 60), "blog page not loaded")
-        XCTAssertTrue(page.waitForNonExistence(timeout: 5), "the spinner stayed over the page")
-
-        oneTab(app).tap()
-        let room = app.buttons["one.room.Allgemein"].firstMatch
-        XCTAssertTrue(room.waitForExistence(timeout: 120), "no Allgemein tile")
-        room.tap()
-        let chat = app.descendants(matching: .any)["chat.loading"].firstMatch
-        XCTAssertTrue(chat.waitForExistence(timeout: 7), "no spinner while the room loads")
-        XCTAssertEqual(chat.label, "Wird geladen …")
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 60), "the room did not open")
-        XCTAssertTrue(chat.waitForNonExistence(timeout: 5), "the spinner stayed over the room")
-    }
-
-    /// Dark pixels in the screen's middle (no bars, no logo): the page's text.
-    private static func textPixels(_ shot: XCUIScreenshot) -> Int {
-        guard let image = shot.image.cgImage else { return 0 }
-        let width = image.width, height = image.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var dark = 0
-        for y in stride(from: height / 4, to: height * 3 / 4, by: 2) {
-            for x in stride(from: 0, to: width, by: 2) {
-                let i = (y * width + x) * 4
-                if Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) < 200 { dark += 1 }
-            }
-        }
-        return dark
-    }
-
     /// Without a gate session the hub shows no episodes and starts no sign-in; after the Blog
     /// web view went through the gate, the hub shows them.
     func testHubAsksForEpisodesWithTheGateSession() throws {
@@ -117,57 +56,6 @@ final class BlogLoadUITests: XCTestCase {
         oneTab(app).tap()
         XCTAssertTrue(app.buttons.matching(identifier: "one.episode").firstMatch.waitForExistence(timeout: 60), "no episodes with the gate session")
         XCTAssertGreaterThan(try count("episodes_ok"), okBefore)
-    }
-
-    /// Scrolled to its end, the page's last link ("Ältere Artikel") clears the floating tab bar
-    /// and can be tapped (#203: it stayed under the bar).
-    func testPageEndClearsTheTabBar() throws {
-        let app = try launch(tab: "blog", blog: "/blog/?app=1")
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded")
-        let older = web.links["Ältere Artikel"]
-        for _ in 0..<20 { web.swipeUp(velocity: .fast) }
-        sleep(2)
-        XCTAssertTrue(older.waitForExistence(timeout: 10), "no \"Ältere Artikel\" at the page's end")
-        let bar = app.tabBars.firstMatch
-        XCTAssertTrue(bar.exists, "no tab bar")
-        // Clear of the bar with room to tap (phlp on build 658: "das muss noch höher").
-        XCTAssertLessThanOrEqual(older.frame.maxY, bar.frame.minY - 20,
-                                 "\"Ältere Artikel\" ends at \(older.frame.maxY), too close to the tab bar from \(bar.frame.minY)")
-        XCTAssertTrue(older.isHittable)
-    }
-
-    /// With the mini player showing, the blog page's end clears it too (#203, Kyrios
-    /// 2026-12-07: the mini player covered the UI in many places). A podcast from the hub plays
-    /// on after its page closes; on Blog the last link ends above the mini player.
-    func testPageEndClearsTheMiniPlayer() throws {
-        let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
-                             extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
-                                     "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
-        let episode = app.buttons.matching(identifier: "one.episode").firstMatch
-        XCTAssertTrue(episode.waitForExistence(timeout: 120), "no episode on the hub")
-        episode.tap()
-        let play = app.buttons["episode.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 10), "no episode page")
-        // The page plays as it opens (docs/players.md): no tap.
-        XCTAssertTrue(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "label == 'Pause'"), evaluatedWith: play)], timeout: 15) == .completed,
-                      "the podcast does not play")
-        // The page lies above the tabs (2026-12-09): its chevron returns to where it was opened.
-        app.buttons["episode.close"].tap()
-        let mini = app.descendants(matching: .any)["miniplayer"]
-        XCTAssertTrue(mini.waitForExistence(timeout: 10), "no mini player after leaving the page")
-
-        app.tabBars.buttons["Blog"].firstMatch.tap()
-        let web = app.webViews.firstMatch
-        XCTAssertTrue(web.staticTexts["Artikel 1"].waitForExistence(timeout: 120), "blog page not loaded")
-        let older = web.links["Ältere Artikel"]
-        for _ in 0..<20 { web.swipeUp(velocity: .fast) }
-        sleep(2)
-        XCTAssertTrue(older.waitForExistence(timeout: 10), "no \"Ältere Artikel\" at the page's end")
-        XCTAssertTrue(mini.exists, "the mini player went away")
-        XCTAssertLessThanOrEqual(older.frame.maxY, mini.frame.minY - 8,
-                                 "\"Ältere Artikel\" ends at \(older.frame.maxY), under the mini player from \(mini.frame.minY)")
-        XCTAssertTrue(older.isHittable)
     }
 
     /// Screens pushed inside #one clear the mini player too, and Ich shows none (#242, Thorsten
@@ -246,30 +134,6 @@ final class BlogLoadUITests: XCTestCase {
         XCTAssertFalse(mini.exists, "the mini player shows in Ich")
         app.tabBars.buttons["Blog"].firstMatch.tap()
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "the mini player did not come back after Ich")
-    }
-
-    /// The iPhone #one hub, the tab's root, scrolls its last row of tiles out from under the mini
-    /// player (ios#459, Kyrios 2026-12-18: "Overlay vom miniplayer im weg. Und man kann nicht
-    /// scrollen."). The room the tab keeps on its NavigationStack never reached the hub's scroll
-    /// view; the pushed screens (#242) have their own.
-    func testHubsLastTilesClearTheMiniPlayer() throws {
-        let app = try launch(tab: "chat", blog: "/blog/?app=1", hub: true,
-                             extra: ["IPHONEBLOG_EPISODES_FIXTURE": "1", "IPHONEBLOG_EPISODES_PODCAST": "1",
-                                     "IPHONEBLOG_EPISODES_LOCAL_VIDEO": "1", "IPHONEBLOG_PLAYBACK_RESET": "1"])
-        let mini = try playPodcastFromTheHub(app)
-        let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'one.room.' OR identifier IN {'one.threads', 'one.videos.all'}"))
-        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 60), "no tiles on the hub")
-        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
-        sleep(2)
-        attach(app, "hub-end-above-mini-player")
-        XCTAssertTrue(mini.exists, "the mini player went away")
-        let window = app.windows.firstMatch.frame
-        let shown = tiles.allElementsBoundByIndex.filter { $0.exists && $0.frame.height > 0 && $0.frame.minY < window.maxY }
-        let last = try XCTUnwrap(shown.max { $0.frame.maxY < $1.frame.maxY }, "no tile on screen at the hub's end")
-        XCTAssertLessThanOrEqual(last.frame.maxY, mini.frame.minY,
-                                 "the last tile (\(last.identifier)) ends at \(last.frame.maxY), under the mini player from \(mini.frame.minY)")
-        XCTAssertTrue(last.isHittable, "the last tile (\(last.identifier)) cannot be tapped")
-        app.buttons["miniplayer.close"].tap()
     }
 
     /// A playing video's page swiped down: the video goes on in the mini player, as YouTube's

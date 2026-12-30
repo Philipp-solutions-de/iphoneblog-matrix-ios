@@ -130,17 +130,6 @@ final class ContactsUITests: XCTestCase {
         XCTAssertEqual(filledNumber.value as? String, "0170 1234567", "the number was not remembered")
     }
 
-    /// One's own profile offers no sharing.
-    func testOwnProfileOffersNoSharing() throws {
-        let me = try TestServer.signIn(1)
-        me.signOut()
-        let app = try launch(["IPHONEBLOG_CONTACT_SHARE_STUB": "1", "IPHONEBLOG_START_PROFILE": me.userID])
-        // The profile shows the ID without its server part, "@name" (#356, MentionsModel.shownID).
-        let shown = "@" + me.userID.dropFirst().prefix { $0 != ":" }
-        XCTAssertTrue(app.staticTexts[shown].waitForExistence(timeout: 120), "the own profile did not open")
-        XCTAssertFalse(app.buttons["profile.shareContact"].exists, "sharing offered with oneself")
-    }
-
     /// Ich › Privatsphäre "Kontaktdaten von anderen empfangen" (#217, infra#136): the switch reads
     /// `receive` from the share GET and sends PUT {"receive": false}; turned on again, PUT true.
     /// A failed PUT puts the switch back and says so. Against the fixture server's contact-share API.

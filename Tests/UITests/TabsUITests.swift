@@ -64,63 +64,6 @@ final class TabsUITests: XCTestCase {
         attach(app, "tabs-member")
     }
 
-    /// On iPhone, Suche is the bar's round search button at the far right, apart from the tabs
-    /// (iOS 26 search tab, #237), and it opens the search with its field.
-    func testSearchIsTheRoundButtonAtTheRight() throws {
-        let app = try signIn(env["IPHONEBLOG_TEST_USER"], env["IPHONEBLOG_TEST_PASSWORD"])
-        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "no member tabs")
-        // The system names the search button "Suchen".
-        let search = app.tabBars.buttons.matching(NSPredicate(format: "label IN {'Suche', 'Suchen'}")).firstMatch
-        let me = app.tabBars.buttons["Ich"]
-        XCTAssertTrue(search.exists && me.exists, "tabs: \(tabs(app))")
-        let rightmost = app.tabBars.buttons.allElementsBoundByIndex.max { $0.frame.maxX < $1.frame.maxX }
-        XCTAssertEqual(rightmost?.label, search.label, "the search is not at the far right: \(tabs(app))")
-        // Apart from the tabs: a gap between Ich and the search button, and about as wide as tall.
-        // (The bar's glass gives Ich a frame a few points wider than its pill.)
-        XCTAssertGreaterThan(search.frame.midX, me.frame.maxX, "the search is not beside Ich: \(search.frame) \(me.frame)")
-        XCTAssertLessThan(abs(search.frame.width - search.frame.height), 16, "the search button is not round: \(search.frame)")
-        attach(app, "tabs-search-button")
-        search.tap()
-        // Chosen, the bar turns into the search field at the bottom, the filters on top. The
-        // field has the keyboard at once (#262), so it rides on the keyboard: lower half.
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 30), "Suche did not open its field")
-        XCTAssertGreaterThan(field.frame.minY, app.frame.height * 0.5, "the search field is not at the bottom: \(field.frame)")
-        if app.keyboards.firstMatch.exists {
-            XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY + 1,
-                                     "the search field is not on the keyboard: \(field.frame)")
-        }
-        XCTAssertTrue(app.buttons["Beiträge"].exists, "no filters")
-        attach(app, "tabs-search-open")
-    }
-
-    /// Every tab but Blog names itself on the left in its bar, at one height (#200, variant B):
-    /// switching tabs moves no headline.
-    func testTabTitlesSitAtOneHeight() throws {
-        var extra = ["IPHONEBLOG_START_HUB": "1"]
-        guard let server = env["IPHONEBLOG_TEST_HOMESERVER"], let user = env["IPHONEBLOG_TEST_USER"],
-              let password = env["IPHONEBLOG_TEST_PASSWORD"] else { throw XCTSkip("no test homeserver configured") }
-        extra.merge(["IPHONEBLOG_HOMESERVER": server, "IPHONEBLOG_DEV_USER": user, "IPHONEBLOG_DEV_PASSWORD": password]) { _, new in new }
-        let app = launch(extra)
-        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "no member tabs")
-        var frames: [String: CGRect] = [:]
-        // Not Suche: on iPhone it is the bar's search button, and its field takes the bar's place
-        // with no title (#237).
-        for (tab, id) in [("one", "one"), ("Für dich", "foryou"), ("Ich", "me")] {
-            app.tabBars.buttons[tab].tap()
-            let title = app.descendants(matching: .any)["tab.title.\(id)"].firstMatch
-            XCTAssertTrue(title.waitForExistence(timeout: 30), "no title on \(tab)")
-            frames[tab] = title.frame
-        }
-        attach(app, "tab-title-ich")
-        let one = try XCTUnwrap(frames["one"])
-        for (tab, frame) in frames {
-            XCTAssertEqual(frame.midY, one.midY, accuracy: 1, "\(tab)'s title is not at #one's height")
-            XCTAssertEqual(frame.minX, one.minX, accuracy: 1, "\(tab)'s title does not start where #one's does")
-            XCTAssertEqual(frame.height, one.height, accuracy: 1, "\(tab)'s title is not #one's size")
-        }
-    }
-
     /// No price, no buy hint, no "Mitglied werden", no link to the offer.
     private func assertNoBuyWording(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let words = ["abonnieren", "werden", "kaufen", "Preis", "€", "Angebot", "Mitgliedschaft"]

@@ -130,7 +130,7 @@ final class EmojiCodesTests: XCTestCase {
     }
 
     /// A keystroke or a paste as UIKit brings it: the delegate is asked first, then the text goes in.
-    /// `insertText` called from code does not ask; that the keyboard does is EmojiCodeUITests' proof.
+    /// `insertText` called from code does not ask; the keyboard does.
     private func enter(_ text: String, in view: UITextView, _ typing: Typing) async {
         guard typing.textView(view, shouldChangeTextIn: view.selectedRange, replacementText: text) else { return }
         view.insertText(text)

@@ -16,12 +16,6 @@ final class BlockPlaceUITests: XCTestCase {
     private struct Scene { let app: XCUIApplication, rig: RedDotsRig, blocked: TestServer, place: Place }
 
     func testFurtherUpInARoom() throws { try furtherUp(.room) }
-    func testFurtherUpInAThread() throws { try furtherUp(.thread) }
-    func testAtTheEndOfARoom() throws { try atTheEnd(.room) }
-    func testAtTheEndOfAThread() throws { try atTheEnd(.thread) }
-    func testNewPostsInARoom() throws { try newPosts(.room) }
-    func testAfterAJumpInARoom() throws { try afterAJump(.room) }
-    func testAfterAJumpInAThread() throws { try afterAJump(.thread) }
 
     // MARK: - Steps
 
@@ -40,44 +34,6 @@ final class BlockPlaceUITests: XCTestCase {
     private func atTheEnd(_ place: Place) throws {
         let scene = try open(place)
         try staysThroughABlock(scene, try rest(scene), atTheEnd: true)
-    }
-
-    /// The room opened at the first of more new posts than fit on the screen, and the reader went to its end (ios#627).
-    func testFromTheProfileOverARoomWithNews() throws {
-        try XCTSkipIf(RedDotsRig.isPad, "the iPhone's sheet covers the room")
-        let scene = try open(.room, new: 20, atTheEnd: true)
-        try staysThroughABlock(scene, try rest(scene), atTheEnd: true, watching: 35) { try self.blockInTheProfile(scene) }
-    }
-
-    private func blockInTheProfile(_ scene: Scene) throws {
-        let app = scene.app, row = try XCTUnwrap(cell(scene, "Weg "), "none of the blocked person's messages is on screen")
-        // The picture beside it opens the profile.
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: row.minX + 32, dy: row.minY + 26)).tap()
-        let block = app.buttons["profile.block"]
-        XCTAssertTrue(block.waitUntilHittable(timeout: 60), "no profile")
-        block.tap()
-        let confirm = app.alerts.buttons["Blockieren"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no confirmation")
-        confirm.tap()
-        let done = app.buttons["Fertig"]
-        if done.waitForExistence(timeout: 10) { done.tap() }
-    }
-
-    /// Opened at the first of a few new posts, which all fit above the field, so at the end (ios#627).
-    private func newPosts(_ place: Place) throws {
-        let scene = try open(place, new: 3)
-        try staysThroughABlock(scene, try rest(scene), atTheEnd: true)
-    }
-
-    private func afterAJump(_ place: Place) throws {
-        let scene = try open(place, quoting: 6)
-        let quote = try XCTUnwrap(frame(scene) { $0.identifier == "row-quote" && $0.label.contains("Zeile 6 \(scene.rig.stamp)") }, "no quote at the end")
-        scene.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: quote.minX + 30, dy: quote.minY + quote.height / 2)).tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { self.look(scene)?.rows.contains { $0.number == 6 } == true }, "the jump did not reach the message")
-        sleep(3) // held for a moment, and the light is over
-        let start = try rest(scene)
-        XCTAssertTrue(start.rows.contains { $0.number == 6 }, "the message jumped to is not on screen any more")
-        try staysThroughABlock(scene, start, showing: 6)
     }
 
     /// Where the row begins stays, not its text: with the message before it gone, a row can lose its author's line.

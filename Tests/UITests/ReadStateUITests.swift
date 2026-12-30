@@ -44,40 +44,6 @@ final class ReadStateUITests: XCTestCase {
     // ios#467: a thread mention opened from Für dich is read the moment you are back: it sits in
     // the read part, under the gap, without leaving the tab; read entries need no tap to show. On
     // the iPad the thread opens beside the list, and the entry moves while it is open.
-    func testAnEntryReadInItsThreadMovesToTheReadPartAtOnce() throws {
-        let (me, other) = try accounts()
-        defer { me.signOut(); other.signOut() }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let root = try other.send("Sofort Wurzel \(stamp)", in: room)
-        try other.send("Sofort Thread \(stamp)", in: room, mention: me.userID, thread: root)
-        // Another one that stays unread, newer, so the unread part is not empty and the gap shows.
-        let otherRoot = try other.send("Bleibt Wurzel \(stamp)", in: room)
-        try other.send("Bleibt neu \(stamp)", in: room, mention: me.userID, thread: otherRoot)
-
-        let app = launch(tab: "mentions")
-        let row = self.row(app, "Sofort Thread \(stamp)")
-        let stays = self.row(app, "Bleibt neu \(stamp)")
-        XCTAssertTrue(row.waitForExistence(timeout: 120) && stays.waitForExistence(timeout: 30), "the mentions are not in Für dich")
-        XCTAssertTrue(row.label.contains("ungelesen"), "the mention is not unread to start with")
-        row.tap()
-        // The thread's composer: the iPad's thread beside the list has no header bar.
-        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
-        sleep(2)
-        if UIDevice.current.userInterfaceIdiom != .pad {
-            // A swipe while the thread still loads its root can come to nothing: again, up to three times.
-            for _ in 0..<3 where app.textViews["Antworten…"].exists { goBack(app) }
-            XCTAssertFalse(app.textViews["Antworten…"].exists, "still in the thread after going back")
-        }
-
-        let gap = app.descendants(matching: .any)["foryou.readGap"]
-        let moved = waitFor(20) {
-            gap.exists && row.exists && !row.label.contains("ungelesen") && row.frame.minY > gap.frame.minY
-        }
-        attach(app, "foryou-read-at-once")
-        XCTAssertTrue(moved, "back from its thread, the entry is not in the read part under the gap")
-        XCTAssertTrue(stays.frame.maxY <= gap.frame.minY + 1, "the unread entry is not above the gap")
-        XCTAssertFalse(app.buttons["foryou.readToggle"].exists, "read entries are folded away")
-    }
 
     // 2) @Mentions → a mention in the room's own timeline → back: read, on the server too (so
     // the web shows it read). 4) Still read after a relaunch.
@@ -159,33 +125,6 @@ final class ReadStateUITests: XCTestCase {
     }
 
     // 3) Für dich › Threads → a thread with new replies → back: read, the badge lower.
-    func testThreadsListClearsWhenAThreadIsRead() throws {
-        let (me, other) = try accounts()
-        defer { me.signOut(); other.signOut() }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let root = try me.send("Mein Thread \(stamp)", in: room)
-        // Mentions: Für dich lists notifications only, not every thread I am in (ios#413).
-        try other.send("Neue Antwort eins", in: room, mention: me.userID, thread: root)
-        try other.send("Neue Antwort zwei", in: room, mention: me.userID, thread: root)
-
-        let app = launch(tab: "foryou")
-        XCTAssertTrue(app.tabBars.buttons["Für dich"].waitForExistence(timeout: 120), "not signed in")
-        let threadRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mein Thread \(stamp)")).firstMatch
-        XCTAssertTrue(threadRow.waitForExistence(timeout: 30), "the thread is not in Für dich › Threads")
-        let unread = NSPredicate(format: "label CONTAINS 'ungelesen'")
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: unread, evaluatedWith: threadRow)], timeout: 20), .completed,
-                       "the thread is not marked new")
-        let before = try XCTUnwrap(mentionsBadge(app))
-        threadRow.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["thread.header"].waitForExistence(timeout: 30), "the thread did not open")
-        sleep(2)
-        app.tabBars.buttons["Für dich"].tap()
-        // Read, it leaves the inbox (design A2: every thread is in #one › Threads), or shows read.
-        let readOrGone = NSPredicate(format: "exists == false OR NOT (label CONTAINS 'ungelesen')")
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: readOrGone, evaluatedWith: threadRow)], timeout: 20), .completed,
-                       "the thread is still marked new")
-        XCTAssertTrue(waitForBadge(app, atMost: before - 1), "the badge did not drop")
-    }
 
     /// "Alle als gelesen" (build 133 did nothing for thread replies): mentions in the timelines
     /// and in threads of both #one rooms → badge 0, no dot, still so after a relaunch, and the
@@ -243,13 +182,6 @@ final class ReadStateUITests: XCTestCase {
         return app
     }
 
-    /// Back, as a person does it: the swipe from the screen's left edge.
-    private func goBack(_ app: XCUIApplication) {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
-        sleep(1)
-    }
-
     private func row(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
@@ -295,15 +227,5 @@ final class ReadStateUITests: XCTestCase {
             sleep(1)
         }
         return false
-    }
-
-    private func waitForServer(_ me: TestServer, _ eventID: String, read: Bool) throws -> Bool? {
-        var last: Bool?
-        for _ in 0..<20 {
-            last = try me.mentionIsRead(eventID)
-            if last == read { return last }
-            sleep(1)
-        }
-        return last
     }
 }

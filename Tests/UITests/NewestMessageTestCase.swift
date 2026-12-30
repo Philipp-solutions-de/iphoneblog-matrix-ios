@@ -69,22 +69,6 @@ class NewestMessageTestCase: XCTestCase {
         return app
     }
 
-    /// A proxy in front of the server. The app keeps the address it signed in at: it signs out before the
-    /// proxy goes, or the next test has a session that reaches nothing.
-    func makeProxy(to server: TestServer) throws -> CuttableProxy {
-        let proxy = try CuttableProxy(to: server.base)
-        addTeardownBlock { @MainActor in
-            proxy.restore()
-            let out = TestApp.launch(["IPHONEBLOG_SIGNED_OUT": "1"], member: false, fresh: true)
-            _ = out.wait(for: .runningForeground, timeout: 30)
-            sleep(2)
-            out.terminate()
-            SharedApp.drop()
-            proxy.stop()
-        }
-        return proxy
-    }
-
     // MARK: On screen
 
     /// The message stands between the bars, is drawn there, and stays.

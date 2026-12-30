@@ -60,10 +60,10 @@ running app (`SharedApp: … launches, … tests reused`).
 process; everything else still goes to the test homeserver. `DirectMessagesStub` plays the server's
 part in direct messages that way (hub#234): it answers `createRoom` and `join`, and makes the real rooms
 and invitations on the test homeserver. A build with
-`DIRECT_MESSAGES="off"` in `brand/` skips these tests, all but the one that nothing shows.
+`DIRECT_MESSAGES="off"` in `brand/` skips these tests.
 
 `ActivePeopleUITests` plays the server's part in the green dot (hub#237) the same way.
-`ActivePeopleServerUITests` and `DirectMessagesServerUITests` run against the chat server's own module
+`DirectMessagesServerUITests` run against the chat server's own module
 instead, on a local Synapse that loads it. They skip unless `IPHONEBLOG_TEST_DM_PASSWORD` is set.
 
 ## Quiet
