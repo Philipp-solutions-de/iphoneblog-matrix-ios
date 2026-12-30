@@ -15,6 +15,8 @@ final class CuttableProxy {
     private var refused: [String] = []
     private var refusedCount = 0
     private var refusedByPart: [String: Int] = [:]
+    private var refusedRequests: [String: Int] = [:]
+    private var lastRefused: (request: Data, at: Date)?
     private var failing: [String] = []
     private var delayed: [(part: String, seconds: Double)] = []
     private var answered: [(prefix: String, answer: (Request) -> Answer)] = []
@@ -57,6 +59,10 @@ final class CuttableProxy {
     var refusals: Int { queue.sync { refusedCount } }
     /// How many requests `refuse` has broken for one of its parts (ios#607).
     func refusals(of part: String) -> Int { queue.sync { refusedByPart[part, default: 0] } }
+    /// How many of them the app itself sent. URLSession sends a request whose connection closes without
+    /// an answer three times, the same bytes within a few hundredths of a second (measured: 26 ms at
+    /// most), and tells the app of one failure (ios#626).
+    func refusedRequests(of part: String) -> Int { queue.sync { refusedRequests[part, default: 0] } }
     /// Requests whose text contains `part` reach the server this much later (several parts add up
     /// to a list; the first that matches counts).
     func delay(_ part: String, by seconds: Double) { queue.sync { delayed.append((part, seconds)) } }
@@ -96,6 +102,9 @@ final class CuttableProxy {
             if isRequest, let data, let part = refused.first(where: { data.range(of: Data($0.utf8)) != nil }) {
                 refusedCount += 1
                 refusedByPart[part, default: 0] += 1
+                let isRepeat = lastRefused.map { $0.request == data && Date().timeIntervalSince($0.at) < 0.3 } ?? false
+                if !isRepeat { refusedRequests[part, default: 0] += 1 }
+                lastRefused = (data, Date())
                 close(id)
                 return
             }
