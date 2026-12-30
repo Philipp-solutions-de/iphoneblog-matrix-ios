@@ -574,14 +574,15 @@ struct EdgeFade: ViewModifier {
 struct CardChat: ViewModifier {
     /// What the card around it lifts its content by (WideCard.barLift).
     var cardLift: CGFloat = 24
+    /// 8 points above the card's top edge, whoever lifts: 8 points more left a white strip
+    /// and a hard line.
+    var top: CGFloat { cardLift - 8 }
     func body(content: Content) -> some View {
         content
             .toolbar(.hidden, for: .navigationBar)
             // The card's colour behind it: in dark mode the top otherwise ran to black.
             .background(Theme.background)
-            // 8 points above the card's top edge, whoever lifts: 8 points more left a white strip
-            // and a hard line.
-            .padding(.top, cardLift - 8)
+            .padding(.top, top)
     }
 }
 

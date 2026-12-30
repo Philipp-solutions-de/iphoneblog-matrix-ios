@@ -1106,11 +1106,24 @@ enum ChatThreadPlace {
 /// stand at the top: at the end, the newest message is right above the composer.
 /// Where things stand at the timeline's top. The floating date stands below a bar floating over
 /// the timeline (ios#457), and "Zum ersten Neuen" or "Threads mit Neuem" below the date. With
-/// the bar left out, the buttons lay about 7 pt under the #one room bar (hub#221).
-enum ChatTimelineTop {
-    static func date(floatingBar: CGFloat) -> CGFloat { floatingBar > 0 ? floatingBar + 8 : 13 }
-    /// The date's place, its height and a gap: 52 pt without a floating bar, as before.
-    static func buttons(floatingBar: CGFloat) -> CGFloat { date(floatingBar: floatingBar) + 39 }
+/// the bar left out, the buttons lay about 7 pt under the #one room bar (hub#221). The line in the
+/// corner of a thread's iPad card counts as such a bar: it grows with the text size and the room's
+/// name, and covered the date at every size (ios#676).
+private struct ChatTimelineTop: ViewModifier {
+    @Environment(\.chatTimelineTopInset) private var bar
+    @Environment(\.chatTimelineCorner) private var corner
+
+    func body(content: Content) -> some View {
+        let covered = max(bar, corner)
+        content.padding(.top, covered > 0 ? covered + 8 : 13)
+    }
+}
+
+extension View {
+    /// The floating date in its place, on one line at every text size.
+    func chatFloatingDatePlace() -> some View {
+        lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 16).modifier(ChatTimelineTop())
+    }
 }
 
 struct ChatTimelineButtons: View {
@@ -1118,8 +1131,6 @@ struct ChatTimelineButtons: View {
     @ObservedObject private var visits = ChatVisits.shared
     @ObservedObject private var news = ChatNewsStore.shared
     @State private var isSearching = false
-    /// A bar the app floats over the timeline (the #one room bar): the buttons stand below it.
-    @Environment(\.chatTimelineTopInset) private var floatingBarHeight
 
     var body: some View {
         if let place {
@@ -1128,13 +1139,15 @@ struct ChatTimelineButtons: View {
             VStack {
                 if visits.visits[place]?.rule.arrival == .fallback,
                    news.opening(roomID: place.roomID, root: place.root) != .end {
-                    pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew") { goToFirstNew(place) }
+                    belowDate { pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew") { goToFirstNew(place) } }
                         .disabled(isSearching)
                 } else if isAtEnd, place.root == nil, count == 0, case let threads = news.threadsWithNews(roomID: place.roomID),
                           let first = threads.first {
-                    pill(threads.count == 1 ? "1 Thread mit Neuem" : "\(threads.count) Threads mit Neuem", icon: "bubble.left.and.bubble.right",
-                         id: "room.threadsWithNews") {
-                        ChatKitAccount.host?.openThread(roomID: place.roomID, rootEventID: first)
+                    belowDate {
+                        pill(threads.count == 1 ? "1 Thread mit Neuem" : "\(threads.count) Threads mit Neuem", icon: "bubble.left.and.bubble.right",
+                             id: "room.threadsWithNews") {
+                            ChatKitAccount.host?.openThread(roomID: place.roomID, rootEventID: first)
+                        }
                     }
                 }
                 Spacer(minLength: 0)
@@ -1143,7 +1156,6 @@ struct ChatTimelineButtons: View {
                     context.send(viewAction: .scrollToBottom)
                 }
             }
-            .padding(.top, ChatTimelineTop.buttons(floatingBar: floatingBarHeight)) // under the floating date
             .padding(.bottom, 12)
         }
     }
@@ -1168,6 +1180,18 @@ struct ChatTimelineButtons: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityIdentifier(id)
+    }
+
+    /// Under the floating date, whether it shows or not: a hidden one keeps its height, which grows with
+    /// the text size (32 at the normal one).
+    private func belowDate(@ViewBuilder _ button: () -> some View) -> some View {
+        VStack(spacing: 7) {
+            FloatingDateBadge(dateText: "Heute")
+                .frame(minHeight: 32)
+                .hidden().allowsHitTesting(false).accessibilityHidden(true)
+            button()
+        }
+        .modifier(ChatTimelineTop())
         .transition(.opacity)
     }
 

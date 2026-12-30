@@ -199,14 +199,20 @@ private struct PageHeader<Header: View>: ViewModifier {
     }
 }
 
-/// A thread on an iPad card without a header: CardChat, and the corner over the messages.
+/// A thread on an iPad card without a header: CardChat, and the corner over the messages. The timeline
+/// hears how far down it reaches, so that the date and the button do not stand under it (ios#676).
 private struct CardCorner<Corner: View>: ViewModifier {
     let on: Bool
     @ViewBuilder let corner: () -> Corner
+    @State private var height: CGFloat = 0
 
     func body(content: Content) -> some View {
         if on {
-            content.modifier(CardChat()).overlay(alignment: .topTrailing) { corner() }
+            content.modifier(CardChat())
+                .environment(\.chatTimelineCorner, max(0, height - CardChat().top))
+                .overlay(alignment: .topTrailing) {
+                    corner().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                }
         } else {
             content
         }

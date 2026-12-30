@@ -11,7 +11,8 @@ struct RedDotsRig {
     private let login: (name: String, password: String)
 
     /// The member joins an empty room in #one, so everything written after this counts as new.
-    init(_ test: XCTestCase, room title: String) throws {
+    /// - Parameter isStamped: false: the name as it is, for a test of its length. Rooms of earlier runs have it too.
+    init(_ test: XCTestCase, room title: String, isStamped: Bool = true) throws {
         let tester = try TestServer.signIn(1), admin = try TestServer.signIn(0)
         let anna = try TestServer.signIn(2)
         test.addTeardownBlock { [tester, admin, anna].forEach { $0.signOut() } }
@@ -28,7 +29,7 @@ struct RedDotsRig {
         }
 
         stamp = Int(Date().timeIntervalSince1970)
-        roomName = "\(title) \(stamp)"
+        roomName = isStamped ? "\(title) \(stamp)" : title
         let space = try tester.resolve(test.env["IPHONEBLOG_ONE_ALIAS"] ?? "#one:localhost")
         let room = try tester.createRoom(roomName)
         // "c": right after the seeded rooms, where the hub builds the tile without scrolling.
