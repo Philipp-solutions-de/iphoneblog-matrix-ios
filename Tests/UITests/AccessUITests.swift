@@ -70,6 +70,11 @@ final class AccessUITests: XCTestCase {
         // Signing in replaces the signed-out screens (RootView); a tap at that moment is lost.
         let forYou = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Für dich'")).firstMatch
         XCTAssertTrue(forYou.waitForExistence(timeout: 60), "the member is not signed in")
+        // An iPad's wide layout leaves the start tab Blog for the Mediathek once it knows the member (Router.wide).
+        if RedDotsRig.isPad {
+            XCTAssertTrue(app.buttons["Mediathek"].firstMatch.waitForExistence(timeout: 60), "the wide layout did not come")
+            app.buttons["Blog"].firstMatch.tap()
+        }
         let play = app.webViews.buttons.matching(NSPredicate(format: "label IN {'Video abspielen', 'Abspielen'}")).firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 60), "no round play button on the article's video")
         play.tap()
@@ -87,7 +92,7 @@ final class AccessUITests: XCTestCase {
 
         // The episodes were refused meanwhile: #one says why it shows none.
         app.swipeDownTheVideo()
-        app.tabBars.buttons["one"].firstMatch.tap()
+        if RedDotsRig.isPad { app.buttons["Mediathek"].firstMatch.tap() } else { app.tabBars.buttons["one"].firstMatch.tap() }
         XCTAssertTrue(app.descendants(matching: .any)["one.videos.notice"].waitForExistence(timeout: 20), "the episodes were not refused")
         let close = app.buttons["miniplayer.close"]
         XCTAssertTrue(close.exists, "the article's video is gone from the mini player")
