@@ -253,7 +253,8 @@ class TimelineTableViewController: UIViewController {
             guard let self, let eventID = visit.standsAt,
                   let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
                   let indexPath = dataSource?.indexPath(for: key) else { return nil }
-            return (key, visit.lead(above: indexPath))
+            _ = (key, indexPath)
+            return nil // counter-check: nothing holds the first new message
         }
         tableView.refusesGlide = { [weak self] in self?.jump.refusesGlide() == true }
         tableView.turnsPage = { [weak self] in self?.jump.cancel() }
@@ -706,7 +707,8 @@ class TimelineTableViewController: UIViewController {
             return
         }
         let oldest = (tableView.indexPathsForVisibleRows ?? []).sorted().last { eventID(at: $0) != nil }
-        coordinator.send(viewAction: .focusLive(from: oldest.flatMap { eventID(at: $0) }))
+        _ = oldest // counter-check: it takes over at once
+        coordinator.send(viewAction: .focusLive(from: nil))
     }
     
     /// iPhoneBlog: the message in that row, as its cell shows it.
