@@ -328,7 +328,8 @@ final class ThreadCardsUITests: XCTestCase {
             let stamp = Int.random(in: 10000...99999)
             let room = try me.createRoom("Karten Anfang \(stamp)")
             try me.addChild(room, toSpace: space, order: "zz\(stamp)")
-            addTeardownBlock { try? me.removeChild(room, fromSpace: space) }
+            // Left again: its new threads would stand above every read one in Für dich, in the tests after this.
+            addTeardownBlock { try? me.removeChild(room, fromSpace: space); try? me.leave(room) }
             try anna.join(room)
             var read = ""
             for n in 1...old { read = try anna.send("Zeile \(n) \(stamp)", in: room) }
@@ -366,8 +367,9 @@ final class ThreadCardsUITests: XCTestCase {
             sleep(2)
             attach(app, "late-cards-start-\(news)-after")
             // Nobody opened a thread: every one is still new, also where the cards moved the list (#632).
-            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "\(news) Threads mit Neuem")).firstMatch
-                .waitForExistence(timeout: 10), "\(news) new: not all threads are still new: \(cards(app))")
+            let shown = cards(app)
+            XCTAssertFalse(shown.isEmpty, "\(news) new: no cards on screen")
+            XCTAssertEqual(shown.filter { !$0.contains(", neu,") }, [], "\(news) new: not all threads are still new")
             for (n, thread) in threads.enumerated() {
                 XCTAssertFalse(try me.receiptsCover(thread.reply, in: room, thread: thread.root),
                                "\(news) new: the reply to line \(old + 1 + n) counts as read, nobody opened it")
