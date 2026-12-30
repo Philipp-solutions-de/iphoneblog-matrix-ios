@@ -641,6 +641,64 @@ final class RedDotsUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(ids[39]) }, "at the end, and not read")
     }
 
+    /// A longer break with the rooms on screen, and a new post without a reply meanwhile: back in front the
+    /// room and "Aufholen" show it, until it was on screen (C1).
+    func testC01AfterABreakANewPostShowsUntilItWasSeen() throws {
+        let rig = try RedDotsRig(self, room: "Pause")
+        try rig.member.readReceipt(rig.anna.send(text(1, rig), in: rig.room), in: rig.room, thread: "main")
+        let app = rig.launch()
+        rig.showRooms(app)
+        XCTAssertTrue(waitUntil(timeout: 60) { self.catchUp(app).contains("Nichts Neues") }, "to start with: \(catchUp(app))")
+        XCUIDevice.shared.press(.home)
+        sleep(45)
+        let post = try rig.anna.send(text(2, rig), in: rig.room)
+        app.activate()
+        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isMarked(rig.roomEntry(app)) && self.catchUp(app).contains("1 Raum") },
+                      "the new post does not show: \(rig.roomEntry(app).label), \(catchUp(app))")
+        assertStays(for: 15, "the mark goes though nobody saw the post") {
+            RedDotsRig.isMarked(rig.roomEntry(app)) && self.catchUp(app).contains("1 Raum") && rig.isNew(post)
+        }
+        attach(app, "dots-after-a-break")
+        rig.roomEntry(app).tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isOnScreen(self.text(2, rig), app) }, "the post does not show")
+        XCTAssertTrue(waitUntil(timeout: 30) { rig.isRead(post) }, "on screen, and not read")
+        leaveToRooms(rig, app)
+        XCTAssertTrue(waitUntil(timeout: 30) { RedDotsRig.isClear(rig.roomEntry(app)) && self.catchUp(app).contains("Nichts Neues") },
+                      "seen, and it still shows: \(catchUp(app))")
+    }
+
+    /// After such a break the server does not say what is new, and more came than fits. The room opens at
+    /// its end, and the reader pulls at it a little. "Nothing new" is from before the break: nothing is read
+    /// that was not on screen, and the room and "Aufholen" show it (ios#630).
+    func testAfterABreakWithoutAnAnswerNothingUnseenIsRead() throws {
+        let rig = try RedDotsRig(self, room: "Ohne Antwort"), proxy = try CuttableProxy(to: rig.member.base)
+        defer { proxy.stop() }
+        try rig.member.readReceipt(rig.anna.send(text(1, rig), in: rig.room), in: rig.room, thread: "main")
+        let app = rig.launch(through: proxy)
+        rig.showRooms(app)
+        XCTAssertTrue(waitUntil(timeout: 60) { self.catchUp(app).contains("Nichts Neues") }, "to start with: \(catchUp(app))")
+        XCUIDevice.shared.press(.home)
+        sleep(45)
+        var ids: [String] = []
+        for n in 2...41 { ids.append(try rig.anna.send(text(n, rig), in: rig.room)) }
+        let marks = "\"conn_id\":\"news\""
+        proxy.refuse(marks, "/context/")
+        app.activate()
+        XCTAssertTrue(waitUntil(timeout: 30) { proxy.refusals(of: marks) > 0 }, "the marks were not asked for: this proves nothing")
+        rig.roomEntry(app).tap()
+        XCTAssertTrue(waitUntil(timeout: 60) { RedDotsRig.isOnScreen(self.text(41, rig), app) }, "the room does not open at its end")
+        XCTAssertFalse(RedDotsRig.isOnScreen(text(2, rig), app), "all of it fits: this proves nothing")
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: RedDotsRig.isPad ? 0.75 : 0.5, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 40)))
+        attach(app, "dots-after-a-break-no-answer")
+        assertStays(for: 12, "posts nobody saw are read") { rig.isNew(ids[0]) }
+        leaveToRooms(rig, app)
+        proxy.restore()
+        XCTAssertTrue(waitUntil(timeout: 90) { RedDotsRig.isMarked(rig.roomEntry(app)) && self.catchUp(app).contains("1 Raum") },
+                      "posts nobody saw do not show: \(catchUp(app))")
+        XCTAssertTrue(rig.isNew(ids[0]), "posts nobody saw are read")
+    }
+
     /// Read without a network: gone here at once, and on the server once the network is back,
     /// after a restart too.
     func testC45ReadOfflineArrivesAfterARestart() throws {
