@@ -57,12 +57,15 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         try XCTSkipUnless(isWide(app), "this window has the iPhone's layout, with its bar")
 
         // "Für dich" has its list beside it: no way back there. First, while the message is new to the member.
-        openForYou(app)
-        let entry = app.buttons.matching(identifier: "foryou.room").firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 30), "the conversation is not in \"Für dich\"")
-        entry.tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { self.find(app, "conversation.title").isHittable }, "the conversation does not open in \"Für dich\"")
-        check(app, "\(name)-fuer-dich", right: [app.buttons["conversation.menu"]], isDark, fades: true)
+        // (An iPad mini held upright has no such tab in its bar, ios#559.)
+        if app.windows.firstMatch.frame.width > 800 || tab("Für dich", app).waitForExistence(timeout: 5) {
+            openForYou(app)
+            let entry = app.buttons.matching(identifier: "foryou.room").firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 30), "the conversation is not in \"Für dich\"")
+            entry.tap()
+            XCTAssertTrue(waitUntil(timeout: 30) { self.find(app, "conversation.title").isHittable }, "the conversation does not open in \"Für dich\"")
+            check(app, "\(name)-fuer-dich", right: [app.buttons["conversation.menu"]], isDark, fades: true)
+        }
 
         backToDirekt(app)
         openConversations(app)
