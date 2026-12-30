@@ -58,7 +58,7 @@ final class CardHeaderUITests: DirectMessagesTestCase {
 
         openConversations(app)
         XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 60), "no conversation")
-        check(app, "\(name)-liste", right: [app.buttons["directs.new"]], isDark)
+        check(app, "\(name)-liste", right: [app.buttons["directs.new"]], isDark, under: app.staticTexts["directs.title"])
 
         find(app, "conversations.requests").tap()
         XCTAssertTrue(app.staticTexts["request.text"].waitForExistence(timeout: 30), "the request does not open")
@@ -100,11 +100,12 @@ final class CardHeaderUITests: DirectMessagesTestCase {
 
     // MARK: The place and the glass
 
-    /// Each button: 44 by 44 points, its line in the middle 12 + 22 points below the card's top edge (the
+    /// The list's title is the one of the card beside it, in one line with it (hub#255), and its button stands
+    /// in the middle beside the title. Everywhere else, each button: 44 by 44 points, its line in the middle 12 + 22 points below the card's top edge (the
     /// list's card beside it has the same), the outer ones 16 points clear of the sides. At the largest
     /// text a thread's two lines are higher than the buttons, which then stand in the middle beside them.
     private func check(_ app: XCUIApplication, _ name: String, left: XCUIElement? = nil, right: [XCUIElement] = [], _ isDark: Bool,
-                       fades: Bool = false) {
+                       fades: Bool = false, under title: XCUIElement? = nil) {
         let buttons = [left].compactMap(\.self) + right
         for button in buttons { XCTAssertTrue(button.waitForExistence(timeout: 20), "\(name): \(button) is missing") }
         sleep(2) // the page has slid in
@@ -120,7 +121,9 @@ final class CardHeaderUITests: DirectMessagesTestCase {
             XCTAssertTrue(card.contains(frame), "a button is cut off at the card's edge; \(seen)")
             XCTAssertEqual(frame.width, 44, accuracy: 1, seen)
             XCTAssertEqual(frame.height, 44, accuracy: 1, seen)
-            if name.contains("groesste-schrift"), name.contains("thread") {
+            if title != nil {
+                XCTAssertGreaterThanOrEqual(frame.minY - card.minY, 12, seen)
+            } else if name.contains("groesste-schrift"), name.contains("thread") {
                 XCTAssertGreaterThanOrEqual(frame.minY - card.minY, 11, seen)
                 XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 1, seen)
             } else {
@@ -130,6 +133,19 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         if left != nil { XCTAssertEqual(frames[0].minX - card.minX, 16, accuracy: 1, seen) }
         if !right.isEmpty, let last = frames.last { XCTAssertEqual(card.maxX - last.maxX, 16, accuracy: 1, seen) }
 
+        if let title {
+            guard title.waitForExistence(timeout: 5) else { return XCTFail("\(name): no title") }
+            let mine = title.frame, beside = app.staticTexts["Foyer"].firstMatch.frame
+            XCTAssertEqual(title.label, "Direkt")
+            XCTAssertEqual(mine.minX - card.minX, 20, accuracy: 1, "\(name): \(mine) in \(card)")
+            XCTAssertEqual(mine.minY, beside.minY, accuracy: 1, "\(name): not in one line with \"Foyer\"")
+            XCTAssertEqual(mine.height, beside.height, accuracy: 1, "\(name): not as large as \"Foyer\"")
+            for frame in frames {
+                XCTAssertEqual(frame.midY, mine.midY, accuracy: 1, "\(name): the button is not at the title's height; \(seen)")
+                XCTAssertGreaterThanOrEqual(frame.minX - mine.maxX, 8, "\(name): the button lies on the title; \(seen)")
+            }
+            XCTAssertGreaterThanOrEqual(find(app, "conversations.requests").frame.minY, mine.maxY, "\(name): the list begins under the title")
+        }
         guard let pixels = Pixels(shot.image, width: window.width) else { return XCTFail("\(name): no picture") }
         // (At the largest text the thread's title reaches further down than its buttons.)
         if fades, !(name.contains("groesste-schrift") && name.contains("thread")), let bottom = frames.map(\.maxY).max() { checkFade(pixels, card, below: bottom, name) }
