@@ -106,6 +106,7 @@ jobs:
           scripts/test-ui-shards.sh
           scripts/test-tests-ran.sh
           scripts/test-ci-hosted-mac.sh
+          scripts/test-ci-xcode.sh
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
@@ -199,6 +200,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       seconds: ${{ steps.took.outputs.seconds }}
+      xcode: ${{ steps.xcode.outputs.version }}   # exactly; every shard compares its own (#635)
     permissions:
       contents: read
       actions: write        # ci-superseded.py cancels its own run
@@ -228,6 +230,7 @@ jobs:
         run: nohup scripts/mac-runner/lower-priority.sh >/dev/null 2>&1 &
 
       - name: Xcode
+        id: xcode
         run: scripts/ci-xcode.sh
 
       - name: Install tools
@@ -395,6 +398,7 @@ jobs:
       TESTS: ${{ needs.pick.outputs.tests }}
       UI_NAMES: ${{ needs.pick.outputs.names }}
       BUILD_SECONDS: ${{ needs.build.outputs.seconds }}
+      BUILD_XCODE: ${{ needs.build.outputs.xcode }}   # another one here: scripts/ci-xcode.sh stops
       TEST_WITHOUT_BUILDING: "1"
     permissions:
       contents: read
