@@ -9,6 +9,8 @@ struct FirstNewAgain {
     let parts: [String]
 
     private var refusals: Int { parts.map(proxy.refusals(of:)).reduce(0, +) }
+    /// Without URLSession's own repeats.
+    private var requests: Int { parts.map(proxy.refusedRequests(of:)).reduce(0, +) }
 
     private func note(_ step: String) {
         let each = parts.map { "\($0): \(proxy.refusals(of: $0))" }.joined(separator: ", ")
@@ -62,10 +64,10 @@ struct FirstNewAgain {
 
         // Failed again: ten quick taps. One request at a time, and at least 2 s between two.
         _ = wait(6) { button.isEnabled }
-        let place = try button.snapshot().frame, first = refusals, start = Date()
+        let place = try button.snapshot().frame, first = requests, start = Date()
         for _ in 1...10 { tap(place) }
         let took = Date().timeIntervalSince(start)
-        let sent = refusals - first
+        let sent = requests - first
         note("10 taps in \(String(format: "%.1f", took)) s sent \(sent) requests")
         // One more for a try of the app's own.
         XCTAssertLessThanOrEqual(sent, Int(took / 2) + 2, "quick taps flood the server")

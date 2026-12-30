@@ -1212,6 +1212,9 @@ struct ChatTimelineButtons: View {
             defer { isSearching = false }
             // What is missing is asked for at once, not only when the next try is due (ios#626).
             let asked = Task { await news.askAgain(place) }
+            // The thread asks for its replies by itself. While it has none, it does not know where the new
+            // ones begin, and the button came back at the first new reply.
+            ChatMissingReplies.of(place)?.retry()
             let pause = Task { try? await Task.sleep(for: Self.pause) }
             guard var start = await ChatKitAccount.session?.start(of: place) else { return }
             if start == .notFound {
@@ -1229,7 +1232,7 @@ struct ChatTimelineButtons: View {
                 visits.ways[place]?(eventID)
                 // There, given up, or left. The room gives up after 20 s by itself (`gaveUp`).
                 for _ in 1...250 where visits.visits[place]?.rule.target == eventID { try? await Task.sleep(for: .milliseconds(100)) }
-                if visits.visits[place]?.rule.arrival == .fallback { _ = await pause.value }
+                if visits.visits[place]?.rule.arrival == .fallback || ChatMissingReplies.lacks(place) { _ = await pause.value }
             case .end: context.send(viewAction: .scrollToBottom)
             case .notFound: break // the button stays
             }
