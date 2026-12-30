@@ -854,10 +854,13 @@ small steps, by machine, and a person only looks when something breaks.
    exists it pushes the branch `sdk-bump` with the new pin and builds it. (The organisation
    does not let Actions open pull requests today; the branch build is the signal, and an
    agent opens the pull request.)
-3. **Tests decide.** The build runs unit tests and a sign-in test against a throwaway Synapse
-   on the runner: sign in, sync, the expected channels appear. Green: an agent merges. Red:
-   the SDK changed an API we use; the compiler error names the line, usually a renamed
-   parameter. Our SDK-touching code sits in `App/Sources/Matrix/`, so a break stays there.
+3. **Tests decide.** The branch build runs every test: the unit tests, a sign-in test against a
+   throwaway Synapse on the runner (sign in, sync, the expected channels appear) and the UI
+   tests. Green: an agent merges. Red: `.github/workflows/sdk-report.yml` opens an issue with the
+   label `sdk-update`, the version and the run, or adds to the open one; a green branch build
+   closes it. The nightly's issue (`build-failure`) is another one. Usually the SDK changed an API
+   we use; the compiler error names the line, often a renamed parameter. Our SDK-touching code
+   sits in `App/Sources/Matrix/`, so a break stays there.
 4. **TestFlight.** A merge to `main` uploads a build (once the account exists); Thorsten,
    Alex and Philip get it on their phones.
 
