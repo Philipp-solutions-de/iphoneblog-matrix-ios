@@ -112,6 +112,7 @@ jobs:
           scripts/test-ui-shards.sh
           scripts/test-tests-ran.sh
           scripts/test-ci-hosted-mac.sh
+          scripts/test-ci-units-green.sh
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
@@ -336,6 +337,7 @@ jobs:
     outputs:
       matrix: ${{ steps.shards.outputs.matrix }}
       helper: ${{ steps.helper.outputs.started }}
+      units-green: ${{ steps.units.outputs.green }}
     permissions:
       contents: read
       actions: write        # starts the helper Mac's run (helper.yml); ci-release-first.py reads
@@ -380,11 +382,21 @@ jobs:
           scripts/mac-runner/pick-runner.sh shards >> "$GITHUB_OUTPUT" 2> reason.txt || { cat reason.txt; exit 1; }
           cat reason.txt
           echo "Shards: $(tail -1 reason.txt)" >> "$GITHUB_STEP_SUMMARY"
+      # Named tests only: every other run tests everything it always did. Looked up as late as
+      # possible, after the build and the wait, so a run beside this one still counts.
+      - name: Unit and sign-in tests green for this commit already?
+        id: units
+        if: inputs.tests == 'only'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci-units-green.py >> "$GITHUB_OUTPUT" 2> reason.txt
+          tee -a "$GITHUB_STEP_SUMMARY" < reason.txt
       # **A run of its own** (helper.yml), so this one never waits for a helper Mac, not even to
       # end. If it cannot be started, shard 1 runs every unit test, as without a helper.
       - name: Start a helper Mac's unit tests
         id: helper
-        if: steps.shards.outputs.helper == 'yes'
+        if: steps.shards.outputs.helper == 'yes' && steps.units.outputs.green != 'yes'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -526,16 +538,17 @@ jobs:
       # With a helper Mac at work (docs/mac-runner.md, "A helper Mac's unit tests") only the unit
       # tests that never run there come first; the others follow the UI tests, if still needed.
       # Not with named tests on GitHub's Mac: closely timed ones turn red there for its speed alone,
-      # and the pull request's own run has them all.
+      # and the pull request's own run has them all. Nor with named tests on a commit that has them
+      # green already ("Send the shards" names the run); the same for the sign-in test.
       - name: Unit tests
         id: unit
-        if: matrix.shard == 1 && inputs.where != 'hosted'
+        if: matrix.shard == 1 && inputs.where != 'hosted' && needs.shards.outputs.units-green != 'yes'
         timeout-minutes: 30
         env:
           UNIT_PART: ${{ needs.shards.outputs.helper == 'yes' && 'ours' || '' }}
         run: scripts/build.sh test
       - name: Sign-in test
-        if: ${{ matrix.shard == 1 && !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
+        if: ${{ matrix.shard == 1 && needs.shards.outputs.units-green != 'yes' && !cancelled() && (steps.launch.outcome == 'success' || steps.launch-again.outcome == 'success') }}
         timeout-minutes: 15
         run: |
           set -a; . build/test-homeserver.env; set +a

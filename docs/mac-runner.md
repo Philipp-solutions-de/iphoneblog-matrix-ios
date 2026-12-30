@@ -97,6 +97,11 @@ gh workflow run build.yml --ref <branch> -f tests=only -f names="SwipeUITests On
   request's own smoke run is still needed.
 - It runs on a branch only, never on `main` or a tag, so it uploads nothing to TestFlight.
 - A second named run on the same branch cancels the first; name all tests in one run.
+- **The unit tests and the sign-in test are left out when they are green for exactly this commit
+  already**: in a green run that ran both, a hand run (`tests=smoke` or named tests) or the pull
+  request's own run. The latter tests the branch merged into `main`, so it counts only while the
+  commit contains all of `main`. "Send the shards" looks and names the run it relies on
+  (`scripts/ci-units-green.py`); in doubt they run. No other kind of run leaves them out.
 - **On GitHub's Mac with `-f where=hosted`**, build included, when ours are busy: at most two such
   runs at once, and only while fewer than two of our jobs are on that image and no release run
   waits or runs (`scripts/ci-hosted-mac.py named`; after an hour without room the run is red with
