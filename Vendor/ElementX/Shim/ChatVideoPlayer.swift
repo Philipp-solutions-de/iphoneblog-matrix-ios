@@ -128,6 +128,8 @@ final class ChatVideoWebView: WKWebView, WKNavigationDelegate, WKUIDelegate, UIG
     private let startsPlaying: Bool
     private var isShown = false
     private var fullScreen: NSKeyValueObservation?
+    /// When it last went into full screen or out of it.
+    private var fullScreenChange: ContinuousClock.Instant?
 
     /// All of the chat's videos, or all but the one that starts.
     static func pauseAll(but video: ChatVideoWebView? = nil) {
@@ -166,6 +168,7 @@ final class ChatVideoWebView: WKWebView, WKNavigationDelegate, WKUIDelegate, UIG
         // The app is upright but for a video in full screen.
         fullScreen = observe(\.fullscreenState, options: [.new]) { web, _ in
             MainActor.assumeIsolated {
+                web.fullScreenChange = .now
                 switch web.fullscreenState {
                 case .enteringFullscreen: ChatKitLinks.videoFullScreen?(true, isTall)
                 case .notInFullscreen: ChatKitLinks.videoFullScreen?(false, isTall)
@@ -203,10 +206,15 @@ final class ChatVideoWebView: WKWebView, WKNavigationDelegate, WKUIDelegate, UIG
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window == nil else { return }
-        // On its way into full screen, into a window of WebKit's, and back it is in none for a moment, and must play on.
         Task { [weak self] in
+            // Its row was only laid out anew.
+            guard self?.window == nil else { return }
+            // On its way into full screen, into a window of WebKit's, and back it is in none for a moment, and must play
+            // on; WebKit says so only afterwards. Back on screen by then without that, it was away all the same, and
+            // WebKit would go on with it.
             try? await Task.sleep(for: .milliseconds(200))
-            if let self, window == nil, fullscreenState == .notInFullscreen { pause() }
+            guard let self, fullscreenState == .notInFullscreen else { return }
+            if window == nil || fullScreenChange.map({ .now - $0 > .seconds(1) }) ?? true { pause() }
         }
     }
 

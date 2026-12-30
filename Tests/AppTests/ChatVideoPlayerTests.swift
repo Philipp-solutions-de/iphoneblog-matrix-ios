@@ -30,11 +30,18 @@ final class ChatVideoPlayerTests: XCTestCase {
         let video = try await playing()
         video.removeFromSuperview()
         try await assertStops(video, "after it left the screen")
-        // Back on screen it waits for the reader.
-        window.addSubview(video)
-        try await Task.sleep(for: .seconds(1))
-        let stands = await isPaused(video)
-        XCTAssertTrue(stands, "it started again by itself")
+        try await assertWaitsOnceBack(video)
+    }
+
+    /// The same however long it was away: WebKit goes on with a video that it stopped itself.
+    func testItWaitsForTheReaderOnceBack() async throws {
+        for away in [Duration.milliseconds(50), .milliseconds(150), .seconds(1)] {
+            let video = try await playing()
+            video.removeFromSuperview()
+            try await Task.sleep(for: away)
+            try await assertWaitsOnceBack(video)
+            video.removeFromSuperview()
+        }
     }
 
     func testItStopsInTheBackground() async throws {
@@ -113,6 +120,13 @@ final class ChatVideoPlayerTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
         }
         XCTFail("the video plays on \(when)", line: line)
+    }
+
+    private func assertWaitsOnceBack(_ video: ChatVideoWebView, line: UInt = #line) async throws {
+        window.addSubview(video)
+        try await Task.sleep(for: .seconds(1))
+        let stands = await isPaused(video)
+        XCTAssertTrue(stands, "it started again by itself", line: line)
     }
 
     private func assertPlaysOn(_ video: ChatVideoWebView, _ state: WKWebView.FullscreenState, _ when: String, line: UInt = #line) async throws {
