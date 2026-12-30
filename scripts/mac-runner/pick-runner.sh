@@ -9,8 +9,8 @@
 #                           free now, else GitHub's Mac (a shard waiting there for the Mac's
 #                           simulator slot held the beta up to 90 minutes, 2026-12-28)
 #   pick-runner.sh shards   job "Send the shards", after "Build": prints `matrix=<json>`, one
-#                           `runs-on` per test shard on our Macs or GitHub, and `helper=<json>`,
-#                           the shard a helper Mac takes (empty when none does)
+#                           `runs-on` per test shard on our Macs or GitHub, and `helper=yes` when
+#                           an idle helper Mac takes unit tests off shard 1 (else empty)
 #
 # The MacBook Pro comes first: a job goes to the label `mbp` while the MacBook Pro has a free
 # instance for it, otherwise to `[self-hosted, macOS]`, which every instance on both Macs
@@ -36,9 +36,10 @@
 #   WHERE          shards only: what "Pick a runner" answered (mac or hosted)
 #   SHARDS         shards only: their numbers as a JSON list, or how many (default 4)
 #   HELPER         shards only: "on" (the repository variable HELPER_SHARDS) lets an idle helper
-#                  Mac take the last shard of a full run (docs/mac-runner.md, "A helper Mac's
-#                  shard"); EVENT_NAME must be pull_request or workflow_dispatch (build.yml
+#                  Mac take unit tests off shard 1 (docs/mac-runner.md, "A helper Mac's unit
+#                  tests"); EVENT_NAME must be pull_request or workflow_dispatch (build.yml
 #                  keeps hand runs on main and tags away)
+#   TESTS          shards only: smoke, full or only (named tests); a smoke run needs no helper
 #   MACS_PAUSED    the repository variable: Macs that take no job now, by label ("mac-studio";
 #                  Thorsten's switch, 2026-12-28: a game Game Mode does not see keeps the Mac
 #                  Studio's runner online). Their jobs go to the other Mac by its own label, never
@@ -115,20 +116,15 @@ if [[ "${1:-}" == shards ]]; then
         read -r -a numbers <<<"$(seq -s ' ' 1 "${SHARDS:-4}")"
     fi
     n="${#numbers[@]}"
+    helper=""
     matrix() { # runs-on of each shard, in order → {"include":[{"shard":1,"runs-on":…},…]}
-        # A helper Mac's shard goes to `helper=` instead: its own job, without write rights.
-        local i=0 out="" r helper=""
+        local i=0 out="" r
         for r in "$@"; do
-            if [[ "$r" == '["helper"]' ]]; then
-                helper="{\"include\":[{\"shard\":${numbers[$i]},\"runs-on\":$r,\"where\":\"helper\"}]}"
-            else
-                out="${out:+$out,}{\"shard\":${numbers[$i]},\"runs-on\":$r}"
-            fi
+            out="${out:+$out,}{\"shard\":${numbers[$i]},\"runs-on\":$r}"
             i=$((i + 1))
         done
         echo "matrix={\"include\":[$out]}"
         echo "helper=$helper"
-        echo "ours=$mac"   # our Macs' shared label, or the one Mac not paused (MACS_PAUSED)
     }
     if [[ "${WHERE:-}" != mac ]]; then
         echo "hosted: every shard on GitHub" >&2
@@ -140,27 +136,21 @@ if [[ "${1:-}" == shards ]]; then
         matrix $(for _ in $(seq 1 "$n"); do echo "$mac"; done)
         exit 0
     fi
-    # **A helper Mac takes the last shard** of a full run (two shards or more) while one is online
-    # and idle and HELPER is on. Only a test shard: no build, no TestFlight, no smoke run that a
-    # pull request waits on. Its runner carries only the label `helper`, named helper-<6 hex>.
-    # **No whole shard any more** (2026-12-29): on the second trial a helper Mac ran a shard's tests
-    # at 3.3 times the MacBook Pro's time, slower as it went (1.1 at first, 4 to 8 after 20 minutes),
-    # and past its 60 minutes after 28 of 122 tests: every full run would wait an hour for the
-    # fallback. HELPER (Thorsten's switch) is read and changes nothing here until a helper Mac gets a
-    # small fixed set of its own (ios#638); its jobs in build.yml stay skipped.
-    helper=0
-    n_ours=$((n - helper))
+    # **An idle helper Mac takes unit tests off shard 1** (docs/mac-runner.md, "A helper Mac's unit
+    # tests"), never a shard: on the second trial one ran a shard's tests at 3.3 times the MacBook
+    # Pro's time and past its 60 minutes after 28 of 122 tests (2026-12-29). Not on a smoke run,
+    # which is over before a helper Mac is. Its runner carries only the label `helper`, named
+    # helper-<6 hex>.
+    if [[ "${HELPER:-}" == on && "${EVENT_NAME:-}" =~ ^(pull_request|workflow_dispatch)$ && "${TESTS:-}" =~ ^(full|only)$ ]]; then
+        helper="$(jq -r 'if any(.runners[]; (.name | test("^helper-[0-9a-f]{6}$")) and .status == "online" and (.busy | not)) then "yes" else "" end' <<<"$json")"
+        [[ -z "$helper" ]] || echo "mac: a helper Mac is idle and takes unit tests off shard 1" >&2
+    fi
     here="$(slot_of "$first" "$json")" there="$(slot_of "$second" "$json")"
-    (( here <= n_ours )) || here=$n_ours
-    (( here + there <= n_ours )) || there=$((n_ours - here))
-    (( helper == 0 )) || echo "mac: a helper Mac is idle and takes the last shard" >&2
-    echo "mac: simulator slot free: $(title "$first") $here, $(title "$second") $there; $((n_ours - here - there)) shard(s) to the first free instance on either Mac" >&2
+    (( here <= n )) || here=$n
+    (( here + there <= n )) || there=$((n - here))
+    echo "mac: simulator slot free: $(title "$first") $here, $(title "$second") $there; $((n - here - there)) shard(s) to the first free instance on either Mac" >&2
     matrix $(for i in $(seq 1 "$n"); do
-        if (( i <= here )); then echo "$first_on"; elif (( i <= here + there )); then echo "$second_on"
-        # `helper` alone: a helper Mac carries only that label, not self-hosted or macOS, so
-        # none of our other Mac jobs can land there (2026-12-28: asked with self-hosted, the
-        # trial run's shard found no runner).
-        elif (( i > n_ours )); then echo '["helper"]'; else echo "$mac"; fi
+        if (( i <= here )); then echo "$first_on"; elif (( i <= here + there )); then echo "$second_on"; else echo "$mac"; fi
     done)
     exit 0
 fi

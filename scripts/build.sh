@@ -232,6 +232,10 @@ for d in json.load(sys.stdin)["devices"].get(os.environ["RUNTIME"], []):
 # How a test action reaches its tests: by building the scheme, or, with TEST_WITHOUT_BUILDING=1
 # (CI's shards), from the products build-for-testing left in build/DerivedData. Fills the array
 # test_args, not a string: an argument with a space stays one word.
+#
+# **-xctestrun gets -derivedDataPath too.** Without a project xcodebuild makes a new folder
+# ~/Library/Developer/Xcode/DerivedData/iphoneblog-<random> for every run and never deletes it:
+# 611 folders in one day on the Mac Studio (2026-12-27).
 test_args=()
 # **Every test has a time limit**: a test that hangs fails there, with its name, and the others
 # run on; without one, one hang took a whole shard's 90 minutes (2026-12-28, 15 of 116 run).
@@ -252,11 +256,14 @@ set_test_args() { # scheme: where the tests come from
         local xctestrun
         xctestrun="$(ls build/DerivedData/Build/Products/"$1"_*.xctestrun 2>/dev/null | head -1)"
         [[ -n "$xctestrun" ]] || { echo "build.sh: no $1 xctestrun; run build-for-testing first" >&2; exit 1; }
-        test_args=(-xctestrun "$xctestrun" -destination "id=$device")
+        test_args=(-xctestrun "$xctestrun" -derivedDataPath build/DerivedData -destination "id=$device")
     else
         test_args=("${common[@]}" -scheme "$1" -destination "id=$device")
     fi
 }
+# The recording of a test run, build/<name>.xcresult: the last run's only. Without the path each run
+# leaves another 50 to 90 MB in DerivedData's Logs/Test.
+fresh_result() { rm -rf "build/$1.xcresult"; }
 test_verb() { if [[ "${TEST_WITHOUT_BUILDING:-}" == 1 ]]; then echo test-without-building; else echo test; fi; }
 
 # A picture in the simulator's photo library, imported until the library shows it. addmedia
@@ -377,12 +384,30 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # UNIT_ONLY=AlleRuleTests (or Class/test) runs a part.
         unit_only=()
         [[ -n "${UNIT_ONLY:-}" ]] && unit_only+=(-only-testing:"AppTests/$UNIT_ONLY")
+        # UNIT_PART splits them at scripts/unit-not-on-helper.txt: "ours" runs the classes listed
+        # there, "helper" all the others. The two together are every unit test, each once.
+        case "${UNIT_PART:-}" in
+        "") ;;
+        ours|helper)
+            [[ -z "${UNIT_ONLY:-}" ]] || { echo "build.sh: UNIT_ONLY or UNIT_PART, not both" >&2; exit 1; }
+            part_flag=-only-testing; [[ "$UNIT_PART" == ours ]] || part_flag=-skip-testing
+            while read -r class; do
+                [[ -f "Tests/AppTests/$class.swift" ]] ||
+                    { echo "build.sh: scripts/unit-not-on-helper.txt names $class, which is not in Tests/AppTests" >&2; exit 1; }
+                unit_only+=("$part_flag:AppTests/$class")
+            done < <(grep -vE '^[[:space:]]*(#|$)' scripts/unit-not-on-helper.txt)
+            (( ${#unit_only[@]} > 0 )) || { echo "build.sh: scripts/unit-not-on-helper.txt names no class" >&2; exit 1; }
+            ;;
+        *) echo "build.sh: UNIT_PART is ours or helper" >&2; exit 1 ;;
+        esac
         # The checkout the unit tests read sources from (TestSwitchesTests): in CI the bundle may
         # come from another Mac, so #filePath can point at a checkout that is not here.
         export TEST_RUNNER_IPHONEBLOG_SOURCE_ROOT="$here"
         set_test_args iphoneblog
-        # RESULT_NAME (red-alone.sh): another log than build/test.log, so the first one stays.
-        run "${RESULT_NAME:-test}" "${test_args[@]}" ${time_limit[@]+"${time_limit[@]}"} ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
+        # RESULT_NAME (red-alone.sh): another log and recording than build/test.*, so the first ones stay.
+        result="${RESULT_NAME:-test}"
+        fresh_result "$result"
+        run "$result" "${test_args[@]}" -resultBundlePath "build/$result.xcresult" ${time_limit[@]+"${time_limit[@]}"} ${unit_only[@]+"${unit_only[@]}"} "$(test_verb)"
         ;;
     launch-check)
         # **A simulator service that cannot launch apps names itself.** On 2026-12-21 one CI Mac's
@@ -435,7 +460,8 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         export TEST_RUNNER_IPHONEBLOG_BLOG_ALIAS="${IPHONEBLOG_BLOG_ALIAS:-}"
         export TEST_RUNNER_IPHONEBLOG_CHANNEL_ALIAS="${IPHONEBLOG_CHANNEL_ALIAS:-}"
         set_test_args Integration
-        run integration "${test_args[@]}" ${time_limit[@]+"${time_limit[@]}"} "$(test_verb)"
+        fresh_result integration
+        run integration "${test_args[@]}" -resultBundlePath build/integration.xcresult ${time_limit[@]+"${time_limit[@]}"} "$(test_verb)"
         ;;
     ui)
         # The reader's way from the blog into a discussion and back. Starts the blog fixture;
@@ -463,7 +489,7 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # RESULT_NAME (red-alone.sh): another log and result bundle than build/ui.*, so the
         # first run's, with its failure screenshots, stays.
         result="${RESULT_NAME:-ui}"
-        rm -rf "build/$result.xcresult"
+        fresh_result "$result"
         stamp "xcodebuild starts"
         # UI_ONLY=RichMessagesUITests (or Class/test) runs a part; UI_TESTS_FILE names a file with
         # one UITests/Class/test per line (a CI shard, scripts/ui-shards.py).

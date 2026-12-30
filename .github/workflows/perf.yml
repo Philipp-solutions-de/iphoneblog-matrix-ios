@@ -44,6 +44,8 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: scripts
+      - name: Test the gate
+        run: scripts/test-perf-gate.sh
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

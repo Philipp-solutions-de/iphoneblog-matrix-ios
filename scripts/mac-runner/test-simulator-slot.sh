@@ -108,13 +108,25 @@ session "$s1" give >/dev/null; session "$s2" give >/dev/null
 # "wait: pid … is not a child of this shell" until the job's limit.
 names="$(runs=(); for i in 1 2; do bash -c '
     cd "$1" && . scripts/session-slot.sh
-    session_slot_take "" "test $2" 2>/dev/null
+    session_slot_take "" "test $2"
     session_slot_device "UDID-RUN-$2"
     echo "$SESSION_SLOT_NUMBER $(cat "$3/$SESSION_SLOT_NUMBER/device")"
     sleep 3' run "$here/../.." "$i" "$sh" 2>>"$tmp/two-runs.err" & runs+=($!); done; wait "${runs[@]}")"
 check "two runs: one slot and one simulator each" '[[ "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-1,3 UDID-RUN-2" || "$(sort <<<"$names" | paste -sd , -)" == "2 UDID-RUN-2,3 UDID-RUN-1" ]]' \
     || { echo "     got: $(paste -sd , - <<<"$names")"; sed 's/^/     run: /' "$tmp/two-runs.err"; }
 check "two runs: both slots given back on exit" '[[ ! -e "$sh/2" && ! -e "$sh/3" ]]'
+# A live holder stays the holder for everyone who looks, at any time and in any language: one that
+# looked gone lost its slot, and two runs then shared a simulator.
+session "$s1" take >/dev/null
+lost=0
+for i in $(seq 1 40); do
+    l=C; (( i % 2 )) || l=de_DE.UTF-8
+    [[ "$(LC_ALL=$l "$here/simulator-slot.sh" status 2>/dev/null)" == *"2 held by $s1 "* ]] || lost=$((lost + 1))
+    sleep 0.05
+done
+check "a live holder never looks gone (40 looks, two languages)" '(( lost == 0 ))' || echo "     looked gone $lost times"
+echo "note: ps gave $(for i in $(seq 1 100); do LC_ALL=C ps -o lstart= -p "$s1"; sleep 0.02; done | sort -u | wc -l | tr -d ' ') different start time(s) for one process in 100 calls"
+session "$s1" give >/dev/null
 session "$s1" take >/dev/null; session "$s2" take >/dev/null
 session "$s3" take 2> "$tmp/s3.err" > /dev/null & waiter=$!
 sleep 7

@@ -83,6 +83,8 @@ def rank_of_run(run):
     if event == "push":
         return BRANCH
     if event == "workflow_dispatch":
+        if run.get("display_title") == "Named UI tests on GitHub's Mac":   # build.yml's run-name
+            return None
         # The API does not show the inputs: a hand run on main is the nightly run as a rule.
         return LATE if branch in ("main", "sdk-bump") else BRANCH
     return None

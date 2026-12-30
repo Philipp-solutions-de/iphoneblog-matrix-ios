@@ -58,13 +58,24 @@ jobs:
             exit 0
           fi
           # A hand start always runs; a slot skips when an earlier slot (or a person) started a
-          # full run on main in the last 20 hours, whether it is still running or done. A run of
-          # named tests (build.yml's run-name) is none: on main it stops at once.
+          # full run on main in the last 20 hours that still runs or tested: one of its shards
+          # ended its step "UI tests", passed or failed. A run that broke off before (a failed
+          # build, a Mac that lost GitHub, as the iPad run on 2026-12-29) tested nothing, and this
+          # slot runs. A run of named tests (build.yml's run-name) is none: on main it stops at once.
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             since="$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
-            recent="$(gh run list --workflow build.yml --branch main --event workflow_dispatch \
-              --limit 20 --json createdAt,conclusion,url,displayTitle \
-              --jq "[.[] | select(.createdAt >= \"$since\" and .conclusion != \"cancelled\" and .displayTitle != \"Named UI tests\")][0].url // \"\"")"
+            recent=""
+            while IFS='|' read -r id conclusion url; do
+              [[ -n "$id" ]] || continue
+              if [[ -z "$conclusion" ]]; then recent="$url"; break; fi
+              tested="$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=50" \
+                --jq '[.jobs[] | select(.name | startswith("Tests (")) | .steps[]? |
+                       select(.name == "UI tests" and (.conclusion == "success" or .conclusion == "failure"))] | length')"
+              if (( tested > 0 )); then recent="$url"; break; fi
+              echo "a full run on main broke off before its tests ($url); it does not count" | tee -a "$GITHUB_STEP_SUMMARY"
+            done < <(gh run list --workflow build.yml --branch main --event workflow_dispatch \
+              --limit 20 --json databaseId,createdAt,conclusion,url,displayTitle \
+              --jq ".[] | select(.createdAt >= \"$since\" and .conclusion != \"cancelled\" and (.displayTitle | startswith(\"Named UI tests\") | not)) | \"\\(.databaseId)|\\(.conclusion // \"\")|\\(.url)\"")
             if [[ -n "$recent" ]]; then
               echo "a full run on main started in the last 20 hours ($recent); this slot skips" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
