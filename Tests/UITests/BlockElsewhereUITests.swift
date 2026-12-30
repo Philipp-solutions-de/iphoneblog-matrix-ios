@@ -104,7 +104,8 @@ final class BlockElsewhereUITests: XCTestCase {
 
     /// The room is open, the reader a few lines up, anna's post on screen: what the SDK does with a
     /// block elsewhere (ios#609). Her post goes, comes back after the unblock, and the reader's line
-    /// stays where it was. The same in an open thread.
+    /// stays where it was. (At its end the room stays at the newest message, and the lines above a post
+    /// that goes come down: BlockPlaceUITests.) An open thread follows too.
     func testAnOpenRoomAndThreadFollowABlockElsewhereAndKeepThePlace() throws {
         let rig = try RedDotsRig(self, room: "Block Raum")
         let tester = try TestServer.signIn(1)
@@ -118,19 +119,24 @@ final class BlockElsewhereUITests: XCTestCase {
         try rig.member.readToNewest(in: rig.room)
         let app = rig.launch(inRoom: true)
         let hers = text(app, "Von Anna im Raum \(rig.stamp)")
-        for _ in 0..<8 where !hers.isHittable { app.swipeDown(); sleep(1) }
-        XCTAssertTrue(hers.isHittable, "her post is not on screen")
         let line = text(app, "Zeile 28 \(rig.stamp)")
+        XCTAssertTrue(line.waitUntilHittable(timeout: 60), "the room did not open at its end")
+        // Her post shows there already. Up from the end, and not so far that it leaves the screen.
+        let finger = line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        finger.press(forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: 200)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(app.buttons["room.jumpToEnd"].waitForExistence(timeout: 10), "the reader is still at the end")
+        sleep(1)
+        XCTAssertTrue(hers.isHittable, "her post is not on screen")
         let before = line.frame.minY
 
         try block(rig, true)
         XCTAssertTrue(waitUntil(timeout: 30) { !hers.exists }, "her post stays in the open room after a block elsewhere")
         shot(app, "block-elsewhere-room-blocked")
         XCTAssertTrue(line.exists, "the reader's line is gone")
-        XCTAssertEqual(line.frame.minY, before, accuracy: 60, "the reader's place moved with the block")
+        XCTAssertEqual(line.frame.minY, before, accuracy: 4, "the reader's place moved with the block")
         try block(rig, false)
         XCTAssertTrue(hers.waitForExistence(timeout: 30), "her post does not come back after the unblock")
-        XCTAssertEqual(line.frame.minY, before, accuracy: 60, "the reader's place moved with the unblock")
+        XCTAssertEqual(line.frame.minY, before, accuracy: 4, "the reader's place moved with the unblock")
 
         // The thread, open on her reply.
         let card = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row'")).firstMatch
