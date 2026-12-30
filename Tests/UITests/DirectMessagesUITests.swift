@@ -294,6 +294,39 @@ final class DirectMessagesUITests: DirectMessagesTestCase {
         XCTAssertTrue(waitUntil(timeout: 30) { rows.count == 0 }, "a muted conversation is in \"Für dich\"")
     }
 
+    /// Blocked on another device while the app was closed, with a message unread. After the restart there
+    /// is no number at any moment, whatever a slow connection brings first (ios#625).
+    func testSomeoneBlockedHasNoNumberWhenTheCountsComeFirst() throws {
+        try checkNoNumberAfterABlock(late: "/v3/notifications", first: "/v3/sync?timeout=0")
+    }
+
+    func testSomeoneBlockedHasNoNumberWhenTheListComesFirst() throws {
+        try checkNoNumberAfterABlock(late: "/v3/sync?timeout=0", first: "/v3/notifications")
+    }
+
+    private func checkNoNumberAfterABlock(late: String, first: String) throws {
+        let stage = try stage(), member = stage.rig.member
+        let room = try stage.stub.haveConversation(text)
+        var app = launch(stage)
+        showDirekt(app)
+        try stage.rig.anna.send("Vorher \(stage.rig.stamp)", in: room)
+        expectBadges(app, "foryou=1 icon=1 direct=1", "before")
+        app.terminate()
+        try member.setAccountData("m.ignored_user_list", ["ignored_users": [stage.rig.anna.userID: [String: Any]()]])
+
+        // The device learns of the block with the sync, which is late too.
+        for part in ["simplified_msc3575/sync", late] { stage.proxy.delay(part, by: 8) }
+        for part in [first, late] { stage.proxy.count(part) }
+        app = launch(stage)
+        var seen: Set<String> = []
+        let end = Date.now + 35
+        while Date.now < end { seen.insert(badges(app)) }
+        stage.proxy.restore()
+        XCTAssertTrue(seen.contains("foryou=0 icon=0"), "no numbers to look at: \(seen.sorted())")
+        XCTAssertTrue(seen.isSubset(of: ["", "foryou=0 icon=0"]), "a number from someone blocked: \(seen.sorted())")
+        for part in [first, late] { XCTAssertGreaterThan(stage.proxy.counts(of: part), 0, "\(part) was never asked") }
+    }
+
     /// Stumm reads what there is, then nothing: no number, no dot, also when a message names the member.
     func testAMutedConversationSaysNothing() throws {
         let stage = try stage()
