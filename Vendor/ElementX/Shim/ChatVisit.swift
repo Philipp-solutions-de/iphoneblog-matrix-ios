@@ -1127,7 +1127,7 @@ struct ChatTimelineButtons: View {
             VStack {
                 // While it looks or loads, also once the place is known: the reader sees that it works on it (ios#626).
                 if isSearching || visits.visits[place]?.rule.arrival == .fallback
-                    && news.opening(roomID: place.roomID, root: place.root) != .end {
+                    && news.sureOpening(roomID: place.roomID, root: place.root) != .end {
                     pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew", isBusy: isSearching) { goToFirstNew(place) }
                         .disabled(isSearching)
                 } else if isAtEnd, place.root == nil, count == 0, case let threads = news.threadsWithNews(roomID: place.roomID),

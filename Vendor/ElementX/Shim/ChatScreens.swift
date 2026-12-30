@@ -397,7 +397,7 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
             let answer = await ChatReadStart.late(client: client.client, roomID: place.roomID, ownUserID: client.userID,
                                                   within: ChatReadStart.lateLimit - ChatReadStart.patience)
             guard let self, !Task.isCancelled else { return }
-            let late = ChatReadStart.late(answer: answer, known: ChatNewsStore.shared.opening(roomID: place.roomID, root: nil),
+            let late = ChatReadStart.late(answer: answer, known: ChatNewsStore.shared.sureOpening(roomID: place.roomID, root: nil),
                                           mayMove: mayMoveLate, isShown: { ChatVisits.shared.shows[place]?($0) == true })
             switch late {
             case .stays: break
