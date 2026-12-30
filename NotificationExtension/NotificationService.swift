@@ -24,7 +24,7 @@ final class NotificationService: UNNotificationServiceExtension {
         let userInfo = request.content.userInfo
         // The server's count on the icon: the push carries it as `unread_count`, and without
         // this the icon stayed as it was until the app was opened (PushBadge, ios#373).
-        if let badge = PushBadge.badge(from: userInfo) { content.badge = badge }
+        if let badge = PushBadge.badge(from: userInfo, blockedUnread: SharedStorage.blockedUnread) { content.badge = badge }
         #if DIRECT_MESSAGES
         if PushActions.isRequest(userInfo) { return fillRequest(content, from: request.content) }
         #endif

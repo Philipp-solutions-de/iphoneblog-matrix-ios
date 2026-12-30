@@ -37,6 +37,13 @@ struct ForYouSteps: Equatable {
         return counts
     }
 
+    /// What the server still counts in conversations with someone blocked: a block on a slow connection
+    /// goes out before the reading does, and afterwards the server refuses it (ios#624).
+    func blockedUnread(_ all: ReadPushCounts.Counts) -> Int {
+        let inRooms = all.rooms.reduce(0) { $0 + (blocked.contains($1.key) ? $1.value : 0) }
+        return all.threads.reduce(inRooms) { $0 + (blocked.contains($1.key.roomID) ? $1.value : 0) }
+    }
+
     /// The notifications Für dich lists.
     func listed(_ notifications: [MentionsModel.Mention]) -> [MentionsModel.Mention] {
         notifications.filter {

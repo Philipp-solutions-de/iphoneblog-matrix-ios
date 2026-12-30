@@ -16,6 +16,13 @@ final class PushBadgeTests: XCTestCase {
         XCTAssertEqual(PushBadge.badge(from: ["unread_count": 0]), 0, "zero clears the icon")
     }
 
+    /// Blocked on a slow connection: the server goes on counting what was unread there (ios#624).
+    func testAPushLeavesOutWhatOnlyTheServerCounts() {
+        XCTAssertEqual(PushBadge.badge(from: ["unread_count": 3], blockedUnread: 2), 1)
+        XCTAssertEqual(PushBadge.badge(from: ["unread_count": 1], blockedUnread: 2), 0, "read on another device meanwhile")
+        XCTAssertNil(PushBadge.badge(from: [:], blockedUnread: 2))
+    }
+
     func testAPushWithoutACountLeavesTheIconAlone() {
         XCTAssertNil(PushBadge.badge(from: ["room_id": "!room:example.org", "event_id": "$event"]))
         XCTAssertNil(PushBadge.badge(from: ["unread_count": -1]))

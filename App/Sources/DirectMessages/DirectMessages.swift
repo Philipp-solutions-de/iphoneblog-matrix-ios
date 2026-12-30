@@ -536,6 +536,7 @@ final class DirectMessages: ObservableObject {
     static func forget(userID: String) {
         Kept.forget(userID: userID)
         SharedStorage.conversations = []
+        SharedStorage.blockedUnread = 0
     }
 
     /// The last answer for this account, for a start without a network. Gone at sign-out.
