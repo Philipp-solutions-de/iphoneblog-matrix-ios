@@ -593,9 +593,9 @@ enum CardEdge {
     static let side: CGFloat = 16
 }
 
-/// The line at the top of a page on such a card: the way back, the title, the page's own buttons. One for
-/// a thread, a conversation and a request, so that their buttons stand in one place, whole in the card
-/// (hub#254).
+/// The line at the top of a page on such a card (PageHeader): the way back, the title, the page's own
+/// buttons. One for a thread, a conversation and a request, so that their buttons stand in one place,
+/// whole in the card, and the messages fade out below it without a line (hub#254).
 struct CardHeader<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
@@ -606,27 +606,6 @@ struct CardHeader<Content: View>: View {
             .padding(.top, CardEdge.top)
             .padding(.bottom, 4)
             .background(Theme.background)
-    }
-}
-
-/// A page with a CardHeader at the top of a card. It begins at the card's top edge; CardChat, for messages
-/// that run up to that edge, begins above it and cut a header's buttons off (hub#254).
-struct CardPage<Header: View>: ViewModifier {
-    /// What the card around it lifts its content by (WideCard.barLift).
-    var cardLift: CGFloat = 0
-    /// Over a list: a swipe from the card's left edge leads back to it.
-    var goesBack = true
-    @ViewBuilder let header: () -> Header
-
-    func body(content: Content) -> some View {
-        VStack(spacing: 0) {
-            CardHeader(content: header)
-            content
-        }
-        .toolbar(.hidden, for: .navigationBar)
-        .background(Theme.background)
-        .background { if goesBack { InteractiveBackSwipe() } }
-        .padding(.top, cardLift)
     }
 }
 

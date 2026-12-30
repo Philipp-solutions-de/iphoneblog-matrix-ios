@@ -178,9 +178,14 @@ struct PageBackButton: View {
 
 /// The header in the page instead of the navigation bar (#330): the bar hidden, the header on
 /// top of the page, and the system's back swipe turned on again (SwiftUI turns it off with the
-/// bar).
-private struct PageHeader<Header: View>: ViewModifier {
-    let on: Bool
+/// bar). On an iPad card it begins at the card's top edge; CardChat, for messages that run up to that
+/// edge, begins above it and cut a header's buttons off (hub#254).
+struct PageHeader<Header: View>: ViewModifier {
+    var on = true
+    /// What the card around it lifts its content by (WideCard.barLift).
+    var cardLift: CGFloat = 0
+    /// A list beside the page has no way back in it, and no swipe.
+    var goesBack = true
     @ViewBuilder let header: () -> Header
 
     func body(content: Content) -> some View {
@@ -188,7 +193,8 @@ private struct PageHeader<Header: View>: ViewModifier {
             content
                 .toolbar(.hidden, for: .navigationBar)
                 .safeAreaInset(edge: .top, spacing: 0) { header() }
-                .background(InteractiveBackSwipe())
+                .background { if goesBack { InteractiveBackSwipe() } }
+                .padding(.top, cardLift)
         } else {
             content
         }

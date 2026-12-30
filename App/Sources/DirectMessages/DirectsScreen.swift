@@ -57,14 +57,17 @@ extension View {
     /// bar, above the content, with the way back.
     @ViewBuilder func directTitle(_ title: String, wide: Bool) -> some View {
         if wide {
-            modifier(CardPage {
-                PageBackButton(id: "direct.back")
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity)
-                // As wide as the way back: the title stands in the card's middle.
-                Color.clear.frame(width: 44, height: 1)
-            })
+            background(Theme.background)
+                .modifier(PageHeader {
+                    CardHeader {
+                        PageBackButton(id: "direct.back")
+                        Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                            .accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity)
+                        // As wide as the way back: the title stands in the card's middle.
+                        Color.clear.frame(width: 44, height: 1)
+                    }
+                })
         } else {
             navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         }
