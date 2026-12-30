@@ -49,14 +49,17 @@ final class SentFilesUITests: NewestMessageTestCase {
         for kind in kinds {
             goUp(app)
             UIPasteboard.general.items = [kind.item]
-            let composer = app.textViews["room-message_composer"].firstMatch
+            // On a wide iPad the thread's room stands at its left, with a field and a Senden of its own.
+            let threads = app.textViews["Antworten…"].firstMatch
+            let composer = RedDotsRig.isPad && threads.exists ? threads : app.textViews["room-message_composer"].firstMatch
             composer.press(forDuration: 1.2)
             let paste = app.menuItems.matching(NSPredicate(format: "label IN %@", ["Einsetzen", "Paste"])).firstMatch
             XCTAssertTrue(paste.waitForExistence(timeout: 10), "\(kind.name): no paste in the composer's menu")
             paste.tap()
             XCTAssertTrue(app.buttons["composer.attachment"].firstMatch.waitForExistence(timeout: 60), "\(kind.name): not in the strip")
             XCTAssertTrue(app.buttons["room.jumpToEnd"].exists, "\(kind.name): the list is at its end before Senden")
-            app.buttons["room-send_button"].firstMatch.tap()
+            let send = app.buttons.matching(identifier: "room-send_button")
+            (send.allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX } ?? send.firstMatch).tap()
             try checkSent(app, &room, kind.msgtype, kind.name)
         }
     }

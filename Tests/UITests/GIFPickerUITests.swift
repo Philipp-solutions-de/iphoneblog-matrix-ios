@@ -34,10 +34,20 @@ final class GIFPickerUITests: XCTestCase {
         let me = try TestServer.signIn(1)
         defer { me.signOut() }
         let room = try XCTUnwrap(env["IPHONEBLOG_TEST_CHANNEL_ROOM"])
-        let root = try me.send("GIF-Thread \(Int.random(in: 1000...9999))", in: room)
+        let words = "GIF-Thread \(Int.random(in: 1000...9999))"
+        let root = try me.send(words, in: room)
+        try me.send("Antwort", in: room, thread: root)
         let mxc = try gifLibrary(me, tagged: ["facepalm"], untagged: false)
 
         let app = launch(["IPHONEBLOG_START_THREAD": "\(room)|\(root)"])
+        if RedDotsRig.isPad {
+            // The wide window starts in the thread's room; its card there opens the thread beside it.
+            let says = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", words, words)
+            let card = app.cells.containing(says).buttons["thread-row"].firstMatch
+            XCTAssertTrue(card.waitUntilHittable(timeout: 120), "no card of the thread in the room")
+            card.tap()
+        }
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the thread did not open")
         openGIFPicker(app)
         XCTAssertTrue(app.buttons["GIF: facepalm"].waitForExistence(timeout: 20), "no GIF in the picker")
         app.buttons["GIF: facepalm"].tap()
@@ -169,8 +179,11 @@ extension XCTestCase {
         return mxc
     }
 
+    /// The + of the thread where one is open: on a wide iPad it stands at the right of its room, with a + of its own.
     func openGIFPicker(_ app: XCUIApplication) {
-        let plus = app.buttons["composer_toolbar-open_compose_options"]
+        let all = app.buttons.matching(identifier: "composer_toolbar-open_compose_options")
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 10), "no + beside the input field")
+        let plus = all.allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX } ?? all.firstMatch
         // The library's entry needs the #one rooms loaded; the menu is built when it opens.
         let entry = app.buttons["room-attachment_picker_gif_library"]
         for _ in 0..<5 {
