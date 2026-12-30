@@ -609,8 +609,10 @@ jobs:
       # job summary and the run's page then say per test "red alone", "unsteady" or, for a test that
       # started and gave no result, "aborted, no result". The red
       # step above keeps the job red either way; what may pass is the release gate's decision.
+      # In a green job too: a test that passed only on its second try is named there and not run
+      # again (#589), or nobody would see it.
       - name: Red tests, once more alone
-        if: ${{ !cancelled() && (steps.unit.outcome == 'failure' || steps.unit-rest.outcome == 'failure' || steps.ui.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.unit.outcome != 'skipped' || steps.unit-rest.outcome != 'skipped' || steps.ui.outcome != 'skipped') }}
         timeout-minutes: 30
         run: |
           set -a; . build/test-homeserver.env; set +a
@@ -649,9 +651,10 @@ jobs:
         run: scripts/mac-runner/shutdown-simulator.sh
 
       # Every screenshot of each failed test, from the result bundle: the Mac's bundles sit in
-      # the walled-off `ci` home, so the artifact is the only way to see them.
+      # the walled-off `ci` home, so the artifact is the only way to see them. In a green job too,
+      # for a test whose first try failed (#589).
       - name: Failure screenshots
-        if: failure()
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: scripts/failure-shots.sh build/ui.xcresult build/shots || echo "no failure screenshots exported"
 

@@ -180,6 +180,9 @@ red runs alone (`UNIT_ONLY` or `UI_ONLY`, into `build/alone-<n>.log`, the first 
 `ui.xcresult` stay) and is then "red alone" or "unsteady (green alone)". At most five a job. The
 verdicts go into the job summary, an annotation each, and `build/red-alone.txt` in the logs
 artifact. The job stays red either way; what may pass is the release gate's decision (#638).
+The step runs in a green job too: a test that passed only in xcodebuild's own retry is named there
+("unsteady (green in the retry)") and not run again, and "Failure screenshots" keeps the pictures of
+its failed try (#589).
 
 **A golden simulator per runner.** Each test step starts on a clone of "<DEVICE_NAME>
 (golden)": erased, booted once, the keyboard tip off, the test photos in its library, shut down.
