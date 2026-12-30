@@ -3,7 +3,7 @@ import XCTest
 /// The iPad's cards have no navigation bar: what a page needs at its top stands in the page. On every
 /// card its round buttons stand in one place, whole in the card, in one size and with the same glass
 /// (hub#254): a conversation, a request, the list with "Neue Nachricht", a thread over its room and
-/// beside it.
+/// beside it. A conversation's header is a thread's: no line under it, the messages fade out there.
 final class CardHeaderUITests: DirectMessagesTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -19,14 +19,24 @@ final class CardHeaderUITests: DirectMessagesTestCase {
     func testUprightWithTheLargestText() throws { try walk(.portrait, "dark", size: "UICTContentSizeCategoryAccessibilityXXXL") }
     func testSidewaysWithTheLargestText() throws { try walk(.landscapeLeft, "dark", size: "UICTContentSizeCategoryAccessibilityXXXL") }
 
+    /// The glass is another one then; the fade is drawn, not see-through, and stays (hub#251).
+    func testWithReduceTransparency() throws {
+        addTeardownBlock { @MainActor in try ReduceTransparencyUITests.reduceTransparency(false) }
+        try ReduceTransparencyUITests.reduceTransparency(true)
+        try walk(.landscapeLeft, "light", more: "-transparenz-reduziert")
+        try walk(.portrait, "dark", more: "-transparenz-reduziert")
+    }
+
     // MARK: The way through the cards
 
-    private func walk(_ side: UIDeviceOrientation, _ look: String, size: String? = nil) throws {
+    private func walk(_ side: UIDeviceOrientation, _ look: String, size: String? = nil, more: String = "") throws {
         let rig = try RedDotsRig(self, room: "Direkt")
         let root = try rig.anna.send("Wer war schon einmal dort?", in: rig.room)
-        let reply = try rig.anna.send("Ich, im Sommer.", in: rig.room, thread: root)
+        // More than fits: at the end the messages run out under the header.
+        let lines = (1...30).map { "Zeile \($0), lang genug, dass unter dem Kopf in jedem Fall etwas steht, was dort verlaufen kann" }
+        let replies = try lines.map { try rig.anna.send($0, in: rig.room, thread: root) }
         try rig.member.readToNewest(in: rig.room)
-        try rig.member.readReceipt(reply, in: rig.room, thread: root)
+        try rig.member.readReceipt(replies[replies.count - 1], in: rig.room, thread: root)
         let proxy = try CuttableProxy(to: rig.member.base)
         addTeardownBlock { proxy.stop() }
         let stub = DirectMessagesStub(rig)
@@ -34,10 +44,12 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         MemberSearchStub(rig.member, .on).attach(to: proxy)
         let room = try stub.haveConversation("Magst du mir von deinem Garten erzählen?")
         try stub.ask("Und noch eine Frage?")
+        for line in lines { try rig.anna.send(line, in: room) }
+        try rig.member.readToNewest(in: room, isPrivate: true)
         try rig.anna.send("Gern, er ist gerade voller Tomaten.", in: room)
 
         XCUIDevice.shared.orientation = side
-        let name = "card-\(side.isLandscape ? "quer" : "hoch")-\(look == "dark" ? "dunkel" : "hell")\(size == nil ? "" : "-groesste-schrift")"
+        let name = "card-\(side.isLandscape ? "quer" : "hoch")-\(look == "dark" ? "dunkel" : "hell")\(size == nil ? "" : "-groesste-schrift")\(more)"
         let place = ["IPHONEBLOG_EXPOSE_BADGES": "1", "IPHONEBLOG_APPEARANCE": look], isDark = look == "dark"
         let arguments = size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []
         var app = rig.launch(through: proxy, extra: place, arguments: arguments)
@@ -56,7 +68,7 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         XCTAssertTrue(waitUntil(timeout: 20) { self.find(app, "conversations.row").isHittable }, "the way back does not lead to the list")
         find(app, "conversations.row").tap()
         XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 30), "the conversation does not open")
-        check(app, "\(name)-gespraech", left: app.buttons["direct.back"], right: [app.buttons["conversation.menu"]], isDark)
+        check(app, "\(name)-gespraech", left: app.buttons["direct.back"], right: [app.buttons["conversation.menu"]], isDark, fades: true)
 
         // "Für dich" has its list beside it: no way back there.
         openForYou(app)
@@ -64,7 +76,7 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 30), "the conversation is not in \"Für dich\"")
         entry.tap()
         XCTAssertTrue(waitUntil(timeout: 30) { self.find(app, "conversation.title").isHittable }, "the conversation does not open in \"Für dich\"")
-        check(app, "\(name)-fuer-dich", right: [app.buttons["conversation.menu"]], isDark)
+        check(app, "\(name)-fuer-dich", right: [app.buttons["conversation.menu"]], isDark, fades: true)
 
         // Its profile and "Neue Nachricht" are sheets with the system's bar; the conversation stays as it was.
         find(app, "conversation.title").tap()
@@ -80,9 +92,9 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         let menu = app.buttons["thread.menu"].firstMatch, close = app.buttons["Thread schließen"], back = app.buttons["thread.back"]
         XCTAssertTrue(waitUntil(timeout: 60) { menu.exists && (close.exists || back.exists) }, "the thread does not open")
         if close.exists {
-            check(app, "\(name)-thread-daneben", right: [menu, close], isDark)
+            check(app, "\(name)-thread-daneben", right: [menu, close], isDark, fades: true)
         } else {
-            check(app, "\(name)-thread", left: back, right: [menu], isDark)
+            check(app, "\(name)-thread", left: back, right: [menu], isDark, fades: true)
         }
     }
 
@@ -91,7 +103,8 @@ final class CardHeaderUITests: DirectMessagesTestCase {
     /// Each button: 44 by 44 points, its line in the middle 12 + 22 points below the card's top edge (the
     /// list's card beside it has the same), the outer ones 16 points clear of the sides. At the largest
     /// text a thread's two lines are higher than the buttons, which then stand in the middle beside them.
-    private func check(_ app: XCUIApplication, _ name: String, left: XCUIElement? = nil, right: [XCUIElement] = [], _ isDark: Bool) {
+    private func check(_ app: XCUIApplication, _ name: String, left: XCUIElement? = nil, right: [XCUIElement] = [], _ isDark: Bool,
+                       fades: Bool = false) {
         let buttons = [left].compactMap(\.self) + right
         for button in buttons { XCTAssertTrue(button.waitForExistence(timeout: 20), "\(name): \(button) is missing") }
         sleep(2) // the page has slid in
@@ -117,9 +130,12 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         if left != nil { XCTAssertEqual(frames[0].minX - card.minX, 16, accuracy: 1, seen) }
         if !right.isEmpty, let last = frames.last { XCTAssertEqual(card.maxX - last.maxX, 16, accuracy: 1, seen) }
 
+        guard let pixels = Pixels(shot.image, width: window.width) else { return XCTFail("\(name): no picture") }
+        // (At the largest text the thread's title reaches further down than its buttons.)
+        if fades, !(name.contains("groesste-schrift") && name.contains("thread")), let bottom = frames.map(\.maxY).max() { checkFade(pixels, card, below: bottom, name) }
         // In the dark the glass is lighter than the card. Looked at between the sign and the rim, above
         // and below, on the card itself as well.
-        guard isDark, let pixels = Pixels(shot.image, width: window.width) else { return }
+        guard isDark else { return }
         for (button, frame) in zip(buttons, frames) {
             let ground = pixels.light(CGPoint(x: frame.midX, y: frame.maxY + 3))
             for y in [frame.midY - 15, frame.midY + 15] {
@@ -127,6 +143,22 @@ final class CardHeaderUITests: DirectMessagesTestCase {
                 XCTAssertGreaterThan(glass - ground, 0.03, "\(name): \(button.identifier) has no round glass (\(glass) on \(ground)); \(seen)")
             }
         }
+    }
+
+    /// Below the header, which ends 4 points under its buttons: no line from side to side, the messages
+    /// all but gone in the first points and whole after the 40 points of the fade.
+    private func checkFade(_ pixels: Pixels, _ card: CGRect, below bottom: CGFloat, _ name: String) {
+        let ground = pixels.light(CGPoint(x: card.minX + 6, y: bottom + 2))
+        func strongest(_ from: CGFloat, _ to: CGFloat, _ columns: StrideTo<CGFloat>) -> Double {
+            stride(from: from, to: to, by: 0.5).flatMap { y in columns.map { abs(pixels.light(CGPoint(x: $0, y: y)) - ground) } }.max() ?? 0
+        }
+        let margin = strongest(bottom + 1, bottom + 24, stride(from: card.minX + 4, to: card.minX + 10, by: 1))
+        XCTAssertLessThan(margin, 0.02, "\(name): a line under the header")
+        let text = stride(from: card.minX + 70, to: card.maxX - 40, by: 0.5)
+        let top = strongest(bottom + 4, bottom + 12, text), whole = strongest(bottom + 48, bottom + 170, text)
+        XCTContext.runActivity(named: "hub254 \(name): fade \(top) of \(whole), margin \(margin)") { _ in }
+        XCTAssertGreaterThan(whole, 0.5, "\(name): the messages below the fade cannot be read")
+        XCTAssertLessThan(top, whole * 0.4, "\(name): the messages do not fade out under the header")
     }
 
     /// A screenshot's pixels by the window's points. The picture of an iPad on its side is drawn upright first.
