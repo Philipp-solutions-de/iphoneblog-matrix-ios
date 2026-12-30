@@ -38,6 +38,18 @@ final class RowTraceTests: XCTestCase {
         XCTAssertEqual(furthest([picture(0, 60)], until: 9000), 0)
     }
 
+    /// Rows that have come to rest and then vanish for a moment, or slide: every such picture is named.
+    func testTheRowsThatDoNotStayAreNamed() throws {
+        let rest = picture(1000, 340)
+        XCTAssertEqual(RowTrace.unrest(of: ["$1", "$5"], in: [picture(900, 200), rest, picture(9000, 341)].joined(separator: "\n")), [])
+        XCTAssertEqual(RowTrace.unrest(of: ["$1", "$5"], in: [picture(900, 200), rest].joined(separator: "\n")), [], "it ends at rest")
+        XCTAssertEqual(RowTrace.unrest(of: ["$1", "$5"], in: [rest, "1100 1", picture(1200, 340), "2000 1\t$5 500 540"].joined(separator: "\n")),
+                       ["2000: $1 is gone"], "before they rest nothing counts")
+        XCTAssertEqual(RowTrace.unrest(of: ["$1"], in: [rest, picture(2000, 355), picture(2100, 340)].joined(separator: "\n")), ["2000: $1 by 15"])
+        XCTAssertEqual(RowTrace.unrest(of: ["$1"], in: [rest, picture(2000, 355)].joined(separator: "\n"), until: 1900), [])
+        XCTAssertNil(RowTrace.unrest(of: ["$1", "$99"], in: [rest, picture(9000, 340)].joined(separator: "\n")))
+    }
+
     /// Where a row is now: the last picture of each list counts, and a list that is gone has none.
     func testThePlaceNow() {
         let text = "1 1\t$a 100 140\t$b 140 180\n2 2\t$c 10 50\n3 1\t$b 200 240\n4 2"

@@ -70,6 +70,49 @@ struct RowTrace {
         return furthest
     }
 
+    /// Whether these rows of one list stayed once they had rested in their places together: each picture after
+    /// that in which one of them is gone or stands elsewhere, in words. Nil: they never rested together.
+    /// - Parameters:
+    ///   - since: from this time on, in milliseconds since 1970.
+    ///   - rest: how long they have to rest first.
+    ///   - within: so far a row may move.
+    func unrest(of rows: [String], since: Int = 0, until end: Int = .max, rest: Int = 300, within: Double = 2) -> [String]? {
+        Self.unrest(of: rows, in: (try? String(contentsOfFile: path, encoding: .utf8)) ?? "", since: since, until: end, rest: rest, within: within)
+    }
+
+    static func unrest(of rows: [String], in text: String, since: Int = 0, until end: Int = .max, rest: Int = 300, within: Double = 2) -> [String]? {
+        /// Where they have rested in each list, or since when they stand where they do now.
+        var rested: [Substring: [Double]] = [:], standing: [Substring: (since: Int, tops: [Double])] = [:], found: [String] = []
+        var list: Substring?
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "\t"), head = parts[0].split(separator: " ")
+            guard head.count == 2, let time = Int(head[0]) else { continue }
+            if let at = standing[head[1]], rested[head[1]] == nil, min(time, end) - max(at.since, since) >= rest {
+                (rested[head[1]], list) = (at.tops, head[1])
+            }
+            guard time <= end else { break }
+            var tops: [String: Double] = [:]
+            for part in parts.dropFirst() {
+                let row = part.split(separator: " ")
+                if row.count == 3, let top = Double(row[1]) { tops[String(row[0])] = top }
+            }
+            if let places = rested[head[1]] {
+                let moved = zip(rows, places).compactMap { row, place in
+                    tops[row].map { abs($0 - place) > within ? "\(row) by \(Int($0 - place))" : nil } ?? "\(row) is gone"
+                }
+                if !moved.isEmpty { found.append("\(time): \(moved.joined(separator: ", "))") }
+                continue
+            }
+            let now = rows.compactMap { tops[$0] }
+            guard now.count == rows.count else { standing[head[1]] = nil; continue }
+            if let at = standing[head[1]], zip(at.tops, now).allSatisfy({ abs($0 - $1) <= 1 }) { continue }
+            standing[head[1]] = (time, now)
+        }
+        // The trace ends while they stand still.
+        if list == nil, standing.values.contains(where: { $0.since < end }) { return [] }
+        return list == nil ? nil : found
+    }
+
     /// Every picture of a list until the next one: the rows in view, and since when each has not moved.
     private static func rests(in text: String, from top: CGFloat, to bottom: CGFloat, until end: Int, _ body: (_ rows: [String: Int], _ time: Int) -> Void) {
         var resting: [Substring: [String: (since: Int, place: Double)]] = [:]

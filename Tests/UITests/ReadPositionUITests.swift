@@ -42,6 +42,42 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["room.jumpToEnd"].exists, "a jump button with nothing unread")
     }
 
+    /// A large iPad shows more than the newest 20 messages, which is all the live timeline holds after a start.
+    /// It takes over at the end of the timeline the room opened on (ios#569), and no frame lacks a message that
+    /// was on screen (ios#612). That it has taken over shows a message that comes in afterwards.
+    func testTheLiveTimelineTakesOverWithoutAGap() throws {
+        try XCTSkipUnless(RedDotsRig.isPad, "20 short messages fill an iPhone's screen")
+        let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
+        addTeardownBlock { me.signOut(); other.signOut() }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let room = try makeRoom("Wechsel \(stamp)", me: me, other: other)
+        var ids: [String] = []
+        for n in 1...40 { ids.append(try other.send("Lesen \(n) \(stamp)", in: room)) }
+        try me.readReceipt(ids[14], in: room, thread: nil)
+
+        let trace = RowTrace()
+        addTeardownBlock {
+            let rows = XCTAttachment(string: (try? String(contentsOfFile: trace.path, encoding: .utf8)) ?? "no trace")
+            (rows.name, rows.lifetime) = ("takeover-rows", .keepAlways)
+            self.add(rows)
+        }
+        let app = launch(room: room, more: ["IPHONEBLOG_ROW_TRACE": trace.path])
+        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the room did not open")
+        XCTAssertTrue(waitFor(30) { self.visible(app, "Lesen", 16, stamp) && self.visible(app, "Lesen", 40, stamp) },
+                      "the first unread message and the newest are not both on screen: \(shown(app, "Lesen", stamp))")
+        let first = try XCTUnwrap(topmost(app, "Lesen", stamp, strict: true))
+        XCTAssertLessThan(first, 20, "setup: the newest 20 fill this screen")
+        attach(app, "takeover-before")
+        sleep(12) // the takeover, and the older messages after it
+        let end = Int(Date().timeIntervalSince1970 * 1000)
+        let new = try other.send("Danach \(stamp)", in: room)
+        XCTAssertTrue(waitFor(30) { trace.place(of: new) != nil }, "the live timeline has not taken over: a new message does not come in")
+        attach(app, "takeover-after")
+
+        let unrest = try XCTUnwrap(trace.unrest(of: Array(ids[(first - 1)...]), until: end), "the messages never came to rest together: \(trace.lists())")
+        XCTAssertEqual(unrest, [], "messages on screen went away or moved")
+    }
+
     func testThreadOpensAtTheFirstUnreadReply() throws {
         let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); other.signOut() }
@@ -426,12 +462,12 @@ final class ReadPositionUITests: XCTestCase {
         ProcessInfo.processInfo.environment["IPHONEBLOG_SLOW_HOMESERVER"].map { ["IPHONEBLOG_HOMESERVER": $0] } ?? [:]
     }
 
-    private func launch(room: String, tab: String = "chat") -> XCUIApplication {
+    private func launch(room: String, tab: String = "chat", more: [String: String] = [:]) -> XCUIApplication {
         let app = TestApp.launch([
             "IPHONEBLOG_START_TAB": tab, "IPHONEBLOG_START_ROOM": room,
             // Other tests open rooms at the end; these test the start at the first unread message.
             "IPHONEBLOG_READ_START": "1",
-        ].merging(slowHomeserver) { $1 })
+        ].merging(slowHomeserver) { $1 }.merging(more) { $1 })
         return app
     }
 
