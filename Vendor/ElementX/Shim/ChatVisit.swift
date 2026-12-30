@@ -1122,10 +1122,9 @@ struct ChatTimelineButtons: View {
             let isAtEnd = !context.viewState.shouldShowScrollToBottomButton
             let count = news.newCount(roomID: place.roomID, root: place.root)
             VStack {
-                // While it looks or loads, also once the place is known: the reader sees that it works on it (ios#626).
-                if isSearching || visits.visits[place]?.rule.arrival == .fallback
-                    && news.opening(roomID: place.roomID, root: place.root) != .end {
-                    pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew", isBusy: isSearching) { goToFirstNew(place) }
+                if visits.visits[place]?.rule.arrival == .fallback,
+                   news.opening(roomID: place.roomID, root: place.root) != .end {
+                    pill("Zum ersten Neuen", icon: "arrow.up", id: "room.firstNew") { goToFirstNew(place) }
                         .disabled(isSearching)
                 } else if isAtEnd, place.root == nil, count == 0, case let threads = news.threadsWithNews(roomID: place.roomID),
                           let first = threads.first {
@@ -1153,14 +1152,9 @@ struct ChatTimelineButtons: View {
         }
     }
 
-    /// - Parameter isBusy: a spinner stands in the icon's place.
-    private func pill(_ title: String, icon: String, id: String, isBusy: Bool = false, action: @escaping () -> Void) -> some View {
+    private func pill(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label { Text(title) } icon: {
-                Image(systemName: icon)
-                    .opacity(isBusy ? 0 : 1)
-                    .overlay { if isBusy { ProgressView().controlSize(.small) } }
-            }
+            Label(title, systemImage: icon)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ChatKitStyle.current.colors.news)
                 .padding(.horizontal, 16)
@@ -1169,39 +1163,21 @@ struct ChatTimelineButtons: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue(isBusy ? "Lädt" : "")
         .accessibilityIdentifier(id)
         .transition(.opacity)
     }
-
-    /// So long at least a tap that finds nothing holds the button: tapping fast is no flood of requests.
-    private static let pause: Duration = .seconds(2)
 
     private func goToFirstNew(_ place: ChatNewsStore.Place) {
         guard !isSearching else { return }
         isSearching = true
         Task {
             defer { isSearching = false }
-            // What is missing is asked for at once, not only when the next try is due (ios#626).
-            let asked = Task { await news.askAgain(place) }
-            let pause = Task { try? await Task.sleep(for: Self.pause) }
-            guard var start = await ChatKitAccount.session?.start(of: place) else { return }
-            if start == .notFound {
-                // The request may take longer than a room waits to open; the button shows it until then.
-                await asked.value
-                _ = await pause.value
-                if case .firstNew(let eventID) = news.opening(roomID: place.roomID, root: place.root) { start = .at(eventID) }
-            }
-            // Found otherwise, or left, meanwhile.
-            guard visits.visits[place]?.rule.arrival == .fallback else { return }
+            guard let start = await ChatKitAccount.session?.start(of: place) else { return }
             switch start {
             case .at(let eventID):
                 _ = ChatReadStart.shared.start(eventID)
                 ChatVisits.shared.goes(place, to: eventID, as: .readPosition)
                 visits.ways[place]?(eventID)
-                // There, given up, or left. The room gives up after 20 s by itself (`gaveUp`).
-                for _ in 1...250 where visits.visits[place]?.rule.target == eventID { try? await Task.sleep(for: .milliseconds(100)) }
-                if visits.visits[place]?.rule.arrival == .fallback { _ = await pause.value }
             case .end: context.send(viewAction: .scrollToBottom)
             case .notFound: break // the button stays
             }

@@ -44,25 +44,6 @@ final class ApiBackoffTests: XCTestCase {
         XCTAssertLessThan(listAsked, 10, "the failing address itself is asked too often")
     }
 
-    /// "Zum ersten Neuen" (ios#626): the reader's tap sends one call though its address and everybody
-    /// wait, and only that one.
-    func testATapSendsOneCallThroughThePause() {
-        var pause = RequestPause()
-        for second in 0..<6 { pause.failed(list, at: start.addingTimeInterval(TimeInterval(second)), jitter: 1) }
-        pause.failed(counts, at: start.addingTimeInterval(5), jitter: 1)
-        let now = start.addingTimeInterval(6)
-        XCTAssertTrue(pause.isPaused(list, at: now) && pause.isPaused(counts, at: now), "void: nothing waits")
-        pause.letThrough(list)
-        XCTAssertFalse(pause.isPaused(list, at: now), "the tap's call waits")
-        XCTAssertTrue(pause.isPaused(counts, at: now), "the tap lets others through too")
-        pause.failed(list, at: now, jitter: 1)
-        XCTAssertTrue(pause.isPaused(list, at: now.addingTimeInterval(10)), "after the tap's call failed the next one goes through too")
-        pause.letThrough(list)
-        pause.answered(list)
-        pause.failed(list, at: now, jitter: 1)
-        XCTAssertTrue(pause.isPaused(list, at: now), "an answered tap lets a later call through")
-    }
-
     /// The same when two lists fail and the rest is well.
     func testTwoFailingAddressesDoNotHoldBackTheRestForLong() {
         var pause = RequestPause()

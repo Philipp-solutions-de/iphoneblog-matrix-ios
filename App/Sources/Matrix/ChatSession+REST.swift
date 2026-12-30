@@ -155,8 +155,6 @@ struct RequestPause: Equatable {
     private var troubles: [String: Trouble] = [:]
     /// Failed since the last answer from any address.
     private var unanswered: Set<String> = []
-    /// Asked for by the reader's tap: the next call goes out whatever waits (ios#626).
-    private var tapped: Set<String> = []
 
     /// How long the addresses that failed let the others go first.
     static let headStart: TimeInterval = 1
@@ -172,11 +170,7 @@ struct RequestPause: Equatable {
     func isPausedForRepeats(at now: Date = Date()) -> Bool { now < until.addingTimeInterval(Self.headStart) }
 
     /// This address waits, with everybody or by itself.
-    func isPaused(_ address: String, at now: Date = Date()) -> Bool { !tapped.contains(address) && now < end(for: address) }
-
-    /// The reader asks for it by a tap: one call to this address goes out at once. Its failure counts
-    /// as any other.
-    mutating func letThrough(_ address: String) { tapped.insert(address) }
+    func isPaused(_ address: String, at now: Date = Date()) -> Bool { now < end(for: address) }
 
     func end(for address: String) -> Date {
         guard let trouble = troubles[address] else { return until }
@@ -184,7 +178,6 @@ struct RequestPause: Equatable {
     }
 
     mutating func failed(_ address: String, isServerAway: Bool = true, at now: Date = Date(), jitter: Double = .random(in: 0.8...1.2)) {
-        tapped.remove(address)
         var trouble = troubles[address] ?? Trouble()
         trouble.failures += 1
         // Never longer than the doubling itself, which a caller that asks again waits too.
@@ -198,7 +191,6 @@ struct RequestPause: Equatable {
     }
 
     mutating func answered(_ address: String) {
-        tapped.remove(address)
         failures = 0
         troubles[address] = nil
         unanswered.remove(address)
