@@ -491,7 +491,9 @@ final class ReaderPlaceTests: XCTestCase {
 
     // MARK: Somebody is active
 
-    private func isGreen(_ red: UInt8, _ green: UInt8, _ blue: UInt8) -> Bool { green > 130 && red < 100 && blue < 130 && Int(green) - Int(blue) > 60 }
+    /// The dot's green has 88 (light) or 103 (dark) more green than blue. The Slack mark's has 57, and up to 66 at
+    /// its edges in this small picture, depending on where the row lies on the screen: that is no dot.
+    private func isGreen(_ red: UInt8, _ green: UInt8, _ blue: UInt8) -> Bool { green > 130 && red < 100 && blue < 130 && Int(green) - Int(blue) > 77 }
 
     /// How many points of the screen have the green of the dot.
     private func green() throws -> Int {
