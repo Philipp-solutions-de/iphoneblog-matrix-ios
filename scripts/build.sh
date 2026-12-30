@@ -384,6 +384,22 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         # UNIT_ONLY=AlleRuleTests (or Class/test) runs a part.
         unit_only=()
         [[ -n "${UNIT_ONLY:-}" ]] && unit_only+=(-only-testing:"AppTests/$UNIT_ONLY")
+        # UNIT_PART splits them at scripts/unit-not-on-helper.txt: "ours" runs the classes listed
+        # there, "helper" all the others. The two together are every unit test, each once.
+        case "${UNIT_PART:-}" in
+        "") ;;
+        ours|helper)
+            [[ -z "${UNIT_ONLY:-}" ]] || { echo "build.sh: UNIT_ONLY or UNIT_PART, not both" >&2; exit 1; }
+            part_flag=-only-testing; [[ "$UNIT_PART" == ours ]] || part_flag=-skip-testing
+            while read -r class; do
+                [[ -f "Tests/AppTests/$class.swift" ]] ||
+                    { echo "build.sh: scripts/unit-not-on-helper.txt names $class, which is not in Tests/AppTests" >&2; exit 1; }
+                unit_only+=("$part_flag:AppTests/$class")
+            done < <(grep -vE '^[[:space:]]*(#|$)' scripts/unit-not-on-helper.txt)
+            (( ${#unit_only[@]} > 0 )) || { echo "build.sh: scripts/unit-not-on-helper.txt names no class" >&2; exit 1; }
+            ;;
+        *) echo "build.sh: UNIT_PART is ours or helper" >&2; exit 1 ;;
+        esac
         # The checkout the unit tests read sources from (TestSwitchesTests): in CI the bundle may
         # come from another Mac, so #filePath can point at a checkout that is not here.
         export TEST_RUNNER_IPHONEBLOG_SOURCE_ROOT="$here"

@@ -83,7 +83,15 @@ slot_dir() {
     else echo "$base-$1"; fi
 }
 holder() { cat "$1/pid" 2>/dev/null; }
-started() { ps -o lstart= -p "$1" 2>/dev/null; }
+# When a process started, the same text for the same process whoever asks: a second answer that
+# differs makes a live holder look gone, and its slot is taken from it. On Linux from the kernel's
+# own count, because ps works the time out anew on each call and can be a second off
+# (test-simulator-slot.sh on GitHub's Ubuntu, red now and then since 2026-12-28). On a Mac from
+# ps, in the C locale: in a German one it writes "Mi. 30 Dez." for the same moment.
+started() {
+    if [[ -r "/proc/$1/stat" ]]; then sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d ' ' -f 20
+    else LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null; fi
+}
 # ps, not kill -0: kill -0 fails on another user's live process (CI's worker seen from a session).
 alive() { # slot directory
     local h s
