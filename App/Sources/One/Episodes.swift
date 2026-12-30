@@ -680,7 +680,7 @@ final class EpisodesModel: ObservableObject {
         gone = []
         trending = nil
         source.clearCache()
-        EpisodePlayers.shared.stopAll()
+        EpisodePlayers.shared.stopEpisodes()
         Self.onRefusal?()
     }
 

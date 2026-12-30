@@ -52,6 +52,32 @@ final class FailedSendUITests: XCTestCase {
         XCTAssertNil(try rig.anna.message(in: rig.room, containing: "Verworfen \(rig.stamp)", seconds: 1), "the removed message was sent")
     }
 
+    /// The hint in a room and in a thread, in light and dark, and with large text (ios#637).
+    func testPictures() throws {
+        let looks: [(name: String, style: String, size: String?)] = [("hell", "light", nil), ("dunkel", "dark", nil),
+                                                                     ("gross", "light", "UICTContentSizeCategoryAccessibilityXL")]
+        for (name, style, size) in looks {
+            for place in ["raum", "thread"] {
+                // A room for each: the refused message stays, and what is written after it in its room waits with it.
+                let rig = try RedDotsRig(self, room: "Abgelehnt \(place) \(name)")
+                let root = try rig.anna.send("Kommt jemand mit? \(rig.stamp)", in: rig.room)
+                try rig.anna.send("Ich bin dabei \(rig.stamp)", in: rig.room, thread: root)
+                let start = place == "raum" ? ["IPHONEBLOG_START_ROOM": rig.room] : ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)"]
+                let app = try launch(rig, start.merging(["IPHONEBLOG_APPEARANCE": style]) { $1 },
+                                     arguments: size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+                try refuseSending()
+                send("Ich auch, \(place) \(rig.stamp)", app)
+                try waitForRefusal()
+                let mark = failedMark(app)
+                XCTAssertTrue(mark.waitForExistence(timeout: 10), "a refused message looks sent")
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(mark.frame), "\(name), \(place): cut off, \(mark.frame)")
+                sleep(1)
+                attach(app, "failed-hint-\(RedDotsRig.isPad ? "ipad" : "iphone")-\(place)-\(name)")
+                app.terminate()
+            }
+        }
+    }
+
     /// The SDK keeps a room's messages in order: what is written after a refused message waits with
     /// it, and goes out once the refused one is sent again or removed.
     func testTheNextMessageGoesOutOnceTheRefusedOneIsRemoved() throws {
@@ -202,10 +228,12 @@ final class FailedSendUITests: XCTestCase {
     // MARK: - Helpers
 
     /// Fresh: the proxy is set when the app builds its client.
-    private func launch(_ rig: RedDotsRig, _ place: [String: String], through proxy: CuttableProxy? = nil) throws -> XCUIApplication {
+    private func launch(_ rig: RedDotsRig, _ place: [String: String], through proxy: CuttableProxy? = nil,
+                        arguments: [String] = []) throws -> XCUIApplication {
         try gate("open")
         try hasReadThePostingNotice(rig)
-        let app = rig.launch(through: proxy, extra: place.merging(["IPHONEBLOG_START_HUB": "", "IPHONEBLOG_MATRIX_HTTP_PROXY": fixture]) { $1 })
+        let app = rig.launch(through: proxy, extra: place.merging(["IPHONEBLOG_START_HUB": "", "IPHONEBLOG_MATRIX_HTTP_PROXY": fixture]) { $1 },
+                             arguments: arguments)
         if RedDotsRig.isPad, place["IPHONEBLOG_START_DISCUSSION"] != nil {
             // Signed in after its start, the wide window goes to the Mediathek once (Router.wide); the
             // discussion stays open in the Blog tab.

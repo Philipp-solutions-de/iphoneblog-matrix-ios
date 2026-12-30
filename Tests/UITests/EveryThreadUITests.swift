@@ -110,6 +110,12 @@ final class EveryThreadUITests: XCTestCase {
         let root = try rig.member.send("Mein Start \(rig.stamp)", in: rig.room)
         try rig.member.send("Antwort", in: rig.room, thread: root)
         let app = rig.launch(extra: ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)"])
+        if RedDotsRig.isPad {
+            // The wide window starts in the thread's room; its card there opens the thread.
+            let card = app.buttons.matching(identifier: "thread-row").firstMatch
+            XCTAssertTrue(card.waitUntilHittable(timeout: 120), "no card of the thread in the room")
+            card.tap()
+        }
         name("Reise \(rig.stamp)", in: app)
         XCTAssertTrue(waitUntil(timeout: 20) { self.isPinned(root, rig) }, "naming did not pin the thread")
         // Taken away by hand, a new name does not bring it back.
