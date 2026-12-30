@@ -57,10 +57,12 @@ final class FailedSendUITests: XCTestCase {
         let looks: [(name: String, style: String, size: String?)] = [("hell", "light", nil), ("dunkel", "dark", nil),
                                                                      ("gross", "light", "UICTContentSizeCategoryAccessibilityXL")]
         for (name, style, size) in looks {
-            let rig = try RedDotsRig(self, room: "Abgelehnt \(name)")
-            let root = try rig.anna.send("Kommt jemand mit? \(rig.stamp)", in: rig.room)
-            try rig.anna.send("Ich bin dabei \(rig.stamp)", in: rig.room, thread: root)
-            for (place, start) in [("raum", ["IPHONEBLOG_START_ROOM": rig.room]), ("thread", ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)"])] {
+            for place in ["raum", "thread"] {
+                // A room for each: the refused message stays, and what is written after it in its room waits with it.
+                let rig = try RedDotsRig(self, room: "Abgelehnt \(place) \(name)")
+                let root = try rig.anna.send("Kommt jemand mit? \(rig.stamp)", in: rig.room)
+                try rig.anna.send("Ich bin dabei \(rig.stamp)", in: rig.room, thread: root)
+                let start = place == "raum" ? ["IPHONEBLOG_START_ROOM": rig.room] : ["IPHONEBLOG_START_THREAD": "\(rig.room)|\(root)"]
                 let app = try launch(rig, start.merging(["IPHONEBLOG_APPEARANCE": style]) { $1 },
                                      arguments: size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
                 try refuseSending()
