@@ -126,17 +126,17 @@ upload "$gh"  "no status token: GitHub's Mac"              TESTFLIGHT_ON_MAC=on
 upload "$gh"  "API error: GitHub's Mac"                    TESTFLIGHT_ON_MAC=on STATUS_TOKEN=bad RUNNERS_JSON=
 testflight "$gh"  "both Macs offline"           EVENT_NAME=push RUNNERS_JSON="$tmp/both-off.json"
 shards "[$gh,$gh,$gh,$gh]"     "hosted run"               WHERE=hosted RUNNERS_JSON="$tmp/both-idle.json"
-shards "[$mbp,$studio,$any,$any]"  "both Macs idle"           WHERE=mac RUNNERS_JSON="$tmp/both-idle.json"
-shards "[$studio,$any,$any,$any]"  "MBP one busy: its slot is taken" WHERE=mac RUNNERS_JSON="$tmp/mbp-busy.json"
-shards "[$studio,$any,$any,$any]"  "MBP full, Studio idle"    WHERE=mac RUNNERS_JSON="$tmp/mbp-full.json"
-shards "[$studio,$any,$any,$any]"  "MBP offline, Studio idle" WHERE=mac RUNNERS_JSON="$tmp/mbp-off.json"
+shards "[$mbp,$any,$any,$any]"  "both Macs idle"           WHERE=mac RUNNERS_JSON="$tmp/both-idle.json"
+shards "[$any,$any,$any,$any]"  "MBP one busy: its slot is taken" WHERE=mac RUNNERS_JSON="$tmp/mbp-busy.json"
+shards "[$any,$any,$any,$any]"  "MBP full, Studio idle"    WHERE=mac RUNNERS_JSON="$tmp/mbp-full.json"
+shards "[$any,$any,$any,$any]"  "MBP offline, Studio idle" WHERE=mac RUNNERS_JSON="$tmp/mbp-off.json"
 shards "[$mbp,$any,$any,$any]"     "MBP idle, no Studio"      WHERE=mac RUNNERS_JSON="$tmp/mbp-only.json"
-shards "[$mbp,$any,$any,$any]"     "MBP idle, Studio offline (Game Mode)" WHERE=mac RUNNERS_JSON="$tmp/studio-off.json"
+shards "[$mbp,$any,$any,$any]"     "MBP idle, Studio in use (offline)" WHERE=mac RUNNERS_JSON="$tmp/studio-off.json"
 shards "[$any,$any,$any,$any]"     "both Macs busy"           WHERE=mac RUNNERS_JSON="$tmp/both-busy.json"
 shards "[$any,$any,$any,$any]"     "API error"                WHERE=mac STATUS_TOKEN=bad RUNNERS_JSON=
-shards "[$mbp,$studio,$any,$any]"  "full run as a list"       WHERE=mac SHARDS="[1, 2, 3, 4]" RUNNERS_JSON="$tmp/both-idle.json"
+shards "[$mbp,$any,$any,$any]"  "full run as a list"       WHERE=mac SHARDS="[1, 2, 3, 4]" RUNNERS_JSON="$tmp/both-idle.json"
 SHARD_NUMBERS="[1]" shards "[$mbp]"    "smoke, both idle"         WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/both-idle.json"
-SHARD_NUMBERS="[1]" shards "[$studio]" "smoke, MBP one busy"      WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-busy.json"
+SHARD_NUMBERS="[1]" shards "[$any]" "smoke, MBP one busy"      WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/mbp-busy.json"
 SHARD_NUMBERS="[1]" shards "[$any]"    "smoke, MBP one busy, Studio offline" WHERE=mac SHARDS="[1]" RUNNERS_JSON="$tmp/busy-off.json"
 SHARD_NUMBERS="[1]" shards "[$gh]"   "smoke, hosted"          WHERE=hosted SHARDS="[1]" RUNNERS_JSON="$tmp/both-idle.json"
 helper() { # expected `helper` (yes: an idle helper Mac takes unit tests), description, env...
@@ -159,7 +159,7 @@ helper ""  "helper busy"                          WHERE=mac HELPER=on TESTS=full
 helper ""  "helper offline"                       WHERE=mac HELPER=on TESTS=full EVENT_NAME=pull_request RUNNERS_JSON="$tmp/helper-off.json"
 helper ""  "names not helper-<6 hex>"             WHERE=mac HELPER=on TESTS=full EVENT_NAME=pull_request RUNNERS_JSON="$tmp/helper-fake.json"
 helper ""  "API error"                            WHERE=mac HELPER=on TESTS=full EVENT_NAME=pull_request STATUS_TOKEN=bad RUNNERS_JSON=
-shards "[$mbp,$studio,$any,$any]"    "a helper Mac takes no shard"             WHERE=mac HELPER=on TESTS=full EVENT_NAME=pull_request "$idle"
+shards "[$mbp,$any,$any,$any]"    "a helper Mac takes no shard"             WHERE=mac HELPER=on TESTS=full EVENT_NAME=pull_request "$idle"
 
 # **MACS_PAUSED** (Thorsten's switch, 2026-12-28): a paused Mac takes no job, and nothing goes to
 # the shared label, which would reach it too. Empty: as before (every check above).
@@ -168,8 +168,8 @@ shards "[$mbp,$mbp,$mbp,$mbp]"       "Studio paused, MBP busy: they wait for the
 shards "[$mbp,$mbp,$mbp,$mbp]"       "Studio paused, API error: still never the shared label" WHERE=mac MACS_PAUSED=mac-studio STATUS_TOKEN=bad RUNNERS_JSON=
 shards "[$studio,$studio,$studio,$studio]" "MBP paused: every shard to the Mac Studio" WHERE=mac MACS_PAUSED=mbp RUNNERS_JSON="$tmp/both-idle.json"
 shards "[$gh,$gh,$gh,$gh]"           "both paused: GitHub"                     WHERE=mac MACS_PAUSED="mbp,mac-studio" RUNNERS_JSON="$tmp/both-idle.json"
-shards "[$mbp,$studio,$any,$any]"    "MACS_PAUSED empty: as before"            WHERE=mac MACS_PAUSED= RUNNERS_JSON="$tmp/both-idle.json"
-shards "[$mbp,$studio,$any,$any]"    "an unknown Mac paused: as before"        WHERE=mac MACS_PAUSED=other RUNNERS_JSON="$tmp/both-idle.json"
+shards "[$mbp,$any,$any,$any]"    "MACS_PAUSED empty: as before"            WHERE=mac MACS_PAUSED= RUNNERS_JSON="$tmp/both-idle.json"
+shards "[$mbp,$any,$any,$any]"    "an unknown Mac paused: as before"        WHERE=mac MACS_PAUSED=other RUNNERS_JSON="$tmp/both-idle.json"
 SHARD_NUMBERS="[1]" shards "[$mbp]"  "smoke, Studio paused, MBP one busy: the MacBook Pro" WHERE=mac SHARDS="[1]" MACS_PAUSED=mac-studio RUNNERS_JSON="$tmp/mbp-busy.json"
 check mac "$mbp" "build, Studio paused, MBP busy: waits for the MacBook Pro" EVENT_NAME=push MACS_PAUSED=mac-studio RUNNERS_JSON="$tmp/mbp-full.json"
 check mac "$mbp" "build, Studio paused, MBP idle"                          EVENT_NAME=push MACS_PAUSED=mac-studio RUNNERS_JSON="$tmp/both-idle.json"

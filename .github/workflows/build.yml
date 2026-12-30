@@ -102,6 +102,7 @@ jobs:
       - name: Test the choice
         run: |
           scripts/mac-runner/test-pick-runner.sh
+          scripts/test-ci-requeue.sh
           scripts/mac-runner/test-helper-run.sh
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user --break-system-packages pyyaml
           scripts/mac-runner/test-helper-jobs.py
@@ -214,7 +215,11 @@ jobs:
   build:
     name: Build
     needs: pick
-    runs-on: ${{ fromJSON(needs.pick.outputs.runs-on) }}
+    # From the fourth attempt on the MacBook Pro: only a Mac somebody uses drops a job that often
+    # (docs/mac-runner.md, "A Mac in use"). The same for the shards.
+    runs-on: >-
+      ${{ fromJSON(github.run_attempt > 3 && contains(needs.pick.outputs.runs-on, 'macOS') &&
+      !contains(vars.MACS_PAUSED, 'mbp') && '["self-hosted","mbp"]' || needs.pick.outputs.runs-on) }}
     timeout-minutes: 60
     outputs:
       seconds: ${{ steps.took.outputs.seconds }}
@@ -411,7 +416,9 @@ jobs:
     # commit, so a pull request could merge on two tests of its author's choice.
     name: ${{ inputs.tests == 'only' && 'Named UI tests' || format('Tests ({0}/{1})', matrix.shard, needs.pick.outputs.of || '4') }}
     needs: [pick, build, shards]
-    runs-on: ${{ matrix.runs-on }}
+    runs-on: >-
+      ${{ github.run_attempt > 3 && contains(toJSON(matrix.runs-on), 'macOS') &&
+      !contains(vars.MACS_PAUSED, 'mbp') && fromJSON('["self-hosted","mbp"]') || matrix.runs-on }}
     # **The wait for the Mac's simulator slot does not count against the tests.** The runner's
     # hook takes the slot before the first step (docs/mac-runner.md, "Simulator slots"), and a
     # job's timeout-minutes counts from its start, the wait included: in v1.0.0-rc2 shard 4

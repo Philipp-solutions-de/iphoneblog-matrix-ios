@@ -32,6 +32,8 @@ jobs:
           sparse-checkout: scripts/mac-runner
       # Its own limit, below the job's: a hang ends red here, where the job's limit says "cancelled".
       - run: timeout 180 scripts/mac-runner/test-simulator-slot.sh
+      # Only while nobody uses the Mac (docs/mac-runner.md, "A Mac in use"), with fake system tools.
+      - run: timeout 120 scripts/mac-runner/test-studio-switch.sh
 
   online:
     name: Which Macs are online
