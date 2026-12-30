@@ -29,7 +29,7 @@ Patch names drop the `ElementX__Sources__` prefix and write `__` as `/`. 86 patc
 ## When Element X is updated
 
 Measured on 2026-12-24: our 78 patches (cut against release/26.11.0) tried on release/26.12.3, the
-newest release that day. It pins Matrix SDK 26.12.17; we use 26.12.11. "Fits" means only that
+newest release that day. It pins Matrix SDK 26.12.17; we used 26.12.11 then. "Fits" means only that
 the text applies: nothing was built or run.
 
 | Our patches | Count | What to do |
