@@ -335,8 +335,9 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
     ///   - firstNew: the oldest new post there is, on screen or above it.
     ///   - isWhole: the end `staysInSight`, and nothing is missing.
     ///   - lacksNothing: all that is new is in the list, from `firstNew` to its end.
+    ///   - isWriting: the list stays where it is, and what came stays new (ios#611).
     public mutating func look(rows: [Row], visible: ClosedRange<CGFloat>, newest: String?, firstNew: String? = nil, isWhole: Bool = false,
-                              lacksNothing: Bool = false) -> Look {
+                              lacksNothing: Bool = false, isWriting: Bool = false) -> Look {
         guard target == nil, !rows.isEmpty else { return Look() }
         let seen = Self.seen(rows, visible)
         let atEnd = newest != nil && seen.contains { $0 == newest }
@@ -381,8 +382,9 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         }
         // The list stood at its end and followed it: what lies above the screen came unseen.
         if atEnd, stood, isPlaceKnown || !isTouched, newest != readAtEnd, let firstNew, !seen.contains(firstNew) {
-            // A finger was on the list: it stays, and they stay new. "Zum ersten Neuen" shows the way (A5).
-            guard !isTouched else {
+            // A finger was on the list, or someone writes: it stays, and they stay new. "Zum ersten Neuen" shows
+            // the way (A5).
+            guard !isTouched, !isWriting else {
                 cannotTell()
                 return Look(seen: seen)
             }
@@ -395,7 +397,7 @@ public nonisolated struct ChatVisitRule: Equatable, Sendable {
         let isUnseen = isFirstLook && place == nil && (!atEnd || !wentToEnd(isWhole: isWhole))
         if !stood || !atEnd, !isTouched || isUnseen, !isAskedFor, isPlaceKnown, let firstNew, !rows.contains(where: { $0.id == firstNew }),
            place.map(seen.contains) != true {
-            guard atEnd, isUntouched else {
+            guard atEnd, isUntouched, !isWriting else {
                 cannotTell()
                 return Look(seen: seen)
             }
@@ -528,6 +530,8 @@ public final class ChatVisits: ObservableObject {
     let lineMoved = PassthroughSubject<ChatNewsStore.Place, Never>()
     /// How an open screen goes to one of its posts.
     var ways: [ChatNewsStore.Place: @MainActor (String) -> Void] = [:]
+    /// Whether someone writes there: the list does not go away by itself then (ios#611).
+    var writes: [ChatNewsStore.Place: @MainActor () -> Bool] = [:]
     /// Whether a post stands whole on the place's screen (ios#587: a late answer then moves nothing).
     var shows: [ChatNewsStore.Place: @MainActor (String) -> Bool?] = [:]
 
@@ -547,6 +551,7 @@ public final class ChatVisits: ObservableObject {
     func close(_ place: ChatNewsStore.Place) {
         visits[place] = nil
         ways[place] = nil
+        writes[place] = nil
         shows[place] = nil
     }
 
@@ -567,11 +572,12 @@ public final class ChatVisits: ObservableObject {
     /// "Zum ersten Neuen" does, while the reader has not touched it. Asked when it moves, not when
     /// the lookup began: a tap on the button meanwhile has already taken it there.
     /// - Parameter arrivals: how the list must have come where it stands for this to move it.
-    /// - Returns: false when the reader has the list; then it stays where they keep it.
+    /// - Returns: false when the reader has the list or writes; then it stays where they keep it.
     func goesLate(_ place: ChatNewsStore.Place, to eventID: String, from arrivals: [ChatNews.Arrival]) -> Bool {
         guard let visit = visits[place] else { return true }
         if visit.firstNew == eventID, visit.rule.arrival != .fallback { return true }
-        guard visit.rule.isUntouched, arrivals.contains(visit.rule.arrival), visit.failedByItself != eventID else { return false }
+        guard visit.rule.isUntouched, arrivals.contains(visit.rule.arrival), visit.failedByItself != eventID,
+              writes[place]?() != true else { return false }
         _ = ChatReadStart.shared.start(eventID)
         goes(place, to: eventID, as: .readPosition)
         visits[place]?.wentByItself = eventID
@@ -976,7 +982,7 @@ final class ChatVisit {
         let isWhole = isWhole(tableView, controller, place, endBottom: shown.first { $0.row.id == newest }?.row.bottom, visible: visible)
         guard let look = ChatVisits.shared.change(place, {
             $0.look(rows: shown.map(\.row), visible: visible, newest: newest, firstNew: firstNew, isWhole: isWhole,
-                    lacksNothing: !ChatMissingReplies.lacks(place))
+                    lacksNothing: !ChatMissingReplies.lacks(place), isWriting: ChatVisits.shared.writes[place]?() == true)
         }) else { return }
         if let first = look.goesTo { return go(to: first, place) }
         if let first = look.startsAt { ChatVisits.shared.starts(place, at: first) }

@@ -376,6 +376,9 @@ final class ChatRoomCoordinator: ChatScreenCoordinator {
         ChatVisits.shared.ways[.init(roomID: roomProxy.id, root: nil)] = { [weak self] eventID in
             self?.timelineViewModel.context.send(viewAction: .focusOnEventID(eventID))
         }
+        ChatVisits.shared.writes[.init(roomID: roomProxy.id, root: nil)] = { [weak self] in
+            self.map { ChatWritingReport.isWriting($0.composerViewModel.context) } ?? false
+        }
         if case .at(let eventID) = opensAt { watchPlace(eventID) }
         if opensAt == .notFound { lookLate() }
     }
@@ -748,6 +751,9 @@ final class ChatThreadCoordinator: ChatScreenCoordinator {
         coordinator.start()
         let place = ChatNewsStore.Place(roomID: roomID, root: rootEventID)
         if let readPosition { ChatThreadPlace.load(readPosition, of: place, in: sheets.timelineController) }
+        ChatVisits.shared.writes[place] = { [weak self] in
+            self.map { ChatWritingReport.isWriting($0.coordinator.composerContext) } ?? false
+        }
         // Not on a timeline of its own: that would be the room's, not the thread's.
         ChatVisits.shared.ways[place] = { [weak self] eventID in
             guard let self else { return }
