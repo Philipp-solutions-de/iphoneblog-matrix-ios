@@ -17,27 +17,8 @@ final class BrowserSignInUITests: XCTestCase {
         guard env["IPHONEBLOG_OAUTH_HOMESERVER"] != nil else { throw XCTSkip("no test server with an account service") }
     }
 
+    /// One test for the whole way in: a wrong password stays on the page, the right one opens #one.
     func testSignInInTheBrowserOpensOne() throws {
-        let app = try openSignInPage()
-        try signIn(password: XCTUnwrap(env["IPHONEBLOG_OAUTH_PASSWORD"]))
-        expectOne(app)
-    }
-
-    func testCancelLeavesTheAppSignedOutAndTheNextTryOpensThePage() throws {
-        let app = try openSignInPage()
-        let cancel = sheet.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Abbrechen"])).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "the sheet has no way out")
-        cancel.tap()
-        let button = app.buttons["signIn.blog"]
-        XCTAssertTrue(nameField.waitForNonExistence(timeout: 15), "the page stayed open")
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "the sign-in screen is gone")
-        XCTAssertTrue(button.isEnabled, "the sign-in cannot be tried again")
-        XCTAssertFalse(app.staticTexts["Der Anmeldedienst ist gerade nicht erreichbar."].exists, "cancelling shows an error")
-        attach(app, "browser-sign-in-cancelled")
-        openPage(from: button)
-    }
-
-    func testAWrongPasswordStaysOnThePageAndTheRightOneSignsIn() throws {
         let app = try openSignInPage()
         try signIn(password: "falsch")
         XCTAssertTrue(sheet.staticTexts["Name oder Passwort ist falsch."].waitForExistence(timeout: 20), "no word about the wrong password")

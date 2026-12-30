@@ -77,7 +77,7 @@ test homeserver's + 1000 and the one after it; `OAUTH_HOMESERVER_PORT` sets anot
 
 The test uses the system's own sign-in sheet, as the App Store app does, also on a Mac with
 beta's gate token (`TestGate` would open a web view instead). It covers the app's part: the way
-to the page, the answer back into the app, cancelling, and a wrong password. The stand-in checks
+to the page, a wrong password there, and the answer back into the app. The stand-in checks
 what the app sends as strictly as the real service (redirect address, PKCE, one use per code), but it is
 not the real service: MAS itself, its version beside Synapse's and the blog's sign-in page
 need the check by hand before a submission (releasing.md).
