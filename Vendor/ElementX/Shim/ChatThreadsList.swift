@@ -722,7 +722,7 @@ final class ChatThreadsListModel: ObservableObject {
                 guard let rooms = self?.toReread.sorted() else { return true }
                 for roomID in rooms {
                     guard !Task.isCancelled, let self else { return true }
-                    if await rereads(roomID) { toReread.remove(roomID) }
+                    if await self.rereads(roomID) { self.toReread.remove(roomID) }
                 }
                 return self?.toReread.isEmpty ?? true
             }
