@@ -58,8 +58,7 @@ final class ChatVideoPlayerTests: XCTestCase {
         }
         post(.ended)
         try await Task.sleep(for: .milliseconds(500))
-        let stands = await isPaused(video)
-        XCTAssertFalse(stands, "the end of a call is no reason to stop")
+        try await assertPlays(video, "the end of a call is no reason to stop")
         post(.began)
         try await assertStops(video, "for a call")
     }
@@ -69,8 +68,7 @@ final class ChatVideoPlayerTests: XCTestCase {
         let second = try await playing()
         ChatVideoWebView.pauseAll(but: second)
         try await assertStops(first, "for the other one")
-        let stands = await isPaused(second)
-        XCTAssertFalse(stands, "the one that starts stopped too")
+        try await assertPlays(second, "the one that starts stopped too")
         ChatKitLinks.pauseVideos()
         try await assertStops(second, "for one of the app's own players")
     }
@@ -92,10 +90,14 @@ final class ChatVideoPlayerTests: XCTestCase {
         window.addSubview(video)
         video.navigationDelegate = nil
         video.loadHTMLString("<body><yt-interstitial-view-model style='display:none'>Video nicht verfügbar</yt-interstitial-view-model></body>", baseURL: nil)
-        try await Task.sleep(for: .seconds(2))
+        // WebKit's first page of a run can take a slow Mac 20 s.
+        let isThere = await waitUntil(60) { await self.answers(video, "document.readyState === 'complete' && !!document.querySelector('yt-interstitial-view-model')") }
+        XCTAssertTrue(isThere, "the test's page does not load")
+        // Time for a word that must not come.
+        try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(refused, 0, "a hidden notice counts")
         _ = try await video.evaluateJavaScript("document.querySelector('yt-interstitial-view-model').style.display = 'block'; 0")
-        for _ in 0..<30 where refused == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        _ = await waitUntil(10) { refused > 0 }
         XCTAssertEqual(refused, 1)
     }
 
@@ -107,10 +109,7 @@ final class ChatVideoPlayerTests: XCTestCase {
         window.addSubview(video)
         video.navigationDelegate = nil // which lets nothing but YouTube's page in
         video.loadFileURL(folder.appending(path: "page.html"), allowingReadAccessTo: folder)
-        for _ in 0..<100 {
-            if await position(video) > 0.2 { return video }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        if await waitUntil(60, { await self.position(video) > 0.2 }) { return video }
         throw XCTestError(.timeoutWhileWaiting, userInfo: [NSLocalizedDescriptionKey: "the test's video does not play"])
     }
 
@@ -130,15 +129,35 @@ final class ChatVideoPlayerTests: XCTestCase {
     }
 
     private func assertPlaysOn(_ video: ChatVideoWebView, _ state: WKWebView.FullscreenState, _ when: String, line: UInt = #line) async throws {
-        for _ in 0..<50 where video.fullscreenState != state { try await Task.sleep(for: .milliseconds(100)) }
+        _ = await waitUntil(15) { video.fullscreenState == state }
         XCTAssertEqual(video.fullscreenState, state, "it did not go \(when)", line: line)
         try await Task.sleep(for: .seconds(1))
-        let stands = await isPaused(video)
-        XCTAssertFalse(stands, "the video stopped on its way \(when)", line: line)
+        try await assertPlays(video, "the video stopped on its way \(when)", line: line)
+    }
+
+    /// It goes on from where it is now.
+    private func assertPlays(_ video: ChatVideoWebView, _ what: String, line: UInt = #line) async throws {
+        let stands = await isPaused(video), from = await position(video)
+        XCTAssertFalse(stands, what, line: line)
+        let goesOn = await waitUntil(5) { await self.position(video) != from }
+        XCTAssertTrue(goesOn, what, line: line)
+    }
+
+    private func waitUntil(_ seconds: Double, _ condition: @MainActor () async -> Bool) async -> Bool {
+        let end = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < end {
+            if await condition() { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return await condition()
+    }
+
+    private func answers(_ video: ChatVideoWebView, _ script: String) async -> Bool {
+        (try? await video.evaluateJavaScript(script)) as? Bool ?? false
     }
 
     private func isPaused(_ video: ChatVideoWebView) async -> Bool {
-        (try? await video.evaluateJavaScript("document.querySelector('video').paused")) as? Bool ?? false
+        await answers(video, "document.querySelector('video').paused")
     }
 
     private func position(_ video: ChatVideoWebView) async -> Double {
