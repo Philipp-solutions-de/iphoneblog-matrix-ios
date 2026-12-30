@@ -44,6 +44,10 @@ struct ForYouSteps: Equatable {
         }
     }
 
+    /// Whether "Für dich" shows this conversation once it is read (ios#686). Not before the steps are
+    /// read: it may be a muted one.
+    func shows(conversation: String) -> Bool { settings != nil && !isMuted(conversation) }
+
     private func isMuted(_ conversation: String) -> Bool { blocked.contains(conversation) || settings?.room(conversation) == .muted }
 
     private func countsAll(_ roomID: String, _ root: String?) -> Bool {

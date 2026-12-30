@@ -25,6 +25,7 @@ final class DirectMessages: ObservableObject {
 
 extension ChatSession {
     var partners: [String: ForYouModel.Conversation.Person] { [:] }
+    func talks(known: [String: ForYouModel.Talk]) -> [String: ForYouModel.Talk] { [:] }
     func attachDirectMessages() {}
     func readConversation(_ roomID: String) async {}
     func messageOffer(to userID: String) async -> ChatMessageOffer? { nil }
