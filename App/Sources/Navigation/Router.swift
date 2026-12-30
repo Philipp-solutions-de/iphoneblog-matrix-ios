@@ -166,17 +166,10 @@ final class Router: ObservableObject {
 
         /// A thread opened on one of its replies, moved to its real root wherever it is open.
         mutating func correctThread(roomID: String, from wrong: String, to root: String) {
-            func fix(_ thread: ThreadRoute?) -> ThreadRoute? {
-                guard let thread, thread.roomID == roomID, thread.rootEventID == wrong else { return thread }
-                return ThreadRoute(roomID: roomID, rootEventID: root, mention: thread.mention)
-            }
-            let chat = { (route: ChatRoute) -> ChatRoute in
-                if case .thread(let thread) = route, let thread = fix(thread) { return .thread(thread) }
-                return route
-            }
-            chatPath = chatPath.map(chat)
-            foyerPath = foyerPath.map(chat)
-            threadsPath = threadsPath.map(chat)
+            func fix(_ thread: ThreadRoute?) -> ThreadRoute? { thread?.corrected(roomID: roomID, from: wrong, to: root) }
+            chatPath.correctThread(roomID: roomID, from: wrong, to: root)
+            foyerPath.correctThread(roomID: roomID, from: wrong, to: root)
+            threadsPath.correctThread(roomID: roomID, from: wrong, to: root)
             threadsSelection = fix(threadsSelection)
             foyerThread = fix(foyerThread)
             forYouPath = forYouPath.map { route in
@@ -992,9 +985,11 @@ final class Router: ObservableObject {
     }
 
     /// A thread was opened on one of its replies: the route takes the real root, so the timeline
-    /// and its receipts name the thread the server knows (ResolvedThreadScreen).
+    /// and its receipts name the thread the server knows (ResolvedThreadScreen). Also on the stack
+    /// of "Aufholen" over the tabs (ios#654).
     func correctThread(roomID: String, from wrong: String, to root: String) {
         places.correctThread(roomID: roomID, from: wrong, to: root)
+        catchUpPath.correctThread(roomID: roomID, from: wrong, to: root)
     }
 
     /// Where a search hit opens (ADR-0010): a post over the search in a web view of its own (a video or podcast
@@ -1132,6 +1127,23 @@ extension Router.ChatRoute {
         switch self {
         case .threads, .search: true
         default: false
+        }
+    }
+}
+
+private extension Router.ThreadRoute {
+    /// Its real root, if this is the thread opened on the reply `wrong`.
+    func corrected(roomID: String, from wrong: String, to root: String) -> Self {
+        guard self.roomID == roomID, rootEventID == wrong else { return self }
+        return Self(roomID: roomID, rootEventID: root, mention: mention)
+    }
+}
+
+private extension [Router.ChatRoute] {
+    mutating func correctThread(roomID: String, from wrong: String, to root: String) {
+        self = map { route in
+            if case .thread(let thread) = route { return .thread(thread.corrected(roomID: roomID, from: wrong, to: root)) }
+            return route
         }
     }
 }
