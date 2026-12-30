@@ -327,9 +327,9 @@ struct TimelineItemRowStylerView<Content: View>: View {
             }
         }
         .contentShape(Rectangle())
-        .timelineItemAccessibility(timelineItem) {
+        .modifier(ChatRowAccessibility(timelineItem: timelineItem) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))
-        }
+        })
         .accessibilityActions {
             ForEach(swipeActions) { Button($0.title, action: $0.run) }
         }
@@ -344,6 +344,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             taps.linkOpened()
             return .handled
         })
+        .environment(\.chatRowTapTaken) { taps.linkTapped() }
         .simultaneousGesture(TapGesture().onEnded { openThreadUnlessLink() }, including: isMedia ? .subviews : .all)
         .longPressWithFeedback(isEnabled: !isMessageSelectionActive) {
             context.send(viewAction: .displayTimelineItemMenu(itemID: timelineItem.id))

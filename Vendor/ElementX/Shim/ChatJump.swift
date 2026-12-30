@@ -83,6 +83,28 @@ public final class ChatJump {
         timelines.allObjects.contains { $0.tableView.map { $0.isTracking || $0.isDecelerating || $0.isScrollAnimating } ?? false }
     }
 
+    /// The reader opened something in a message that made it taller (a video in a link's line, hub#252): the list
+    /// glides as far as it takes to show all of it between the bars, and not at all when it shows.
+    static func reveal(_ view: UIView) {
+        guard let jump = timelines.allObjects.first(where: { $0.tableView.map(view.isDescendant(of:)) ?? false }), let table = jump.tableView,
+              !table.isTracking, !table.isDecelerating else { return }
+        let shown = table.convert(view.bounds, from: view), covered = jump.bars(), inset = table.adjustedContentInset
+        let goal = revealed(shown.minY...shown.maxY, from: table.contentOffset.y, height: table.bounds.height, top: covered.top, bottom: covered.bottom,
+                            limits: -inset.top...max(-inset.top, table.contentSize.height - table.bounds.height + inset.bottom))
+        guard abs(goal - table.contentOffset.y) > 1 else { return }
+        jump.cancel()
+        table.setContentOffset(CGPoint(x: table.contentOffset.x, y: goal), animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    /// The nearest offset of a flipped table that shows `part` with a little air; one taller than the free part shows its top.
+    nonisolated static func revealed(_ part: ClosedRange<CGFloat>, from offset: CGFloat, height: CGFloat, top: CGFloat, bottom: CGFloat,
+                                     limits: ClosedRange<CGFloat>) -> CGFloat {
+        let air: CGFloat = 8
+        var goal = min(offset, part.lowerBound - bottom - air)
+        goal = max(goal, part.upperBound - height + top + air)
+        return min(max(goal, limits.lowerBound), limits.upperBound)
+    }
+
     // MARK: Jumping
 
     /// On its way to a message, or keeping it in its place for a moment.
