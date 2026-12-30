@@ -138,12 +138,15 @@ final class BlockElsewhereUITests: XCTestCase {
         XCTAssertTrue(hers.waitForExistence(timeout: 30), "her post does not come back after the unblock")
         XCTAssertEqual(line.frame.minY, before, accuracy: 4, "the reader's place moved with the unblock")
 
-        // The thread, open on her reply.
-        let card = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row'")).firstMatch
-        for _ in 0..<6 where !card.isHittable { app.swipeUp(); sleep(1) }
-        card.tap()
+        // The thread, open on her reply. Back at the end first: 200 points further down the thread's card
+        // lies at the composer, where it counts as hittable while the tap lands on the field.
+        app.buttons["room.jumpToEnd"].tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { !app.buttons["room.jumpToEnd"].exists }, "the room did not go back to its end")
+        sleep(1)
+        app.buttons.matching(identifier: "thread-row").firstMatch.tap()
+        XCTAssertTrue(app.textViews["Antworten…"].waitForExistence(timeout: 30), "the tap did not open the thread")
         let reply = text(app, "Von Anna im Faden \(rig.stamp)")
-        XCTAssertTrue(reply.waitForExistence(timeout: 30), "the thread did not open on her reply")
+        XCTAssertTrue(reply.waitForExistence(timeout: 30), "her reply is not in the thread after the block and the unblock")
         try block(rig, true)
         XCTAssertTrue(waitUntil(timeout: 30) { !reply.exists }, "her reply stays in the open thread after a block elsewhere")
         XCTAssertTrue(text(app, "Antwort 8 \(rig.stamp)").exists, "the thread lost the others' replies")
