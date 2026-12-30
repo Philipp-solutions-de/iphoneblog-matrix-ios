@@ -42,6 +42,7 @@ final class SessionNews {
             guard let session else { throw CancellationError() }
             return try await session.api(method, path, body: body)
         }, status: MatrixREST.status, defaults: .standard, threadFlags: { [weak session] in session?.threadMarks.take(roomID: $0, content: $1) })
+        loader.isTapped = { [weak session] in session?.apiPause.letThrough(RequestPause.address($0, $1)) }
         invites = InviteReceipts(rooms: { Array(store.rooms.values) }, wasInvited: { [weak session] join in
             guard let session else { throw CancellationError() }
             do {
