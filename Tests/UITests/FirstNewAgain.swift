@@ -48,8 +48,7 @@ struct FirstNewAgain {
     }
 
     /// - Parameter isThere: the first new message is on the screen.
-    /// - Parameter marksKnow: the marks have learned the place meanwhile, so the last tap has nothing to ask them.
-    func check(marksKnow: Bool = false, isThere: () -> Bool) throws {
+    func check(isThere: () -> Bool) throws {
         XCTAssertTrue(button.waitForExistence(timeout: 30), "no way to the first new message")
         XCTAssertFalse(isThere(), "void: the first new message is on the screen before a tap")
 
@@ -81,7 +80,7 @@ struct FirstNewAgain {
         XCTAssertTrue(wait(2.5) { (try? button.snapshot())?.value as? String == "Lädt" }, "the button does not show that it asks")
         // The first tap could be the first question at all; this one comes after a request that failed.
         let asked = wait(1) { parts.contains { proxy.counts(of: $0) > 0 } }
-        if !marksKnow { XCTAssertTrue(asked, "a tap after a failed request asks nothing") }
+        XCTAssertTrue(asked, "a tap after a failed request asks nothing")
         XCTAssertTrue(wait(12) { isThere() }, "one tap does not lead to the first new message")
         XCTContext.runActivity(named: "ios626: there \(String(format: "%.1f", Date().timeIntervalSince(tapped))) s after the tap") { _ in }
         XCTAssertTrue(button.waitForNonExistence(timeout: 5), "Zum ersten Neuen stays at the first new message")
