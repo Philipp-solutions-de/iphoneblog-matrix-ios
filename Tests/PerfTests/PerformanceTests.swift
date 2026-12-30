@@ -166,8 +166,10 @@ final class PerformanceTests: XCTestCase {
         let summary = try threadSummary(app, in: list)
         measure(metrics: [XCTClockMetric(), XCTOSSignpostMetric.navigationTransitionMetric], options: options) {
             summary.tap()
-            // The thread's own back arrow, part of its page over a #one room (#330). Not the send
-            // button: the room below has one too, so that says nothing about the thread.
+            // The room below has a send button too, so this says nothing about the thread. It stays
+            // because the look at the app costs time, and the baseline was measured with it.
+            _ = app.buttons["room-send_button"].waitForExistence(timeout: 20)
+            // The thread's own back arrow, part of its page over a #one room (#330).
             let back = app.buttons["thread.back"]
             XCTAssertTrue(back.waitForExistence(timeout: 20), "thread did not open")
             back.tap()
