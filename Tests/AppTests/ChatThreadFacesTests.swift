@@ -36,6 +36,18 @@ final class ChatThreadFacesTests: XCTestCase {
         XCTAssertEqual(ChatThreadFaces.shown([person("chris")], blocked: ["@chris:test"]).count, 0)
     }
 
+    /// As the web chat: the start post is the thread's oldest message, so its writer comes last.
+    func testWhoStartedTheThreadComesLast() {
+        XCTAssertEqual(ids(ChatThreadFaces.shown([person("bea")], starter: person("alex"), blocked: [])), ["@bea:test", "@alex:test"])
+        XCTAssertEqual(ids(ChatThreadFaces.shown([person("alex"), person("bea")], starter: person("alex"), blocked: [])),
+                       ["@alex:test", "@bea:test"], "who also replied has one face")
+        XCTAssertEqual(ids(ChatThreadFaces.shown([person("dan"), person("chris"), person("bea")], starter: person("alex"), blocked: [])),
+                       ["@dan:test", "@chris:test", "@bea:test"], "three repliers leave no room")
+        XCTAssertEqual(ids(ChatThreadFaces.shown([person("dan"), person("chris"), person("bea")], starter: person("alex"), blocked: ["@chris:test"])),
+                       ["@dan:test", "@bea:test", "@alex:test"], "a blocked replier makes room")
+        XCTAssertEqual(ids(ChatThreadFaces.shown([person("bea")], starter: person("alex"), blocked: ["@alex:test"])), ["@bea:test"])
+    }
+
     func testABlockRedrawsAtOnce() {
         let blocked = ChatKitBlocked.shared
         blocked.set([])
@@ -51,10 +63,10 @@ final class ChatThreadFacesTests: XCTestCase {
 
     func testVoiceOverSaysTheNamesOnce() {
         XCTAssertNil(ChatThreadFaces.spoken([]))
-        XCTAssertEqual(ChatThreadFaces.spoken([person("alex")]), "von Alex")
-        XCTAssertEqual(ChatThreadFaces.spoken([person("chris"), person("bea"), person("alex")]), "von Chris, Bea und Alex")
+        XCTAssertEqual(ChatThreadFaces.spoken([person("alex")]), "mit Alex")
+        XCTAssertEqual(ChatThreadFaces.spoken([person("chris"), person("bea"), person("alex")]), "mit Chris, Bea und Alex")
         let deleted = TimelineItemSender(id: "@gone:test", displayName: ChatKitDeletedAccounts.anonName)
-        XCTAssertEqual(ChatThreadFaces.spoken([deleted]), "von \(ChatKitDeletedAccounts.anonName)")
+        XCTAssertEqual(ChatThreadFaces.spoken([deleted]), "mit \(ChatKitDeletedAccounts.anonName)")
     }
 
     // MARK: The card's height

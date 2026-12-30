@@ -22,6 +22,8 @@ public final class ChatKitBlocked: ObservableObject {
         isKnown = true
         guard first || ids != self.ids else { return }
         self.ids = ids
+        // The server counts and lists a thread's replies without them: what it said before is old.
+        ChatThreadActivity.shared.blockedChanged()
         ChatNewsStore.shared.refresh()
     }
 

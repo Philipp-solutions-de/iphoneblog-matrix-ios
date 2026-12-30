@@ -188,6 +188,12 @@ final class ForYouModel: ObservableObject {
         return notifications.filter { joined.contains($0.roomID) }
     }
 
+    /// What "Alle gelesen" reads: the unread notifications the rows show. One in a room the member has
+    /// left is on no row, and gets no receipt (ios#556).
+    func unread(of notifications: [MentionsModel.Mention]) -> [MentionsModel.Mention] {
+        Self.inJoinedRooms(notifications, counted).filter(\.unread)
+    }
+
     /// The rows for these notifications, newest first.
     /// `counted`: the tab's number per timeline (ForYouBadge.perTimeline). With it a room the
     /// server does not name, one the member has left, has no rows (ios#556), and each timeline's
@@ -397,7 +403,7 @@ final class ForYouModel: ObservableObject {
         // Taken once, before the first receipt moves them. Each is read as its own "Als gelesen"
         // reads it (hub#205); the list's entries only up to the newest of them.
         let uncovered = conversations(me: session.userID).filter { $0.uncovered > 0 }
-        let isListRead = await session.mentions.markAllRead()
+        let isListRead = await session.mentions.markRead(unread(of: mentionItems))
         guard !uncovered.isEmpty else { return }
         var missed = false
         for conversation in uncovered where await !readUncovered(conversation, session: session) { missed = true }

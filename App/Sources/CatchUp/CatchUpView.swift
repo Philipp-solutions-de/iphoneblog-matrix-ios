@@ -13,6 +13,7 @@ struct CatchUpView: View {
     @ObservedObject var session: ChatSession
     @ObservedObject var router: Router
     @ObservedObject private var store = ChatNewsStore.shared
+    @ObservedObject private var blocked: BlockedPeople
     @StateObject private var walk: CatchUpWalk
     /// New for every opening: the cards are fetched fresh.
     @State private var loader: CatchUpLoader
@@ -20,6 +21,7 @@ struct CatchUpView: View {
     init(session: ChatSession, router: Router) {
         self.session = session
         self.router = router
+        blocked = session.blocked
         _walk = StateObject(wrappedValue: CatchUpWalk(groups: CatchUpGroups.current(in: .shared, session.catchUpPlaces)))
         _loader = State(initialValue: session.makeCatchUpLoader())
     }
@@ -43,6 +45,9 @@ struct CatchUpView: View {
         }
         .onChange(of: store.rooms) { _, _ in
             walk.update(with: CatchUpGroups.current(in: store, session.catchUpPlaces))
+        }
+        .onChange(of: blocked.ids) {
+            walk.blockedChanged(CatchUpGroups.current(in: store, session.catchUpPlaces))
         }
         // The app's notices (a "Gelesen" that did not go through, C41) show over the stack too:
         // the one in MainView lies under this cover. The same words, the same 2.5 s.
@@ -106,7 +111,7 @@ struct CatchUpView: View {
                                 ChatPosts.preload((card.before + card.new).map(\.post))
                             }
                     }
-                    CatchUpStackCard(group: group, loader: loader, blocked: session.blocked, decide: decide, open: { open(group) })
+                    CatchUpStackCard(group: group, loader: loader, blocked: blocked, decide: decide, open: { open(group) })
                         .id(group.id)
                 }
                 .padding(.horizontal, Theme.Space.page)
@@ -202,7 +207,10 @@ struct CatchUpStackCard: View {
         .accessibilityAction(named: "Gelesen") { decide(.read) }
         .accessibilityAction(named: "Ungelesen lassen") { decide(.leftUnread) }
         .task(id: group.id) { await load() }
-        .onChange(of: blocked.ids) { Task { await load(again: true) } }
+        .onChange(of: blocked.ids) { _, ids in
+            card = card?.without(ids)
+            Task { await load(again: true) }
+        }
     }
 
     private func load(again: Bool = false) async {

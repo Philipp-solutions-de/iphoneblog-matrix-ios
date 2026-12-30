@@ -179,6 +179,15 @@ final class CatchUpWalk: ObservableObject {
         }
     }
 
+    /// Somebody was blocked or unblocked, here or on another device (ios#609): a card not decided yet
+    /// goes where nothing new is left, the open one too, and one with news again comes at the end.
+    func blockedChanged(_ now: [CatchUpGroup]) {
+        let places = Set(now.map(\.id))
+        let rest = groups[index...].filter { places.contains($0.id) }
+        if rest.count < groups.count - index { groups = groups[..<index] + rest }
+        update(with: now)
+    }
+
     /// The latest decision for a place, nil when none was made.
     private func last(_ place: ChatNewsStore.Place) -> (group: CatchUpGroup, outcome: Outcome)? {
         Array(zip(groups, decisions)).last { $0.0.id == place }.map { ($0.0, $0.1) }

@@ -98,16 +98,12 @@ final class MentionsModel: ObservableObject {
         reload()
     }
 
-    /// "Alle gelesen": every notification Für dich shows (Thorsten, 2026-11-17: in build 133 it
-    /// did nothing for thread replies). Receipts for exactly what the list shows, under "read up to here": per thread a threaded
-    /// receipt on its newest unread mention, per room's own timeline a "main" one on its newest
-    /// unread mention, as the web chat sends them. Failures are said, and the list reloads.
+    /// Reads these notifications: all that Für dich shows ("Alle gelesen", ForYouModel.unread;
+    /// Thorsten, 2026-11-17: in build 133 it did nothing for thread replies) or one entry's. Under
+    /// "read up to here": per thread a threaded receipt on its newest unread mention, per room's own
+    /// timeline a "main" one on its newest unread mention, as the web chat sends them. Failures are
+    /// said, and the list reloads.
     /// - Returns: whether every receipt went out.
-    func markAllRead() async -> Bool {
-        await markRead(items.filter(\.unread))
-    }
-
-    /// The same for some of them: one entry's "Als gelesen markieren" in Für dich.
     @discardableResult
     func markRead(_ mentions: [Mention]) async -> Bool {
         guard let session else { return true }

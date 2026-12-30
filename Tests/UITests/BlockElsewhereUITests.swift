@@ -145,4 +145,80 @@ final class BlockElsewhereUITests: XCTestCase {
         try block(rig, false)
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "her reply does not come back after the unblock")
     }
+
+    /// The faces on a thread's card in the open room, then the open Threads list: her face and her
+    /// thread go with the block and come back with the unblock, without leaving the screen.
+    func testTheFacesAndTheThreadsListFollowABlockElsewhere() throws {
+        let rig = try RedDotsRig(self, room: "Block Threads")
+        let tester = try TestServer.signIn(1)
+        addTeardownBlock { tester.signOut() }
+        let anna = try rig.anna.displayName() ?? rig.anna.userID, other = try tester.displayName() ?? tester.userID
+        let hers = try rig.anna.send("Faden von Anna \(rig.stamp)", in: rig.room)
+        try tester.send("Antwort", in: rig.room, thread: hers)
+        let root = try tester.send("Faden für alle \(rig.stamp)", in: rig.room)
+        try tester.send("Antwort", in: rig.room, thread: root)
+        try rig.anna.send("Antwort von Anna \(rig.stamp)", in: rig.room, thread: root)
+        try rig.member.readToNewest(in: rig.room)
+
+        var app = rig.launch(inRoom: true)
+        let cards = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row'"))
+        func card(_ names: String) -> XCUIElement { cards.matching(NSPredicate(format: "label CONTAINS %@", names)).firstMatch }
+        XCTAssertTrue(card("2 Antworten, mit \(anna) und \(other)").waitForExistence(timeout: 60), "the card does not name both")
+        try block(rig, true)
+        XCTAssertTrue(card("1 Antwort, mit \(other)").waitForExistence(timeout: 30), "the card does not follow a block elsewhere")
+        XCTAssertFalse(cards.matching(NSPredicate(format: "label CONTAINS %@", anna)).firstMatch.exists, "a card names a blocked person")
+        shot(app, "block-elsewhere-faces-blocked")
+        try block(rig, false)
+        XCTAssertTrue(card("2 Antworten, mit \(anna) und \(other)").waitForExistence(timeout: 30), "her face does not come back after the unblock")
+        app.terminate()
+
+        app = rig.launch()
+        let entry = rig.threadsEntry(app)
+        XCTAssertTrue(entry.waitUntilHittable(timeout: 60), "no way to Threads")
+        entry.tap()
+        func row(_ text: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "\(text) \(rig.stamp)")).firstMatch }
+        let ofAll = row("Faden für alle"), ofAnna = row("Faden von Anna")
+        XCTAssertTrue(ofAnna.waitForExistence(timeout: 60), "her thread is not listed")
+        XCTAssertTrue(waitUntil(timeout: 30) { (ofAll.value as? String)?.contains("mit \(anna) und \(other)") == true }, "\(ofAll.value ?? "")")
+        try block(rig, true)
+        XCTAssertTrue(waitUntil(timeout: 30) { !ofAnna.exists }, "her thread stays in the open list after a block elsewhere")
+        XCTAssertTrue(waitUntil(timeout: 30) { (ofAll.value as? String)?.hasPrefix("mit \(other)") == true }, "\(ofAll.value ?? "")")
+        shot(app, "block-elsewhere-threads-blocked")
+        try block(rig, false)
+        XCTAssertTrue(ofAnna.waitForExistence(timeout: 40), "her thread does not come back after the unblock")
+        XCTAssertTrue(waitUntil(timeout: 30) { (ofAll.value as? String)?.contains("mit \(anna) und \(other)") == true }, "\(ofAll.value ?? "")")
+    }
+
+    /// The comments under an article are open: hers goes with the block and comes back.
+    func testTheCommentsUnderAnArticleFollowABlockElsewhere() throws {
+        let rig = try RedDotsRig(self, room: "Block Artikel")
+        let tester = try TestServer.signIn(1)
+        addTeardownBlock { tester.signOut() }
+        let blog = try XCTUnwrap(env["IPHONEBLOG_TEST_BLOG_ROOM"])
+        for person in [rig.anna, tester] { try? person.join(blog) }
+        try rig.member.join(blog)
+        let root = try tester.send("Artikel \(rig.stamp)", in: blog)
+        try tester.send("Kommentar für alle \(rig.stamp)", in: blog, thread: root)
+        try rig.anna.send("Kommentar von Anna \(rig.stamp)", in: blog, thread: root)
+        let fixture = env["IPHONEBLOG_FIXTURE"] ?? "http://127.0.0.1:8793"
+        let app = rig.launch(extra: ["IPHONEBLOG_START_TAB": "blog", "IPHONEBLOG_START_HUB": "", "IPHONEBLOG_START_DISCUSSION": root,
+                                     "IPHONEBLOG_BLOG_WEB": "\(fixture)/blog/?app=1", "IPHONEBLOG_BLOG_API": "\(fixture)/api"])
+        if RedDotsRig.isPad {
+            // As in FailedSendUITests: the wide window goes to the Mediathek once after the sign-in.
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mediathek'")).firstMatch.waitForExistence(timeout: 120))
+            sleep(2)
+            app.buttons["Blog"].firstMatch.tap()
+        }
+        func comment(_ words: String) -> XCUIElement {
+            app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "\(words) \(rig.stamp)")).firstMatch
+        }
+        let hers = comment("Kommentar von Anna"), others = comment("Kommentar für alle")
+        XCTAssertTrue(hers.waitForExistence(timeout: 120), "her comment does not show")
+        try block(rig, true)
+        XCTAssertTrue(waitUntil(timeout: 30) { !hers.exists }, "her comment stays after a block elsewhere")
+        XCTAssertTrue(others.exists, "the other's comment is gone")
+        shot(app, "block-elsewhere-comments-blocked")
+        try block(rig, false)
+        XCTAssertTrue(hers.waitForExistence(timeout: 30), "her comment does not come back after the unblock")
+    }
 }

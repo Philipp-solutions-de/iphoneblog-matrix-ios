@@ -405,6 +405,7 @@ struct TimelineItemRowStylerView<Content: View>: View {
             if summary != nil || listed != nil {
                 ChatThreadSummary(roomID: context.viewState.roomID,
                                   rootEventID: timelineItem.id.eventID ?? "",
+                                  starter: timelineItem.sender,
                                   latestSender: summary?.latestSender,
                                   numberOfReplies: summary?.numberOfReplies ?? 0,
                                   isReported: summary != nil,
@@ -525,12 +526,15 @@ struct ThreadRootCount: View {
 struct ChatThreadSummary: View {
     let roomID: String
     let rootEventID: String
+    /// Who wrote the start post (ChatThreadFaces).
+    let starter: TimelineItemSender
     /// The newest reply's sender, when the SDK has it loaded.
     let latestSender: TimelineItemSender?
     /// The timeline's count; 0 while the SDK has not loaded the thread.
     let numberOfReplies: Int
-    /// The SDK reports the thread. Else only the server's list does (`listed`), and the card asks
-    /// the server nothing: a channel can show many of them.
+    /// The SDK reports the thread. Else only the server's list does (`listed`), which names the newest
+    /// replier alone: the card asks for the others once it has stood on screen for a moment, and the
+    /// device keeps the answer until the count changes. A channel can show many of them.
     let isReported: Bool
     /// The thread in the server's list (ChatThreadRoots), and its repliers.
     let listed: ChatThreadRoots.Thread?
@@ -559,7 +563,7 @@ struct ChatThreadSummary: View {
         let known = thread?.repliers ?? []
         // The SDK's thread list knows only the last one; the server's list may know more.
         let all = known.count > 1 || listedRepliers.isEmpty ? (known.isEmpty ? (latestSender.map { [$0] } ?? []) : known) : listedRepliers
-        return ChatThreadFaces.shown(all, blocked: blocked.ids)
+        return ChatThreadFaces.shown(all, starter: starter, blocked: blocked.ids)
     }
     /// The thread's name (ThreadNames, the same the thread screen and "Für dich" show).
     private var name: String? { names.name(roomID: roomID, rootEventID: rootEventID) }
@@ -623,7 +627,25 @@ struct ChatThreadSummary: View {
         .onChange(of: rootEventID) { load() }
         // The first reply since the app started: the SDK knows the thread from here on.
         .onChange(of: isReported) { load() }
+        // Blocked or unblocked, here or on another device: the server's answer is another one.
+        .onChange(of: blocked.ids) { load() }
+        .task(id: listedToAsk) {
+            guard let count = listedToAsk?.count else { return }
+            // Not for the cards a fling runs past.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            activity.loadRepliers(roomID: roomID, rootEventID: rootEventID, hint: count)
+        }
     }
+
+    /// What to ask the repliers for, of a thread only the server's list knows. With the thread: a
+    /// reused cell can show another one with the same count.
+    private var listedToAsk: Listed? {
+        guard !isReported, let listed, listed.lacksRepliers else { return nil }
+        return Listed(root: rootEventID, count: listed.count)
+    }
+
+    private struct Listed: Equatable { let root: String, count: Int }
 
     private func load() {
         guard isReported else { return }
@@ -637,7 +659,7 @@ struct ChatThreadSummary: View {
         count == 0 && latestSender == nil && thread?.serverReplies == nil ? ChatKitStrings.repliesUnknown : ChatKitStrings.replies(count)
     }
 
-    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, von Alex und Bea, neu, Letzte Antwort vor 5 Min."
+    /// VoiceOver: "Push kommt doppelt, Thread, 12 Antworten, mit Alex und Bea, neu, Letzte Antwort vor 5 Min."
     private var accessibilityText: String {
         var parts = [name.map { "\($0), \(ChatKitStrings.unnamedThread)" } ?? ChatKitStrings.unnamedThread,
                      countText]

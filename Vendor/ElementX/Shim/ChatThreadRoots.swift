@@ -28,6 +28,10 @@ final class ChatThreadRoots: ObservableObject {
         var last: Date
         /// Up to three people who wrote in it, the newest first; from the list only the last one.
         var repliers: [String]
+        /// The count `repliers` was read whole for, from the thread's own replies; nil: never.
+        var wholeAt: Int?
+        /// More than the newest one may have written in it, and nobody asked who.
+        var lacksRepliers: Bool { count > 1 && wholeAt != count }
         /// The full reading of the list (`List.pass`) that last had it.
         var pass = 0
     }
@@ -56,6 +60,8 @@ final class ChatThreadRoots: ObservableObject {
         /// The last time the list was read from its top, and from its top anew (older threads again).
         var refreshed: Date?
         var renewed: Date?
+        /// Who was blocked then: the server leaves their threads and replies out (ios#609).
+        var without: Set<String>?
         /// The newest reply the list named then: the news are read down to it. Not the newest in
         /// `threads`, which one thread's own request can move past news of others (`note`).
         var top: Date?
@@ -71,6 +77,7 @@ final class ChatThreadRoots: ObservableObject {
                 if let old = threads[root] {
                     let others = old.repliers.filter { !thread.repliers.contains($0) }
                     thread.repliers = Array((thread.repliers + others).prefix(3))
+                    thread.wholeAt = old.wholeAt
                 }
                 threads[root] = thread
             }
@@ -104,6 +111,9 @@ final class ChatThreadRoots: ObservableObject {
     private var pages: [String: Int] = [:]
     private var lastRoom: String?
     private var foreground: AnyCancellable?
+    private var blockedWatch: AnyCancellable?
+    /// Who is blocked; nil while the app has not said it.
+    var blocked: () -> Set<String>? = { ChatKitBlocked.shared.isKnown ? ChatKitBlocked.shared.ids : nil }
     private var showing: Task<Void, Never>?
     private let disk = DispatchQueue(label: "thread-lists", qos: .utility)
 
@@ -119,6 +129,13 @@ final class ChatThreadRoots: ObservableObject {
                     guard let self, let room = self.lastRoom else { return }
                     self.start(room)
                 }
+            }
+        // Blocked or unblocked, here or on another device: the room on screen at once, others when they open.
+        blockedWatch = ChatKitBlocked.shared.$ids.dropFirst().removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, let room = lastRoom else { return }
+                start(room)
             }
     }
 
@@ -159,7 +176,7 @@ final class ChatThreadRoots: ObservableObject {
             return keep(list, roomID)
         }
         guard let last = last ?? list.threads[rootEventID]?.last else { return }
-        let thread = Thread(count: count, last: last, repliers: repliers, pass: list.pass)
+        let thread = Thread(count: count, last: last, repliers: repliers, wholeAt: count, pass: list.pass)
         guard list.threads[rootEventID] != thread else { return }
         list.threads[rootEventID] = thread
         keep(list, roomID)
@@ -170,8 +187,18 @@ final class ChatThreadRoots: ObservableObject {
     private func wants(_ roomID: String) -> Bool {
         guard fetch != nil, let needed = needed[roomID] else { return false }
         let list = list(roomID)
-        if list.refreshed.map({ now().timeIntervalSince($0) >= Self.freshFor }) ?? true { return true }
+        if isStale(list) { return true }
         return list.next != nil && list.covered > needed && pages[roomID] ?? 0 < Self.pageLimit
+    }
+
+    private func isStale(_ list: List) -> Bool {
+        list.refreshed.map { now().timeIntervalSince($0) >= Self.freshFor } ?? true || isFromBeforeBlock(list)
+    }
+
+    /// Read while others were blocked than now.
+    private func isFromBeforeBlock(_ list: List) -> Bool {
+        guard let blocked = blocked(), list.refreshed != nil else { return false }
+        return blocked != list.without ?? []
     }
 
     private func start(_ roomID: String) {
@@ -192,8 +219,7 @@ final class ChatThreadRoots: ObservableObject {
 
     /// Reads the news from the list's top, or the next older page. False: the server did not answer.
     private func read(_ roomID: String) async -> Bool {
-        let stale = list(roomID).refreshed.map { now().timeIntervalSince($0) >= Self.freshFor } ?? true
-        guard stale else { return await page(roomID, from: list(roomID).next) { list, page in
+        guard isStale(list(roomID)) else { return await page(roomID, from: list(roomID).next) { list, page in
             list.take(page)
             list.covered = page.next == nil ? .distantPast : min(list.covered, page.reaches ?? list.covered)
             list.next = page.next
@@ -201,7 +227,8 @@ final class ChatThreadRoots: ObservableObject {
 
         let old = list(roomID)
         let renew = old.renewed.map { now().timeIntervalSince($0) >= Self.renewAfter } ?? true
-        guard !renew, let newest = old.top else {
+        guard !renew, !isFromBeforeBlock(old), let newest = old.top else {
+            let without = blocked()
             return await page(roomID, from: nil) { [now] list, page in
                 list.pass += 1
                 list.take(page)
@@ -209,6 +236,7 @@ final class ChatThreadRoots: ObservableObject {
                 list.next = page.next
                 list.refreshed = now()
                 list.renewed = now()
+                list.without = without
                 list.top = page.newest
             } != nil
         }

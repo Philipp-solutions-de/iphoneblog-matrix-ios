@@ -86,6 +86,8 @@ protocol ChatHost: AnyObject {
     /// The replies the bot erased from a thread (DeletedAccounts, state key = the root), oldest
     /// first: the thread view shows "Account wurde gelöscht" at each one's time.
     func erasedReplies(roomID: String, rootEventID: String) async -> [DeletedAccounts.Tombstone]
+    /// The pause before something that got no answer is asked again (AskAgain).
+    func waitToAskAgain(_ pause: Duration) async
     /// A timeline showed the reader up to `eventID` (in a thread when `threadRootEventID` is set)
     /// and the app sends the receipt (ReadSender), private when `isPrivate`.
     func didSee(roomID: String, threadRootEventID: String?, eventID: String, isPrivate: Bool)

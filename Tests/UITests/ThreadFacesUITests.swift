@@ -1,6 +1,7 @@
 import XCTest
 
-/// Up to three faces on a thread's card in a channel (ios#608): newest replier first, each once,
+/// Up to three faces on a thread's card in a channel (ios#608): newest replier first, each once, who
+/// started the thread last,
 /// no face and no gap for a person this account blocked, and VoiceOver says the names once. The
 /// card is as tall before the pictures come as after, so the list does not move (ios#555,
 /// ios#566). A channel of its own, so no other test's threads are in it.
@@ -68,10 +69,10 @@ final class ThreadFacesUITests: XCTestCase {
             // The first look, before the pictures and the server's repliers came.
             let first = cards(app)
             // Who replied: the server's answer, the names in VoiceOver's sentence.
-            let three = card(app, "von \(annaName), \(bertName) und \(adminName)")
+            let three = card(app, "mit \(annaName), \(bertName) und \(adminName)")
             XCTAssertTrue(three.waitForExistence(timeout: 30), "three repliers, newest first: \(cards(app).keys)")
-            XCTAssertTrue(card(app, "von \(bertName)").exists, "one replier: \(cards(app).keys)")
-            XCTAssertTrue(card(app, "von \(annaName), \(adminName) und \(bertName)").exists,
+            XCTAssertTrue(card(app, "mit \(bertName) und \(annaName)").exists, "one replier, then who started it: \(cards(app).keys)")
+            XCTAssertTrue(card(app, "mit \(annaName), \(adminName) und \(bertName)").exists,
                           "four repliers show the three newest, each once: \(cards(app).keys)")
             sleep(3) // the pictures
             let later = cards(app)
@@ -97,10 +98,10 @@ final class ThreadFacesUITests: XCTestCase {
         // Blocked: bert's face leaves every card, without a gap.
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the channel did not open")
-        XCTAssertTrue(card(app, "Antworten, von \(annaName)").waitForExistence(timeout: 60), "no card: \(cards(app).keys)")
+        XCTAssertTrue(card(app, "mit \(annaName) und \(adminName)").waitForExistence(timeout: 60), "no card: \(cards(app).keys)")
         for _ in 0..<30 where cards(app).keys.contains(where: { $0.contains(bertName) }) { sleep(1) }
         XCTAssertFalse(cards(app).keys.contains { $0.contains(bertName) }, "a blocked person's face: \(cards(app).keys)")
-        XCTAssertTrue(card(app, "von \(annaName) und \(adminName)").exists, "three repliers, one blocked: \(cards(app).keys)")
+        XCTAssertTrue(card(app, "mit \(annaName) und \(adminName)").exists, "three repliers, one blocked: \(cards(app).keys)")
         attach("thread-faces-blocked")
     }
 }

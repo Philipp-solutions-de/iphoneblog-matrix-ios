@@ -72,6 +72,13 @@ final class ChatThreadsKeptTests: XCTestCase {
         XCTAssertEqual(kept.roomsWithThreads, ["!b:test"], "its last thread is gone, and the tile stays for it")
     }
 
+    /// A thread somebody blocked began is on no row, from the device neither (ios#609).
+    func testAThreadOfSomebodyBlockedIsNotShown() {
+        let rows = [entry("$1", minute: 1)]
+        XCTAssertEqual(ChatThreadsListModel.shown(rows, blocked: ["@anna:test"]), [])
+        XCTAssertEqual(ChatThreadsListModel.shown(rows, blocked: ["@bert:test"]), rows, "only replied")
+    }
+
     func testARoomTheReaderLeftGoes() {
         let kept = store()
         keep([entry("$1", minute: 1), entry("$b", room: "!b:test", minute: 3)], answered: ["!a:test", "!b:test"], in: kept)

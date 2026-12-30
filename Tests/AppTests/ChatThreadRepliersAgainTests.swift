@@ -47,6 +47,33 @@ final class ChatThreadRepliersAgainTests: XCTestCase {
         XCTAssertEqual(activity.thread(roomID: "!r:test", rootEventID: "$a")?.serverReplies, 2)
     }
 
+    /// Blocked or unblocked, here or on another device (ios#609): the same card asks once more, and an
+    /// answer from before does not count.
+    func testABlockAsksAgainAndDropsTheAnswerFromBefore() async {
+        let activity = activity()
+        let bert = TimelineItemSender(id: "@bert:test", displayName: "Bert")
+        var held: CheckedContinuation<Void, Never>?
+        var asks = 0
+        activity.fetchRepliers = { [alex] _, _ in
+            asks += 1
+            guard asks == 1 else { return .init(senders: [alex], count: 1, log: []) }
+            await withCheckedContinuation { held = $0 }
+            return .init(senders: [bert, alex], count: 2, log: [])
+        }
+        activity.loadRepliers(roomID: "!r:test", rootEventID: "$a", hint: 2)
+        while held == nil { await Task.yield() }
+        activity.blockedChanged()
+        activity.loadRepliers(roomID: "!r:test", rootEventID: "$a", hint: 2)
+        let done = await answered(activity, ["$a"])
+        XCTAssertTrue(done, "the card does not ask again after a block")
+        held?.resume()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(activity.thread(roomID: "!r:test", rootEventID: "$a")?.serverReplies, 1, "the answer from before the block counts")
+        activity.loadRepliers(roomID: "!r:test", rootEventID: "$a", hint: 2)
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(asks, 2, "asked without a change")
+    }
+
     func testASignOutEndsTheAsking() async {
         let activity = activity()
         var asks = 0
