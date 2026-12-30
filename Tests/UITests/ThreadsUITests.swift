@@ -356,7 +356,8 @@ final class ThreadsUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pinnen alt \(stamp)")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not listed")
         swipeAction(row, right: true, in: app)
-        let pinned = NSPredicate(format: "value == %@", "angepinnt")
+        // The value starts with whose faces the card shows: "mit Anna, angepinnt" (ios#608).
+        let pinned = NSPredicate(format: "value CONTAINS %@", "angepinnt")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: row)], timeout: 15), .completed,
                        "the swipe did not pin the thread")
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pinnen")).firstMatch
@@ -371,7 +372,7 @@ final class ThreadsUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["threads.section.recent"].exists, "no header Neueste beside Angeheftet")
 
         swipeAction(row, right: true, in: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "angepinnt"), object: row)], timeout: 15),
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSCompoundPredicate(notPredicateWithSubpredicate: pinned), object: row)], timeout: 15),
                        .completed, "the second swipe did not unpin it")
 
         // The same from a long press.
@@ -449,7 +450,7 @@ final class ThreadsUITests: XCTestCase {
         let threads = app.buttons["one.threads"]
         XCTAssertTrue(threads.waitForExistence(timeout: 120), "no Threads row in #one-Chat")
         threads.tap()
-        let pinned = NSPredicate(format: "value == %@", "angepinnt")
+        let pinned = NSPredicate(format: "value CONTAINS %@", "angepinnt")
         let oldRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Web-Pin alt \(stamp)")).firstMatch
         XCTAssertTrue(oldRow.waitForExistence(timeout: 60), "the web's pin of an older thread does not show")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pinned, object: oldRow)], timeout: 15), .completed,
