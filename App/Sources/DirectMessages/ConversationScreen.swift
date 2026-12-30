@@ -16,7 +16,7 @@ struct ConversationScreen: View {
     let screens: ChatScreenProviding
     let session: ChatSession
     @ObservedObject var router: Router
-    /// On the iPad's card, which has no bar: what the card lifts its content by (CardChat).
+    /// On the iPad's card, which has no bar: what the card lifts its content by (PageHeader).
     var card: CGFloat?
     /// On a card, over a list: the way back stands before the name. "Für dich" has its list beside it.
     var goesBack = false
@@ -29,21 +29,15 @@ struct ConversationScreen: View {
     var body: some View {
         Group {
             if let card {
-                VStack(spacing: 0) {
-                    HStack {
+                // The thread's header (ResolvedThreadScreen.cardHeader), with the same fade below it.
+                timeline.modifier(PageHeader(cardLift: card, goesBack: goesBack) {
+                    CardHeader {
                         if goesBack { PageBackButton(id: "direct.back") }
-                        title
-                        Spacer()
-                        menu.font(.system(size: 20))
+                        title.frame(maxWidth: .infinity, alignment: .leading)
+                        // The bar draws the glass on the iPhone; here it is the way back's.
+                        menu.font(.system(size: 20)).modifier(BackButtonSurface())
                     }
-                    .padding(.horizontal, Theme.Space.page)
-                    .frame(height: 56)
-                    Divider().overlay(Theme.line)
-                    timeline
-                }
-                .background(Theme.background)
-                .background { if goesBack { InteractiveBackSwipe() } }
-                .modifier(CardChat(cardLift: card))
+                })
             } else {
                 timeline
                     .navigationBarTitleDisplayMode(.inline)
@@ -102,7 +96,8 @@ struct ConversationScreen: View {
                 Label("Gespräch verlassen", systemImage: "rectangle.portrait.and.arrow.right")
             }
         } label: {
-            Image(systemName: "ellipsis").frame(width: 36, height: 36).contentShape(Rectangle())
+            let side: CGFloat = card == nil ? 36 : 44
+            Image(systemName: "ellipsis").frame(width: side, height: side).contentShape(Rectangle())
         }
         .accessibilityLabel("Mehr")
         .accessibilityIdentifier("conversation.menu")

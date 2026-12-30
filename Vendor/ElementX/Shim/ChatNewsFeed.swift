@@ -37,6 +37,14 @@ public nonisolated struct ChatNewsFeed {
     public private(set) var rooms: [String: ChatNews.Room] = [:]
     /// The newest event's server time in any room: the start line's time (C53).
     public private(set) var newestEvent: Date?
+    /// The newest edit of a post, by the post, as far as the sync and the older pages told: the post may
+    /// start a thread, and the SDK's list of threads does not hear of it.
+    public nonisolated struct Edit: Equatable, Sendable {
+        public let room: String
+        public let event: String
+        public let date: Date
+    }
+    public private(set) var edits: [String: Edit] = [:]
 
     /// Server times fetched for receipts (`time`), and what the receipts say themselves.
     private var times: [String: Date] = [:]
@@ -631,6 +639,9 @@ public nonisolated struct ChatNewsFeed {
         case "m.thread": root = target
         case "m.annotation", "m.replace":
             isAbout = true
+            if relation?["rel_type"] as? String == "m.replace", !isDeleted, let target, edits[target].map({ $0.date <= date }) ?? true {
+                edits[target] = .init(room: id, event: eventID, date: date)
+            }
             guard root == nil else { break }
             // It belongs where its message is; where that is not known, it is left out: a main
             // receipt on a reaction in a thread is refused.

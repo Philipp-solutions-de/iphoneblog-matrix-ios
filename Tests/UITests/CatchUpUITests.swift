@@ -710,6 +710,21 @@ final class CatchUpUITests: XCTestCase {
         XCTAssertFalse(line(app, "Alter Stand").exists, "still the text before the edit")
     }
 
+    /// The start post was edited: its thread's card has the new text as its title.
+    func testAnEditedStartPostNamesItsCard() throws {
+        let rig = try RedDotsRig(self, room: "Titel")
+        let root = try rig.anna.send("Alter Titel \(rig.stamp)", in: rig.room)
+        try rig.member.readReceipt(root, in: rig.room, thread: "main")
+        try rig.anna.send("Eine Antwort", in: rig.room, thread: root)
+        try rig.anna.edit(root, in: rig.room, to: "Neuer Titel \(rig.stamp)")
+        let app = launchIntoStack(rig)
+        XCTAssertTrue(line(app, "Eine Antwort").waitForExistence(timeout: 30), "the card did not load")
+        attach(app, "catchup-edited-title")
+        let title = app.descendants(matching: .any)["catchup.card.title"].firstMatch
+        XCTAssertTrue(title.label.contains("Neuer Titel \(rig.stamp)"), "the card's title: \(title.label)")
+        XCTAssertFalse(line(app, "Alter Titel").exists, "still the text before the edit")
+    }
+
     /// Every kind of post can be the one answered. The quote is a view of the timeline, and it
     /// stopped the app when the card did not hand it what a timeline does.
     func testAnswersToEveryKindOfPost() throws {

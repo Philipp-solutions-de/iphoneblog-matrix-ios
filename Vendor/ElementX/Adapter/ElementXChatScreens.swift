@@ -217,6 +217,7 @@ final class HostAdapter: ChatKitHost {
         host?.didSee(roomID: roomID, threadRootEventID: threadRootEventID, eventID: eventID, isPrivate: isPrivate)
     }
     func didOpenRoom(roomID: String, isMarkedUnread: Bool) { host?.didOpenRoom(roomID: roomID, isMarkedUnread: isMarkedUnread) }
+    func typing(roomID: String) async -> [String]? { await host?.typing(roomID: roomID) }
     func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?) {
         host?.markRead(reading, roomID: roomID, newest: newest)
     }

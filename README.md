@@ -80,6 +80,7 @@ fails the TestFlight lane if one does.
 | `.github/workflows/requeue.yml` | Reruns the jobs a Mac runner dropped (Game Mode on the Mac Studio) |
 | `scripts/mac-runner/` | The Mac runners: setup, removal, which runner a job gets ([docs/mac-runner.md](docs/mac-runner.md)) |
 | `.github/workflows/sdk-bump.yml` | Weekly: move the SDK pin to the newest release on branch `sdk-bump` and build it |
+| `.github/workflows/sdk-report.yml` | A red build of `sdk-bump` opens an issue or adds to the open one; a green one closes it |
 
 ## TestFlight
 

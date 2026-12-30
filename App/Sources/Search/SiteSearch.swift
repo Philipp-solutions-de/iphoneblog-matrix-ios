@@ -137,9 +137,10 @@ enum SiteSearchFilter: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// The chips a reader sees. In one room (`inRoom`) only Alle: posts, videos and links carry
-    /// no room, and Foyer would show what Alle shows. Mitglieder is for #one members (hub#206).
-    static func visible(isMember: Bool, inRoom: Bool = false) -> [SiteSearchFilter] {
-        inRoom ? [.all] : allCases.filter { $0 != .members || isMember }
+    /// no room, and Foyer would show what Alle shows. Mitglieder is for #one members, where
+    /// the chat server offers it (hub#206).
+    static func visible(findsMembers: Bool, inRoom: Bool = false) -> [SiteSearchFilter] {
+        inRoom ? [.all] : allCases.filter { $0 != .members || findsMembers }
     }
 
     /// The chip's number from the answer's per-type counts.
@@ -478,7 +479,7 @@ final class SiteSearchModel: ObservableObject {
         didSet {
             guard oldValue != onlyRoom else { return }
             // Posts, videos and links carry no room: in one room only chat is left to filter.
-            if onlyRoom, !SiteSearchFilter.visible(isMember: isMember, inRoom: true).contains(filter) { filter = .all }
+            if onlyRoom, !SiteSearchFilter.visible(findsMembers: findsMembers, inRoom: true).contains(filter) { filter = .all }
             schedule(pause: false)
         }
     }
@@ -491,8 +492,8 @@ final class SiteSearchModel: ObservableObject {
     /// The people found under Mitglieder; `hits` is empty then.
     @Published private(set) var members = MemberSearchPage()
     @Published private var searchMembers: ((String) async throws -> MemberSearchPage)?
-    /// Whether the reader is in #one: only they search for people.
-    var isMember: Bool { searchMembers != nil }
+    /// Whether the reader can search for people: in #one, and the chat server offers it.
+    var findsMembers: Bool { searchMembers != nil }
 
     private(set) var client: SiteSearchClient
     private var total = 0
@@ -536,7 +537,7 @@ final class SiteSearchModel: ObservableObject {
         if !trimmed.isEmpty { schedule(pause: false) }
     }
 
-    /// The search for people, nil for anyone outside #one.
+    /// The search for people; nil outside #one and where the server does not offer it.
     func setMemberSearch(_ search: ((String) async throws -> MemberSearchPage)?) {
         searchMembers = search
         guard filter == .members else { return }

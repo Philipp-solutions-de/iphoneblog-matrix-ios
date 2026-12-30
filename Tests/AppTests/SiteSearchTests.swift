@@ -459,8 +459,8 @@ final class SiteSearchTests: XCTestCase {
         model.opened(from: SearchRoom(id: "!a:x", name: "a"))
         model.onlyRoom = true
         XCTAssertEqual(model.filter, .all, "posts carry no room")
-        XCTAssertEqual(SiteSearchFilter.visible(isMember: true, inRoom: true), [.all])
-        XCTAssertEqual(SiteSearchFilter.visible(isMember: true), SiteSearchFilter.allCases)
+        XCTAssertEqual(SiteSearchFilter.visible(findsMembers: true, inRoom: true), [.all])
+        XCTAssertEqual(SiteSearchFilter.visible(findsMembers: true), SiteSearchFilter.allCases)
     }
 
     func testTheRequestCarriesEachRoom() throws {

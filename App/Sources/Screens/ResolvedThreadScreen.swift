@@ -107,7 +107,7 @@ struct ResolvedThreadScreen: View {
     /// end, the thread menu, 16 points clear of the card's edge; before it the way back (a thread
     /// over the room), after it the ✕ (a thread beside the room). A long title is cut.
     private var cardHeader: some View {
-        HStack(spacing: 8) {
+        CardHeader {
             if close == nil { backButton }
             ThreadHeader(thread: thread, session: session, router: router)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,10 +126,6 @@ struct ResolvedThreadScreen: View {
                 .accessibilityLabel("Thread schließen")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-        .background(Theme.background)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("thread.cardHeader")
     }
@@ -182,9 +178,14 @@ struct PageBackButton: View {
 
 /// The header in the page instead of the navigation bar (#330): the bar hidden, the header on
 /// top of the page, and the system's back swipe turned on again (SwiftUI turns it off with the
-/// bar).
-private struct PageHeader<Header: View>: ViewModifier {
-    let on: Bool
+/// bar). On an iPad card it begins at the card's top edge; CardChat, for messages that run up to that
+/// edge, begins above it and cut a header's buttons off (hub#254).
+struct PageHeader<Header: View>: ViewModifier {
+    var on = true
+    /// What the card around it lifts its content by (WideCard.barLift).
+    var cardLift: CGFloat = 0
+    /// A list beside the page has no way back in it, and no swipe.
+    var goesBack = true
     @ViewBuilder let header: () -> Header
 
     func body(content: Content) -> some View {
@@ -192,21 +193,28 @@ private struct PageHeader<Header: View>: ViewModifier {
             content
                 .toolbar(.hidden, for: .navigationBar)
                 .safeAreaInset(edge: .top, spacing: 0) { header() }
-                .background(InteractiveBackSwipe())
+                .background { if goesBack { InteractiveBackSwipe() } }
+                .padding(.top, cardLift)
         } else {
             content
         }
     }
 }
 
-/// A thread on an iPad card without a header: CardChat, and the corner over the messages.
+/// A thread on an iPad card without a header: CardChat, and the corner over the messages. The timeline
+/// hears how far down it reaches, so that the date and the button do not stand under it (ios#676).
 private struct CardCorner<Corner: View>: ViewModifier {
     let on: Bool
     @ViewBuilder let corner: () -> Corner
+    @State private var height: CGFloat = 0
 
     func body(content: Content) -> some View {
         if on {
-            content.modifier(CardChat()).overlay(alignment: .topTrailing) { corner() }
+            content.modifier(CardChat())
+                .environment(\.chatTimelineCorner, max(0, height - CardChat().top))
+                .overlay(alignment: .topTrailing) {
+                    corner().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                }
         } else {
             content
         }

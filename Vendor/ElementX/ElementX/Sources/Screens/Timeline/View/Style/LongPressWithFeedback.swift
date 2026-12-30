@@ -109,6 +109,14 @@ private struct LongPressGestureRepresentable: UIGestureRecognizerRepresentable {
             false
         }
         
+        /// iphoneblog: the text view's own long presses (magnifier, lifting text to drag it) wait for
+        /// ours. Ours is the shortest, so it comes first anyway, but not when the app stood still
+        /// after the touch: then all are due at once, and one of theirs stopped ours for good (#681).
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            otherGestureRecognizer is UILongPressGestureRecognizer && otherGestureRecognizer.view is UITextView
+        }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             true
         }

@@ -221,10 +221,7 @@ struct FoyerTab: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(CardChat(cardLift: 0))
         case .directs?:
-            // No title here either: the sidebar's row names it.
             DirectsScreen(session: session, router: router)
-                .contentMargins(.top, 16, for: .scrollContent)
-                .modifier(CardChat(cardLift: 0))
         case nil:
             ProgressView()
         }
@@ -476,18 +473,15 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
     @ViewBuilder private var header: some View {
         let folded = railOnly?.wrappedValue ?? false
         HStack(alignment: .firstTextBaseline) {
-            Text(folded ? " " : title)
-                .font(.largeTitle.bold())
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
+            CardTitle(folded ? " " : title)
                 .accessibilityHidden(folded)
             if let accessory, !folded {
                 Spacer(minLength: 8)
                 accessory
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
+        .padding(.horizontal, CardTitle.side)
+        .padding(.bottom, CardTitle.bottom)
     }
 
     /// The fold handle sits on the hairline, halfway down, as a small round chevron: it moves the
@@ -514,8 +508,7 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
                 header
                 list().modifier(EdgeFade(top: false, bottom: true))  // its top is the fixed title
             }
-            // The title sits clear of the card's rounded top, as Settings sets its large titles.
-            .padding(.top, 22)
+            .padding(.top, CardTitle.top)
             .frame(width: layout.sidebarWidth(listWidth, row: row, folded: railOnly?.wrappedValue ?? false))
             .frame(maxHeight: .infinity, alignment: .top)
             .modifier(WideCard())
@@ -574,14 +567,56 @@ struct EdgeFade: ViewModifier {
 struct CardChat: ViewModifier {
     /// What the card around it lifts its content by (WideCard.barLift).
     var cardLift: CGFloat = 24
+    /// 8 points above the card's top edge, whoever lifts: 8 points more left a white strip
+    /// and a hard line.
+    var top: CGFloat { cardLift - 8 }
     func body(content: Content) -> some View {
         content
             .toolbar(.hidden, for: .navigationBar)
             // The card's colour behind it: in dark mode the top otherwise ran to black.
             .background(Theme.background)
-            // 8 points above the card's top edge, whoever lifts: 8 points more left a white strip
-            // and a hard line.
-            .padding(.top, cardLift - 8)
+            .padding(.top, top)
+    }
+}
+
+/// The large title of a list on an iPad card, and its place: clear of the card's rounded top, as Settings
+/// sets its large titles. The same on two cards beside each other ("Foyer", "Direkt").
+struct CardTitle: View {
+    static let top: CGFloat = 22
+    static let side: CGFloat = 20
+    static let bottom: CGFloat = 12
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.largeTitle.bold())
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Where the round buttons stand on an iPad card without a navigation bar: this far below its top edge
+/// and in from its sides, clear of the rounded corner.
+enum CardEdge {
+    static let top: CGFloat = 12
+    static let side: CGFloat = 16
+}
+
+/// The line at the top of a page on such a card (PageHeader): the way back, the title, the page's own
+/// buttons. One for a thread, a conversation and a request, so that their buttons stand in one place,
+/// whole in the card, and the messages fade out below it without a line (hub#254).
+struct CardHeader<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 8) { content() }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, CardEdge.side)
+            .padding(.top, CardEdge.top)
+            .padding(.bottom, 4)
+            .background(Theme.background)
     }
 }
 

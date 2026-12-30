@@ -17,8 +17,10 @@ It fails when:
 
 A smoke test (docs/performance.md): it catches a screen that got twice as slow, not a frame.
 A test that did not run, a metric it did not report, a log without numbers and a file without
-baselines fail too: a gate that silently measures less is no gate. `--write-baseline` writes
-the bests as the new baselines and keeps budgets and tolerances. Writes a Markdown table to
+baselines fail too: a gate that silently measures less is no gate. So does a gated metric that was
+measured and has no baseline (#591), unless its test is listed in "no_baseline_yet": then the
+table shows its number, and only that. `--write-baseline` writes the bests as the new baselines,
+takes their tests off that list and keeps budgets and tolerances. Writes a Markdown table to
 build/perf-report.md for the CI summary.
 
 **A regression is measured three times** (docs/performance.md, "The gate"). The tests that came
@@ -88,6 +90,8 @@ def main():
             for metric in conf["gated"]:
                 if metric in metrics:
                     conf["baselines"].setdefault(test, {})[metric] = round(metrics[metric]["best"], 4)
+                    if test in conf.get("no_baseline_yet", []):
+                        conf["no_baseline_yet"].remove(test)
         with open(BASELINE, "w") as f:
             json.dump(conf, f, indent=2, ensure_ascii=False)
             f.write("\n")
@@ -129,6 +133,21 @@ def main():
                 verdict += " (median of " + ", ".join(f"{b:.3f}" for b in m["runs"]) + ")"
             rows.append(f"| {test} | {metric} | {value:.3f} {m['unit']} | {baseline} | "
                         f"{budget if budget is not None else ''} | {verdict} |")
+
+    waiting = conf.get("no_baseline_yet", [])
+    for test in waiting:
+        if test not in got:
+            failures.append(f"{test}: did not run or reported nothing")
+            rows.append(f"| {test} | – | – | – | – | did not run |")
+    for test, metrics in sorted(got.items()):
+        for metric in conf["gated"]:
+            if metric not in metrics or metric in conf["baselines"].get(test, {}):
+                continue
+            if test not in waiting:
+                failures.append(f"{test}: {metric} has no baseline in scripts/perf-baseline.json")
+            m = metrics[metric]
+            rows.append(f"| {test} | {metric} | {m['best']:.3f} {m['unit']} | – |  | "
+                        f"{'no baseline yet, not judged' if test in waiting else 'no baseline'} |")
 
     os.makedirs(os.path.dirname(REPORT), exist_ok=True)
     with open(REGRESSED, "w") as f:

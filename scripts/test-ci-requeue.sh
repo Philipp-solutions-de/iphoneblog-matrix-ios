@@ -10,6 +10,8 @@ note 1 "The runner has received a shutdown signal. This can happen when the runn
 note 2 "The self-hosted runner: mac-studio-2 lost communication with the server."
 note 3 "Process completed with exit code 65."
 echo '[]' > "$tmp/notes/4.json"
+note 5 "The job was not acquired by Runner of type hosted even after multiple attempts"
+note 6 "The run was canceled by @someone."
 job() { printf '{"id":%s,"name":"%s","conclusion":"%s","runner_name":"%s"}' "$@"; }
 jobs() { # file, jobs…
     local file="$1"; shift
@@ -22,6 +24,9 @@ jobs lost.json    "$(job 2 'Tests (3/4)' failure mac-studio-2)"
 jobs mixed.json   "$(job 1 'Tests (2/4)' failure mac-studio)" "$(job 3 'Tests (1/4)' failure mbp)"
 jobs own.json     "$(job 3 'Tests (1/4)' failure mbp)"
 jobs silent.json  "$(job 4 'Build' failure mbp)"
+jobs nomac.json   "$(job 9 'Wait a minute for later pushes' success hosted)" "$(job 5 'Performance tests' cancelled '')"
+jobs nomac-own.json "$(job 5 'Tests (2/10)' cancelled '')" "$(job 3 'Tests (1/10)' failure hosted)"
+jobs byhand.json  "$(job 6 'Performance tests' cancelled '')"
 jobs none.json    "$(job 9 'Tests (1/4)' success mbp)"
 run() { printf '{"conclusion":"%s","run_attempt":%s,"run_number":10,"workflow_id":5,"head_branch":"main","event":"push"}' "$1" "$2" > "$tmp/run.json"; }
 echo '{"workflow_runs":[{"run_number":10,"conclusion":"failure"},{"run_number":9,"conclusion":"success"}]}' > "$tmp/alone.json"
@@ -46,6 +51,11 @@ check no  "third attempt"                      failure 3 dropped.json
 check no  "a dropped and a real red test"      failure 1 mixed.json
 check no  "a real red test"                    failure 1 own.json
 check no  "a failure without annotation"       failure 1 silent.json
+check yes "a job that never got a Mac"         failure 1 nomac.json
+check yes "no Mac again on the rerun"          failure 2 nomac.json
+check no  "no Mac a third time"                failure 3 nomac.json
+check no  "no Mac, and a real red test"        failure 1 nomac-own.json
+check no  "a job cancelled by hand"            failure 1 byhand.json
 check no  "no failed job"                      failure 1 none.json
 check no  "a cancelled run"                    cancelled 1 dropped.json
 check no  "a green run"                        success 1 dropped.json

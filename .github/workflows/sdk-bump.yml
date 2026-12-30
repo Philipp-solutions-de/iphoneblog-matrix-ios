@@ -1,9 +1,11 @@
 name: SDK bump
 
-# Weekly: if matrix-rust-components-swift has a newer release than project.yml pins,
-# open (or update) a pull request that moves the pin. The Build workflow runs on the
-# pull request: green means an agent reviews and merges; red means the SDK changed
-# an API we use, and the pull request shows where.
+# Weekly: if matrix-rust-components-swift has a newer release than project.yml pins, push the
+# branch sdk-bump with the new pin and start the Build workflow there. The organisation does not
+# let Actions open pull requests, so usually there is none: the branch's build is the signal.
+# Green: an agent opens the pull request and merges it. Red: the SDK changed something we use;
+# sdk-report.yml opens an issue with the version and the run, or adds to the open one
+# (docs/architecture.md, "Following the SDK").
 
 on:
   schedule:

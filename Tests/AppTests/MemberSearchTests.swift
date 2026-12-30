@@ -11,7 +11,7 @@ final class MemberSearchTests: XCTestCase {
     }
 
     private static let answer = Data("""
-    {"limited":true,"results":[
+    {"limited":true,"de.iphoneblog.member_search":true,"results":[
       {"user_id":"@marco.lenz:example.org","display_name":"Marco Lenz","avatar_url":"mxc://example.org/a"},
       {"user_id":"@tobias:example.org","display_name":"Tobias Marquardt"},
       {"user_id":"@mara:example.org","display_name":"Kim Beispiel"},
@@ -32,6 +32,14 @@ final class MemberSearchTests: XCTestCase {
         XCTAssertEqual(page.hits.map { marks($0.shownHandle) }, [[], [], ["mar"], []], "the handle is marked only when the name has no match")
     }
 
+    /// Without the server's rules its answer may name someone who does not want to be found.
+    func testAnAnswerWithoutTheServersWordNamesNobody() {
+        for word in ["", #""de.iphoneblog.member_search":false,"#, #""de.iphoneblog.member_search":null,"#, #""de.iphoneblog.member_search":"true","#] {
+            let answer = Data("{\(word)\"results\":[{\"user_id\":\"@marco:example.org\"}]}".utf8)
+            XCTAssertThrowsError(try MemberSearch.page(answer, term: "mar") { _ in false }, word)
+        }
+    }
+
     func testMarksStandAtTheStartOfWordsWhateverCaseAndAccents() {
         XCTAssertEqual(marks(MemberSearch.marked("Ömer Lamar-Marx", "mar").text), ["Mar"])
         XCTAssertEqual(marks(MemberSearch.marked("Ömer Beispiel", "ome bei").text), ["Öme", "Bei"])
@@ -45,6 +53,94 @@ final class MemberSearchTests: XCTestCase {
         XCTAssertNil(MemberSearch.term("m . a"))
         XCTAssertEqual(MemberSearch.term(" @mar "), "mar")
         XCTAssertEqual(MemberSearch.term("Marco L"), "Marco L")
+    }
+
+    // MARK: Whether the server has it
+
+    func testOnlyAClearYesIsAYes() {
+        func word(_ json: String, _ status: Int = 200) -> MemberSearchOffer.Word { MemberSearch.word(Data(json.utf8), status) }
+        XCTAssertEqual(word(#"{"limited":false,"results":[],"de.iphoneblog.member_search":true}"#), .yes)
+        for value in ["false", "null", "1", #""true""#, "{}"] {
+            XCTAssertEqual(word("{\"limited\":false,\"results\":[],\"de.iphoneblog.member_search\":\(value)}"), .no, value)
+        }
+        for unknown in [#"{"limited":false,"results":[]}"#, #"{"de.iphoneblog.member_search":true}"#, "{}", "[]", "", "<html>"] {
+            XCTAssertEqual(word(unknown), .no, unknown)
+        }
+        for status in [400, 403, 404] { XCTAssertEqual(word(#"{"results":[],"de.iphoneblog.member_search":true}"#, status), .no, "\(status)") }
+        for status in [401, 429, 500, 503] { XCTAssertEqual(word("{}", status), .noAnswer, "\(status)") }
+    }
+
+    /// The offer with a clock and answers of its own.
+    @MainActor private final class Server {
+        var word = MemberSearchOffer.Word.noAnswer, isMember: Bool? = true
+        var asked = 0, shown: [Bool] = [], now = Date(timeIntervalSince1970: 1_800_000_000)
+        let offer = MemberSearchOffer()
+
+        init() {
+            offer.attach(.init(ask: { [unowned self] in asked += 1; return word }, isMember: { [unowned self] in isMember },
+                               show: { [unowned self] in shown.append($0) }, now: { [unowned self] in now }))
+        }
+    }
+
+    func testNothingShowsUntilTheServerSaysYes() async {
+        let server = Server()
+        XCTAssertFalse(server.offer.isOn)
+        for word in [MemberSearchOffer.Word.noAnswer, .no] {
+            server.word = word
+            _ = await server.offer.turn()
+            XCTAssertFalse(server.offer.isOn, "\(word)")
+            server.now += MemberSearchOffer.answerLasts
+        }
+        XCTAssertEqual(server.shown, [])
+        server.word = .yes
+        _ = await server.offer.turn()
+        XCTAssertTrue(server.offer.isOn)
+        XCTAssertEqual(server.shown, [true])
+        XCTAssertEqual(server.asked, 3)
+    }
+
+    func testAfterNoAnswerItAsksAgainSoonAndAfterAnAnswerAnHourLater() async {
+        let server = Server()
+        let pause = await server.offer.turn()
+        XCTAssertLessThanOrEqual(pause, .seconds(5))
+        _ = await server.offer.turn()
+        XCTAssertEqual(server.asked, 1, "asked again without a pause")
+        server.now += 5
+        server.word = .yes
+        _ = await server.offer.turn()
+        server.now += MemberSearchOffer.answerLasts - 1
+        _ = await server.offer.turn()
+        XCTAssertEqual(server.asked, 2)
+        server.now += 1
+        server.word = .no
+        _ = await server.offer.turn()
+        XCTAssertEqual(server.shown, [true, false], "turned off on the server, and still there")
+    }
+
+    func testAnAnswerWithoutTheWordAndTheEndOfTheSessionTakeItAway() async {
+        for end in [{ (offer: MemberSearchOffer) in offer.sayNo() }, { $0.stop() }] {
+            let server = Server()
+            server.word = .yes
+            _ = await server.offer.turn()
+            end(server.offer)
+            XCTAssertFalse(server.offer.isOn)
+            XCTAssertEqual(server.shown, [true, false])
+        }
+    }
+
+    func testOutsideOneNobodyIsAsked() async {
+        let server = Server()
+        server.word = .yes
+        for isMember in [nil, false] as [Bool?] {
+            server.isMember = isMember
+            _ = await server.offer.turn()
+        }
+        XCTAssertEqual(server.asked, 0)
+        server.isMember = true
+        _ = await server.offer.turn()
+        server.isMember = false
+        _ = await server.offer.turn()
+        XCTAssertEqual(server.shown, [true, false], "still there after leaving #one")
     }
 
     // MARK: The model
@@ -96,7 +192,7 @@ final class MemberSearchTests: XCTestCase {
         model.setMemberSearch(nil)
         XCTAssertEqual(model.filter, .all, "the filter stays after leaving #one")
         XCTAssertTrue(model.members.hits.isEmpty)
-        XCTAssertFalse(model.isMember)
+        XCTAssertFalse(model.findsMembers)
     }
 
     func testAFailureSaysSo() async throws {

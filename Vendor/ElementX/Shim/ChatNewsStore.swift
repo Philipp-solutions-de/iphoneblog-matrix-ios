@@ -59,6 +59,8 @@ public final class ChatNewsStore: ObservableObject {
     public var around: Around { didSet { refresh() } }
     /// The rooms as they stand, this device's state included.
     @Published public private(set) var rooms: [String: ChatNews.Room] = [:]
+    /// The newest edit of each post, as far as the sync told (`ChatNewsFeed.edits`).
+    @Published private(set) var edits: [String: ChatNewsFeed.Edit] = [:]
 
     /// The app was away, or without a network, and has not been answered since.
     public var isBehind = false {
@@ -110,6 +112,7 @@ public final class ChatNewsStore: ObservableObject {
     public func show(_ feed: ChatNewsFeed, rooms: Set<String>) {
         self.feed = feed
         answered = rooms
+        if edits != feed.edits { edits = feed.edits }
         refresh()
     }
 
@@ -141,6 +144,7 @@ public final class ChatNewsStore: ObservableObject {
         marks = [:]
         around = .init()
         rooms = [:]
+        edits = [:]
     }
 
     private func withOwnState(_ room: ChatNews.Room) -> ChatNews.Room {

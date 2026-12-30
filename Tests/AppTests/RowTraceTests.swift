@@ -37,4 +37,12 @@ final class RowTraceTests: XCTestCase {
         XCTAssertEqual(furthest([picture(0, 60), picture(5000, 420)], until: 9000), 7)
         XCTAssertEqual(furthest([picture(0, 60)], until: 9000), 0)
     }
+
+    /// Where a row is now: the last picture of each list counts, and a list that is gone has none.
+    func testThePlaceNow() {
+        let text = "1 1\t$a 100 140\t$b 140 180\n2 2\t$c 10 50\n3 1\t$b 200 240\n4 2"
+        XCTAssertEqual(RowTrace.place(of: "$b", in: text), 200...240)
+        XCTAssertNil(RowTrace.place(of: "$a", in: text))
+        XCTAssertNil(RowTrace.place(of: "$c", in: text))
+    }
 }

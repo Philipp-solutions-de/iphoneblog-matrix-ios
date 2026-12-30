@@ -321,6 +321,108 @@ final class ReaderPlaceTests: XCTestCase {
         XCTAssertEqual(table.contentOffset.y, -table.adjustedContentInset.top, accuracy: 2)
     }
 
+    /// also when the message comes in the last moment of the way: the rows are measured in the layout after the glide's
+    /// last frame, and none follows that would put right what UIKit makes of it,
+    func testAMessageThatComesAsTheListReachesTheEndIsOnScreen() async throws { try await comesAsTheListReachesTheEnd() }
+
+    /// and with the composer over the list, as in the app,
+    func testAMessageThatComesAsTheListReachesTheComposerIsOnScreen() async throws {
+        try await covered(by: 60)
+        try await comesAsTheListReachesTheEnd()
+        XCTAssertEqual(table.contentInset.top, 60, "the composer is not there, so this proves nothing")
+    }
+
+    private func comesAsTheListReachesTheEnd() async throws {
+        let start = try await landed().offset, end = -table.adjustedContentInset.top
+        // Whether the last frame comes before the layout is up to the clock: not every round, but most sets of six.
+        for number in 137...142 {
+            var isSent = false
+            let moves = table.observe(\.contentOffset) { [store] table, _ in
+                MainActor.assumeIsolated {
+                    guard !isSent, table.isScrollAnimating, table.contentOffset.y < end + 60 else { return }
+                    isSent = true
+                    store?.show(Array(101...number), lines: [112: 90])
+                }
+            }
+            defer { moves.invalidate() }
+            store.state.timelineState.scrollToBottomPublisher.send(())
+            XCTAssertTrue(table.isScrollAnimating, "setup: the list does not glide at once")
+            try await until("the list is nearly there") { isSent }
+            try await arrived(number - 100)
+            try await wait(0.8)
+            XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "round \(number - 136)")
+            XCTAssertNotNil(top(of: number), "round \(number - 136): the new message is not on screen: \(shown())")
+            table.contentOffset.y = start
+            try await wait(0.2)
+        }
+    }
+
+    /// not when a finger takes the list away meanwhile,
+    func testAFingerOnTheWayToTheEndWins() async throws {
+        let start = try await underWay()
+        table.delegate?.scrollViewWillBeginDragging?(table)
+        table.setContentOffset(CGPoint(x: 0, y: start), animated: false)
+        table.delegate?.scrollViewDidEndDragging?(table, willDecelerate: false)
+        try await wait(1.5)
+        XCTAssertEqual(table.contentOffset.y, start, accuracy: 2)
+    }
+
+    /// a jump,
+    func testAJumpOnTheWayToTheEndWins() async throws {
+        _ = try await underWay()
+        store.state.timelineState.focussedEvent = .init(eventID: "$105", appearance: .animated)
+        try await until("the jump has landed") { store.state.timelineState.focussedEvent?.appearance == .hasAppeared }
+        try await wait(2.5)
+        XCTAssertNotNil(top(of: 105), "not at the jump's message: \(shown())")
+    }
+
+    /// a tap on the status bar,
+    func testATapOnTheStatusBarOnTheWayToTheEndWins() async throws {
+        _ = try await underWay()
+        XCTAssertEqual(table.delegate?.scrollViewShouldScrollToTop?(table), false)
+        try await wait(2.5)
+        XCTAssertNotNil(top(of: 101), "not at the oldest message: \(shown())")
+    }
+
+    /// or anything that does not ask the timeline, as VoiceOver,
+    func testAnotherGlideOnTheWayToTheEndWins() async throws {
+        let start = try await underWay()
+        table.setContentOffset(CGPoint(x: 0, y: start), animated: true)
+        try await wait(1.5)
+        XCTAssertEqual(table.contentOffset.y, start, accuracy: 2)
+    }
+
+    /// The list glides to the end and is not there yet. Returns where it came from.
+    private func underWay() async throws -> CGFloat {
+        let start = try await landed().offset
+        store.state.timelineState.scrollToBottomPublisher.send(())
+        for _ in 0..<500 where table.contentOffset.y > start - 300 { try await wait(0.002) }
+        XCTAssertTrue(table.isScrollAnimating, "setup: the list was there already")
+        return start
+    }
+
+    /// and in a timeline around an older message the list stops at what was its newest one when newer ones come,
+    func testTheWayToTheEndStopsWhereAnOlderTimelineGrows() async throws {
+        store.state.timelineState.isLive = false
+        _ = try await landed()
+        let end = -table.adjustedContentInset.top
+        var isSent = false
+        let moves = table.observe(\.contentOffset) { [store] table, _ in
+            MainActor.assumeIsolated {
+                guard !isSent, table.isScrollAnimating, table.contentOffset.y < end + 60 else { return }
+                isSent = true
+                store?.show(Array(101...160), lines: [112: 90])
+            }
+        }
+        defer { moves.invalidate() }
+        store.state.timelineState.scrollToBottomPublisher.send(())
+        try await until("the list is nearly there") { isSent }
+        try await arrived(60)
+        try await wait(1.5)
+        XCTAssertGreaterThan(table.contentOffset.y, end + 500, "the list ran on to the messages that came: \(shown())")
+        XCTAssertNotNil(top(of: 136), "the message it was on its way to is not on screen: \(shown())")
+    }
+
     /// to the oldest message with a tap on the status bar,
     func testATapOnTheStatusBarDuringTheHoldArrives() async throws {
         let start = try await landed().offset
