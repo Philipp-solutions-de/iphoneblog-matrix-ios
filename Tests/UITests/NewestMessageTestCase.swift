@@ -49,14 +49,14 @@ class NewestMessageTestCase: XCTestCase {
     }
 
     /// A fresh start in the room, at the size and with the reading position a member has.
-    func open(_ room: Room, _ size: String, thread root: String? = nil) throws -> XCUIApplication {
+    func open(_ room: Room, _ size: String, thread root: String? = nil, _ extra: [String: String] = [:]) throws -> XCUIApplication {
         var place = [
             "IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room.id,
             "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_ROW_TRACE": trace.path,
         ]
         if let root { place["IPHONEBLOG_START_THREAD"] = "\(room.id)|\(root)" }
         trace.clear()
-        let app = TestApp.launch(place, arguments: TestApp.german + ["-UIPreferredContentSizeCategoryName", size], fresh: true)
+        let app = TestApp.launch(place.merging(extra) { $1 }, arguments: TestApp.german + ["-UIPreferredContentSizeCategoryName", size], fresh: true)
         XCTAssertTrue(app.textViews["room-message_composer"].waitForExistence(timeout: 120), "the room did not open; \(trace.lists())")
         if root != nil, RedDotsRig.isPad {
             // The wide window starts in the thread's room; its card there opens the thread.
