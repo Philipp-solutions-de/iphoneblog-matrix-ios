@@ -64,8 +64,9 @@ extension RoomTimelineItemType {
     }
 }
 
-/// "Senden fehlgeschlagen" with a small mark, under the message: words and a sign, not the colour
-/// alone. VoiceOver reads it right after the message, as a button.
+/// "Senden fehlgeschlagen · Optionen" with a small mark, under the message: words and a sign, not
+/// the colour alone, in a frame that shows it can be tapped (ios#637). VoiceOver reads it right
+/// after the message, as a button, and names what it offers.
 struct ChatSendFailedMark: View {
     let action: () -> Void
 
@@ -73,19 +74,30 @@ struct ChatSendFailedMark: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 CompoundIcon(\.errorSolid, size: .xSmall, relativeTo: .compound.bodySM)
-                Text(L10n.commonSendingFailed)
+                    .foregroundStyle(.compound.iconCriticalPrimary)
+                // One text, so that it wraps as one in a narrow row.
+                Text("\(failed)\(options)")
                     .font(ChatKitStyle.current.fonts.time)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(.compound.textCriticalPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.compound.bgCriticalSubtle, in: box)
+            .overlay { box.strokeBorder(.compound.borderCriticalSubtle, lineWidth: 1) }
             // As high as a finger needs, without moving the rows apart.
-            .padding(.vertical, 12)
+            .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.vertical, -10)
+        .padding(.vertical, -5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel(L10n.commonSendingFailed)
         .accessibilityHint("\(L10n.actionRetry), \(L10n.actionRemoveMessage)")
         .accessibilityIdentifier("row-send-failed")
     }
+
+    private var box: RoundedRectangle { RoundedRectangle(cornerRadius: 8) }
+    private var failed: Text { Text(L10n.commonSendingFailed).foregroundStyle(.compound.textCriticalPrimary) }
+    private var options: Text { Text(verbatim: " · Optionen").fontWeight(.semibold).foregroundStyle(.compound.textPrimary) }
 }
