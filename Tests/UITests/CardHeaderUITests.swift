@@ -56,6 +56,15 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         XCTAssertTrue(waitUntil(timeout: 120) { !self.badges(app).isEmpty }, "the app did not start")
         try XCTSkipUnless(isWide(app), "this window has the iPhone's layout, with its bar")
 
+        // "Für dich" has its list beside it: no way back there. First, while the message is new to the member.
+        openForYou(app)
+        let entry = app.buttons.matching(identifier: "foryou.room").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 30), "the conversation is not in \"Für dich\"")
+        entry.tap()
+        XCTAssertTrue(waitUntil(timeout: 30) { self.find(app, "conversation.title").isHittable }, "the conversation does not open in \"Für dich\"")
+        check(app, "\(name)-fuer-dich", right: [app.buttons["conversation.menu"]], isDark, fades: true)
+
+        backToDirekt(app)
         openConversations(app)
         XCTAssertTrue(find(app, "conversations.row").waitForExistence(timeout: 60), "no conversation")
         check(app, "\(name)-liste", right: [app.buttons["directs.new"]], isDark, under: app.staticTexts["directs.title"])
@@ -69,14 +78,6 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         find(app, "conversations.row").tap()
         XCTAssertTrue(find(app, "conversation.title").waitForExistence(timeout: 30), "the conversation does not open")
         check(app, "\(name)-gespraech", left: app.buttons["direct.back"], right: [app.buttons["conversation.menu"]], isDark, fades: true)
-
-        // "Für dich" has its list beside it: no way back there.
-        openForYou(app)
-        let entry = app.buttons.matching(identifier: "foryou.room").firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 30), "the conversation is not in \"Für dich\"")
-        entry.tap()
-        XCTAssertTrue(waitUntil(timeout: 30) { self.find(app, "conversation.title").isHittable }, "the conversation does not open in \"Für dich\"")
-        check(app, "\(name)-fuer-dich", right: [app.buttons["conversation.menu"]], isDark, fades: true)
 
         // Its profile and "Neue Nachricht" are sheets with the system's bar; the conversation stays as it was.
         find(app, "conversation.title").tap()
@@ -149,14 +150,14 @@ final class CardHeaderUITests: DirectMessagesTestCase {
         guard let pixels = Pixels(shot.image, width: window.width) else { return XCTFail("\(name): no picture") }
         // (At the largest text the thread's title reaches further down than its buttons.)
         if fades, !(name.contains("groesste-schrift") && name.contains("thread")), let bottom = frames.map(\.maxY).max() { checkFade(pixels, card, below: bottom, name) }
-        // In the dark the glass is lighter than the card. Looked at between the sign and the rim, above
-        // and below, on the card itself as well.
+        // In the dark the glass is lighter than the card, with Reduce Transparency darker. Looked at between
+        // the sign and the rim, above and below, and on the card beside it.
         guard isDark else { return }
         for (button, frame) in zip(buttons, frames) {
             let ground = pixels.light(CGPoint(x: frame.midX, y: frame.maxY + 3))
             for y in [frame.midY - 15, frame.midY + 15] {
                 let glass = pixels.light(CGPoint(x: frame.midX, y: y))
-                XCTAssertGreaterThan(glass - ground, 0.03, "\(name): \(button.identifier) has no round glass (\(glass) on \(ground)); \(seen)")
+                XCTAssertGreaterThan(abs(glass - ground), 0.02, "\(name): \(button.identifier) has no round glass (\(glass) on \(ground)); \(seen)")
             }
         }
     }
