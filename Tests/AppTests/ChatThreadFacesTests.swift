@@ -71,12 +71,25 @@ final class ChatThreadFacesTests: XCTestCase {
 
     // MARK: The card's height
 
+    /// No picture ever comes, as while they load. With no provider at all a face with a picture stops a debug build
+    /// (`LoadableImage`); the app always has one.
+    private nonisolated struct StillLoading: MediaProviderProtocol {
+        func imageFromSource(_ source: MediaSourceProxy?, size: CGSize?) -> UIImage? { nil }
+        func loadImageDataFromSource(_ source: MediaSourceProxy) async -> Result<Data, MediaProviderError> { .failure(.failedRetrievingImage) }
+        func loadImageRetryingOnReconnection(_ source: MediaSourceProxy, size: CGSize?) -> Task<UIImage, Error> {
+            Task { throw MediaProviderError.failedRetrievingImage }
+        }
+
+        func loadThumbnailForSource(source: MediaSourceProxy, size: CGSize) async -> Result<Data, MediaProviderError> { .failure(.failedRetrievingThumbnail) }
+        func loadFileFromSource(_ source: MediaSourceProxy, filename: String?) async -> Result<MediaFileHandleProxy, MediaProviderError> { .failure(.failedRetrievingFile) }
+    }
+
     private func cardHeight(_ faces: [TimelineItemSender], name: String? = nil,
                             size: DynamicTypeSize = .large, scheme: ColorScheme = .light) -> CGFloat {
         let style = ChatKitStyle.current
         let card = ChatThreadCard(density: .inline, time: "Letzte Antwort 14:02", name: name, count: 5) {
             ForEach(faces, id: \.id) { sender in
-                ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: nil)
+                ChatAvatar(sender: sender, size: style.metrics.summaryAvatar, mediaProvider: StillLoading())
             }
         }
         .dynamicTypeSize(size)
@@ -92,7 +105,6 @@ final class ChatThreadFacesTests: XCTestCase {
     }
 
     func testAPictureThatIsStillLoadingTakesTheSamePlace() {
-        // No media provider: the picture never comes, as while it loads.
         let letters = cardHeight([person("chris"), person("bea"), person("alex")])
         let loading = cardHeight([person("chris", picture: true), person("bea", picture: true), person("alex", picture: true)])
         XCTAssertEqual(loading, letters, accuracy: 0.01)
