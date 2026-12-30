@@ -11,6 +11,8 @@ name: Performance, two versions
 # ScreenReport.swift are copied over each version's own. The server, its seeded history and the
 # measuring come from each version's own scripts; older than 1.2 those may differ.
 on:
+  push:
+    branches: [ai/perf-compare-1]
   workflow_dispatch:
     inputs:
       old:
@@ -30,8 +32,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  OLD: ${{ inputs.old }}
-  NEW: ${{ inputs.new }}
+  OLD: ${{ inputs.old || 'v1.2.0-rc6' }}
+  NEW: ${{ inputs.new || '861438548709fe5e84c8b51d4f1aee2d3730cd83' }}
 
 jobs:
   room:
