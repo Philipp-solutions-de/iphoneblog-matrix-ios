@@ -213,10 +213,14 @@ final class ChatNewsLoaderTests: XCTestCase {
         await loader.want(place)
         let before = asked()
         XCTAssertGreaterThan(before, 0, "void: it was not asked for", line: line)
+        var tapped: [String] = []
+        loader.isTapped = { tapped.append($0 + " " + $1) }
         await loader.want(place)
         XCTAssertEqual(asked(), before, "the screen itself asks once", line: line)
         await loader.askAgain(place)
         XCTAssertEqual(asked(), before + 1, "a tap asks nothing", line: line)
+        XCTAssertEqual(tapped.count, 1, "the app's own pause would hold the tap's request back, or others go through with it", line: line)
+        XCTAssertTrue(tapped.first?.contains(root == nil ? "/messages?" : "/m.thread?") == true, "\(tapped)", line: line)
         server.answers[request] = [.success(answer)]
         await loader.askAgain(place)
         XCTAssertEqual(asked(), before + 2, "a tap after the server is back asks nothing", line: line)
