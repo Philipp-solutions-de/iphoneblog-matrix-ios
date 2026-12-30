@@ -97,8 +97,9 @@ final class UnansweredListUITests: XCTestCase {
         try open("open all along, never answered", staysOpen: true, prepare: { $0.refuse(self.list) }, shown: { _ in })
     }
 
+    /// The late answer takes the list to the first new reply in one movement: once there it does not go back (ios#585).
     func testOpenAllAlongAndAnsweredLate() throws {
-        try open("open all along, answered after 6 s", staysOpen: true, prepare: { $0.delay(self.list, by: 6) }, shown: { _ in })
+        try open("open all along, answered after 6 s", staysOpen: true, prepare: { $0.delay(self.list, by: 6) }, shown: { _ in }, inOneMovement: true)
     }
 
     /// No other post after the replies: the sync itself brings the last of them, those before are missing.
@@ -266,7 +267,7 @@ final class UnansweredListUITests: XCTestCase {
     /// thread shows one reply and is too short to scroll (ios#640).
     /// `marks`: the second page of what the marks ask for, without which they know none of the replies.
     private func open(_ what: String, staysOpen: Bool = false, count: Int = 80, after: Int = 30, unreadElsewhere: Bool = false, prepare: (CuttableProxy) -> Void, shown: (CuttableProxy) -> Void,
-                      touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false, fromTheFirst: Bool = false, marks: HeldPage? = nil) throws {
+                      touch: ((XCUIApplication, CuttableProxy) -> Void)? = nil, stays: Bool = false, readsAll: Bool = false, fromTheFirst: Bool = false, inOneMovement: Bool = false, marks: HeldPage? = nil) throws {
         guard let base = env["IPHONEBLOG_TEST_HOMESERVER"], !base.isEmpty, let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
             throw XCTSkip("no test homeserver configured")
         }
@@ -280,7 +281,7 @@ final class UnansweredListUITests: XCTestCase {
         }
         let root = try me.send(label, in: room)
         // Für dich keeps a thread that mentioned the reader, also once it is read. None of the new replies does.
-        _ = try anna.send("Erste Antwort", in: room, mention: me.userID, thread: root)
+        let read = try anna.send("Erste Antwort", in: room, mention: me.userID, thread: root)
 
         // Read once, so the phone holds the thread as it is.
         let launch = {
@@ -371,14 +372,23 @@ final class UnansweredListUITests: XCTestCase {
             if !rows.isEmpty, let place = touched[rows[rows.count / 2]] {
                 XCTAssertEqual(places[rows[rows.count / 2]] ?? -1, place, accuracy: 19, "\(what): the list jumped, Neu \(rows[rows.count / 2])")
             }
-            // Less than a line happens (ios#581).
-            let known = XCTExpectedFailure.Options()
-            known.isStrict = false
-            XCTExpectFailure("ios#581: the list moves by a third of a line", options: known) {
-                for (row, place) in touched.sorted(by: { $0.key < $1.key }) {
-                    XCTAssertEqual(places[row] ?? -1, place, accuracy: 0.5, "\(what): the list moved by itself, Neu \(row)")
-                }
+            // Nor by less (ios#581).
+            for (row, place) in touched.sorted(by: { $0.key < $1.key }) {
+                XCTAssertEqual(places[row] ?? -1, place, accuracy: 0.5, "\(what): the list moved by itself, Neu \(row)")
             }
+        }
+
+        if inOneMovement {
+            // From its first rest on, however short. Gone too far, the list stood for 0.8 s and then came back.
+            let moved = trace.unrest(of: [replies[0]], rest: 100)
+            if let moved {
+                XCTAssertEqual(moved, [], "\(what): the first new reply did not stay where the list had brought it")
+            } else {
+                XCTFail("\(what): the first new reply never came to rest: \(trace.lists())")
+            }
+            let place = try XCTUnwrap(trace.place(of: replies[0]), "\(what): the first new reply is not on screen")
+            let known = try XCTUnwrap(trace.place(of: read), "\(what): the last read reply is not on screen")
+            XCTAssertLessThanOrEqual(known.upperBound, place.lowerBound + 1, "\(what): the last read reply does not stand above the first new one")
         }
 
         // The newest reply the account's receipts cover: everything before it counts as read.

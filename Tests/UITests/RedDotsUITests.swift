@@ -118,6 +118,26 @@ final class RedDotsUITests: XCTestCase {
         try assertBothRead(rig, app, root: root, reply: reply)
     }
 
+    /// The notification of a room's message (C27): the message in the middle, and it stays there; the room once
+    /// ended at older messages by itself (ios#555).
+    func testC27ANotificationsMessageStaysInTheMiddle() throws {
+        let rig = try RedDotsRig(self, room: "Sprung"), trace = RowTrace()
+        var ids: [String] = []
+        for n in 1...60 { ids.append(try rig.anna.send(text(n, rig), in: rig.room, mention: n == 40 ? rig.member.userID : nil)) }
+        try rig.member.readReceipt(ids[4], in: rig.room, thread: "main")
+        let push = try JSONSerialization.data(withJSONObject: ["room_id": rig.room, "event_id": ids[39]])
+        let app = rig.launch(extra: ["IPHONEBLOG_TAP_PUSH": String(decoding: push, as: UTF8.self), "IPHONEBLOG_ROW_TRACE": trace.path])
+        XCTAssertTrue(waitUntil(timeout: 120) { RedDotsRig.isOnScreen(self.text(40, rig), app) }, "the notification does not show its message")
+        sleep(3) // the jump comes to rest, and its hold ends
+        let rested = Int(Date().timeIntervalSince1970 * 1000)
+        let post = try XCTUnwrap(RedDotsRig.frame(text(40, rig), app), "the message is gone"), window = app.windows.firstMatch.frame
+        XCTAssertEqual(post.midY, window.midY, accuracy: window.height / 5, "the message is not in the middle")
+        sleep(10)
+        let moved = try XCTUnwrap(trace.unrest(of: [ids[39]], since: rested), "the message never came to rest: \(trace.lists())")
+        XCTAssertEqual(moved, [], "the message did not stay in its place")
+        attach(app, "dots-notification")
+    }
+
     /// A message by anna that mentions the member, with a reply; `older`: another one before it.
     private func newThread(_ title: String, older: Bool = false) throws -> (rig: RedDotsRig, root: String, reply: String, older: String?) {
         let rig = try RedDotsRig(self, room: title)
