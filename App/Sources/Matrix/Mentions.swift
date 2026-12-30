@@ -65,6 +65,7 @@ final class MentionsModel: ObservableObject {
     var unreadCount: Int { items.filter(\.unread).count }
 
     private weak var session: ChatSession?
+    private var blockedPeople: BlockedPeople?
     private var names: [String: String] = [:]
     private var watch: AnyCancellable?
     private var readWatch: AnyCancellable?
@@ -75,6 +76,8 @@ final class MentionsModel: ObservableObject {
     /// Loads now and again whenever the room list moves (a new message, a read receipt).
     func attach(to session: ChatSession) {
         self.session = session
+        blockedPeople = BlockedPeople(server: { [weak session] in await session?.blockedOnTheServer() },
+                                      device: { [weak session] in (try? await session?.client.ignoredUsers()).map(Set.init) })
         // Only when a room's unread counts move: a new message or a read receipt, not every
         // room-list update (perf review, 2026-11-16).
         watch = session.rooms.$rooms
@@ -200,6 +203,7 @@ final class MentionsModel: ObservableObject {
 
     /// A block set or lifted on this device: the list follows at once, then the server's list.
     func blockedChanged(_ userID: String, blocked isBlocked: Bool) {
+        blockedPeople?.changedHere()
         if isBlocked { blocked.insert(userID) } else { blocked.remove(userID) }
         publish()
         reload()
@@ -207,10 +211,18 @@ final class MentionsModel: ObservableObject {
 
     /// The whole list, from the sync: blocked or unblocked in any client.
     func setBlocked(_ users: Set<String>) {
+        blockedPeople?.synced()
         guard users != blocked else { return }
         blocked = users
         publish()
         reload()
+    }
+
+    /// Before a number is shown: who is blocked (BlockedPeople).
+    func knowBlocked() async {
+        guard let people = await blockedPeople?.ask(), people != blocked else { return }
+        blocked = people
+        publish()
     }
 
     /// A step changed: what the list leaves out follows, without asking the server.
@@ -255,6 +267,7 @@ final class MentionsModel: ObservableObject {
 
     /// False when the server did not answer, or could not.
     private func loadOnce(_ session: ChatSession) async -> Bool {
+        async let blockedIsKnown: Void = knowBlocked()
         do {
             var result: [Mention] = []
             var from: String?
@@ -274,9 +287,7 @@ final class MentionsModel: ObservableObject {
                 from = page.nextToken
                 if from == nil || fresh.contains(where: { !$0.unread }) { break }
             }
-            // The ignore list from the SDK's account data, read with every load so a block set on
-            // another device shows here too; unreadable, the last one stays.
-            if let ignored = try? await session.client.ignoredUsers() { blocked = Set(ignored) }
+            await blockedIsKnown
             guard !Task.isCancelled else { return true }
             all = result
             publish()
