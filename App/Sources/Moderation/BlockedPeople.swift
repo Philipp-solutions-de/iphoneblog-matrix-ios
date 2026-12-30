@@ -58,6 +58,13 @@ final class BlockedPeople: ObservableObject {
         take(ids)
     }
 
+    /// What the SDK's listener says. It opens with an empty list before the sync has said anything, at every
+    /// start: that is nobody's word, and must go neither before the kept list nor before the server's (ios#625).
+    func listened(_ ids: Set<String>) {
+        guard isCurrent || !ids.isEmpty else { return }
+        synced(ids)
+    }
+
     /// The list came with the news (ChatNewsLoader), which can be here before the SDK's first answer: at
     /// the start it is newer than what the device kept, and nobody's dot or first post waits for the SDK.
     /// Once the server has said the list, and after a block made here, only the SDK's own changes it.
@@ -113,7 +120,7 @@ final class BlockedPeople: ObservableObject {
         guard handle == nil else { return }
         isOver = false
         handle = client.subscribeToIgnoredUsers(listener: Listener { [weak self] ids in
-            Task { @MainActor in if let self, !self.isOver { self.synced(Set(ids)) } }
+            Task { @MainActor in if let self, !self.isOver { self.listened(Set(ids)) } }
         })
         await takeKept { try await client.ignoredUsers() }
     }
