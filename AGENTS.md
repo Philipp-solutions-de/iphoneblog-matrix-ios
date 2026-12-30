@@ -33,11 +33,11 @@ take no slot.
 one removes one first, in the same pull request.** Every `func test…` there counts once, however
 many devices it runs on. Unit tests have no limit.
 
-On the day of the rule there were 555. Until the count is down to 250, no pull request may raise
+On the day of the rule there were 552. Until the count is down to 250, no pull request may raise
 it, a package of several changes included:
 
 ```bash
-git grep -hE 'func test[A-Z0-9]' -- Tests/UITests | wc -l
+git grep -hE 'func test[A-Z0-9][A-Za-z0-9_]*\(\)' -- Tests/UITests | wc -l
 ```
 
 **A new UI test is allowed only for a core path or for a fault a person reported.** Everything
