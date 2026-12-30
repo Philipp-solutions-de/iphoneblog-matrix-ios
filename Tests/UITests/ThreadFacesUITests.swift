@@ -86,11 +86,11 @@ final class ThreadFacesUITests: XCTestCase {
             }
             attach("thread-faces-\(appearance)")
 
-            if appearance == "light" {
-                // Blocked on another device: the open app's sync stores the list, the next start
-                // takes it (an in-app block takes it at once, Moderation.ignore).
+            if appearance == "dark" {
+                // Blocked on another device: the open app takes the face away, and so does the next start.
                 try me.setAccountData("m.ignored_user_list", ["ignored_users": [bert.userID: [String: Any]()]])
-                sleep(5)
+                for _ in 0..<30 where cards(app).keys.contains(where: { $0.contains(bertName) }) { sleep(1) }
+                XCTAssertFalse(cards(app).keys.contains { $0.contains(bertName) }, "the open app keeps a blocked person's face: \(cards(app).keys)")
             }
             app.terminate()
         }
