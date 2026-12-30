@@ -221,10 +221,7 @@ struct FoyerTab: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(CardChat(cardLift: 0))
         case .directs?:
-            // No title here either: the sidebar's row names it.
             DirectsScreen(session: session, router: router)
-                .contentMargins(.top, 16, for: .scrollContent)
-                .modifier(CardChat(cardLift: 0))
         case nil:
             ProgressView()
         }
@@ -476,18 +473,15 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
     @ViewBuilder private var header: some View {
         let folded = railOnly?.wrappedValue ?? false
         HStack(alignment: .firstTextBaseline) {
-            Text(folded ? " " : title)
-                .font(.largeTitle.bold())
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
+            CardTitle(folded ? " " : title)
                 .accessibilityHidden(folded)
             if let accessory, !folded {
                 Spacer(minLength: 8)
                 accessory
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
+        .padding(.horizontal, CardTitle.side)
+        .padding(.bottom, CardTitle.bottom)
     }
 
     /// The fold handle sits on the hairline, halfway down, as a small round chevron: it moves the
@@ -514,8 +508,7 @@ struct WideListDetail<ListContent: View, Detail: View>: View {
                 header
                 list().modifier(EdgeFade(top: false, bottom: true))  // its top is the fixed title
             }
-            // The title sits clear of the card's rounded top, as Settings sets its large titles.
-            .padding(.top, 22)
+            .padding(.top, CardTitle.top)
             .frame(width: layout.sidebarWidth(listWidth, row: row, folded: railOnly?.wrappedValue ?? false))
             .frame(maxHeight: .infinity, alignment: .top)
             .modifier(WideCard())
@@ -583,6 +576,24 @@ struct CardChat: ViewModifier {
             // The card's colour behind it: in dark mode the top otherwise ran to black.
             .background(Theme.background)
             .padding(.top, top)
+    }
+}
+
+/// The large title of a list on an iPad card, and its place: clear of the card's rounded top, as Settings
+/// sets its large titles. The same on two cards beside each other ("Foyer", "Direkt").
+struct CardTitle: View {
+    static let top: CGFloat = 22
+    static let side: CGFloat = 20
+    static let bottom: CGFloat = 12
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.largeTitle.bold())
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

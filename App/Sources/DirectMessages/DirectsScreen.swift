@@ -18,7 +18,8 @@ struct DirectsScreen: View {
         ConversationsList(session: session, direct: session.directMessages, model: session.forYou, router: router,
                           startNew: router.hasMemberSearch ? { startsNew = true } : nil)
             .background(Theme.background)
-            .navigationTitle("Direkt")
+            .modifier(PageHeader(on: router.wide, goesBack: false) { cardHeader })
+            .navigationTitle(DirectMessagesTexts.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if router.hasMemberSearch {
@@ -27,6 +28,22 @@ struct DirectsScreen: View {
             }
             .onChange(of: router.hasMemberSearch) { if !router.hasMemberSearch { startsNew = false } }
             .sheet(isPresented: $startsNew) { NewMessageSheet(session: session, direct: session.directMessages, router: router) }
+    }
+
+    /// The Foyer's card has no bar: the title as on the card beside it, in one line with it, and
+    /// "Neue Nachricht" at its height (hub#255).
+    private var cardHeader: some View {
+        CardTitle(DirectMessagesTexts.title)
+            .accessibilityIdentifier("directs.title")
+            .padding(.trailing, 44 + 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, CardTitle.side)
+            .overlay(alignment: .trailing) {
+                if router.hasMemberSearch { NewMessageButton(onCard: true) { startsNew = true }.padding(.trailing, CardEdge.side) }
+            }
+            .padding(.top, CardTitle.top)
+            .padding(.bottom, CardTitle.bottom)
+            .background(Theme.background)
     }
 }
 
