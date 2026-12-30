@@ -115,6 +115,7 @@ jobs:
           scripts/test-ci-hosted-mac.sh
           scripts/test-ci-units-green.sh
           scripts/test-ci-xcode.sh
+          scripts/test-ui-test-count.sh
       # Before anything is built. The names are free text: they reach the shell only through the
       # environment, and ui-shards.py lets nothing but names of existing tests through.
       - name: Which UI tests are named?
@@ -244,6 +245,17 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: scripts/ci-superseded.py check
+
+      # AGENTS.md, "UI tests: at most 250". Here and not in the job before: when that one fails, this
+      # one is skipped, and GitHub takes a skipped required check for a green one. A pull request's
+      # checkout is its merge with main, whose first parent is main.
+      - name: No more UI tests than before
+        if: github.event_name == 'pull_request'
+        run: |
+          set -o pipefail   # or tee's success hides the check's failure
+          base="$(git cat-file -p HEAD | awk '$1 == "parent" { print $2; exit }')"
+          git fetch -q --depth=1 origin "$base"
+          scripts/ui-test-count.sh "$base" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Low CPU priority for everything this job starts on the Mac Studio, simulators included:
       # nice 20 on every core. The MacBook Pro runs CI at normal priority (its runner .env says
