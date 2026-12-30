@@ -249,6 +249,12 @@ class TimelineTableViewController: UIViewController {
         tableView.place.top = { [weak self] in self.map { max($0.topOverlayInset, $0.view.safeAreaInsets.top) } ?? 0 }
         tableView.place.isMessage = { [weak self] in self?.timelineItemsDictionary[$0]?.identifier.eventID != nil }
         tableView.place.isTaken = { [weak self] in self?.jump.isHolding == true }
+        tableView.place.start = { [weak self] in
+            guard let self, let eventID = visit.standsAt,
+                  let key = timelineItemsDictionary.first(where: { $0.value.identifier.eventID == eventID })?.key,
+                  let indexPath = dataSource?.indexPath(for: key) else { return nil }
+            return (key, visit.lead(above: indexPath))
+        }
         tableView.refusesGlide = { [weak self] in self?.jump.refusesGlide() == true }
         tableView.turnsPage = { [weak self] in self?.jump.cancel() }
         

@@ -669,6 +669,9 @@ final class ChatVisit {
     private var growth: AnyCancellable?
     /// The first new message the list was put at.
     private var start: String?
+    /// The same, until the reader moves the list or sends it elsewhere. Another timeline of the room that takes
+    /// over by itself changes nothing about it (`ChatPlace.start`).
+    private(set) var standsAt: String?
     private var catchUp = ChatCatchUp()
     private var leaving: AnyCancellable?
     private var moving: AnyCancellable?
@@ -719,13 +722,14 @@ final class ChatVisit {
 
     /// The list was put at the first new message.
     func starts(at eventID: String) {
-        start = eventID
+        (start, standsAt) = (eventID, eventID)
         guard let place else { return }
         _ = ChatVisits.shared.change(place) { $0.placed() }
     }
 
     /// The list goes elsewhere, as the reader asked: nothing takes it back.
     func leaves() {
+        standsAt = nil
         guard let place else { return }
         _ = ChatVisits.shared.change(place) { $0.leaves() }
     }
@@ -806,6 +810,7 @@ final class ChatVisit {
     }
 
     func scrolled() {
+        standsAt = nil
         guard let place, let tableView, let controller, let rule = ChatVisits.shared.visits[place]?.rule else { return }
         let (rows, visible) = onScreen(tableView, controller)
         _ = ChatVisits.shared.change(place) { $0.scrolled(from: rows.map(\.row), visible: visible) }
