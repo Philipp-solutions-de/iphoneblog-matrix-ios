@@ -249,9 +249,8 @@ public nonisolated struct ChatNewsFeed {
 
     /// Somebody opens the room (`root` nil) or the thread: all of its new posts are needed. Nil when
     /// they are here, or asked for already.
-    /// - Parameter again: the reader asks for them by a tap, whatever was asked before.
-    public mutating func want(room id: String, root: String?, again: Bool = false) -> Need? {
-        guard wanted.insert(.init(room: id, root: root)).inserted || again, let room = rooms[id], news.isMissing(root, in: room) else { return nil }
+    public mutating func want(room id: String, root: String?) -> Need? {
+        guard wanted.insert(.init(room: id, root: root)).inserted, let room = rooms[id], news.isMissing(root, in: room) else { return nil }
         guard let root else { return holes[id].map { .older(room: id, from: $0.from) } }
         return .replies(room: id, root: root, from: nil)
     }

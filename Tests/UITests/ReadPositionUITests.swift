@@ -342,17 +342,6 @@ final class ReadPositionUITests: XCTestCase {
                       "what stood on screen was not read")
     }
 
-    /// The server refuses what the marks need to find the first new message. A tap on "Zum ersten Neuen"
-    /// asks at once, however long the app's own next try is away (ios#626).
-    func testATapAsksAgainAfterTheServerRefused() throws {
-        continueAfterFailure = true
-        let part = "/messages?dir=b&limit=50"
-        let late = try lateRoom("Nachfragen", readUpTo: nil) { $0.refuse(part) }
-        let app = late.app, stamp = late.stamp
-        try FirstNewAgain(app: app, proxy: late.proxy, parts: [part]).check { self.visible(app, "Spät", 1, stamp, strict: true) }
-        attach(app, "readpos-asked-again")
-    }
-
     // MARK: - Helpers
 
     /// A late room's messages: so many that the first new one (16) stands out of sight when the
@@ -361,10 +350,8 @@ final class ReadPositionUITests: XCTestCase {
 
     /// `lateCount` messages, read up to `readUpTo` elsewhere; the app alone behind a proxy that holds the
     /// lookup of the read position (/context) longer than the room waits for it.
-    /// - Parameter readUpTo: nil for a room nobody has read anything in.
-    /// - Parameter hold: what else the proxy does instead.
-    private func lateRoom(_ word: String, readUpTo: Int? = 15, hold: (CuttableProxy) -> Void = { $0.delay("/context/", by: 9) }) throws
-        -> (app: XCUIApplication, me: TestServer, room: String, ids: [String], stamp: Int, proxy: CuttableProxy) {
+    private func lateRoom(_ word: String, readUpTo: Int = 15) throws
+        -> (app: XCUIApplication, me: TestServer, room: String, ids: [String], stamp: Int) {
         guard let base = ProcessInfo.processInfo.environment["IPHONEBLOG_TEST_HOMESERVER"] else { throw XCTSkip("no server") }
         let me = try TestServer.signIn(1), other = try TestServer.signIn(2)
         addTeardownBlock { me.signOut(); other.signOut() }
@@ -372,7 +359,7 @@ final class ReadPositionUITests: XCTestCase {
         let room = try makeRoom("\(word) \(stamp)", me: me, other: other)
         var ids: [String] = []
         for n in 1...Self.lateCount { ids.append(try other.send("Spät \(n) \(stamp)", in: room)) }
-        if let readUpTo { try me.readReceipt(ids[readUpTo - 1], in: room, thread: nil) }
+        try me.readReceipt(ids[readUpTo - 1], in: room, thread: nil)
         let proxy = try CuttableProxy(to: base)
         // A kept session keeps the server it signed in with: the app signs out first and in again
         // through this proxy, and at the end signs out while the proxy still answers, then in
@@ -390,14 +377,14 @@ final class ReadPositionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "not signed in through the proxy")
         // The sign-in at launch forgets a start room given at launch, and #one opens its first
         // room: this room opens by the start link once the app is signed in, with the lookup held.
-        hold(proxy)
+        proxy.delay("/context/", by: 9)
         SharedApp.open(app, start: ["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         if UIDevice.current.userInterfaceIdiom == .pad, !waitFor(20, { !self.onScreen(app, "Spät", stamp).isEmpty }) {
             openInFoyer(app, "\(word) \(stamp)")
         }
         XCTAssertTrue(waitFor(60) { !self.onScreen(app, "Spät", stamp).isEmpty },
                       "the room \(word) did not open with its messages")
-        return (app, me, room, ids, stamp, proxy)
+        return (app, me, room, ids, stamp)
     }
 
     /// The app without a session, as LateRoomsUITests leaves it before its proxy stops.

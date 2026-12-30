@@ -81,21 +81,6 @@ final class UnansweredListUITests: XCTestCase {
         }, fromTheFirst: true)
     }
 
-    /// Refused, a tug, still refused: a tap on "Zum ersten Neuen" asks at once, however long the app's own
-    /// next try is away, and leads to the first new reply when the server answers again (ios#626).
-    func testATapAsksAgainAfterTheListWasRefused() throws {
-        // The room's history too: it names the thread's replies as well.
-        let marks = ["/m.thread?dir=b&limit=50", "/messages?dir=b&limit=50"]
-        try open("refused, then asked by a tap", count: 40, prepare: { $0.refuse(marks + [self.list]) }, shown: { _ in }, touch: { app, proxy in
-            sleep(10)
-            app.drag(by: 40)
-            do {
-                try FirstNewAgain(app: app, proxy: proxy, parts: marks).check { self.places(app, "Liste")[1] != nil }
-            } catch { XCTFail("\(error)") }
-            sleep(5) // what it shows is read by then
-        })
-    }
-
     /// Up by hand, then "Zum Ende springen": the reader's own way to the end as well (C31).
     func testTheButtonToTheEndReadsAll() throws {
         try open("to the end by the button", unreadElsewhere: true, prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in

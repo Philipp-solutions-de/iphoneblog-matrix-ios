@@ -97,8 +97,6 @@ public final class ChatNewsStore: ObservableObject {
 
     /// Asked for all new posts of a room or a thread when only the newest are known (ChatNewsLoader).
     public var wants: ((Place) -> Void)?
-    /// The same by the reader's tap, also when it failed before. Back once it was asked for.
-    public var asksAgain: ((Place) async -> Void)?
 
     private var feed: ChatNewsFeed?
     private var answered: Set<String> = []
@@ -142,7 +140,6 @@ public final class ChatNewsStore: ObservableObject {
         isBehind = false
         answered(everything: false)
         wants = nil
-        asksAgain = nil
         answered = []
         marks = [:]
         around = .init()
@@ -246,12 +243,6 @@ public final class ChatNewsStore: ObservableObject {
     public func complete(_ place: Place) {
         if let room = rooms[place.roomID], !news.isMissing(place.root, in: room) { return }
         wants?(place)
-    }
-
-    /// "Zum ersten Neuen" (ios#626): nothing is asked where nothing is missing.
-    func askAgain(_ place: Place) async {
-        if let room = rooms[place.roomID], !news.isMissing(place.root, in: room) { return }
-        await asksAgain?(place)
     }
 
     /// The same before the room (`root` nil) or a thread comes off Stumm (C61), with the threads that
