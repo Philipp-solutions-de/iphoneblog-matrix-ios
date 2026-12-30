@@ -22,7 +22,7 @@ final class SessionNews {
     private var watches = Set<AnyCancellable>()
     private var inFront = true, isStarted = false
     private var retry: Task<Void, Never>?
-    private var failures = 0
+    private var pause = RetryPause()
     /// Back from an outage: the server's counts are asked for again once the waiting receipts are
     /// out. Their request gives up after some tries (askServerCounts, hub#205).
     private var asksCounts = false
@@ -94,6 +94,7 @@ final class SessionNews {
             isHidden: { ChatThreadHidden.shared.isHidden(roomID: $0, rootEventID: $1) },
             blocked: { ChatKitBlocked.shared.isKnown ? ChatKitBlocked.shared.ids : nil })
         store.wants = { [weak loader] place in Task { await loader?.want(place) } }
+        store.asksAgain = { [weak loader] in await loader?.askAgain($0) }
         guard watches.isEmpty else { return }
         watchMarks()
         // @Published tells before the new value is in place; the next turn has it.
@@ -128,7 +129,7 @@ final class SessionNews {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
                 self?.store.isBehind = true
-                self?.failures = 0
+                self?.pause.reset()
                 self?.asksCounts = true
                 self?.update()
             }
@@ -202,7 +203,7 @@ final class SessionNews {
                 store.answered(everything: !loader.isIncomplete)
             }
             guard loader.isIncomplete || isStuck else {
-                failures = 0
+                pause.reset()
                 // Last: the marks' own requests are through, those of the first screen before them.
                 if isStarted { await invites.look() }
                 return
@@ -216,12 +217,24 @@ final class SessionNews {
     /// After 5 s, then ever later up to 5 minutes. One that is already on its way stays.
     private func tryAgainLater() {
         guard isStarted, inFront, retry == nil else { return }
-        failures += 1
-        retry = Task { [weak self, failures] in
-            try? await Task.sleep(for: .seconds(min(300, 5 * pow(2, Double(failures - 1)))))
-            if !Task.isCancelled { self?.update() }
+        retry = Task { [weak self, pause] in
+            try? await Task.sleep(for: pause.length)
+            guard !Task.isCancelled, let self else { return }
+            self.pause.isOver()
+            update()
         }
     }
+}
+
+/// How long to wait before the next try by itself: 5 s, then twice as long each time, at most 5
+/// minutes. Only a pause that ran to its end makes the next one longer: while the server is away,
+/// several requests fail within a second or two, and each of them counted (ios#626).
+struct RetryPause {
+    private var tries = 0
+
+    var length: Duration { .seconds(min(300, 5 * pow(2, Double(tries)))) }
+    mutating func isOver() { tries = min(tries + 1, 10) }
+    mutating func reset() { tries = 0 }
 }
 
 extension ChatSession {
