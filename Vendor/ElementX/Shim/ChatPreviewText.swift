@@ -48,7 +48,7 @@ public struct ChatPreviewText: Equatable {
         }
         var text: String
         if let html {
-            text = replace(#"<mx-reply>.*?</mx-reply>"#, in: html, options: [.caseInsensitive, .dotMatchesLineSeparators]) { _ in "" }
+            text = withoutReply(html: html)
             text = replace(#"<a[^>]*href="https://matrix\.to/#/(@[^"/?]+)[^"]*"[^>]*>(.*?)</a>"#, in: text, options: [.caseInsensitive]) {
                 // Back into HTML: the name goes through stripTags and decode below with the rest.
                 escape(mention(decode($0[1].removingPercentEncoding ?? $0[1]), label: decode(stripTags($0[2]))))
@@ -56,11 +56,7 @@ public struct ChatPreviewText: Equatable {
             text = replace(#"<br\s*/?>|</(p|li|blockquote|h[1-6]|pre)>"#, in: text, options: [.caseInsensitive]) { _ in "\n" }
             text = decode(stripTags(text))
         } else {
-            text = body
-            if text.hasPrefix("> <") {
-                let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-                text = lines.drop { $0.hasPrefix(">") }.drop { $0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n")
-            }
+            text = withoutReply(body: body)
             text = replace(#"\[([^\]]*)\]\(https://matrix\.to/#/(@[^)/?]+)[^)]*\)"#, in: text) {
                 mention($0[2].removingPercentEncoding ?? $0[2], label: $0[1])
             }
@@ -108,6 +104,17 @@ public struct ChatPreviewText: Equatable {
             }
         }
         return result
+    }
+
+    /// A reply repeats what it answers in front of its own text, for clients without replies.
+    nonisolated static func withoutReply(html: String) -> String {
+        html.replacingOccurrences(of: #"(?is)<mx-reply>.*?</mx-reply>"#, with: "", options: .regularExpression)
+    }
+
+    nonisolated static func withoutReply(body: String) -> String {
+        guard body.hasPrefix("> <") else { return body }
+        let lines = body.split(separator: "\n", omittingEmptySubsequences: false)
+        return lines.drop { $0.hasPrefix(">") }.drop { $0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n")
     }
 
     static func isUserID(_ text: String) -> Bool {

@@ -72,6 +72,8 @@ final class RoomFinder {
 
     private func look(for roomID: String?, isRequest: Bool, waitsForSync: Bool, open: @escaping @MainActor () -> Void) {
         if let request = host.request(roomID) { return router.openDirect(request) }
+        // Else the launch's own change of tab looks like the reader's, and the search ends (`Spot`).
+        router.endLaunch()
         let host = host
         search = Task { [weak self, router] in
             var spot = Spot(router), questions = 0, hasAnswer = false

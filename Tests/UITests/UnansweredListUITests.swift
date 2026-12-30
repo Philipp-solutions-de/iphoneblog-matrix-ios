@@ -149,6 +149,132 @@ final class UnansweredListUITests: XCTestCase {
         try open("three by the sync, never answered", count: 3, after: 0, prepare: { $0.refuse(self.list) }, shown: { _ in }, readsAll: true)
     }
 
+    // MARK: The line that says so (ios#640)
+
+    private let missing = "Ältere Antworten fehlen noch"
+
+    /// Refused, the thread says at the gap that replies are missing. "Nochmal" asks at once and waits for its
+    /// answer; with the replies the line goes by itself. Nothing is read meanwhile.
+    func testALineSaysThatRepliesAreMissingAndNochmalAsksAtOnce() throws {
+        let (app, proxy, me, room, root, replies, label) = try openRefused()
+        let line = app.staticTexts[missing], again = app.buttons["thread.missing.retry"]
+        XCTAssertTrue(line.waitForExistence(timeout: 15), "nothing says that replies are missing")
+        XCTAssertEqual(again.label, "Nochmal")
+        guard again.exists else { return }
+        sleep(1)
+        attach(app, "missing replies")
+        // Above the first reply after the gap.
+        let first = try XCTUnwrap(places(app, label).min { $0.key < $1.key }, "no new reply on screen")
+        XCTAssertGreaterThan(first.key, 1, "nothing is missing: the test says nothing")
+        XCTAssertLessThanOrEqual(line.frame.maxY, first.value + 1, "the line is not above Neu \(first.key)")
+        XCTAssertGreaterThan(line.frame.maxY, first.value - 120, "the line is not at the gap before Neu \(first.key)")
+
+        // The app's own tries go on, further and further apart: 2, 4, 6, 8 s. After four quiet seconds none is due at once.
+        var asked = proxy.refusals(of: readersList), since = Date()
+        XCTAssertTrue(waitUntil(timeout: 60) {
+            let now = proxy.refusals(of: self.readersList)
+            if now != asked { (asked, since) = (now, Date()) }
+            return asked > 2 && Date().timeIntervalSince(since) > 4
+        }, "the app does not go on asking by itself: \(asked)")
+        XCTAssertTrue(line.exists && again.isEnabled, "the line went, or \"Nochmal\" is off while nothing is asked")
+        XCTAssertFalse(try me.receiptsCover(replies[0], in: room, thread: root), "read without the replies before")
+
+        proxy.restore()
+        proxy.delay(readersList, by: 5)
+        proxy.count(readersList)
+        again.tap()
+        XCTAssertTrue(waitUntil(timeout: 2) { !again.isEnabled }, "\"Nochmal\" can be tapped while the server is asked")
+        attach(app, "asking again")
+        XCTAssertTrue(line.waitForNonExistence(timeout: 25), "the replies are there, and the line still says that they are missing")
+        XCTAssertFalse(again.exists)
+        XCTAssertGreaterThan(proxy.counts(of: readersList), 0, "the server was not asked")
+        XCTAssertTrue(waitUntil(timeout: 15) { self.places(app, label)[1] != nil }, "not at the first new reply: \(range(places(app, label).keys.sorted()))")
+        attach(app, "all replies")
+    }
+
+    /// Slow is not refused: no line comes and goes with every load.
+    func testNoLineWhileTheRepliesAreOnTheirWay() throws {
+        let (app, _, _, _, _, _, label) = try openRefused(prepare: { $0.delay(self.list, by: 5) })
+        let end = Date().addingTimeInterval(14)
+        while Date() < end { XCTAssertFalse(app.staticTexts[missing].exists, "the line shows while the list loads") }
+        XCTAssertNotNil(places(app, label)[1], "the replies did not come: the test says nothing")
+    }
+
+    /// The largest text, dark: all of it is there, and "Nochmal" is large enough to hit.
+    func testTheLineAtTheLargestTextInTheDark() throws {
+        let (app, _, _, _, _, _, _) = try openRefused(["IPHONEBLOG_APPEARANCE": "dark"], arguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        let line = app.staticTexts[missing], again = app.buttons["thread.missing.retry"]
+        XCTAssertTrue(line.waitForExistence(timeout: 15), "nothing says that replies are missing")
+        guard line.exists else { return }
+        sleep(1)
+        // A row as tall as the text makes it: its newest reply fills the screen, the line may lie above.
+        for _ in 1...4 where again.frame.isEmpty || !again.isHittable { app.drag(by: 200) }
+        sleep(1)
+        attach(app, "missing replies, largest text, dark")
+        XCTAssertTrue(again.isHittable, "\"Nochmal\" cannot be reached")
+        XCTAssertGreaterThanOrEqual(again.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(again.frame.width, 44)
+        for element in [line, again] {
+            XCTAssertGreaterThanOrEqual(element.frame.minX, XCUIApplication.threadMinX)
+            XCTAssertLessThanOrEqual(element.frame.maxX, app.frame.maxX)
+        }
+        // They touch, and a frame is rounded: less than a point is no overlap.
+        let shared = line.frame.intersection(again.frame)
+        XCTAssertTrue(shared.isNull || min(shared.width, shared.height) < 1, "the text \(line.frame) and the button \(again.frame) lie over each other")
+        try app.performAccessibilityAudit(for: [.textClipped, .hitRegion, .contrast, .sufficientElementDescription]) { issue in
+            // Only this line: the rest of the screen is not what the test is about.
+            ![self.missing, "Nochmal"].contains(issue.element?.label ?? "")
+        }
+    }
+
+    /// The thread, read once, with 80 new replies of which the server gives only the newest.
+    private func openRefused(_ environment: [String: String] = [:], arguments: [String] = [], prepare: ((CuttableProxy) -> Void)? = nil) throws
+        -> (app: XCUIApplication, proxy: CuttableProxy, me: TestServer, room: String, root: String, replies: [String], label: String) {
+        guard let base = env["IPHONEBLOG_TEST_HOMESERVER"], !base.isEmpty, let room = env["IPHONEBLOG_TEST_CHANNEL_ROOM"] else {
+            throw XCTSkip("no test homeserver configured")
+        }
+        // A thread left unread by another test makes the app ask for the room's history, and that brings half of
+        // the replies refused here: the line would stand far above.
+        TestServer.startWithAllRead()
+        let proxy = try newSession(through: base)
+        let me = try TestServer.signIn(1), anna = try TestServer.signIn(2)
+        addTeardownBlock { me.signOut(); anna.signOut() }
+        let label = "Liste \(Int.random(in: 10000...99999))"
+        try XCUIApplication.makeOtherThread(me, anna, in: room)
+        let root = try me.send(label, in: room)
+        _ = try anna.send("Erste Antwort", in: room, mention: me.userID, thread: root)
+        let launch = {
+            let app = TestApp.launch(["IPHONEBLOG_START_TAB": "foryou", "IPHONEBLOG_READ_START": "1", "IPHONEBLOG_HOMESERVER": proxy.url]
+                .merging(environment) { $1 }, arguments: TestApp.german + arguments, fresh: true)
+            let forYou = app.tab("Für dich")
+            XCTAssertTrue(forYou.waitForExistence(timeout: 120), "not signed in")
+            forYou.tap()
+            return (app, app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch)
+        }
+        var (app, row) = launch()
+        // ios#561: after a fresh sign-in the card can stay without the thread's first message.
+        if !row.waitForExistence(timeout: 30) { (app, row) = launch() }
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "the thread is not in Für dich")
+        row.tap()
+        XCTAssertTrue(app.threadHeader.waitForExistence(timeout: 30), "Für dich opened no thread")
+        sleep(3)
+        XCTAssertFalse(app.staticTexts[missing].exists, "the line stands in a thread that lacks nothing")
+        app.closeThread()
+        XCUIDevice.shared.press(.home)
+        sleep(20)
+        let replies = try (1...80).map { try anna.send("Neu \($0) \(label)", in: room, thread: root) }
+        for n in 0..<30 { _ = try anna.send("Danach \(label) \(n)", in: room) }
+        if let prepare { prepare(proxy) } else { proxy.refuse(readersList, list) }
+        app.activate()
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the thread left Für dich")
+        sleep(8)
+        row.tap()
+        XCTAssertTrue(app.threadHeader.waitForExistence(timeout: 30), "Für dich opened no thread")
+        return (app, proxy, me, room, root, replies, label)
+    }
+
     /// `count`: 80 are more than a screen shows, and more than one page of the thread.
     /// `unreadElsewhere`: another thread has a reply the reader never saw. For its mark the app asks for the
     /// room's history, and that fills this thread though its own list is refused. With all read elsewhere the

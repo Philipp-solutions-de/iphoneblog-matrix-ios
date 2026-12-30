@@ -341,8 +341,10 @@ case "$action" in
             grep -r -a -q -- "$marker" "$app_bundle" \
                 || { echo "build.sh: the debug-only marker '$marker' is not in $app_bundle" >&2; exit 1; }
         done < scripts/debug-only-markers.txt
-        # The upload looks for the same words (check-release-clean.sh).
+        # The upload looks for the same names (check-release-clean.sh), and its checks still find
+        # what must not ship.
         scripts/check-direct-messages.sh "$app_bundle"
+        scripts/test-upload-check.sh
         # No framework of ours may share a name with iOS's own (the PhotosPicker crash).
         scripts/check-framework-names.sh "$app_bundle"
         ;;

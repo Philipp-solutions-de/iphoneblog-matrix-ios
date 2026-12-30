@@ -1,6 +1,6 @@
 import Combine
-import IBChatKit
 import XCTest
+@testable import IBChatKit
 @testable import iphoneblog
 
 /// StepsModel against the fake server of StepsWriterTests: a choice stays on screen while its
@@ -111,7 +111,7 @@ final class StepsModelTests: StepRulesTestCase {
         model.refresh()
         try await until("the read to be held") { read.isHolding }
         record()
-        steps.actions?.setRoom(room, .muted)
+        steps.actions?.setRoom(room, .muted, false)
         try await until("the write to be held") { write.isHolding }
         XCTAssertEqual(steps.settings?.room(room), .muted, "the choice does not show at once")
 
@@ -133,8 +133,8 @@ final class StepsModelTests: StepRulesTestCase {
             if isRoomRule(method, path, other) { await second.hold() }
         }
         record()
-        steps.actions?.setRoom(room, .muted)
-        steps.actions?.setRoom(other, .muted)
+        steps.actions?.setRoom(room, .muted, false)
+        steps.actions?.setRoom(other, .muted, false)
         try await until("the second write to be held") { second.isHolding }
         try await until("the first write through") { self.server.rules["room"]?.contains { StepRules.id($0) == self.room } == true }
         try await settle()
@@ -159,8 +159,8 @@ final class StepsModelTests: StepRulesTestCase {
         server.fail = { [unowned self] method, path in
             isRoomRule(method, path, room) ? StepsWriterTests.status(500) : nil
         }
-        steps.actions?.setRoom(room, .muted)
-        steps.actions?.setRoom(other, .muted)
+        steps.actions?.setRoom(room, .muted, false)
+        steps.actions?.setRoom(other, .muted, false)
         try await until("the second write to be held") { second.isHolding }
         try await until("the refused one to go back") { self.steps.settings?.room(self.room) == .normal }
         XCTAssertEqual(steps.settings?.room(other), .muted, "the refusal took the other choice back too")
@@ -174,37 +174,160 @@ final class StepsModelTests: StepRulesTestCase {
 
     // MARK: Conversations of two (hub#234)
 
-    /// On Folgen without a rule; Stumm is read first, writes the one rule, and touches neither
-    /// `steps.rooms` nor #one's rules.
-    func testAConversationHasTwoStepsOfItsOwn() async throws {
-        StepsKept.forget(userID: me)
-        let talk = "!talk:iphoneblog.de"
-        let server = Server(rules: [:]), steps = ChatSteps(), model = StepsModel(steps: steps)
+    private let talk = "!talk:iphoneblog.de", talkB = "!talk2:iphoneblog.de"
+
+    /// Two conversations on Folgen, with a notice that stays until the test takes it away, and what
+    /// was read, and why. The chat views do not know them (`ChatConversations`), as when the room list
+    /// is behind; that list is also the running app's own, which sets it while the tests run.
+    @MainActor
+    private final class Talks {
+        let server = Server(rules: [:]), notice = ChatStepNotice()
+        lazy var steps = ChatSteps(notice: notice)
+        lazy var model = StepsModel(steps: steps)
         var read: [String] = []
-        model.mutesConversation = { read.append($0) }
-        let writer = StepsWriter(api: { [unowned self] method, path, body in
-            try await server.call(method, path, body) { server.rules = self.apply([$0], to: server.rules) }
+
+        func isMuted(_ room: String) -> Bool { StepRules.isMutedConversation(room, rules: server.rules) }
+    }
+
+    private func talks() async throws -> Talks {
+        StepsKept.forget(userID: me)
+        let all = Talks()
+        addTeardownBlock { @MainActor in all.model.detach() }
+        all.notice.announce = { _ in }
+        all.notice.duration = { 60 }
+        all.model.mutesConversation = { [unowned all] in all.read.append("stumm \($0)") }
+        all.model.beforeLeavingStumm = { [unowned all] room, _ in all.read.append("off \(room)") }
+        let writer = StepsWriter(api: { [unowned self, unowned all] method, path, body in
+            try await all.server.call(method, path, body) { all.server.rules = self.apply([$0], to: all.server.rules) }
         }, userID: me, hidden: .init(set: { _, _, _ in true }), build: "test", now: { Date(timeIntervalSince1970: 1) })
-        model.attach(host: .init(userID: me, oneRooms: { [unowned self] in [room] }, blogRoomID: { nil }, conversations: { [talk] },
-                                 hidden: { [] }, reloadHidden: {}), writer: writer)
-        defer { model.detach() }
-        try await until("the start's read") { steps.settings != nil }
+        let ones = [room], both: Set<String> = [talk, talkB]
+        all.model.attach(host: .init(userID: me, oneRooms: { ones }, blogRoomID: { nil }, conversations: { both },
+                                     hidden: { [] }, reloadHidden: {}), writer: writer)
+        try await until("the start's read") { all.steps.settings != nil }
+        return all
+    }
+
+    /// On Folgen without a rule; Stumm writes the one rule, and touches neither `steps.rooms` nor
+    /// #one's rules. It is read once "Rückgängig" is off the screen (C125), not before.
+    func testAConversationHasTwoStepsOfItsOwn() async throws {
+        let all = try await talks(), server = all.server, steps = all.steps
         XCTAssertEqual(steps.settings?.room(talk), .followed)
         XCTAssertEqual(steps.settings?.room(room), .normal)
 
-        steps.actions?.setRoom(talk, .muted)
-        try await until("the rule") { StepRules.isMutedConversation(talk, rules: server.rules) }
+        steps.choose(.muted, roomID: talk)
+        try await until("the rule") { all.isMuted(self.talk) }
         try await settle()
-        XCTAssertEqual(read, [talk])
+        XCTAssertEqual(all.notice.current?.text, ChatStepNotice.conversationText)
+        XCTAssertEqual(all.read, [], "read while \"Rückgängig\" is on offer")
         XCTAssertEqual(steps.settings?.room(talk), .muted)
         XCTAssertEqual(server.rules.mapValues(\.count).filter { $0.value > 0 }, ["override": 1])
         XCTAssertNil(server.account[StepRules.StepsData.type])
+        all.notice.dismiss()
+        try await until("the reading") { !all.read.isEmpty }
+        XCTAssertEqual(all.read, ["stumm \(talk)"])
 
-        steps.actions?.setRoom(talk, .followed)
-        try await until("the rule to go") { !StepRules.isMutedConversation(talk, rules: server.rules) }
+        steps.choose(.followed, roomID: talk)
+        try await until("the rule to go") { !all.isMuted(self.talk) }
         try await settle()
         XCTAssertEqual(steps.settings?.room(talk), .followed)
-        XCTAssertEqual(read, [talk], "off Stumm is the counting's own reading (C61)")
+        XCTAssertEqual(all.read, ["stumm \(talk)", "off \(talk)"], "off Stumm is the counting's own reading (C61)")
+    }
+
+    func testTheNoticeEndsByItself() async throws {
+        let all = try await talks()
+        all.notice.duration = { 0.05 }
+        all.steps.choose(.muted, roomID: talk)
+        try await until("the reading") { all.read == ["stumm \(self.talk)"] }
+        XCTAssertNil(all.notice.current)
+        XCTAssertTrue(all.isMuted(talk), "read before the server had the step")
+    }
+
+    /// "Rückgängig" reads nothing, neither as Stumm nor as leaving it.
+    func testAConversationMutedByMistakeStaysUnread() async throws {
+        let all = try await talks()
+        all.steps.choose(.muted, roomID: talk)
+        try await until("the rule") { all.isMuted(self.talk) }
+        try await settle()
+        all.notice.undo()
+        try await until("the rule to go") { !all.isMuted(self.talk) }
+        try await settle()
+        XCTAssertEqual(all.steps.settings?.room(talk), .followed)
+        XCTAssertEqual(all.read, [])
+    }
+
+    /// Taken back while the rule is still on its way: the rule must not land after that.
+    func testTakenBackBeforeTheServerAnswered() async throws {
+        let all = try await talks(), write = Gate()
+        all.server.before = { method, path in
+            if method == "PUT", path.contains("/pushrules/global/override/") { await write.hold() }
+        }
+        all.steps.choose(.muted, roomID: talk)
+        try await until("the write to be held") { write.isHolding }
+        all.notice.undo()
+        try await until("the old step on screen") { all.steps.settings?.room(self.talk) == .followed }
+        try await settle()
+        write.open()
+        try await settle()
+        try await until("the rule to go") { !all.isMuted(self.talk) }
+        try await settle()
+        XCTAssertFalse(all.isMuted(talk), "muted on the server after \"Rückgängig\"")
+        XCTAssertEqual(all.steps.settings?.room(talk), .followed)
+        XCTAssertEqual(all.read, [])
+    }
+
+    /// The server says no, before or after the notice went: nothing is muted, so nothing is read.
+    func testAStepTheServerRefusesReadsNothing() async throws {
+        let all = try await talks(), write = Gate()
+        all.server.before = { method, _ in if method == "PUT" { await write.hold() } }
+        all.server.fail = { method, _ in method == "PUT" ? StepsWriterTests.status(500) : nil }
+        all.steps.choose(.muted, roomID: talk)
+        try await until("the write to be held") { write.isHolding }
+        all.notice.dismiss()
+        try await settle()
+        XCTAssertEqual(all.read, [], "read before the server had the step")
+        write.open()
+        try await until("the refused step to go back") { all.steps.settings?.room(self.talk) == .followed }
+        try await settle()
+        XCTAssertEqual(all.read, [])
+    }
+
+    /// The next choice takes the notice away, and with it the way back.
+    func testTheNextNoticeSettlesTheOneBefore() async throws {
+        let all = try await talks()
+        all.steps.choose(.muted, roomID: talk)
+        all.steps.choose(.muted, roomID: talkB)
+        try await until("the reading") { !all.read.isEmpty }
+        try await settle()
+        XCTAssertEqual(all.read, ["stumm \(talk)"])
+        all.notice.undo()
+        try await until("the second's rule to go") { !all.isMuted(self.talkB) }
+        try await settle()
+        XCTAssertEqual(all.read, ["stumm \(talk)"])
+        XCTAssertEqual(all.steps.settings?.room(talk), .muted)
+    }
+
+    /// Signed out after the notice went, with the step still on its way: not for the next account.
+    func testSigningOutBeforeTheServerAnsweredReadsNothing() async throws {
+        let all = try await talks(), write = Gate()
+        all.server.before = { method, _ in if method == "PUT" { await write.hold() } }
+        all.steps.choose(.muted, roomID: talk)
+        try await until("the write to be held") { write.isHolding }
+        all.notice.dismiss()
+        try await settle()
+        all.model.detach()
+        write.open()
+        try await settle()
+        XCTAssertEqual(all.read, [])
+    }
+
+    /// Signed out with the notice still there: nothing goes out for the account that left.
+    func testSigningOutReadsNothing() async throws {
+        let all = try await talks()
+        all.steps.choose(.muted, roomID: talk)
+        try await until("the rule") { all.isMuted(self.talk) }
+        all.steps.reset()
+        try await settle()
+        XCTAssertEqual(all.read, [])
     }
 
     /// A model of its own whose rooms can change; `reads` counts the reads of the rules.
@@ -302,7 +425,7 @@ final class StepsModelTests: StepRulesTestCase {
         server.before = { [unowned self] (method: String, path: String) async -> Void in
             if isRoomRule(method, path, room) { await write.hold() }
         }
-        steps.actions?.setRoom(room, .muted)
+        steps.actions?.setRoom(room, .muted, false)
         try await until("the write to be held") { write.isHolding }
         let reads = rooms.reads
         rooms.rooms = [room, other]

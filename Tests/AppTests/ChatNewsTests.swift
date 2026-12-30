@@ -357,6 +357,41 @@ final class ChatNewsTests: XCTestCase {
         XCTAssertEqual(news.changes(for: .seen("$3", root: "$3"), in: next).receipts, [read(.main, 3)])
     }
 
+    /// How far the room is read is not known yet: nothing is read and nothing forgotten (ios#668).
+    func testTheFirstPostWaitsWhileTheRoomsReadPositionIsNotKnown() {
+        // Sent before both, between them, or nobody knows when.
+        for sent in [nil, 1.5, 2.5] {
+            let unsure = Receipt(.main, eventID: "$x", time: nil, sent: sent.map(at))
+            let room = makeRoom("!a:x", [post(1), post(2), post(3)], read: [unsure])
+            let changes = news.changes(for: .seen("$3", root: "$3"), in: room)
+            XCTAssertEqual(changes.receipts, [], "sent: \(String(describing: sent))")
+            // $2 is new for certain where the receipt was sent before it.
+            XCTAssertEqual(changes.waits, sent != 1.5, "sent: \(String(describing: sent))")
+        }
+        // Its place is known: right before the post, and further up.
+        let room = makeRoom("!a:x", [post(1), post(2), post(3)], read: [read(.main, 2)])
+        XCTAssertEqual(news.changes(for: .seen("$3", root: "$3"), in: room), .init(receipts: [read(.main, 3)]))
+        let older = makeRoom("!a:x", [post(1), post(2), post(3)], read: [read(.main, 1)])
+        XCTAssertEqual(news.changes(for: .seen("$3", root: "$3"), in: older), .init())
+    }
+
+    /// The room does not have the post yet, and its time is good to the second only.
+    func testTheFirstPostWaitsForItsExactTimeWithinTheSecondReadUpTo() {
+        for (second, waits) in [(2.0, true), (3.0, true), (3.9, true), (4.0, false), (9.0, false)] {
+            let room = makeRoom("!a:x", [post(1)], read: [Receipt(.main, eventID: "$x", time: at(second))])
+            XCTAssertEqual(news.changes(for: .seen("$3", root: "$3"), in: room, date: at(3)), .init(waits: waits), "\(second)")
+        }
+        // Known, its own time decides, whatever the timeline says.
+        let room = makeRoom("!a:x", [post(1), post(3)], read: [Receipt(.main, eventID: "$x", time: at(3.5))])
+        XCTAssertEqual(news.changes(for: .seen("$3", root: "$3"), in: room, date: at(3)), .init())
+    }
+
+    /// Read already, whatever else is not known: nothing to wait for.
+    func testAFirstPostThatIsReadDoesNotWait() {
+        let room = makeRoom("!a:x", [post(1), post(3)], read: [read(.main, 3), Receipt(.unthreaded, eventID: "$x", time: nil)])
+        XCTAssertEqual(news.changes(for: .seen("$3", root: "$3"), in: room), .init())
+    }
+
     // MARK: Something arrives while I am there
 
     func testC35TheButtonCountsWhatIsNew() {

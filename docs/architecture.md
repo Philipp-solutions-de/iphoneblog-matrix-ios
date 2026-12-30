@@ -278,6 +278,8 @@ reactions stay open.
 
 Authors imported from Slack (user IDs in the `@slack_` namespace) can't be reached: a reply would never get to the real person (hub#51). `Vendor/ElementX/Shim/ImportedAuthor.swift` is the one place that decides who counts; ChatKit and the app both compile it, so it stays internal. Their avatars are black and white with a small Slack badge wherever an avatar shows (`LoadableAvatarImage`, the timeline's initials, the app's `MemberAvatar`). `ChatMentionScope.mayMention` never offers them in the ＠ list, and a pill of one is sent as plain text without a mention; a typed `@slack_…` stays plain text anyway. The profile sheet offers no "Kontaktdaten teilen" for them. The composer says so (hub#52, one shared string, `ImportedAuthor.mentionHint`): under the ＠ list in a room with imported authors, and above the send button when the text names one anyway. A pasted link to one is sent as plain text too (`ImportedAuthor.plainMentions`), and no imported author is ever in `m.mentions`. Threads under imported posts stay open; the posts get no lock and no notice.
 
+**A card of "Aufholen" draws its posts as their room does, without a timeline** (hub#250, hub#238). The stack fetches events itself, so looking at a card sends no receipt. `Vendor/ElementX/Shim/ChatPost.swift` takes it from there: the event's content becomes the SDK's message type, the room's `RoomTimelineItemFactory` reads it, and the room's own views draw it (formatted text, mentions, quotes, pictures sent together). There is no second HTML conversion. A picture takes its place, at most 240 × 180 pt, before it loads; videos and files stay a word. Names of people mentioned are asked for before a card shows. Left out on a card: link previews, reactions, and a tap on a picture.
+
 **Für dich: what concerns me, in one list.** Mentions of me (@me, @room, replies to my
 messages), threads I take part in with new replies (#one and the Blog's discussions), and the
 #one rooms with unread messages on top of "Alles"; "Alles · Erwähnungen · Threads"; newest
@@ -455,6 +457,14 @@ stays new; when the banner goes, `ChatVisit` looks again. The banner never slide
 send button and took its tap. The app hands the view in (`ChatComposerNotice.view`); while such a field is on screen `MainView` shows no banner above the tab
 bar. On the iPad a thread beside its room has the banner, the room does not (`chatNoticeIsBeside`).
 
+**A thread says that the server refuses its older replies** (ios#640). "Ältere Antworten fehlen noch" with
+"Nochmal" stands above the first reply after the gap (`ChatMissingRepliesLine`,
+`Vendor/ElementX/Shim/ChatMissingReplies.swift`), only when replies are missing there and a request for them
+has failed: a slow answer shows nothing. "Nochmal" asks at once and is off while the server is asked; the
+app's own tries go on, and the line goes with the answer. It changes nothing about what counts as read.
+Often only the newest reply is filled in, because the list of threads names it. Whether others are missing
+before it then says that list's count (`ChatNews.Thread.Counted`); without a count that settles it there is no line.
+
 **The timeline shows no one else's read receipts:** no avatars under the newest message and no
 "Gelesen von" (Philip, 2026-11-20; the website shows none). The app's own receipts go out as
 before, public: Element X ties both to `sharePresence`, so only the display is cut
@@ -542,7 +552,8 @@ creation event the server marks. Only a yes makes it a conversation. A no is hid
 devices (`de.iphoneblog.dm_seen`), never a leave, which the other one would see. They stand under "Direkt" with the requests on top: a tile in #one, in the
 iPad's wide layout a row in the Foyer's sidebar above the rooms (`Router.hasDirects`). Both open the same list, with what a
 row of it opened on top; turning the window moves that from one to the other. A waiting request also puts a dot on the tab, "one"
-or "Foyer". An
+or "Foyer". "Neue Nachricht" over the list
+(`NewMessageSheet`) finds a person with the member search; a hit opens the request, or the conversation there is. An
 unread conversation also has one row in Für dich, whose number the tile only repeats. They are never in
 Aufholen, Threads or the search. All calls are in `DirectMessagesServer`. Both apps have the feature built in, and
 show nothing of it until the server says it is on for this account; they ask at every start and then once a day. `DIRECT_MESSAGES` in `brand/`
@@ -568,7 +579,7 @@ server decides from the token what the reader may see, the app keeps no rights o
 searches as you type, 120 ms after the last keystroke, from two letters; a new keystroke
 cancels the request in flight and drops its answer (`SiteSearchModel`). One mixed list in the
 server's order, each hit with its type badge (coral only for #one, the colour rule), and the
-chips Alle · Beiträge · Videos · Links · Chat with the server's counts; Chat holds the Blog's
+chips Alle · Beiträge · Medien · Links · Foyer with the server's counts; Foyer holds the Blog's
 discussions too. The snippet's `<mark>` becomes teal semibold text; the answer is decoded and
 every row's text built off the main thread, so scrolling only lays out (`SiteSearchPage.prepare`,
 `testScrollSearch`). A 401 refreshes the token once, then searches as anonymous. A tap closes
@@ -581,6 +592,17 @@ a link as `LinkOpener` says. The sheet keeps its query and hits for the next tim
 matches in its group (`more`). In Alle a post merged with its own video and discussion carries
 two teal lines, "Im Video ab 12:34" and "3 Antworten in der Diskussion"; each opens like a video
 or discussion hit, the discussion by the article's root (`discussion.thread_root`).
+
+**Mitglieder, the search's last chip** (hub#206; the row fades out where it goes on past the screen): a #one member finds another by name, from three
+letters on, 300 ms after the last keystroke. It asks the chat server's user directory
+(`POST /_matrix/client/v3/user_directory/search`, `MemberSearch`), not the search API. There is no
+list, no suggestion and no total. The server answers #one members only, with #one members only, and leaves out who does not want to
+be found, the reader, people they blocked, bots, deleted accounts and authors imported from Slack;
+the app leaves out the same people it knows, so a block shows at once. The ＠ suggestions come from
+the room's members and stay as they are.
+A tap opens the profile. "In der Mitgliedersuche erscheinen" under Ich › Privatsphäre is the
+account data entry `de.iphoneblog.member_search`, `{"listed": false}`; no entry means listed
+(`MemberSearchSetting`). The app only writes it, the server enforces it.
 
 **Search in a room is Matrix's own.** The magnifier in the open room sends `POST /_matrix/client/v3/search`
 (room_events, in every #one room or, with the chip, only the open one; newest first,
@@ -629,7 +651,11 @@ leaves a muted room's threads out and folds a thread muted by itself away at its
 brings either back. A thread set to Stumm loses its pin, "Rückgängig" brings it back at its old
 place. Until the settings are read, every control is greyed out. The views never
 touch a push rule: they call `ChatSteps.choose`, and the app writes (`actions`). Choosing Stumm
-shows a short notice with "Rückgängig" (`ChatStepNotice`).
+shows a short notice with "Rückgängig" (`ChatStepNotice`). Leaving Stumm first reads what came
+meanwhile; "Rückgängig" (`isUndo`) reads nothing: everything is as before the muting (C61).
+Stumm also reads a conversation of two. Its dot and number go at once, but the receipt waits until
+the notice is gone and the server has the step, because a receipt cannot be taken back. If the app
+ends before that, the conversation stays unread on the server.
 
 `StepsModel` (App/Sources/Matrix) is the app's side: it reads the push rules, `de.iphoneblog.steps`
 and the hidden list, and writes a choice new before old (`StepRules`, pure and unit-tested).

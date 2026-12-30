@@ -116,8 +116,8 @@ final class ChatStepsTests: XCTestCase {
         notice.announce = { spoken.append($0) }
         let steps = ChatSteps(notice: notice)
         steps.settings = .init(rooms: [room: .followed])
-        steps.actions = .init(setRoom: { id, step in steps.settings?.setRoom(id, to: step) },
-                              setThread: { id, root, step in steps.settings?.setThread(roomID: id, root: root, to: step) },
+        steps.actions = .init(setRoom: { id, step, _ in steps.settings?.setRoom(id, to: step) },
+                              setThread: { id, root, step, _ in steps.settings?.setThread(roomID: id, root: root, to: step) },
                               setReportsFollowed: { _ in })
         steps.choose(.muted, roomID: room)
         XCTAssertEqual(steps.room(room), .muted)
@@ -145,8 +145,8 @@ final class ChatStepsTests: XCTestCase {
         notice.announce = { _ in }
         let steps = ChatSteps(notice: notice)
         steps.settings = .init()
-        steps.actions = .init(setRoom: { id, step in steps.settings?.setRoom(id, to: step) },
-                              setThread: { id, root, step in steps.settings?.setThread(roomID: id, root: root, to: step) },
+        steps.actions = .init(setRoom: { id, step, _ in steps.settings?.setRoom(id, to: step) },
+                              setThread: { id, root, step, _ in steps.settings?.setThread(roomID: id, root: root, to: step) },
                               setReportsFollowed: { _ in })
         var pinned = true
         steps.dropPin = { _, _ in

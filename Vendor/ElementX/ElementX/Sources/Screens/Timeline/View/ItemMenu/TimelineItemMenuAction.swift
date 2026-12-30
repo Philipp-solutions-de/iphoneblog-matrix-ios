@@ -163,7 +163,7 @@ enum TimelineItemMenuAction: Identifiable, Hashable {
         case .copyPermalink:
             Label(L10n.actionCopyLinkToMessage, icon: \.link)
         case .sharePermalink:
-            Label("Link teilen", systemImage: "square.and.arrow.up")
+            Label("Link teilen", icon: \.shareIos)
         case .reply:
             // iphoneblog: "Mit Zitat antworten", so it reads apart from "Im Thread antworten".
             Label(ChatKitStrings.quoteReply, icon: \.reply)

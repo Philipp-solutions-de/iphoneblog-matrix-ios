@@ -55,7 +55,7 @@
 -        case .reply(let isThread):
 -            Label(isThread ? L10n.actionReplyInThread : L10n.actionReply, icon: \.reply)
 +        case .sharePermalink:
-+            Label("Link teilen", systemImage: "square.and.arrow.up")
++            Label("Link teilen", icon: \.shareIos)
 +        case .reply:
 +            // iphoneblog: "Mit Zitat antworten", so it reads apart from "Im Thread antworten".
 +            Label(ChatKitStrings.quoteReply, icon: \.reply)

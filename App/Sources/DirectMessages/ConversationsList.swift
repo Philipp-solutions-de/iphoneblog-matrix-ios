@@ -53,14 +53,16 @@ struct ConversationsList: View {
     @ObservedObject var direct: DirectMessages
     @ObservedObject var model: ForYouModel
     let router: Router
+    let startNew: () -> Void
     @ObservedObject private var rooms: RoomListModel
     @ObservedObject private var steps = ChatSteps.shared
 
-    init(session: ChatSession, direct: DirectMessages, model: ForYouModel, router: Router) {
+    init(session: ChatSession, direct: DirectMessages, model: ForYouModel, router: Router, startNew: @escaping () -> Void) {
         self.session = session
         self.direct = direct
         self.model = model
         self.router = router
+        self.startNew = startNew
         rooms = session.rooms
     }
 
@@ -75,6 +77,12 @@ struct ConversationsList: View {
         let entries = entries
         ScrollView {
             LazyVStack(spacing: 0) {
+                // The Foyer's card has no bar for it.
+                if router.wide {
+                    NewMessageButton(onCard: true, action: startNew)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .trailing)
+                        .padding(.horizontal, Theme.Space.page)
+                }
                 if !direct.requests.isEmpty {
                     requestsRow
                     Divider().overlay(Theme.line).padding(.leading, 70)
@@ -88,8 +96,13 @@ struct ConversationsList: View {
         }
         .overlay {
             if entries.isEmpty, direct.requests.isEmpty {
-                ContentUnavailableView("Noch keine Gespräche", systemImage: "bubble.left.and.bubble.right",
-                                       description: Text("Tippe im Chat auf einen Namen, um jemandem eine Anfrage zu schreiben."))
+                ContentUnavailableView {
+                    Label("Noch keine Gespräche", systemImage: "bubble.left.and.bubble.right")
+                } description: {
+                    Text("Such jemanden aus #one oder tippe im Chat auf einen Namen. Zuerst schickst du eine Kontaktanfrage.")
+                } actions: {
+                    Button("Neue Nachricht", action: startNew).accessibilityIdentifier("directs.newEmpty")
+                }
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)

@@ -275,6 +275,10 @@ final class Router: ObservableObject {
         tab = pick
     }
 
+    /// A push looks for its room, though nothing is open yet: the launch chooses no other tab any more
+    /// when the membership or the layout is known.
+    func endLaunch() { launchPick = nil }
+
     /// A debug run's IPHONEBLOG_START_TAB: it opens that tab, never the kept one.
     private static var startTabSet: Bool {
         #if DEBUG

@@ -216,6 +216,45 @@ final class DirectMessagesServerUITests: DirectMessagesTestCase {
         attach(app, "dm-blocked-elsewhere-open")
     }
 
+    /// "Neue Nachricht" (hub#241) with the server's own search for members (hub#206): someone in #one is
+    /// found and asked; who left the search is not, and nobody outside #one is.
+    func testANewMessageFindsOnlyMembersWhoWantToBeFound() throws {
+        let (asker, asked) = try pair(9)
+        let setting = "de.iphoneblog.member_search"
+        try asked.server.setAccountData(setting, [:])
+        addTeardownBlock { try? asked.server.setAccountData(setting, [:]) }
+        let app = launch(asker)
+        openConversations(app)
+        app.buttons["directs.new"].tap()
+        let field = app.searchFields["Name"].firstMatch, hits = app.buttons.matching(identifier: "member-search.hit")
+        let nobody = app.staticTexts["Kein Treffer"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "no search for a person")
+        func retype(_ text: String) {
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30) + text)
+        }
+        retype(asked.name)
+        XCTAssertTrue(hits.firstMatch.waitForExistence(timeout: 30), "\(asked.name) was not found")
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertTrue(hits.firstMatch.label.hasPrefix(asked.name), hits.firstMatch.label)
+        attach(app, "new-message-server")
+
+        // In the Blog's room as everyone, not in #one.
+        retype("Anna")
+        XCTAssertTrue(nobody.waitForExistence(timeout: 30), "someone outside #one is found")
+
+        try asked.server.setAccountData(setting, ["listed": false])
+        retype(asked.name)
+        XCTAssertTrue(nobody.waitForExistence(timeout: 30), "found although they left the search")
+
+        try asked.server.setAccountData(setting, ["listed": true])
+        retype("Per")
+        retype(asked.name)
+        XCTAssertTrue(hits.firstMatch.waitForExistence(timeout: 30), "not found after they came back")
+        hits.firstMatch.tap()
+        XCTAssertTrue(find(app, "request.field").waitForExistence(timeout: 30), "the request does not open")
+    }
+
     func testWhoTakesNoRequestsIsNotAsked() throws {
         let (asker, asked) = try pair(4)
         let app = launch(asked, ["IPHONEBLOG_START_TAB": "me"])
