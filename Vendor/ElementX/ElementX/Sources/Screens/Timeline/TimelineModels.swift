@@ -93,7 +93,8 @@ enum TimelineViewAction {
     /// Focus the timeline onto the specified event ID (switching to a detached timeline if needed).
     case focusOnEventID(String)
     /// Switch back to a live timeline (from a detached one).
-    case focusLive
+    /// iphoneblog: `from`: the oldest message on screen; the live timeline waits until it has that one (ios#612).
+    case focusLive(from: String?)
     /// The timeline scrolled to reveal the focussed item.
     case scrolledToFocussedItem
     /// The table view has loaded the first items for a new timeline.
@@ -312,6 +313,9 @@ struct TimelineState {
     
     /// The room is in the process of loading items from a new timeline (switching to/from a detached timeline).
     var isSwitchingTimelines = false
+    
+    /// iphoneblog: the live timeline takes over by itself (Shim/ChatLiveTakeover): no way of the reader's.
+    var takesOverByItself = false
     
     struct FocussedEvent: Equatable {
         enum Appearance {

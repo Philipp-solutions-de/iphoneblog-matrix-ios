@@ -9,7 +9,17 @@
      case displayLocationPicker
      case displayNewPollForm
      case displayEditPollForm(eventID: String, poll: Poll)
-@@ -294,8 +296,20 @@
+@@ -91,7 +93,8 @@
+     /// Focus the timeline onto the specified event ID (switching to a detached timeline if needed).
+     case focusOnEventID(String)
+     /// Switch back to a live timeline (from a detached one).
+-    case focusLive
++    /// iphoneblog: `from`: the oldest message on screen; the live timeline waits until it has that one (ios#612).
++    case focusLive(from: String?)
+     /// The timeline scrolled to reveal the focussed item.
+     case scrolledToFocussedItem
+     /// The table view has loaded the first items for a new timeline.
+@@ -294,11 +297,26 @@
  /// Is also nice to have this as a wrapper for any state that is directly connected to the timeline.
  struct TimelineState {
      var isLive = true
@@ -31,7 +41,13 @@
      /// The room is in the process of loading items from a new timeline (switching to/from a detached timeline).
      var isSwitchingTimelines = false
      
-@@ -419,11 +433,7 @@
++    /// iphoneblog: the live timeline takes over by itself (Shim/ChatLiveTakeover): no way of the reader's.
++    var takesOverByItself = false
++    
+     struct FocussedEvent: Equatable {
+         enum Appearance {
+             /// The event should be shown using an animated scroll.
+@@ -419,11 +437,7 @@
          let range = NSRange(location: 0, length: attributedString.length)
          attributedString.enumerateAttributes(in: range) { attributes, range, _ in
              if let userID = attributes[.MatrixUserID] as? String {

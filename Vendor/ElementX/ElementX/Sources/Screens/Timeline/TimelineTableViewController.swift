@@ -550,7 +550,7 @@ class TimelineTableViewController: UIViewController {
         } else if isSwitchingTimelines {
             // iPhoneBlog: with the room's first posts no way of the reader's; later, a message they
             // sent from around another post (ios#587).
-            visit.putAtNewest(hadMessages: hadMessages)
+            visit.putAtNewest(hadMessages: hadMessages, byReader: !coordinator.context.viewState.timelineState.takesOverByItself)
             scrollToNewestItem(animated: false, byReader: false)
         }
         
@@ -705,7 +705,13 @@ class TimelineTableViewController: UIViewController {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.paginatePublisher.send(()) }
             return
         }
-        coordinator.send(viewAction: .focusLive)
+        let oldest = (tableView.indexPathsForVisibleRows ?? []).sorted().last { eventID(at: $0) != nil }
+        coordinator.send(viewAction: .focusLive(from: oldest.flatMap { eventID(at: $0) }))
+    }
+    
+    /// iPhoneBlog: the message in that row, as its cell shows it.
+    private func eventID(at indexPath: IndexPath) -> String? {
+        (tableView.cellForRow(at: indexPath) as? TimelineItemCell)?.item?.identifier.eventID
     }
     
     /// Updates the `isReadMarkerVisible` binding based on whether the read marker is currently

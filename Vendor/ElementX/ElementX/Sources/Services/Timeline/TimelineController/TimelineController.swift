@@ -105,6 +105,20 @@ class TimelineController: TimelineControllerProtocol {
         activeTimelineItemProvider = liveTimelineItemProvider
     }
     
+    func liveHolds(_ eventID: String) -> Bool {
+        liveTimelineItemProvider.containsEvent(eventID)
+    }
+    
+    func loadLive(until eventID: String, requestSize: UInt16) async -> Bool {
+        await ChatLiveTakeover.load {
+            liveHolds(eventID)
+        } isAtStart: {
+            liveTimelineItemProvider.paginationState.backward == .endReached
+        } page: {
+            if case .success = await liveTimeline.paginateBackwards(requestSize: requestSize) { true } else { false }
+        }
+    }
+    
     func paginateBackwards(requestSize: UInt16) async -> Result<Void, TimelineControllerError> {
         MXLog.info("Started back pagination request")
         switch await activeTimeline.paginateBackwards(requestSize: requestSize) {

@@ -735,7 +735,9 @@ final class ChatVisit {
     }
 
     /// The table put the list at its newest post when a timeline came (`ChatVisitRule.putAtNewest`).
-    func putAtNewest(hadMessages: Bool) {
+    /// - Parameter byReader: they asked for it; not where the live timeline took over by itself.
+    func putAtNewest(hadMessages: Bool, byReader: Bool) {
+        if hadMessages, byReader { standsAt = nil }
         guard let place else { return }
         _ = ChatVisits.shared.change(place) { $0.putAtNewest(hadMessages: hadMessages) }
     }

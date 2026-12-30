@@ -68,6 +68,10 @@ protocol TimelineControllerProtocol: Sendable {
     
     func focusOnEvent(_ eventID: String, timelineSize: UInt16) async -> Result<Void, TimelineControllerError>
     func focusLive()
+    /// iphoneblog: whether the live timeline, shown or not, has this message (Shim/ChatLiveTakeover).
+    func liveHolds(_ eventID: String) -> Bool
+    /// iphoneblog: loads older messages into the live timeline until it has this one; false: it does not get there.
+    func loadLive(until eventID: String, requestSize: UInt16) async -> Bool
     
     func paginateBackwards(requestSize: UInt16) async -> Result<Void, TimelineControllerError>
     func paginateForwards(requestSize: UInt16) async -> Result<Void, TimelineControllerError>

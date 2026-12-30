@@ -33,10 +33,15 @@ final class LateAnswerAtTheEndTests: XCTestCase {
                 state.timelineState.focussedEvent?.appearance = .hasAppeared
                 onArrival?()
                 onArrival = nil
-            case .hasSwitchedTimeline: Task { state.timelineState.isSwitchingTimelines = false }
+            case .hasSwitchedTimeline:
+                Task {
+                    state.timelineState.isSwitchingTimelines = false
+                    state.timelineState.takesOverByItself = false
+                }
             case .sendReadReceiptIfNeeded(let id): reads.append(id.eventID.flatMap { Int($0.dropFirst()) } ?? 0)
             case .focusLive:
                 liveAsks += 1
+                state.timelineState.takesOverByItself = true
                 goLive()
             default: break
             }

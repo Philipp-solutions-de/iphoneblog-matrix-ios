@@ -54,6 +54,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     // iphoneblog: instead of a task each (Shim/ChatPageRequest).
     private let backwardsRequest = ChatPageRequest()
     private let forwardsRequest = ChatPageRequest()
+    private let liveTakeover = ChatLiveTakeover() // iphoneblog
     @CancellableTask private var particleEffectTask: Task<Void, Never>?
     
     private let reactionEffectsStartDate = Date()
@@ -245,12 +246,15 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
             Task { await stopLiveLocationSharing() }
         case .focusOnEventID(let eventID):
             Task { await focusOnEvent(eventID: eventID) }
-        case .focusLive:
-            focusLive()
+        case .focusLive(let oldest):
+            takeOverLive(from: oldest)
         case .scrolledToFocussedItem:
             didScrollToFocussedItem()
         case .hasSwitchedTimeline:
-            Task { state.timelineState.isSwitchingTimelines = false }
+            Task {
+                state.timelineState.isSwitchingTimelines = false
+                state.timelineState.takesOverByItself = false // iphoneblog
+            }
         case let .hasScrolled(direction):
             actionsSubject.send(.hasScrolled(direction: direction))
         case .displayPredecessorRoom:
@@ -310,6 +314,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
         
         switch await timelineController.focusOnEvent(eventID, timelineSize: Constants.detachedTimelineSize) {
         case .success:
+            state.timelineState.takesOverByItself = false // iphoneblog
             state.timelineState.focussedEvent = .init(eventID: eventID, appearance: .immediate)
         case .failure(let error):
             MXLog.error("Failed to focus on event \(eventID)")
@@ -384,6 +389,23 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     }
     
     private func focusLive() {
+        state.timelineState.takesOverByItself = false // iphoneblog
+        timelineController.focusLive()
+    }
+    
+    /// iphoneblog: the table stands at the end of a timeline around a message (Shim/ChatLiveTakeover, ios#612).
+    private func takeOverLive(from oldest: String?) {
+        guard !state.timelineState.takesOverByItself else { return }
+        let timelineController = timelineController
+        let isReady = liveTakeover.isReady(from: oldest) {
+            timelineController.liveHolds($0)
+        } load: {
+            await timelineController.loadLive(until: $0, requestSize: Constants.backPaginationEventLimit)
+        } lookAgain: { [weak self] in
+            self?.state.timelineState.pageChecks += 1
+        }
+        guard isReady else { return }
+        state.timelineState.takesOverByItself = true
         timelineController.focusLive()
     }
     
@@ -516,6 +538,7 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
                     if isSwitchingTimelines { // iphoneblog
                         backwardsRequest.timelineChanged()
                         forwardsRequest.timelineChanged()
+                        liveTakeover.timelineChanged()
                     }
                     buildTimelineViews(timelineItems: updatedItems, isSwitchingTimelines: isSwitchingTimelines)
                     reconcileSelection(with: updatedItems, isSwitchingTimelines: isSwitchingTimelines)

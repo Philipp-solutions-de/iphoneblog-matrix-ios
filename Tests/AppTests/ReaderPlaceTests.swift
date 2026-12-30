@@ -12,10 +12,18 @@ import XCTest
 @MainActor
 final class ReaderPlaceTests: XCTestCase {
     private final class Store: TimelineViewModelType {
+        /// The oldest message on screen, each time the table asked for the live timeline.
+        var liveAsks: [String?] = []
+        /// Which timeline the rows are from: another one has other rows for the same messages.
+        var timeline = ""
+
         override func process(viewAction: TimelineViewAction) {
             switch viewAction {
             case .scrolledToFocussedItem: state.timelineState.focussedEvent?.appearance = .hasAppeared
-            case .hasSwitchedTimeline: state.timelineState.isSwitchingTimelines = false
+            case .hasSwitchedTimeline:
+                state.timelineState.isSwitchingTimelines = false
+                state.timelineState.takesOverByItself = false
+            case .focusLive(let oldest): liveAsks.append(oldest)
             default: break
             }
         }
@@ -28,13 +36,13 @@ final class ReaderPlaceTests: XCTestCase {
                   loadingNewer: Bool = false, senders: [TimelineItemSender] = [.init(id: "@anna:example.org")]) {
             var rows: [RoomTimelineItemProtocol] = messages.map { number in
                 if number == yes {
-                    return EmoteRoomTimelineItem(id: .event(uniqueID: .init("row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
+                    return EmoteRoomTimelineItem(id: .event(uniqueID: .init("\(timeline)row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
                                                  timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(number)), isOutgoing: false,
                                                  isEditable: false, canBeRepliedTo: true, sender: .init(id: "@anna:example.org"),
                                                  content: .init(body: "hat deine Anfrage angenommen."))
                 }
                 let count = lines[number] ?? (number.isMultiple(of: 3) ? 9 : 1)
-                return TextRoomTimelineItem(id: .event(uniqueID: .init("row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
+                return TextRoomTimelineItem(id: .event(uniqueID: .init("\(timeline)row-\(number)"), eventOrTransactionID: .eventID("$\(number)")),
                                             timestamp: Date(timeIntervalSince1970: 1_800_000_000 + Double(number)), isOutgoing: false,
                                             isEditable: false, canBeRepliedTo: true, sender: senders[number % senders.count],
                                             content: .init(body: "Nachricht \(number)" + (1..<count).map { "\nZeile \($0)" }.joined()))
@@ -43,7 +51,7 @@ final class ReaderPlaceTests: XCTestCase {
             if loadingNewer { rows.append(PaginationIndicatorRoomTimelineItem(position: .end)) }
             if switching { state.timelineState.isSwitchingTimelines = true }
             state.timelineState.itemsDictionary = .init(uniqueKeysWithValues: rows.map { row in
-                let number = Int(row.id.uniqueID.value.dropFirst("row-".count)) ?? 0
+                let number = row.id.uniqueID.value.split(separator: "-").last.flatMap { Int($0) } ?? 0
                 let style: TimelineGroupStyle = number < block ? .single : number == block ? .first : number == messages.last ? .last : .middle
                 // A row that is there already changes in place (TimelineViewModel.updateViewState).
                 guard let old = state.timelineState.itemsDictionary[row.id.uniqueID] else { return (row.id.uniqueID, .init(item: row, groupStyle: style)) }
@@ -969,6 +977,57 @@ final class ReaderPlaceTests: XCTestCase {
         XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "setup: the list does not stand at its end")
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(top(of: first), "setup: the first new message is not on screen"), bar - 2)
         return first
+    }
+
+    // MARK: The live timeline takes over (ios#612)
+
+    /// At the end of a timeline around a message the table asks for the live one, from the oldest message on
+    /// screen. That one takes its place with rows of its own for the same messages, and no frame shows anything else.
+    func testTheLiveTimelineTakesOverWithoutAGap() async throws {
+        store.state.timelineState.isLive = false
+        try await read(at: .end)
+        try await until("the table asks for the live timeline") { !store.liveAsks.isEmpty }
+        let oldest = try XCTUnwrap(shown().compactMap { Int($0.dropFirst()) }.min())
+        XCTAssertEqual(store.liveAsks.last, "$\(oldest)", "not from the oldest message on screen: \(shown())")
+        try await stays(below: 1, "as the live timeline took over") { try await takeOver(from: oldest, to: 180) }
+        XCTAssertNotNil(top(of: 180), "the newest message is not on screen: \(shown())")
+    }
+
+    /// The reader's own way to the live timeline (a message they send) leaves the first new one: the end stays.
+    func testAfterTheReadersWayToTheLiveTimelineTheEndStays() async throws {
+        store.state.timelineState.isLive = false
+        let first = try await opensAtTheFirstNewMessage(fromTheTop: 3)
+        try await takeOver(from: 121, to: 180, byItself: false)
+        try await wait(1)
+        let end = table.contentOffset.y
+        for number in first...180 { try grow(number, to: 3) }
+        try await until("the rows have grown") { height(of: 180) ?? 0 > 60 }
+        try await wait(1)
+        XCTAssertEqual(table.contentOffset.y, end, accuracy: 2, "the list has left its end")
+    }
+
+    /// The first new message is held in the live timeline too: the cards come after it has taken over (ios#632).
+    func testAfterTheLiveTimelineTookOverLateCardsLeaveTheFirstNewMessageOnScreen() async throws {
+        store.state.timelineState.isLive = false
+        let first = try await opensAtTheFirstNewMessage(fromTheTop: 3)
+        try await takeOver(from: 121, to: 180)
+        try await wait(1)
+        for number in first...180 {
+            try grow(number, to: 3)
+            try await wait(0.02)
+        }
+        try await wait(1)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(top(of: first), "the first new message has left the screen: \(shown())"), bar - 2)
+    }
+
+    /// As the view model does it once the live timeline has all that is on screen.
+    private func takeOver(from oldest: Int, to newest: Int, byItself: Bool = true) async throws {
+        store.timeline = "live-"
+        store.state.timelineState.takesOverByItself = byItself
+        store.state.timelineState.isLive = true
+        store.state.timelineState.focussedEvent = nil
+        store.show(Array(oldest...newest), lines: short(oldest...newest), block: oldest, switching: true)
+        try await arrived(newest - oldest + 1)
     }
 
     // MARK: Rows come and go
