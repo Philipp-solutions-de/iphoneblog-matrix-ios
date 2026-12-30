@@ -61,6 +61,11 @@ final class ThreadFacesUITests: XCTestCase {
         try thread("Blockiert", [anna, bert])
         try anna.send("Ohne Thread \(stamp)", in: room)
 
+        // Only where the card says who replied: "gerade eben" has a "ben" in it too.
+        func isNamed(_ app: XCUIApplication) -> Bool {
+            cards(app).keys.contains { $0.components(separatedBy: ", Letzte Antwort")[0].contains(bertName) }
+        }
+
         for appearance in ["light", "dark"] {
             let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room,
                                       "IPHONEBLOG_APPEARANCE": appearance], fresh: true)
@@ -89,8 +94,8 @@ final class ThreadFacesUITests: XCTestCase {
             if appearance == "dark" {
                 // Blocked on another device: the open app takes the face away, and so does the next start.
                 try me.setAccountData("m.ignored_user_list", ["ignored_users": [bert.userID: [String: Any]()]])
-                for _ in 0..<30 where cards(app).keys.contains(where: { $0.contains(bertName) }) { sleep(1) }
-                XCTAssertFalse(cards(app).keys.contains { $0.contains(bertName) }, "the open app keeps a blocked person's face: \(cards(app).keys)")
+                for _ in 0..<30 where isNamed(app) { sleep(1) }
+                XCTAssertFalse(isNamed(app), "the open app keeps a blocked person's face: \(cards(app).keys)")
             }
             app.terminate()
         }
@@ -99,8 +104,8 @@ final class ThreadFacesUITests: XCTestCase {
         let app = TestApp.launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
         XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "the channel did not open")
         XCTAssertTrue(card(app, "mit \(annaName) und \(adminName)").waitForExistence(timeout: 60), "no card: \(cards(app).keys)")
-        for _ in 0..<30 where cards(app).keys.contains(where: { $0.contains(bertName) }) { sleep(1) }
-        XCTAssertFalse(cards(app).keys.contains { $0.contains(bertName) }, "a blocked person's face: \(cards(app).keys)")
+        for _ in 0..<30 where isNamed(app) { sleep(1) }
+        XCTAssertFalse(isNamed(app), "a blocked person's face: \(cards(app).keys)")
         XCTAssertTrue(card(app, "mit \(annaName) und \(adminName)").exists, "three repliers, one blocked: \(cards(app).keys)")
         attach("thread-faces-blocked")
     }
