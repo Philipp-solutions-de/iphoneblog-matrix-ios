@@ -486,8 +486,7 @@ final class RichMessagesUITests: XCTestCase {
         XCTAssertTrue(photos.waitForExistence(timeout: 5), "no Fotos in the + menu")
         photos.tap()
         // The system photo picker runs in its own process but shows inside the app.
-        let picture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Foto'")).firstMatch
-        XCTAssertTrue(picture.waitForExistence(timeout: 45), "photo picker shows no pictures")
+        let picture = PhotoPicker.firstPicture(in: app)
         sleep(1) // the sheet slides in; the picture is not hittable until it rests
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let add = app.buttons["Add"] // the picker's checkmark, "Fertig"

@@ -1,0 +1,9 @@
+# Unit test classes that never run on a helper Mac (docs/mac-runner.md, "A helper Mac's unit tests"):
+# they check a movement frame by frame or within a fraction of a second, and a helper Mac can be
+# several times slower than ours. One class per line. A class that turns out red there and green on
+# our Macs belongs here.
+ReaderPlaceTests
+JumpStaysTests
+BannerMotionTests
+KeepPlaceTests
+ChatJumpRowTests

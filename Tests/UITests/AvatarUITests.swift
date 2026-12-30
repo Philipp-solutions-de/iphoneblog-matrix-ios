@@ -23,8 +23,7 @@ final class AvatarUITests: XCTestCase {
         if app.buttons["me.avatarRemove"].waitForExistence(timeout: 30) { app.buttons["me.avatarRemove"].tap() }
         XCTAssertTrue(choose.waitForExistence(timeout: 120), "no Bild wählen under Ich")
         choose.tap()
-        let picture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Foto'")).firstMatch
-        XCTAssertTrue(picture.waitForExistence(timeout: 45), "photo picker shows no pictures")
+        let picture = PhotoPicker.firstPicture(in: app)
         // Placed in the squircle first: zoom in, move, save.
         let crop = app.otherElements["avatar.crop"]
         // On a slow CI runner the picker can swallow the first tap while its grid is still

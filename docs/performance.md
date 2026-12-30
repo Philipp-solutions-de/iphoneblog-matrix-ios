@@ -119,8 +119,11 @@ stays CI's 217.03 until the first CI run with self-scrolling.
 layout) and takes the best of the other four, because a shared runner only ever adds time. It
 fails when that best is more than twice its baseline in `scripts/perf-baseline.json`
 (`tolerance.relative` 1.0) *and* over the absolute slack there. A test that did not run, a
-metric it did not report, a log without numbers and a file without baselines fail too. The file
-can hold hard budgets per test; it holds none, because the simulator's hitches are its own.
+metric it did not report, a log without numbers and a file without baselines fail too, and so does
+a gated metric that was measured and has no baseline: a new test needs one before it merges. Two
+tests, `testOneChatAfterLaunch` and `testScrollSearch`, still wait for theirs (#591); the list
+`no_baseline_yet` in the file names them, and the table shows their numbers without judging them.
+The file can hold hard budgets per test; it holds none, because the simulator's hitches are its own.
 
 **A regression is measured three times.** A test the gate finds regressed or over budget is not
 failed yet: `scripts/perf.sh` runs that test twice more, with the servers still up, and the gate

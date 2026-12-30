@@ -3,7 +3,7 @@
 # red or only unsteady (#638, part 2). A rerun of the job waits until the whole run has ended,
 # hours later on a full run, so it happens here, in the same job, on the same simulator.
 #
-#   scripts/red-alone.sh [log …]      default build/test.log build/ui.log, those that exist
+#   scripts/red-alone.sh [log …]      default build/test.log build/test-rest.log build/ui.log, those that exist
 #
 # Per test, from xcodebuild's result lines in the logs:
 #   - failed, and passed in xcodebuild's own retry (-retry-tests-on-failure): "unsteady
@@ -30,7 +30,7 @@ mkdir -p build
 
 logs=("$@")
 if (( ${#logs[@]} == 0 )); then
-    for log in build/test.log build/ui.log; do [[ -f "$log" ]] && logs+=("$log"); done
+    for log in build/test.log build/test-rest.log build/ui.log; do [[ -f "$log" ]] && logs+=("$log"); done
 fi
 (( ${#logs[@]} > 0 )) || { echo "red-alone: no test log"; exit 0; }
 

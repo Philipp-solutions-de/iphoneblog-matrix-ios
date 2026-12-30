@@ -2,7 +2,7 @@
 """No job with write rights or secrets ever reaches a helper Mac (docs/mac-runner.md, "Helper
 Macs"). Reads every workflow, aliases expanded, and fails when a job that can run on the label
 `helper` has more than read rights, sees a secret, uses an environment or keeps git credentials,
-or when its steps are not the test shard's own. Runs in "Test the choice" and by hand:
+or when a hand run on main or a push could start one. Runs in "Test the choice" and by hand:
 scripts/mac-runner/test-helper-jobs.py
 """
 import glob
@@ -65,9 +65,8 @@ for path in sorted(glob.glob(os.path.join(root, ".github/workflows/*.yml"))):
             if str(step.get("uses", "")).startswith("actions/checkout@") and \
                     str((step.get("with") or {}).get("persist-credentials")).lower() != "false":
                 fails.append(f"{where}: checkout keeps git credentials")
-        test = (workflow.get("jobs") or {}).get("test")
-        if not test or job.get("steps") != test.get("steps"):
-            fails.append(f"{where}: its steps are not the test shard's own (share them with an alias)")
+        if set(workflow.get(True) or workflow.get("on") or {}) != {"workflow_dispatch"}:
+            fails.append(f"{where}: only build.yml's \"Send the shards\" may start it (workflow_dispatch)")
         if not job.get("timeout-minutes") or int(job["timeout-minutes"]) > 90:
             fails.append(f"{where}: needs a time limit of 90 minutes at most")
 

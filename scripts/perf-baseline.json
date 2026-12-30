@@ -6,6 +6,10 @@
     "First messages",
     "Tab switch"
   ],
+  "no_baseline_yet": [
+    "testOneChatAfterLaunch",
+    "testScrollSearch"
+  ],
   "budgets": {},
   "tolerance": {
     "relative": 1.0,

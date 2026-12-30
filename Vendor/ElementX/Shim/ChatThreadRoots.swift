@@ -98,7 +98,7 @@ final class ChatThreadRoots: ObservableObject {
 
     private let folder: URL
     /// Before the first request, so the channel's own loading goes first; after a failed one.
-    private var delay: Duration
+    private let delay: Duration
     private let retry: Duration
     private let now: () -> Date
     /// Reads one page (room, token); nil when the server did not answer.
@@ -206,6 +206,9 @@ final class ChatThreadRoots: ObservableObject {
         running.insert(roomID)
         Task {
             try? await Task.sleep(for: delay)
+            #if DEBUG
+            await Self.heldBack()
+            #endif
             var failures = 0
             while wants(roomID), failures < 3 {
                 if await read(roomID) { failures = 0 } else {
@@ -375,18 +378,25 @@ nonisolated extension ChatThreadRoots.Page {
 
 extension ChatThreadRoots {
     #if DEBUG
+    /// UI tests: the file whose appearance lets the list come (TestSignal). Until then no list is read.
+    private static let releasedBy = ProcessInfo.processInfo.environment["IPHONEBLOG_THREAD_LIST_LATE"]
     /// UI tests: no card before the list is there, whatever the SDK knows (TimelineRowStyler).
-    static let comesLate = ProcessInfo.processInfo.environment["IPHONEBLOG_THREAD_LIST_LATE"] == "1"
+    static let comesLate = releasedBy != nil
+
+    /// Waits for the test, not for a time: how long it needs until it has looked differs from run to run.
+    private static func heldBack() async {
+        guard let releasedBy else { return }
+        while !FileManager.default.fileExists(atPath: releasedBy) { try? await Task.sleep(for: .milliseconds(100)) }
+    }
     #endif
 
     /// Reads the lists with the account's client.
     func attach(client: Client, userID: String) {
         #if DEBUG
-        // UI tests: no list from the last start, and the new one comes while the test looks.
+        // UI tests: no list from the last start, and the new one comes when the test says so.
         if Self.comesLate {
             forget()
             flush()
-            delay = .seconds(20)
         }
         #endif
         attach(userID: userID) { roomID, from in

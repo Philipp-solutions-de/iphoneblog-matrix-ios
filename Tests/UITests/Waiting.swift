@@ -42,8 +42,7 @@ extension XCUIApplication {
         let photos = buttons["room-attachment_picker_photo_library"]
         XCTAssertTrue(photos.waitForExistence(timeout: 5), "no Fotos in the + menu")
         photos.tap()
-        let picture = images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Foto'")).firstMatch
-        XCTAssertTrue(picture.waitForExistence(timeout: 45), "the photo picker shows no pictures")
+        let picture = PhotoPicker.firstPicture(in: self)
         sleep(1) // the sheet slides in; the picture is not hittable until it rests
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let add = buttons["Add"]
@@ -55,6 +54,17 @@ extension XCUIApplication {
 
 /// The system's photo picker, which runs outside the app.
 enum PhotoPicker {
+    /// The library's first picture, once the picker shows it. When none comes, the failure says what
+    /// is there instead (nightly run 2026-12-30: no pictures for 45 s, and at once on the second
+    /// try): the labels in the message, which is all a CI log keeps, and the screen and the element
+    /// tree in the result bundle.
+    static func firstPicture(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let picture = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Foto'")).firstMatch
+        guard !picture.waitForExistence(timeout: 45) else { return picture }
+        XCTFail("the photo picker shows no pictures; \(ScreenReport.make(app, "photo-picker-without-pictures"))", file: file, line: line)
+        return picture
+    }
+
     /// The GIFs build.sh puts into the library: every picture but the photo dated 2001-01-01
     /// (scripts/build.sh, test_photos), whatever day the library imported them.
     static func gifs(in app: XCUIApplication) -> XCUIElementQuery {

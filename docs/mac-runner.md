@@ -69,7 +69,7 @@ once (Thorsten, 2026-12-03). The **full suite**, four shards, runs on:
 | when | started by |
 |---|---|
 | a release tag `v*`, the release candidate | the push of the tag; the live app uploads only after every shard is green |
-| every night on `main`, slots 19:17, 22:17 and 01:17 UTC | `nightly.yml` starts `build.yml` by hand, so it runs on the Mac; skipped when `main` already passed a full run, or a full run started in the last 20 hours. Three slots because GitHub delivers this repository's schedules 7 to 12 hours late. No TestFlight upload; red opens an issue |
+| every night on `main`, slots 19:17, 22:17 and 01:17 UTC | `nightly.yml` starts `build.yml` by hand, so it runs on the Mac; skipped when `main` already passed a full run, or a full run started in the last 20 hours that still runs or reached its UI tests (a run that broke off before them counts as none). Three slots because GitHub delivers this repository's schedules 7 to 12 hours late. No TestFlight upload; red opens an issue |
 | Mondays, 04:17 UTC | the schedule, on GitHub's image (Which runner, above) |
 | a pull request with the label `full-tests` | its next push (a re-run reads the labels the run started with) |
 | by hand | Actions → Build → Run workflow, `tests` full or smoke |
@@ -97,6 +97,18 @@ gh workflow run build.yml --ref <branch> -f tests=only -f names="SwipeUITests On
   request's own smoke run is still needed.
 - It runs on a branch only, never on `main` or a tag, so it uploads nothing to TestFlight.
 - A second named run on the same branch cancels the first; name all tests in one run.
+- **The unit tests and the sign-in test are left out when they are green for exactly this commit
+  already**: in a green run that ran both, a hand run (`tests=smoke` or named tests) or the pull
+  request's own run. The latter tests the branch merged into `main`, so it counts only while the
+  commit contains all of `main`. "Send the shards" looks and names the run it relies on
+  (`scripts/ci-units-green.py`); in doubt they run. No other kind of run leaves them out.
+- **On GitHub's Mac with `-f where=hosted`**, build included, when ours are busy: at most two such
+  runs at once, and only while fewer than two of our jobs are on that image and no release run
+  waits or runs (`scripts/ci-hosted-mac.py named`; after an hour without room the run is red with
+  nothing tested). The unit tests and the sign-in test stay out: closely timed ones turn red there
+  for its speed alone, and the test proxy may not start in time (2026-12-30).
+  For the same reason name no UI test that measures time. A UI test takes about 1.25 minutes there
+  against 0.2 on ours, so name 40 at most.
 - The simulator is an iPhone: tests for the iPad (`MediathekUITests`) skip themselves there and prove
   nothing.
 
@@ -222,7 +234,7 @@ local sessions, which have their own limits.
 **CI** takes its slot in the runner's hooks: `setup.sh` installs `simulator-slot.sh` as every
 instance's `/usr/local/libexec/ci-runner/job-started.sh` and `job-completed.sh` (named in each
 instance's `.env`). Before a job with the id `test` (build.yml's shards), `test-helper`,
-`test-helper-again` (a helper's shard and its fallback) or `perf` the hook waits
+`test-helper-again` (helper Macs', the second no longer in use) or `perf` the hook waits
 for a free slot and takes it; after the job it shuts the simulator down (with one slot every
 simulator of `ci`, with more only the instance's own) and gives the slot back. "Build" and
 every other job run beside it. The hooks live on the Mac, not in the checkout, so runs started
@@ -296,37 +308,33 @@ A `build-for-testing` that fails leaves `build/products-incomplete`, and `TEST_W
 then refuses to run: the products of an older build would be tested instead, without the tests
 added since. The checks: `scripts/test-tests-ran.sh`.
 
-### A helper Mac's shard
-
-**Off for now (2026-12-29): no whole shard goes to a helper Mac**, whatever `HELPER_SHARDS` says
-(`pick-runner.sh` sends none). On the second trial a helper Mac ran a shard's tests at 3.3 times
-the MacBook Pro's time, slower as it went, and stopped at its 60 minutes after 28 of 122 tests;
-every full run would have waited an hour for the fallback. The jobs below stay, skipped, for a
-small fixed set of tests that a helper Mac may get later (ios#638). What follows describes them.
+### A helper Mac's unit tests
 
 With the repository variable `HELPER_SHARDS` set to `on` (Thorsten's switch; off otherwise), an
-idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes the
-last shard of a full run on our Macs: a pull request's, the nightly run's (its own concurrency
-group, `nightly-build-…`) or a hand run's on a branch. Never the build, a TestFlight upload, a
-smoke run, a hosted run, a fork's pull request, a push (`main`, tags, releases), the weekly run,
-or a hand run on `main` (it uploads without waiting for a helper): a helper job that hangs in
-the queue must never hold main's concurrency group. The nightly run's report counts the helper's
-shard like any other.
+idle helper Mac (a runner named `helper-<6 hex digits>` with only the label `helper`) takes unit
+tests off shard 1: on a pull request's full run, the nightly run, and hand runs on a branch, runs
+of named tests included. Never the build, a TestFlight upload, a smoke run (over before a helper
+Mac is), a hosted run, a fork's pull request, a push (`main`, tags, releases), the weekly run, or a
+hand run on `main`. No whole shard either: on the second trial one ran a shard's tests at 3.3 times
+the MacBook Pro's time, slower as it went, and was past its 60 minutes after 28 of 122 tests
+(2026-12-29).
 
-- **Read rights only.** The shard runs in its own job, "Tests (N/4) on a helper Mac", with the
-  test shard's own steps (a YAML alias, not a copy), `permissions: contents: read`, no secrets,
-  no environment, checkout without credentials. It cannot cancel its run; a red test there is
-  simply red. `scripts/mac-runner/test-helper-jobs.py` fails the build's own check when any
-  job that can reach the label `helper` has more, and `test-pick-runner.sh` when the helper
-  label reaches the main shard matrix, whose job may cancel runs.
-- **It decides no check itself.** "Watch the helper Mac's shard" (Ubuntu, `actions: read`,
-  `helper-watch.py`) reads the job's state. Then the required check "Tests (N/4)" says green or
-  red, by the helper's step "UI tests". When no UI test ran there (no helper took the job in 15
-  minutes, it ran past 70 minutes (its own limit is 60), its runner was lost, or its simulator
-  never launched the app), "Tests (N/4)" runs the shard once on our Macs instead.
-- **Left over:** a helper job that never started stays queued until that Mac comes back or
-  GitHub drops it after a day. Its pull request is not held (the check came from our Mac), but
-  the run shows "in progress" until then; a new push replaces it.
+- **Nobody waits for it.** "Send the shards" starts `helper.yml`, a run of its own, so a helper Mac
+  that is slow, asleep or gone holds no run open. Shard 1 runs the unit tests of
+  `scripts/unit-not-on-helper.txt` first, then its UI tests, then looks once whether the helper Mac
+  had the others green (`helper-run.py`). Green: it leaves them out. Anything else, red included:
+  it runs them itself, and its own result counts. A red helper run turns nothing red.
+- **Which tests:** every unit test but the classes in that list, whose checks are too closely timed
+  for a slower Mac: about 4 of the 9 minutes on the MacBook Pro (2026-12-30). `build.sh test` splits
+  them (`UNIT_PART=ours` and `helper`), and the two parts are always all of them. A class that is
+  red there and green on our Macs belongs in the list. The step stops after 20 minutes, about when a
+  helper Mac became much slower on the trial.
+- **Read rights only.** `permissions: contents: read, actions: read` (the other run's products), no
+  secrets, no environment, checkout without credentials; `scripts/mac-runner/test-helper-jobs.py`
+  fails the build's own check when a job that can reach the label `helper` has more. The workflow
+  comes from `main`, the tests and scripts from the commit under test.
+- **Its log** names the chip, cores and memory, and load and swap at the start and the end, to tell
+  a slow run from a busy Mac; never the Mac or its owner.
 
 ## TestFlight
 
@@ -562,7 +570,10 @@ the root LaunchDaemon `de.iphoneblog.ci-runner.studio` on a Mac without a batter
 **Dropped jobs run again.** `.github/workflows/requeue.yml` runs when a run of "Build" or
 "Performance" ends red. `scripts/ci-requeue.py` looks at the annotations of its failed jobs: if
 each says "received a shutdown signal" or "lost communication with the server", it reruns the
-failed jobs and those after them, at most once per run (two attempts in all). A run that also
+failed jobs and those after them, at most twice per run (three attempts in all). A job that
+never got a Mac counts as well: GitHub cancels one that its hosted image did not take within about
+15 minutes ("The job was not acquired by Runner of type hosted"), so it ends as cancelled, not as
+failed (#591). A job cancelled by hand or by a newer push does not run again. A run that also
 failed on its own merits stays red, and so does a run a later one on the same branch has
 overtaken. Its tests: `scripts/test-ci-requeue.sh`. GitHub reruns a job only after the whole
 run has ended, so the rest of the run finishes first.
@@ -585,8 +596,7 @@ gh variable delete MACS_PAUSED -R Philipp-solutions-de/iphoneblog-matrix-ios
 
 While it is set, `pick-runner.sh` sends no job to a paused Mac and none to the shared
 `[self-hosted, macOS]`, which reaches it too: the build and every shard go to the other Mac by
-its own label and wait there; a helper Mac still takes its shard, and the shard that runs again
-after a helper goes there too (output `ours`). With both Macs paused, the run goes to GitHub. The
+its own label and wait there; a helper Mac still takes its unit tests. With both Macs paused, the run goes to GitHub. The
 beta never leaves the MacBook Pro for the Mac Studio: with the MacBook Pro paused it goes to
 GitHub's Mac. The iPad nightly run and the isolation check leave a paused Mac out as well.
 Empty or unset: as before. A job already queued for a Mac stays there; the switch counts from the
@@ -651,6 +661,12 @@ The workflow wants Xcode `XCODE_MAJOR` (27). GitHub's image picks its newest 27.
 included; the Mac uses `/Applications/Xcode.app`. "Check Xcode and the iOS runtime" fails the
 job when the Mac has another major version, or no simulator runtime for its SDK.
 
+**A test shard needs exactly the build's Xcode** (#635). It runs products another Mac may have built,
+so "Build" hands on its version with the build number, and `scripts/ci-xcode.sh` ends a shard whose
+own differs, before any test: "Another Xcode than the build", with both versions. That can happen in
+the hours after an Xcode update, until the MacBook Pro has its copy (below); rerun the failed jobs
+then. Tests: `scripts/test-ci-xcode.sh`.
+
 - **Xcode itself**, on the Mac Studio, updates through the App Store with automatic updates on,
   signed in with Thorsten's Apple ID. That sign-in is the one thing only he can do. A new major
   Xcode (28) means changing `XCODE_MAJOR` in the same pull request that moves the hosted image.
@@ -660,8 +676,9 @@ job when the Mac has another major version, or no simulator runtime for its SDK.
   `xcodebuild -downloadPlatform iOS` fails there as root, so without the copy its runners stay
   offline after every update (a day and a half from 2026-12-18). The agent runs
   `scripts/mac-runner/copy-xcode.sh mbp`, which only reads while both Macs are in step. It
-  copies Xcode when the Studio's is newer and no job runs there (an older 27.x keeps working
-  meanwhile; another major fails its jobs at "Xcode"), and the runtime when the MacBook Pro
+  copies Xcode when the Studio's is newer and no job runs there (meanwhile an older 27.x builds and
+  tests its own products; a shard of the other Mac's build fails there at "Xcode", and so does
+  every job on another major), and the runtime when the MacBook Pro
   lacks the one for the SDK. It waits while the MacBook Pro is away, while Game Mode is on here,
   and while the MacBook Pro's Xcode is newer than the Studio's, until the Studio's App Store
   catches up. It needs passwordless sudo on the MacBook Pro. Install or update it with
