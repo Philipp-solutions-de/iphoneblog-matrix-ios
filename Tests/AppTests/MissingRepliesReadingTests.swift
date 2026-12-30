@@ -372,6 +372,15 @@ final class MissingRepliesReadingTests: XCTestCase {
         XCTAssertNil(rule?.target)
     }
 
+    /// Filled in, and then their author is blocked: the timeline that brought it has it no more (ios#619).
+    func testAFilledInReplyGoesWithItsBlockedAuthor() async {
+        server.answer = .names(1...160)
+        open(81...100, at: .notFound)
+        await until("the replies") { self.shown == Array(81...160) }
+        server.rows.show((1...160).filter { $0 != 150 })
+        XCTAssertEqual(shown, (81...160).filter { $0 != 150 })
+    }
+
     /// B15: the answer says that nothing is new.
     func testB15NothingNew() async {
         server.answer = .refused
