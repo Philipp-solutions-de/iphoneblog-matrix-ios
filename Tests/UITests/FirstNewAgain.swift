@@ -7,13 +7,15 @@ struct FirstNewAgain {
     let proxy: CuttableProxy
     /// What the marks ask for and the proxy refuses, parts of `CuttableProxy.refuse`.
     let parts: [String]
+    /// What the screen asks for beside them, refused and later slow as well.
+    var others: [String] = []
 
     private var refusals: Int { parts.map(proxy.refusals(of:)).reduce(0, +) }
     /// Without URLSession's own repeats.
     private var requests: Int { parts.map(proxy.refusedRequests(of:)).reduce(0, +) }
 
     private func note(_ step: String) {
-        let each = parts.map { "\($0): \(proxy.refusals(of: $0))" }.joined(separator: ", ")
+        let each = (parts + others).map { "\($0): \(proxy.refusedRequests(of: $0)) (\(proxy.refusals(of: $0)) with repeats)" }.joined(separator: ", ")
         XCTContext.runActivity(named: "ios626: \(step); refused \(each), in all \(proxy.refusals)") { _ in }
     }
 
@@ -77,6 +79,7 @@ struct FirstNewAgain {
         XCTAssertFalse(isThere(), "the first new message is there though the server refused")
         proxy.restore()
         for part in parts { proxy.delay(part, by: 3); proxy.count(part) }
+        for part in others { proxy.delay(part, by: 3) }
         let tapped = Date()
         XCTAssertTrue(tap(), "the button went without a tap")
         XCTAssertTrue(wait(2.5) { (try? button.snapshot())?.value as? String == "Lädt" }, "the button does not show that it asks")

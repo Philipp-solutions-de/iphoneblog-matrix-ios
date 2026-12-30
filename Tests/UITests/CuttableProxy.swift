@@ -16,7 +16,8 @@ final class CuttableProxy {
     private var refusedCount = 0
     private var refusedByPart: [String: Int] = [:]
     private var refusedRequests: [String: Int] = [:]
-    private var lastRefused: (request: Data, at: Date)?
+    /// When each request was last refused: two at the same time take turns with their repeats.
+    private var lastRefused: [Data: Date] = [:]
     private var failing: [String] = []
     private var delayed: [(part: String, seconds: Double)] = []
     private var answered: [(prefix: String, answer: (Request) -> Answer)] = []
@@ -102,9 +103,9 @@ final class CuttableProxy {
             if isRequest, let data, let part = refused.first(where: { data.range(of: Data($0.utf8)) != nil }) {
                 refusedCount += 1
                 refusedByPart[part, default: 0] += 1
-                let isRepeat = lastRefused.map { $0.request == data && Date().timeIntervalSince($0.at) < 0.3 } ?? false
+                let isRepeat = lastRefused[data].map { Date().timeIntervalSince($0) < 0.3 } ?? false
                 if !isRepeat { refusedRequests[part, default: 0] += 1 }
-                lastRefused = (data, Date())
+                lastRefused[data] = Date()
                 close(id)
                 return
             }
