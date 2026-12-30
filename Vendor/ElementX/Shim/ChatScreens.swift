@@ -631,6 +631,7 @@ private struct ChatRoomScreen: View {
                 // (ios#457): the timeline runs on under that bar, its top is the screen's.
                 .padding(.top, ChatTimelineTop.date(floatingBar: floatingBarHeight))
             }
+            .overlay { ChatEmptyRoomNotice(roomID: timelineContext.viewState.roomID) }
             .overlay(alignment: .bottom) {
                 // Tweetbot's way (Thorsten, 2026-11-19): the room opens where the reader stopped;
                 // this goes to the newest. It replaces the "zur ersten springen" pill.

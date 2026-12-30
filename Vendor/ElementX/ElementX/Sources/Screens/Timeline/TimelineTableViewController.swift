@@ -691,7 +691,7 @@ class TimelineTableViewController: UIViewController {
     /// what comes in from now on. That one opens at its end, so for a reader further up it waits:
     /// they would lose their place, and the messages in between (ios#569).
     private func goLiveAtEnd() {
-        guard !isLive, !isSwitchingTimelines, paginationState.forward == .endReached, !scrollViewIsScrolling,
+        guard !isLive, visit.emptyRoom.mayGoLive, !isSwitchingTimelines, paginationState.forward == .endReached, !scrollViewIsScrolling,
               focussedEvent.map({ $0.appearance == .hasAppeared }) ?? true,
               tableView.contentOffset.y <= -tableView.adjustedContentInset.top + 80 else { return }
         guard !jump.isHolding else {

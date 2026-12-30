@@ -111,6 +111,7 @@ struct MePageView: View {
     @State private var confirmRestore = false
     @State private var confirmClearProgress = false
     @State private var showLicenses = false
+    @State private var showLog = false
     /// Captions in every video (CaptionsSetting); a CC tap in a player changes it too.
     @AppStorage(CaptionsSetting.key) private var captionsOn = false
 
@@ -292,8 +293,16 @@ struct MePageView: View {
             .accessibilityIdentifier("me.imprint")
             LinkRow(label: "Lizenzen") { showLicenses = true }
                 .accessibilityIdentifier("me.licenses")
+            LinkRow(label: "Protokoll teilen") { showLog = true }
+                .accessibilityIdentifier("me.log")
         }
         .padding(.top, 12)
+        .sheet(isPresented: $showLog) {
+            NavigationStack {
+                DisplayLogView()
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fertig") { showLog = false } } }
+            }
+        }
         .sheet(isPresented: $showLicenses) {
             NavigationStack {
                 LicensesView()

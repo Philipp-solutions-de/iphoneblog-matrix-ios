@@ -297,7 +297,8 @@ class TimelineViewModel: TimelineViewModelType, TimelineViewModelProtocol {
     }
     
     func focusOnEvent(eventID: String) async {
-        if state.timelineState.hasLoadedItem(with: eventID) {
+        // iPhoneBlog: not when that timeline shows none of its messages (hub#251).
+        if state.timelineState.hasLoadedItem(with: eventID), !ChatEmptyRooms.shared.needsAnotherTimeline.contains(roomProxy.id) {
             state.timelineState.focussedEvent = .init(eventID: eventID, appearance: .animated)
             return
         }

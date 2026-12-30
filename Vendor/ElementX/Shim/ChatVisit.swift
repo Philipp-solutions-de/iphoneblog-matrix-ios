@@ -673,6 +673,8 @@ final class ChatVisit {
     private var leaving: AnyCancellable?
     private var moving: AnyCancellable?
     private var uncovered: AnyCancellable?
+    /// Says so when the room shows no message (hub#251).
+    let emptyRoom: ChatEmptyRoomWatch
 
     /// Without a sign of loading, a post asked for is lost after this.
     private static let patience = Duration.seconds(20)
@@ -685,6 +687,7 @@ final class ChatVisit {
         self.coordinator = coordinator
         self.item = item
         self.bars = bars
+        emptyRoom = ChatEmptyRoomWatch(tableView: tableView, controller: controller, coordinator: coordinator, item: item, bars: bars)
         if let place { ChatVisits.shared.shows[place] = { [weak self] in self?.shows($0) } }
         // Told before the rows follow: a thread's card that appears now makes its row taller.
         growth = ChatNewsStore.shared.objectWillChange.sink { [weak self] in
@@ -705,7 +708,7 @@ final class ChatVisit {
             .receive(on: DispatchQueue.main) // the inset is set while SwiftUI updates
             .sink { [weak self] _ in self?.look() }
         #if DEBUG
-        ChatRowTrace.start { [weak self] in
+        ChatRowTrace.start(table: { [weak self] in self?.tableView }) { [weak self] in
             guard let self, let tableView = self.tableView else { return nil }
             return tableView.visibleCells.compactMap { cell in
                 tableView.indexPath(for: cell).flatMap { self.item($0)?.identifier.eventID }.map { ($0, cell) }
@@ -830,6 +833,7 @@ final class ChatVisit {
 
     /// Something moved. A timeline just swapped loses its place here, at once; the look comes later.
     func look() {
+        emptyRoom.wake()
         guard let place, let controller else { return }
         let posts = Set(controller.timelineItemsDictionary.values.compactMap(\.identifier.eventID))
         if controller.isSwitchingTimelines {
