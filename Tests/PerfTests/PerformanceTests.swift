@@ -418,6 +418,17 @@ final class PerformanceTests: XCTestCase {
         let top = bar.exists ? max(bar.frame.maxY, list.frame.minY) : list.frame.minY
         let bottom = send.exists ? min(send.frame.minY, list.frame.maxY) : list.frame.maxY
         let free = CGRect(x: list.frame.minX, y: top, width: list.frame.width, height: bottom - top)
+        // **From the newest message on.** A room with unread messages opens at its "Neu" line, here
+        // 150 messages above the long thread, and at its end once they are read: a search that only
+        // went up from where the room opened ran away from the thread (2026-12-30, four of four).
+        // The arrow stands while the newest message is off the screen. A row measured late can
+        // leave it standing: again, then.
+        let toEnd = app.buttons["room.jumpToEnd"]
+        for _ in 0..<5 where toEnd.waitForExistence(timeout: 2) {
+            toEnd.tap()
+            _ = toEnd.waitForNonExistence(timeout: 10)
+        }
+        XCTAssertFalse(toEnd.exists, "allgemein did not reach its newest message")
         // **Few looks, and a limit in drags, not in seconds.** On GitHub's Mac one swipe with the
         // looks after it took about 40 s (2026-12-30: 50 of them in 30 to 37 minutes), because each
         // question to the list makes it build all its rows. A limit of two minutes was over after
