@@ -105,7 +105,8 @@ gh workflow run build.yml --ref <branch> -f tests=only -f names="SwipeUITests On
 - **On GitHub's Mac with `-f where=hosted`**, build included, when ours are busy: at most two such
   runs at once, and only while fewer than two of our jobs are on that image and no release run
   waits or runs (`scripts/ci-hosted-mac.py named`; after an hour without room the run is red with
-  nothing tested). The unit tests stay out: closely timed ones turn red there for its speed alone.
+  nothing tested). The unit tests and the sign-in test stay out: closely timed ones turn red there
+  for its speed alone, and the test proxy may not start in time (2026-12-30).
   For the same reason name no UI test that measures time. A UI test takes about 1.25 minutes there
   against 0.2 on ours, so name 40 at most.
 - The simulator is an iPhone: tests for the iPad (`MediathekUITests`) skip themselves there and prove
