@@ -284,7 +284,7 @@ service and holding the lock through it kept a second Build job on the same Mac 
 the Mac sat idle.
 
 Each instance's `.env` gives it its own ports (`180n8` for the homeserver, `180n9` for the blog
-fixture) and its own simulator (`iPhone 17 Pro (CI n)`), so shards never meet each other or
+fixture, `190n8` and `190n9` for the browser sign-in's server) and its own simulator (`iPhone 17 Pro (CI n)`), so shards never meet each other or
 Thorsten's own test runs on 8008 and 8793.
 
 **The products travel two ways.** "Build" copies them to its Mac's disk

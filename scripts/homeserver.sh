@@ -11,6 +11,12 @@
 #                                             iphoneblog.de: the App Store screenshots' invented
 #                                             cast (scripts/store-seed.py); env in
 #                                             build/store-homeserver.env
+#   scripts/homeserver.sh oauth start|stop   port 9008 (the test server's + 1000),
+#                                             build/oauth-synapse: sign-in in the browser only,
+#                                             through scripts/test-account-service.py on the next
+#                                             port (#653); one member with #one; env in
+#                                             build/oauth-homeserver.env. scripts/build.sh ui
+#                                             starts it when the browser sign-in is tested
 #
 # HOMESERVER_PORT puts a server on another port, beside one already running (the Mac Studio
 # runner shares the machine with local test runs; docs/mac-runner.md); for `test` also
@@ -28,7 +34,9 @@ perf)  dir="$here/build/perf-synapse";  port="${HOMESERVER_PORT:-8048}"
        server_name=localhost;      env_file="$here/build/perf-homeserver.env" ;;
 store) dir="$here/build/store-synapse"; port="${HOMESERVER_PORT:-8018}"
        server_name=iphoneblog.de;  env_file="$here/build/store-homeserver.env" ;;
-*) echo "usage: $0 test|perf|store start|stop" >&2; exit 2 ;;
+oauth) dir="$here/build/oauth-synapse"; port="${OAUTH_HOMESERVER_PORT:-$(( ${HOMESERVER_PORT:-${TEST_HOMESERVER_PORT:-8008}} + 1000 ))}"
+       server_name=localhost;      env_file="$here/build/oauth-homeserver.env" ;;
+*) echo "usage: $0 test|perf|store|oauth start|stop" >&2; exit 2 ;;
 esac
 synapse_version="1.165.0"
 url="http://127.0.0.1:$port"
@@ -36,7 +44,10 @@ run() { uv tool run --python 3.12 --from "matrix-synapse==$synapse_version" "$@"
 say() { echo "homeserver.sh $profile: $*"; }
 
 stop() {
-    if [[ -f "$dir/homeserver.pid" ]]; then kill "$(cat "$dir/homeserver.pid")" 2>/dev/null || true; fi
+    local pid
+    for pid in "$dir/homeserver.pid" "$dir/account-service.pid"; do
+        if [[ -f "$pid" ]]; then kill "$(cat "$pid")" 2>/dev/null || true; fi
+    done
 }
 case "${2:-start}" in
 stop) stop; exit 0 ;;
@@ -45,7 +56,7 @@ start) ;;
 esac
 
 # A server this folder still runs goes first: its port would refuse the new one.
-if [[ -f "$dir/homeserver.pid" ]]; then stop; sleep 1; fi
+if [[ -f "$dir/homeserver.pid" || -f "$dir/account-service.pid" ]]; then stop; sleep 1; fi
 rm -rf "$dir"
 mkdir -p "$dir"
 cd "$dir"
@@ -79,9 +90,33 @@ EOF
 sed -i.bak "s/port: 8008/port: $port/" homeserver.yaml
 sed -i.bak 's/bind_addresses: \[.*\]/bind_addresses: ["127.0.0.1"]/' homeserver.yaml
 
-run synapse_homeserver --config-path homeserver.yaml --daemonize
+# Sign-in in the browser only: Synapse asks the account service whose token it got, and takes no
+# password itself. The secret between the two is made here, at every start.
+if [[ "$profile" == oauth ]]; then
+    accounts="http://127.0.0.1:$((port + 1))"
+    secret="$(openssl rand -hex 32)"
+    cat >> homeserver.yaml <<EOF
+password_config: {enabled: false}
+matrix_authentication_service: {enabled: true, endpoint: "$accounts/", secret: "$secret"}
+EOF
+    ACCOUNT_SERVICE_SECRET="$secret" nohup python3 "$here/scripts/test-account-service.py" "$((port + 1))" "$url" \
+        >account-service.log 2>&1 </dev/null &
+    echo $! > account-service.pid
+fi
+
+if [[ "$profile" == oauth ]]; then
+    # Without --daemonize: with an account service Synapse makes an HTTPS client while it starts,
+    # and macOS ends a process that forked and then asks the keychain ("crashed on child side of
+    # fork pre-exec", 2026-12-30).
+    nohup uv tool run --python 3.12 --from "matrix-synapse==$synapse_version" \
+        synapse_homeserver --config-path homeserver.yaml >homeserver.out 2>&1 </dev/null &
+    echo $! > homeserver.pid
+else
+    run synapse_homeserver --config-path homeserver.yaml --daemonize
+fi
 for _ in $(seq 1 60); do
     curl -fs "$url/_matrix/client/versions" >/dev/null && break
+    [[ "$profile" != oauth ]] || kill -0 "$(cat homeserver.pid)" 2>/dev/null || { say "Synapse ended while it started, see $dir" >&2; break; }
     sleep 1
 done
 curl -fs "$url/_matrix/client/versions" | grep -q '"org.matrix.simplified_msc3575":true' \
@@ -224,8 +259,37 @@ EOF
     say "running at $url with user $user and rooms ${rooms[*]}"
 }
 
+# One member with #one and its first room, as a member of the blog has them.
+seed_oauth() {
+    local password token room one
+    password="$(openssl rand -hex 8)"
+    service() { # path, json
+        curl -fs --retry 10 --retry-connrefused --retry-delay 1 -X POST "$accounts$1" -H "Authorization: Bearer $secret" \
+            -H "Content-Type: application/json" -d "$2"
+    }
+    service /test/account "{\"name\":\"mitglied\",\"password\":\"$password\",\"display_name\":\"Mitglied\"}" >/dev/null
+    token="$(service /test/token '{"name":"mitglied"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
+    create() { # json → room id
+        curl -fs -X POST "$url/_matrix/client/v3/createRoom" -H "Authorization: Bearer $token" -d "$1" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["room_id"])'
+    }
+    room="$(create '{"name":"Allgemein","preset":"public_chat","room_alias_name":"allgemein"}')"
+    create '{"name":"Blog","preset":"public_chat","room_alias_name":"blog"}' >/dev/null
+    one="$(create '{"name":"#one","preset":"private_chat","room_alias_name":"one","creation_content":{"type":"m.space"}}')"
+    curl -fs -X PUT "$url/_matrix/client/v3/rooms/$one/state/m.space.child/$room" \
+        -H "Authorization: Bearer $token" -d '{"via":["localhost"],"order":"a"}' >/dev/null
+    curl -fs -X POST "$accounts/oauth2/revoke" -d "token=$token" >/dev/null
+    cat > "$env_file" <<EOF
+IPHONEBLOG_OAUTH_HOMESERVER=$url
+IPHONEBLOG_OAUTH_USER=mitglied
+IPHONEBLOG_OAUTH_PASSWORD=$password
+EOF
+    say "running at $url, its account service at $accounts, with the member mitglied"
+}
+
 case "$profile" in
 test|perf) seed_test ;;
+oauth) seed_oauth ;;
 store)
     secret="$(sed -n 's/^registration_shared_secret: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' homeserver.yaml)"
     python3 "$here/scripts/store-seed.py" "$url" "$secret" > "$env_file"

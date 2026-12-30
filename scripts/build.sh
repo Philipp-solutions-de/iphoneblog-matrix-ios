@@ -486,6 +486,16 @@ print(f"build.sh: {len(tests)} UI tests", file=sys.stderr)
         pass_to_tests TEST_HOMESERVER TEST_USER TEST_PASSWORD TEST_USER2 TEST_PASSWORD2 TEST_USER3 \
             TEST_PASSWORD3 TEST_ADMIN TEST_ADMIN_PASSWORD ONE_ALIAS BLOG_ALIAS CHANNEL_ALIAS \
             TEST_CHANNEL_ROOM TEST_ROOM2 TEST_BLOG_ROOM TEST_CHANNEL_THREAD TEST_ARTICLE_ROOT TEST_SYNAPSE_LOG
+        # The browser sign-in has its own small server with an account service (#653): 8 s, so only
+        # a run that has the test starts it, not every shard.
+        if [[ -n "${IPHONEBLOG_TEST_HOMESERVER:-}" && "${UI_ONLY:-BrowserSignInUITests}" == BrowserSignInUITests* ]] &&
+           { [[ -z "${UI_TESTS_FILE:-}" ]] || grep -q '/BrowserSignInUITests/' "$UI_TESTS_FILE"; }; then
+            session_slot_exit_hook 'scripts/homeserver.sh oauth stop'
+            scripts/homeserver.sh oauth start
+            set -a; . build/oauth-homeserver.env; set +a
+            pass_to_tests OAUTH_HOMESERVER OAUTH_USER OAUTH_PASSWORD
+            stamp "the browser sign-in's server runs"
+        fi
         # RESULT_NAME (red-alone.sh): another log and result bundle than build/ui.*, so the
         # first run's, with its failure screenshots, stays.
         result="${RESULT_NAME:-ui}"
