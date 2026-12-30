@@ -54,6 +54,15 @@ final class ChatThreadNewestTests: XCTestCase {
         XCTAssertEqual(order([item("$a", event("$a9", 90)), item("$b", event("$b10", 100))], newest), ["$b", "$a"])
     }
 
+    func testAReplyOfSomebodyBlockedGivesItsPlaceBack() {
+        let newest = ChatThreadNewest()
+        var bert = event("$a9", 90)
+        bert.sender = "@bert:example.org"
+        newest.take([.append(values: [item("$a", event("$a7", 70))]), .set(index: 0, value: item("$a", bert))])
+        XCTAssertEqual(newest.corrected(item("$a", bert), blocked: ["@bert:example.org"]).latestEvent?.eventId, "$a7")
+        XCTAssertEqual(newest.corrected(item("$a", bert)).latestEvent?.eventId, "$a9", "unblocked it is back")
+    }
+
     func testADeletedReplyGivesItsPlaceBack() {
         let newest = ChatThreadNewest()
         newest.take([.append(values: [item("$a", event("$a7", 70)), item("$b", event("$b8", 80))])])

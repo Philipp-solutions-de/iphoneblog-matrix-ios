@@ -34,6 +34,15 @@ final class ForYouLeftRoomTests: XCTestCase {
         XCTAssertEqual(above, ForYouBadge.count(server: server, notifications: list), "not the tab's number")
     }
 
+    /// "Alle gelesen" sends its receipts for the rows alone: none into a room the member has left.
+    func testAllReadLeavesALeftRoomAlone() {
+        let model = ForYouModel()
+        let list = [note("$1", at: 10), note("$2", room: "!left", at: 20), note("$3", at: 5, unread: false)]
+        XCTAssertEqual(model.unread(of: list).map(\.id), ["$1", "$2"], "no answer yet: all of them")
+        model.setCounted(counted(list, Counts(rooms: ["!a": 1])))
+        XCTAssertEqual(model.unread(of: list).map(\.id), ["$1"])
+    }
+
     /// Before the first answer, or when it failed, nothing is left out.
     func testWithoutTheServersCountsNothingIsLeftOut() {
         let list = [note("$1", at: 10), note("$2", room: "!left", at: 20)]

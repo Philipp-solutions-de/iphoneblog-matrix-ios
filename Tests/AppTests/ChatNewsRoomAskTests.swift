@@ -268,6 +268,21 @@ final class ChatNewsRoomAskTests: XCTestCase {
         XCTAssertEqual(number, 1)
     }
 
+    /// A block from another device comes through the app's one list (ios#609): the dot goes
+    /// with the list, before the next sync, and an unblock brings it back. Nothing is read.
+    func testTheAppsBlockedListMovesTheDotBothWays() async {
+        defer { ChatKitBlocked.shared.forget() }
+        server.add([Self.event(1), Self.event(2, by: Self.me), Self.event(3, by: Self.bert)])
+        await loader().refresh()
+        XCTAssertEqual(mark, .dot, "nobody blocked: bert's post is new")
+        ChatKitBlocked.shared.set([Self.bert])
+        store.refresh()
+        XCTAssertEqual(mark, ChatNews.Mark.none, "blocked: the dot goes at once")
+        ChatKitBlocked.shared.set([])
+        store.refresh()
+        XCTAssertEqual(mark, .dot, "unblocked: the dot is back, the post was not read")
+    }
+
     /// A gap in a room that is read makes no dot of its own.
     func testAGapThatCannotBeFilledInARoomThatIsRead() async {
         away(5, read: 5)

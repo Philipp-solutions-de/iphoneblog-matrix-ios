@@ -57,6 +57,9 @@ public protocol ChatKitHost: AnyObject {
     /// The reader marked something read: a thread, or "Alles gelesen" for a room's threads.
     /// `newest`: the thread's latest reply as the list shows it.
     func markRead(_ reading: ChatNews.Reading, roomID: String, newest: (eventID: String, date: Date)?)
+    /// The pause before something that got no answer is asked again (AskAgain): not in the background,
+    /// and not while the app's own requests pause after an error (ios#608).
+    func waitToAskAgain(_ pause: Duration) async
     /// Whether this timeline (room, thread root or nil) is the screen the reader sees now: a
     /// timeline kept alive behind another tab or screen sends no read receipt.
     func isOnScreen(roomID: String, threadRootEventID: String?) -> Bool

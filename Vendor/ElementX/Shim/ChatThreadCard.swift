@@ -166,7 +166,12 @@ struct ChatThreadCard<Avatars: View>: View {
         }
         .font(.system(size: 13))
         .foregroundStyle(style.colors.ink3)
+        // As tall with no face yet as with three, so a face that loads late moves nothing (ios#608).
+        .frame(minHeight: showAvatars ? Self.faceHeight : nil)
     }
+
+    /// The faces' height (ChatKitStyle.Metrics.summaryAvatar), kept from the first drawing on.
+    static var faceHeight: CGFloat { ChatKitStyle.current.metrics.summaryAvatar }
 }
 
 /// The two-bubble mark of a thread, in teal.

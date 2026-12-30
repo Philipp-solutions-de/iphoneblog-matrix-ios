@@ -98,8 +98,8 @@ public final class ChatNewsStore: ObservableObject {
     /// Asked for all new posts of a room or a thread when only the newest are known (ChatNewsLoader).
     public var wants: ((Place) -> Void)?
 
-    /// The people this account has blocked, as the sync says.
-    var ignored: Set<String> { feed?.account.ignored ?? [] }
+    /// The people this account has blocked: the app's one list, before it said it the sync's own.
+    var ignored: Set<String> { ChatKitBlocked.shared.isKnown ? ChatKitBlocked.shared.ids : feed?.account.ignored ?? [] }
 
     private var feed: ChatNewsFeed?
     private var answered: Set<String> = []
@@ -124,8 +124,11 @@ public final class ChatNewsStore: ObservableObject {
         guard let feed else { return }
         var account = feed.account
         account.mentionsOn = around.steps()?.mentionsOn ?? true
-        // The switch moves the marks and no room.
-        let isSwitched = account.mentionsOn != news.account.mentionsOn
+        // Who is blocked: the app's one list once it said it (ios#609), the same the lists leave
+        // out; before, the sync's own.
+        if ChatKitBlocked.shared.isKnown { account.ignored = ChatKitBlocked.shared.ids }
+        // The switch and a block move the marks and no room.
+        let isSwitched = account.mentionsOn != news.account.mentionsOn || account.ignored != news.account.ignored
         news = ChatNews(account: account)
         let current = feed.rooms.filter { answered.contains($0.key) }.mapValues(withOwnState)
         guard current != rooms || isSwitched else { return }

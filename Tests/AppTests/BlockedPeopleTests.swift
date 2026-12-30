@@ -1,59 +1,136 @@
 import XCTest
 @testable import iphoneblog
 
-/// Who is blocked, before anything is counted (ios#625).
+/// The app's one list of blocked people (ios#609): every place hears each change once, a block
+/// made here at once, and the first list also when it is empty, so no place waits for a change.
 @MainActor
 final class BlockedPeopleTests: XCTestCase {
-    private var answers: [Set<String>?] = []
-    private var questions = 0
-    private var during: () -> Void = {}
+    private var told: [Set<String>] = []
+    private lazy var list = BlockedPeople { [unowned self] in told.append($0) }
 
-    private func people(device: Set<String>? = ["@old:x"]) -> BlockedPeople {
-        BlockedPeople(server: { [unowned self] in
-            questions += 1
-            try? await Task.sleep(for: .milliseconds(20))
-            during()
-            return answers.removeFirst()
-        }, device: { device })
+    func testTheFirstListIsToldAlsoWhenEmpty() {
+        XCTAssertFalse(list.isKnown)
+        list.take([])
+        XCTAssertTrue(list.isKnown)
+        XCTAssertEqual(told, [[]])
     }
 
-    /// The device's list is from before a block on another device: it is not asked.
-    func testTheServersWordComesFirstAndIsAskedOnce() async {
-        answers = [["@new:x"]]
-        let people = people()
-        async let list = people.ask(), counts = people.ask()
-        let both = await [list, counts].compactMap { $0 }
-        XCTAssertFalse(both.isEmpty)
-        XCTAssertTrue(both.allSatisfy { $0 == ["@new:x"] }, "\(both)")
-        let later = await people.ask()
-        XCTAssertNil(later, "known")
+    func testTheSameListIsToldOnce() {
+        list.take(["@bert:x"])
+        list.take(["@bert:x"])
+        XCTAssertEqual(told, [["@bert:x"]])
+    }
+
+    func testABlockFromAnotherDeviceAndItsUnblock() {
+        list.take([])
+        list.take(["@bert:x"])
+        list.take([])
+        XCTAssertEqual(told, [[], ["@bert:x"], []])
+        XCTAssertEqual(list.ids, [])
+    }
+
+    func testABlockMadeHereShowsAtOnceAndTheSyncConfirmsIt() {
+        list.take(["@anna:x"])
+        list.set("@bert:x", blocked: true)
+        XCTAssertEqual(list.ids, ["@anna:x", "@bert:x"])
+        list.take(["@anna:x", "@bert:x"]) // the sync brings it back
+        list.set("@anna:x", blocked: false)
+        XCTAssertEqual(told, [["@anna:x"], ["@anna:x", "@bert:x"], ["@bert:x"]])
+    }
+
+    func testSignOutForgetsTheList() {
+        list.take(["@bert:x"])
+        list.forget()
+        XCTAssertFalse(list.isKnown)
+        XCTAssertEqual(told.last, [])
+        list.forget()
+        XCTAssertEqual(told.count, 2, "nothing to tell twice")
+    }
+
+    /// The comments under an article hear every change, one from another device too (ios#490).
+    func testTheArticlesCommentsHearEveryChange() {
+        defer { BlockedPeople.fanOut([]) }
+        let list = BlockedPeople()
+        list.take(["@bert:x"])
+        XCTAssertEqual(DiscussionStore.shared.blocked, ["@bert:x"])
+        list.take([])
+        XCTAssertEqual(DiscussionStore.shared.blocked, [])
+    }
+
+    /// The start reads the kept list; a failing or silent read lets it go on (PR 600), and the
+    /// sync's list comes later.
+    func testAKeptListThatFailsOrHangsDoesNotHoldTheStart() async {
+        let failing = BlockedPeople { _ in }
+        await failing.takeKept { throw URLError(.cannotOpenFile) }
+        XCTAssertFalse(failing.isKnown, "a failed read is no list")
+
+        let hanging = BlockedPeople { _ in }
+        let start = ContinuousClock.now
+        await hanging.takeKept(within: .milliseconds(200)) { try await Task.sleep(for: .seconds(30)); return ["@bert:x"] }
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2), "the start waited for a read that hangs")
+        XCTAssertFalse(hanging.isKnown)
+        hanging.take(["@bert:x"]) // the sync
+        XCTAssertEqual(hanging.ids, ["@bert:x"])
+
+        let kept = BlockedPeople { _ in }
+        await kept.takeKept { ["@bert:x"] }
+        XCTAssertEqual(kept.ids, ["@bert:x"])
+        kept.take(["@anna:x"])
+        await kept.takeKept { ["@bert:x"] }
+        XCTAssertEqual(kept.ids, ["@anna:x"], "an older kept list does not undo the listener's")
+    }
+    // MARK: Before anything is counted (ios#625)
+
+    private var questions = 0
+
+    /// A server that takes a moment for its answer.
+    private func server(_ answer: Set<String>?, during: @escaping () -> Void = {}) -> () async -> Set<String>? {
+        return { [unowned self] in
+            self.questions += 1
+            try? await Task.sleep(for: .milliseconds(20))
+            during()
+            return answer
+        }
+    }
+
+    /// The kept list is from before a block on another device.
+    func testTheServerIsAskedOnceAndItsWordHolds() async {
+        list.take(["@old:x"])
+        let list = self.list, answer = server(["@new:x"])
+        async let mentions: Void = list.askOnce(answer), counts: Void = list.askOnce(answer)
+        _ = await (mentions, counts)
+        XCTAssertEqual(list.ids, ["@new:x"])
+        await list.askOnce(server(["@later:x"]))
+        XCTAssertEqual(list.ids, ["@new:x"], "known")
         XCTAssertEqual(questions, 1)
     }
 
-    func testWithoutAnAnswerTheDevicesListHoldsAndTheNextOneAsksAgain() async {
-        answers = [nil, ["@new:x"]]
-        let people = people()
-        let first = await people.ask(), second = await people.ask()
-        XCTAssertEqual(first, ["@old:x"])
-        XCTAssertEqual(second, ["@new:x"])
+    func testWithoutAnAnswerTheKeptListHoldsAndTheNextOneAsksAgain() async {
+        list.take(["@old:x"])
+        await list.askOnce(server(nil))
+        XCTAssertEqual(list.ids, ["@old:x"])
+        await list.askOnce(server(["@new:x"]))
+        XCTAssertEqual(list.ids, ["@new:x"])
     }
 
     /// The answer on its way does not know of a block made here meanwhile.
     func testABlockHereMeanwhileAsksAgain() async {
-        answers = [[], ["@here:x"]]
-        let people = people()
-        during = { [unowned self] in if questions == 1 { people.changedHere() } }
-        let answer = await people.ask()
-        XCTAssertEqual(answer, ["@here:x"])
+        let list = self.list
+        await list.askOnce { [unowned self] in
+            self.questions += 1
+            guard self.questions == 1 else { return ["@here:x"] }
+            list.set("@here:x", blocked: true)
+            return []
+        }
         XCTAssertEqual(questions, 2)
+        XCTAssertEqual(list.ids, ["@here:x"])
+        XCTAssertEqual(told, [["@here:x"]], "it was unblocked for a moment")
     }
 
-    /// The sync's whole list is newer than the answer on its way.
-    func testTheSyncIsNewer() async {
-        answers = [["@gone:x"]]
-        let people = people()
-        during = { people.synced() }
-        let answer = await people.ask()
-        XCTAssertNil(answer)
+    /// The sync's list is newer than the answer on its way.
+    func testTheSyncIsNewerThanTheAnswer() async {
+        let list = self.list
+        await list.askOnce(server(["@gone:x"]) { list.synced([]) })
+        XCTAssertEqual(list.ids, [])
     }
 }

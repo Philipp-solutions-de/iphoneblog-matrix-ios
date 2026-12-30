@@ -56,7 +56,7 @@ final class MentionsModel: ObservableObject {
     /// **Blocked people's notifications are hidden, older ones too** (ios#492, App Review 1.2).
     /// Matrix's ignore list stops new messages from them, but `GET /notifications` still lists
     /// what arrived before the block, and the server's counts still hold its unread ones. The
-    /// list leaves them out at once (`blockedChanged`, from SessionModeration), and their unread
+    /// list leaves them out at once (`blockedChanged`, from BlockedPeople), and their unread
     /// ones come off the server's count (`hiddenUnread`, ForYouBadge).
     private(set) var hiddenUnread: [Mention] = []
     private var all: [Mention] = []
@@ -65,19 +65,17 @@ final class MentionsModel: ObservableObject {
     var unreadCount: Int { items.filter(\.unread).count }
 
     private weak var session: ChatSession?
-    private var blockedPeople: BlockedPeople?
     private var names: [String: String] = [:]
     private var watch: AnyCancellable?
     private var readWatch: AnyCancellable?
     private var conversationWatch: AnyCancellable?
+    private var blockedWatch: AnyCancellable?
     private var loading: Task<Void, Never>?
     private let log = Logger(subsystem: Brand.bundleID, category: "mentions")
 
     /// Loads now and again whenever the room list moves (a new message, a read receipt).
     func attach(to session: ChatSession) {
         self.session = session
-        blockedPeople = BlockedPeople(server: { [weak session] in await session?.blockedOnTheServer() },
-                                      device: { [weak session] in (try? await session?.client.ignoredUsers()).map(Set.init) })
         // Only when a room's unread counts move: a new message or a read receipt, not every
         // room-list update (perf review, 2026-11-16).
         watch = session.rooms.$rooms
@@ -93,19 +91,19 @@ final class MentionsModel: ObservableObject {
         // (ios#412; before, every receipt reloaded the list 1 s and 3 s later).
         readWatch = ReadState.shared.$revision.dropFirst().removeDuplicates()
             .sink { [weak self] _ in self?.applyReadState() }
+        // The app's one list of blocked people, from here or another device (ios#609).
+        blockedWatch = session.blocked.$ids.dropFirst().removeDuplicates()
+            .sink { [weak self] ids in self?.blockedChanged(ids) }
+        blocked = session.blocked.ids
         reload()
     }
 
-    /// "Alle gelesen": every notification Für dich shows (Thorsten, 2026-11-17: in build 133 it
-    /// did nothing for thread replies). Receipts for exactly what the list shows, under "read up to here": per thread a threaded
-    /// receipt on its newest unread mention, per room's own timeline a "main" one on its newest
-    /// unread mention, as the web chat sends them. Failures are said, and the list reloads.
+    /// Reads these notifications: all that Für dich shows ("Alle gelesen", ForYouModel.unread;
+    /// Thorsten, 2026-11-17: in build 133 it did nothing for thread replies) or one entry's. Under
+    /// "read up to here": per thread a threaded receipt on its newest unread mention, per room's own
+    /// timeline a "main" one on its newest unread mention, as the web chat sends them. Failures are
+    /// said, and the list reloads.
     /// - Returns: whether every receipt went out.
-    func markAllRead() async -> Bool {
-        await markRead(items.filter(\.unread))
-    }
-
-    /// The same for some of them: one entry's "Als gelesen markieren" in Für dich.
     @discardableResult
     func markRead(_ mentions: [Mention]) async -> Bool {
         guard let session else { return true }
@@ -201,28 +199,13 @@ final class MentionsModel: ObservableObject {
         publish()
     }
 
-    /// A block set or lifted on this device: the list follows at once, then the server's list.
-    func blockedChanged(_ userID: String, blocked isBlocked: Bool) {
-        blockedPeople?.changedHere()
-        if isBlocked { blocked.insert(userID) } else { blocked.remove(userID) }
+    /// A block set or lifted, here or on another device: the list follows at once, then the
+    /// server's list.
+    private func blockedChanged(_ ids: Set<String>) {
+        guard ids != blocked else { return }
+        blocked = ids
         publish()
         reload()
-    }
-
-    /// The whole list, from the sync: blocked or unblocked in any client.
-    func setBlocked(_ users: Set<String>) {
-        blockedPeople?.synced()
-        guard users != blocked else { return }
-        blocked = users
-        publish()
-        reload()
-    }
-
-    /// Before a number is shown: who is blocked (BlockedPeople).
-    func knowBlocked() async {
-        guard let people = await blockedPeople?.ask(), people != blocked else { return }
-        blocked = people
-        publish()
     }
 
     /// A step changed: what the list leaves out follows, without asking the server.
@@ -267,7 +250,7 @@ final class MentionsModel: ObservableObject {
 
     /// False when the server did not answer, or could not.
     private func loadOnce(_ session: ChatSession) async -> Bool {
-        async let blockedIsKnown: Void = knowBlocked()
+        async let blockedIsKnown: Void = session.knowBlocked()
         do {
             var result: [Mention] = []
             var from: String?

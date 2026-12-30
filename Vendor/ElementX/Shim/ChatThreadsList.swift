@@ -46,10 +46,35 @@ final class ChatThreadActivity: ObservableObject {
     /// Fetches the newest repliers of one thread (room, root) from the server.
     /// Nil when the server did not answer: then nothing changes (a failed fetch once stored 0,
     /// and the row read "Noch keine Antworten" under three repliers, Thorsten 2026-11-17).
-    var fetchRepliers: ((String, String) async -> Fetched?)?
+    var fetchRepliers: ((String, String) async -> Fetched?)? {
+        didSet { if fetchRepliers != nil { askMissing() } }
+    }
     private var fetched: [String: Int] = [:]
+    /// **The cards whose repliers did not come** (ios#608), key → the count they were asked
+    /// for: a fetch with no answer, or a card on screen before the lists started (no
+    /// `fetchRepliers` yet). One queue asks them all again with AskAgain, not one loop per card;
+    /// the first answer for a card takes it out.
+    private(set) var missing: [String: Int] = [:]
+    private var asking: Task<Void, Never>?
+    /// How a pause between two tries passes; tests make it short.
+    var waitToAskAgain: (Duration) async -> Void = ChatThreadActivity.waitAsTheApp
+
+    /// The app's own wait (`ChatKitHost.waitToAskAgain`); without an account a pause, and after it no
+    /// try while the app is in the background.
+    static func waitAsTheApp(_ pause: Duration) async {
+        let until = ContinuousClock.now + pause
+        await ChatKitAccount.host?.waitToAskAgain(pause)
+        // At a sign-out the app's wait is over at once.
+        let left = ContinuousClock.now.duration(to: until)
+        if left > .zero { try? await Task.sleep(for: left) }
+        while !Task.isCancelled, UIApplication.shared.applicationState == .background {
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
     /// Counts the sign-outs: an answer still on its way at one is not the next account's.
     private(set) var signIn = 0
+    /// Counts the changes of who is blocked: an answer from before one is without the wrong people.
+    private var blocks = 0
     private var markChecked: [String: Date] = [:]
     /// The newest reply each thread's receipt was looked up for, for the badge (#275).
     private var markAskedFor: [String: Date] = [:]
@@ -97,6 +122,9 @@ final class ChatThreadActivity: ObservableObject {
         markAskedFor = [:]
         involved = [:]
         lastRecheck = .distantPast
+        missing = [:]
+        asking?.cancel()
+        asking = nil
         fetchRepliers = nil
     }
 
@@ -123,27 +151,71 @@ final class ChatThreadActivity: ObservableObject {
         if unreadInvolved != self.unreadInvolved { self.unreadInvolved = unreadInvolved }
     }
 
+    /// Somebody was blocked or unblocked, here or on another device: every row asks again, those on
+    /// screen at once (they follow ChatKitBlocked). Until then they show what they know, without the blocked.
+    func blockedChanged() {
+        blocks += 1
+        fetched = [:]
+    }
+
     /// Called by a visible thread row: loads its repliers when the count changed since last time.
     /// `hint` is the timeline's own count; a change in it means a new reply to fetch.
     func loadRepliers(roomID: String, rootEventID: String, hint: Int) {
         let key = Self.key(roomID, rootEventID)
-        guard fetched[key] != hint, let fetchRepliers else {
+        guard fetched[key] != hint else {
             refreshReadMark(roomID: roomID, rootEventID: rootEventID)
+            return
+        }
+        guard let fetchRepliers else {
+            missing[key] = hint // asked once the lists have started
             return
         }
         fetched[key] = hint
         markChecked[key] = .now
-        let asked = signIn
+        let asked = signIn, askedAt = blocks
         Task {
             let answer = await fetchRepliers(roomID, rootEventID)
-            guard asked == signIn else { return }
+            guard asked == signIn, askedAt == blocks else { return }
             guard let result = answer else {
-                fetched[key] = nil // try again when the row next appears
+                fetched[key] = nil // and again when the row next appears
+                missing[key] = hint
+                askMissing()
                 return
             }
+            missing[key] = nil
             store(result, key: key)
             await ChatReads.refresh(roomID: roomID, root: rootEventID)
         }
+    }
+
+    /// Starts the one queue for the cards in `missing`, unless it runs.
+    private func askMissing() {
+        guard asking == nil, !missing.isEmpty, fetchRepliers != nil else { return }
+        let asked = signIn
+        asking = Task { [weak self] in
+            guard let self else { return }
+            await AskAgain.until(afterFailure: true, wait: waitToAskAgain,
+                                 isOver: { self.signIn != asked || self.fetchRepliers == nil || self.missing.isEmpty }) {
+                await self.askMissingOnce(asked)
+            }
+            if signIn == asked { asking = nil }
+        }
+    }
+
+    /// One round over the cards still missing; true when none is left.
+    private func askMissingOnce(_ asked: Int) async -> Bool {
+        for (key, hint) in missing {
+            guard let fetchRepliers, asked == signIn else { return true }
+            guard let (roomID, rootEventID) = Self.split(key) else { missing[key] = nil; continue }
+            let askedAt = blocks
+            guard let result = await fetchRepliers(roomID, rootEventID), asked == signIn, askedAt == blocks else { continue }
+            guard missing[key] != nil else { continue } // a row's own fetch came first
+            missing[key] = nil
+            fetched[key] = hint
+            store(result, key: key)
+            await ChatReads.refresh(roomID: roomID, root: rootEventID)
+        }
+        return missing.isEmpty
     }
 
     private func store(_ result: Fetched, key: String) {
@@ -407,6 +479,12 @@ final class ChatThreadsListModel: ObservableObject {
     private var newsWatch: AnyCancellable?
     private var deletedWatch: AnyCancellable?
     private var editsWatch: AnyCancellable?
+    private var blockedWatch: AnyCancellable?
+    /// Rooms to read again since somebody was blocked or unblocked, and those read since: there the
+    /// second list (`newer`) is the right one.
+    private var toReread: Set<String> = []
+    private var reread: Set<String> = []
+    private var rereading: Task<Void, Never>?
     private var conversationsWatch: AnyCancellable?
 
     /// A room's canonical alias, for its readable link ("Link teilen").
@@ -485,6 +563,16 @@ final class ChatThreadsListModel: ObservableObject {
                     lookUpRoot(roomID: edit.room, rootEventID: root)
                 }
             }
+        // Blocked or unblocked, here or on another device (ios#609): their threads and replies go at
+        // once, and the server, which leaves them out too, is asked again.
+        blockedWatch = ChatKitBlocked.shared.$ids.dropFirst().removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, hasLoaded else { return }
+                for roomID in services.keys { takeItems(roomID: roomID) }
+                rebuild()
+                readAgain()
+            }
         // A conversation of two is no place for threads. Known as one only after the list was loaded,
         // it goes from it, and from what the device keeps.
         conversationsWatch = ChatConversations.shared.$rooms.map { Set($0.keys) }.removeDuplicates().filter { !$0.isEmpty }
@@ -501,6 +589,7 @@ final class ChatThreadsListModel: ObservableObject {
     deinit {
         for handle in handles.values { handle.cancel() }
         for room in newer.values { room.handle.cancel() }
+        rereading?.cancel()
     }
 
     /// "Gelesen" from a swipe or Für dich: the thread's own read receipt on its newest reply, so the
@@ -627,13 +716,50 @@ final class ChatThreadsListModel: ObservableObject {
     }
 
     private func reload(roomID: String) {
-        let items = services[roomID]?.items() ?? [], roots = Set(items.map(\.rootEvent.eventId))
-        if let room = newer[roomID], room.list.isWhole { newerItems[roomID] = room.service.items() }
-        let newest = newest(roomID), deleted = ChatNewsStore.shared.deletedReplies(roomID: roomID)
-        itemsByRoom[roomID] = (items + (newerItems[roomID] ?? []).filter { !roots.contains($0.rootEvent.eventId) })
-            .map { newest.corrected($0, deleted: deleted) }
+        takeItems(roomID: roomID)
         rebuild()
         pagePinned()
+    }
+
+    private func takeItems(roomID: String) {
+        var items = services[roomID]?.items() ?? [], since = newerItems[roomID] ?? []
+        if let room = newer[roomID], room.list.isWhole { since = room.service.items() }
+        newerItems[roomID] = since
+        // The first list still counts as before somebody was blocked or unblocked.
+        if reread.contains(roomID) { swap(&items, &since) }
+        let roots = Set(items.map(\.rootEvent.eventId))
+        let newest = newest(roomID), deleted = ChatNewsStore.shared.deletedReplies(roomID: roomID), blocked = ChatKitBlocked.shared.ids
+        itemsByRoom[roomID] = (items + since.filter { !roots.contains($0.rootEvent.eventId) })
+            .map { newest.corrected($0, deleted: deleted, blocked: blocked) }
+    }
+
+    /// Every loaded room from its newest thread down to where it was loaded, one after the other,
+    /// again until the server has answered. What shows meanwhile stays (ChatThreadNewer).
+    private func readAgain() {
+        toReread = Set(services.keys)
+        rereading?.cancel()
+        rereading = Task { [weak self] in
+            await AskAgain.until(wait: ChatThreadActivity.waitAsTheApp, isOver: { self == nil || ChatKitAccount.host == nil }) {
+                guard let rooms = self?.toReread.sorted() else { return true }
+                for roomID in rooms {
+                    guard !Task.isCancelled, let self else { return true }
+                    if await rereads(roomID) { toReread.remove(roomID) }
+                }
+                return self?.toReread.isEmpty ?? true
+            }
+        }
+    }
+
+    /// False when the server did not answer.
+    private func rereads(_ roomID: String) async -> Bool {
+        // Not loaded yet: its first page comes without them.
+        guard services[roomID] != nil, pager.hasStarted(roomID) else { return true }
+        guard let list = newerList(roomID) else { return false }
+        guard await list.load(nil, top: pager.isAtEnd(roomID) ? nil : pager.downTo(roomID)) else { return false }
+        guard services[roomID] != nil else { return true }
+        reread.insert(roomID)
+        reload(roomID: roomID)
+        return true
     }
 
     private func pageCame(_ roomID: String) {
@@ -680,6 +806,8 @@ final class ChatThreadsListModel: ObservableObject {
             services[roomID] = nil
             itemsByRoom[roomID] = nil
             newerItems[roomID] = nil
+            toReread.remove(roomID)
+            reread.remove(roomID)
             newestReplies[roomID] = nil
             roomInfo[roomID] = nil
             participated[roomID] = nil
@@ -826,15 +954,20 @@ final class ChatThreadsListModel: ObservableObject {
 
     /// The threads started since, and those found this way before.
     private func loadNewer(_ roomID: String) async -> Bool {
-        if newer[roomID] == nil {
-            guard let service = try? client.getRoom(roomId: roomID)?.threadListService() else { return false }
-            newer[roomID] = (ChatThreadNewer(pages(of: service, roomID: roomID)), service, listen(to: service, roomID: roomID))
-        }
+        guard let list = newerList(roomID) else { return false }
         let roots = startedSince(roomID: roomID).union(missingPins(roomID: roomID))
             .union((newerItems[roomID] ?? []).map(\.rootEvent.eventId)).subtracting((services[roomID]?.items() ?? []).map(\.rootEvent.eventId))
-        let isDone = await newer[roomID]?.list.load(roots, top: pager.top(roomID)) ?? false
+        let isDone = await list.load(roots, top: pager.top(roomID))
         reload(roomID: roomID)
         return isDone
+    }
+
+    private func newerList(_ roomID: String) -> ChatThreadNewer? {
+        if let known = newer[roomID] { return known.list }
+        guard let service = try? client.getRoom(roomId: roomID)?.threadListService() else { return nil }
+        let list = ChatThreadNewer(pages(of: service, roomID: roomID))
+        newer[roomID] = (list, service, listen(to: service, roomID: roomID))
+        return list
     }
 
     /// The room's pinned roots its thread list does not hold yet, those with news, and the muted
@@ -856,7 +989,14 @@ final class ChatThreadsListModel: ObservableObject {
 
     private func loadedRoots(_ roomID: String) -> Set<String> { Set((itemsByRoom[roomID] ?? []).map(\.rootEvent.eventId)) }
 
+    /// Without the threads a blocked person began: their start post is in no room either, and the
+    /// server's list leaves them out.
+    static func shown(_ entries: [ChatThreadEntry], blocked: Set<String>) -> [ChatThreadEntry] {
+        blocked.isEmpty ? entries : entries.filter { !blocked.contains($0.rootSender.id) }
+    }
+
     private func rebuild() {
+        let blocked = ChatKitBlocked.shared.ids
         var result: [ChatThreadEntry] = []
         var activity: [String: ChatThreadActivity.Thread] = [:]
         // Each thread once: the SDK's list can hold a root twice for a moment, and two rows with
@@ -877,7 +1017,8 @@ final class ChatThreadsListModel: ObservableObject {
                 // mark its room with nothing to find.
                 let isMine = root.isOwn || item.latestEvent?.isOwn == true || mine.contains(root.eventId)
                 guard listed.insert(ChatThreadActivity.key(roomID, root.eventId)).inserted else { continue }
-                let latest = item.latestEvent
+                // Every reply known here is by somebody blocked: the thread keeps its place, and names nobody.
+                let latest = item.latestEvent, isLatestShown = latest.map { !blocked.contains($0.sender) } ?? true
                 let title = articleTitles[root.eventId].flatMap { $0.isEmpty ? nil : $0 }
                 result.append(ChatThreadEntry(roomID: roomID,
                                               roomName: info.name,
@@ -887,15 +1028,15 @@ final class ChatThreadsListModel: ObservableObject {
                                               root: title.map { ChatPreviewText(text: $0, mentions: []) } ?? edited(root, roomID: roomID)
                                                   ?? preview(root.content, sender: root.sender, roomID: roomID),
                                               replies: Int(item.numReplies),
-                                              latestSender: latest.map { person($0, roomID: roomID) },
-                                              latest: latest.map { preview($0.content, sender: $0.sender, roomID: roomID) },
+                                              latestSender: latest.flatMap { isLatestShown ? person($0, roomID: roomID) : nil },
+                                              latest: latest.flatMap { isLatestShown ? preview($0.content, sender: $0.sender, roomID: roomID) : nil },
                                               latestIsOwn: latest?.isOwn ?? root.isOwn,
                                               lastActivity: ChatArticleTime.activity(
                                                   latestReply: latest.map { Self.date($0.timestamp) },
                                                   published: articlePublished[root.eventId],
                                                   root: Self.date(root.timestamp)),
                                               isMine: isMine,
-                                              latestEventID: latest?.eventId))
+                                              latestEventID: isLatestShown ? latest?.eventId : nil))
             }
         }
         for roomID in standingIn where !ChatConversations.contains(roomID) {
@@ -903,7 +1044,7 @@ final class ChatThreadsListModel: ObservableObject {
         }
         // Pinned threads first, the newest pin on top; then the rest by their newest message.
         let pins = ChatThreadPins.shared
-        entries = result.sorted { a, b in
+        entries = Self.shown(result, blocked: blocked).sorted { a, b in
             let pa = pins.rank(roomID: a.roomID, rootEventID: a.rootEventID)
             let pb = pins.rank(roomID: b.roomID, rootEventID: b.rootEventID)
             switch (pa, pb) {
@@ -956,10 +1097,14 @@ final class ChatThreadsListModel: ObservableObject {
             if let id = event.event_id { ChatReads.noteEventTime(id, Self.date(time)) }
             log.append(.init(senderID: event.sender, date: Self.date(time), eventID: event.event_id))
         }
+        // Blocked people stay in the list, only the faces leave them out (ChatThreadFaces.shown):
+        // an unblock brings them back without asking again (ios#608, ios#609). The list goes on
+        // until it has three others.
         var seen: [String] = []
+        let blocked = ChatKitBlocked.shared.ids
         for event in body.chunk where !seen.contains(event.sender) {
             seen.append(event.sender)
-            if seen.count == 3 { break }
+            if seen.filter({ !blocked.contains($0) }).count == ChatThreadFaces.limit { break }
         }
         var senders: [TimelineItemSender] = []
         for userID in seen {
@@ -1692,6 +1837,7 @@ struct ChatThreadRow: View {
     @ObservedObject private var threadNames = ChatKitThreadNames.shared
     @ObservedObject private var pins = ChatThreadPins.shared
     @ObservedObject private var steps = ChatSteps.shared
+    @ObservedObject private var blocked = ChatKitBlocked.shared
     private var isPinned: Bool { pins.isPinned(roomID: entry.roomID, rootEventID: entry.rootEventID) }
     private var step: ChatSteps.ThreadStep? { steps.thread(roomID: entry.roomID, root: entry.rootEventID) }
 
@@ -1703,7 +1849,8 @@ struct ChatThreadRow: View {
 
     private var repliers: [TimelineItemSender] {
         let known = activity.thread(roomID: entry.roomID, rootEventID: entry.rootEventID)?.repliers ?? []
-        return Array((known.isEmpty ? [entry.latestSender].compactMap { $0 } : known).prefix(3))
+        return ChatThreadFaces.shown(known.isEmpty ? [entry.latestSender].compactMap { $0 } : known, starter: entry.rootSender,
+                                     blocked: blocked.ids)
     }
 
     private var style: ChatKitStyle { ChatKitStyle.current }
@@ -1731,13 +1878,16 @@ struct ChatThreadRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(mark != .none ? [.isButton, .updatesFrequently] : .isButton)
-        .accessibilityValue([isPinned ? ChatKitStrings.pinned : nil,
+        .accessibilityValue([ChatThreadFaces.spoken(repliers), isPinned ? ChatKitStrings.pinned : nil,
                              ChatStepSign.spoken(step?.step, throughRoom: step?.throughRoom == true)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier(name == nil ? "thread.unnamed" : "thread.name")
         .onAppear { activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies) }
         // A reply arriving while the list is open: fetch again, so "N neu" follows.
         .onChange(of: entry.replies) { _, count in
             activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: count)
+        }
+        .onChange(of: blocked.ids) {
+            activity.loadRepliers(roomID: entry.roomID, rootEventID: entry.rootEventID, hint: entry.replies)
         }
     }
 
