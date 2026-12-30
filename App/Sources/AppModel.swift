@@ -40,7 +40,9 @@ final class AppModel: ObservableObject {
                 }
             } else {
                 DiscussionStore.shared.token = { nil }
-                BlockedPeople.fanOut([])
+                // Only the comments: to the chat nobody blocked would be a list it knows, which goes before the
+                // sync's own. It forgets the last account's by itself (ChatKitBlocked).
+                DiscussionStore.shared.setBlocked([])
                 // Signed out, progress stays on the device.
                 ProgressSync.shared.account = { nil }
             }

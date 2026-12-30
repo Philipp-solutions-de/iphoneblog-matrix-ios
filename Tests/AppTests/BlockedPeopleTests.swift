@@ -50,10 +50,7 @@ final class BlockedPeopleTests: XCTestCase {
 
     /// The comments under an article hear every change, one from another device too (ios#490).
     func testTheArticlesCommentsHearEveryChange() {
-        defer {
-            BlockedPeople.fanOut([])
-            ChatKitBlocked.shared.forget() // else the next test's chat views know a list
-        }
+        defer { DiscussionStore.shared.setBlocked([]); ChatKitBlocked.shared.forget() }
         let list = BlockedPeople()
         list.take(["@bert:x"])
         XCTAssertEqual(DiscussionStore.shared.blocked, ["@bert:x"])
