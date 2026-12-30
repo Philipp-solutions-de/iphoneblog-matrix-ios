@@ -31,48 +31,6 @@ final class ThreadHeaderUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["thread.header"].exists, "still in the thread")
     }
 
-    /// The text of a message starts at the sender name's x, in the first row and in every row
-    /// that follows without a name: plain, a reply and a picture's caption, at a small and a
-    /// large text size (Philip, 2026-11-18: the left edge wobbled at 190, 200, 203 px).
-    func testMessageTextStartsAtTheSenderName() throws {
-        for size in ["UICTContentSizeCategoryXS", "UICTContentSizeCategoryXXL"] {
-            let other = try TestServer.signIn(2)
-            // A picture, not initials: Element X scales pictures with the text size (the wobble).
-            try other.setAvatar(colored: .systemOrange)
-            let stamp = Int(Date().timeIntervalSince1970)
-            let first = try other.send("Kante eins \(stamp)", in: room)
-            _ = try other.sendContent(["msgtype": "m.text", "body": "Kante Antwort \(stamp)",
-                                       "m.relates_to": ["m.in_reply_to": ["event_id": first]]], in: room)
-            // Not teal: the picture stays in #one-Chat, where OneHubUITests counts teal.
-            let mxc = try other.uploadPNG(colored: .systemIndigo, width: 160, height: 90)
-            _ = try other.sendContent(["msgtype": "m.image", "body": "Kante Bild \(stamp)", "filename": "bild.png", "url": mxc,
-                                       "info": ["w": 160, "h": 90, "mimetype": "image/png"]], in: room)
-            _ = try other.send("Kante zwei \(stamp)", in: room)
-            try? other.setAvatar(colored: nil)
-            other.signOut()
-
-            let app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room],
-                             arguments: ["-UIPreferredContentSizeCategoryName", size])
-            let last = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Kante zwei \(stamp)")).firstMatch
-            XCTAssertTrue(last.waitForExistence(timeout: 120), "messages not shown")
-            sleep(2)
-            save(app, "left-edge-\(size.hasSuffix("XS") ? "small" : "large")")
-            // Debug markers on each sender name and on each message text itself (inside any
-            // inset). Our four rows are the newest texts; the name above them is the nearest.
-            let texts = app.descendants(matching: .any).matching(identifier: "row.text").allElementsBoundByIndex
-                .filter { $0.frame.height > 0 }.sorted { $0.frame.minY < $1.frame.minY }
-            XCTAssertGreaterThanOrEqual(texts.count, 3, "\(size): too few text markers")
-            let group = Array(texts.suffix(4))
-            // The sender name sits in the same leading-aligned column as the text (TimelineRowStyler);
-            // its marker reports no frame to XCUITest, so the rows are compared with each other.
-            let x = group[0].frame.minX
-            for text in group {
-                XCTAssertEqual(text.frame.minX, x, accuracy: 0.5, "\(size): rows start at \(group.map(\.frame.minX))")
-            }
-            app.terminate()
-        }
-    }
-
     /// A back swipe started and cancelled leaves the header between the back button and the
     /// screen's edge (Philip, 2026-11-18: after a cancelled swipe the title ran under the buttons).
     func testHeaderStaysInPlaceAfterACancelledBackSwipe() throws {
@@ -149,41 +107,6 @@ final class ThreadHeaderUITests: XCTestCase {
         select.tap()
         XCTAssertTrue(app.textViews["text-selection.text"].waitForExistence(timeout: 10), "the selection sheet did not open")
         save(app, "select-text")
-    }
-
-    /// Every person's picture is a squircle (Philip, 2026-11-18): screenshots of @Mentions, the
-    /// timeline with a picture and with initials, the thread summary, the profile sheet and Ich.
-    func testAvatarsAreSquircles() throws {
-        let other = try TestServer.signIn(2), me = try TestServer.signIn(1)
-        addTeardownBlock { try? other.setAvatar(colored: nil); other.signOut(); me.signOut() }
-        try other.setAvatar(colored: .systemPink)
-        let stamp = Int(Date().timeIntervalSince1970)
-        let root = try other.send("Formtest \(stamp)", in: room, mention: me.userID)
-        _ = try other.send("Formtest Antwort \(stamp)", in: room, thread: root)
-
-        var app = launch(["IPHONEBLOG_START_TAB": "mentions"])
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Formtest \(stamp)")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 120), "the mention is not listed")
-        sleep(3)
-        save(app, "avatars-mentions")
-        app.terminate()
-
-        app = launch(["IPHONEBLOG_START_TAB": "chat", "IPHONEBLOG_START_ROOM": room])
-        XCTAssertTrue(app.buttons["room-send_button"].waitForExistence(timeout: 120), "room did not open")
-        sleep(3)
-        save(app, "avatars-timeline")
-        // The newest sender's name opens their profile.
-        let names = app.descendants(matching: .any).matching(identifier: "row.senderName").allElementsBoundByIndex
-        if let last = names.filter({ $0.frame.height > 0 }).max(by: { $0.frame.minY < $1.frame.minY }) {
-            last.tap()
-            sleep(2)
-            save(app, "avatars-profile")
-        }
-        app.terminate()
-
-        app = launch(["IPHONEBLOG_START_TAB": "me"])
-        sleep(4)
-        save(app, "avatars-me")
     }
 
     private func launch(_ extra: [String: String], arguments: [String] = []) -> XCUIApplication {

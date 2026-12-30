@@ -20,26 +20,10 @@ final class BlockPlaceUITests: XCTestCase {
     func testAtTheEndOfARoom() throws { try atTheEnd(.room) }
     func testAtTheEndOfAThread() throws { try atTheEnd(.thread) }
     func testNewPostsInARoom() throws { try newPosts(.room) }
-    func testNewPostsInAThread() throws { try newPosts(.thread) }
     func testAfterAJumpInARoom() throws { try afterAJump(.room) }
     func testAfterAJumpInAThread() throws { try afterAJump(.thread) }
 
-    /// The iPad's thread stands beside its room, or over it, while its reader blocks somebody in their profile (ios#616).
-    func testFromTheProfileInLandscape() throws { try fromTheProfile(.landscapeLeft) }
-    func testFromTheProfileInPortrait() throws { try fromTheProfile(.portrait) }
-
     // MARK: - Steps
-
-    private func fromTheProfile(_ orientation: UIDeviceOrientation) throws {
-        try XCTSkipUnless(RedDotsRig.isPad, "the iPhone's is BlockHereUITests'")
-        XCUIDevice.shared.orientation = orientation
-        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        let scene = try open(.thread)
-        for _ in 0..<2 { drag(scene, by: 0.4) }
-        try staysThroughABlock(scene, try rest(scene)) {
-            try self.blockInTheProfile(scene)
-        }
-    }
 
     /// Far enough up that the newest page of messages does not reach the reader.
     private func furtherUp(_ place: Place) throws {

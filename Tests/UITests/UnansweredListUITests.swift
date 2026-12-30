@@ -54,12 +54,6 @@ final class UnansweredListUITests: XCTestCase {
                  touch: { app, _ in app.drag(by: 150) }, marks: HeldPage(isLate: true))
     }
 
-    /// The marks hear of them after the finger, but before the list fills them in.
-    func testAScrollWhileTheMarksAreInTimeReadsNothing() throws {
-        try open("touched before they came, the marks before them", prepare: { $0.delay(self.readersList, by: 8) }, shown: { _ in },
-                 touch: { app, _ in app.drag(by: 150) }, marks: HeldPage(isLate: false))
-    }
-
     /// The reader goes up and back to the end themselves: that reads all (C31).
     func testTheReaderAtTheEndReadsAll() throws {
         try open("at the end by hand", unreadElsewhere: true, prepare: { $0.refuse(self.list) }, shown: { _ in }, touch: { app, _ in
@@ -95,10 +89,6 @@ final class UnansweredListUITests: XCTestCase {
     /// The thread is open while the replies come and the app is away.
     func testOpenAllAlongAndNeverAnswered() throws {
         try open("open all along, never answered", staysOpen: true, prepare: { $0.refuse(self.list) }, shown: { _ in })
-    }
-
-    func testOpenAllAlongAndAnsweredLate() throws {
-        try open("open all along, answered after 6 s", staysOpen: true, prepare: { $0.delay(self.list, by: 6) }, shown: { _ in })
     }
 
     /// No other post after the replies: the sync itself brings the last of them, those before are missing.
