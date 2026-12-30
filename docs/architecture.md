@@ -298,7 +298,8 @@ lands by origin and layout; `RouterPlacesTests` holds it. All stacks and selecti
 
 **One list of blocked people** (ios#609). `BlockedPeople` holds the account's ignore list, from the
 device at the start and from the sync after it (before anything is counted the server says it once,
-for a block made elsewhere while the app was closed, ios#625), and tells every place each change once: the comments
+asked or with the first news, for a block made elsewhere while the app was closed, ios#625), and tells
+every place each change once: the comments
 under articles (`DiscussionStore`), the conversations, "Für dich", "Aufholen", and through
 `ChatKitBlocked` the dots, the cards and "Threads". So a block or an unblock on another device
 shows here without a restart. Each place first leaves the person out of what it has. Then it asks
